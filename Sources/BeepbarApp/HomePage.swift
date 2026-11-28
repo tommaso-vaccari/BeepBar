@@ -31,6 +31,9 @@ struct HomePage: View {
         // The search field is the window's toolbar field. It stays visible while a query is
         // active, so a filter can never linger unseen.
         .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca corsi", "Search courses"), isShown: authentication.courses.count > 6 || !query.isEmpty))
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { refreshButton }
+        }
         // A sync makes renames impossible; drop a pending edit instead of resurrecting it later.
         .onChange(of: authentication.isSyncActive) { _, active in
             if active { editingCourseID = nil }
@@ -59,12 +62,6 @@ struct HomePage: View {
     private var coursesSection: some View {
         let rows = filteredCourses
         return VStack(alignment: .leading, spacing: 12) {
-            // The title and the "N of M synced" count live in the window's toolbar
-            // (`BeepbarShellView`); only the controls stay here.
-            HStack(spacing: 8) {
-                Spacer(minLength: 8)
-                refreshButton
-            }
             if let error = authentication.courseLoadError {
                 NoticeBanner(text: error.text, systemImage: "wifi.exclamationmark", tint: .red)
             }

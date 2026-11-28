@@ -18,7 +18,10 @@ import BeepbarCore
     @Test func openingTheWindowLeavesTheFocusToTheWindow() throws {
         let page = try OpenPage()
         defer { page.close() }
-        #expect(page.window.firstResponder === page.window)
+        // Not the search field, not any text being edited. The window or the sidebar list (which
+        // AppKit may pick as the first key view, and which only moves the selection) is fine.
+        #expect(!ConfigurationWindow.isEditingText(firstResponder: page.window.firstResponder))
+        #expect(!(page.window.firstResponder is NSTextField))
         #expect(!page.searchIsFocused)
         #expect(page.searchField.placeholderString == "Cerca corsi")
     }
@@ -100,21 +103,6 @@ import BeepbarCore
         #expect(page.eventually { page.searchField.stringValue.isEmpty })
         if page.searchIsFocused { page.press("\u{1b}", keyCode: 53) }
         #expect(page.eventually { !page.searchIsFocused })
-    }
-
-    /// Ordering the window in must not hand the cursor to a text field: only a user event or a
-    /// key window may. Guards the first-responder choice AppKit makes when the window is shown,
-    /// which put the cursor in "Cerca corsi" intermittently under the split-view shell.
-    @Test func textFocusIsRefusedOnlyWhenNobodyAsked() {
-        let field = NSTextField()
-        let editor = NSTextView()
-        editor.isFieldEditor = true
-        #expect(ConfigurationWindow.refusesTextFocus(responder: field, isKeyWindow: false, isDispatchingEvent: false))
-        #expect(ConfigurationWindow.refusesTextFocus(responder: editor, isKeyWindow: false, isDispatchingEvent: false))
-        #expect(!ConfigurationWindow.refusesTextFocus(responder: field, isKeyWindow: false, isDispatchingEvent: true))
-        #expect(!ConfigurationWindow.refusesTextFocus(responder: field, isKeyWindow: true, isDispatchingEvent: false))
-        #expect(!ConfigurationWindow.refusesTextFocus(responder: NSView(), isKeyWindow: false, isDispatchingEvent: false))
-        #expect(!ConfigurationWindow.refusesTextFocus(responder: nil, isKeyWindow: false, isDispatchingEvent: false))
     }
 
     /// The decision on its own, including the cases the page doesn't reach: with no editing going

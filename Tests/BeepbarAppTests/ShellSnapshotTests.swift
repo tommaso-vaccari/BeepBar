@@ -32,12 +32,44 @@ import Testing
                 default: break
                 }
                 try await Task.sleep(for: .seconds(2))
-                if let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-                    view.cacheDisplay(in: view.bounds, to: rep)
-                    try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: directory).appending(path: "\(name)-\(suffix).png"))
+                if let view = window.contentView?.superview {
+                    // The sidebar's table, material and glass are layer-drawn and may be missing
+                    // from `cacheDisplay`; make every material active, then also render the layer tree.
+                    Self.activateMaterials(in: view)
+                    try await Task.sleep(for: .milliseconds(500))
+                    let url = URL(fileURLWithPath: directory)
+                    if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                        view.cacheDisplay(in: view.bounds, to: rep)
+                        try rep.representation(using: .png, properties: [:])?.write(to: url.appending(path: "\(name)-\(suffix).png"))
+                    }
+                    if let layer = view.layer ?? window.contentView?.layer, let png = Self.render(layer: layer, size: view.bounds.size) {
+                        try png.write(to: url.appending(path: "\(name)-\(suffix)-layer.png"))
+                    }
+                    if name == "courses", suffix == "light" {
+                        func dump(_ v: NSView, _ depth: Int) -> [String] { ["\(String(repeating: " ", count: depth))\(type(of: v)) \(v.frame.integral) layer=\(v.layer != nil)"] + v.subviews.flatMap { dump($0, depth + 1) } }
+                        try dump(view, 0).joined(separator: "\n").write(to: url.appending(path: "tree.txt"), atomically: true, encoding: .utf8)
+                    }
                 }
                 window.close()
             }
         }
+    }
+
+    /// Sets every visual effect view in `view` active, so sidebar materials draw in a window that
+    /// is not key. Snapshot only.
+    static func activateMaterials(in view: NSView) {
+        if let effect = view as? NSVisualEffectView { effect.state = .active }
+        view.subviews.forEach(activateMaterials)
+    }
+
+    /// The layer tree drawn into a bitmap, which includes the layer-backed views `cacheDisplay`
+    /// may skip.
+    static func render(layer: CALayer, size: CGSize) -> Data? {
+        let scale = 2
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        context.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        layer.render(in: context.cgContext)
+        return rep.representation(using: .png, properties: [:])
     }
 }

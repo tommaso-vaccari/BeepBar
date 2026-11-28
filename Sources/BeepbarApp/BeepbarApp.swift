@@ -466,28 +466,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 /// should keep the cursor after one of its own SwiftUI buttons (the search field's clear button)
 /// takes it back in that button's action.
 final class ConfigurationWindow: NSWindow {
-    /// True while `sendEvent` is dispatching an event (a click, a key): focus changes made then
-    /// answer the user. Own state only; nothing here touches controller state.
-    private var isDispatchingEvent = false
-
-    /// AppKit hands the focus to the first text field when it orders the window in
-    /// (`_setUpFirstResponder` picks the first valid key view after `initialFirstResponder`
-    /// refuses it). Since the split-view shell, "Cerca corsi" became that first valid view, so the
-    /// window could open with the cursor in the search field, which it must not: Corsi opens
-    /// with the cursor nowhere. A text field takes the focus only while the user acts (an event is
-    /// being dispatched) or once the window is key.
-    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
-        if Self.refusesTextFocus(responder: responder, isKeyWindow: isKeyWindow, isDispatchingEvent: isDispatchingEvent) { return false }
-        return super.makeFirstResponder(responder)
-    }
-
-    /// The decision on its own: refuse a text field (or the field editor) when no event is being
-    /// dispatched and the window isn't key.
-    nonisolated static func refusesTextFocus(responder: NSResponder?, isKeyWindow: Bool, isDispatchingEvent: Bool) -> Bool {
-        guard !isKeyWindow, !isDispatchingEvent else { return false }
-        return responder is NSTextField || (responder as? NSTextView)?.isFieldEditor == true
-    }
-
     override func sendEvent(_ event: NSEvent) {
         // Before dispatching, so the click still reaches its target: the switch still toggles,
         // the button still fires, and the field has already let go when it does.
@@ -495,8 +473,6 @@ final class ConfigurationWindow: NSWindow {
            Self.clickEndsTextEditing(firstResponder: firstResponder, clickedView: hitView(at: event.locationInWindow)) {
             makeFirstResponder(nil)
         }
-        isDispatchingEvent = true
-        defer { isDispatchingEvent = false }
         super.sendEvent(event)
     }
 

@@ -408,7 +408,9 @@ extension RecordingsPresentationTests {
 
 /// Hosts a Recordings page, so it lives in the serialized probe scope (see `ProbeHostedUI`).
 extension ProbeHostedUI {
-    /// Removing the last bookmark must not move the search field or header down the page.
+    /// Removing the last bookmark replaces the list with the empty state and the page still draws no
+    /// search field of its own (it is the window's toolbar field now). Before the move this also
+    /// pinned the field's position; there is nothing left in the page to move.
     @MainActor @Test func watchlistHeaderStaysAtTopWhenLastLessonIsRemoved() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("watchlist-layout-\(UUID().uuidString)")
@@ -457,13 +459,13 @@ extension ProbeHostedUI {
             }
             host.layoutSubtreeIfNeeded()
         }
-        try await settle { searchField(in: host) != nil && detailTable(in: host) != nil }
-        let field = try #require(searchField(in: host))
-        let initial = field.convert(field.bounds, to: host).minY
+        try await settle { detailTable(in: host) != nil }
+        // The search field is the window's toolbar field, so the page holds no editable field
+        // that could shift when the empty state replaces the list.
+        #expect(searchField(in: host) == nil, "the Watchlist page must not draw its own search field")
         controller.toggleWatchlist(lesson, courseName: "NLA")
         try await settle { detailTable(in: host) == nil }
         #expect(detailTable(in: host) == nil, "the empty Watchlist never replaced the list")
-        let empty = try #require(searchField(in: host))
-        #expect(abs(empty.convert(empty.bounds, to: host).minY - initial) < 1)
+        #expect(searchField(in: host) == nil)
     }
 }

@@ -176,6 +176,34 @@ struct ShellNavigationTests {
         #expect(window.title == "Account")
     }
 
+    /// The account footer's two controls exist, side by side in the sidebar column. Offscreen,
+    /// the glass and the SF Symbols of that footer are not captured by `cacheDisplay`, so the
+    /// screenshot cannot show the gear and the chevron; this proves the controls through the
+    /// sidebar column's key-view proxies SwiftUI creates for each control (an account menu wider
+    /// than 100 pt and the 30 pt gear, same row; the proxies' own y is not the drawn position, so
+    /// "at the bottom" is not asserted). The chevron is an image
+    /// inside the account control's label and is NOT separately provable offscreen (stated in the
+    /// report). Matching on `KeyViewProxy` is deliberate and fragile to a SwiftUI rename: the
+    /// failure then says what to re-check.
+    @Test func theAccountFooterHasItsMenuAndTheGear() throws {
+        let (window, _, _, root) = try open()
+        defer { window.close(); try? FileManager.default.removeItem(at: root) }
+        settle { false }
+        func views(_ view: NSView, where match: (NSView) -> Bool) -> [NSView] {
+            (match(view) ? [view] : []) + view.subviews.flatMap { views($0, where: match) }
+        }
+        let frameRoot = try #require(window.contentView?.superview)
+        let column = try #require(views(frameRoot) { String(describing: type(of: $0)).contains("SidebarStyleContext") }.first,
+                                  "the sidebar column hosting view moved: re-check this test")
+        let proxies = views(column) { String(describing: type(of: $0)) == "KeyViewProxy" }
+        let menu = try #require(proxies.first { $0.frame.width > 100 && abs($0.frame.height - 30) < 2 },
+                                "the account menu control is missing from the footer")
+        let gear = try #require(proxies.first { abs($0.frame.width - 30) < 2 && abs($0.frame.height - 30) < 2 },
+                                "the settings gear is missing from the footer")
+        #expect(abs(menu.frame.midY - gear.frame.midY) < 2, "menu and gear share a row")
+        #expect(gear.frame.minX > menu.frame.maxX, "the gear sits after the account menu")
+    }
+
     /// Esc in Settings goes back to the page the user was on; ⌘[ does too, and ⌘, from the page
     /// opens Settings without a second press undoing it.
     @Test func escapeAndCommandBracketLeaveSettings() throws {

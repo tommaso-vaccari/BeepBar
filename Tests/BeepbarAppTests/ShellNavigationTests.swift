@@ -73,6 +73,10 @@ struct ShellNavigationTests {
         #expect(AccountPresentation.displayName(email: "anna_rossi-bianchi@x.it", siteName: "WeBeep") == "Anna Rossi Bianchi")
         #expect(AccountPresentation.displayName(email: nil, siteName: "WeBeep") == "WeBeep")
         #expect(AccountPresentation.displayName(email: "@x.it", siteName: "WeBeep") == "WeBeep")
+        // The full name wins over the email; blank falls through the chain.
+        #expect(AccountPresentation.displayName(fullName: "Ada Lovelace", email: "max.kernel@x.it", siteName: "WeBeep") == "Ada Lovelace")
+        #expect(AccountPresentation.displayName(fullName: "  ", email: "max.kernel@x.it", siteName: "WeBeep") == "Max Kernel")
+        #expect(AccountPresentation.displayName(fullName: nil, email: nil, siteName: "WeBeep") == "WeBeep")
         #expect(AccountPresentation.initials("Max Kernel") == "MK")
         #expect(AccountPresentation.initials("Anna Rossi Bianchi") == "AR")
         #expect(AccountPresentation.initials("WeBeep") == "WE")

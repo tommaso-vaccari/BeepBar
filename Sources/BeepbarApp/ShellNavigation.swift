@@ -178,8 +178,11 @@ extension RecordingsPresentation {
 
 /// What the sidebar's account row says, derived from plain values so it can be tested.
 enum AccountPresentation {
-    /// "max.kernel@…" becomes "Max Kernel"; without an email, the site name.
-    nonisolated static func displayName(email: String?, siteName: String) -> String {
+    /// The name the account row shows: the validated full name from the site when the sign-in has
+    /// been checked in this launch, else the Recordings email's local part title-cased
+    /// ("max.kernel@…" becomes "Max Kernel"), else the site name.
+    nonisolated static func displayName(fullName: String? = nil, email: String?, siteName: String) -> String {
+        if let fullName = fullName?.trimmingCharacters(in: .whitespacesAndNewlines), !fullName.isEmpty { return fullName }
         guard let local = email?.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first else { return siteName }
         let words = local.split(whereSeparator: { ".-_+".contains($0) }).map { $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }
         return words.isEmpty ? siteName : words.joined(separator: " ")

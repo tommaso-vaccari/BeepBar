@@ -222,13 +222,13 @@ struct AccountFooter: View {
     let closeSettings: () -> Void
     let requestSignOut: () -> Void
 
-    /// The only account email known locally is the one Recordings holds for the signed-in
-    /// account (Polimi with Recordings on). Fetching the WeBeep profile is a network call, out of
-    /// scope here, so other users see the site name until the user's name is read (layer 4).
+    /// The name comes from `accountFullName` (layer 4), else from the one account email known
+    /// locally, the one Recordings holds for the signed-in account (Polimi with Recordings on),
+    /// else the site name.
     private var email: String? { recordings.isEnabled ? recordings.confirmedEmail?.value : nil }
     private var signedIn: Bool { authentication.hasStoredCredential }
     private var siteName: String { authentication.selectedSite.platformName }
-    private var name: String { AccountPresentation.displayName(email: email, siteName: siteName) }
+    private var name: String { AccountPresentation.displayName(fullName: authentication.accountFullName, email: email, siteName: siteName) }
     private var settingsOpen: Bool { router.page == .settings }
 
     private var status: AccountPresentation.Status {

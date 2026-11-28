@@ -15,7 +15,6 @@ struct HomePage: View {
     @State private var organizingCourse: RemoteCourseSummary?
     @State private var editingCourseID: Int64?
     @State private var query = ""
-    @FocusState private var searchFocused: Bool
 
     // The status card stays put; only the course list scrolls, inside its own box that takes
     // whatever height the window leaves.
@@ -29,6 +28,9 @@ struct HomePage: View {
                 .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(BeepbarStyle.pagePadding)
+        // The search field is the window's toolbar field. It stays visible while a query is
+        // active, so a filter can never linger unseen.
+        .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca corsi", "Search courses"), isShown: authentication.courses.count > 6 || !query.isEmpty))
         // A sync makes renames impossible; drop a pending edit instead of resurrecting it later.
         .onChange(of: authentication.isSyncActive) { _, active in
             if active { editingCourseID = nil }
@@ -61,8 +63,6 @@ struct HomePage: View {
             // (`BeepbarShellView`); only the controls stay here.
             HStack(spacing: 8) {
                 Spacer(minLength: 8)
-                // Stays visible while a query is active, so a filter can never linger unseen.
-                if authentication.courses.count > 6 || !query.isEmpty { searchField }
                 refreshButton
             }
             if let error = authentication.courseLoadError {
@@ -181,34 +181,6 @@ struct HomePage: View {
             }
         }
         .frame(minHeight: 140)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(tr("Cerca corsi", "Search courses"), text: $query)
-                .textFieldStyle(.plain)
-                .focused($searchFocused)
-                // Esc first clears what was typed, then lets go of the field, like the search
-                // fields in Finder and Mail. Without it Esc did nothing at all.
-                .onExitCommand {
-                    if query.isEmpty { searchFocused = false } else { query = "" }
-                }
-            if !query.isEmpty {
-                // The click has already ended editing (`ConfigurationWindow`); clearing usually
-                // comes before typing a new search, so the cursor goes back in, as in Finder.
-                Button { query = ""; searchFocused = true } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.tertiary)
-                    .accessibilityLabel(tr("Cancella ricerca", "Clear search"))
-            }
-        }
-        .font(.callout)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .frame(width: 200)
-        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-        .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
     }
 
     private var refreshButton: some View {

@@ -693,7 +693,6 @@ struct CourseRecordings: View {
     @State private var selection: String?
     /// The linked lesson whose deletion waits for the student's confirmation (#286).
     @State private var deleting: RecmanRecording?
-    @FocusState private var searchFocused: Bool
     /// The pane's rows and week sections (#100). The pane observes the whole controller, so its
     /// `body` runs again when a spinner flips, a row starts opening or another course's listing
     /// arrives; the search and the grouping by week (a calendar lookup per recording) are redone
@@ -743,6 +742,8 @@ struct CourseRecordings: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // The search field is the window's toolbar field (`BeepbarShellView` hosts the toolbar).
+        .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni", "Search lessons"))
         .sheet(isPresented: $addingLesson) {
             AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
 #if DEBUG
@@ -804,7 +805,6 @@ struct CourseRecordings: View {
         // in the reader's closure, so a progress tick re-compares the same storage (#209).
         let bulkRecordings = listing?.recordings.map(combined)
         return HStack(spacing: 12) {
-            searchField
             Spacer(minLength: 0)
             if let key {
                 WatchProgressReader(recordings: recordings) { progress in
@@ -866,30 +866,6 @@ struct CourseRecordings: View {
         var parts = [year, RecordingsPresentation.recordingCount(list.count + manual.count).text].filter { !$0.isEmpty }
         if minutes > 0 { parts.append(RecordingsPresentation.durationText(minutes: minutes)) }
         return parts.joined(separator: " · ")
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(tr("Cerca lezioni", "Search lessons"), text: $query)
-                .textFieldStyle(.plain)
-                .focused($searchFocused)
-                .onExitCommand {
-                    if query.isEmpty { searchFocused = false } else { query = "" }
-                }
-            if !query.isEmpty {
-                Button { query = ""; searchFocused = true } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.tertiary)
-                    .accessibilityLabel(tr("Cancella ricerca", "Clear search"))
-            }
-        }
-        .font(.callout)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .frame(minWidth: 120, maxWidth: 280)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5))
     }
 
     private var content: some View {
@@ -1153,9 +1129,6 @@ private struct WatchlistRecordings: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
             HStack(spacing: 12) {
-                TextField(tr("Cerca lezioni o corsi", "Search lessons or courses"), text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(minWidth: 120, maxWidth: 280)
                 Spacer(minLength: 0)
                 Button(action: beginManualLesson) { Image(systemName: "plus") }
                     .buttonStyle(.borderless)
@@ -1243,6 +1216,7 @@ private struct WatchlistRecordings: View {
 #endif
         }
 #if DEBUG
+        .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni o corsi", "Search lessons or courses"))
         .onAppear { RecordingsPageProbes.beginManualLesson = beginManualLesson }
         .onDisappear { RecordingsPageProbes.beginManualLesson = nil }
 #endif

@@ -139,6 +139,7 @@ struct ShellNavigationTests {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let authentication = WeBeepAuthenticationController(testRootURL: root)
+        authentication.setCoursesForTesting((1...12).map { RemoteCourseSummary(id: Int64($0), shortName: "\($0)", displayName: "Corso \($0)", isVisible: true, startDate: nil, endDate: nil) })
         let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
         window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
@@ -162,8 +163,11 @@ struct ShellNavigationTests {
     @Test func theWindowTitleFollowsThePage() throws {
         let (window, router, _, root) = try open()
         defer { window.close(); try? FileManager.default.removeItem(at: root) }
-        // The first page's title is applied by AppKit once the window is on screen; an invisible
-        // window that was never activated keeps its set title until the page changes.
+        // At first open, before any page change: the page's title and its subtitle, not the app name.
+        #expect(window.title == "Corsi")
+        #expect(window.subtitle == "1 di 12 sincronizzati")
+        #expect(window.toolbar != nil, "the hosted window needs a real toolbar for the title, items and search")
+        #expect(window.toolbarStyle == .unified)
         router.go(.activity)
         settle { window.title == "Attività" }
         #expect(window.title == "Attività")

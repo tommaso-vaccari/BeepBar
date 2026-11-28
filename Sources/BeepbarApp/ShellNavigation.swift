@@ -141,6 +141,16 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         pageBeforeSettings = nil
     }
 
+    /// The title the window shows for the current page (a Settings section's name inside Settings).
+    func windowTitle(isPolimi: Bool, showsRecordings: Bool) -> String {
+        Self.windowTitle(page: page, section: settingsSection, isPolimi: isPolimi, showsRecordings: showsRecordings)
+    }
+
+    nonisolated static func windowTitle(page: ShellPage, section: SettingsSection, isPolimi: Bool, showsRecordings: Bool) -> String {
+        let shown = ShellPage.shown(page, showsRecordings: showsRecordings)
+        return shown == .settings ? SettingsSection.shown(section, isPolimi: isPolimi).title : shown.title
+    }
+
     /// Back to the initial state when the window closes.
     func reset() {
         page = .home
@@ -231,5 +241,21 @@ enum AccountPresentation {
     /// Sign Out is disabled while any of these is going on, as Settings always did.
     nonisolated static func signOutDisabled(isSyncActive: Bool, isLoadingCourses: Bool, isVerifying: Bool, isAuthenticating: Bool) -> Bool {
         isSyncActive || isLoadingCourses || isVerifying || isAuthenticating
+    }
+}
+
+/// The window toolbar's search field, shown only when `isShown` (Courses has it only with more
+/// than six courses). `.searchable` can't be conditional on its own, hence the modifier.
+struct ToolbarSearch: ViewModifier {
+    @Binding var text: String
+    let prompt: String
+    let isShown: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if isShown {
+            content.searchable(text: $text, placement: .toolbar, prompt: prompt)
+        } else {
+            content
+        }
     }
 }

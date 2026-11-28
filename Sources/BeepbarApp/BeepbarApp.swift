@@ -375,7 +375,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// Builds the window `show` opens, apart from its delegate and saved frame, so tests can host
     /// the real shell in exactly this window.
     static func makeWindow(authentication: WeBeepAuthenticationController, router: ShellRouter) -> ConfigurationWindow {
-        makeWindow(content: BeepbarShellView(authentication: authentication, recordings: authentication.recordings, router: router))
+        let window = makeWindow(content: BeepbarShellView(authentication: authentication, recordings: authentication.recordings, router: router))
+        // SwiftUI bridges `.navigationTitle` to the window only once it has a change to apply (a
+        // window that is not yet key keeps "Untitled"), so the first title is set here, the same
+        // one the shell computes. The app name is never the title: the page's is.
+        window.title = router.windowTitle(isPolimi: authentication.selectedSite.university == .polimi, showsRecordings: authentication.recordings.isEnabled)
+        return window
     }
 
     /// Shared window chrome and hosting options for the real app and isolated performance shell.
@@ -384,8 +389,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // Only let SwiftUI enforce the minimum size; otherwise the window keeps resizing
         // itself to the content's ideal size on every page switch.
         controller.sizingOptions = [.minSize]
+        // SwiftUI's `.navigationTitle`, `.navigationSubtitle`, `.toolbar` and `.searchable` reach the
+        // window through scene bridging: it creates the window's NSToolbar and sets its title.
+        controller.sceneBridgingOptions = [.title, .toolbars]
         let window = ConfigurationWindow(contentViewController: controller)
-        window.title = "BeepBar"
+        window.toolbarStyle = .unified
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .visible
@@ -484,13 +492,17 @@ final class ConfigurationWindow: NSWindow {
         // Before dispatching, so the click still reaches its target: the switch still toggles,
         // the button still fires, and the field has already let go when it does.
         if event.type == .leftMouseDown,
-           Self.clickEndsTextEditing(firstResponder: firstResponder, clickedView: contentView?.hitTest(event.locationInWindow)) {
+           Self.clickEndsTextEditing(firstResponder: firstResponder, clickedView: hitView(at: event.locationInWindow)) {
             makeFirstResponder(nil)
         }
         isDispatchingEvent = true
         defer { isDispatchingEvent = false }
         super.sendEvent(event)
     }
+
+    /// The view under `point`, searched from the theme frame so the toolbar's search field (outside
+    /// the content view) counts as text: a click inside it must not end its editing.
+    func hitView(at point: NSPoint) -> NSView? { contentView?.superview?.hitTest(point) }
 
     /// Whether `firstResponder` is the shared field editor, that is a text field is being edited.
     static func isEditingText(firstResponder: NSResponder?) -> Bool {

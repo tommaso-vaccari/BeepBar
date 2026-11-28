@@ -61,7 +61,7 @@ struct BeepbarShellView: View {
         }
         .id(shownPage)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .navigationTitle(shownPage == .settings ? shownSection.title : shownPage.title)
+        .navigationTitle(ShellRouter.windowTitle(page: shownPage, section: shownSection, isPolimi: isPolimi, showsRecordings: showsRecordings))
         .navigationSubtitle(subtitle)
         .toolbar {
             if shownPage == .settings {

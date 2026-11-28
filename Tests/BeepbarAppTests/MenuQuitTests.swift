@@ -28,6 +28,11 @@ struct MenuQuitTests {
         var drainedWhenTerminated: Bool?
         await controller.performMenuQuit { drainedWhenTerminated = controller.menuQuitDrained }
         #expect(drainedWhenTerminated == true)
+        // A second request while the first is in progress (or done) is refused by
+        // `prepareForMenuQuit`, and a refused drain never terminates.
+        var terminatedAgain = false
+        await controller.performMenuQuit { terminatedAgain = true }
+        #expect(!terminatedAgain, "a refused drain must not call terminate")
     }
 
     /// A sync that stops when cancelled lets "Esci" go ahead as soon as it has stopped, not after

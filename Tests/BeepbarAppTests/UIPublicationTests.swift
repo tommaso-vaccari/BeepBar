@@ -39,7 +39,7 @@ extension ProbeHostedUI {
         }
         var controller: WeBeepAuthenticationController { fixture.controller }
 
-        init(_ kind: PageKind, scenario name: String) async throws {
+        init(_ kind: PageKind, scenario name: String, withSidebar: Bool = false) async throws {
             self.kind = kind
             let scenario = try UIFixtureScenario(arguments: ["--scenario", name, "--report", "/tmp/ui-fixture-unused-\(UUID().uuidString).json"])
             fixture = try await UIFixture.make(scenario)
@@ -52,7 +52,14 @@ extension ProbeHostedUI {
                 RecordingsPageProbes.row = { _ in counter.values["RecordingRow", default: 0] += 1 }
                 RecordingsPageProbes.sidebarRow = { _, _ in counter.values["SidebarCourseRow", default: 0] += 1 }
             }
+            let controller = fixture.controller
             let root: AnyView = switch kind {
+            case .courses where withSidebar:
+                // The shell's sidebar beside the page, as the window has them, to count its bodies.
+                AnyView(HStack(spacing: 0) {
+                    ShellSidebar(authentication: controller, recordings: controller.recordings, router: ShellRouter(), open: { _ in }, select: { _ in }, closeSettings: {}, requestSignOut: {}).frame(width: 260)
+                    HomePage(authentication: controller, open: { _ in })
+                })
             case .courses: AnyView(HomePage(authentication: fixture.controller, open: { _ in }))
             case .recordings: AnyView(RecordingsPage(authentication: fixture.controller, recordings: fixture.controller.recordings))
             }
@@ -182,9 +189,10 @@ extension ProbeHostedUI {
     /// as by the same run with no event at all (its own begin and end), and the page body is not
     /// evaluated more. Mutation: publish a controller property from `progressAccepted` (as a
     /// progress counter would if it lived on the controller) and the burst publishes more than
-    /// the empty run.
+    /// the empty run. The shell's sidebar sits beside the page, and its body must not run more
+    /// for the burst either (it reads the same controller; progress lives in its own store).
     @Test(.timeLimit(.minutes(2))) func progressEventsDoNotRerenderTheCourseList() async throws {
-        let page = try await Hosted(.courses, scenario: "courses-100")
+        let page = try await Hosted(.courses, scenario: "courses-100", withSidebar: true)
         defer { page.close() }
         try await page.loaded()
         let empty = try await Self.measure(page) { _ in await UIFixtureProgressBurst.run(page.controller, events: 0) }
@@ -193,6 +201,8 @@ extension ProbeHostedUI {
         #expect(empty.controllerPublications > 0, "the empty run published nothing: the baseline would prove nothing")
         #expect(burst.controllerPublications == empty.controllerPublications, "\(burst.controllerPublications) controller publications for the burst against \(empty.controllerPublications) for the same run without events")
         #expect(burst.bodies["HomePage", default: 0] <= empty.bodies["HomePage", default: 0] + 1, "HomePage body ran \(burst.bodies["HomePage", default: 0]) times against \(empty.bodies["HomePage", default: 0])")
+        #expect(empty.bodies["ShellSidebar", default: 0] > 0, "the sidebar never rendered: the comparison would prove nothing")
+        #expect(burst.bodies["ShellSidebar", default: 0] <= empty.bodies["ShellSidebar", default: 0] + 1, "ShellSidebar body ran \(burst.bodies["ShellSidebar", default: 0]) times against \(empty.bodies["ShellSidebar", default: 0])")
         // The progress line's own store is what the burst moves.
         #expect(burst.progressPublications > empty.progressPublications)
     }

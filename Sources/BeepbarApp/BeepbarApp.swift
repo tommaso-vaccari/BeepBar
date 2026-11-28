@@ -332,7 +332,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         return NSRect(x: frame.minX, y: frame.maxY - height, width: width, height: height)
     }
 
-    func show(_ authentication: WeBeepAuthenticationController, page: ShellPage? = nil) {
+    func show(_ authentication: WeBeepAuthenticationController, page: ShellPage? = nil, section: SettingsSection? = nil) {
         BeepbarLog.lifecycle.notice("Configuration window requested")
         self.authentication = authentication
         if window?.isKeyWindow != true {
@@ -343,7 +343,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         // Onboarding ignores the page (it shows onboarding anyway), and keeping it would land the user
         // on, say, Conflitti once onboarding ends instead of Corsi.
-        if let page, !authentication.needsOnboarding { router.go(page) }
+        router.apply(page: page, section: section, needsOnboarding: authentication.needsOnboarding)
         // Activate before ordering the window in: with macOS 14+ cooperative activation the
         // deprecated `activate(ignoringOtherApps:)` is ignored, which left the window open but
         // inactive, so the first click only activated the app and seemed to do nothing.
@@ -379,7 +379,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // SwiftUI bridges `.navigationTitle` to the window only once it has a change to apply (a
         // window that is not yet key keeps "Untitled"), so the first title is set here, the same
         // one the shell computes. The app name is never the title: the page's is.
-        window.title = router.windowTitle(isPolimi: authentication.selectedSite.university == .polimi, showsRecordings: authentication.recordings.isEnabled)
+        window.title = router.windowTitle(isPolimi: authentication.selectedSite.university == .polimi, showsRecordings: authentication.recordings.isEnabled, needsOnboarding: authentication.needsOnboarding)
         return window
     }
 

@@ -3,7 +3,8 @@ import BeepbarCore
 
 /// One section of Settings, in the window's detail column (the sidebar lists the sections, see
 /// `SettingsSection`). Every control, footer, dialog and disabled rule is the one the single
-/// Settings page had; only the grouping changed.
+/// Settings page had, except that the Terminal section's command now follows the running app's
+/// location (`TerminalSettingsSection.command`); the rest is only grouped into sections.
 struct SettingsPage: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     let section: SettingsSection
@@ -105,7 +106,7 @@ struct SettingsPage: View {
                 Button(tr("Verifica", "Verify")) { authentication.validateConnection() }
                     .disabled(!authentication.hasStoredCredential || authentication.isVerifying || authentication.isAuthenticating)
                 if AccountPresentation.showsSignOut(hasStoredCredential: authentication.hasStoredCredential) {
-                    Button(tr("Disconnetti…", "Disconnect…")) { requestSignOut() }
+                    Button(tr("Disconnetti…", "Sign Out…")) { requestSignOut() }
                         .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses, isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating))
                 }
                 if AccountPresentation.showsSignIn(accountState: authentication.accountState) {
@@ -546,8 +547,8 @@ struct SignOutConfirmation: ViewModifier {
     @Binding var isPresented: Bool
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Disconnect the \(authentication.selectedSite.platformName) account?"), isPresented: $isPresented, titleVisibility: .visible) {
-            Button(tr("Disconnetti", "Disconnect"), role: .destructive) { authentication.signOut() }
+        content.confirmationDialog(tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Sign out of the \(authentication.selectedSite.platformName) account?"), isPresented: $isPresented, titleVisibility: .visible) {
+            Button(tr("Disconnetti", "Sign Out"), role: .destructive) { authentication.signOut() }
             Button(tr("Annulla", "Cancel"), role: .cancel) {}
         } message: {
             Text(tr("Il token salvato viene eliminato da questo Mac. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul Mac.", "The saved token is removed from this Mac. The materials folder, sync database and saved study choices remain on this Mac."))
@@ -558,7 +559,16 @@ struct SignOutConfirmation: ViewModifier {
 /// Settings > Terminal: read-only. The one command that makes the app's built-in terminal API
 /// available as `beepbar` (README, "Agent ready"), with a Copy button and the reference link.
 struct TerminalSettingsSection: View {
-    static let command = "mkdir -p ~/.local/bin && ln -s /Applications/Beepbar.app/Contents/MacOS/Beepbar ~/.local/bin/beepbar"
+    /// The command for the app running now, wherever it is installed (`Bundle.main`, not a
+    /// hard-coded /Applications). `ln -sf` so running it again after moving or updating the app
+    /// replaces the old link instead of failing. The path is single-quoted for the shell.
+    static var command: String { command(bundlePath: Bundle.main.bundlePath) }
+
+    nonisolated static func command(bundlePath: String) -> String {
+        let executable = bundlePath + "/Contents/MacOS/Beepbar"
+        let quoted = "'" + executable.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return "mkdir -p ~/.local/bin && ln -sf \(quoted) ~/.local/bin/beepbar"
+    }
     static let documentation = URL(string: "https://github.com/tommaso-vaccari/BeepBar/blob/main/docs/cli.md")!
 
     var body: some View {

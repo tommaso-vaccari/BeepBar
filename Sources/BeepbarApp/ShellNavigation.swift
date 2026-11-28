@@ -142,13 +142,24 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
 
     /// The title the window shows for the current page (a Settings section's name inside Settings).
-    func windowTitle(isPolimi: Bool, showsRecordings: Bool) -> String {
-        Self.windowTitle(page: page, section: settingsSection, isPolimi: isPolimi, showsRecordings: showsRecordings)
+    func windowTitle(isPolimi: Bool, showsRecordings: Bool, needsOnboarding: Bool = false) -> String {
+        Self.windowTitle(page: page, section: settingsSection, isPolimi: isPolimi, showsRecordings: showsRecordings, needsOnboarding: needsOnboarding)
     }
 
-    nonisolated static func windowTitle(page: ShellPage, section: SettingsSection, isPolimi: Bool, showsRecordings: Bool) -> String {
+    /// While onboarding the window is not "Corsi" (there is no course list yet): it carries the
+    /// app's own name.
+    nonisolated static func windowTitle(page: ShellPage, section: SettingsSection, isPolimi: Bool, showsRecordings: Bool, needsOnboarding: Bool = false) -> String {
+        if needsOnboarding { return "BeepBar" }
         let shown = ShellPage.shown(page, showsRecordings: showsRecordings)
         return shown == .settings ? SettingsSection.shown(section, isPolimi: isPolimi).title : shown.title
+    }
+
+    /// What a request to show the window does to the router: nothing while onboarding (it shows
+    /// onboarding anyway, and keeping the page would land the user on, say, Conflitti once it ends);
+    /// otherwise the page, and the Settings section when one is named.
+    func apply(page requested: ShellPage?, section: SettingsSection?, needsOnboarding: Bool) {
+        guard let requested, !needsOnboarding else { return }
+        go(requested, section: section)
     }
 
     /// Back to the initial state when the window closes.

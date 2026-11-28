@@ -90,9 +90,10 @@ import BeepbarCore
         #expect(page.searchField.stringValue == "a")
     }
 
-    /// Esc in the toolbar's search field clears the query, and then (the same press or a second
-    /// one) lets go of the field. The system field does both in one press when the window isn't
-    /// key, which is how tests run it; the old page field kept the cursor after the first.
+    /// Esc in the toolbar's search field clears the query and lets go of the field in the same
+    /// press. That is the system field's behavior when the window isn't key, which is how tests
+    /// run it (a key window may differ: not verifiable here); the old page field kept the cursor
+    /// after the first press.
     @Test func escapeClearsTheQueryThenLetsGo() throws {
         let page = try OpenPage()
         defer { page.close() }
@@ -101,8 +102,8 @@ import BeepbarCore
         #expect(page.eventually { page.searchField.stringValue == "c" }, "precondition: typing reaches the field")
         page.press("\u{1b}", keyCode: 53)
         #expect(page.eventually { page.searchField.stringValue.isEmpty })
-        if page.searchIsFocused { page.press("\u{1b}", keyCode: 53) }
-        #expect(page.eventually { !page.searchIsFocused })
+        // Pinned as observed: one Esc does both (clears and lets go). A second press is not needed.
+        #expect(page.eventually { !page.searchIsFocused }, "one Esc must release the field")
     }
 
     /// The decision on its own, including the cases the page doesn't reach: with no editing going

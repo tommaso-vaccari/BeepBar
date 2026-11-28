@@ -1171,6 +1171,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseListFreshness = courses.isEmpty ? .unknown : .current
     }
 
+    /// Puts the controller in the first-run state, so the window shows onboarding.
+    func setNeedsOnboardingForTesting(_ value: Bool) { needsOnboarding = value }
+
     /// Waits for every read, save or deletion of the saved course list issued so far.
     func waitForCourseListWriteForTesting() async { await courseListIO?.value }
 
@@ -2126,7 +2129,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         case .signIn: startLogin()
         case .retryCredentialStorage: validateConnection()
         case .retryRecovery: retryRecovery()
-        case .openSettings: ConfigurationWindowController.shared.show(self, page: .settings)
+        case .openSettings: ConfigurationWindowController.shared.show(self, page: .settings, section: .general)
         case .synchronize: synchronizeNow()
         }
     }

@@ -124,6 +124,36 @@ struct ShellNavigationTests {
         #expect(ConfigurationWindowController.enlarged(big, toAtLeast: minimum) == big)
     }
 
+    /// "Open Settings" from the menu bar lands on General (the folder control), not on whatever
+    /// section was last open; a request without a section keeps the section; onboarding ignores
+    /// the request. Fails if `show` stops passing the section through to `router.go`.
+    @MainActor @Test func openSettingsRequestLandsOnTheNamedSection() {
+        let router = ShellRouter()
+        router.settingsSection = .account
+        router.apply(page: .settings, section: .general, needsOnboarding: false)
+        #expect(router.page == .settings && router.settingsSection == .general)
+        router.settingsSection = .privacy
+        router.apply(page: .conflicts, section: nil, needsOnboarding: false)
+        #expect(router.page == .conflicts && router.settingsSection == .privacy)
+        let onboarding = ShellRouter()
+        onboarding.apply(page: .settings, section: .general, needsOnboarding: true)
+        #expect(onboarding.page == .home, "onboarding shows onboarding, whatever was asked")
+    }
+
+    /// While onboarding the window is titled with the app's name, never "Corsi".
+    @Test func onboardingIsNotTitledCorsi() {
+        #expect(ShellRouter.windowTitle(page: .home, section: .general, isPolimi: false, showsRecordings: false, needsOnboarding: true) == "BeepBar")
+        #expect(ShellRouter.windowTitle(page: .home, section: .general, isPolimi: false, showsRecordings: false) == "Corsi")
+    }
+
+    /// The Terminal command follows the running app's location and quotes it, and uses `ln -sf`
+    /// so a second run replaces an old link.
+    @Test func terminalCommandFollowsTheBundlePath() {
+        #expect(TerminalSettingsSection.command(bundlePath: "/Users/me/Apps/My Beep's.app")
+            == "mkdir -p ~/.local/bin && ln -sf '/Users/me/Apps/My Beep'\\''s.app/Contents/MacOS/Beepbar' ~/.local/bin/beepbar")
+        #expect(TerminalSettingsSection.command(bundlePath: "/Applications/Beepbar.app").contains("ln -sf '/Applications/Beepbar.app/Contents/MacOS/Beepbar'"))
+    }
+
     @Test func lecturesToWatchCount() {
         #expect(RecordingsPresentation.lecturesToWatchCount(summary: nil) == 0)
         #expect(RecordingsPresentation.lecturesToWatchCount(summary: CourseWatchSummary(done: 1, total: 4, remainingMinutes: 1, unknownDurationCount: 0)) == 3)
@@ -160,6 +190,27 @@ struct ShellNavigationTests {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
+    /// The window opened for onboarding is not titled "Corsi", at first open and after the page
+    /// change that follows onboarding it is.
+    @Test func theOnboardingWindowIsNotTitledCorsi() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let authentication = WeBeepAuthenticationController(testRootURL: root)
+        authentication.setNeedsOnboardingForTesting(true)
+        let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: ShellRouter())
+        defer { window.close() }
+        window.alphaValue = 0
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        #expect(window.title == "BeepBar")
+        #expect(window.title != "Corsi")
+        authentication.setNeedsOnboardingForTesting(false)
+        settle { window.title == "Corsi" }
+        #expect(window.title == "Corsi", "after onboarding the window carries the page's title")
+    }
+
     @Test func theWindowTitleFollowsThePage() throws {
         let (window, router, _, root) = try open()
         defer { window.close(); try? FileManager.default.removeItem(at: root) }
@@ -188,11 +239,12 @@ struct ShellNavigationTests {
     @Test func theAccountFooterHasItsMenuAndTheGear() throws {
         let (window, _, _, root) = try open()
         defer { window.close(); try? FileManager.default.removeItem(at: root) }
-        settle { false }
         func views(_ view: NSView, where match: (NSView) -> Bool) -> [NSView] {
             (match(view) ? [view] : []) + view.subviews.flatMap { views($0, where: match) }
         }
         let frameRoot = try #require(window.contentView?.superview)
+        // Until the footer's two controls are laid out, rather than a fixed wait.
+        settle { views(frameRoot) { String(describing: type(of: $0)) == "KeyViewProxy" && $0.frame.width > 100 }.isEmpty == false }
         let column = try #require(views(frameRoot) { String(describing: type(of: $0)).contains("SidebarStyleContext") }.first,
                                   "the sidebar column hosting view moved: re-check this test")
         let proxies = views(column) { String(describing: type(of: $0)) == "KeyViewProxy" }

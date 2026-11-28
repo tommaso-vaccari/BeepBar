@@ -25,6 +25,7 @@ struct BeepbarShellView: View {
         if authentication.needsOnboarding {
             OnboardingView(authentication: authentication)
                 .frame(minWidth: 680, minHeight: 500)
+                .navigationTitle(ShellRouter.windowTitle(page: shownPage, section: shownSection, isPolimi: isPolimi, showsRecordings: showsRecordings, needsOnboarding: true))
         } else {
             NavigationSplitView {
                 ShellSidebar(authentication: authentication, recordings: recordings, router: router,

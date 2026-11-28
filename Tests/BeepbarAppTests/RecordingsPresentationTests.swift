@@ -49,20 +49,12 @@ struct RecordingsPresentationTests {
         let archive = counts(done: 7, total: 10)
         let linked = counts(done: 1, total: 3)
         let listing = RecordingsListing(recordings: [recording("a", "2026-10-01T10:00:00Z")])
-        #expect(RecordingsPresentation.courseSubtitle(for: listing, summary: nil, linked: linked) == "4 registrazioni · 2 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: RecordingsListing(recordings: []), summary: nil, linked: linked) == "3 registrazioni · 2 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: nil, summary: nil, linked: linked) == "3 registrazioni · 2 da guardare")
         #expect(RecordingsPresentation.lecturesToWatchText(summary: archive, linked: linked) == BilingualText("5 da guardare", "5 to watch"))
         #expect(RecordingsPresentation.lecturesToWatchText(summary: counts(done: 10, total: 10), linked: counts(done: 3, total: 3)) == nil)
         #expect(RecordingsPresentation.lecturesToWatchText(summary: archive, linked: nil) == BilingualText("3 da guardare", "3 to watch"))
-        #expect(RecordingsPresentation.courseSubtitle(for: listing) == "1 registrazione")
         // While the archive loads or fails, its state is said beside the lessons, not over them.
         var loading = RecordingsListing(); loading.isLoading = true
         var failed = RecordingsListing(); failed.problem = .unavailable
-        #expect(RecordingsPresentation.courseSubtitle(for: loading, summary: nil, linked: linked) == "3 registrazioni · Caricamento… · 2 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: failed, summary: nil, linked: linked) == "3 registrazioni · Non disponibile · 2 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: loading) == "Caricamento…")
-        #expect(RecordingsPresentation.courseSubtitle(for: failed) == "Non disponibile")
     }
 
 
@@ -96,7 +88,7 @@ struct RecordingsPresentationTests {
     /// lecture is announced as "1 nuova", never "1 registrazioni" / "1 nuove". Checked through
     /// `BilingualText` for both languages; the subtitle in the tests' Italian default proves the
     /// sidebar uses the helper. Mutation: always pass the plural to `italianCount`, or put the
-    /// old `tr("\(count) registrazioni", …)` back in `courseSubtitle`, and the 1 cases fail.
+    /// old `tr("\(count) registrazioni", …)` back in `recordingCount`, and the 1 cases fail.
     @Test func countsUseTheItalianSingularForOne() {
         #expect(italianCount(0, "registrazione", "registrazioni") == "0 registrazioni")
         #expect(italianCount(1, "registrazione", "registrazioni") == "1 registrazione")
@@ -111,9 +103,6 @@ struct RecordingsPresentationTests {
         #expect(RecordingsPresentation.newCountLabel(2) == BilingualText("2 nuove", "2 new"))
 
         let one = recording("a", "2026-10-01T10:00:00Z")
-        #expect(RecordingsPresentation.courseSubtitle(for: RecordingsListing(recordings: [one])) == "1 registrazione")
-        #expect(RecordingsPresentation.courseSubtitle(for: RecordingsListing(recordings: [one, recording("b", "2026-10-02T10:00:00Z")])) == "2 registrazioni")
-        #expect(RecordingsPresentation.courseSubtitle(for: RecordingsListing(recordings: [])) == "Nessuna registrazione")
     }
 
     @Test func sidebarExcludesDisabledCoursesInBothSections() {
@@ -258,20 +247,6 @@ struct RecordingsPresentationTests {
 
 
 extension RecordingsPresentationTests {
-
-    /// Guards #238: the sidebar hides the new-lectures badge of the course whose list is open
-    /// (its dots stay in the list until the student leaves it) and of no other course; with the
-    /// Watchlist open every badge shows. Mutation: return `count` always and the open case fails.
-    @Test func sidebarHidesTheBadgeOfTheOpenCourseOnly() throws {
-        let open = try #require(RecmanCourseKey(courseCode: "058167", academicYear: 2026))
-        let other = try #require(RecmanCourseKey(courseCode: "052499", academicYear: 2026))
-        let sameCodeOtherYear = try #require(RecmanCourseKey(courseCode: "058167", academicYear: 2025))
-        #expect(RecordingsPresentation.sidebarNewCount(3, rowKey: open, openKey: open) == 0)
-        #expect(RecordingsPresentation.sidebarNewCount(3, rowKey: other, openKey: open) == 3)
-        #expect(RecordingsPresentation.sidebarNewCount(3, rowKey: sameCodeOtherYear, openKey: open) == 3)
-        #expect(RecordingsPresentation.sidebarNewCount(3, rowKey: open, openKey: nil) == 3)
-        #expect(RecordingsPresentation.sidebarNewCount(0, rowKey: other, openKey: open) == 0)
-    }
 
     /// Guards the #238 review's P0 from the page side: with no Polimi session and an empty
     /// Watchlist the page is the full sign-in screen, so no course pane (and no open course) is

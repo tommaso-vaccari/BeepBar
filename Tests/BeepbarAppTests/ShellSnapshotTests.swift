@@ -73,3 +73,36 @@ import Testing
         return rep.representation(using: .png, properties: [:])
     }
 }
+
+/// The Recordings Watchlist registers its search in the window's toolbar (it once sat inside
+/// `#if DEBUG`, so release builds had none). Hosted in a real invisible configuration window,
+/// because only a window has a toolbar to receive it. Fails if the `.searchable` modifier is
+/// removed; the Debug-only gating itself cannot be seen from a Debug test run, the modifier now
+/// being outside `#if DEBUG` is what fixes that.
+@MainActor @Suite(.serialized) struct WatchlistToolbarSearchTests {
+    @Test(.timeLimit(.minutes(2))) func theWatchlistRegistersAToolbarSearch() async throws {
+        _ = NSApplication.shared
+        let scenario = try UIFixtureScenario(arguments: ["--scenario", "recordings-1000", "--report", "/tmp/ui-fixture-unused-\(UUID().uuidString).json"])
+        let fixture = try await UIFixture.make(scenario)
+        defer { fixture.dispose() }
+        let authentication = fixture.controller
+        authentication.recordings.selectDestination(.watchlist)
+        let router = ShellRouter()
+        router.go(.recordings)
+        let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
+        defer { window.close() }
+        window.alphaValue = 0
+        window.setContentSize(ConfigurationWindowController.defaultContentSize)
+        window.orderFront(nil)
+        func find(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable, field.placeholderString == "Cerca lezioni o corsi" { return field }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        var found: NSTextField?
+        for _ in 0..<100 where found == nil {
+            try await Task.sleep(for: .milliseconds(50))
+            if let frame = window.contentView?.superview { found = find(frame) }
+        }
+        #expect(found != nil, "the Watchlist must put its search in the toolbar")
+    }
+}

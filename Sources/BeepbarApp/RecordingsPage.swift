@@ -114,21 +114,6 @@ enum RecordingsPresentation {
         BilingualText(italianCount(count, "registrazione", "registrazioni"), englishCount(count, "recording", "recordings"))
     }
 
-    /// The new-lectures badge's colours: white on the accent colour, inverted on the selected
-    /// row, whose background is the accent colour (`NewCountBadge`).
-    static func newCountColors(onSelectedRow: Bool) -> (text: Color, fill: Color) {
-        onSelectedRow ? (.accentColor, .white) : (.white, .accentColor)
-    }
-
-    /// The new-lectures badge a sidebar row shows (#238): none on the course whose list is open,
-    /// whose new lectures keep their dots in the list and become read when the student leaves it
-    /// (`RecordingsController.leaveOpenCourse`). The Watchlist being open counts as no course.
-    /// Compared by archive key, not WeBeep course id: two synced courses with the same code and
-    /// year share one listing, so they are open (and left) together.
-    nonisolated static func sidebarNewCount(_ count: Int, rowKey: RecmanCourseKey, openKey: RecmanCourseKey?) -> Int {
-        rowKey == openKey ? 0 : count
-    }
-
     /// Whether the page shows its two panes (sidebar and course or Watchlist) rather than the
     /// full-page sign-in. Without a session the saved Watchlist is still worth showing; with
     /// none, there is nothing to show but the invitation to sign in. The course pane is on screen
@@ -282,35 +267,6 @@ enum RecordingsPresentation {
     /// VoiceOver's label of the sidebar badge counting new lectures: "1 nuova" / "3 nuove" (#195).
     static func newCountLabel(_ count: Int) -> BilingualText {
         BilingualText(italianCount(count, "nuova", "nuove"), "\(count) new")
-    }
-
-    /// The sidebar course row's third line: the recording count, or what the listing is doing,
-    /// then the lectures left to watch when there are any (`lecturesToWatchText`), e.g.
-    /// "30 registrazioni · 3 da guardare". The lectures left come from the saved summary, so
-    /// they show before the listing loads (then alone).
-    ///
-    /// `linked`: the course's lessons added by link, counted with the archive's recordings: one
-    /// course, one list (#289). Without a loaded archive listing they still count, so a course
-    /// whose archive is loading, unavailable or has no key doesn't read "No recordings" over
-    /// lessons the student can see.
-    static func courseSubtitle(for listing: RecordingsListing?, summary: CourseWatchSummary? = nil, linked: CourseWatchSummary? = nil) -> String {
-        let linkedCount = linked?.total ?? 0
-        let state: String?
-        if let count = listing?.recordings?.count {
-            state = count + linkedCount == 0 ? tr("Nessuna registrazione", "No recordings") : recordingCount(count + linkedCount).text
-        } else if listing?.isLoading == true || listing?.problem != nil {
-            // The archive's state is said beside the lessons that are already known, never in
-            // place of them: "2 registrazioni · Caricamento…".
-            let archive = listing?.isLoading == true ? tr("Caricamento…", "Loading…") : tr("Non disponibile", "Unavailable")
-            state = linkedCount > 0 ? "\(recordingCount(linkedCount).text) · \(archive)" : archive
-        } else if linkedCount > 0 {
-            state = recordingCount(linkedCount).text
-        } else {
-            state = nil
-        }
-        let parts = [state, lecturesToWatchText(summary: summary, linked: linked)?.text].compactMap { $0 }
-        // A blank line rather than none, so rows keep one height while listings load.
-        return parts.isEmpty ? " " : parts.joined(separator: " · ")
     }
 
     // MARK: Watch progress
@@ -1215,8 +1171,10 @@ private struct WatchlistRecordings: View {
                 .onDisappear { RecordingsPageProbes.submitManualLesson = nil }
 #endif
         }
-#if DEBUG
+        // Outside `#if DEBUG`: the Watchlist's search is a product feature, only the probes are
+        // debug-only (a release build once shipped without it).
         .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni o corsi", "Search lessons or courses"))
+#if DEBUG
         .onAppear { RecordingsPageProbes.beginManualLesson = beginManualLesson }
         .onDisappear { RecordingsPageProbes.beginManualLesson = nil }
 #endif

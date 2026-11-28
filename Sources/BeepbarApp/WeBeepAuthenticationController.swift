@@ -3061,7 +3061,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // A sign-in that replaced this account meanwhile owns `siteInfo` now: writing the old
         // account's back would hand its id to Recordings (#98).
         guard courseListEpoch == epoch else { throw CancellationError() }
-        self.siteInfo = siteInfo
+        // `siteInfo` is `@Published` (the window reads `accountFullName`): an equal assignment
+        // would still invalidate every view observing the controller on each sync (#94).
+        if self.siteInfo != siteInfo { self.siteInfo = siteInfo }
         return courses
     }
 

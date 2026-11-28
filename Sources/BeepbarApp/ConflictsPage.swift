@@ -12,10 +12,9 @@ struct ConflictsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                SectionHeader(
-                    title: tr("Conflitti", "Conflicts"),
-                    subtitle: pendingCount == 0 ? nil : tr("\(pendingCount) da risolvere", "\(pendingCount) to resolve")
-                ) {
+                // The title and the "N to resolve" count live in the window's toolbar.
+                HStack {
+                    Spacer(minLength: 8)
                     Button { authentication.refreshConflicts() } label: {
                         Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
                     }

@@ -1,29 +1,48 @@
 import SwiftUI
 import BeepbarCore
 
+/// One section of Settings, in the window's detail column (the sidebar lists the sections, see
+/// `SettingsSection`). Every control, footer, dialog and disabled rule is the one the single
+/// Settings page had; only the grouping changed.
 struct SettingsPage: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
+    let section: SettingsSection
+    /// Asks the shell to show the sign-out confirmation, which it owns so the account menu and
+    /// this page share one dialog and one `signOut()` call.
+    var requestSignOut: () -> Void = {}
     // Sparkle's setting isn't observable; mirror it so the toggle reflects changes immediately.
     @State private var checksForUpdates = UpdaterController.shared.automaticallyChecksForUpdates
-    @State private var showSignOutConfirmation = false
     @State private var showPrivacy = false
     @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
 
     var body: some View {
         Form {
-            languageSection
-            accountSection
-            folderSection
-            if authentication.selectedSite.university == .polimi {
-                RecordingsSettingsSection(recordings: authentication.recordings)
+            switch section {
+            case .general:
+                languageSection
+                folderSection
+                startupSection
+                updatesSection
+            case .sync:
+                automaticSection
+            case .recordings:
+                if authentication.selectedSite.university == .polimi {
+                    RecordingsSettingsSection(recordings: authentication.recordings)
+                }
+            case .notifications:
+                notificationsSection
+            case .account:
+                accountSection
+            case .privacy:
+                privacySection
+            case .terminal:
+                TerminalSettingsSection()
             }
-            startupSection
-            automaticSection
-            notificationsSection
-            updatesSection
-            privacySection
         }
         .formStyle(.grouped)
+        // Centered, readable width, as System Settings does.
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity)
         .sheet(isPresented: $showPrivacy) { privacyDetails }
         // On the Form, not on the startup Section: modifiers on a Section inside a Form can be
         // applied to each of its rows, which would start one refresh per row.
@@ -36,12 +55,6 @@ struct SettingsPage: View {
                 await launchAtLogin.refresh()
                 await authentication.refreshNotificationAuthorization()
             }
-        }
-        .confirmationDialog(tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Disconnect the \(authentication.selectedSite.platformName) account?"), isPresented: $showSignOutConfirmation, titleVisibility: .visible) {
-            Button(tr("Disconnetti", "Disconnect"), role: .destructive) { authentication.signOut() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("Il token salvato viene eliminato da questo Mac. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul Mac.", "The saved token is removed from this Mac. The materials folder, sync database and saved study choices remain on this Mac."))
         }
     }
 
@@ -91,11 +104,11 @@ struct SettingsPage: View {
                 }
                 Button(tr("Verifica", "Verify")) { authentication.validateConnection() }
                     .disabled(!authentication.hasStoredCredential || authentication.isVerifying || authentication.isAuthenticating)
-                if authentication.hasStoredCredential {
-                    Button(tr("Disconnetti…", "Disconnect…")) { showSignOutConfirmation = true }
-                        .disabled(authentication.isSyncActive || authentication.isLoadingCourses || authentication.isVerifying || authentication.isAuthenticating)
+                if AccountPresentation.showsSignOut(hasStoredCredential: authentication.hasStoredCredential) {
+                    Button(tr("Disconnetti…", "Disconnect…")) { requestSignOut() }
+                        .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses, isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating))
                 }
-                if authentication.accountState != .connected {
+                if AccountPresentation.showsSignIn(accountState: authentication.accountState) {
                     Button(authentication.accountState == .expired ? tr("Accedi di nuovo", "Sign in again") : tr("Accedi", "Sign in")) { authentication.startLogin() }
                         .buttonStyle(.borderedProminent)
                         .disabled(authentication.isAuthenticating || authentication.isVerifying)
@@ -523,5 +536,50 @@ struct PrivacyNoticeView: View {
         }
         .padding(24)
         .frame(width: 560, height: 460)
+    }
+}
+
+/// The sign-out confirmation, one dialog for Settings' Account section and the sidebar's account
+/// menu: same texts, same `signOut()`.
+struct SignOutConfirmation: ViewModifier {
+    @ObservedObject var authentication: WeBeepAuthenticationController
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Disconnect the \(authentication.selectedSite.platformName) account?"), isPresented: $isPresented, titleVisibility: .visible) {
+            Button(tr("Disconnetti", "Disconnect"), role: .destructive) { authentication.signOut() }
+            Button(tr("Annulla", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(tr("Il token salvato viene eliminato da questo Mac. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul Mac.", "The saved token is removed from this Mac. The materials folder, sync database and saved study choices remain on this Mac."))
+        }
+    }
+}
+
+/// Settings > Terminal: read-only. The one command that makes the app's built-in terminal API
+/// available as `beepbar` (README, "Agent ready"), with a Copy button and the reference link.
+struct TerminalSettingsSection: View {
+    static let command = "mkdir -p ~/.local/bin && ln -s /Applications/Beepbar.app/Contents/MacOS/Beepbar ~/.local/bin/beepbar"
+    static let documentation = URL(string: "https://github.com/tommaso-vaccari/BeepBar/blob/main/docs/cli.md")!
+
+    var body: some View {
+        Section {
+            Text(Self.command)
+                .font(.system(.callout, design: .monospaced))
+                .textSelection(.enabled)
+            HStack {
+                Button(tr("Copia il comando", "Copy command")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(Self.command, forType: .string)
+                }
+                Spacer()
+                Link(tr("Documentazione della CLI", "CLI documentation"), destination: Self.documentation)
+            }
+        } header: {
+            Text(tr("Terminale", "Terminal"))
+        } footer: {
+            Text(tr("BeepBar include un'API da terminale per script e agenti AI. Esegui questo comando una volta per averla come «beepbar».", "BeepBar ships a terminal API for scripts and AI agents. Run this command once to have it as “beepbar”."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }

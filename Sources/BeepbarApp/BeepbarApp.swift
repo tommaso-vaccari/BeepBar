@@ -36,6 +36,10 @@ struct BeepbarApp: App {
         // when @Published state mutated during menu tracking (issue #30). `Settings` is the
         // lightest scene that satisfies `App`'s requirement without creating any UI on launch.
         Settings { EmptyView() }
+            // This scene adds a "Settings…" item with ⌘, to the app menu, which would open its
+            // empty window. Settings is a destination of the configuration window instead
+            // (`BeepbarShellView`), so the item goes and ⌘, belongs to the window.
+            .commands { CommandGroup(replacing: .appSettings) {} }
     }
 }
 
@@ -304,10 +308,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func quit() {
         BeepbarLog.lifecycle.notice("Menu quit selected")
         let authentication = authentication
-        Task { @MainActor in
-            guard await authentication.prepareForMenuQuit() else { return }
-            NSApp.terminate(nil)
-        }
+        Task { @MainActor in await authentication.performMenuQuit() }
     }
 }
 
@@ -319,6 +320,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// The controller the window shows, to tell Recordings when the window is gone.
     private weak var authentication: WeBeepAuthenticationController?
     private static let frameAutosaveName = "BeepbarConfigurationWindow"
+    /// The sidebar plus the narrowest table must fit without overlap below the minimum.
+    nonisolated static let defaultContentSize = NSSize(width: 1100, height: 700)
+    nonisolated static let contentMinSize = NSSize(width: 820, height: 520)
+
+    /// `frame` grown to at least `minimum`, keeping its top-left corner (AppKit's origin is the
+    /// bottom-left, so growing in height moves it down).
+    nonisolated static func enlarged(_ frame: NSRect, toAtLeast minimum: NSSize) -> NSRect {
+        let width = max(frame.width, minimum.width)
+        let height = max(frame.height, minimum.height)
+        return NSRect(x: frame.minX, y: frame.maxY - height, width: width, height: height)
+    }
 
     func show(_ authentication: WeBeepAuthenticationController, page: ShellPage? = nil) {
         BeepbarLog.lifecycle.notice("Configuration window requested")
@@ -331,7 +343,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         // Onboarding ignores the page (it shows onboarding anyway), and keeping it would land the user
         // on, say, Conflitti once onboarding ends instead of Corsi.
-        if let page, !authentication.needsOnboarding { router.page = page }
+        if let page, !authentication.needsOnboarding { router.go(page) }
         // Activate before ordering the window in: with macOS 14+ cooperative activation the
         // deprecated `activate(ignoringOtherApps:)` is ignored, which left the window open but
         // inactive, so the first click only activated the app and seemed to do nothing.
@@ -343,7 +355,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             window.delegate = self
             // The window object is rebuilt on every open (see windowWillClose), so let AppKit
             // remember where the user left it.
-            if !window.setFrameUsingName(Self.frameAutosaveName) { window.center() }
+            if window.setFrameUsingName(Self.frameAutosaveName) {
+                // Saved by an older build with a narrower window (about 780 wide): the sidebar
+                // needs more room, so a frame below the new minimum is enlarged, keeping its
+                // top-left corner. The autosave name stays the same.
+                let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.contentMinSize)).size
+                let enlarged = Self.enlarged(window.frame, toAtLeast: minimum)
+                if enlarged != window.frame { window.setFrame(enlarged, display: false) }
+            } else {
+                window.center()
+            }
             window.setFrameAutosaveName(Self.frameAutosaveName)
             self.window = window
             window.makeKeyAndOrderFront(nil)
@@ -367,9 +388,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         window.title = "BeepBar"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.setContentSize(NSSize(width: 780, height: 680))
-        window.minSize = NSSize(width: 680, height: 520)
+        window.titleVisibility = .visible
+        window.setContentSize(Self.defaultContentSize)
+        // Content, not frame, size: the frame adds the title bar.
+        window.contentMinSize = Self.contentMinSize
         window.isReleasedWhenClosed = false
         // With no initial first responder, AppKit picks the first key view when the window is
         // ordered in, which in SwiftUI is its `KeyViewProxy`: once the window is key, that proxy
@@ -401,7 +423,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             guard let window = self.window, !window.isVisible else { return }
             window.delegate = nil
             self.window = nil
-            self.router.page = .home
+            self.router.reset()
             // Dropping the hierarchy doesn't reliably report the Recordings page as gone, and its
             // browser must not outlive the window (quiet at rest).
             self.authentication?.recordingsIfCreated?.windowClosed()
@@ -444,6 +466,11 @@ final class ConfigurationWindow: NSWindow {
             makeFirstResponder(nil)
         }
         super.sendEvent(event)
+    }
+
+    /// Whether `firstResponder` is the shared field editor, that is a text field is being edited.
+    static func isEditingText(firstResponder: NSResponder?) -> Bool {
+        (firstResponder as? NSTextView)?.isFieldEditor == true
     }
 
     /// Whether a click on `clickedView` should end the text editing going on in `firstResponder`.

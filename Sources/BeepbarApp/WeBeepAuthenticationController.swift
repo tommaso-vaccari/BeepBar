@@ -2107,7 +2107,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         case .signIn: startLogin()
         case .retryCredentialStorage: validateConnection()
         case .retryRecovery: retryRecovery()
-        case .openSettings: ConfigurationWindowController.shared.show(self)
+        case .openSettings: ConfigurationWindowController.shared.show(self, page: .settings)
         case .synchronize: synchronizeNow()
         }
     }
@@ -2684,6 +2684,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         menuQuitDrained = true
         return true
+    }
+
+    /// The whole of "Esci", shared by the menu bar item and the window's account menu: wind the
+    /// sync down first, then `terminate` only when nothing is left pending (`prepareForMenuQuit`).
+    /// Both callers run it inside a `Task { @MainActor in … }` (the menu's is the issue #30 hop);
+    /// a plain `NSApp.terminate` from either place can hang BeepBar for good, which is why the
+    /// account menu must not call it directly. `terminate` is a seam for tests.
+    func performMenuQuit(terminate: @MainActor () -> Void = { NSApp.terminate(nil) }) async {
+        guard await prepareForMenuQuit() else { return }
+        terminate()
     }
 
     /// What `applicationShouldTerminate` answers. After "Esci" has drained (`menuQuitDrained`) it

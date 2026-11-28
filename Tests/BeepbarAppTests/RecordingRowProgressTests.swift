@@ -313,10 +313,11 @@ extension ProbeHostedUI {
         }
 
         /// The detail pane's list as AppKit sees it (SwiftUI's outline view), not the sidebar's:
-        /// the one right of the 230-point sidebar, once it has at least `rows` rows.
+        /// the page hosts the detail only now (the course list lives in `ShellSidebar`), so this is its
+        /// only list, once it has at least `rows` rows.
         @MainActor func detailTable(rows: Int) async throws -> NSTableView {
             func tables(_ view: NSView) -> [NSTableView] { ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables) }
-            func detail() -> NSTableView? { tables(host).first { $0.convert($0.bounds, to: nil).minX > 200 && $0.numberOfRows >= rows } }
+            func detail() -> NSTableView? { tables(host).first { $0.numberOfRows >= rows } }
             try await settle { detail() != nil }
             return try #require(detail())
         }
@@ -473,7 +474,7 @@ extension ProbeHostedUI {
         func tables(_ view: NSView) -> [NSTableView] {
             ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables)
         }
-        let detail = tables(page.host).filter { $0.convert($0.bounds, to: nil).minX > 200 && $0.numberOfRows >= 2 }
+        let detail = tables(page.host).filter { $0.numberOfRows >= 2 }
         #expect(detail.count == 1, "one list, not one per kind")
         let table = try #require(detail.first)
         // Row 0 is the "Added by link" header, row 1 the lesson, then the archive's first week.
@@ -813,10 +814,10 @@ extension ProbeHostedUI {
         #expect(!WatchProgressReader(recordings: recordings) { _ in EmptyView() }.values.canEdit)
     }
 
-    /// The sidebar row on the real page: it shows the sidebar name (renamed folder), says the
-    /// lectures left for a saved summary (read from the account controller's committed
-    /// summaries, not from the Recordings controller), redraws when the commit changes or the
-    /// folder is renamed, and does NOT run its body on a playback tick.
+    /// The sidebar row in the real `ShellSidebar`: it shows the sidebar name (renamed folder),
+    /// carries the lectures left as its badge for a saved summary (read from the account
+    /// controller's committed summaries, not from the Recordings controller), redraws when the
+    /// commit changes or the folder is renamed, and does NOT run its body on a playback tick.
     /// Mutations: show `entry.name` instead of `entry.sidebarName`; never pass the summary;
     /// drop `folders` from the sidebar cache key (the rename never arrives); read the window's
     /// live summaries or wrap the rows in the progress reader (the tick reaches the row).
@@ -828,10 +829,17 @@ extension ProbeHostedUI {
         var drawn: [(name: String, subtitle: String)] = []
         RecordingsPageProbes.sidebarRow = { drawn.append(($0, $1)) }
         let auth = page.fixture.controller
+        let sidebarHost = NSHostingView(rootView: ShellSidebar(authentication: auth, recordings: page.recordings, router: ShellRouter(), open: { _ in }, select: { _ in }, closeSettings: {}, requestSignOut: {}))
+        let sidebarWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 260, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        sidebarWindow.isReleasedWhenClosed = false
+        sidebarWindow.contentView = sidebarHost
+        sidebarWindow.alphaValue = 0
+        sidebarWindow.orderFront(nil)
+        defer { sidebarWindow.close() }
 
         auth.setWatchSummariesForTesting([key: CourseWatchSummary(done: 1, total: 4, remainingMinutes: 10, unknownDurationCount: 0)])
-        try await page.settle { drawn.last?.subtitle.hasSuffix("3 da guardare") == true }
-        #expect(drawn.last?.subtitle.hasSuffix("3 da guardare") == true, "a saved summary with lectures left says them, was \(drawn.last?.subtitle ?? "never drawn")")
+        try await page.settle { drawn.last?.subtitle == "3" }
+        #expect(drawn.last?.subtitle == "3", "a saved summary with lectures left is the badge, was \(drawn.last?.subtitle ?? "never drawn")")
 
         let cleaned = RecordingsPresentation.courseName(course)
         auth.setCourseFoldersForTesting([course.id: "GAL"])
@@ -841,8 +849,8 @@ extension ProbeHostedUI {
         #expect(drawn.last?.name == expected, "the row follows the renamed folder, was \(drawn.last?.name ?? "never drawn")")
 
         auth.setWatchSummariesForTesting([key: CourseWatchSummary(done: 4, total: 4, remainingMinutes: 0, unknownDurationCount: 0)])
-        try await page.settle { drawn.last?.subtitle.contains("da guardare") == false }
-        #expect(drawn.last?.subtitle.contains("da guardare") == false, "all done: nothing left is said")
+        try await page.settle { drawn.last?.subtitle == "0" }
+        #expect(drawn.last?.subtitle == "0", "all done: the badge is 0 (hidden)")
 
         drawn = []
         page.recordings.watchProgress.setLive(0.4, for: RecordingsStudyState.identity(playing))

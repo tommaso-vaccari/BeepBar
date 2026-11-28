@@ -1,0 +1,195 @@
+import AppKit
+import Foundation
+import Testing
+import BeepbarCore
+@testable import BeepbarApp
+
+/// The window's navigation and the sidebar's account row, as pure decisions: which page each
+/// shortcut opens, where "back" from Settings goes, which Recordings destination is shown, and what
+/// the account row says. Tests run with the Italian default (`AppLanguage.current` is never
+/// switched here).
+struct ShellNavigationTests {
+    @Test func numberedShortcutsOpenTheirPages() {
+        #expect(ShellPage.shortcutTarget(digit: 1, showsRecordings: false) == .page(.home))
+        #expect(ShellPage.shortcutTarget(digit: 2, showsRecordings: false) == .page(.activity))
+        #expect(ShellPage.shortcutTarget(digit: 3, showsRecordings: false) == .page(.conflicts))
+        #expect(ShellPage.shortcutTarget(digit: 4, showsRecordings: true) == .watchlist)
+        #expect(ShellPage.shortcutTarget(digit: 5, showsRecordings: true) == nil)
+    }
+
+    /// Guards "Recordings hidden when disabled": the Watchlist shortcut does nothing without the
+    /// feature, and a stale Recordings route shows Courses.
+    @Test func recordingsAreHiddenWhenDisabled() {
+        #expect(ShellPage.shortcutTarget(digit: 4, showsRecordings: false) == nil)
+        #expect(ShellPage.shown(.recordings, showsRecordings: false) == .home)
+        #expect(ShellPage.shown(.recordings, showsRecordings: true) == .recordings)
+        #expect(ShellPage.shown(.settings, showsRecordings: false) == .settings)
+        #expect(ShellPage.libraryPages == [.home, .activity, .conflicts])
+    }
+
+    @Test func settingsRemembersWhereItCameFrom() {
+        #expect(ShellRouter.transition(from: .activity, before: nil, to: .settings) == (.settings, .activity))
+        // Asking for Settings again (⌘, or the account menu) keeps the page to return to.
+        #expect(ShellRouter.transition(from: .settings, before: .activity, to: .settings) == (.settings, .activity))
+        #expect(ShellRouter.transition(from: .settings, before: .activity, to: .conflicts) == (.conflicts, nil))
+        #expect(ShellRouter.pageAfterSettings(before: .conflicts, showsRecordings: true) == .conflicts)
+        #expect(ShellRouter.pageAfterSettings(before: nil, showsRecordings: true) == .home)
+        // Recordings turned off inside Settings: back goes to Courses, not a vanished page.
+        #expect(ShellRouter.pageAfterSettings(before: .recordings, showsRecordings: false) == .home)
+    }
+
+    @MainActor @Test func routerBackFromSettingsAndReset() {
+        let router = ShellRouter()
+        router.go(.activity)
+        router.go(.settings, section: .account)
+        #expect(router.page == .settings && router.settingsSection == .account)
+        router.go(.settings)
+        router.closeSettings(showsRecordings: false)
+        #expect(router.page == .activity && router.pageBeforeSettings == nil)
+        // Not in Settings: back does nothing.
+        router.closeSettings(showsRecordings: false)
+        #expect(router.page == .activity)
+        router.go(.settings)
+        router.reset()
+        #expect(router.page == .home && router.settingsSection == .general && router.pageBeforeSettings == nil)
+    }
+
+    @Test func settingsSectionsFollowTheUniversity() {
+        #expect(SettingsSection.visible(isPolimi: true).map(\.rawValue) == ["general", "sync", "recordings", "notifications", "account", "privacy", "terminal"])
+        #expect(!SettingsSection.visible(isPolimi: false).contains(.recordings))
+        #expect(SettingsSection.shown(.recordings, isPolimi: false) == .general)
+        #expect(SettingsSection.shown(.recordings, isPolimi: true) == .recordings)
+    }
+
+    @Test func recordingsDestinationResolution() {
+        #expect(RecordingsPresentation.resolvedDestination(stored: .watchlist, resolvedCourseID: 7) == .watchlist)
+        #expect(RecordingsPresentation.resolvedDestination(stored: .course(7), resolvedCourseID: 7) == .course(7))
+        #expect(RecordingsPresentation.resolvedDestination(stored: nil, resolvedCourseID: 3) == .course(3))
+        #expect(RecordingsPresentation.resolvedDestination(stored: .course(9), resolvedCourseID: nil) == .watchlist)
+    }
+
+    @Test func accountNameAndInitials() {
+        #expect(AccountPresentation.displayName(email: "max.kernel@mail.polimi.it", siteName: "WeBeep") == "Max Kernel")
+        #expect(AccountPresentation.displayName(email: "anna_rossi-bianchi@x.it", siteName: "WeBeep") == "Anna Rossi Bianchi")
+        #expect(AccountPresentation.displayName(email: nil, siteName: "WeBeep") == "WeBeep")
+        #expect(AccountPresentation.displayName(email: "@x.it", siteName: "WeBeep") == "WeBeep")
+        #expect(AccountPresentation.initials("Max Kernel") == "MK")
+        #expect(AccountPresentation.initials("Anna Rossi Bianchi") == "AR")
+        #expect(AccountPresentation.initials("WeBeep") == "WE")
+        #expect(AccountPresentation.initials("") == "")
+    }
+
+    @Test func accountStatusLine() {
+        let time: (Date) -> String = { _ in "10:30" }
+        func status(_ state: AppSyncState, pause: String? = nil) -> AccountPresentation.Status {
+            AccountPresentation.status(for: state, pauseTitle: pause, time: time)
+        }
+        #expect(status(.syncing).tone == .spinner)
+        #expect(status(.checking).tone == .spinner)
+        #expect(status(.cancelling).tone == .spinner)
+        #expect(status(.loginRequired).tone == .red)
+        #expect(status(.needsFolder).tone == .red)
+        #expect(status(.conflicts(2, nil)).tone == .orange)
+        #expect(status(.readyUnchecked).tone == .gray)
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 0, updated: 0, unchanged: 1, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [])
+        #expect(status(.synced(summary)) == .init(tone: .green, text: "Aggiornato · 10:30"))
+        // A Data Saver pause shows in place of "up to date", but never over a running sync.
+        #expect(status(.synced(summary), pause: "In pausa").text == "In pausa")
+        #expect(status(.syncing, pause: "In pausa").tone == .spinner)
+    }
+
+    @Test func accountMenuMirrorsSettings() {
+        #expect(AccountPresentation.showsSignIn(accountState: .notConnected))
+        #expect(AccountPresentation.showsSignIn(accountState: .expired))
+        #expect(!AccountPresentation.showsSignIn(accountState: .connected))
+        #expect(AccountPresentation.showsSignOut(hasStoredCredential: true))
+        #expect(!AccountPresentation.showsSignOut(hasStoredCredential: false))
+        #expect(AccountPresentation.signOutDisabled(isSyncActive: true, isLoadingCourses: false, isVerifying: false, isAuthenticating: false))
+        #expect(!AccountPresentation.signOutDisabled(isSyncActive: false, isLoadingCourses: false, isVerifying: false, isAuthenticating: false))
+    }
+
+    /// A saved frame from an older build (about 780 wide) grows to the new minimum, keeping its
+    /// top-left corner; a bigger one is untouched.
+    @Test func smallSavedFramesAreEnlarged() {
+        let minimum = NSSize(width: 820, height: 520)
+        let old = NSRect(x: 100, y: 300, width: 780, height: 500)
+        let grown = ConfigurationWindowController.enlarged(old, toAtLeast: minimum)
+        #expect(grown.size == NSSize(width: 820, height: 520))
+        #expect(grown.minX == 100 && grown.maxY == old.maxY)
+        let big = NSRect(x: 0, y: 0, width: 1200, height: 800)
+        #expect(ConfigurationWindowController.enlarged(big, toAtLeast: minimum) == big)
+    }
+
+    @Test func lecturesToWatchCount() {
+        #expect(RecordingsPresentation.lecturesToWatchCount(summary: nil) == 0)
+        #expect(RecordingsPresentation.lecturesToWatchCount(summary: CourseWatchSummary(done: 1, total: 4, remainingMinutes: 1, unknownDurationCount: 0)) == 3)
+        #expect(RecordingsPresentation.lecturesToWatchCount(summary: CourseWatchSummary(done: 4, total: 4, remainingMinutes: 0, unknownDurationCount: 0)) == 0)
+    }
+}
+
+/// The shell in a real (invisible) configuration window: the toolbar title follows the page, and
+/// every way back from Settings returns to the previous page.
+@MainActor @Suite(.serialized) struct ShellWindowTests {
+    private func open(router: ShellRouter = ShellRouter()) throws -> (ConfigurationWindow, ShellRouter, WeBeepAuthenticationController, URL) {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let authentication = WeBeepAuthenticationController(testRootURL: root)
+        let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
+        window.alphaValue = 0
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        return (window, router, authentication, root)
+    }
+
+    private func settle(until done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(5)
+        while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    }
+
+    private func press(_ characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = [], in window: NSWindow) {
+        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)!
+            if flags.contains(.command) { _ = window.performKeyEquivalent(with: event) } else { window.sendEvent(event) }
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    }
+
+    @Test func theWindowTitleFollowsThePage() throws {
+        let (window, router, _, root) = try open()
+        defer { window.close(); try? FileManager.default.removeItem(at: root) }
+        // The first page's title is applied by AppKit once the window is on screen; an invisible
+        // window that was never activated keeps its set title until the page changes.
+        router.go(.activity)
+        settle { window.title == "Attività" }
+        #expect(window.title == "Attività")
+        router.go(.settings, section: .account)
+        settle { window.title == "Account" }
+        #expect(window.title == "Account")
+    }
+
+    /// Esc in Settings goes back to the page the user was on; ⌘[ does too, and ⌘, from the page
+    /// opens Settings without a second press undoing it.
+    @Test func escapeAndCommandBracketLeaveSettings() throws {
+        let (window, router, _, root) = try open()
+        defer { window.close(); try? FileManager.default.removeItem(at: root) }
+        router.go(.activity)
+        press(",", keyCode: 43, flags: .command, in: window)
+        settle { router.page == .settings }
+        #expect(router.page == .settings)
+        press(",", keyCode: 43, flags: .command, in: window)
+        #expect(router.page == .settings, "a second ⌘, must not toggle")
+        press("\u{1b}", keyCode: 53, in: window)
+        settle { router.page == .activity }
+        #expect(router.page == .activity)
+        router.go(.settings)
+        settle { router.page == .settings }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        press("[", keyCode: 33, flags: .command, in: window)
+        settle { router.page == .activity }
+        #expect(router.page == .activity)
+        press("3", keyCode: 20, flags: .command, in: window)
+        settle { router.page == .conflicts }
+        #expect(router.page == .conflicts)
+    }
+}

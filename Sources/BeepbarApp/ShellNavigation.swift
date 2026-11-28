@@ -1,0 +1,232 @@
+import SwiftUI
+import BeepbarCore
+
+/// The window's pages. The raw value is only the declaration order: it is never stored.
+/// Recordings is one page here; which course (or the Watchlist) it shows is
+/// `RecordingsController.study.destination`, whose single writer stays
+/// `RecordingsController.selectDestination`.
+enum ShellPage: Int, CaseIterable, Identifiable {
+    case home, activity, conflicts, recordings, settings
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: tr("Corsi", "Courses")
+        case .activity: tr("Attività", "Activity")
+        case .conflicts: tr("Conflitti", "Conflicts")
+        case .recordings: tr("Registrazioni", "Recordings")
+        case .settings: tr("Impostazioni", "Settings")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .home: "books.vertical"
+        case .activity: "clock"
+        case .conflicts: "exclamationmark.triangle"
+        case .recordings: "play.rectangle"
+        case .settings: "gearshape"
+        }
+    }
+
+    /// The rows of the sidebar's Library section, in order.
+    static let libraryPages: [ShellPage] = [.home, .activity, .conflicts]
+
+    /// The page actually shown: Recordings while the feature is off (just turned off, or a stale
+    /// route) falls back to Courses instead of an empty window.
+    static func shown(_ page: ShellPage, showsRecordings: Bool) -> ShellPage {
+        page == .recordings && !showsRecordings ? .home : page
+    }
+
+    /// Where ⌘1…⌘4 go: ⌘1 Courses, ⌘2 Activity, ⌘3 Conflicts, ⌘4 the Watchlist, only while
+    /// Recordings is on. `nil` for any other digit.
+    nonisolated static func shortcutTarget(digit: Int, showsRecordings: Bool) -> ShellShortcutTarget? {
+        switch digit {
+        case 1: .page(.home)
+        case 2: .page(.activity)
+        case 3: .page(.conflicts)
+        case 4: showsRecordings ? .watchlist : nil
+        default: nil
+        }
+    }
+}
+
+/// What a numbered shortcut opens.
+enum ShellShortcutTarget: Equatable {
+    case page(ShellPage)
+    case watchlist
+}
+
+/// The sections of Settings, shown in the sidebar while Settings is open. Each keeps the content,
+/// controls and disabled rules the single Settings page used to hold, regrouped.
+enum SettingsSection: String, CaseIterable, Identifiable {
+    case general, sync, recordings, notifications, account, privacy, terminal
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: tr("Generali", "General")
+        case .sync: tr("Sincronizzazione", "Sync")
+        case .recordings: tr("Registrazioni", "Recordings")
+        case .notifications: tr("Notifiche", "Notifications")
+        case .account: tr("Account", "Account")
+        case .privacy: tr("Privacy", "Privacy")
+        case .terminal: tr("Terminale", "Terminal")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .general: "gearshape"
+        case .sync: "arrow.triangle.2.circlepath"
+        case .recordings: "play.fill"
+        case .notifications: "bell.fill"
+        case .account: "person.fill"
+        case .privacy: "hand.raised.fill"
+        case .terminal: "terminal"
+        }
+    }
+
+    /// The icon tile's colour, System Settings style: semantic system colours only.
+    var tint: Color {
+        switch self {
+        case .general: .gray
+        case .sync: .blue
+        case .recordings: .red
+        case .notifications: .orange
+        case .account: .green
+        case .privacy: .indigo
+        case .terminal: Color(nsColor: .darkGray)
+        }
+    }
+
+    /// The rows shown: Recordings only for Polimi, where the feature exists.
+    static func visible(isPolimi: Bool) -> [SettingsSection] {
+        allCases.filter { $0 != .recordings || isPolimi }
+    }
+
+    /// The section actually shown: a hidden one (the site changed to a university without
+    /// Recordings while it was selected) falls back to General.
+    static func shown(_ section: SettingsSection, isPolimi: Bool) -> SettingsSection {
+        visible(isPolimi: isPolimi).contains(section) ? section : .general
+    }
+}
+
+/// The window's navigation state, owned outside the SwiftUI tree so the window controller can
+/// route it (e.g. "Apri conflitti" from the menu bar) before the tree exists, and so a language
+/// change, which rebuilds the whole tree, does not lose it.
+@MainActor final class ShellRouter: ObservableObject {
+    @Published var page: ShellPage = .home
+    @Published var settingsSection: SettingsSection = .general
+    /// The page the user was on when Settings opened. Settings is a destination of this window,
+    /// not a separate one, so every way out (back row, toolbar arrow, Esc, ⌘[, the gear) returns
+    /// here rather than to a fixed page. `nil` outside Settings.
+    @Published private(set) var pageBeforeSettings: ShellPage?
+
+    /// Opens `target`. Opening Settings remembers where it came from (kept if Settings is
+    /// already open); opening anything else forgets it.
+    func go(_ target: ShellPage, section: SettingsSection? = nil) {
+        let next = Self.transition(from: page, before: pageBeforeSettings, to: target)
+        page = next.page
+        pageBeforeSettings = next.before
+        if let section { settingsSection = section }
+    }
+
+    /// Leaves Settings for the page the user was on (Courses when there is none).
+    func closeSettings(showsRecordings: Bool) {
+        guard page == .settings else { return }
+        page = Self.pageAfterSettings(before: pageBeforeSettings, showsRecordings: showsRecordings)
+        pageBeforeSettings = nil
+    }
+
+    /// Back to the initial state when the window closes.
+    func reset() {
+        page = .home
+        settingsSection = .general
+        pageBeforeSettings = nil
+    }
+
+    nonisolated static func transition(from page: ShellPage, before: ShellPage?, to target: ShellPage) -> (page: ShellPage, before: ShellPage?) {
+        guard target == .settings else { return (target, nil) }
+        return page == .settings ? (.settings, before) : (.settings, page)
+    }
+
+    /// The page "back" returns to. Recordings turned off while Settings was open (it is a setting
+    /// there) must not return to a page that no longer exists.
+    nonisolated static func pageAfterSettings(before: ShellPage?, showsRecordings: Bool) -> ShellPage {
+        ShellPage.shown(before ?? .home, showsRecordings: showsRecordings)
+    }
+}
+
+/// The sidebar's one selection in the main (non-Settings) mode.
+enum ShellSelection: Hashable {
+    case page(ShellPage)
+    case recordings(RecordingsDestination)
+}
+
+extension RecordingsPresentation {
+    /// Which Recordings destination is open: the Watchlist when chosen, else the stored course if
+    /// it still exists, else the first searchable one (`RecmanCourseSidebar.selectedCourse`), else
+    /// the Watchlist. The sidebar highlight and the detail pane both use this, so they agree.
+    nonisolated static func resolvedDestination(stored: RecordingsDestination?, resolvedCourseID: Int64?) -> RecordingsDestination {
+        if stored == .watchlist { return .watchlist }
+        return resolvedCourseID.map { .course($0) } ?? .watchlist
+    }
+}
+
+/// What the sidebar's account row says, derived from plain values so it can be tested.
+enum AccountPresentation {
+    /// "max.kernel@…" becomes "Max Kernel"; without an email, the site name.
+    nonisolated static func displayName(email: String?, siteName: String) -> String {
+        guard let local = email?.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first else { return siteName }
+        let words = local.split(whereSeparator: { ".-_+".contains($0) }).map { $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }
+        return words.isEmpty ? siteName : words.joined(separator: " ")
+    }
+
+    /// Up to two letters: the first letters of the first two words, or the first two letters of a
+    /// single word.
+    nonisolated static func initials(_ name: String) -> String {
+        let words = name.split(whereSeparator: { $0.isWhitespace })
+        if words.count >= 2 { return (words[0].prefix(1) + words[1].prefix(1)).uppercased() }
+        return String(words.first?.prefix(2) ?? "").uppercased()
+    }
+
+    enum Tone: Equatable { case green, orange, red, gray, spinner }
+
+    struct Status: Equatable {
+        var tone: Tone
+        var text: String
+    }
+
+    /// The account row's status line from the sync state: the existing state titles, plus the
+    /// spec's "Up to date · HH:mm" for a completed sync. A Data Saver pause shows when nothing
+    /// more urgent does (it never hides a running sync, an error or a conflict).
+    /// - Not yet checked (`starting`, `readyUnchecked`): gray.
+    /// - Needing the user (`needsFolder`, `recoveryBlocked`, `loginRequired`, `failed`): red.
+    /// - `cancelling`: the spinner, like a running sync.
+    nonisolated static func status(for state: AppSyncState, pauseTitle: String?, time: (Date) -> String) -> Status {
+        switch state {
+        case .syncing, .checking: return Status(tone: .spinner, text: tr("Sincronizzazione…", "Syncing…"))
+        case .cancelling: return Status(tone: .spinner, text: state.title)
+        case .loginRequired, .failed, .needsFolder, .recoveryBlocked: return Status(tone: .red, text: state.title)
+        case .conflicts, .partial: return Status(tone: .orange, text: state.title)
+        case .synced(let summary):
+            if let pauseTitle { return Status(tone: .gray, text: pauseTitle) }
+            let at = time(summary.completedAt)
+            return Status(tone: .green, text: tr("Aggiornato · \(at)", "Up to date · \(at)"))
+        case .starting, .readyUnchecked:
+            return Status(tone: .gray, text: pauseTitle ?? state.title)
+        }
+    }
+
+    /// Sign In / Sign Out visibility, mirroring Settings' Account section exactly.
+    nonisolated static func showsSignIn(accountState: AccountState) -> Bool { accountState != .connected }
+    nonisolated static func showsSignOut(hasStoredCredential: Bool) -> Bool { hasStoredCredential }
+
+    /// Sign Out is disabled while any of these is going on, as Settings always did.
+    nonisolated static func signOutDisabled(isSyncActive: Bool, isLoadingCourses: Bool, isVerifying: Bool, isAuthenticating: Bool) -> Bool {
+        isSyncActive || isLoadingCourses || isVerifying || isAuthenticating
+    }
+}

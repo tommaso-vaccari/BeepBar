@@ -95,10 +95,17 @@ enum RecordingsPresentation {
     /// said together with the archive's, since they are lessons of the same course. They are
     /// known whatever the archive's state, so they count even before its listing has loaded.
     static func lecturesToWatchText(summary: CourseWatchSummary?, linked: CourseWatchSummary? = nil) -> BilingualText? {
-        let combined = linked.map { summary?.including($0) ?? $0 } ?? summary
-        guard let summary = combined, summary.done < summary.total else { return nil }
-        let left = summary.total - summary.done
+        let left = lecturesToWatchCount(summary: summary, linked: linked)
+        guard left > 0 else { return nil }
         return BilingualText("\(left) da guardare", "\(left) to watch")
+    }
+
+    /// The lectures still to watch, archive and linked lessons together: the count behind
+    /// `lecturesToWatchText` and the badge of a course in the window's sidebar (0 hides it).
+    nonisolated static func lecturesToWatchCount(summary: CourseWatchSummary?, linked: CourseWatchSummary? = nil) -> Int {
+        let combined = linked.map { summary?.including($0) ?? $0 } ?? summary
+        guard let summary = combined, summary.done < summary.total else { return 0 }
+        return summary.total - summary.done
     }
 
     /// "1 registrazione" / "3 registrazioni": the course's recording count, in the sidebar
@@ -516,8 +523,9 @@ enum RecordingsPresentation {
     }
 }
 
-/// Registrazioni: the synced courses on the left, the chosen course's recordings on the right,
-/// grouped by week, newest first. A double click, Return or the play button opens the Webex
+/// Registrazioni: the chosen course's (or the Watchlist's) recordings, grouped by week, newest
+/// first. The choice is made in the window's sidebar (`ShellSidebar`), which writes it through
+/// `RecordingsController.selectDestination`; this page shows only the detail. A double click, Return or the play button opens the Webex
 /// player in the default browser.
 ///
 /// The page drives `RecordingsController`'s lifetime: it reports appearing and disappearing, and
@@ -548,8 +556,7 @@ struct RecordingsPage: View {
     }
 
     private var destination: RecordingsDestination {
-        if recordings.study.destination == .watchlist { return .watchlist }
-        return selectedCourse.map { .course($0.id) } ?? .watchlist
+        RecordingsPresentation.resolvedDestination(stored: recordings.study.destination, resolvedCourseID: selectedCourse?.id)
     }
 
     private var selectedCourse: RemoteCourseSummary? {
@@ -655,61 +662,8 @@ struct RecordingsPage: View {
                 NoticeBanner(text: problem.text, systemImage: "exclamationmark.triangle", tint: .orange)
                     .padding(14)
             }
-            HStack(spacing: 0) {
-                sidebar.frame(width: 230)
-                Divider()
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private var sidebar: some View {
-        List(selection: Binding<RecordingsDestination?>(get: { destination }, set: { if let value = $0 { recordings.selectDestination(value) } })) {
-            Section {
-                HStack {
-                    Label(tr("Watchlist", "Watchlist"), systemImage: "bookmark")
-                    Spacer()
-                    Text(recordings.watchlistCount(visibleCourseIDs: Set(model.courses.map(\.id))), format: .number)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .tag(RecordingsDestination.watchlist)
-            }
-            Section(tr("I tuoi corsi", "Your courses")) {
-                // The lectures left in the subtitle read the committed summaries the menu bar uses
-                // (`authentication.watchSummaries`: seeded from storage when the account is
-                // known, so it shows before any listing loads or without a Polimi session, and
-                // `@Published`, so the page redraws on a commit). Not the window's live
-                // summaries and not a `WatchProgressReader`: a ~30 s tick publishes neither this
-                // page nor these values. `CourseRow` is `Equatable` on plain values.
-                // The row shows the sidebar name (renamed folder + trailing part); the detail
-                // header keeps the WeBeep name on purpose: owner decision, sidebar and menu only.
-                // The linked lessons' counts of every course, in one pass over the lessons.
-                let linked = recordings.manualLessons.summaries()
-                ForEach(model.searchable) { entry in
-                    let summary = authentication.watchSummaries[entry.key]
-                    CourseRow(name: entry.sidebarName, key: entry.key, subtitle: RecordingsPresentation.courseSubtitle(for: recordings.listing(for: entry.key), summary: summary, linked: linked[entry.course.id]),
-                              newCount: RecordingsPresentation.sidebarNewCount(recordings.newCount(for: entry.key), rowKey: entry.key,
-                                                                               openKey: destination == .watchlist ? nil : selectedEntry?.key))
-                        .equatable()
-                        .tag(RecordingsDestination.course(entry.course.id))
-                }
-            }
-            if !model.unsearchable.isEmpty {
-                Section(tr("Senza codice o anno", "No code or year")) {
-                    ForEach(model.unsearchable) { entry in
-                        Text(entry.sidebarName)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .foregroundStyle(.secondary)
-                            .tag(RecordingsDestination.course(entry.course.id))
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .background(.quaternary.opacity(0.35))
     }
 
     @ViewBuilder private var detail: some View {
@@ -722,66 +676,6 @@ struct RecordingsPage: View {
             }
             .id(course.id)
         }
-    }
-}
-
-/// A course in the sidebar keeps its code and year visible to distinguish matching names.
-///
-/// `Equatable` on plain values on purpose (see `WatchProgressReader`): the sidebar sits inside a
-/// reader that runs on every progress publication, and equal values skip this body.
-private struct CourseRow: View, Equatable {
-    let name: String
-    let key: RecmanCourseKey
-    /// The recordings and the lectures left to watch (`RecordingsPresentation.courseSubtitle`).
-    let subtitle: String
-    let newCount: Int
-
-    var body: some View {
-#if DEBUG
-        let _ = RecordingsPageProbes.sidebarRow?(name, subtitle)
-#endif
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(key.courseCode) · \(key.academicYearLabel)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            if newCount > 0 {
-                NewCountBadge(count: newCount)
-            }
-        }
-        .padding(.vertical, 2)
-    }
-}
-
-/// The count of new lectures on a sidebar row: white on the accent colour, and the other way
-/// round on the selected row, whose background is the accent colour itself. Before, the badge
-/// vanished into a selected row's blue and only its number showed, as a bare "1" (2026-11-09).
-/// The sidebar raises `backgroundProminence` on the selected row; the colours follow it.
-private struct NewCountBadge: View {
-    let count: Int
-    @Environment(\.backgroundProminence) private var prominence
-
-    var body: some View {
-        let colors = RecordingsPresentation.newCountColors(onSelectedRow: prominence == .increased)
-        Text(count, format: .number)
-            .font(.caption2.weight(.bold))
-            .monospacedDigit()
-            .foregroundStyle(colors.text)
-            .padding(.horizontal, 6)
-            .frame(minHeight: 17)
-            .background(colors.fill, in: Capsule())
-            .help(RecordingsPresentation.newCountLabel(count).text)
-            .accessibilityLabel(RecordingsPresentation.newCountLabel(count).text)
     }
 }
 
@@ -1515,8 +1409,8 @@ struct WatchProgressReader<Content: View>: View {
     static var submitManualLesson: ((String, String, Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>)?
     /// A scan of the listing by the course toolbar's bulk button, with the listing's size.
     static var bulkScan: ((Int) -> Void)?
-    /// A sidebar course row's body: its title and its subtitle.
-    static var sidebarRow: ((_ name: String, _ subtitle: String) -> Void)?
+    /// A sidebar course row's body: its name and its to-watch badge count.
+    static var sidebarRow: ((_ name: String, _ toWatch: String) -> Void)?
 }
 #endif
 

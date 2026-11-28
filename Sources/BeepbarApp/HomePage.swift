@@ -29,6 +29,9 @@ struct HomePage: View {
                 .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(BeepbarStyle.pagePadding)
+        // The window opens with the cursor nowhere (`makeWindow`): in the split-view layout the
+        // detail's first text field would otherwise be handed the focus when the page appears.
+        .defaultFocus($searchFocused, false)
         // A sync makes renames impossible; drop a pending edit instead of resurrecting it later.
         .onChange(of: authentication.isSyncActive) { _, active in
             if active { editingCourseID = nil }
@@ -57,10 +60,10 @@ struct HomePage: View {
     private var coursesSection: some View {
         let rows = filteredCourses
         return VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(
-                title: tr("Corsi", "Courses"),
-                subtitle: authentication.courses.isEmpty ? nil : tr("\(enabledCount) di \(authentication.courses.count) sincronizzati", "\(enabledCount) of \(authentication.courses.count) synced")
-            ) {
+            // The title and the "N of M synced" count live in the window's toolbar
+            // (`BeepbarShellView`); only the controls stay here.
+            HStack(spacing: 8) {
+                Spacer(minLength: 8)
                 // Stays visible while a query is active, so a filter can never linger unseen.
                 if authentication.courses.count > 6 || !query.isEmpty { searchField }
                 refreshButton

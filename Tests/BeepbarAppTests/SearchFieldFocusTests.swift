@@ -177,7 +177,8 @@ import BeepbarCore
     /// The folder name of a row in the middle of the list: plain text, no control.
     var rowTextPoint: NSPoint {
         let field = searchField.convert(searchField.bounds, to: nil)
-        return NSPoint(x: 140, y: field.minY - 160)
+        // In the detail pane, right of the sidebar: the window's middle is always inside it.
+        return NSPoint(x: contentBounds.midX, y: field.minY - 160)
     }
 
     /// The empty space between "Corsi" and the search field.

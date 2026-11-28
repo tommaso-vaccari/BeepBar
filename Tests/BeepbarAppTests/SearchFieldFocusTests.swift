@@ -102,6 +102,21 @@ import BeepbarCore
         #expect(page.eventually { !page.searchIsFocused })
     }
 
+    /// Ordering the window in must not hand the cursor to a text field: only a user event or a
+    /// key window may. Guards the first-responder choice AppKit makes when the window is shown,
+    /// which put the cursor in "Cerca corsi" intermittently under the split-view shell.
+    @Test func textFocusIsRefusedOnlyWhenNobodyAsked() {
+        let field = NSTextField()
+        let editor = NSTextView()
+        editor.isFieldEditor = true
+        #expect(ConfigurationWindow.refusesTextFocus(responder: field, isKeyWindow: false, isDispatchingEvent: false))
+        #expect(ConfigurationWindow.refusesTextFocus(responder: editor, isKeyWindow: false, isDispatchingEvent: false))
+        #expect(!ConfigurationWindow.refusesTextFocus(responder: field, isKeyWindow: false, isDispatchingEvent: true))
+        #expect(!ConfigurationWindow.refusesTextFocus(responder: field, isKeyWindow: true, isDispatchingEvent: false))
+        #expect(!ConfigurationWindow.refusesTextFocus(responder: NSView(), isKeyWindow: false, isDispatchingEvent: false))
+        #expect(!ConfigurationWindow.refusesTextFocus(responder: nil, isKeyWindow: false, isDispatchingEvent: false))
+    }
+
     /// The decision on its own, including the cases the page doesn't reach: with no editing going
     /// on a click changes nothing, and a click on another text field is left to AppKit, which
     /// moves the cursor there (the rename field, for example).

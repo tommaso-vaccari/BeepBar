@@ -29,9 +29,6 @@ struct HomePage: View {
                 .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(BeepbarStyle.pagePadding)
-        // The window opens with the cursor nowhere (`makeWindow`): in the split-view layout the
-        // detail's first text field would otherwise be handed the focus when the page appears.
-        .defaultFocus($searchFocused, false)
         // A sync makes renames impossible; drop a pending edit instead of resurrecting it later.
         .onChange(of: authentication.isSyncActive) { _, active in
             if active { editingCourseID = nil }

@@ -96,6 +96,62 @@ import os
         return controller
     }
 
+    /// The validated name disappears with the account and a replacement cannot inherit it.
+    @Test func accountNamesFollowIdentity() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let a = MoodleRecordingProtocol.register(courses: [], userID: 11, fullName: " Ada  Lovelace ")
+        let b = MoodleRecordingProtocol.register(courses: [], userID: 22)
+        defer { MoodleRecordingProtocol.revoke(token: a); MoodleRecordingProtocol.revoke(token: b) }
+        let controller = install.launch(token: a)
+        await controller.refreshOnWindowOpen().value
+        #expect(controller.accountFullName == "Ada Lovelace")
+        await controller.completeLoginForTesting(moodleLoginCallback(token: b))
+        #expect(controller.accountFullName == nil)
+        await controller.completeLoginForTesting(moodleLoginCallback(token: a))
+        #expect(controller.accountFullName == "Ada Lovelace")
+        controller.signOut()
+        #expect(controller.accountFullName == nil)
+    }
+
+    /// A missing or corrupt credential must not leave the validated name visible.
+    @Test(arguments: [CredentialStorageError.absent, .corrupt])
+    func accountNameClearsWhenCredentialDisappears(_ error: CredentialStorageError) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [], fullName: "Ada Lovelace")
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        #expect(controller.accountFullName == "Ada Lovelace")
+        await controller.handleCredentialStorageErrorForTesting(error)
+        #expect(controller.accountFullName == nil)
+    }
+
+    /// Switching site clears a previously validated account, even without signing out first.
+    @Test func accountNameClearsWhenSiteChanges() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [], fullName: "Ada Lovelace")
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        #expect(controller.accountFullName == "Ada Lovelace")
+        controller.setDisconnectedForTesting()
+        controller.selectSite(try #require(MoodleSite.unipd.first))
+        #expect(controller.accountFullName == nil)
+    }
+
+    /// Full name wins; otherwise the nonempty parts are joined with normalized whitespace.
+    @Test func accountNameNormalization() {
+        let resolve = WeBeepAuthenticationController.normalizedAccountFullName
+        #expect(resolve("  Ada   Lovelace ", "ignored", "ignored") == "Ada Lovelace")
+        #expect(resolve(" ", " Ada\nMaria ", "  Lovelace ") == "Ada Maria Lovelace")
+        #expect(resolve(nil, nil, " Lovelace ") == "Lovelace")
+        #expect(resolve(nil, " Ada ", nil) == "Ada")
+        #expect(resolve(nil, " ", nil) == nil)
+    }
+
     /// Requests that fetch the course list, so a test counts fetches and not the other calls a load makes.
     private func courseListRequests(token: String) -> Int {
         MoodleRecordingProtocol.requests(token: token).filter { $0.function == "core_enrol_get_users_courses" }.count

@@ -688,7 +688,25 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // to be a lookup, not a rescan of every course name.
     private var defaultCourseFolders: [Int64: String] = [:]
     private var loginWindow: LoginWindowController?
-    private var siteInfo: WeBeepSiteInfo? {
+    /// Account data derived solely from validated site info, cleared on sign-out, site or account
+    /// change. It is not persisted because the next validation supplies the current account's name.
+    var accountFullName: String? {
+        guard let info = siteInfo else { return nil }
+        return Self.normalizedAccountFullName(fullName: info.fullName, firstName: info.firstName, lastName: info.lastName)
+    }
+
+    /// Chooses Moodle's full name, or joins the available name parts, normalizing whitespace.
+    nonisolated static func normalizedAccountFullName(fullName: String?, firstName: String?, lastName: String?) -> String? {
+        func normalize(_ value: String?) -> String? {
+            let words = value?.split(whereSeparator: \.isWhitespace) ?? []
+            return words.isEmpty ? nil : words.joined(separator: " ")
+        }
+        if let name = normalize(fullName) { return name }
+        let parts = [normalize(firstName), normalize(lastName)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    @Published private var siteInfo: WeBeepSiteInfo? {
         didSet {
             // Only a controller that already exists can hold another account's session; one
             // created later checks the saved session's owner when it reads it.
@@ -1360,6 +1378,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             }
             configureBackgroundScheduler()
         case .absent:
+            siteInfo = nil
             hasStoredCredential = false
             accountState = .notConnected
             // No credential, so no account the saved list could belong to: an older BeepBar that
@@ -4283,10 +4302,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
         configureBackgroundScheduler()
     }
 
+    #if DEBUG
+    func handleCredentialStorageErrorForTesting(_ error: CredentialStorageError) async {
+        await handleCredentialStorageError(error)
+    }
+    #endif
+
     private func handleCredentialStorageError(_ error: CredentialStorageError) async {
         await credentialVault.invalidate()
         switch error {
         case .absent, .corrupt:
+            siteInfo = nil
             hasStoredCredential = false
             accountState = .notConnected
             // Signed out in all but name: the list of an account with no credential goes too (#98).

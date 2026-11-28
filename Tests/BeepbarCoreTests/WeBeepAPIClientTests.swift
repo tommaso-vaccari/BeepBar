@@ -6,6 +6,25 @@ import Testing
 @testable import BeepbarCore
 
 @Suite(.serialized) struct WeBeepAPIClientTests {
+    /// Optional name fields are trimmed without affecting the validated identity.
+    @Test(arguments: [
+        (#", "fullname":"  Ada Lovelace  ""#, "Ada Lovelace", nil, nil),
+        (#", "firstname":" Ada ", "lastname":" Lovelace ""#, nil, "Ada", "Lovelace"),
+        (#", "fullname":"  ", "firstname":"", "lastname":"  ""#, nil, nil, nil),
+        ("", nil, nil, nil)
+    ] as [(String, String?, String?, String?)])
+    func decodesOptionalAccountNames(_ fields: String, _ full: String?, _ first: String?, _ last: String?) async throws {
+        let body = #"{"userid":7,"siteurl":"https://webeep.polimi.it""# + fields + "}"
+        let session = testSession { _ in response(status: 200, body: body) }
+        let info = try await WeBeepAPIClient(session: session).validateToken("token")
+        #expect(info.userID == 7)
+        #expect(info.siteURL.absoluteString == "https://webeep.polimi.it")
+        #expect(info.availableFunctions.isEmpty)
+        #expect(info.fullName == full)
+        #expect(info.firstName == first)
+        #expect(info.lastName == last)
+    }
+
     @Test func validatesSiteInfoAndKeepsTokenOutOfURL() async throws {
         let built = WeBeepAPIClient.validationRequest(token: "secret+token")
         #expect(built.url == WeBeepAPIClient.endpoint)

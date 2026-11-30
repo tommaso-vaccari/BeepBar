@@ -167,8 +167,15 @@ struct ActivityPage: View {
             .width(min: 46, ideal: 60)
             .alignment(.trailing)
         } rows: {
-            Section(tr("Ultima sincronizzazione · \(summary.completedAt.shortText)", "Last sync · \(summary.completedAt.shortText)")) {
+            Section {
                 ForEach(rows)
+            } header: {
+                // Quiet group label, smaller and lighter than the rows under it; a Table would
+                // otherwise draw it semibold.
+                Text(tr("Ultima sincronizzazione · \(summary.completedAt.shortText)", "Last sync · \(summary.completedAt.shortText)"))
+                    .font(.callout)
+                    .fontWeight(.regular)
+                    .foregroundStyle(.secondary)
             }
         }
         .alternatingRowBackgrounds(.disabled)

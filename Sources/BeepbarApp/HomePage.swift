@@ -498,8 +498,9 @@ private struct SectionHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).fontWeight(.semibold)
-            Text(CoursesTableModel.courseCountText(count)).foregroundStyle(.secondary)
+            // Explicit on both: a Table restyles its section headers (grey, semibold) otherwise.
+            Text(title).fontWeight(.semibold).foregroundStyle(.primary)
+            Text(CoursesTableModel.courseCountText(count)).fontWeight(.regular).foregroundStyle(.secondary)
         }
     }
 }

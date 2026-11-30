@@ -132,6 +132,33 @@ extension ProbeHostedUI {
         }
     }
 
+    /// The Activity filter is a native segmented control in the toolbar; its selected segment
+    /// carries its label ("Tutto"). An empty white pill in an offscreen capture is the inactive
+    /// window drawing, not an empty label: this reads the labels from the control itself.
+    @Test(.timeLimit(.minutes(3))) func activityFilterSegmentsKeepTheirLabels() async throws {
+        let shell = try await MeasuredShell()
+        defer { shell.close() }
+        let controller = shell.authentication
+        let course = try #require(controller.courses.first)
+        let counts = [CourseSyncCount(courseID: course.id, courseFolder: "A", added: 1, updated: 0, items: [SyncedItem(id: "a", name: "a.pdf", kind: .added)])]
+        controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
+        shell.window.makeKeyAndOrderFront(nil)
+        shell.router.go(.activity)
+        func segmented(in view: NSView) -> [NSSegmentedControl] {
+            ((view as? NSSegmentedControl).map { [$0] } ?? []) + view.subviews.flatMap(segmented)
+        }
+        var control: NSSegmentedControl?
+        try await shell.settle {
+            let root = shell.window.contentView?.superview ?? shell.window.contentView
+            control = root.flatMap { segmented(in: $0).first { $0.segmentCount == 4 } }
+            return control != nil
+        }
+        let found = try #require(control)
+        let labels = (0..<found.segmentCount).map { found.label(forSegment: $0) ?? "" }
+        #expect(labels == ["Tutto", "Nuovi", "Aggiornati", "Problemi"])
+        #expect(found.selectedSegment == 0)
+    }
+
     @Test(.timeLimit(.minutes(5))) func renderPages() async throws {
         guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_PAGES_SNAPSHOT_DIR"] else { return }
         let output = URL(fileURLWithPath: directory, isDirectory: true)

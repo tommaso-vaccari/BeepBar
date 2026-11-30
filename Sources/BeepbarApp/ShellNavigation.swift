@@ -30,6 +30,22 @@ enum ShellPage: Int, CaseIterable, Identifiable {
         }
     }
 
+    /// The ⌘-digit that opens this page (the inverse of `shortcutTarget`, which a test keeps in
+    /// step), `nil` for a page without one.
+    var shortcutDigit: Int? {
+        switch self {
+        case .home: 1
+        case .activity: 2
+        case .conflicts: 3
+        case .recordings, .settings: nil
+        }
+    }
+
+    /// The sidebar row's tooltip: the page's name and its shortcut.
+    var sidebarHelp: String {
+        shortcutDigit.map { "\(title) (⌘\($0))" } ?? title
+    }
+
     /// The rows of the sidebar's Library section, in order.
     static let libraryPages: [ShellPage] = [.home, .activity, .conflicts]
 
@@ -127,12 +143,15 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     @Published private(set) var pageBeforeSettings: ShellPage?
 
     /// Opens `target`. Opening Settings remembers where it came from (kept if Settings is
-    /// already open); opening anything else forgets it.
+    /// already open); opening anything else forgets it. Settings always opens with the sidebar
+    /// visible: there the sidebar is the section list, and General without it would leave the user
+    /// not knowing where they are (⌘, and "Open Settings" can arrive with the sidebar collapsed).
     func go(_ target: ShellPage, section: SettingsSection? = nil) {
         let next = Self.transition(from: page, before: pageBeforeSettings, to: target)
         page = next.page
         pageBeforeSettings = next.before
         if let section { settingsSection = section }
+        if target == .settings { columnVisibility = .all }
     }
 
     func toggleSidebar() {
@@ -249,6 +268,20 @@ enum AccountPresentation {
         case .starting, .readyUnchecked:
             return Status(tone: .gray, text: pauseTitle ?? state.title)
         }
+    }
+
+    /// When the last sync finished, for "Up to date · …", kept short for the narrow sidebar footer:
+    /// today the time alone ("10:30"), another day this year the day and month with the time
+    /// ("29 nov, 10:30"), an earlier year the day, month and year without the time ("29 nov 2025").
+    /// `now`, the calendar and the locale come from the caller (the app language, not the system
+    /// one) so this stays pure.
+    nonisolated static func syncTimeText(_ completedAt: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
+        func style() -> Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone) }
+        if calendar.isDate(completedAt, inSameDayAs: now) { return completedAt.formatted(style().hour().minute()) }
+        if calendar.component(.year, from: completedAt) == calendar.component(.year, from: now) {
+            return completedAt.formatted(style().day().month(.abbreviated).hour().minute())
+        }
+        return completedAt.formatted(style().day().month(.abbreviated).year())
     }
 
     /// Sign In / Sign Out visibility, mirroring Settings' Account section exactly.

@@ -83,6 +83,38 @@ extension ProbeHostedUI {
         #expect(started.contains(expected), "the choice must reach the controller for its own item")
     }
 
+    /// Each button asks for its own resolution: "Mantieni la mia" is `.keepLocal`, "Usa la versione
+    /// remota" is `.useRemote`, and nothing else is asked. Fails when the two closures are swapped,
+    /// which the controller-level test above cannot tell (both mark the conflict as resolving).
+    @Test(.timeLimit(.minutes(2)), arguments: [("Mantieni la mia", ConflictResolution.keepLocal), ("Usa la versione remota", ConflictResolution.useRemote)])
+    func eachConflictButtonAsksForItsOwnResolution(title: String, expected: ConflictResolution) async throws {
+        AssistiveClient.acquire()
+        defer { AssistiveClient.release() }
+        _ = NSApplication.shared
+        final class Asked { var resolutions: [ConflictResolution] = [] }
+        let asked = Asked()
+        let row = ConflictRow(conflict: try Self.conflict("Analisi/esame.pdf"), localURL: nil, isResolving: false, isLocked: false, resolve: { asked.resolutions.append($0) })
+        let host = NSHostingView(rootView: row.frame(width: 900, height: 80))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        var found: [AnyObject] = []
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            found = Self.buttons(window, titled: title)
+            if !found.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(25))
+        } while Date() < deadline
+        let button = try #require(found.first, "\(title) must be a button of the row")
+        #expect(button.accessibilityPerformPress?() == true)
+        #expect(asked.resolutions == [expected])
+    }
+
     /// The widest the columns of the first table under `root` get against the room its scroll view
     /// gives them: (sum of the columns plus the gaps between them, visible width).
     private static func columnFit(in root: NSView) -> (columns: CGFloat, visible: CGFloat, count: Int)? {

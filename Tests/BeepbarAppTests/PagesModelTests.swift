@@ -121,6 +121,8 @@ struct PagesModelTests {
         #expect(CoursesTableModel.subtitle(enabled: 1, total: 12, root: "~/Polimi") == "1 su 12 corsi sincronizzati in ~/Polimi")
         #expect(CoursesTableModel.subtitle(enabled: 5, total: 12, root: nil) == "5 su 12 corsi sincronizzati")
         #expect(CoursesTableModel.subtitle(enabled: 0, total: 0, root: "~/x") == "")
+        #expect(CoursesTableModel.subtitle(enabled: 1, total: 1, root: nil) == "1 su 1 corso sincronizzato", "one course is singular")
+        #expect(CoursesTableModel.subtitle(enabled: 0, total: 1, root: "~/x") == "0 su 1 corso sincronizzato in ~/x")
         #expect(CoursesTableModel.displayPath(of: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Polimi")) == "~/Polimi")
     }
 
@@ -182,8 +184,13 @@ struct PagesModelTests {
         #expect(all.count == 4)
         #expect(all.allSatisfy { $0.courseName == "Analisi" })
         #expect(Set(all.map(\.id)).count == 4)
-        #expect(all.first { if case .moved = $0.row.content { true } else { false } }?.folder == "Sub", "a moved row shows where it went")
+        #expect(all.first { if case .moved(let item) = $0.row.content { item.outcome == .moved } else { false } } == nil, "this summary holds a kept file, not a moved one")
+        #expect(all.first { if case .moved = $0.row.content { true } else { false } }?.folder == "Course 1", "a kept file is still in its course's folder")
         #expect(all.first { if case .file = $0.row.content { true } else { false } }?.folder == "Course 1")
+        let movedSummary = SyncCompletionSummary(completedAt: Date(), added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [count(1, moved: [movedItem, keptItem])])
+        let movedRows = ActivityTableModel.rows(summary: movedSummary, filter: .all, courseNames: names)
+        #expect(movedRows.first { if case .moved(let item) = $0.row.content { item.outcome == .moved } else { false } }?.folder == "Sub", "a moved file shows where it went")
+        #expect(movedRows.first { if case .moved(let item) = $0.row.content { item.outcome == .keptEdited } else { false } }?.folder == "Course 1", "a kept file shows where it still is")
         let problems = ActivityTableModel.rows(summary: summary, filter: .problems, courseNames: names)
         #expect(problems.count == 2)
         #expect(ActivityTableModel.rows(summary: summary, filter: .new, courseNames: [:]).map(\.courseName) == ["Course 1", "Course 1"], "an unknown course falls back to its folder")
@@ -197,5 +204,98 @@ struct PagesModelTests {
         #expect(ShellSubtitle.activity(changes: 3) == "3 modifiche nell’ultima sincronizzazione")
         #expect(ShellSubtitle.conflicts(pending: 0) == "")
         #expect(ShellSubtitle.conflicts(pending: 2) == "2 da risolvere")
+    }
+
+    // MARK: Singular and plural
+
+    @Test func oneFileNotUpdatedIsSingularInItalian() {
+        #expect(CourseStatus.notUpdated(1).title == "1 non aggiornato")
+        #expect(CourseStatus.notUpdated(3).title == "3 non aggiornati")
+        let one = SyncCompletionSummary(completedAt: Date(), added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1, perCourse: [count(1, failed: [failedItem])])
+        #expect(SyncSummaryLine.parts(one).map(\.text) == ["1 non aggiornato"])
+    }
+
+    // MARK: Row actions
+
+    private func availability(_ id: Int64, renaming: Int64?, sync: Bool = false, loading: Bool = false, saved: Bool = false, blocked: Bool = false, connected: Bool = true, root: Bool = true) -> CoursesTableModel.RowAvailability {
+        CoursesTableModel.availability(courseID: id, renamingCourseID: renaming, isSyncActive: sync, isLoadingCourses: loading, isShowingSavedCourseList: saved, recoveryBlocked: blocked, isConnected: connected, hasRoot: root)
+    }
+
+    /// The course being renamed loses its switch, Organize and Rename; the others keep their switch
+    /// and Organize but cannot start a second rename. Fails when the lock is missing.
+    @Test func theCourseBeingRenamedIsLockedAndOthersCannotRename() {
+        #expect(availability(1, renaming: nil) == .init(toggle: true, rename: true, organize: true))
+        #expect(availability(1, renaming: 1) == .init(toggle: false, rename: false, organize: false))
+        #expect(availability(2, renaming: 1) == .init(toggle: true, rename: false, organize: true))
+    }
+
+    @Test func rowActionsFollowTheControllersOwnGuards() {
+        #expect(availability(1, renaming: nil, sync: true) == .init(toggle: false, rename: false, organize: false))
+        #expect(availability(1, renaming: nil, loading: true) == .init(toggle: false, rename: true, organize: true))
+        #expect(availability(1, renaming: nil, saved: true) == .init(toggle: false, rename: false, organize: true))
+        #expect(availability(1, renaming: nil, blocked: true) == .init(toggle: true, rename: false, organize: false))
+        #expect(availability(1, renaming: nil, connected: false) == .init(toggle: true, rename: true, organize: false))
+        #expect(availability(1, renaming: nil, root: false) == .init(toggle: true, rename: true, organize: false))
+    }
+
+    // MARK: The line under the status lines
+
+    /// Under a Data Saver pause the banner stands in for the result and for the state's detail
+    /// (spec, Home row); a running sync is never paused. Fails when the summary shows beside the pause.
+    @Test func aDataSaverPauseReplacesTheResultLine() {
+        #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: true, dataSaverPauseVisible: true) == .none)
+        #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: false, dataSaverPauseVisible: true) == .none)
+        #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: true, dataSaverPauseVisible: false) == .summary)
+        #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: false, dataSaverPauseVisible: false) == .detail)
+        #expect(CoursesTableModel.syncLine(isSyncActive: true, hasSummary: true, dataSaverPauseVisible: false) == .progress)
+        #expect(CoursesTableModel.syncLine(isSyncActive: true, hasSummary: true, dataSaverPauseVisible: true) == .progress)
+    }
+
+    // MARK: When the last sync finished
+
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    private func date(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+
+    /// Today shows the time alone; another day names the day, so an old result never reads as
+    /// today's; an earlier year names the year and drops the time. Fails with a time-only line.
+    @Test func theResultLineSaysWhenWhenItIsNotToday() {
+        let it = Locale(identifier: "it_IT")
+        let now = date("2026-11-30T12:00:00Z")
+        func line(_ completed: String) -> String { SyncSummaryLine.headline(completedAt: date(completed), now: now, calendar: utc, locale: it) }
+        #expect(line("2026-11-30T10:42:00Z") == "Sincronizzazione completata alle 10:42")
+        #expect(line("2026-11-29T10:42:00Z") == "Sincronizzazione completata il 29 nov alle 10:42")
+        #expect(line("2025-12-31T10:42:00Z") == "Sincronizzazione completata il 31 dic 2025")
+        #expect(line("2026-11-30T23:59:00Z") == "Sincronizzazione completata alle 23:59", "a clock a little ahead is still today")
+    }
+
+    // MARK: Not syncing
+
+    /// Starts closed with a syncing course, opens by itself when nothing syncs, and then stays
+    /// open when a course is turned on. An empty list or a search never latches it.
+    @Test func notSyncingLatchesOpenAndStaysOpen() {
+        func latch(_ current: Bool, syncing: Int, notSyncing: Int, query: String = "") -> Bool {
+            CoursesTableModel.notSyncingLatch(current: current, syncingCount: syncing, notSyncingCount: notSyncing, query: query)
+        }
+        #expect(!latch(false, syncing: 2, notSyncing: 3), "a page appearing with syncing courses starts closed")
+        #expect(latch(false, syncing: 0, notSyncing: 3), "nothing syncs: it opens by itself")
+        #expect(latch(true, syncing: 1, notSyncing: 3), "once open it stays open when a course is turned on")
+        #expect(!latch(false, syncing: 0, notSyncing: 0), "an empty list opens nothing")
+        #expect(!latch(false, syncing: 0, notSyncing: 3, query: "fis"), "a search shows it without latching it")
+        #expect(CoursesTableModel.notSyncingIsOpen(latched: false, query: "", syncingCount: 0))
+        #expect(CoursesTableModel.notSyncingIsOpen(latched: false, query: "fis", syncingCount: 2))
+        #expect(!CoursesTableModel.notSyncingIsOpen(latched: false, query: "", syncingCount: 2))
+        #expect(CoursesTableModel.notSyncingIsOpen(latched: true, query: "", syncingCount: 2))
+    }
+
+    @Test func summaryIdentityTellsSummariesApartWithoutWalkingThem() {
+        let one = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [count(1, added: 1)])
+        let later = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 200), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [count(1, added: 1)])
+        #expect(SyncSummaryIdentity(one) == SyncSummaryIdentity(one))
+        #expect(SyncSummaryIdentity(one) != SyncSummaryIdentity(later))
     }
 }

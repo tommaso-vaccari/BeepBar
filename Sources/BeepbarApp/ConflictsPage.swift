@@ -17,6 +17,9 @@ struct ConflictsPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Above both states: the feedback of the last choice (a resolution that left nothing
+            // pending, or failed) must stay readable when the list has just become empty.
+            notes
             if pendingCount == 0 {
                 ContentUnavailableView {
                     Label(tr("Nessun conflitto aperto", "No open conflicts"), systemImage: "checkmark.seal")
@@ -25,7 +28,6 @@ struct ConflictsPage: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                notes
                 conflictList
             }
         }
@@ -119,7 +121,9 @@ private struct RevealButton: View {
     }
 }
 
-private struct ConflictRow: View {
+/// Internal, not private, so a test can host one row with a recording `resolve` and see which
+/// resolution each button asks for.
+struct ConflictRow: View {
     let conflict: ConflictRecord
     let localURL: URL?
     let isResolving: Bool

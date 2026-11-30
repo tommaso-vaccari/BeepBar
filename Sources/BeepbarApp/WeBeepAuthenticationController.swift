@@ -1233,6 +1233,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         isLoadingCourses = loading
     }
 
+    /// Stands in for a folder rename in flight (the real one needs a database and a folder move).
+    func setRenamingCourseIDForTesting(_ id: Int64?) { renamingCourseID = id }
+
     func setScopeWriteTaskForTesting(_ task: Task<Void, Never>) {
         scopeWriteTask = task
     }
@@ -2338,7 +2341,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func setCourse(_ course: RemoteCourseSummary, enabled: Bool) {
         // A saved list is not Moodle's: its courses get no records until it is confirmed (#98).
-        guard !recoveryBlocked, !isSyncActive, !isLoadingCourses, !isShowingSavedCourseList else { return }
+        // A course whose folder is being renamed keeps its scope until the rename ends: the rename
+        // reads and moves that scope, and writing it here would race the move.
+        guard !recoveryBlocked, !isSyncActive, !isLoadingCourses, !isShowingSavedCourseList, renamingCourseID != course.id else { return }
         if enabled { enabledCourseIDs.insert(course.id) }
         else { enabledCourseIDs.remove(course.id) }
         operationDefaults.set(enabledCourseIDs.map(String.init).sorted(), forKey: Self.enabledCoursesKey)

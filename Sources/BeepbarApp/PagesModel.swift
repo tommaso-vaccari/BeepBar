@@ -35,7 +35,7 @@ enum CourseStatus: Equatable {
         case .unknown: ""
         case .upToDate: tr("Aggiornato", "Up to date")
         case .notSynced: tr("Non sincronizzato", "Not synced")
-        case .notUpdated(let count): tr("\(count) non aggiornati", "\(count) not updated")
+        case .notUpdated(let count): tr(italianCount(count, "non aggiornato", "non aggiornati"), "\(count) not updated")
         case .keptCopy(let count): count == 1 ? tr("1 tua copia tenuta", "1 copy of yours kept") : tr("\(count) tue copie tenute", "\(count) copies of yours kept")
         case .changes(let added, let updated, let moved):
             [
@@ -84,9 +84,11 @@ enum CoursesTableModel {
         tr(italianCount(count, "corso", "corsi"), englishCount(count, "course", "courses"))
     }
 
-    /// The status of one course from the last sync's per-course counts. A course that was not
-    /// part of that sync (not enabled, or enabled since) reads "up to date" only when a sync
-    /// exists at all, since a summary lists every course the sync looked at.
+    /// The status of one course from the last sync's per-course counts. `perCourse` lists only the
+    /// courses the sync had something to say about (changes, failures, kept files), so an enabled
+    /// course missing from it reads "up to date". That includes a course enabled after the last
+    /// sync, which has not been synced yet: no signal in the summary tells the two apart, so
+    /// it shows "up to date" until the next sync.
     nonisolated static func status(courseID: Int64, isEnabled: Bool, perCourse: [CourseSyncCount]?) -> CourseStatus {
         guard isEnabled, let perCourse else { return .unknown }
         guard let count = perCourse.first(where: { $0.courseID == courseID }) else { return .upToDate }
@@ -97,6 +99,52 @@ enum CoursesTableModel {
         }
         let kept = count.movedItems.count - count.moved
         return kept > 0 ? .keptCopy(kept) : .upToDate
+    }
+
+    /// What the Courses table lets the user do to one row, from the state the controller exposes.
+    struct RowAvailability: Equatable {
+        let toggle: Bool
+        let rename: Bool
+        let organize: Bool
+    }
+
+    /// Which row actions are available. The course whose folder is being renamed is locked
+    /// entirely (switch, Organize, Rename): changing its scope under the move would race the
+    /// rename. Rename is also off on every other row while any rename runs, since the controller
+    /// does one at a time and would silently ignore it.
+    nonisolated static func availability(courseID: Int64, renamingCourseID: Int64?, isSyncActive: Bool, isLoadingCourses: Bool, isShowingSavedCourseList: Bool, recoveryBlocked: Bool, isConnected: Bool, hasRoot: Bool) -> RowAvailability {
+        let busy = renamingCourseID == courseID
+        return RowAvailability(
+            toggle: !(isSyncActive || isLoadingCourses || isShowingSavedCourseList || busy),
+            rename: !(isSyncActive || recoveryBlocked || isShowingSavedCourseList || renamingCourseID != nil),
+            organize: !(isSyncActive || recoveryBlocked || !isConnected || !hasRoot || busy)
+        )
+    }
+
+    /// The line under the status lines: the progress while a sync runs, otherwise the last result.
+    enum SyncLine: Equatable { case progress, summary, detail, none }
+
+    /// A Data Saver pause replaces the result and the state's detail alike (spec, Home row: the
+    /// pause line stands in for them), so neither is drawn beside the pause banner. A running
+    /// sync is never paused, so its progress always shows.
+    nonisolated static func syncLine(isSyncActive: Bool, hasSummary: Bool, dataSaverPauseVisible: Bool) -> SyncLine {
+        if isSyncActive { return .progress }
+        if dataSaverPauseVisible { return .none }
+        return hasSummary ? .summary : .detail
+    }
+
+    /// Whether "Not syncing" has opened itself, kept from then on. It opens when the list has
+    /// courses and none of them syncs (and no search is filtering), and stays open once opened:
+    /// turning a course on from that list must not close the list under the pointer. A page that
+    /// appears with a syncing course starts closed. Pure so the latch can be tested.
+    nonisolated static func notSyncingLatch(current: Bool, syncingCount: Int, notSyncingCount: Int, query: String) -> Bool {
+        current || (query.isEmpty && syncingCount == 0 && notSyncingCount > 0)
+    }
+
+    /// Whether the "Not syncing" section is open now: opened before (by the user or by itself),
+    /// being searched, or the only section there is.
+    nonisolated static func notSyncingIsOpen(latched: Bool, query: String, syncingCount: Int) -> Bool {
+        latched || !query.isEmpty || syncingCount == 0
     }
 
     /// The search field is part of the toolbar only for a long list, and for as long as a query is
@@ -117,10 +165,11 @@ enum CoursesTableModel {
     /// "5 of 12 courses syncing into ~/Polimi". The folder is left out when none is chosen.
     nonisolated static func subtitle(enabled: Int, total: Int, root: String?) -> String {
         guard total > 0 else { return "" }
-        guard let root, !root.isEmpty else {
-            return tr("\(enabled) su \(total) corsi sincronizzati", "\(enabled) of \(total) courses syncing")
-        }
-        return tr("\(enabled) su \(total) corsi sincronizzati in \(root)", "\(enabled) of \(total) courses syncing into \(root)")
+        // The noun and the participle follow the total ("1 su 1 corso sincronizzato", "1 su 12 corsi sincronizzati").
+        let italian = total == 1 ? "\(enabled) su 1 corso sincronizzato" : "\(enabled) su \(total) corsi sincronizzati"
+        let english = "\(enabled) of \(englishCount(total, "course", "courses")) syncing"
+        guard let root, !root.isEmpty else { return tr(italian, english) }
+        return tr("\(italian) in \(root)", "\(english) into \(root)")
     }
 
     /// The sync folder as the user knows it: under the home folder as "~/Polimi".
@@ -133,6 +182,10 @@ enum CoursesTableModel {
 /// values change. Ids are the course ids Moodle gives.
 struct CourseTableRow: Identifiable, Equatable {
     let course: RemoteCourseSummary
+    /// The two lines of the Course column, worked out once when the row is built (a cell body
+    /// must not run a regular expression per redraw).
+    let name: String
+    let codeLine: String?
     let folder: String
     let isEnabled: Bool
     let status: CourseStatus
@@ -156,7 +209,51 @@ struct SyncSummaryPart: Equatable {
     let isProblem: Bool
 }
 
+/// A cheap stand-in for "the same summary": comparing two summaries walks every file of every
+/// course, which a body evaluation must not do. A sync stamps its own completion time, so two
+/// different summaries never share all of these.
+struct SyncSummaryIdentity: Equatable {
+    let completedAt: Date
+    let added: Int
+    let updated: Int
+    let unchanged: Int
+    let preservedLocal: Int
+    let conflicts: Int
+    let failures: Int
+    let courseCount: Int
+
+    init(_ summary: SyncCompletionSummary) {
+        completedAt = summary.completedAt
+        added = summary.added
+        updated = summary.updated
+        unchanged = summary.unchanged
+        preservedLocal = summary.preservedLocal
+        conflicts = summary.conflicts
+        failures = summary.failures
+        courseCount = summary.perCourse.count
+    }
+}
+
 enum SyncSummaryLine {
+    /// "Sync finished at 10:42" for today, "… on 29 Nov at 10:42" for another day this year and
+    /// "… on 29 Nov 2025" for an earlier year, so an old result never reads as today's. `now`,
+    /// the calendar and the locale come from the caller, which keeps this pure; the line is
+    /// recomputed when the page is, never by a timer.
+    nonisolated static func headline(completedAt: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
+        func style() -> Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone) }
+        if calendar.isDate(completedAt, inSameDayAs: now) {
+            let time = completedAt.formatted(style().hour().minute())
+            return tr("Sincronizzazione completata alle \(time)", "Sync finished at \(time)")
+        }
+        if calendar.component(.year, from: completedAt) == calendar.component(.year, from: now) {
+            let day = completedAt.formatted(style().day().month(.abbreviated))
+            let time = completedAt.formatted(style().hour().minute())
+            return tr("Sincronizzazione completata il \(day) alle \(time)", "Sync finished on \(day) at \(time)")
+        }
+        let day = completedAt.formatted(style().day().month(.abbreviated).year())
+        return tr("Sincronizzazione completata il \(day)", "Sync finished on \(day)")
+    }
+
     nonisolated static func parts(_ summary: SyncCompletionSummary) -> [SyncSummaryPart] {
         func part(_ value: Int, _ one: String, _ many: String, problem: Bool = false) -> SyncSummaryPart {
             SyncSummaryPart(count: value, text: " " + (value == 1 ? one : many), isProblem: problem)
@@ -173,7 +270,7 @@ enum SyncSummaryLine {
             parts.append(SyncSummaryPart(count: nil, text: failedCourses == 1 ? tr("1 corso non accessibile", "1 course not accessible") : tr("\(failedCourses) corsi non accessibili", "\(failedCourses) courses not accessible"), isProblem: true))
         }
         if failedFiles > 0 {
-            parts.append(SyncSummaryPart(count: nil, text: tr("\(failedFiles) non aggiornati", "\(failedFiles) not updated"), isProblem: true))
+            parts.append(SyncSummaryPart(count: nil, text: tr(italianCount(failedFiles, "non aggiornato", "non aggiornati"), "\(failedFiles) not updated"), isProblem: true))
         }
         if parts.isEmpty { parts.append(SyncSummaryPart(count: nil, text: tr("Nessuna novità", "Nothing new"), isProblem: false)) }
         return parts
@@ -258,7 +355,7 @@ enum ActivityChange: Equatable {
 struct ActivityTableRow: Identifiable, Equatable {
     let row: ActivityRow
     let courseName: String
-    /// The course's folder; a moved file shows where it went instead.
+    /// The course's folder; a file that was moved shows where it went instead.
     let folder: String
     var id: String { row.id }
 }
@@ -273,7 +370,9 @@ enum ActivityTableModel {
             let name = courseNames[course.courseID] ?? course.courseFolder
             for row in ActivityRowLayout.page(for: course, visible: ActivityRowLayout.rowCount(for: course)).rows where ActivityFilter.includes(filter, row.content) {
                 var folder = course.courseFolder
-                if case .moved(let item) = row.content, !item.folder.isEmpty { folder = item.folder }
+                // Only a file that was moved is now in the folder Moodle gave it; a kept file
+                // (edited here) is still where it was, in the course's own folder.
+                if case .moved(let item) = row.content, item.outcome == .moved, !item.folder.isEmpty { folder = item.folder }
                 result.append(ActivityTableRow(row: row, courseName: name, folder: folder))
             }
         }

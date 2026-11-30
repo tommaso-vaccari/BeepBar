@@ -61,10 +61,16 @@ struct InertFileOpener: ActivityFileOpening {
 ///
 /// Observation: the page observes the controller (it needs the summary, the course names and the
 /// per-file problems) and nothing finer; rows are plain values (`ActivityTableRow`). The rows are
-/// derived once per change of the summary, the filter or the course names through a
-/// `DerivedValueCache`, so a sync progress tick, a spinner flip or an unrelated controller change
-/// re-evaluates the body but neither refilters nor rebuilds a row list. The table itself builds
-/// only the rows in view, which replaces the old "Mostra altri" paging.
+/// derived once per change of the summary (compared by identity, not file by file), the filter or
+/// the course names through a `DerivedValueCache`, so a sync progress tick, a spinner flip or an
+/// unrelated controller change re-evaluates the body but neither refilters nor rebuilds a row
+/// list. The table itself builds only the rows in view, which replaces the old "Mostra altri"
+/// paging.
+///
+/// Opening: a file opens from its row's own action (the button of the File cell, or Return and a
+/// double click through the table's primary action), never from the selection. The selection
+/// moves with the arrow keys, Select All and programmatically; opening on it launched a document
+/// per row stepped over.
 struct ActivityPage: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @State private var filter = ActivityFilter.all
@@ -79,7 +85,7 @@ struct ActivityPage: View {
     }
 
     struct RowsInputs: Equatable {
-        let summary: SyncCompletionSummary
+        let summary: SyncSummaryIdentity
         let filter: ActivityFilter
         let courses: [RemoteCourseSummary]
     }
@@ -87,7 +93,10 @@ struct ActivityPage: View {
     var body: some View {
         Group {
             if let summary = authentication.lastSyncSummary {
+                // Ready as soon as a result is on screen, whatever it holds: rows, "nothing new" or
+                // an empty filter (as the old page's header was, whenever a summary existed).
                 populated(summary: summary)
+                    .uiContentReady(.activity)
             } else {
                 ContentUnavailableView(tr("Nessuna sincronizzazione recente", "No recent sync"), systemImage: "clock", description: Text(tr("Qui troverai i materiali arrivati con l’ultima sincronizzazione.", "Materials from the last sync will show up here.")))
             }
@@ -110,8 +119,11 @@ struct ActivityPage: View {
         if summary.affectedCourses.isEmpty {
             ContentUnavailableView(tr("Nessun corso con nuovi materiali", "No courses with new materials"), systemImage: "checkmark.circle", description: Text(tr("Tutto era già aggiornato.", "Everything was already up to date.")))
         } else {
-            let rows = rowsCache.value(for: RowsInputs(summary: summary, filter: filter, courses: authentication.courses)) { inputs in
-                ActivityTableModel.rows(summary: inputs.summary, filter: inputs.filter, courseNames: Dictionary(inputs.courses.map { ($0.id, CoursesTableModel.displayName(of: $0)) }, uniquingKeysWith: { first, _ in first }))
+            let rows = rowsCache.value(for: RowsInputs(summary: SyncSummaryIdentity(summary), filter: filter, courses: authentication.courses)) { inputs in
+#if DEBUG
+                UIBodyProbe.hit?("ActivityRowsDerived")
+#endif
+                return ActivityTableModel.rows(summary: summary, filter: inputs.filter, courseNames: Dictionary(inputs.courses.map { ($0.id, CoursesTableModel.displayName(of: $0)) }, uniquingKeysWith: { first, _ in first }))
             }
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
@@ -148,8 +160,7 @@ struct ActivityPage: View {
             }
             .width(24)
             TableColumn(tr("File", "File")) { row in
-                ActivityFileCell(row: row, platform: platform, problem: Self.fileID(of: row.row.content).flatMap { problems[$0] })
-                    .uiContentReady(.activity, enabled: row.id == firstID)
+                ActivityFileCell(row: row, platform: platform, problem: Self.fileID(of: row.row.content).flatMap { problems[$0] }, open: { open(row, showInFinder: false) })
                     .uiContentReady(.expandedActivity, enabled: row.id == firstID)
             }
             .width(min: 190)
@@ -179,19 +190,17 @@ struct ActivityPage: View {
             }
         }
         .alternatingRowBackgrounds(.disabled)
-        // A click opens the file; the selection is let go straight away so the same file can be
-        // clicked again. Rows without a file (failures) only get highlighted.
-        .onChange(of: selection) { _, id in
-            guard let id, let row = rows.first(where: { $0.id == id }) else { return }
-            if open(row, showInFinder: false) { selection = nil }
-        }
+        // The selection only highlights. Opening is the File cell's button, and the table's
+        // primary action (Return, double click) for the keyboard.
         .contextMenu(forSelectionType: String.self) { ids in
-            if let id = ids.first, let row = rows.first(where: { $0.id == id }), let name = Self.fileName(of: row.row.content) {
+            if ids.count == 1, let id = ids.first, let row = rows.first(where: { $0.id == id }), let name = Self.fileName(of: row.row.content) {
                 if ActivityClickAction(filename: name) == .open {
                     Button(ActivityClickAction.open.title, systemImage: ActivityClickAction.open.systemImage) { open(row, showInFinder: false) }
                 }
                 Button(ActivityClickAction.showInFinder.title, systemImage: ActivityClickAction.showInFinder.systemImage) { open(row, showInFinder: true) }
             }
+        } primaryAction: { ids in
+            if ids.count == 1, let id = ids.first, let row = rows.first(where: { $0.id == id }) { open(row, showInFinder: false) }
         }
     }
 
@@ -227,7 +236,7 @@ private struct ActivityIconCell: View {
     var body: some View {
         Image(systemName: change.systemImage)
             .foregroundStyle(tint)
-            .accessibilityHidden(true)
+            .accessibilityLabel(change.title)
     }
 
     private var tint: AnyShapeStyle {
@@ -247,11 +256,27 @@ private struct ActivityFileCell: View {
     let row: ActivityTableRow
     let platform: String
     let problem: ActivityItemProblem?
+    /// What a click on the file does; the page's own open call.
+    let open: () -> Void
 
     var body: some View {
 #if DEBUG
         let _ = ActivityPageProbes.row?(row.id)
 #endif
+        if let name = ActivityPage.fileName(of: row.row.content) {
+            // The row's action: the whole cell is the button, so a click anywhere on the name or
+            // its notes opens the file as the old page's rows did. Plain style keeps the table's look.
+            // `.help` before the hint: both end up as the accessibility help, and the later one wins.
+            Button(action: open) { content }
+                .buttonStyle(.plain)
+                .help(help)
+                .accessibilityHint(ActivityClickAction(filename: name).accessibilityHint)
+        } else {
+            content.help(help)
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
                 Text(title).lineLimit(1)
@@ -264,7 +289,8 @@ private struct ActivityFileCell: View {
                 Text(problem.message).font(.caption).foregroundStyle(.orange).lineLimit(2)
             }
         }
-        .help(help)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private var title: String {

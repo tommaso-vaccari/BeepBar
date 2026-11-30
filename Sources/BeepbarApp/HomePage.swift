@@ -28,12 +28,16 @@ struct HomePage: View {
     @State private var showAbandonConfirmation = false
     @State private var sectionsCache = DerivedValueCache<SectionInputs, CourseTableSections>()
 
-    /// Everything the two sections depend on. An input left out would be a stale-display bug.
+    /// Everything the two sections depend on, cheap to compare: the cache is asked on every body
+    /// evaluation, so an input that walked every file of the last sync would cost a pass per
+    /// redraw. An input left out would be a stale-display bug: the folders come from
+    /// `courseFolders` (and the defaults the controller derives from the course list and from
+    /// them), the statuses from the last summary, stood for by its identity.
     struct SectionInputs: Equatable {
         let courses: [RemoteCourseSummary]
         let enabled: Set<Int64>
-        let folders: [String]
-        let perCourse: [CourseSyncCount]?
+        let courseFolders: [Int64: String]
+        let summary: SyncSummaryIdentity?
         let query: String
     }
 
@@ -42,9 +46,16 @@ struct HomePage: View {
         let _ = UIBodyProbe.hit?("HomePage")
 #endif
         let sections = derivedSections()
+        let notSyncingLatched = CoursesTableModel.notSyncingLatch(current: notSyncingExpanded, syncingCount: sections.syncing.count, notSyncingCount: sections.notSyncing.count, query: query)
         VStack(spacing: 0) {
             statusLines(sections: sections)
             content(sections: sections)
+        }
+        // "Not syncing" opens by itself when nothing syncs and then stays open (see
+        // `notSyncingLatch`): latch it as soon as that happens, and when the page appears.
+        .onAppear { notSyncingExpanded = notSyncingLatched }
+        .onChange(of: notSyncingLatched) { _, latched in
+            if latched { notSyncingExpanded = true }
         }
         // The search field is the window's toolbar field. It stays visible while a query is
         // active, so a filter can never linger unseen.
@@ -72,23 +83,32 @@ struct HomePage: View {
     }
 
     private func derivedSections() -> CourseTableSections {
-        let courses = authentication.courses
         let inputs = SectionInputs(
-            courses: courses,
+            courses: authentication.courses,
             enabled: authentication.enabledCourseIDs,
-            folders: courses.map { authentication.folder(for: $0) },
-            perCourse: authentication.lastSyncSummary?.perCourse,
+            courseFolders: authentication.courseFolders,
+            summary: authentication.lastSyncSummary.map(SyncSummaryIdentity.init),
             query: query
         )
+        // Built only when an input changed: the folders, the names and the statuses are worked out
+        // here, once, and a redraw (a progress tick, a spinner) reuses the result.
         return sectionsCache.value(for: inputs) { inputs in
+#if DEBUG
+            UIBodyProbe.hit?("CourseSectionsDerived")
+#endif
+            let perCourse = authentication.lastSyncSummary?.perCourse
             var result = CourseTableSections()
-            for (course, folder) in zip(inputs.courses, inputs.folders) where CoursesTableModel.matches(course, folder: folder, query: inputs.query) {
+            for course in inputs.courses {
+                let folder = authentication.folder(for: course)
+                guard CoursesTableModel.matches(course, folder: folder, query: inputs.query) else { continue }
                 let enabled = inputs.enabled.contains(course.id)
                 let row = CourseTableRow(
                     course: course,
+                    name: CoursesTableModel.displayName(of: course),
+                    codeLine: CoursesTableModel.codeLine(of: course),
                     folder: folder,
                     isEnabled: enabled,
-                    status: CoursesTableModel.status(courseID: course.id, isEnabled: enabled, perCourse: inputs.perCourse)
+                    status: CoursesTableModel.status(courseID: course.id, isEnabled: enabled, perCourse: perCourse)
                 )
                 if enabled { result.syncing.append(row) } else { result.notSyncing.append(row) }
             }
@@ -217,36 +237,42 @@ struct HomePage: View {
     }
 
     /// While a sync runs, its progress (observed by the line itself); otherwise the last result
-    /// with a way to the details, or what the state says when there is no result yet.
+    /// with a way to the details, or what the state says when there is no result yet. Under a
+    /// Data Saver pause neither shows: the pause banner stands in for them.
     @ViewBuilder private var syncLine: some View {
-        if authentication.isSyncActive {
+        switch CoursesTableModel.syncLine(isSyncActive: authentication.isSyncActive, hasSummary: authentication.lastSyncSummary != nil, dataSaverPauseVisible: authentication.visibleDataSaverPause != nil) {
+        case .progress:
             SyncProgressLine(progressStore: authentication.progressStore)
-        } else if let summary = authentication.lastSyncSummary {
-            HStack(spacing: 10) {
-                SyncSummaryLabel(summary: summary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if summary.hasDetail {
-                    Button { open(.activity) } label: {
-                        HStack(spacing: 2) {
-                            Text(tr("Dettagli", "Details"))
-                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+        case .summary:
+            if let summary = authentication.lastSyncSummary {
+                HStack(spacing: 10) {
+                    SyncSummaryLabel(summary: summary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if summary.hasDetail {
+                        Button { open(.activity) } label: {
+                            HStack(spacing: 2) {
+                                Text(tr("Dettagli", "Details"))
+                                Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                            }
                         }
+                        .buttonStyle(.link)
+                        // The summary gives way, never this button: at the narrow window the text
+                        // ends in "…" and Dettagli stays whole.
+                        .fixedSize()
+                        .layoutPriority(1)
+                        .help(tr("Vedi cosa è arrivato, corso per corso", "See what arrived, course by course"))
                     }
-                    .buttonStyle(.link)
-                    // The summary gives way, never this button: at the narrow window the text
-                    // ends in "…" and Dettagli stays whole.
-                    .fixedSize()
-                    .layoutPriority(1)
-                    .help(tr("Vedi cosa è arrivato, corso per corso", "See what arrived, course by course"))
                 }
+                .font(.callout)
             }
-            .font(.callout)
-        } else if authentication.visibleDataSaverPause == nil {
+        case .detail:
             Text(authentication.syncState.detail)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
+        case .none:
+            EmptyView()
         }
     }
 
@@ -298,12 +324,10 @@ struct HomePage: View {
     }
 
     private func courseTable(sections: CourseTableSections) -> some View {
-        let toggleDisabled = authentication.isSyncActive || authentication.isLoadingCourses || authentication.isShowingSavedCourseList
         let firstID = (sections.syncing.first ?? sections.notSyncing.first)?.id
-        // The "Not syncing" disclosure opens by itself when it is all there is, or when a search
-        // is looking through it.
+        // The "Not syncing" disclosure: see `CoursesTableModel.notSyncingLatch`.
         let notSyncingBinding = Binding(
-            get: { notSyncingExpanded || !query.isEmpty || sections.syncing.isEmpty },
+            get: { CoursesTableModel.notSyncingIsOpen(latched: notSyncingExpanded, query: query, syncingCount: sections.syncing.count) },
             set: { notSyncingExpanded = $0 }
         )
         return Table(of: CourseTableRow.self, selection: $selection) {
@@ -315,11 +339,11 @@ struct HomePage: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .labelsHidden()
-                .disabled(toggleDisabled)
+                .disabled(!availability(of: row).toggle)
             }
             .width(min: 56, ideal: 60, max: 80)
             TableColumn(tr("Corso", "Course")) { row in
-                CourseNameCell(course: row.course, isEnabled: row.isEnabled)
+                CourseNameCell(name: row.name, codeLine: row.codeLine, isEnabled: row.isEnabled)
                     .uiContentReady(.courses, enabled: row.id == firstID)
             }
             .width(min: 140, ideal: 180)
@@ -346,6 +370,7 @@ struct HomePage: View {
                     } label: {
                         Image(systemName: "ellipsis")
                     }
+                    .disabled(authentication.renamingCourseID == row.id)
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
@@ -371,19 +396,36 @@ struct HomePage: View {
         }
         // The board's table is plain: no stripes, in the rows or in the empty space below them.
         .alternatingRowBackgrounds(.disabled)
+        // The row actions (rename, organize, show in Finder) act on one course: with several rows
+        // selected the menu is empty instead of silently picking one of them.
         .contextMenu(forSelectionType: Int64.self) { ids in
-            if let id = ids.first, let row = (sections.syncing + sections.notSyncing).first(where: { $0.id == id }) {
+            if ids.count == 1, let id = ids.first, let row = (sections.syncing + sections.notSyncing).first(where: { $0.id == id }) {
                 menuItems(for: row)
             }
         }
     }
 
+    private func availability(of row: CourseTableRow) -> CoursesTableModel.RowAvailability {
+        CoursesTableModel.availability(
+            courseID: row.id,
+            renamingCourseID: authentication.renamingCourseID,
+            isSyncActive: authentication.isSyncActive,
+            isLoadingCourses: authentication.isLoadingCourses,
+            isShowingSavedCourseList: authentication.isShowingSavedCourseList,
+            recoveryBlocked: authentication.recoveryBlocked,
+            isConnected: authentication.accountState == .connected,
+            hasRoot: authentication.rootURL != nil
+        )
+    }
+
     // Menu actions only touch view-local @State or call into the controller the same way the
     // previous buttons did; nothing here bridges AppKit callbacks into the main actor.
     @ViewBuilder private func menuItems(for row: CourseTableRow) -> some View {
-        // renameFolder() is a no-op during a sync, a blocked recovery or over a saved list.
-        let renameDisabled = authentication.isSyncActive || authentication.recoveryBlocked || authentication.isShowingSavedCourseList
-        let organizeDisabled = authentication.isSyncActive || authentication.recoveryBlocked || authentication.accountState != .connected || authentication.rootURL == nil
+        // renameFolder() is a no-op during a sync, a blocked recovery, over a saved list or while
+        // another rename runs; the course being renamed is locked (see `availability(courseID:…)`).
+        let availability = availability(of: row)
+        let renameDisabled = !availability.rename
+        let organizeDisabled = !availability.organize
         let folderURL = authentication.rootURL?.appending(path: row.folder, directoryHint: .isDirectory)
         Button(tr("Rinomina cartella…", "Rename Folder…"), systemImage: "pencil") {
             authentication.clearRenameError(for: row.course)
@@ -507,7 +549,8 @@ private struct SectionHeader: View {
 
 /// The Course column: the course's own name and, under it, its short name. Never a professor.
 private struct CourseNameCell: View {
-    let course: RemoteCourseSummary
+    let name: String
+    let codeLine: String?
     let isEnabled: Bool
 
     var body: some View {
@@ -515,10 +558,10 @@ private struct CourseNameCell: View {
         let _ = UIBodyProbe.hit?("HomeCourseRow")
 #endif
         VStack(alignment: .leading, spacing: 1) {
-            Text(CoursesTableModel.displayName(of: course))
+            Text(name)
                 .foregroundStyle(isEnabled ? .primary : .secondary)
                 .lineLimit(1)
-            if let codeLine = CoursesTableModel.codeLine(of: course) {
+            if let codeLine {
                 Text(codeLine)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -636,8 +679,7 @@ extension SyncSummaryLine {
     /// kept". Figures stay in regular type; only problems are orange. Shared by the Courses page
     /// and Activity.
     static func text(_ summary: SyncCompletionSummary) -> Text {
-        let time = summary.completedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(BeepbarStyle.locale))
-        var text = Text(tr("Sincronizzazione completata alle \(time)", "Sync finished at \(time)")).foregroundStyle(.secondary)
+        var text = Text(headline(completedAt: summary.completedAt, now: Date(), calendar: .current, locale: BeepbarStyle.locale)).foregroundStyle(.secondary)
         for (index, part) in parts(summary).enumerated() {
             text = text + Text(index == 0 ? "  ·  " : ", ").foregroundStyle(.secondary)
             let figure = part.count.map { "\($0)" } ?? ""

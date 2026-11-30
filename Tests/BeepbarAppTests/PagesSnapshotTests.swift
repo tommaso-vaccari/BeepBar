@@ -83,6 +83,55 @@ extension ProbeHostedUI {
         #expect(started.contains(expected), "the choice must reach the controller for its own item")
     }
 
+    /// The widest the columns of the first table under `root` get against the room its scroll view
+    /// gives them: (sum of the columns plus the gaps between them, visible width).
+    private static func columnFit(in root: NSView) -> (columns: CGFloat, visible: CGFloat, count: Int)? {
+        var tables: [NSTableView] = []
+        func walk(_ view: NSView) {
+            if let table = view as? NSTableView { tables.append(table) }
+            view.subviews.forEach(walk)
+        }
+        walk(root)
+        guard let table = tables.first(where: { $0.tableColumns.count >= 4 }) else { return nil }
+        let widths = table.tableColumns.filter { !$0.isHidden }.map(\.width).reduce(0, +)
+        let gaps = table.intercellSpacing.width * CGFloat(max(0, table.tableColumns.count - 1))
+        return (widths + gaps, table.enclosingScrollView?.contentView.bounds.width ?? table.bounds.width, table.tableColumns.count)
+    }
+
+    /// At the supported minimum window (820 pt) every column of Courses and of Activity is fully
+    /// visible: the columns' total never exceeds the pane, so there is no horizontal scroll and
+    /// nothing at the right edge (Status, the actions, Time) is clipped. Fails with the old,
+    /// wider ideal widths.
+    @Test(.timeLimit(.minutes(3))) func tablesFitTheMinimumWindow() async throws {
+        let shell = try await MeasuredShell()
+        defer { shell.close() }
+        let controller = shell.authentication
+        let courses = Array(controller.courses.prefix(3))
+        try #require(courses.count == 3)
+        let counts = courses.enumerated().map { index, course in
+            CourseSyncCount(courseID: course.id, courseFolder: "Cartella \(index)", added: 1, updated: 0, items: [SyncedItem(id: "a\(index)", name: "Lezione \(index).pdf", kind: .added)])
+        }
+        controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(), added: 3, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
+        try await shell.settle { shell.window.title == "Corsi" && controller.lastSyncSummary != nil }
+        shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
+        for (page, route) in [("Courses", ShellPage.home), ("Activity", .activity)] {
+            shell.router.go(route)
+            var fit: (columns: CGFloat, visible: CGFloat, count: Int)?
+            try await shell.settle {
+                shell.window.contentView?.layoutSubtreeIfNeeded()
+                fit = shell.window.contentView.flatMap(Self.columnFit(in:))
+                return fit != nil
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            let measured = try #require(shell.window.contentView.flatMap(Self.columnFit(in:)))
+            // The detail view spans the window under the sidebar; its left safe-area inset is the
+            // sidebar, and the pane the table can use is what is left.
+            let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
+            let pane = measured.visible - detail.safeAreaInsets.left - detail.safeAreaInsets.right
+            #expect(measured.columns <= pane + 0.5, "\(page): columns \(measured.columns) pt in a \(pane) pt pane")
+        }
+    }
+
     @Test(.timeLimit(.minutes(5))) func renderPages() async throws {
         guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_PAGES_SNAPSHOT_DIR"] else { return }
         let output = URL(fileURLWithPath: directory, isDirectory: true)

@@ -234,6 +234,10 @@ struct HomePage: View {
                         }
                     }
                     .buttonStyle(.link)
+                    // The summary gives way, never this button: at the narrow window the text
+                    // ends in "…" and Dettagli stays whole.
+                    .fixedSize()
+                    .layoutPriority(1)
                     .help(tr("Vedi cosa è arrivato, corso per corso", "See what arrived, course by course"))
                 }
             }
@@ -313,12 +317,12 @@ struct HomePage: View {
                 .labelsHidden()
                 .disabled(toggleDisabled)
             }
-            .width(min: 70, ideal: 80, max: 90)
+            .width(min: 56, ideal: 60, max: 80)
             TableColumn(tr("Corso", "Course")) { row in
                 CourseNameCell(course: row.course, isEnabled: row.isEnabled)
                     .uiContentReady(.courses, enabled: row.id == firstID)
             }
-            .width(min: 180, ideal: 360)
+            .width(min: 140, ideal: 180)
             TableColumn(tr("Cartella", "Folder")) { row in
                 CourseFolderCell(
                     row: row,
@@ -329,11 +333,11 @@ struct HomePage: View {
                     rename: { authentication.renameFolder(for: row.course, to: $0) }
                 )
             }
-            .width(min: 120, ideal: 170, max: 260)
+            .width(min: 90, ideal: 110, max: 260)
             TableColumn(tr("Stato", "Status")) { row in
                 CourseStatusCell(status: row.status)
             }
-            .width(min: 110, ideal: 140)
+            .width(min: 90, ideal: 110)
             TableColumn("") { row in
                 HStack(spacing: 4) {
                     if authentication.renamingCourseID == row.id { ProgressView().controlSize(.small) }
@@ -348,7 +352,7 @@ struct HomePage: View {
                     .accessibilityLabel(tr("Azioni per \(row.course.displayName)", "Actions for \(row.course.displayName)"))
                 }
             }
-            .width(40)
+            .width(32)
         } rows: {
             if !sections.syncing.isEmpty {
                 Section {

@@ -152,11 +152,11 @@ struct ActivityPage: View {
                     .uiContentReady(.activity, enabled: row.id == firstID)
                     .uiContentReady(.expandedActivity, enabled: row.id == firstID)
             }
-            .width(min: 220)
+            .width(min: 190)
             TableColumn(tr("Corso", "Course")) { row in
                 Text(row.courseName).foregroundStyle(.secondary).lineLimit(1)
             }
-            .width(min: 140, ideal: 220)
+            .width(min: 110, ideal: 220)
             TableColumn(tr("Modifica", "Change")) { row in
                 Text(ActivityChange.of(row.row.content).title).lineLimit(1)
             }
@@ -164,7 +164,7 @@ struct ActivityPage: View {
             TableColumn(tr("Ora", "Time")) { _ in
                 Text(time).foregroundStyle(.secondary).monospacedDigit()
             }
-            .width(min: 50, ideal: 60)
+            .width(min: 46, ideal: 60)
             .alignment(.trailing)
         } rows: {
             Section(tr("Ultima sincronizzazione · \(summary.completedAt.shortText)", "Last sync · \(summary.completedAt.shortText)")) {

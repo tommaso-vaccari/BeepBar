@@ -4,20 +4,19 @@ import Testing
 import BeepbarCore
 @testable import BeepbarApp
 
-/// Exercises the real Activity hierarchy for the owner's realistic worst case, 1,000 files in one
-/// expanded course (decision of 2026-11-15, #99). `activity-15000` stays a stress scenario, not a criterion.
+/// Exercises the real Activity table for the owner's realistic worst case, 1,000 files in one
+/// course (decision of 2026-11-15, #99). `activity-15000` stays a stress scenario, not a criterion.
+/// The table builds only the rows in view, so no "Show more" step is left to press.
 @MainActor @Suite(.serialized) struct ActivityVirtualizationTests {
-    /// Proves that after Show more has revealed all 1,000 rows only a viewport of them is built, and that
-    /// the last one is reachable by scrolling. Guards against replacing the inner LazyVStack with a VStack,
-    /// which would construct every revealed row and break the bounds below.
+    /// Proves that with all 1,000 rows in the table only a viewport of them is built, and that the last
+    /// one is reachable by scrolling. Guards against replacing the table with a stack that constructs
+    /// every row, which would break the bounds below.
     @Test(.timeLimit(.minutes(2))) func revealedRowsStayLazyAndTheLastRowIsReachable() async throws {
         let scenario = try UIFixtureScenario(arguments: ["--scenario", "activity-1000", "--report", "/tmp/activity-unused-\(UUID().uuidString).json"])
         let fixture = try await UIFixture.make(scenario)
         var constructed = Set<String>()
         ActivityPageProbes.row = { constructed.insert($0) }
-        let host = NSHostingView(rootView: ActivityPage(authentication: fixture.controller)
-            .environment(\.uiFixtureExpandedActivity, true)
-            .environment(\.uiFixtureActivityVisibleRows, 1_000))
+        let host = NSHostingView(rootView: ActivityPage(authentication: fixture.controller))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -70,11 +69,12 @@ import BeepbarCore
         return nil
     }
 
-    /// Proves that the first and last rows of a 1,000-file course (owner's worst case, #99), reached through
-    /// three Show more presses, stay visible with their accessible open / show-in-Finder actions at both
-    /// widths. Guards against the lazy layout dropping rows from the accessibility tree.
+    /// Proves that a click on the first and on the last row of a 1,000-file course (owner's worst
+    /// case, #99) reaches the controller's `openActivityItem` as before: a document is opened, a file
+    /// that cannot be opened directly is shown in Finder. Guards against the table's selection no
+    /// longer being wired to the open action, and against the last row being unreachable.
     @Test(.timeLimit(.minutes(2)), arguments: [1_000], [480, 1_000])
-    func firstAndLastVisibleRowsKeepTheirAccessibleActions(count: Int, width: Int) async throws {
+    func clickingTheFirstAndLastRowsOpensThem(count: Int, width: Int) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "ActivityViewportTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -100,15 +100,15 @@ import BeepbarCore
             try await database.upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: "fixture-\(index)",
                 relativePath: try RelativePath(relative), sha256: "synthetic", remoteRevision: "1"))
         }
-        AssistiveClient.acquire()
-        defer { AssistiveClient.release() }
+        var constructed = Set<String>()
+        ActivityPageProbes.row = { constructed.insert($0) }
         let host = NSHostingView(rootView: ActivityPage(authentication: controller))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
         window.contentView = host
         window.orderFront(nil)
-        defer { window.close() }
+        defer { ActivityPageProbes.row = nil; window.close() }
         func settle(until condition: () -> Bool) async throws {
             let deadline = Date().addingTimeInterval(10)
             repeat {
@@ -118,58 +118,26 @@ import BeepbarCore
             } while !condition() && Date() < deadline
             #expect(condition(), "Activity UI did not reach the expected state")
         }
-        try await settle { button(in: window, label: "Synthetic course") != nil }
-        let disclosure = try #require(button(in: window, label: "Synthetic course"))
-        #expect(disclosure.accessibilityPerformPress?() == true)
-        func scrollViews(_ view: NSView) -> [NSScrollView] {
-            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        func tableViews(_ view: NSView) -> [NSTableView] {
+            ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tableViews)
         }
-        let scroll = try #require(scrollViews(host).first)
-        let document = try #require(scroll.documentView)
-        func isVisible(_ object: AnyObject) -> Bool {
-            let frame: NSRect = object.accessibilityFrame?() ?? .zero
-            let viewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
-            return !frame.isEmpty && viewport.intersects(frame)
-                && frame.minX >= viewport.minX - 1 && frame.maxX <= viewport.maxX + 1
+        try await settle { constructed.contains("1/file/fixture-0") && !tableViews(host).isEmpty }
+        let table = try #require(tableViews(host).first)
+        /// The table's row of a file: the section header is a row of its own before the files.
+        func row(of id: String) throws -> Int {
+            let index = try #require(Int(id.split(separator: "-").last ?? ""))
+            return index + 1
         }
-        func visibleButton(_ label: String) -> AnyObject? {
-            guard let found = button(in: window, label: label), isVisible(found) else { return nil }
-            return found
-        }
-        try await settle { visibleButton(firstName) != nil }
-        let first = try #require(visibleButton(firstName))
-        #expect(first.accessibilityHelp?() == ActivityClickAction.open.accessibilityHint)
-        #expect(first.accessibilityPerformPress?() == true)
+        table.selectRowIndexes(IndexSet(integer: try row(of: "fixture-0")), byExtendingSelection: false)
         try await settle { opener.opened.count == 1 }
         #expect(opener.opened.map(\.lastPathComponent) == [firstName])
         #expect(opener.revealed.isEmpty)
-        var visible = ActivityRowLayout.pageSize
-        var reveals = 0
-        while visible < count {
-            let title = try #require(ActivityRowLayout.showMoreTitle(for: ActivityRowLayout.page(for: course, visible: visible)))
-            func bottom() {
-                document.scroll(NSPoint(x: 0, y: document.bounds.maxY))
-                scroll.reflectScrolledClipView(scroll.contentView)
-            }
-            try await settle { bottom(); return visibleButton(title) != nil }
-            let more = try #require(visibleButton(title))
-            #expect(more.accessibilityPerformPress?() == true)
-            visible = ActivityRowLayout.nextVisibleCount(after: visible, total: count)
-            reveals += 1
-        }
-        #expect(reveals == 3)
-        try await settle {
-            document.scroll(NSPoint(x: 0, y: document.bounds.maxY))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            return visibleButton(lastName) != nil
-        }
-        let last = try #require(visibleButton(lastName))
-        #expect(last.accessibilityHelp?() == ActivityClickAction.showInFinder.accessibilityHint)
-        #expect(last.accessibilityPerformPress?() == true)
+        table.scrollRowToVisible(table.numberOfRows - 1)
+        try await settle { constructed.contains("1/file/fixture-\(count - 1)") }
+        table.selectRowIndexes(IndexSet(integer: try row(of: "fixture-\(count - 1)")), byExtendingSelection: false)
         try await settle { opener.revealed.count == 1 }
         #expect(opener.revealed.map(\.lastPathComponent) == [lastName])
         #expect(opener.opened.map(\.lastPathComponent) == [firstName])
         #expect(controller.activityItemProblems.isEmpty)
     }
-
 }

@@ -201,6 +201,8 @@ extension ProbeHostedUI {
         #expect(empty.controllerPublications > 0, "the empty run published nothing: the baseline would prove nothing")
         #expect(burst.controllerPublications == empty.controllerPublications, "\(burst.controllerPublications) controller publications for the burst against \(empty.controllerPublications) for the same run without events")
         #expect(burst.bodies["HomePage", default: 0] <= empty.bodies["HomePage", default: 0] + 1, "HomePage body ran \(burst.bodies["HomePage", default: 0]) times against \(empty.bodies["HomePage", default: 0])")
+        // The table's cells are plain values: a progress tick builds no cell body again.
+        #expect(burst.bodies["HomeCourseRow", default: 0] <= empty.bodies["HomeCourseRow", default: 0], "course cells rebuilt \(burst.bodies["HomeCourseRow", default: 0]) times for the burst against \(empty.bodies["HomeCourseRow", default: 0])")
         #expect(empty.bodies["ShellSidebar", default: 0] > 0, "the sidebar never rendered: the comparison would prove nothing")
         #expect(burst.bodies["ShellSidebar", default: 0] <= empty.bodies["ShellSidebar", default: 0] + 1, "ShellSidebar body ran \(burst.bodies["ShellSidebar", default: 0]) times against \(empty.bodies["ShellSidebar", default: 0])")
         // The progress line's own store is what the burst moves.

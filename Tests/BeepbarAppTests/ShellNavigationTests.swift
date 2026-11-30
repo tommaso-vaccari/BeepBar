@@ -216,7 +216,7 @@ struct ShellNavigationTests {
         defer { window.close(); try? FileManager.default.removeItem(at: root) }
         // At first open, before any page change: the page's title and its subtitle, not the app name.
         #expect(window.title == "Corsi")
-        #expect(window.subtitle == "1 di 12 sincronizzati")
+        #expect(window.subtitle.hasPrefix("1 su 12 corsi sincronizzati"), "the subtitle counts the syncing courses: \(window.subtitle)")
         #expect(window.toolbar != nil, "the hosted window needs a real toolbar for the title, items and search")
         #expect(window.toolbarStyle == .unified)
         router.go(.activity)

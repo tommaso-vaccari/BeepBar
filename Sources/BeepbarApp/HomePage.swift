@@ -1,6 +1,14 @@
 import SwiftUI
 import BeepbarCore
 
+/// The Courses page: a native table of the courses, split into the ones that sync and the ones
+/// that do not. Title, subtitle, the automatic-sync menu, Sync Now, refresh and search live in the
+/// window's toolbar (the shell sets the title and subtitle).
+///
+/// Observation: this page observes the controller, as the hero card did, and nothing finer. The
+/// sync progress is observed only by `SyncProgressLine`, so a progress tick re-renders that line
+/// and no row. Rows are plain values (`CourseTableRow`); the sections are derived through a
+/// `DerivedValueCache`, so an unchanged input costs one equality check instead of a rebuild.
 struct HomePage: View {
     enum NextStep { case none, signIn, enableCourse }
     /// Suppress prompts while the list is being confirmed and when sync is ready.
@@ -15,25 +23,33 @@ struct HomePage: View {
     @State private var organizingCourse: RemoteCourseSummary?
     @State private var editingCourseID: Int64?
     @State private var query = ""
+    @State private var selection = Set<Int64>()
+    @State private var notSyncingExpanded = false
+    @State private var showAbandonConfirmation = false
+    @State private var sectionsCache = DerivedValueCache<SectionInputs, CourseTableSections>()
 
-    // The status card stays put; only the course list scrolls, inside its own box that takes
-    // whatever height the window leaves.
+    /// Everything the two sections depend on. An input left out would be a stale-display bug.
+    struct SectionInputs: Equatable {
+        let courses: [RemoteCourseSummary]
+        let enabled: Set<Int64>
+        let folders: [String]
+        let perCourse: [CourseSyncCount]?
+        let query: String
+    }
+
     var body: some View {
 #if DEBUG
         let _ = UIBodyProbe.hit?("HomePage")
 #endif
-        VStack(alignment: .leading, spacing: 22) {
-            SyncHeroCard(authentication: authentication, open: open)
-            coursesSection
-                .frame(maxHeight: .infinity, alignment: .top)
+        let sections = derivedSections()
+        VStack(spacing: 0) {
+            statusLines(sections: sections)
+            content(sections: sections)
         }
-        .padding(BeepbarStyle.pagePadding)
         // The search field is the window's toolbar field. It stays visible while a query is
         // active, so a filter can never linger unseen.
-        .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca corsi", "Search courses"), isShown: authentication.courses.count > 6 || !query.isEmpty))
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { refreshButton }
-        }
+        .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca corsi", "Search courses"), isShown: CoursesTableModel.showsSearch(courseCount: authentication.courses.count, query: query)))
+        .toolbar { toolbarContent }
         // A sync makes renames impossible; drop a pending edit instead of resurrecting it later.
         .onChange(of: authentication.isSyncActive) { _, active in
             if active { editingCourseID = nil }
@@ -41,36 +57,147 @@ struct HomePage: View {
         .sheet(item: $organizingCourse) { course in
             ModuleDestinationsSheet(authentication: authentication, course: course)
         }
+        .confirmationDialog(tr("Abbandonare lo spostamento del modulo?", "Abandon the module move?"), isPresented: $showAbandonConfirmation, titleVisibility: .visible) {
+            Button(tr("Abbandona spostamento", "Abandon move"), role: .destructive) { authentication.abandonPendingModuleMoves() }
+            Button(tr("Annulla", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(tr("Nessun file viene spostato né eliminato: BeepBar registra dove si trova ogni file e il modulo mantiene la cartella precedente.", "No files are moved or deleted: BeepBar records where each file is and the module keeps its previous folder."))
+        }
     }
 
-    // MARK: Courses
+    // MARK: Derivation
 
     private var enabledCount: Int {
         authentication.courses.reduce(0) { $0 + (authentication.isCourseEnabled($1) ? 1 : 0) }
     }
 
-    private var filteredCourses: [RemoteCourseSummary] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return authentication.courses }
-        return authentication.courses.filter {
-            authentication.folder(for: $0).localizedStandardContains(needle)
-                || $0.displayName.localizedStandardContains(needle)
-                || $0.shortName.localizedStandardContains(needle)
+    private func derivedSections() -> CourseTableSections {
+        let courses = authentication.courses
+        let inputs = SectionInputs(
+            courses: courses,
+            enabled: authentication.enabledCourseIDs,
+            folders: courses.map { authentication.folder(for: $0) },
+            perCourse: authentication.lastSyncSummary?.perCourse,
+            query: query
+        )
+        return sectionsCache.value(for: inputs) { inputs in
+            var result = CourseTableSections()
+            for (course, folder) in zip(inputs.courses, inputs.folders) where CoursesTableModel.matches(course, folder: folder, query: inputs.query) {
+                let enabled = inputs.enabled.contains(course.id)
+                let row = CourseTableRow(
+                    course: course,
+                    folder: folder,
+                    isEnabled: enabled,
+                    status: CoursesTableModel.status(courseID: course.id, isEnabled: enabled, perCourse: inputs.perCourse)
+                )
+                if enabled { result.syncing.append(row) } else { result.notSyncing.append(row) }
+            }
+            return result
         }
     }
 
-    private var coursesSection: some View {
-        let rows = filteredCourses
-        return VStack(alignment: .leading, spacing: 12) {
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        if authentication.accountState == .connected {
+            ToolbarItem(placement: .primaryAction) { automaticMenu }
+        }
+        ToolbarItem(placement: .primaryAction) { primaryAction }
+        ToolbarItem(placement: .primaryAction) { refreshButton }
+    }
+
+    /// Sync Now is the one prominent control of the page; it becomes Stop while a sync runs.
+    @ViewBuilder private var primaryAction: some View {
+        if authentication.accountState != .connected {
+            Button(tr("Accedi a \(authentication.selectedSite.platformName)", "Sign in to \(authentication.selectedSite.platformName)")) { authentication.startLogin() }
+                .buttonStyle(.borderedProminent)
+                .disabled(authentication.isAuthenticating || authentication.isVerifying)
+        } else if authentication.isSyncActive {
+            Button { authentication.cancelSynchronization() } label: {
+                Label(tr("Ferma", "Stop"), systemImage: "stop.fill")
+            }
+            .keyboardShortcut(".", modifiers: .command)
+            .help(tr("Ferma la sincronizzazione (⌘.)", "Stop syncing (⌘.)"))
+        } else {
+            Button { authentication.synchronizeNow() } label: {
+                Label(tr("Sincronizza ora", "Sync Now"), systemImage: "arrow.triangle.2.circlepath")
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut("r", modifiers: .command)
+            .help(authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"))
+            .disabled(!authentication.canSynchronize)
+        }
+    }
+
+    /// The cadence, readable at a glance and changeable in place. Independent from the sync
+    /// button, so it stays usable when a sync isn't possible (no course enabled, loading…).
+    private var automaticMenu: some View {
+        Menu {
+            Picker(tr("Controllo automatico", "Automatic check"), selection: automaticMode) {
+                Text(tr("Solo manuale", "Manual only")).tag(0)
+                ForEach(AutomaticSyncOption.allCases) { option in
+                    Text(option.title).tag(option.rawValue)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label(automaticCaption, systemImage: "clock")
+        }
+        .disabled(authentication.isSyncActive)
+        .help(tr("Frequenza del controllo automatico in background", "How often to check automatically in the background"))
+    }
+
+    private var automaticCaption: String {
+        guard authentication.automaticSyncEnabled else { return tr("Solo manuale", "Manual only") }
+        return AutomaticSyncOption(rawValue: authentication.automaticSyncInterval)?.title ?? tr("Automatico", "Automatic")
+    }
+
+    private var automaticMode: Binding<Int> {
+        Binding(
+            get: { authentication.automaticSyncEnabled ? authentication.automaticSyncInterval : 0 },
+            set: { interval in
+                authentication.setAutomaticSync(enabled: interval != 0, interval: interval == 0 ? nil : interval)
+            }
+        )
+    }
+
+    private var refreshButton: some View {
+        Button { authentication.loadCourses() } label: {
+            if authentication.isLoadingCourses {
+                ProgressView().controlSize(.small)
+            } else {
+                Label(tr("Aggiorna corsi", "Refresh courses"), systemImage: "arrow.clockwise")
+            }
+        }
+        .help(tr("Aggiorna l’elenco dei corsi", "Refresh the course list"))
+        .accessibilityLabel(tr("Aggiorna corsi", "Refresh courses"))
+        .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
+    }
+
+    // MARK: Lines above the table
+
+    /// Slim inline lines: what is relevant right now, in order. None of them is a card.
+    @ViewBuilder private func statusLines(sections: CourseTableSections) -> some View {
+        let lines = VStack(alignment: .leading, spacing: 8) {
             if let error = authentication.courseLoadError {
-                NoticeBanner(text: error.text, systemImage: "wifi.exclamationmark", tint: .red)
+                InlineBanner(text: error.text, systemImage: "wifi.exclamationmark", tint: .red)
             }
             if let feedback = authentication.authenticationFeedback {
-                NoticeBanner(text: feedback.text, systemImage: "exclamationmark.triangle", tint: .orange)
+                InlineBanner(text: feedback.text, systemImage: "exclamationmark.triangle", tint: .orange)
             }
             if authentication.isAuthenticating || authentication.isVerifying {
                 ProgressView(tr("Accesso in corso…", "Signing in…"))
                     .controlSize(.small)
+            }
+            if let pause = authentication.visibleDataSaverPause {
+                InlineBanner(text: pause.title + " · " + pause.detail, systemImage: "pause.circle", tint: .secondary)
+            }
+            if !authentication.conflicts.isEmpty || !authentication.remoteChanges.isEmpty {
+                InlineBanner(text: conflictsBannerText, systemImage: "exclamationmark.triangle.fill", tint: .orange, actionTitle: tr("Risolvi", "Resolve")) { open(.conflicts) }
+            }
+            if authentication.recoveryBlocked && authentication.hasPendingModuleMoves {
+                InlineBanner(text: authentication.syncState.detail, systemImage: "exclamationmark.circle", tint: .red, actionTitle: tr("Abbandona spostamento…", "Abandon move…")) { showAbandonConfirmation = true }
+                    .disabled(authentication.isSyncActive)
             }
             if Self.nextStep(loading: authentication.isLoadingCourses || authentication.isPreparingCourseList || authentication.isShowingSavedCourseList, signedIn: authentication.accountState == .connected, courseCount: authentication.courses.count, enabledCount: enabledCount) == .enableCourse {
                 Text(tr("Attiva almeno un corso con l’interruttore per iniziare a sincronizzare.", "Turn on at least one course using its switch to start syncing."))
@@ -79,61 +206,56 @@ struct HomePage: View {
             if case .saved(let savedAt) = authentication.courseListFreshness, !authentication.courses.isEmpty {
                 savedListLabel(savedAt)
             }
-            if authentication.courses.isEmpty {
-                emptyCourses
-                    .frame(maxHeight: .infinity)
-                    .frame(maxWidth: .infinity)
-                    .card()
-            } else if rows.isEmpty {
-                ContentUnavailableView {
-                    Label(tr("Nessun corso trovato", "No courses found"), systemImage: "magnifyingglass")
-                } description: {
-                    Text(tr("Nessun corso corrisponde a “\(query)”.", "No course matches “\(query)”."))
-                } actions: {
-                    Button(tr("Cancella ricerca", "Clear search")) { query = "" }
-                }
-                .frame(maxHeight: .infinity)
-                    .frame(maxWidth: .infinity)
-                    .card()
-            } else {
-                courseList(rows)
+            if authentication.accountState == .connected, !authentication.courses.isEmpty {
+                syncLine
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        lines
+    }
+
+    /// While a sync runs, its progress (observed by the line itself); otherwise the last result
+    /// with a way to the details, or what the state says when there is no result yet.
+    @ViewBuilder private var syncLine: some View {
+        if authentication.isSyncActive {
+            SyncProgressLine(progressStore: authentication.progressStore)
+        } else if let summary = authentication.lastSyncSummary {
+            HStack(spacing: 10) {
+                SyncSummaryLine.text(summary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if summary.hasDetail {
+                    Button { open(.activity) } label: {
+                        HStack(spacing: 2) {
+                            Text(tr("Dettagli", "Details"))
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                        }
+                    }
+                    .buttonStyle(.link)
+                    .help(tr("Vedi cosa è arrivato, corso per corso", "See what arrived, course by course"))
+                }
+            }
+            .font(.callout)
+        } else if authentication.visibleDataSaverPause == nil {
+            Text(authentication.syncState.detail)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
         }
     }
 
-    private func courseList(_ rows: [RemoteCourseSummary]) -> some View {
-        let organizeDisabled = authentication.isSyncActive || authentication.recoveryBlocked || authentication.accountState != .connected || authentication.rootURL == nil
-        return ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(rows) { course in
-                    let folder = authentication.folder(for: course)
-                    CourseRow(
-                        course: course,
-                        folder: folder,
-                        isEnabled: authentication.isCourseEnabled(course),
-                        isRenaming: authentication.renamingCourseID == course.id,
-                        renameError: authentication.courseRenameErrors[course.id],
-                        // A saved list waits for Moodle's before anything is recorded for it (#98).
-                        toggleDisabled: authentication.isSyncActive || authentication.isLoadingCourses || authentication.isShowingSavedCourseList,
-                        // renameFolder() is a no-op during a sync, a blocked recovery or over a saved list.
-                        renameDisabled: authentication.isSyncActive || authentication.recoveryBlocked || authentication.isShowingSavedCourseList,
-                        organizeDisabled: organizeDisabled,
-                        folderURL: authentication.rootURL?.appending(path: folder, directoryHint: .isDirectory),
-                        authentication: authentication,
-                        isEditing: editingCourseID == course.id,
-                        setEditing: { editingCourseID = $0 ? course.id : nil },
-                        organize: { organizingCourse = course }
-                    )
-                    .uiContentReady(.courses, enabled: course.id == rows.first?.id)
-                    if course.id != rows.last?.id {
-                        Divider().padding(.leading, 58)
-                    }
-                }
-            }
+    // The .conflicts headline already states the count; the banner then only says what to do.
+    private var conflictsBannerText: String {
+        if case .conflicts = authentication.syncState { return tr("Scegli quale versione tenere per ogni file.", "Choose which version to keep for each file.") }
+        let count = authentication.conflicts.count
+        if count == 0 {
+            let changes = authentication.remoteChanges.count
+            let platform = authentication.selectedSite.platformName
+            return changes == 1 ? tr("1 file spostato o rimosso su \(platform) aspetta una tua scelta.", "1 file moved or removed on \(platform) needs your choice.") : tr("\(changes) file spostati o rimossi su \(platform) aspettano una tua scelta.", "\(changes) files moved or removed on \(platform) need your choice.")
         }
-        .frame(minHeight: 140, maxHeight: .infinity)
-        .card(padding: 0)
-        .clipShape(RoundedRectangle(cornerRadius: BeepbarStyle.cardRadius, style: .continuous))
+        return count == 1 ? tr("1 file ha due versioni: scegli quale tenere.", "1 file has two versions: choose which to keep.") : tr("\(count) file hanno due versioni: scegli quali tenere.", "\(count) files have two versions: choose which to keep.")
     }
 
     /// Says the list on screen is the one saved at an earlier launch, from when, and whether
@@ -149,6 +271,123 @@ struct HomePage: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .help(tr("I corsi mostrati sono quelli dell’ultimo aggiornamento riuscito. Ogni sincronizzazione chiede comunque a \(site) l’elenco attuale.", "These are the courses from the last successful refresh. Every sync still asks \(site) for the current list."))
+    }
+
+    // MARK: Table
+
+    @ViewBuilder private func content(sections: CourseTableSections) -> some View {
+        if authentication.courses.isEmpty {
+            emptyCourses
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if sections.isEmpty {
+            ContentUnavailableView {
+                Label(tr("Nessun corso trovato", "No courses found"), systemImage: "magnifyingglass")
+            } description: {
+                Text(tr("Nessun corso corrisponde a “\(query)”.", "No course matches “\(query)”."))
+            } actions: {
+                Button(tr("Cancella ricerca", "Clear search")) { query = "" }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            courseTable(sections: sections)
+        }
+    }
+
+    private func courseTable(sections: CourseTableSections) -> some View {
+        let toggleDisabled = authentication.isSyncActive || authentication.isLoadingCourses || authentication.isShowingSavedCourseList
+        let firstID = (sections.syncing.first ?? sections.notSyncing.first)?.id
+        // The "Not syncing" disclosure opens by itself when it is all there is, or when a search
+        // is looking through it.
+        let notSyncingBinding = Binding(
+            get: { notSyncingExpanded || !query.isEmpty || sections.syncing.isEmpty },
+            set: { notSyncingExpanded = $0 }
+        )
+        return Table(of: CourseTableRow.self, selection: $selection) {
+            TableColumn(tr("Sincronizza", "Sync")) { row in
+                Toggle(tr("Sincronizza \(row.course.displayName)", "Sync \(row.course.displayName)"), isOn: Binding(
+                    get: { row.isEnabled },
+                    set: { authentication.setCourse(row.course, enabled: $0) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+                .disabled(toggleDisabled)
+            }
+            .width(min: 70, ideal: 80, max: 90)
+            TableColumn(tr("Corso", "Course")) { row in
+                CourseNameCell(course: row.course, isEnabled: row.isEnabled)
+                    .uiContentReady(.courses, enabled: row.id == firstID)
+            }
+            TableColumn(tr("Cartella", "Folder")) { row in
+                CourseFolderCell(
+                    row: row,
+                    renameError: authentication.courseRenameErrors[row.id],
+                    isEditing: editingCourseID == row.id,
+                    setEditing: { editingCourseID = $0 ? row.id : nil },
+                    clearError: { authentication.clearRenameError(for: row.course) },
+                    rename: { authentication.renameFolder(for: row.course, to: $0) }
+                )
+            }
+            .width(min: 140, ideal: 220)
+            TableColumn(tr("Stato", "Status")) { row in
+                CourseStatusCell(status: row.status)
+            }
+            .width(min: 110, ideal: 150)
+            TableColumn("") { row in
+                HStack(spacing: 4) {
+                    if authentication.renamingCourseID == row.id { ProgressView().controlSize(.small) }
+                    Menu {
+                        menuItems(for: row)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel(tr("Azioni per \(row.course.displayName)", "Actions for \(row.course.displayName)"))
+                }
+            }
+            .width(40)
+        } rows: {
+            if !sections.syncing.isEmpty {
+                Section(tr("In sincronizzazione · \(sections.syncing.count)", "Syncing · \(sections.syncing.count)")) {
+                    ForEach(sections.syncing)
+                }
+            }
+            if !sections.notSyncing.isEmpty {
+                Section(tr("Non sincronizzati · \(sections.notSyncing.count)", "Not syncing · \(sections.notSyncing.count)"), isExpanded: notSyncingBinding) {
+                    ForEach(sections.notSyncing)
+                }
+            }
+        }
+        // The board's table is plain: no stripes, in the rows or in the empty space below them.
+        .alternatingRowBackgrounds(.disabled)
+        .contextMenu(forSelectionType: Int64.self) { ids in
+            if let id = ids.first, let row = (sections.syncing + sections.notSyncing).first(where: { $0.id == id }) {
+                menuItems(for: row)
+            }
+        }
+    }
+
+    // Menu actions only touch view-local @State or call into the controller the same way the
+    // previous buttons did; nothing here bridges AppKit callbacks into the main actor.
+    @ViewBuilder private func menuItems(for row: CourseTableRow) -> some View {
+        // renameFolder() is a no-op during a sync, a blocked recovery or over a saved list.
+        let renameDisabled = authentication.isSyncActive || authentication.recoveryBlocked || authentication.isShowingSavedCourseList
+        let organizeDisabled = authentication.isSyncActive || authentication.recoveryBlocked || authentication.accountState != .connected || authentication.rootURL == nil
+        let folderURL = authentication.rootURL?.appending(path: row.folder, directoryHint: .isDirectory)
+        Button(tr("Rinomina cartella…", "Rename Folder…"), systemImage: "pencil") {
+            authentication.clearRenameError(for: row.course)
+            editingCourseID = row.id
+        }
+        .disabled(renameDisabled)
+        Button(tr("Organizza cartelle…", "Organize Folders…"), systemImage: "folder.badge.gearshape") { organizingCourse = row.course }
+            .disabled(organizeDisabled)
+        Divider()
+        Button(tr("Mostra nel Finder", "Show in Finder"), systemImage: "folder") {
+            if let folderURL { Finder.reveal(folderURL) }
+        }
+        .disabled(folderURL == nil)
     }
 
     private var emptyCourses: some View {
@@ -177,262 +416,40 @@ struct HomePage: View {
                     .disabled(authentication.isAuthenticating || authentication.isVerifying)
             }
         }
-        .frame(minHeight: 140)
-    }
-
-    private var refreshButton: some View {
-        Button { authentication.loadCourses() } label: {
-            ZStack {
-                ProgressView().controlSize(.small).opacity(authentication.isLoadingCourses ? 1 : 0)
-                Image(systemName: "arrow.clockwise").opacity(authentication.isLoadingCourses ? 0 : 1)
-            }
-            .frame(width: 20, height: 20)
-        }
-        .buttonStyle(.borderless)
-        .help(tr("Aggiorna l’elenco dei corsi", "Refresh the course list"))
-        .accessibilityLabel(tr("Aggiorna corsi", "Refresh courses"))
-        .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
     }
 }
 
-// MARK: - Sync status
+// MARK: - Inline banner
 
-/// Compact status strip: brand + state, one quiet line of facts, one control. A single accent
-/// color (the button) so nothing competes with the action; numbers carry weight through type,
-/// not through colored chips. Detailed figures live on the Attività tab.
-private struct SyncHeroCard: View {
-    @ObservedObject var authentication: WeBeepAuthenticationController
-    let open: (ShellPage) -> Void
-    @State private var showAbandonConfirmation = false
-
-    private var state: AppSyncState { authentication.syncState }
-    /// "Risparmio dati" holding automatic sync back, when it is what the card shows (see
-    /// `WeBeepAuthenticationController.visibleDataSaverPause`). It takes the headline, the badge
-    /// and the line under it, in place of the last sync's summary and its "Dettagli" (Attività
-    /// still has them). After a completed sync "· sincronizzato X fa" stays, since that is still true.
-    private var pause: DataSaverPause? { authentication.visibleDataSaverPause }
-    private var badgeSymbol: String? { pause == nil ? state.badgeSymbol : "pause.circle.fill" }
+/// A slim, non-modal line with an icon, a text and optionally one action. Not a card.
+private struct InlineBanner: View {
+    let text: String
+    let systemImage: String
+    var tint: Color = .orange
+    var actionTitle: String?
+    var action: (() -> Void)?
 
     var body: some View {
-#if DEBUG
-        let _ = UIBodyProbe.hit?("SyncHeroCard")
-#endif
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 14) {
-                BeepbarLogo(size: 44, badge: badgeSymbol, badgeTint: pause == nil ? state.tint : .gray, accessibilityLabel: "BeepBar, \(pause?.title ?? state.title)")
-                VStack(alignment: .leading, spacing: 3) {
-                    // The relative time ticks once a minute, and only while the window exists.
-                    TimelineView(.everyMinute) { context in
-                        headlineText(now: context.date)
-                            .lineLimit(1)
-                    }
-                    secondaryLine
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 4) {
-                    primaryAction
-                    if authentication.accountState == .connected {
-                        automaticMenu
-                    }
-                }
-            }
-            if authentication.isSyncActive {
-                SyncProgressLine(progressStore: authentication.progressStore)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-            if !authentication.conflicts.isEmpty || !authentication.remoteChanges.isEmpty {
-                conflictsBanner
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .card(padding: 0)
-        .animation(BeepbarStyle.snappy, value: authentication.isSyncActive)
-        .animation(BeepbarStyle.snappy, value: authentication.conflicts.count)
-        .animation(BeepbarStyle.snappy, value: badgeSymbol)
-        .confirmationDialog(tr("Abbandonare lo spostamento del modulo?", "Abandon the module move?"), isPresented: $showAbandonConfirmation, titleVisibility: .visible) {
-            Button(tr("Abbandona spostamento", "Abandon move"), role: .destructive) { authentication.abandonPendingModuleMoves() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("Nessun file viene spostato né eliminato: BeepBar registra dove si trova ogni file e il modulo mantiene la cartella precedente.", "No files are moved or deleted: BeepBar records where each file is and the module keeps its previous folder."))
-        }
-    }
-
-    private var headline: String {
-        // Not "Tutto aggiornato" while paused: new material may be waiting on Moodle.
-        if let pause { return pause.title }
-        if case .synced = state { return tr("Tutto aggiornato", "All up to date") }
-        return state.title
-    }
-
-    // "Tutto aggiornato  ·  sincronizzato 9 minuti fa"
-    private func headlineText(now: Date) -> Text {
-        let title = Text(headline).font(.title3.weight(.semibold))
-        guard !authentication.isSyncActive,
-              let summary = authentication.lastSyncSummary,
-              summary.completedAt.timeIntervalSince1970 > 0 else { return title }
-        let when = now.timeIntervalSince(summary.completedAt) < 60
-            ? tr("adesso", "just now")
-            : summary.completedAt.formatted(.relative(presentation: .named).locale(BeepbarStyle.locale))
-        return title
-            + Text("  ·  ").font(.callout).foregroundStyle(.tertiary)
-            + Text(tr("sincronizzato \(when)", "synced \(when)")).font(.callout).foregroundStyle(.secondary)
-    }
-
-    // "12 nuovi · 4 aggiornati · 1 tua modifica protetta   Dettagli ›" — or the state's own explanation.
-    @ViewBuilder private var secondaryLine: some View {
-        if let pause {
-            Text(pause.detail)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: systemImage).foregroundStyle(tint)
+            Text(text)
                 .font(.callout)
-                .foregroundStyle(.secondary)
                 .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if !authentication.isSyncActive, let summary = authentication.lastSyncSummary {
-            HStack(spacing: 10) {
-                summaryText(summary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if summary.hasDetail {
-                    Button { open(.activity) } label: {
-                        HStack(spacing: 2) {
-                            Text(tr("Dettagli", "Details"))
-                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                        }
+            Spacer(minLength: 0)
+            if let actionTitle, let action {
+                Button(action: action) {
+                    HStack(spacing: 2) {
+                        Text(actionTitle)
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                     }
-                    .buttonStyle(.link)
-                    .font(.callout)
-                    .help(tr("Vedi cosa è arrivato, corso per corso", "See what arrived, course by course"))
                 }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(state.detail)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if authentication.recoveryBlocked && authentication.hasPendingModuleMoves {
-                    Button(tr("Abbandona spostamento…", "Abandon move…")) { showAbandonConfirmation = true }
-                        .buttonStyle(.link)
-                        .font(.callout)
-                        .disabled(authentication.isSyncActive)
-                }
+                .buttonStyle(.link)
+                .font(.callout)
             }
         }
-    }
-
-    private func summaryText(_ summary: SyncCompletionSummary) -> Text {
-        func figure(_ value: Int, _ one: String, _ many: String) -> Text {
-            Text("\(value)").fontWeight(.semibold).foregroundStyle(.primary)
-                + Text(" " + (value == 1 ? one : many))
-        }
-        var parts: [Text] = []
-        if summary.added > 0 { parts.append(figure(summary.added, tr("nuovo", "new"), tr("nuovi", "new"))) }
-        if summary.updated > 0 { parts.append(figure(summary.updated, tr("aggiornato", "updated"), tr("aggiornati", "updated"))) }
-        if summary.moved > 0 { parts.append(figure(summary.moved, tr("spostato", "moved"), tr("spostati", "moved"))) }
-        if summary.preservedLocal > 0 { parts.append(figure(summary.preservedLocal, tr("tua modifica protetta", "local change kept"), tr("tue modifiche protette", "local changes kept"))) }
-        // `failures` also counts whole courses that failed; split them like `partialDetail` does.
-        let failedCourses = summary.perCourse.filter { $0.courseFailure != nil }.count
-        let failedFiles = max(0, summary.failures - failedCourses)
-        if failedCourses > 0 {
-            parts.append(Text(failedCourses == 1 ? tr("1 corso non accessibile", "1 course not accessible") : tr("\(failedCourses) corsi non accessibili", "\(failedCourses) courses not accessible")).fontWeight(.semibold).foregroundStyle(.orange))
-        }
-        if failedFiles > 0 {
-            parts.append(Text(tr("\(failedFiles) non aggiornati", "\(failedFiles) not updated")).fontWeight(.semibold).foregroundStyle(.orange))
-        }
-        if parts.isEmpty { parts.append(Text(tr("Nessuna novità", "Nothing new"))) }
-        var text = parts[0]
-        for part in parts.dropFirst() { text = text + Text("  ·  ").foregroundStyle(.tertiary) + part }
-        return text.font(.callout).foregroundStyle(.secondary)
-    }
-
-    @ViewBuilder private var primaryAction: some View {
-        if authentication.accountState != .connected {
-            Button(tr("Accedi a \(authentication.selectedSite.platformName)", "Sign in to \(authentication.selectedSite.platformName)")) { authentication.startLogin() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(authentication.isAuthenticating || authentication.isVerifying)
-        } else if authentication.isSyncActive {
-            Button(tr("Annulla", "Cancel")) { authentication.cancelSynchronization() }
-                .controlSize(.large)
-                .keyboardShortcut(".", modifiers: .command)
-        } else {
-            Button { authentication.synchronizeNow() } label: {
-                Label(tr("Sincronizza ora", "Sync now"), systemImage: "arrow.triangle.2.circlepath")
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .keyboardShortcut("r", modifiers: .command)
-            .help(authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"))
-            .disabled(!authentication.canSynchronize)
-        }
-    }
-
-    // The cadence, readable at a glance and changeable in place. Independent from the sync
-    // button, so it stays usable when a sync isn't possible (no course enabled, loading…).
-    private var automaticMenu: some View {
-        Menu {
-            Picker(tr("Controllo automatico", "Automatic check"), selection: automaticMode) {
-                Text(tr("Solo manuale", "Manual only")).tag(0)
-                ForEach(AutomaticSyncOption.allCases) { option in
-                    Text(option.title).tag(option.rawValue)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Text(automaticCaption)
-        }
-        .menuStyle(.borderlessButton)
-        .controlSize(.small)
-        .fixedSize()
-        .disabled(authentication.isSyncActive)
-        .help(tr("Frequenza del controllo automatico in background", "How often to check automatically in the background"))
-    }
-
-    private var automaticCaption: String {
-        guard authentication.automaticSyncEnabled else { return tr("Controllo automatico disattivato", "Automatic check off") }
-        let option = AutomaticSyncOption(rawValue: authentication.automaticSyncInterval)
-        return tr("Controllo automatico: ", "Automatic check: ") + (option?.title.lowercased() ?? tr("attivo", "on"))
-    }
-
-    private var conflictsBanner: some View {
-        Button { open(.conflicts) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                Text(conflictsBannerText)
-                    .font(.callout)
-                Spacer(minLength: 0)
-                Text(tr("Risolvi", "Resolve")).font(.callout.weight(.medium)).foregroundStyle(.tint)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // The .conflicts headline already states the count; the banner then only says what to do.
-    private var conflictsBannerText: String {
-        if case .conflicts = state { return tr("Scegli quale versione tenere per ogni file.", "Choose which version to keep for each file.") }
-        let count = authentication.conflicts.count
-        if count == 0 {
-            let changes = authentication.remoteChanges.count
-            let platform = authentication.selectedSite.platformName
-            return changes == 1 ? tr("1 file spostato o rimosso su \(platform) aspetta una tua scelta.", "1 file moved or removed on \(platform) needs your choice.") : tr("\(changes) file spostati o rimossi su \(platform) aspettano una tua scelta.", "\(changes) files moved or removed on \(platform) need your choice.")
-        }
-        return count == 1 ? tr("1 file ha due versioni: scegli quale tenere.", "1 file has two versions: choose which to keep.") : tr("\(count) file hanno due versioni: scegli quali tenere.", "\(count) files have two versions: choose which to keep.")
-    }
-
-    private var automaticMode: Binding<Int> {
-        Binding(
-            get: { authentication.automaticSyncEnabled ? authentication.automaticSyncInterval : 0 },
-            set: { interval in
-                authentication.setAutomaticSync(enabled: interval != 0, interval: interval == 0 ? nil : interval)
-            }
-        )
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -463,98 +480,90 @@ private struct SyncProgressLine: View {
     }
 }
 
-// MARK: - Course row
+// MARK: - Cells
 
-private struct CourseRow: View {
+/// The Course column: the course's own name and, under it, its short name. Never a professor.
+private struct CourseNameCell: View {
     let course: RemoteCourseSummary
-    let folder: String
     let isEnabled: Bool
-    let isRenaming: Bool
-    let renameError: String?
-    let toggleDisabled: Bool
-    let renameDisabled: Bool
-    let organizeDisabled: Bool
-    let folderURL: URL?
-    /// Used for actions only; the row redraws from the plain values above.
-    let authentication: WeBeepAuthenticationController
-    /// Owned by the list so only one row is ever in rename mode.
-    let isEditing: Bool
-    let setEditing: (Bool) -> Void
-    let organize: () -> Void
-
-    @State private var proposedFolder = ""
-    @State private var isHovered = false
-    @FocusState private var fieldFocused: Bool
 
     var body: some View {
 #if DEBUG
         let _ = UIBodyProbe.hit?("HomeCourseRow")
 #endif
-        HStack(spacing: 12) {
-            SymbolTile(systemImage: "folder.fill", tint: isEnabled ? .accentColor : .gray, size: 32, filled: isEnabled)
-            VStack(alignment: .leading, spacing: 2) {
-                if isEditing {
-                    renameField
-                } else {
-                    Text(folder)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(isEnabled ? .primary : .secondary)
-                        .lineLimit(1)
-                }
-                Text(course.displayName)
-                    .font(.caption)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(course.displayName)
+                .foregroundStyle(isEnabled ? .primary : .secondary)
+                .lineLimit(1)
+            if !course.shortName.isEmpty, course.shortName != course.displayName {
+                Text(course.shortName)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if let renameError {
-                    Text(renameError).font(.caption).foregroundStyle(.red)
-                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if isRenaming {
-                ProgressView().controlSize(.small)
-            }
-            Menu {
-                menuItems
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .opacity(isHovered || isEditing ? 1 : 0.35)
-            .accessibilityLabel(tr("Azioni per \(course.displayName)", "Actions for \(course.displayName)"))
-            Toggle(tr("Sincronizza \(course.displayName)", "Sync \(course.displayName)"), isOn: Binding(
-                get: { isEnabled },
-                set: { authentication.setCourse(course, enabled: $0) }
-            ))
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .labelsHidden()
-            .disabled(toggleDisabled)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(isHovered ? Color.primary.opacity(0.035) : .clear)
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
-        .contextMenu { menuItems }
-        .disabled(isRenaming)
+    }
+}
+
+private struct CourseStatusCell: View {
+    let status: CourseStatus
+
+    var body: some View {
+        if status != .unknown {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 7, height: 7)
+                Text(status.title)
+                    .foregroundStyle(status.needsAttention ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+            }
+        }
     }
 
-    // Menu actions only touch view-local @State or call into the controller the same way the
-    // previous buttons did; nothing here bridges AppKit callbacks into the main actor.
-    @ViewBuilder private var menuItems: some View {
-        Button(tr("Rinomina cartella…", "Rename folder…"), systemImage: "pencil") { beginRename() }
-            .disabled(renameDisabled)
-        Button(tr("Organizza cartelle…", "Organize folders…"), systemImage: "folder.badge.gearshape") { organize() }
-            .disabled(organizeDisabled)
-        Divider()
-        Button(tr("Mostra nel Finder", "Show in Finder"), systemImage: "folder") {
-            if let folderURL { Finder.reveal(folderURL) }
+    private var color: Color {
+        switch status {
+        case .upToDate: .green
+        case .changes: .accentColor
+        default: .orange
         }
-        .disabled(folderURL == nil)
+    }
+}
+
+/// The Folder column. Renaming happens here, in place: Return commits, Esc cancels.
+private struct CourseFolderCell: View {
+    let row: CourseTableRow
+    let renameError: String?
+    /// Owned by the page so only one row is ever in rename mode.
+    let isEditing: Bool
+    let setEditing: (Bool) -> Void
+    let clearError: () -> Void
+    let rename: (String) -> Void
+
+    @State private var proposedFolder = ""
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if isEditing {
+                renameField
+            } else {
+                Label {
+                    Text(row.folder)
+                        .foregroundStyle(row.isEnabled ? .primary : .secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } icon: {
+                    Image(systemName: "folder.fill").foregroundStyle(.tint)
+                }
+            }
+            if let renameError {
+                Text(renameError).font(.caption).foregroundStyle(.red)
+            }
+        }
+        .onChange(of: isEditing) { _, editing in
+            if editing { proposedFolder = row.folder }
+        }
     }
 
     private var renameField: some View {
@@ -562,42 +571,57 @@ private struct CourseRow: View {
             TextField(tr("Nome cartella locale", "Local folder name"), text: $proposedFolder)
                 .textFieldStyle(.roundedBorder)
                 .focused($fieldFocused)
-                .onAppear { fieldFocused = true }
-                .onSubmit { commitRename() }
-                .onExitCommand { cancelRename() }
-                .onChange(of: proposedFolder) { authentication.clearRenameError(for: course) }
-            Button(tr("Conferma", "Confirm"), systemImage: "checkmark.circle.fill") { commitRename() }
+                .onAppear {
+                    if proposedFolder.isEmpty { proposedFolder = row.folder }
+                    fieldFocused = true
+                }
+                .onSubmit { commit() }
+                .onExitCommand { cancel() }
+                .onChange(of: proposedFolder) { clearError() }
+            Button(tr("Conferma", "Confirm"), systemImage: "checkmark.circle.fill") { commit() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .foregroundStyle(.tint)
                 .disabled(proposedFolder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button(tr("Annulla", "Cancel"), systemImage: "xmark.circle.fill") { cancelRename() }
+            Button(tr("Annulla", "Cancel"), systemImage: "xmark.circle.fill") { cancel() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
         }
     }
 
-    private func beginRename() {
-        authentication.clearRenameError(for: course)
-        proposedFolder = folder
-        setEditing(true)
-    }
-
-    private func cancelRename() {
-        authentication.clearRenameError(for: course)
+    private func cancel() {
+        clearError()
         setEditing(false)
     }
 
-    private func commitRename() {
+    private func commit() {
         let newFolder = proposedFolder.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !newFolder.isEmpty else { return }
-        let current = folder.precomposedStringWithCanonicalMapping
+        let current = row.folder.precomposedStringWithCanonicalMapping
         guard newFolder.precomposedStringWithCanonicalMapping.localizedCaseInsensitiveCompare(current) != .orderedSame else {
-            cancelRename()
+            cancel()
             return
         }
-        authentication.renameFolder(for: course, to: newFolder)
+        rename(newFolder)
         setEditing(false)
+    }
+}
+
+extension SyncSummaryLine {
+    /// The summary as one line of styled text: figures in heavier type, problems in orange.
+    /// Shared by the Courses page and Activity.
+    static func text(_ summary: SyncCompletionSummary) -> Text {
+        var text = Text("")
+        for (index, part) in parts(summary).enumerated() {
+            if index > 0 { text = text + Text("  ·  ").foregroundStyle(.tertiary) }
+            let label = Text(part.text).foregroundStyle(part.isProblem ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            if let count = part.count {
+                text = text + Text("\(count)").fontWeight(.semibold).foregroundStyle(.primary) + label
+            } else {
+                text = text + label.fontWeight(.semibold)
+            }
+        }
+        return text
     }
 }

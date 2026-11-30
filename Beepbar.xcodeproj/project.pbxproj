@@ -19,6 +19,7 @@
 		A10000000000000000000092 /* CredentialStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000093 /* CredentialStorage.swift */; };
 		A100000000000000000000A0 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A1 /* DesignSystem.swift */; };
 		A100000000000000000000A2 /* HomePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A3 /* HomePage.swift */; };
+		A1000000000000000000F301 /* PagesModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F302 /* PagesModel.swift */; };
 		A100000000000000000000A4 /* SettingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A5 /* SettingsPage.swift */; };
 		A100000000000000000000A6 /* ConflictsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A7 /* ConflictsPage.swift */; };
 		A100000000000000000000A8 /* ActivityPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A9 /* ActivityPage.swift */; };
@@ -65,6 +66,7 @@
 		A10000000000000000000093 /* CredentialStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStorage.swift; sourceTree = "<group>"; };
 		A100000000000000000000A1 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		A100000000000000000000A3 /* HomePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePage.swift; sourceTree = "<group>"; };
+		A1000000000000000000F302 /* PagesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagesModel.swift; sourceTree = "<group>"; };
 		A100000000000000000000A5 /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPage.swift; sourceTree = "<group>"; };
 		A100000000000000000000A7 /* ConflictsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConflictsPage.swift; sourceTree = "<group>"; };
 		A100000000000000000000A9 /* ActivityPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityPage.swift; sourceTree = "<group>"; };
@@ -153,6 +155,7 @@
 				A10000000000000000000093 /* CredentialStorage.swift */,
 				A100000000000000000000A1 /* DesignSystem.swift */,
 				A100000000000000000000A3 /* HomePage.swift */,
+				A1000000000000000000F302 /* PagesModel.swift */,
 				A100000000000000000000A5 /* SettingsPage.swift */,
 				A100000000000000000000A7 /* ConflictsPage.swift */,
 				A100000000000000000000A9 /* ActivityPage.swift */,
@@ -280,6 +283,7 @@
 				A10000000000000000000092 /* CredentialStorage.swift in Sources */,
 				A100000000000000000000A0 /* DesignSystem.swift in Sources */,
 				A100000000000000000000A2 /* HomePage.swift in Sources */,
+				A1000000000000000000F301 /* PagesModel.swift in Sources */,
 				A100000000000000000000A4 /* SettingsPage.swift in Sources */,
 				A100000000000000000000A6 /* ConflictsPage.swift in Sources */,
 				A100000000000000000000A8 /* ActivityPage.swift in Sources */,

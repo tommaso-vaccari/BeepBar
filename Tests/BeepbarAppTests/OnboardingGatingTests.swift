@@ -38,8 +38,10 @@ struct OnboardingGatingTests {
 
 extension ProbeHostedUI {
 @MainActor @Suite(.serialized) struct CoursesSignInTests {
-    /// Each visible sign-in action starts the real controller flow instead of opening Settings.
-    @Test(arguments: [0, 1]) func signInButtonStartsLogin(index: Int) async throws {
+    /// The sign-in action in the page starts the real controller flow instead of opening Settings.
+    /// Index 0 is the toolbar's copy, which a bare hosting view only draws (it cannot be pressed
+    /// here; the window shell hosts the real one), index 1 is the empty state's button.
+    @Test(arguments: [1]) func signInButtonStartsLogin(index: Int) async throws {
         let controller = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory)
         controller.setDisconnectedForTesting()
         AssistiveClient.acquire()

@@ -1,0 +1,265 @@
+import Foundation
+import BeepbarCore
+
+// The decisions behind the Courses, Activity and Conflicts pages, kept as pure `nonisolated`
+// functions on plain values so Swift Testing covers them without SwiftUI. The pages only draw
+// what these return. Nothing here reads a controller, so a sync progress tick cannot reach it.
+
+// MARK: - Courses
+
+/// How a course's row says it fared in the last sync (the Status column).
+enum CourseStatus: Equatable {
+    /// No sync yet, or the course is not syncing: the cell stays blank.
+    case unknown
+    case upToDate
+    /// New files, updated files and files moved to follow Moodle, in that order.
+    case changes(added: Int, updated: Int, moved: Int)
+    /// Only files whose local copy was kept (edited here, moved or changed on Moodle).
+    case keptCopy(Int)
+    /// Some files could not be updated.
+    case notUpdated(Int)
+    /// The course's contents could not be read at all.
+    case notSynced
+
+    /// Orange statuses are the ones that need a look.
+    var needsAttention: Bool {
+        switch self {
+        case .notSynced, .notUpdated, .keptCopy: true
+        default: false
+        }
+    }
+
+    /// Resolved at display time, never stored, so it follows a language switch.
+    var title: String {
+        switch self {
+        case .unknown: ""
+        case .upToDate: tr("Aggiornato", "Up to date")
+        case .notSynced: tr("Non sincronizzato", "Not synced")
+        case .notUpdated(let count): tr("\(count) non aggiornati", "\(count) not updated")
+        case .keptCopy(let count): count == 1 ? tr("1 tua copia tenuta", "1 copy of yours kept") : tr("\(count) tue copie tenute", "\(count) copies of yours kept")
+        case .changes(let added, let updated, let moved):
+            [
+                added > 0 ? (added == 1 ? tr("1 nuovo file", "1 new file") : tr("\(added) nuovi file", "\(added) new files")) : nil,
+                updated > 0 ? (updated == 1 ? tr("1 file aggiornato", "1 updated file") : tr("\(updated) file aggiornati", "\(updated) updated files")) : nil,
+                moved > 0 ? (moved == 1 ? tr("1 spostato", "1 moved") : tr("\(moved) spostati", "\(moved) moved")) : nil,
+            ].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+}
+
+enum CoursesTableModel {
+    /// The status of one course from the last sync's per-course counts. A course that was not
+    /// part of that sync (not enabled, or enabled since) reads "up to date" only when a sync
+    /// exists at all, since a summary lists every course the sync looked at.
+    nonisolated static func status(courseID: Int64, isEnabled: Bool, perCourse: [CourseSyncCount]?) -> CourseStatus {
+        guard isEnabled, let perCourse else { return .unknown }
+        guard let count = perCourse.first(where: { $0.courseID == courseID }) else { return .upToDate }
+        if count.courseFailure != nil { return .notSynced }
+        if !count.failedItems.isEmpty { return .notUpdated(count.failedItems.count) }
+        if count.added > 0 || count.updated > 0 || count.moved > 0 {
+            return .changes(added: count.added, updated: count.updated, moved: count.moved)
+        }
+        let kept = count.movedItems.count - count.moved
+        return kept > 0 ? .keptCopy(kept) : .upToDate
+    }
+
+    /// The search field is part of the toolbar only for a long list, and for as long as a query is
+    /// active, so a filter can never linger unseen.
+    nonisolated static func showsSearch(courseCount: Int, query: String) -> Bool {
+        courseCount > 6 || !query.isEmpty
+    }
+
+    /// Courses matching the search text on folder, name or short name; all of them for a blank one.
+    nonisolated static func matches(_ course: RemoteCourseSummary, folder: String, query: String) -> Bool {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return true }
+        return folder.localizedStandardContains(needle)
+            || course.displayName.localizedStandardContains(needle)
+            || course.shortName.localizedStandardContains(needle)
+    }
+
+    /// "5 of 12 courses syncing into ~/Polimi". The folder is left out when none is chosen.
+    nonisolated static func subtitle(enabled: Int, total: Int, root: String?) -> String {
+        guard total > 0 else { return "" }
+        guard let root, !root.isEmpty else {
+            return tr("\(enabled) su \(total) corsi sincronizzati", "\(enabled) of \(total) courses syncing")
+        }
+        return tr("\(enabled) su \(total) corsi sincronizzati in \(root)", "\(enabled) of \(total) courses syncing into \(root)")
+    }
+
+    /// The sync folder as the user knows it: under the home folder as "~/Polimi".
+    nonisolated static func displayPath(of url: URL) -> String {
+        (url.path as NSString).abbreviatingWithTildeInPath
+    }
+}
+
+/// One line of the Courses table; plain values only, so a row is redrawn only when its own
+/// values change. Ids are the course ids Moodle gives.
+struct CourseTableRow: Identifiable, Equatable {
+    let course: RemoteCourseSummary
+    let folder: String
+    let isEnabled: Bool
+    let status: CourseStatus
+    var id: Int64 { course.id }
+}
+
+/// The two sections of the Courses table, derived once per change of their inputs.
+struct CourseTableSections: Equatable {
+    var syncing: [CourseTableRow] = []
+    var notSyncing: [CourseTableRow] = []
+    var isEmpty: Bool { syncing.isEmpty && notSyncing.isEmpty }
+}
+
+// MARK: - Sync summary line
+
+/// One fragment of the one-line summary ("3 new · 1 updated"), shared by Courses and Activity.
+struct SyncSummaryPart: Equatable {
+    /// The figure shown in heavier type; nil when the whole text is the fragment.
+    let count: Int?
+    let text: String
+    let isProblem: Bool
+}
+
+enum SyncSummaryLine {
+    nonisolated static func parts(_ summary: SyncCompletionSummary) -> [SyncSummaryPart] {
+        func part(_ value: Int, _ one: String, _ many: String, problem: Bool = false) -> SyncSummaryPart {
+            SyncSummaryPart(count: value, text: " " + (value == 1 ? one : many), isProblem: problem)
+        }
+        var parts: [SyncSummaryPart] = []
+        if summary.added > 0 { parts.append(part(summary.added, tr("nuovo", "new"), tr("nuovi", "new"))) }
+        if summary.updated > 0 { parts.append(part(summary.updated, tr("aggiornato", "updated"), tr("aggiornati", "updated"))) }
+        if summary.moved > 0 { parts.append(part(summary.moved, tr("spostato", "moved"), tr("spostati", "moved"))) }
+        if summary.preservedLocal > 0 { parts.append(part(summary.preservedLocal, tr("tua modifica protetta", "local change kept"), tr("tue modifiche protette", "local changes kept"))) }
+        // `failures` also counts whole courses that failed; split them like `partialDetail` does.
+        let failedCourses = summary.perCourse.filter { $0.courseFailure != nil }.count
+        let failedFiles = max(0, summary.failures - failedCourses)
+        if failedCourses > 0 {
+            parts.append(SyncSummaryPart(count: nil, text: failedCourses == 1 ? tr("1 corso non accessibile", "1 course not accessible") : tr("\(failedCourses) corsi non accessibili", "\(failedCourses) courses not accessible"), isProblem: true))
+        }
+        if failedFiles > 0 {
+            parts.append(SyncSummaryPart(count: nil, text: tr("\(failedFiles) non aggiornati", "\(failedFiles) not updated"), isProblem: true))
+        }
+        if parts.isEmpty { parts.append(SyncSummaryPart(count: nil, text: tr("Nessuna novità", "Nothing new"), isProblem: false)) }
+        return parts
+    }
+}
+
+// MARK: - Activity
+
+/// The toolbar's segmented filter.
+enum ActivityFilter: Hashable, CaseIterable, Identifiable {
+    case all, new, updated, problems
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all: tr("Tutto", "All")
+        case .new: tr("Nuovi", "New")
+        case .updated: tr("Aggiornati", "Updated")
+        case .problems: tr("Problemi", "Problems")
+        }
+    }
+
+    /// Whether a row belongs under `filter`. Problems are what needs a look: files that could
+    /// not be updated, a course that could not be read, and files whose local copy was kept.
+    /// Files moved to follow Moodle are neither new nor a problem: only "All" lists them.
+    nonisolated static func includes(_ filter: ActivityFilter, _ content: ActivityRow.Content) -> Bool {
+        switch filter {
+        case .all: return true
+        case .new:
+            if case .file(let item) = content { return item.kind == .added }
+            return false
+        case .updated:
+            if case .file(let item) = content { return item.kind == .updated }
+            return false
+        case .problems:
+            switch content {
+            case .courseFailure, .failed: return true
+            case .moved(let item): return item.outcome == .keptEdited
+            case .file: return false
+            }
+        }
+    }
+}
+
+/// What the Change column says about a row, and the icon in front of it.
+enum ActivityChange: Equatable {
+    case new, updated, moved, keptCopy, failed, courseFailure
+
+    nonisolated static func of(_ content: ActivityRow.Content) -> ActivityChange {
+        switch content {
+        case .courseFailure: .courseFailure
+        case .failed: .failed
+        case .file(let item): item.kind == .added ? .new : .updated
+        case .moved(let item): item.outcome == .moved ? .moved : .keptCopy
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .new: tr("Nuovo", "New")
+        case .updated: tr("Aggiornato", "Updated")
+        case .moved: tr("Spostato", "Moved")
+        case .keptCopy: tr("Tua copia tenuta", "Kept your copy")
+        case .failed: tr("Non aggiornato", "Not updated")
+        case .courseFailure: tr("Non sincronizzato", "Not synced")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .new: "plus.circle"
+        case .updated: "arrow.triangle.2.circlepath.circle"
+        case .moved: "arrow.right.circle"
+        case .keptCopy, .failed, .courseFailure: "exclamationmark.triangle"
+        }
+    }
+}
+
+/// One line of the Activity table: the row Core decided on (with its stable id) plus the two
+/// names it is shown with. Plain values, so no row observes anything.
+struct ActivityTableRow: Identifiable, Equatable {
+    let row: ActivityRow
+    let courseName: String
+    /// The course's folder; a moved file shows where it went instead.
+    let folder: String
+    var id: String { row.id }
+}
+
+enum ActivityTableModel {
+    /// Every row of the last sync that `filter` keeps, in display order (course by course, as the
+    /// summary lists them). The table's own virtualization decides what gets built, so this walks
+    /// the summary once per change of its inputs and never per redraw.
+    nonisolated static func rows(summary: SyncCompletionSummary, filter: ActivityFilter, courseNames: [Int64: String]) -> [ActivityTableRow] {
+        var result: [ActivityTableRow] = []
+        for course in summary.affectedCourses {
+            let name = courseNames[course.courseID] ?? course.courseFolder
+            for row in ActivityRowLayout.page(for: course, visible: ActivityRowLayout.rowCount(for: course)).rows where ActivityFilter.includes(filter, row.content) {
+                var folder = course.courseFolder
+                if case .moved(let item) = row.content, !item.folder.isEmpty { folder = item.folder }
+                result.append(ActivityTableRow(row: row, courseName: name, folder: folder))
+            }
+        }
+        return result
+    }
+
+    /// How many changes the last sync lists, whatever the filter: the window's subtitle.
+    nonisolated static func changeCount(_ summary: SyncCompletionSummary?) -> Int {
+        summary?.affectedCourses.reduce(0) { $0 + ActivityRowLayout.rowCount(for: $1) } ?? 0
+    }
+}
+
+// MARK: - Window subtitles
+
+/// The subtitle under each library page's title in the window toolbar.
+enum ShellSubtitle {
+    nonisolated static func activity(changes: Int) -> String {
+        guard changes > 0 else { return "" }
+        return changes == 1 ? tr("1 modifica nell’ultima sincronizzazione", "1 change in the last sync") : tr("\(changes) modifiche nell’ultima sincronizzazione", "\(changes) changes in the last sync")
+    }
+
+    nonisolated static func conflicts(pending: Int) -> String {
+        pending == 0 ? "" : tr("\(pending) da risolvere", "\(pending) to resolve")
+    }
+}

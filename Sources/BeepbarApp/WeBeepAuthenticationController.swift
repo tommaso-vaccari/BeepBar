@@ -1171,6 +1171,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseListFreshness = courses.isEmpty ? .unknown : .current
     }
 
+    /// Stands for the lists a refresh of Conflicts would read from the database, so a hosted page
+    /// can be shown (and its buttons pressed) without staging real conflicting files.
+    func setConflictsForTesting(_ conflicts: [ConflictRecord], remoteChanges: [RemoteChange] = []) {
+        self.conflicts = conflicts
+        self.remoteChanges = remoteChanges
+    }
+
     /// Puts the controller in the first-run state, so the window shows onboarding.
     func setNeedsOnboardingForTesting(_ value: Bool) { needsOnboarding = value }
 

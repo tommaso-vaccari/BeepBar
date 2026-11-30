@@ -238,7 +238,7 @@ struct HomePage: View {
 
     /// While a sync runs, its progress (observed by the line itself); otherwise the last result
     /// with a way to the details, or what the state says when there is no result yet. Under a
-    /// Data Saver pause neither shows: the pause banner stands in for them.
+    /// Data Saver pause only the time of the last result shows (`.pausedSince`).
     @ViewBuilder private var syncLine: some View {
         switch CoursesTableModel.syncLine(isSyncActive: authentication.isSyncActive, hasSummary: authentication.lastSyncSummary != nil, dataSaverPauseVisible: authentication.visibleDataSaverPause != nil) {
         case .progress:
@@ -265,6 +265,18 @@ struct HomePage: View {
                     }
                 }
                 .font(.callout)
+            }
+        case .pausedSince:
+            if let summary = authentication.lastSyncSummary {
+                Label {
+                    Text(SyncSummaryLine.headline(completedAt: summary.completedAt, now: Date(), calendar: .current, locale: BeepbarStyle.locale))
+                } icon: {
+                    Image(systemName: "checkmark")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
             }
         case .detail:
             Text(authentication.syncState.detail)

@@ -122,14 +122,15 @@ enum CoursesTableModel {
     }
 
     /// The line under the status lines: the progress while a sync runs, otherwise the last result.
-    enum SyncLine: Equatable { case progress, summary, detail, none }
+    enum SyncLine: Equatable { case progress, summary, pausedSince, detail, none }
 
-    /// A Data Saver pause replaces the result and the state's detail alike (spec, Home row: the
-    /// pause line stands in for them), so neither is drawn beside the pause banner. A running
-    /// sync is never paused, so its progress always shows.
+    /// A Data Saver pause replaces the counts and the state's detail (spec, Home row), but "after a
+    /// completed sync it still shows when that was": with a summary the line is `.pausedSince`,
+    /// only the time headline, no counts and no Details. A pause with no summary draws nothing.
+    /// A running sync is never paused, so its progress always shows.
     nonisolated static func syncLine(isSyncActive: Bool, hasSummary: Bool, dataSaverPauseVisible: Bool) -> SyncLine {
         if isSyncActive { return .progress }
-        if dataSaverPauseVisible { return .none }
+        if dataSaverPauseVisible { return hasSummary ? .pausedSince : .none }
         return hasSummary ? .summary : .detail
     }
 

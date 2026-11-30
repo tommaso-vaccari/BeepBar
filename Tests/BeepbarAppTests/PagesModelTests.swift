@@ -243,7 +243,8 @@ struct PagesModelTests {
     /// Under a Data Saver pause the banner stands in for the result and for the state's detail
     /// (spec, Home row); a running sync is never paused. Fails when the summary shows beside the pause.
     @Test func aDataSaverPauseReplacesTheResultLine() {
-        #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: true, dataSaverPauseVisible: true) == .none)
+        // The pause replaces the counts, not the time: spec "after a completed sync it still shows when that was".
+        #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: true, dataSaverPauseVisible: true) == .pausedSince)
         #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: false, dataSaverPauseVisible: true) == .none)
         #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: true, dataSaverPauseVisible: false) == .summary)
         #expect(CoursesTableModel.syncLine(isSyncActive: false, hasSummary: false, dataSaverPauseVisible: false) == .detail)

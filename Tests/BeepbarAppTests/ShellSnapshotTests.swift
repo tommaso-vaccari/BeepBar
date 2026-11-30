@@ -14,6 +14,7 @@ extension ProbeHostedUI {
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             let shell = try await MeasuredShell(appearance: NSAppearance(named: appearance))
             defer { shell.close() }
+            shell.window.makeKeyAndOrderFront(nil)
             let course = try #require(shell.authentication.courses.first)
             let key = try #require(RecmanCourseKey(course: course))
             try await shell.settle { shell.search?.placeholderString == "Cerca corsi" }
@@ -40,15 +41,21 @@ extension ProbeHostedUI {
             shell.router.go(.home)
             try await shell.settle { shell.toggle != nil && shell.window.title == "Corsi" }
             try shell.clickToggle()
-            try await shell.settle { shell.sidebar?.isCollapsed == true }
-            try #require(shell.sidebar?.isCollapsed == true)
+            try await shell.settle { sidebarCollapseLaidOut() }
+            try #require(sidebarCollapseLaidOut())
             try await capture("courses-collapsed")
+
+            func sidebarCollapseLaidOut() -> Bool {
+                guard shell.sidebar?.isCollapsed == true, let detail = shell.split?.splitViewItems.last?.viewController.view else { return false }
+                return abs(detail.convert(detail.bounds, to: nil).minX + detail.safeAreaInsets.left) <= 1
+            }
 
             func capture(_ name: String) async throws {
                 let view = try #require(shell.window.contentView?.superview)
                 Self.activateMaterials(in: view)
                 try await Task.sleep(for: .milliseconds(250))
                 view.layoutSubtreeIfNeeded()
+                view.displayIfNeeded()
                 let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try #require(rep.representation(using: .png, properties: [:])).write(to: output.appending(path: "\(name)-\(suffix).png"))

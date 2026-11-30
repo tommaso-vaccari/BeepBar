@@ -21,6 +21,7 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
         var courses: [(id: Int64, name: String)]
         var files: [Int64: [String]]
         var userID: Int
+        var fullName: String?
         var requests: [RecordedRequest] = []
         var onHotspot = false
         var offline = false
@@ -50,9 +51,9 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
     /// A fresh token whose account lists `courses`, in this order, as its enrolled courses, and
     /// `files` (one-byte files, by course) in their contents. `userID` is the Moodle user id its
     /// site info reports; tests that tell two accounts apart give them different ones.
-    static func register(courses: [(id: Int64, name: String)], files: [Int64: [String]] = [:], userID: Int = 7) -> String {
+    static func register(courses: [(id: Int64, name: String)], files: [Int64: [String]] = [:], userID: Int = 7, fullName: String? = nil) -> String {
         let token = UUID().uuidString
-        accounts.withLock { $0[token] = Account(courses: courses, files: files, userID: userID) }
+        accounts.withLock { $0[token] = Account(courses: courses, files: files, userID: userID, fullName: fullName) }
         return token
     }
 
@@ -307,7 +308,8 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
             return #"{"exception":"invalidtoken","errorcode":"invalidtoken"}"#
         case (let account?, "core_webservice_get_site_info"):
             let email = account.listsEmailFunction ? #",{"name":"\#(WeBeepAPIClient.ownEmailFunction)"}"# : ""
-            return #"{"userid":\#(account.userID),"siteurl":"https://webeep.polimi.it","functions":[{"name":"core_enrol_get_users_courses"},{"name":"core_course_get_contents"}\#(email)]}"#
+            let name = account.fullName.map { ",\"fullname\":\(String(data: try! JSONEncoder().encode($0), encoding: .utf8)!)" } ?? ""
+            return #"{"userid":\#(account.userID)\#(name),"siteurl":"https://webeep.polimi.it","functions":[{"name":"core_enrol_get_users_courses"},{"name":"core_course_get_contents"}\#(email)]}"#
         case (let account?, WeBeepAPIClient.ownEmailFunction):
             guard let email = account.email else { return "[]" }
             return #"[{"id":\#(account.userID),"email":"\#(email)"}]"#

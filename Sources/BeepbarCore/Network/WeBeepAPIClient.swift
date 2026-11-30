@@ -7,6 +7,23 @@ public struct WeBeepSiteInfo: Sendable, Equatable {
     public let userID: Int
     public let siteURL: URL
     public let availableFunctions: Set<String>
+    public let fullName: String?
+    public let firstName: String?
+    public let lastName: String?
+
+    public init(userID: Int, siteURL: URL, availableFunctions: Set<String>, fullName: String? = nil, firstName: String? = nil, lastName: String? = nil) {
+        self.userID = userID
+        self.siteURL = siteURL
+        self.availableFunctions = availableFunctions
+        self.fullName = Self.trimmed(fullName)
+        self.firstName = Self.trimmed(firstName)
+        self.lastName = Self.trimmed(lastName)
+    }
+
+    private static func trimmed(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
+    }
 }
 
 public struct RemoteCourseSummary: Sendable, Equatable, Identifiable {
@@ -286,7 +303,7 @@ public final class WeBeepAPIClient: @unchecked Sendable {
             throw WeBeepAPIError.missingRequiredFunction
         }
         guard let userID = decoded.userid else { throw WeBeepAPIError.malformedPayload }
-        return WeBeepSiteInfo(userID: userID, siteURL: siteURL, availableFunctions: functions)
+        return WeBeepSiteInfo(userID: userID, siteURL: siteURL, availableFunctions: functions, fullName: decoded.fullname, firstName: decoded.firstname, lastName: decoded.lastname)
     }
 
     public func fetchCourses(userID: Int, token: String) async throws -> [RemoteCourseSummary] {
@@ -759,6 +776,9 @@ private struct MoodleErrorResponse: Decodable { let exception: String?; let erro
 
 private struct SiteInfoResponse: Decodable {
     let userid: Int?
+    let fullname: String?
+    let firstname: String?
+    let lastname: String?
     let siteurl: String?
     let functions: [Function]?
     let exception: String?

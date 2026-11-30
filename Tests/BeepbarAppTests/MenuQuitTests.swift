@@ -17,6 +17,24 @@ struct MenuQuitTests {
         #expect(WeBeepAuthenticationController.terminationReply(menuQuitDrained: false, hasPendingSync: false) == .terminateNow)
     }
 
+    /// The menu's "Esci" and the account menu's "Quit BeepBar" share `performMenuQuit`: it drains
+    /// first and terminates only after, and never terminates when the drain says no. Fails if the
+    /// terminate call comes before the drain or ignores its result.
+    @Test(.timeLimit(.minutes(1))) @MainActor func sharedMenuQuitDrainsBeforeItTerminates() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = WeBeepAuthenticationController(testRootURL: root)
+        var drainedWhenTerminated: Bool?
+        await controller.performMenuQuit { drainedWhenTerminated = controller.menuQuitDrained }
+        #expect(drainedWhenTerminated == true)
+        // A second request while the first is in progress (or done) is refused by
+        // `prepareForMenuQuit`, and a refused drain never terminates.
+        var terminatedAgain = false
+        await controller.performMenuQuit { terminatedAgain = true }
+        #expect(!terminatedAgain, "a refused drain must not call terminate")
+    }
+
     /// A sync that stops when cancelled lets "Esci" go ahead as soon as it has stopped, not after
     /// the full timeout. Fails if the sync isn't cancelled, or if the wait ignores its end. A watchdog records a failure if the sync does not stop; the finite timeout also bounds the wait (#243).
     @Test(.timeLimit(.minutes(2))) @MainActor func menuQuitCancelsTheSyncAndGoesOnOnceItStops() async throws {

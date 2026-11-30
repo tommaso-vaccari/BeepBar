@@ -1517,8 +1517,8 @@ struct RecordingsListing: Equatable {
     /// The student stopped looking at the open course (another course, the Watchlist, the page
     /// or the window closed, #238): what it showed as new becomes read, durably, as the removed
     /// "Segna novità come lette" button did. While the course is open its dots stay, so the
-    /// student can still see which lectures are new; the sidebar hides its badge meanwhile
-    /// (`RecordingsPresentation.sidebarNewCount`).
+    /// student can still see which lectures are new. (The sidebar badge counts lectures left to
+    /// watch, not new ones, so it has nothing to hide meanwhile.)
     /// - Only the list that was on screen, with its #106 seen snapshot: no snapshot (never
     ///   listed, history unreadable, reset by an identity change or by forgetting the history)
     ///   means `newCount` 0 and nothing to acknowledge. Today every reset of the seen state also

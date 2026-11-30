@@ -4,6 +4,8 @@
 
 ### New
 
+- A new window layout: a sidebar with Courses, Activity, Conflicts and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
+
 - Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.
 
 - When your Polimi sign-in expires, BeepBar now sends one notification, “Accesso al Politecnico scaduto” (“Polimi sign-in expired”), so you can sign in again in Recordings and keep getting new lectures. It arrives once per expiry, only if your Polimi sign-in had been working, and follows the Notifications switch; clicking it opens Recordings.
@@ -20,8 +22,8 @@
 - During synchronization, Courses shows how much of the current downloads has arrived. The menu shows the latest progress when you open it.
 - Every lesson in Recordings has a “⋯” menu with “Apri nel browser” (“Open in browser”), “Copia link” (“Copy link”) and the Watchlist choice, the same as the right-click menu.
 - Signing in to WeBeep with Polimi now also opens the Recordings archive: there is no second Polimi sign-in, and the first sync after signing in already loads your recordings, even if you never open the Recordings page. Turn Recordings off in Settings if you don't want that.
-- Opening a course in Recordings clears its new-recordings badge in the sidebar. The blue dots stay on the new lectures while you are in the course, and once you leave it they count as read, so the “Segna novità come lette” (“Mark new recordings as read”) button is gone.
-- The Recordings sidebar is tidier: the orange dot is gone, and under each course's name you now read how many lectures are left, for example “30 registrazioni · 3 da guardare”. The only badge left counts new recordings, and it stays readable on the selected course. The number beside “Watchlist” now includes bookmarked lessons added by link.
+- The blue dots stay on the new lectures while you are in the course, and once you leave it they count as read, so the “Segna novità come lette” (“Mark new recordings as read”) button is gone.
+- The orange dot in the Recordings sidebar is gone. Each course has a badge with how many lectures are left to watch, and the number beside “Watchlist” now includes bookmarked lessons added by link.
 - BeepBar no longer sends anonymous usage statistics, and the “Telemetria” (“Telemetry”) option in Settings is gone. There is nothing to do after updating.
 
 ### Fixed

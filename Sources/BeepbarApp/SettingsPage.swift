@@ -1,29 +1,49 @@
 import SwiftUI
 import BeepbarCore
 
+/// One section of Settings, in the window's detail column (the sidebar lists the sections, see
+/// `SettingsSection`). Every control, footer, dialog and disabled rule is the one the single
+/// Settings page had, except that the Terminal section's command now follows the running app's
+/// location (`TerminalSettingsSection.command`); the rest is only grouped into sections.
 struct SettingsPage: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
+    let section: SettingsSection
+    /// Asks the shell to show the sign-out confirmation, which it owns so the account menu and
+    /// this page share one dialog and one `signOut()` call.
+    var requestSignOut: () -> Void = {}
     // Sparkle's setting isn't observable; mirror it so the toggle reflects changes immediately.
     @State private var checksForUpdates = UpdaterController.shared.automaticallyChecksForUpdates
-    @State private var showSignOutConfirmation = false
     @State private var showPrivacy = false
     @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
 
     var body: some View {
         Form {
-            languageSection
-            accountSection
-            folderSection
-            if authentication.selectedSite.university == .polimi {
-                RecordingsSettingsSection(recordings: authentication.recordings)
+            switch section {
+            case .general:
+                languageSection
+                folderSection
+                startupSection
+                updatesSection
+            case .sync:
+                automaticSection
+            case .recordings:
+                if authentication.selectedSite.university == .polimi {
+                    RecordingsSettingsSection(recordings: authentication.recordings)
+                }
+            case .notifications:
+                notificationsSection
+            case .account:
+                accountSection
+            case .privacy:
+                privacySection
+            case .terminal:
+                TerminalSettingsSection()
             }
-            startupSection
-            automaticSection
-            notificationsSection
-            updatesSection
-            privacySection
         }
         .formStyle(.grouped)
+        // Centered, readable width, as System Settings does.
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity)
         .sheet(isPresented: $showPrivacy) { privacyDetails }
         // On the Form, not on the startup Section: modifiers on a Section inside a Form can be
         // applied to each of its rows, which would start one refresh per row.
@@ -36,12 +56,6 @@ struct SettingsPage: View {
                 await launchAtLogin.refresh()
                 await authentication.refreshNotificationAuthorization()
             }
-        }
-        .confirmationDialog(tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Disconnect the \(authentication.selectedSite.platformName) account?"), isPresented: $showSignOutConfirmation, titleVisibility: .visible) {
-            Button(tr("Disconnetti", "Disconnect"), role: .destructive) { authentication.signOut() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("Il token salvato viene eliminato da questo Mac. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul Mac.", "The saved token is removed from this Mac. The materials folder, sync database and saved study choices remain on this Mac."))
         }
     }
 
@@ -91,11 +105,11 @@ struct SettingsPage: View {
                 }
                 Button(tr("Verifica", "Verify")) { authentication.validateConnection() }
                     .disabled(!authentication.hasStoredCredential || authentication.isVerifying || authentication.isAuthenticating)
-                if authentication.hasStoredCredential {
-                    Button(tr("Disconnetti…", "Disconnect…")) { showSignOutConfirmation = true }
-                        .disabled(authentication.isSyncActive || authentication.isLoadingCourses || authentication.isVerifying || authentication.isAuthenticating)
+                if AccountPresentation.showsSignOut(hasStoredCredential: authentication.hasStoredCredential) {
+                    Button(tr("Disconnetti…", "Sign Out…")) { requestSignOut() }
+                        .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses, isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating))
                 }
-                if authentication.accountState != .connected {
+                if AccountPresentation.showsSignIn(accountState: authentication.accountState) {
                     Button(authentication.accountState == .expired ? tr("Accedi di nuovo", "Sign in again") : tr("Accedi", "Sign in")) { authentication.startLogin() }
                         .buttonStyle(.borderedProminent)
                         .disabled(authentication.isAuthenticating || authentication.isVerifying)
@@ -523,5 +537,84 @@ struct PrivacyNoticeView: View {
         }
         .padding(24)
         .frame(width: 560, height: 460)
+    }
+}
+
+/// The sign-out confirmation, one dialog for Settings' Account section and the sidebar's account
+/// menu: same texts, same `signOut()`.
+struct SignOutConfirmation: ViewModifier {
+    @ObservedObject var authentication: WeBeepAuthenticationController
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Sign out of the \(authentication.selectedSite.platformName) account?"), isPresented: $isPresented, titleVisibility: .visible) {
+            Button(tr("Disconnetti", "Sign Out"), role: .destructive) { authentication.signOut() }
+            Button(tr("Annulla", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(tr("Il token salvato viene eliminato da questo Mac. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul Mac.", "The saved token is removed from this Mac. The materials folder, sync database and saved study choices remain on this Mac."))
+        }
+    }
+}
+
+/// Settings > Terminal: read-only. The one command that makes the app's built-in terminal API
+/// available as `beepbar` (README, "Agent ready"), with a Copy button and the reference link.
+struct TerminalSettingsSection: View {
+    /// The command for the app running now, wherever it is installed (`Bundle.main`, not a
+    /// hard-coded /Applications). `ln -sf` so running it again after moving or updating the app
+    /// replaces the old link instead of failing. The path is single-quoted for the shell.
+    nonisolated static func command(bundlePath: String) -> String {
+        let executable = bundlePath + "/Contents/MacOS/Beepbar"
+        let quoted = "'" + executable.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return "mkdir -p ~/.local/bin && ln -sf \(quoted) ~/.local/bin/beepbar"
+    }
+    static let documentation = URL(string: "https://github.com/tommaso-vaccari/BeepBar/blob/main/docs/cli.md")!
+
+    /// Whether the running copy sits somewhere temporary, where a symlink to it would break: App
+    /// Translocation (macOS runs a quarantined app from a random read-only path until it is
+    /// moved), a read-only volume (a mounted disk image) or the Downloads folder, where the app is
+    /// usually moved or deleted afterwards. A link to such a path would dangle (or point at a
+    /// path that changes at every launch), so the command is not offered there. A writable
+    /// volume (an external disk) is a lasting place.
+    nonisolated static func isTemporaryLocation(bundlePath: String, isOnReadOnlyVolume: Bool) -> Bool {
+        isOnReadOnlyVolume || bundlePath.contains("/AppTranslocation/") || bundlePath.contains("/Downloads/")
+    }
+
+    /// The command to show for `bundlePath`, or nil when the app must be moved first.
+    nonisolated static func offeredCommand(bundlePath: String, isOnReadOnlyVolume: Bool) -> String? {
+        isTemporaryLocation(bundlePath: bundlePath, isOnReadOnlyVolume: isOnReadOnlyVolume) ? nil : command(bundlePath: bundlePath)
+    }
+
+    /// Whether the running app's volume is read-only; false when that can't be read.
+    private static func runningFromReadOnlyVolume() -> Bool {
+        let values = try? URL(fileURLWithPath: Bundle.main.bundlePath).resourceValues(forKeys: [.volumeIsReadOnlyKey])
+        return values?.volumeIsReadOnly ?? false
+    }
+
+    var body: some View {
+        Section {
+            if let command = Self.offeredCommand(bundlePath: Bundle.main.bundlePath, isOnReadOnlyVolume: Self.runningFromReadOnlyVolume()) {
+                Text(command)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                HStack {
+                    Button(tr("Copia il comando", "Copy command")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                    }
+                    Spacer()
+                    Link(tr("Documentazione della CLI", "CLI documentation"), destination: Self.documentation)
+                }
+            } else {
+                Text(tr("BeepBar sta girando da una posizione temporanea (immagine disco, Download o app non ancora spostata). Sposta BeepBar nella cartella Applicazioni, riaprilo e torna qui per il comando.",
+                        "BeepBar is running from a temporary location (a disk image, Downloads, or an app not moved yet). Move BeepBar to the Applications folder, reopen it and come back here for the command."))
+                Link(tr("Documentazione della CLI", "CLI documentation"), destination: Self.documentation)
+            }
+        } header: {
+            Text(tr("Terminale", "Terminal"))
+        } footer: {
+            Text(tr("BeepBar include un'API da terminale per script e agenti AI. Esegui questo comando una volta per averla come «beepbar».", "BeepBar ships a terminal API for scripts and AI agents. Run this command once to have it as “beepbar”."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }

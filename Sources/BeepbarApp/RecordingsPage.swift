@@ -95,31 +95,23 @@ enum RecordingsPresentation {
     /// said together with the archive's, since they are lessons of the same course. They are
     /// known whatever the archive's state, so they count even before its listing has loaded.
     static func lecturesToWatchText(summary: CourseWatchSummary?, linked: CourseWatchSummary? = nil) -> BilingualText? {
-        let combined = linked.map { summary?.including($0) ?? $0 } ?? summary
-        guard let summary = combined, summary.done < summary.total else { return nil }
-        let left = summary.total - summary.done
+        let left = lecturesToWatchCount(summary: summary, linked: linked)
+        guard left > 0 else { return nil }
         return BilingualText("\(left) da guardare", "\(left) to watch")
+    }
+
+    /// The lectures still to watch, archive and linked lessons together: the count behind
+    /// `lecturesToWatchText` and the badge of a course in the window's sidebar (0 hides it).
+    nonisolated static func lecturesToWatchCount(summary: CourseWatchSummary?, linked: CourseWatchSummary? = nil) -> Int {
+        let combined = linked.map { summary?.including($0) ?? $0 } ?? summary
+        guard let summary = combined, summary.done < summary.total else { return 0 }
+        return summary.total - summary.done
     }
 
     /// "1 registrazione" / "3 registrazioni": the course's recording count, in the sidebar
     /// subtitle and the course header. Both languages agree in number (#195).
     static func recordingCount(_ count: Int) -> BilingualText {
         BilingualText(italianCount(count, "registrazione", "registrazioni"), englishCount(count, "recording", "recordings"))
-    }
-
-    /// The new-lectures badge's colours: white on the accent colour, inverted on the selected
-    /// row, whose background is the accent colour (`NewCountBadge`).
-    static func newCountColors(onSelectedRow: Bool) -> (text: Color, fill: Color) {
-        onSelectedRow ? (.accentColor, .white) : (.white, .accentColor)
-    }
-
-    /// The new-lectures badge a sidebar row shows (#238): none on the course whose list is open,
-    /// whose new lectures keep their dots in the list and become read when the student leaves it
-    /// (`RecordingsController.leaveOpenCourse`). The Watchlist being open counts as no course.
-    /// Compared by archive key, not WeBeep course id: two synced courses with the same code and
-    /// year share one listing, so they are open (and left) together.
-    nonisolated static func sidebarNewCount(_ count: Int, rowKey: RecmanCourseKey, openKey: RecmanCourseKey?) -> Int {
-        rowKey == openKey ? 0 : count
     }
 
     /// Whether the page shows its two panes (sidebar and course or Watchlist) rather than the
@@ -275,35 +267,6 @@ enum RecordingsPresentation {
     /// VoiceOver's label of the sidebar badge counting new lectures: "1 nuova" / "3 nuove" (#195).
     static func newCountLabel(_ count: Int) -> BilingualText {
         BilingualText(italianCount(count, "nuova", "nuove"), "\(count) new")
-    }
-
-    /// The sidebar course row's third line: the recording count, or what the listing is doing,
-    /// then the lectures left to watch when there are any (`lecturesToWatchText`), e.g.
-    /// "30 registrazioni · 3 da guardare". The lectures left come from the saved summary, so
-    /// they show before the listing loads (then alone).
-    ///
-    /// `linked`: the course's lessons added by link, counted with the archive's recordings: one
-    /// course, one list (#289). Without a loaded archive listing they still count, so a course
-    /// whose archive is loading, unavailable or has no key doesn't read "No recordings" over
-    /// lessons the student can see.
-    static func courseSubtitle(for listing: RecordingsListing?, summary: CourseWatchSummary? = nil, linked: CourseWatchSummary? = nil) -> String {
-        let linkedCount = linked?.total ?? 0
-        let state: String?
-        if let count = listing?.recordings?.count {
-            state = count + linkedCount == 0 ? tr("Nessuna registrazione", "No recordings") : recordingCount(count + linkedCount).text
-        } else if listing?.isLoading == true || listing?.problem != nil {
-            // The archive's state is said beside the lessons that are already known, never in
-            // place of them: "2 registrazioni · Caricamento…".
-            let archive = listing?.isLoading == true ? tr("Caricamento…", "Loading…") : tr("Non disponibile", "Unavailable")
-            state = linkedCount > 0 ? "\(recordingCount(linkedCount).text) · \(archive)" : archive
-        } else if linkedCount > 0 {
-            state = recordingCount(linkedCount).text
-        } else {
-            state = nil
-        }
-        let parts = [state, lecturesToWatchText(summary: summary, linked: linked)?.text].compactMap { $0 }
-        // A blank line rather than none, so rows keep one height while listings load.
-        return parts.isEmpty ? " " : parts.joined(separator: " · ")
     }
 
     // MARK: Watch progress
@@ -516,8 +479,9 @@ enum RecordingsPresentation {
     }
 }
 
-/// Registrazioni: the synced courses on the left, the chosen course's recordings on the right,
-/// grouped by week, newest first. A double click, Return or the play button opens the Webex
+/// Registrazioni: the chosen course's (or the Watchlist's) recordings, grouped by week, newest
+/// first. The choice is made in the window's sidebar (`ShellSidebar`), which writes it through
+/// `RecordingsController.selectDestination`; this page shows only the detail. A double click, Return or the play button opens the Webex
 /// player in the default browser.
 ///
 /// The page drives `RecordingsController`'s lifetime: it reports appearing and disappearing, and
@@ -540,6 +504,15 @@ struct RecordingsPage: View {
         sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders), compute: RecmanCourseSidebar.init)
     }
 
+    static func initialWindowTitle(authentication: WeBeepAuthenticationController) -> String {
+        let model = RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs))
+        let stored = authentication.recordings.study.destination
+        if case .watchlist = stored { return tr("Watchlist", "Watchlist") }
+        let id: Int64?
+        if case .course(let courseID) = stored { id = courseID } else { id = nil }
+        return model.selectedCourse(id: id).map(RecordingsPresentation.courseName) ?? tr("Watchlist", "Watchlist")
+    }
+
     private var keys: [RecmanCourseKey] { model.keys }
 
     private var selectedCourseID: Int64? {
@@ -548,8 +521,7 @@ struct RecordingsPage: View {
     }
 
     private var destination: RecordingsDestination {
-        if recordings.study.destination == .watchlist { return .watchlist }
-        return selectedCourse.map { .course($0.id) } ?? .watchlist
+        RecordingsPresentation.resolvedDestination(stored: recordings.study.destination, resolvedCourseID: selectedCourse?.id)
     }
 
     private var selectedCourse: RemoteCourseSummary? {
@@ -567,7 +539,14 @@ struct RecordingsPage: View {
         let _ = UIBodyProbe.hit?("RecordingsPage")
 #endif
         Group {
-            if showsBrowser { browser } else { signIn }
+            if showsBrowser {
+                browser
+            } else {
+                signIn.navigationTitle(
+                    destination == .watchlist ? tr("Watchlist", "Watchlist") :
+                        selectedCourse.map(RecordingsPresentation.courseName) ?? tr("Watchlist", "Watchlist")
+                )
+            }
         }
         .onAppear {
             authentication.seedWatchSummariesIfNeeded()
@@ -655,61 +634,8 @@ struct RecordingsPage: View {
                 NoticeBanner(text: problem.text, systemImage: "exclamationmark.triangle", tint: .orange)
                     .padding(14)
             }
-            HStack(spacing: 0) {
-                sidebar.frame(width: 230)
-                Divider()
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private var sidebar: some View {
-        List(selection: Binding<RecordingsDestination?>(get: { destination }, set: { if let value = $0 { recordings.selectDestination(value) } })) {
-            Section {
-                HStack {
-                    Label(tr("Watchlist", "Watchlist"), systemImage: "bookmark")
-                    Spacer()
-                    Text(recordings.watchlistCount(visibleCourseIDs: Set(model.courses.map(\.id))), format: .number)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .tag(RecordingsDestination.watchlist)
-            }
-            Section(tr("I tuoi corsi", "Your courses")) {
-                // The lectures left in the subtitle read the committed summaries the menu bar uses
-                // (`authentication.watchSummaries`: seeded from storage when the account is
-                // known, so it shows before any listing loads or without a Polimi session, and
-                // `@Published`, so the page redraws on a commit). Not the window's live
-                // summaries and not a `WatchProgressReader`: a ~30 s tick publishes neither this
-                // page nor these values. `CourseRow` is `Equatable` on plain values.
-                // The row shows the sidebar name (renamed folder + trailing part); the detail
-                // header keeps the WeBeep name on purpose: owner decision, sidebar and menu only.
-                // The linked lessons' counts of every course, in one pass over the lessons.
-                let linked = recordings.manualLessons.summaries()
-                ForEach(model.searchable) { entry in
-                    let summary = authentication.watchSummaries[entry.key]
-                    CourseRow(name: entry.sidebarName, key: entry.key, subtitle: RecordingsPresentation.courseSubtitle(for: recordings.listing(for: entry.key), summary: summary, linked: linked[entry.course.id]),
-                              newCount: RecordingsPresentation.sidebarNewCount(recordings.newCount(for: entry.key), rowKey: entry.key,
-                                                                               openKey: destination == .watchlist ? nil : selectedEntry?.key))
-                        .equatable()
-                        .tag(RecordingsDestination.course(entry.course.id))
-                }
-            }
-            if !model.unsearchable.isEmpty {
-                Section(tr("Senza codice o anno", "No code or year")) {
-                    ForEach(model.unsearchable) { entry in
-                        Text(entry.sidebarName)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .foregroundStyle(.secondary)
-                            .tag(RecordingsDestination.course(entry.course.id))
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .background(.quaternary.opacity(0.35))
     }
 
     @ViewBuilder private var detail: some View {
@@ -722,66 +648,6 @@ struct RecordingsPage: View {
             }
             .id(course.id)
         }
-    }
-}
-
-/// A course in the sidebar keeps its code and year visible to distinguish matching names.
-///
-/// `Equatable` on plain values on purpose (see `WatchProgressReader`): the sidebar sits inside a
-/// reader that runs on every progress publication, and equal values skip this body.
-private struct CourseRow: View, Equatable {
-    let name: String
-    let key: RecmanCourseKey
-    /// The recordings and the lectures left to watch (`RecordingsPresentation.courseSubtitle`).
-    let subtitle: String
-    let newCount: Int
-
-    var body: some View {
-#if DEBUG
-        let _ = RecordingsPageProbes.sidebarRow?(name, subtitle)
-#endif
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(key.courseCode) · \(key.academicYearLabel)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            if newCount > 0 {
-                NewCountBadge(count: newCount)
-            }
-        }
-        .padding(.vertical, 2)
-    }
-}
-
-/// The count of new lectures on a sidebar row: white on the accent colour, and the other way
-/// round on the selected row, whose background is the accent colour itself. Before, the badge
-/// vanished into a selected row's blue and only its number showed, as a bare "1" (2026-11-09).
-/// The sidebar raises `backgroundProminence` on the selected row; the colours follow it.
-private struct NewCountBadge: View {
-    let count: Int
-    @Environment(\.backgroundProminence) private var prominence
-
-    var body: some View {
-        let colors = RecordingsPresentation.newCountColors(onSelectedRow: prominence == .increased)
-        Text(count, format: .number)
-            .font(.caption2.weight(.bold))
-            .monospacedDigit()
-            .foregroundStyle(colors.text)
-            .padding(.horizontal, 6)
-            .frame(minHeight: 17)
-            .background(colors.fill, in: Capsule())
-            .help(RecordingsPresentation.newCountLabel(count).text)
-            .accessibilityLabel(RecordingsPresentation.newCountLabel(count).text)
     }
 }
 
@@ -799,7 +665,6 @@ struct CourseRecordings: View {
     @State private var selection: String?
     /// The linked lesson whose deletion waits for the student's confirmation (#286).
     @State private var deleting: RecmanRecording?
-    @FocusState private var searchFocused: Bool
     /// The pane's rows and week sections (#100). The pane observes the whole controller, so its
     /// `body` runs again when a spinner flips, a row starts opening or another course's listing
     /// arrives; the search and the grouping by week (a calendar lookup per recording) are redone
@@ -834,10 +699,44 @@ struct CourseRecordings: View {
 #if DEBUG
         let _ = UIBodyProbe.hit?("CourseRecordings")
 #endif
+        // Resolve the listing summary outside the progress reader. A playback tick only joins
+        // it with the current watch progress.
+        let summary = summary
+        let linked = recordings.manualLessons.summaries()[courseID]
+        let pageContent = pageContent
+        WatchProgressReader(recordings: recordings) { progress in
+            let line = key.map { progress.headerLine(summary, for: $0, linked: linked) } ?? summary
+#if DEBUG
+            let _ = RecordingsPageProbes.header?(line)
+#endif
+            pageContent.navigationSubtitle(line)
+        }
+        .navigationTitle(name)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                addLessonButton
+                refreshButton
+                if let key {
+                    bulkMenu(key)
+                }
+            }
+        }
+        .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni", "Search lessons"))
+#if DEBUG
+        .onAppear { RecordingsPageProbes.beginCourseManualLesson = beginManualLesson }
+        .onDisappear { RecordingsPageProbes.beginCourseManualLesson = nil }
+#endif
+        .sheet(isPresented: $addingLesson) {
+            AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
+#if DEBUG
+                .onAppear { RecordingsPageProbes.submitCourseManualLesson = submitManualLesson }
+                .onDisappear { RecordingsPageProbes.submitCourseManualLesson = nil }
+#endif
+        }
+    }
+
+    private var pageContent: some View {
         VStack(spacing: 0) {
-            header
-            toolbar
-            Divider()
             if let problem = listing?.problem {
                 NoticeBanner(text: problem.message, systemImage: "wifi.exclamationmark", tint: .orange)
                     .padding([.horizontal, .top], 14)
@@ -848,13 +747,6 @@ struct CourseRecordings: View {
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .sheet(isPresented: $addingLesson) {
-            AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
-#if DEBUG
-                .onAppear { RecordingsPageProbes.submitCourseManualLesson = submitManualLesson }
-                .onDisappear { RecordingsPageProbes.submitCourseManualLesson = nil }
-#endif
         }
     }
 
@@ -873,82 +765,43 @@ struct CourseRecordings: View {
         return result.map { _ in () }
     }
 
-    private var header: some View {
-        // `summary` sums the listing's minutes: computed here, where a progress tick doesn't
-        // reach, and only joined with the progress line inside the reader.
-        let summary = summary
-        let linked = recordings.manualLessons.summaries()[courseID]
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(name)
-                .font(.title3.weight(.semibold))
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-            WatchProgressReader(recordings: recordings) { progress in
-                let line = key.map { progress.headerLine(summary, for: $0, linked: linked) } ?? summary
-                #if DEBUG
-                let _ = RecordingsPageProbes.header?(line)
-                #endif
-                Text(line)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let updatedAt = listing?.updatedAt {
-                Text(tr("Aggiornato \(updatedAt.relativeText)", "Updated \(updatedAt.relativeText)"))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 14)
+    private var addLessonButton: some View {
+        Button(action: beginManualLesson) { Image(systemName: "plus") }
+            .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+            .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+            .disabled(!recordings.canAddManualLesson)
     }
 
-    private var toolbar: some View {
-        // The bulk command covers the archive and the linked lessons: one array, built here and not
-        // in the reader's closure, so a progress tick re-compares the same storage (#209).
-        let bulkRecordings = listing?.recordings.map(combined)
-        return HStack(spacing: 12) {
-            searchField
-            Spacer(minLength: 0)
-            if let key {
-                WatchProgressReader(recordings: recordings) { progress in
-                    let action = bulkCache.action(for: key, recordings: bulkRecordings, values: progress)
-                    Button(action.label.text) { recordings.toggleAllDone(key, courseID: courseID) }
-                        .buttonStyle(.borderless)
-                        .font(.callout)
-                        .fixedSize()
-                        .disabled(!action.enabled)
-                }
+    private var refreshButton: some View {
+        let isLoading = listing?.isLoading == true
+        let help = tr("Aggiorna le registrazioni", "Refresh the recordings")
+        let updated = listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") }
+        return Button(action: refresh) {
+            ZStack {
+                ProgressView().controlSize(.small).opacity(isLoading ? 1 : 0)
+                Image(systemName: "arrow.clockwise").opacity(isLoading ? 0 : 1)
             }
-            Button(action: beginManualLesson) {
-                Image(systemName: "plus")
-#if DEBUG
-                    .onAppear { RecordingsPageProbes.beginCourseManualLesson = beginManualLesson }
-                    .onDisappear { RecordingsPageProbes.beginCourseManualLesson = nil }
-#endif
-            }
-                .buttonStyle(.borderless)
-                .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                .disabled(!recordings.canAddManualLesson)
-            Button(action: refresh) {
-                ZStack {
-                    ProgressView().controlSize(.small).opacity(listing?.isLoading == true ? 1 : 0)
-                    Image(systemName: "arrow.clockwise").opacity(listing?.isLoading == true ? 0 : 1)
-                }
-                .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.borderless)
-            // Without a Polimi session a refresh can't load anything (#237); the sign-in is offered
-            // in the pane and in the banner above, as on the Watchlist.
-            .disabled(key == nil || listing?.isLoading == true || recordings.access != .ready)
-            .help(tr("Aggiorna le registrazioni", "Refresh the recordings"))
-            .accessibilityLabel(tr("Aggiorna registrazioni", "Refresh recordings"))
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 14)
+        .disabled(key == nil || isLoading || recordings.access != .ready)
+        .help(updated.map { help + "\n" + $0 } ?? help)
+        .accessibilityLabel(tr("Aggiorna registrazioni", "Refresh recordings"))
+    }
+
+    private func bulkMenu(_ key: RecmanCourseKey) -> some View {
+        // Capture the combined list once so progress ticks compare the same storage (#209).
+        let bulkRecordings = listing?.recordings.map(combined)
+        return WatchProgressReader(recordings: recordings) { progress in
+            let action = bulkCache.action(for: key, recordings: bulkRecordings, values: progress)
+            Menu {
+                Button(action.label.text) { recordings.toggleAllDone(key, courseID: courseID) }
+                    .disabled(!action.enabled)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .accessibilityLabel(tr("Altre azioni", "More actions"))
+            }
+            .menuIndicator(.hidden)
+            .help(tr("Altre azioni", "More actions"))
+        }
     }
 
     private var summary: String {
@@ -972,30 +825,6 @@ struct CourseRecordings: View {
         var parts = [year, RecordingsPresentation.recordingCount(list.count + manual.count).text].filter { !$0.isEmpty }
         if minutes > 0 { parts.append(RecordingsPresentation.durationText(minutes: minutes)) }
         return parts.joined(separator: " · ")
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(tr("Cerca lezioni", "Search lessons"), text: $query)
-                .textFieldStyle(.plain)
-                .focused($searchFocused)
-                .onExitCommand {
-                    if query.isEmpty { searchFocused = false } else { query = "" }
-                }
-            if !query.isEmpty {
-                Button { query = ""; searchFocused = true } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.tertiary)
-                    .accessibilityLabel(tr("Cancella ricerca", "Clear search"))
-            }
-        }
-        .font(.callout)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .frame(minWidth: 120, maxWidth: 280)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5))
     }
 
     private var content: some View {
@@ -1251,36 +1080,6 @@ private struct WatchlistRecordings: View {
             lesson.courseID.flatMap { courseIDs.contains($0) ? lesson.id : nil }
         })
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(tr("Watchlist", "Watchlist")).font(.title3.weight(.semibold))
-                Text(tr("Le lezioni che hai scelto, da tutti i corsi.", "The lessons you chose, from every course."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
-            HStack(spacing: 12) {
-                TextField(tr("Cerca lezioni o corsi", "Search lessons or courses"), text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(minWidth: 120, maxWidth: 280)
-                Spacer(minLength: 0)
-                Button(action: beginManualLesson) { Image(systemName: "plus") }
-                    .buttonStyle(.borderless)
-                    .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                    .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                    .disabled(!recordings.canAddManualLesson)
-                Button(action: refresh) {
-                    ZStack {
-                        Image(systemName: "arrow.clockwise").opacity(isLoading ? 0 : 1)
-                        if isLoading { ProgressView().controlSize(.small) }
-                    }
-                }
-                    .buttonStyle(.borderless)
-                    .help(tr("Aggiorna la watchlist", "Refresh watchlist"))
-                    .accessibilityLabel(tr("Aggiorna la watchlist", "Refresh watchlist"))
-                    .disabled(recordings.access != .ready || isLoading)
-            }
-            .padding(.horizontal, 20).padding(.bottom, 14)
-            Divider()
             if let problem = listings.compactMap(\.problem).first {
                 NoticeBanner(text: problem.message, systemImage: "wifi.exclamationmark", tint: .orange).padding(14)
             }
@@ -1340,6 +1139,25 @@ private struct WatchlistRecordings: View {
                 }
             }
         }
+        .navigationTitle(tr("Watchlist", "Watchlist"))
+        .navigationSubtitle(tr("Le lezioni che hai scelto, da tutti i corsi", "Lessons you picked, from all your courses"))
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(action: beginManualLesson) { Image(systemName: "plus") }
+                    .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+                    .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+                    .disabled(!recordings.canAddManualLesson)
+                Button(action: refresh) {
+                    ZStack {
+                        Image(systemName: "arrow.clockwise").opacity(isLoading ? 0 : 1)
+                        if isLoading { ProgressView().controlSize(.small) }
+                    }
+                }
+                .help(tr("Aggiorna la watchlist", "Refresh watchlist"))
+                .accessibilityLabel(tr("Aggiorna la watchlist", "Refresh watchlist"))
+                .disabled(recordings.access != .ready || isLoading)
+            }
+        }
         .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }
         .sheet(isPresented: $addingLesson) {
             AddWebexLessonSheet(courses: courses, add: submitManualLesson)
@@ -1348,6 +1166,9 @@ private struct WatchlistRecordings: View {
                 .onDisappear { RecordingsPageProbes.submitManualLesson = nil }
 #endif
         }
+        // Outside `#if DEBUG`: the Watchlist's search is a product feature, only the probes are
+        // debug-only (a release build once shipped without it).
+        .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni o corsi", "Search lessons or courses"))
 #if DEBUG
         .onAppear { RecordingsPageProbes.beginManualLesson = beginManualLesson }
         .onDisappear { RecordingsPageProbes.beginManualLesson = nil }
@@ -1501,8 +1322,8 @@ struct WatchProgressReader<Content: View>: View {
 
 #if DEBUG
 /// Test seams of the Recordings page, nil (no cost beyond the check) outside tests: each row
-/// body hands over the row it draws, and the course header the line it shows, so a hosting test
-/// can prove what reached the screen and how often.
+/// body hands over the row it draws, and the course subtitle the line it shows, so a hosting test
+/// can prove what was presented and how often.
 @MainActor enum RecordingsPageProbes {
     static var row: ((RecordingRow) -> Void)?
     static var header: ((String) -> Void)?
@@ -1515,8 +1336,8 @@ struct WatchProgressReader<Content: View>: View {
     static var submitManualLesson: ((String, String, Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>)?
     /// A scan of the listing by the course toolbar's bulk button, with the listing's size.
     static var bulkScan: ((Int) -> Void)?
-    /// A sidebar course row's body: its title and its subtitle.
-    static var sidebarRow: ((_ name: String, _ subtitle: String) -> Void)?
+    /// A sidebar course row's body: its name and its to-watch badge count.
+    static var sidebarRow: ((_ name: String, _ toWatch: String) -> Void)?
 }
 #endif
 

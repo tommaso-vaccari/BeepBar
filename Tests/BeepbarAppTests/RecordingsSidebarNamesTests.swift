@@ -128,25 +128,4 @@ struct RecordingsSidebarNamesTests {
         #expect(RecordingsPresentation.lecturesToWatchText(summary: summary(done: 0, total: 0)) == nil)
         #expect(RecordingsPresentation.lecturesToWatchText(summary: nil) == nil)
     }
-
-    /// The subtitle joins the recording count and the lectures left; with no listing loaded
-    /// the lectures left show alone, and with neither the row keeps a blank line (its height).
-    /// Guards against the summary being dropped from the subtitle once the orange dot went.
-    @Test func theSubtitleCarriesTheLecturesLeft() {
-        let listing = RecordingsListing(recordings: [])
-        #expect(RecordingsPresentation.courseSubtitle(for: listing, summary: summary(done: 1, total: 4)) == "Nessuna registrazione · 3 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: nil, summary: summary(done: 1, total: 4)) == "3 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: listing, summary: summary(done: 4, total: 4)) == "Nessuna registrazione")
-        #expect(RecordingsPresentation.courseSubtitle(for: nil, summary: nil) == " ")
-    }
-
-    /// The new-lectures badge stays readable on the selected row, whose background is the
-    /// accent colour: there the badge is white with an accent number. Mutation: return the
-    /// same colours for both and the selected badge vanishes into the row (only "1" shows).
-    @Test func theNewBadgeInvertsOnTheSelectedRow() {
-        let normal = RecordingsPresentation.newCountColors(onSelectedRow: false)
-        let selected = RecordingsPresentation.newCountColors(onSelectedRow: true)
-        #expect(normal.fill == .accentColor && normal.text == .white)
-        #expect(selected.fill == .white && selected.text == .accentColor)
-    }
 }

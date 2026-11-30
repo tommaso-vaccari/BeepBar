@@ -10,8 +10,10 @@ To use the shorter `beepbar` command, create a symlink in a directory on your `P
 
 ```sh
 mkdir -p ~/.local/bin
-ln -s /Applications/Beepbar.app/Contents/MacOS/Beepbar ~/.local/bin/beepbar
+ln -sf /Applications/Beepbar.app/Contents/MacOS/Beepbar ~/.local/bin/beepbar
 ```
+
+Settings > Terminal in BeepBar shows this command for the copy that is running, with a Copy button (`-f` replaces an old link after the app is moved or updated). While BeepBar runs from a disk image, the Downloads folder or an app that has not been moved yet, a link to it would break, so Settings asks you to move BeepBar to Applications first.
 
 The CLI asks the matching BeepBar copy to handle the request. If it has quit, macOS launches it into the menu bar. Sync uses the same rules as the menu’s “Sync now” action. It can use a metered network and leaves any conflict choices to you.
 

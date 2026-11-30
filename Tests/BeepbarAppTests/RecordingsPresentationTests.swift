@@ -49,20 +49,12 @@ struct RecordingsPresentationTests {
         let archive = counts(done: 7, total: 10)
         let linked = counts(done: 1, total: 3)
         let listing = RecordingsListing(recordings: [recording("a", "2026-10-01T10:00:00Z")])
-        #expect(RecordingsPresentation.courseSubtitle(for: listing, summary: nil, linked: linked) == "4 registrazioni · 2 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: RecordingsListing(recordings: []), summary: nil, linked: linked) == "3 registrazioni · 2 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: nil, summary: nil, linked: linked) == "3 registrazioni · 2 da guardare")
         #expect(RecordingsPresentation.lecturesToWatchText(summary: archive, linked: linked) == BilingualText("5 da guardare", "5 to watch"))
         #expect(RecordingsPresentation.lecturesToWatchText(summary: counts(done: 10, total: 10), linked: counts(done: 3, total: 3)) == nil)
         #expect(RecordingsPresentation.lecturesToWatchText(summary: archive, linked: nil) == BilingualText("3 da guardare", "3 to watch"))
-        #expect(RecordingsPresentation.courseSubtitle(for: listing) == "1 registrazione")
         // While the archive loads or fails, its state is said beside the lessons, not over them.
         var loading = RecordingsListing(); loading.isLoading = true
         var failed = RecordingsListing(); failed.problem = .unavailable
-        #expect(RecordingsPresentation.courseSubtitle(for: loading, summary: nil, linked: linked) == "3 registrazioni · Caricamento… · 2 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: failed, summary: nil, linked: linked) == "3 registrazioni · Non disponibile · 2 da guardare")
-        #expect(RecordingsPresentation.courseSubtitle(for: loading) == "Caricamento…")
-        #expect(RecordingsPresentation.courseSubtitle(for: failed) == "Non disponibile")
     }
 
 
@@ -96,7 +88,7 @@ struct RecordingsPresentationTests {
     /// lecture is announced as "1 nuova", never "1 registrazioni" / "1 nuove". Checked through
     /// `BilingualText` for both languages; the subtitle in the tests' Italian default proves the
     /// sidebar uses the helper. Mutation: always pass the plural to `italianCount`, or put the
-    /// old `tr("\(count) registrazioni", …)` back in `courseSubtitle`, and the 1 cases fail.
+    /// old `tr("\(count) registrazioni", …)` back in `recordingCount`, and the 1 cases fail.
     @Test func countsUseTheItalianSingularForOne() {
         #expect(italianCount(0, "registrazione", "registrazioni") == "0 registrazioni")
         #expect(italianCount(1, "registrazione", "registrazioni") == "1 registrazione")
@@ -111,9 +103,6 @@ struct RecordingsPresentationTests {
         #expect(RecordingsPresentation.newCountLabel(2) == BilingualText("2 nuove", "2 new"))
 
         let one = recording("a", "2026-10-01T10:00:00Z")
-        #expect(RecordingsPresentation.courseSubtitle(for: RecordingsListing(recordings: [one])) == "1 registrazione")
-        #expect(RecordingsPresentation.courseSubtitle(for: RecordingsListing(recordings: [one, recording("b", "2026-10-02T10:00:00Z")])) == "2 registrazioni")
-        #expect(RecordingsPresentation.courseSubtitle(for: RecordingsListing(recordings: [])) == "Nessuna registrazione")
     }
 
     @Test func sidebarExcludesDisabledCoursesInBothSections() {
@@ -259,20 +248,6 @@ struct RecordingsPresentationTests {
 
 extension RecordingsPresentationTests {
 
-    /// Guards #238: the sidebar hides the new-lectures badge of the course whose list is open
-    /// (its dots stay in the list until the student leaves it) and of no other course; with the
-    /// Watchlist open every badge shows. Mutation: return `count` always and the open case fails.
-    @Test func sidebarHidesTheBadgeOfTheOpenCourseOnly() throws {
-        let open = try #require(RecmanCourseKey(courseCode: "058167", academicYear: 2026))
-        let other = try #require(RecmanCourseKey(courseCode: "052499", academicYear: 2026))
-        let sameCodeOtherYear = try #require(RecmanCourseKey(courseCode: "058167", academicYear: 2025))
-        #expect(RecordingsPresentation.sidebarNewCount(3, rowKey: open, openKey: open) == 0)
-        #expect(RecordingsPresentation.sidebarNewCount(3, rowKey: other, openKey: open) == 3)
-        #expect(RecordingsPresentation.sidebarNewCount(3, rowKey: sameCodeOtherYear, openKey: open) == 3)
-        #expect(RecordingsPresentation.sidebarNewCount(3, rowKey: open, openKey: nil) == 3)
-        #expect(RecordingsPresentation.sidebarNewCount(0, rowKey: other, openKey: open) == 0)
-    }
-
     /// Guards the #238 review's P0 from the page side: with no Polimi session and an empty
     /// Watchlist the page is the full sign-in screen, so no course pane (and no open course) is
     /// on screen; a saved Watchlist keeps the panes. Mutation: return true for `.needsSignIn`
@@ -408,8 +383,11 @@ extension RecordingsPresentationTests {
 
 /// Hosts a Recordings page, so it lives in the serialized probe scope (see `ProbeHostedUI`).
 extension ProbeHostedUI {
-    /// Removing the last bookmark must not move the search field or header down the page.
-    @MainActor @Test func watchlistHeaderStaysAtTopWhenLastLessonIsRemoved() async throws {
+    /// Removing the last bookmark replaces the list with the empty state, and the page draws no
+    /// search field of its own before or after (the toolbar field lives in the window; its prompt is
+    /// checked in `ShellGeometryTests`). Before the move to the toolbar this also pinned the field's
+    /// position; there is nothing left in the page to move.
+    @MainActor @Test func watchlistEmptyStateReplacesTheListAndThePageHasNoSearchField() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("watchlist-layout-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -457,13 +435,13 @@ extension ProbeHostedUI {
             }
             host.layoutSubtreeIfNeeded()
         }
-        try await settle { searchField(in: host) != nil && detailTable(in: host) != nil }
-        let field = try #require(searchField(in: host))
-        let initial = field.convert(field.bounds, to: host).minY
+        try await settle { detailTable(in: host) != nil }
+        // The search field is the window's toolbar field, so the page holds no editable field
+        // that could shift when the empty state replaces the list.
+        #expect(searchField(in: host) == nil, "the Watchlist page must not draw its own search field")
         controller.toggleWatchlist(lesson, courseName: "NLA")
         try await settle { detailTable(in: host) == nil }
         #expect(detailTable(in: host) == nil, "the empty Watchlist never replaced the list")
-        let empty = try #require(searchField(in: host))
-        #expect(abs(empty.convert(empty.bounds, to: host).minY - initial) < 1)
+        #expect(searchField(in: host) == nil)
     }
 }

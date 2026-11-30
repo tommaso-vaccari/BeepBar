@@ -168,7 +168,7 @@ extension ProbeHostedUI {
         #expect(WatchRow(known: true, fraction: 0.42, completed: false, pending: false, canEdit: true).accessibilityValue
                 == BilingualText("42% visto", "42% watched"))
         #expect(WatchRow(known: true, fraction: 0, completed: true, pending: false, canEdit: true).accessibilityValue
-                == BilingualText("Fatta", "Done"))
+                == BilingualText("Visto", "Watched"), "the screen says Watched, so VoiceOver does")
         #expect(WatchRow(known: true, fraction: 1, completed: false, pending: false, canEdit: true).accessibilityValue
                 == BilingualText("99% visto", "99% watched"))
     }
@@ -248,6 +248,11 @@ extension ProbeHostedUI {
         differs("unavailable") { $0.unavailable = true }
         differs("watchlistCourseName") { $0.watchlistCourseName = "Analisi II" }
         differs("watch fraction") { $0.watch = WatchRow(known: true, fraction: 0.51, completed: false, pending: false, canEdit: true) }
+        // The bookmark cell compares fewer fields than the row; the course name its action
+        // captures must be one of them.
+        var renamed = base
+        renamed.watchlistCourseName = "Analisi II"
+        #expect(RecordingBookmarkCell(row: row(base)) != RecordingBookmarkCell(row: row(renamed)), "the bookmark cell sees the captured course name")
         differs("watch pending") { $0.watch = WatchRow(known: true, fraction: 0.5, completed: false, pending: true, canEdit: true) }
     }
 
@@ -264,11 +269,11 @@ extension ProbeHostedUI {
             delete: ((RecmanRecording, @escaping () -> Void, @escaping () -> Void) -> Void)?) = (nil, nil, nil, nil, nil)
         var recordings: RecordingsController { fixture.controller.recordings }
 
-        @MainActor init(scenario name: String = "recordings-1000") async throws {
+        @MainActor init(scenario name: String = "recordings-1000", width: CGFloat = 1000) async throws {
             let scenario = try UIFixtureScenario(arguments: ["--scenario", name, "--report", "/tmp/ui-fixture-unused-\(UUID().uuidString).json"])
             fixture = try await UIFixture.make(scenario)
             host = NSHostingView(rootView: RecordingsPage(authentication: fixture.controller, recordings: fixture.controller.recordings))
-            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = host
             window.alphaValue = 0
@@ -379,7 +384,33 @@ extension ProbeHostedUI {
     /// Mutation: drop `primaryAction` (or the whole `contextMenu`) and the opening never starts
     /// or no menu is built; key `byID` wrongly and another lecture opens.
     @Test(.timeLimit(.minutes(1))) func courseListMenuAndPrimaryActionReachTheList() async throws {
-        let page = try await HostedPage()
+        try await menuAndPrimaryActionReachTheList(width: 1000, columns: 7)
+    }
+
+    /// The same at a pane narrower than `roomyPaneWidth`: the second, five-column `Table` is the
+    /// one built (first pass included), and its menu, double click and Return reach the list too.
+    /// Mutation: leave the primary action or the menu off the narrow table only, or build the
+    /// seven-column one first and the column count fails.
+    @Test(.timeLimit(.minutes(1))) func narrowCourseListMenuAndPrimaryActionReachTheList() async throws {
+        try await menuAndPrimaryActionReachTheList(width: 700, columns: 5)
+    }
+
+    /// A narrow pane builds the five-column table from the first pass: the seven-column one never
+    /// appears (it used to be built first and discarded, and could carry the readiness marker).
+    /// Mutation: start `measuredRoomy` as `true` and 7 shows up in `built`.
+    @Test(.timeLimit(.minutes(1))) func narrowPaneNeverBuildsTheWideTable() async throws {
+        var built: [Int] = []
+        let previous = RecordingsPageProbes.tableBuilt
+        RecordingsPageProbes.tableBuilt = { built.append($0) }
+        defer { RecordingsPageProbes.tableBuilt = previous }
+        let page = try await HostedPage(width: 700)
+        defer { page.close() }
+        _ = try await page.loadedCourse()
+        #expect(!built.isEmpty && built.allSatisfy { $0 == 5 }, "built: \(built)")
+    }
+
+    private func menuAndPrimaryActionReachTheList(width: CGFloat, columns: Int) async throws {
+        let page = try await HostedPage(width: width)
         defer { page.close() }
         let (key, _) = try await page.loadedCourse()
         let recordings = page.recordings
@@ -387,6 +418,7 @@ extension ProbeHostedUI {
         let ordered = try #require(recordings.listings[key]?.recordings).sorted { $0.recordedAt > $1.recordedAt }
         let expected = ordered[1].id
         let table = try await page.detailTable(rows: 3)
+        #expect(table.tableColumns.count == columns, "the \(width) pt pane built \(table.tableColumns.count) columns")
 
         let menu = try page.contextMenu(table, row: 2)
         #expect(menu.items.map(\.title) == ["Apri nel browser", "Copia link", "Aggiungi alla watchlist"])
@@ -394,8 +426,14 @@ extension ProbeHostedUI {
         #expect(recordings.openingRecordingID == expected, "\"Apri nel browser\" opened \(recordings.openingRecordingID ?? "nothing")")
         try await page.untilOpeningEnds()
 
+        page.rows = []
         table.selectRowIndexes([2], byExtendingSelection: false)
         try await page.settle()
+        // The Play glyph follows the selection: the selected lecture's cells were drawn with
+        // `isSelected`, and none of the others (item "selected row" of the layer 2 review).
+        let selectedValues = page.rows.filter { $0.recording.id == expected }
+        #expect(selectedValues.last?.isSelected == true, "the selected row didn't get isSelected: \(selectedValues.map(\.isSelected))")
+        #expect(page.rows.filter { $0.recording.id != expected }.allSatisfy { !$0.isSelected })
         #expect(table.sendAction(table.doubleAction, to: table.target))
         #expect(recordings.openingRecordingID == expected, "a double click played \(recordings.openingRecordingID ?? "nothing")")
         try await page.untilOpeningEnds()
@@ -468,7 +506,7 @@ extension ProbeHostedUI {
     }
 
     /// The linked lessons are the first section of the course's single list, the archive's weeks
-    /// follow, and each row's menu and double click act on its own lesson. A "⋯" or right-click
+    /// follow, and each row's menu and double click act on its own lesson. A right-click
     /// "Delete lesson…" only asks: the lesson is still there until the dialog is confirmed.
     @Test(.timeLimit(.minutes(1))) func manualAndArchiveShareOneCourseList() async throws {
         let page = try await HostedPage()
@@ -741,8 +779,12 @@ extension ProbeHostedUI {
     func aTickCostIsFlatInTheListSize(scenario: String) async throws {
         let page = try await HostedPage(scenario: scenario)
         var layouts: [Int] = []
+        var formats: [String] = []
+        var courseBodies = 0
         RecordingsPageProbes.layout = { layouts.append($0) }
-        defer { RecordingsPageProbes.layout = nil; page.close() }
+        RecordingsPageProbes.format = { formats.append($0) }
+        UIBodyProbe.hit = { if $0 == "CourseRecordings" { courseBodies += 1 } }
+        defer { RecordingsPageProbes.layout = nil; RecordingsPageProbes.format = nil; UIBodyProbe.hit = nil; page.close() }
         let (key, playing) = try await page.loadedCourse()
         let total = try #require(page.recordings.listings[key]?.recordings?.count)
         #expect(total >= 1_000)
@@ -754,15 +796,21 @@ extension ProbeHostedUI {
         try await page.settle { page.rows.last { $0.recording.id == playing.id }?.watch.barValue == 0.2 }
 
         layouts = []
+        formats = []
+        courseBodies = 0
         // Warm-up tick: lets the table finish its first layout passes so late, unrelated
         // row renders are not counted as the tick's cost.
         page.recordings.watchProgress.setLive(0.2, for: identity)
         try await page.settle { page.bodies[playing.id] != nil }
         try await page.settle()
         page.rows = []
+        formats = []
+        courseBodies = 0
         page.recordings.watchProgress.setLive(0.37, for: identity)
         try await page.settle { page.bodies[playing.id] != nil }
         #expect(layouts.isEmpty, "a tick rebuilt the layout of \(layouts) lessons")
+        #expect(formats.isEmpty, "a tick wrote \(formats.count) date, kind or length texts for \(total) lessons (\(scenario))")
+        #expect(courseBodies == 0, "a tick ran the course page's body \(courseBodies) time(s)")
         #expect(page.rows.count == 1, "a tick of one lecture ran \(page.rows.count) cell bodies for \(total) lessons (\(scenario))")
     }
 

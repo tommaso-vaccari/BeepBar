@@ -17,14 +17,8 @@ extension RecordingsPresentation {
     /// translated back. Anything else is shown as Recman wrote it (the new kind of a future term
     /// is better read raw than hidden), and an empty kind stays empty.
     nonisolated static func kindLabel(_ kind: String) -> BilingualText {
-        let trimmed = kind.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch trimmed.lowercased() {
-        case "lezione", "lecture": return BilingualText("Lezione", "Lecture")
-        case "laboratorio", "lab", "laboratory": return BilingualText("Laboratorio", "Lab")
-        case "esercitazione", "esercitazioni", "exercise", "exercises", "tutorial": return BilingualText("Esercitazione", "Exercise")
-        case "webex": return BilingualText("Webex", "Webex")
-        default: return BilingualText(trimmed, trimmed)
-        }
+        let names = RecmanPresentation.kindNames(kind)
+        return BilingualText(names.italian, names.english)
     }
 
     /// What the Progress column draws. The view renders this and decides nothing.
@@ -58,10 +52,12 @@ extension RecordingsPresentation {
     /// languages (the locale only supplies the names); the pieces are the spec's, not the locale's.
     nonisolated static func dateText(_ date: Date, now: Date, calendar: Calendar, locale: Locale, compact: Bool = false) -> String {
         if compact {
-            // The narrow-column form, without the weekday: "19 Nov, 10:30".
+            // The narrow-column form, without the weekday: "19 Nov, 10:30". Another year's date
+            // would not fit 86 pt with its time, so it drops the time instead of being clipped:
+            // "4 Dec 2025".
             let withYear = calendar.component(.year, from: date) != calendar.component(.year, from: now)
             let format: Date.FormatString = withYear
-                ? "\(day: .defaultDigits) \(month: .abbreviated) \(year: .defaultDigits), \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+                ? "\(day: .defaultDigits) \(month: .abbreviated) \(year: .defaultDigits)"
                 : "\(day: .defaultDigits) \(month: .abbreviated), \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
             return date.formatted(Date.VerbatimFormatStyle(format: format, locale: locale, timeZone: calendar.timeZone, calendar: calendar))
         }
@@ -235,6 +231,10 @@ struct RecordingRow: Equatable {
 
     static let pinnedBookmarkHelp = BilingualText("Questa lezione non ha un corso visibile e resta nella watchlist", "This lesson has no visible course and stays in the Watchlist")
 
+    /// The Title cell's tooltip: the full title (the cell truncates) and, for an archive lesson, its
+    /// number on a second line. The number has no column of its own.
+    static func titleHelp(title: String, number: Int?) -> String { number.map { "\(title)\n#\($0)" } ?? title }
+
     var title: String { RecordingsPresentation.title(recording) }
     var progressDisplay: RecordingsPresentation.ProgressDisplay { RecordingsPresentation.progressDisplay(watch, unavailable: unavailable) }
 }
@@ -296,13 +296,54 @@ struct RecordingTextCell: View, Equatable {
     }
 }
 
-/// The Date column: the full "Thu 19 Nov, 10:30", or, when the column is narrower than that, the
-/// same without the weekday. `ViewThatFits` picks by the width the column actually has.
-struct RecordingDateCell: View, Equatable {
-    let full: String
-    let compact: String
+/// The Type column: the lesson's kind in the language in use. The text is written in `body`, from
+/// the raw kind, so it is written when this cell's values change and not for every visible row on
+/// every render of the table (`RecordingsPageProbes.format`). The language is compared too, so a
+/// language switch rewrites it.
+struct RecordingKindCell: View, Equatable {
+    let kind: String
+    var language = AppLanguage.current
 
     var body: some View {
+        #if DEBUG
+        let _ = RecordingsPageProbes.format?("kind")
+        #endif
+        RecordingTextCell(text: RecordingsPresentation.kindLabel(kind).text)
+    }
+}
+
+/// The Length column, written in `body` from the raw duration (see `RecordingKindCell`).
+struct RecordingLengthCell: View, Equatable {
+    let duration: String
+    var language = AppLanguage.current
+
+    var body: some View {
+        #if DEBUG
+        let _ = RecordingsPageProbes.format?("length")
+        #endif
+        RecordingTextCell(text: RecordingsPresentation.lengthText(duration: duration), monospacedDigits: true)
+    }
+}
+
+/// The Date column: the full "Thu 19 Nov, 10:30", or, when the column is narrower than that, the
+/// compact form (`dateText(compact:)`). `ViewThatFits` picks by the width the column actually has.
+/// Written in `body` from the date; `==` compares what the text depends on (the date, the year it
+/// is compared with, the zone, the locale), never the clock's second, so a page render that only
+/// moves `now` doesn't rewrite every date.
+struct RecordingDateCell: View, Equatable {
+    let date: Date
+    let context: RecordingsTableContext
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.date == rhs.date && lhs.context.formatKey == rhs.context.formatKey
+    }
+
+    var body: some View {
+        #if DEBUG
+        let _ = RecordingsPageProbes.format?("date")
+        #endif
+        let full = RecordingsPresentation.dateText(date, now: context.now, calendar: context.calendar, locale: context.locale)
+        let compact = RecordingsPresentation.dateText(date, now: context.now, calendar: context.calendar, locale: context.locale, compact: true)
         ViewThatFits(in: .horizontal) {
             label(full)
             label(compact)
@@ -413,7 +454,7 @@ struct RecordingTitleCell: View, Equatable {
                 .truncationMode(.tail)
         }
         .frame(height: RecordingsTableMetrics.cellHeight, alignment: .leading)
-        .help(row.title)
+        .help(RecordingRow.titleHelp(title: row.title, number: row.number))
     }
 
     @ViewBuilder private var leading: some View {
@@ -519,6 +560,7 @@ struct RecordingBookmarkCell: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.row.recording == rhs.row.recording && lhs.row.isWatchlisted == rhs.row.isWatchlisted
             && lhs.row.canEdit == rhs.row.canEdit && lhs.row.canToggleLinkedBookmark == rhs.row.canToggleLinkedBookmark
+            && lhs.row.watchlistCourseName == rhs.row.watchlistCourseName // captured by `toggleWatchlist`
     }
 
     var body: some View {
@@ -586,14 +628,20 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
     /// Whether the pane is wide enough for the spec's column widths. Flips only when the pane
     /// crosses `roomyPaneWidth` (never on each pixel of a live resize), so a resize does not
     /// rebuild the table. Narrow panes get the compact widths.
-    @State private var roomy = true
+    /// `nil` until the pane has been measured: neither table is built before that (one layout
+    /// pass with the pane empty), so a narrow window never builds the seven-column table just to
+    /// discard it, and the readiness marker is only ever drawn by the table that stays.
+    @State private var measuredRoomy: Bool?
+    private var roomy: Bool { measuredRoomy ?? true }
 
     // The Type and Length columns drop out of a narrow pane. `if` inside a column builder needs
     // macOS 14.4 and the target is 14.0, so a narrow pane gets a second `Table` with five
     // columns (the shared ones are the helpers below); only crossing the threshold swaps them.
     var body: some View {
         Group {
-            if roomy {
+            if measuredRoomy == nil {
+                Color.clear
+            } else if roomy {
                 Table(of: Value.self, selection: $selection, sortOrder: $sortOrder) {
                     checkboxColumn
                     titleColumn
@@ -605,6 +653,7 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
                 } rows: {
                     tableRows
                 }
+                .onAppear { notifyBuilt(columns: 7) }
             } else {
                 Table(of: Value.self, selection: $selection, sortOrder: $sortOrder) {
                     checkboxColumn
@@ -615,16 +664,24 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
                 } rows: {
                     tableRows
                 }
+                .onAppear { notifyBuilt(columns: 5) }
             }
         }
         .alternatingRowBackgrounds(.disabled)
         .background(GeometryReader { proxy in
-            Color.clear.onChange(of: proxy.size.width >= RecordingsTableMetrics.roomyPaneWidth, initial: true) { _, value in roomy = value }
+            Color.clear.onChange(of: proxy.size.width >= RecordingsTableMetrics.roomyPaneWidth, initial: true) { _, value in measuredRoomy = value }
         })
     }
 
+    private func notifyBuilt(columns: Int) {
+        #if DEBUG
+        RecordingsPageProbes.tableBuilt?(columns)
+        #endif
+    }
+
     private var checkboxColumn: some TableColumnContent<Value, Never> {
-        TableColumn("") { value in
+        // The header is visually empty but named for VoiceOver (the column holds the "done" boxes).
+        TableColumn(Text("").accessibilityLabel(Text(tr("Completata", "Done")))) { value in
             RecordingCheckboxCell(row: memo.row(value)).equatable()
         }
         .width(RecordingsTableMetrics.checkbox)
@@ -640,22 +697,25 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
 
     private var kindColumn: some TableColumnContent<Value, Never> {
         TableColumn(showsCourse ? tr("Corso", "Course") : tr("Tipo", "Type")) { value in
-            let row = memo.row(value)
-            RecordingTextCell(text: showsCourse ? (row.courseName ?? "") : RecordingsPresentation.kindLabel(row.recording.kind).text).equatable()
+            if showsCourse {
+                RecordingTextCell(text: memo.row(value).courseName ?? "").equatable()
+            } else {
+                RecordingKindCell(kind: value.recording.kind).equatable()
+            }
         }
         .width(RecordingsTableMetrics.width(.type, roomy: true))
     }
 
     private var dateColumn: some TableColumnContent<Value, KeyPathComparator<Value>> {
         TableColumn(tr("Data", "Date"), value: \.recordedAt) { value in
-            RecordingDateCell(full: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale), compact: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale, compact: true)).equatable()
+            RecordingDateCell(date: value.recordedAt, context: context).equatable()
         }
         .width(RecordingsTableMetrics.width(.date, roomy: roomy))
     }
 
     private var lengthColumn: some TableColumnContent<Value, Never> {
         TableColumn(tr("Durata", "Length")) { value in
-            RecordingTextCell(text: RecordingsPresentation.lengthText(duration: value.recording.duration), monospacedDigits: true).equatable()
+            RecordingLengthCell(duration: value.recording.duration).equatable()
         }
         .width(RecordingsTableMetrics.width(.length, roomy: true))
     }
@@ -668,7 +728,7 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
     }
 
     private var bookmarkColumn: some TableColumnContent<Value, Never> {
-        TableColumn("") { value in
+        TableColumn(Text("").accessibilityLabel(Text(tr("Watchlist", "Watchlist")))) { value in
             RecordingBookmarkCell(row: memo.row(value)).equatable()
         }
         .width(RecordingsTableMetrics.bookmark)
@@ -691,6 +751,15 @@ struct RecordingsTableContext {
     let calendar: Calendar
     let locale: Locale
 
+    /// What a date's text depends on besides the date: the year of `now` (the year is written only
+    /// when it differs), the zone and the locale.
+    struct FormatKey: Equatable {
+        let year: Int
+        let timeZone: String
+        let locale: String
+    }
+    var formatKey: FormatKey { FormatKey(year: calendar.component(.year, from: now), timeZone: calendar.timeZone.identifier, locale: locale.identifier) }
+
     init(now: Date = Date(), timeZone: TimeZone = .current, locale: Locale = BeepbarStyle.locale) {
         self.now = now
         calendar = RecmanPresentation.calendar(timeZone: timeZone)
@@ -710,7 +779,8 @@ struct RecordingsBanner<Accessory: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: systemImage).foregroundStyle(tint)
-                Text(text).font(.callout).lineLimit(2)
+                // No line limit: a long message wraps in full, never truncated (no vertical `fixedSize` in detail content).
+                Text(text).font(.callout)
                 Spacer(minLength: 8)
                 accessory
             }

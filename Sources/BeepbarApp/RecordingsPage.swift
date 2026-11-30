@@ -154,8 +154,8 @@ enum RecordingsPresentation {
         }
     }
 
-    /// One action of a recording's "⋯" menu and of its right-click menu. Both menus are built from
-    /// `menuEntries(for:)`, so they can never offer different things (#286).
+    /// One action of a recording's right-click menu (the table has no per-row button). The menu is
+    /// built from `menuEntries(for:)`, so every surface offers the same things (#286).
     enum RecordingMenuItem: Hashable, Sendable {
         case openInBrowser, copyLink, addToWatchlist, removeFromWatchlist
         /// Linked lessons only; always behind a confirmation (`DeleteLessonConfirmation`).
@@ -333,7 +333,7 @@ enum RecordingsPresentation {
         /// VoiceOver's value for the bar: "Fatta"/"Done" once done, otherwise "N% visto"/"N%
         /// watched". Both languages, so tests can check each without switching the app language.
         var accessibilityValue: BilingualText {
-            completed ? BilingualText("Fatta", "Done") : BilingualText("\(percent)% visto", "\(percent)% watched")
+            completed ? BilingualText("Visto", "Watched") : BilingualText("\(percent)% visto", "\(percent)% watched")
         }
 
         private static func clamped(_ value: Double) -> Double { value.isFinite ? min(1, max(0, value)) : 0 }
@@ -854,7 +854,7 @@ struct CourseRecordings: View {
                 VStack(spacing: 0) {
                     if let note = plan.inlineNote { archiveBanner(note) }
                     if plan.noMatches {
-                        ContentUnavailableView.search(text: query)
+                        RecordingsNoMatches(query: query)
                     } else {
                         // Numbers are the archive's lesson order: linked lessons have none.
                         recordingTable(model: model, inputs: inputs, numbers: plan.showsRows ? summary(archiveList).numbers : [:])
@@ -884,7 +884,7 @@ struct CourseRecordings: View {
                 Text(tr("Quando ne viene pubblicata una, la trovi qui.", "When one is published, you'll find it here."))
             }
         case .noSearchResults:
-            ContentUnavailableView.search(text: query)
+            RecordingsNoMatches(query: query)
         case .loading:
             ContentUnavailableView {
                 ProgressView().controlSize(.large)
@@ -947,8 +947,7 @@ struct CourseRecordings: View {
         }
     }
 
-    /// The one handler behind the row's "⋯" menu and the right-click menu (same
-    /// `RecordingsPresentation.menuEntries`). Deleting only asks: `deleteLessonConfirmation` runs it.
+    /// The one handler behind the row's right-click menu (`RecordingsPresentation.menuEntries`). Deleting only asks: `deleteLessonConfirmation` runs it.
     private func perform(_ item: RecordingsPresentation.RecordingMenuItem, on recording: RecmanRecording) {
         switch item {
         case .openInBrowser: recordings.openInBrowser(recording)
@@ -958,7 +957,7 @@ struct CourseRecordings: View {
         }
     }
 
-    private func courseRow(_ recording: RecmanRecording, number: Int?, watchlisted: Set<String>, progress: RecordingsPresentation.WatchValues) -> RecordingRow {
+    private func courseRow(_ recording: RecmanRecording, number: Int?, watchlisted: Set<String>, selected: String?, progress: RecordingsPresentation.WatchValues) -> RecordingRow {
         RecordingRow(
             recording: recording,
             number: number,
@@ -969,7 +968,7 @@ struct CourseRecordings: View {
             canPlay: recordings.access == .ready,
             canUseLinks: recordings.access == .ready,
             canToggleLinkedBookmark: true,
-            isSelected: selection == recording.id,
+            isSelected: selected == recording.id,
             watchlistCourseName: name,
             watch: progress.row(for: recording),
             actions: RecordingRow.Actions(
@@ -994,6 +993,11 @@ struct CourseRecordings: View {
         }
         let firstID = sections.first?.rows.first?.id
         let context = RecordingsTableContext(timeZone: zone)
+        // Read here, in this view's body, not inside the row closure below: the Table runs that
+        // closure from another view's body, which this @State would not invalidate, and the
+        // selected row's Play glyph would stay stale. A selection is a user action (a tick is not
+        // one), and only the two rows whose `isSelected` changed re-render.
+        let selected = selection
         // One set per `body` instead of a scan of every bookmark for every row.
         let watchlisted = Set(recordings.study.bookmarks.map(\.id) + recordings.manualLessons.lessons.compactMap {
             $0.isWatchlisted && $0.courseID == courseID ? RecordingsStudyState.identity($0.recording) : nil
@@ -1003,7 +1007,7 @@ struct CourseRecordings: View {
         return WatchProgressReader(recordings: recordings) { progress in
             RecordingsTableView(
                 sections: sections, showsCourse: false,
-                memo: RecordingRowMemo { courseRow($0, number: numbers[$0.id], watchlisted: watchlisted, progress: progress) },
+                memo: RecordingRowMemo { courseRow($0, number: numbers[$0.id], watchlisted: watchlisted, selected: selected, progress: progress) },
                 firstID: firstID, context: context, selection: $selection, sortOrder: $sortOrder)
         }
         // Double click and Return open the player, the way Finder opens a file. The modifier
@@ -1103,6 +1107,8 @@ private struct WatchlistRecordings: View {
             lesson.courseID.flatMap { courseIDs.contains($0) ? lesson.id : nil }
         })
         let context = RecordingsTableContext()
+        // Read in this body so a selection re-renders the Play glyph (see the course table).
+        let selected = selection
         VStack(spacing: 0) {
             if let problem = listings.compactMap(\.problem).first {
                 RecordingsBanner(text: problem.message, systemImage: "wifi.exclamationmark")
@@ -1118,7 +1124,7 @@ private struct WatchlistRecordings: View {
                 WatchProgressReader(recordings: recordings) { progress in
                     RecordingsTableView(
                         sections: sections, showsCourse: true,
-                        memo: RecordingRowMemo { watchlistRow($0, toggleableLinkedIDs: toggleableLinkedIDs, progress: progress) },
+                        memo: RecordingRowMemo { watchlistRow($0, toggleableLinkedIDs: toggleableLinkedIDs, selected: selected, progress: progress) },
                         firstID: sections.first?.rows.first?.id, context: context, selection: $selection, sortOrder: $sortOrder)
                 }
                 // On the reader like the course table's; pinned by
@@ -1174,7 +1180,7 @@ private struct WatchlistRecordings: View {
 #endif
     }
 
-    private func watchlistRow(_ bookmark: RecordingsStudyState.Bookmark, toggleableLinkedIDs: Set<String>, progress: RecordingsPresentation.WatchValues) -> RecordingRow {
+    private func watchlistRow(_ bookmark: RecordingsStudyState.Bookmark, toggleableLinkedIDs: Set<String>, selected: String?, progress: RecordingsPresentation.WatchValues) -> RecordingRow {
         let item = bookmark.recording
         return RecordingRow(
             recording: item, number: nil, isNew: recordings.isNew(item),
@@ -1184,7 +1190,7 @@ private struct WatchlistRecordings: View {
             canUseLinks: recordings.access == .ready && !bookmark.unavailable,
             canToggleLinkedBookmark: toggleableLinkedIDs.contains(item.id),
             courseName: bookmark.courseName, unavailable: bookmark.unavailable,
-            isSelected: selection == bookmark.id,
+            isSelected: selected == bookmark.id,
             watchlistCourseName: bookmark.courseName,
             watch: progress.row(for: item),
             actions: RecordingRow.Actions(
@@ -1235,7 +1241,7 @@ private struct WatchlistRecordings: View {
                 Text(tr("Scegli un corso e usa il segnalibro accanto a una lezione per aggiungerla qui, oppure aggiungi una lezione con il suo link Webex (+).", "Choose a course and bookmark a lesson to add it here, or add a lesson by its Webex link (+)."))
             }
         } else {
-            ContentUnavailableView.search(text: query)
+            RecordingsNoMatches(query: query)
         }
     }
 }
@@ -1361,6 +1367,13 @@ struct WatchProgressReader<Content: View>: View {
     /// The course table's sections were rebuilt (sorted and grouped into weeks), with the number
     /// of lessons laid out. A progress tick must never fire it.
     static var layout: ((Int) -> Void)?
+    /// A date, kind or length text was written for a cell (what it formatted: "date", "kind",
+    /// "length"). A progress tick must never fire it: the texts are written when a cell's own
+    /// values change, not for every visible row on every render.
+    static var format: ((String) -> Void)?
+    /// A Recordings table was built (appeared) with this many columns. In a narrow pane only the
+    /// five-column one may ever appear, never the seven-column one first.
+    static var tableBuilt: ((Int) -> Void)?
     /// A sidebar course row's body: its name and its to-watch badge count.
     static var sidebarRow: ((_ name: String, _ toWatch: String) -> Void)?
 }
@@ -1415,5 +1428,19 @@ private struct DeleteLessonConfirmation: ViewModifier {
 private extension View {
     func deleteLessonConfirmation(_ lesson: Binding<RecmanRecording?>, confirm: @escaping (RecmanRecording) -> Void) -> some View {
         modifier(DeleteLessonConfirmation(lesson: lesson, confirm: confirm))
+    }
+}
+
+/// The "no results" placeholder, written with the app's own text so it follows `AppLanguage`
+/// (the system's `ContentUnavailableView.search` follows the OS language instead).
+struct RecordingsNoMatches: View {
+    let query: String
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(tr("Nessun risultato", "No results"), systemImage: "magnifyingglass")
+        } description: {
+            Text(tr("Nessuna corrispondenza per \u{201C}\(query)\u{201D}.", "No matches for \u{201C}\(query)\u{201D}."))
+        }
     }
 }

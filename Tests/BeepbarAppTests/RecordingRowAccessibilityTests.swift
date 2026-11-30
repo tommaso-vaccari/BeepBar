@@ -34,6 +34,8 @@ extension ProbeHostedUI {
     private struct Node {
         let role: String
         let label: String
+        let help: String
+        var value = ""
     }
 
     private func recording() -> RecmanRecording {
@@ -50,7 +52,12 @@ extension ProbeHostedUI {
         if object.isAccessibilityElement?() == true {
             let role: NSAccessibility.Role? = object.accessibilityRole?() ?? nil
             let label: String? = object.accessibilityLabel?() ?? nil
-            nodes.append(Node(role: role?.rawValue ?? "", label: label ?? ""))
+            let help: String? = object.accessibilityHelp?() ?? nil
+            // `accessibilityValue` can be a number or a string: read it untyped through the selector.
+            let raw = (object as? NSObject)?.perform(NSSelectorFromString("accessibilityValue"))?.takeUnretainedValue()
+            var value = raw.map { "\($0)" } ?? ""
+            if value.isEmpty, let described = (object as? NSObject)?.perform(NSSelectorFromString("accessibilityValueDescription"))?.takeUnretainedValue() { value = "\(described)" }
+            nodes.append(Node(role: role?.rawValue ?? "", label: label ?? "", help: help ?? "", value: value))
         }
         let children: [Any] = (object.accessibilityChildren?() ?? nil) ?? []
         for child in children { collect(child, depth: depth + 1, into: &nodes) }
@@ -71,9 +78,9 @@ extension ProbeHostedUI {
         }
     }
 
-    private func elements(isNew: Bool, isWatchlisted: Bool, isSelected: Bool = false, recording lesson: RecmanRecording? = nil) async throws -> [Node] {
-        let row = RecordingRow(recording: lesson ?? recording(), number: 1, isNew: isNew, isOpening: false, isWatchlisted: isWatchlisted,
-                               canEdit: true, canPlay: true, isSelected: isSelected, watchlistCourseName: "Analisi", watch: .unknown,
+    private func elements(isNew: Bool, isWatchlisted: Bool, isSelected: Bool = false, recording lesson: RecmanRecording? = nil, number: Int? = 1, watch: RecordingsPresentation.WatchRow = .unknown) async throws -> [Node] {
+        let row = RecordingRow(recording: lesson ?? recording(), number: number, isNew: isNew, isOpening: false, isWatchlisted: isWatchlisted,
+                               canEdit: true, canPlay: true, isSelected: isSelected, watchlistCourseName: "Analisi", watch: watch,
                                actions: .init(toggleWatchlist: {}, play: {}, setDone: { _ in }))
         let host = NSHostingView(rootView: Cells(row: row).frame(width: 640))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
@@ -119,6 +126,34 @@ extension ProbeHostedUI {
         }
     }
 
+    /// The title's tooltip is the full title and the lesson's number (the number has no column of its
+    /// own any more; the spec numbers the archive's lessons). Read from the hosted cell's
+    /// accessibility help, not only from the pure value. Mutation: tooltip the bare title and
+    /// both checks fail; a lesson without a number gets no "#" line.
+    @Test(.timeLimit(.minutes(1))) func titleTooltipCarriesTheLessonNumber() async throws {
+        #expect(RecordingRow.titleHelp(title: "Lesson A", number: 3) == "Lesson A\n#3")
+        #expect(RecordingRow.titleHelp(title: "Lesson A", number: nil) == "Lesson A")
+        AssistiveClient.acquire()
+        defer { AssistiveClient.release() }
+        let numbered = try await elements(isNew: false, isWatchlisted: false, number: 3)
+        #expect(numbered.contains { $0.help == "Lesson A\n#3" }, "the numbered title has its tooltip: \(numbered)")
+        let plain = try await elements(isNew: false, isWatchlisted: false, number: nil)
+        #expect(plain.contains { $0.help == "Lesson A" }, "\(plain)")
+        #expect(!plain.contains { $0.help.contains("#") })
+    }
+
+    /// A lesson watched to the end is announced "Visto", like the screen says; a partial one reads
+    /// its percent. Read from the hosted Progress cell's AX value with real watched values.
+    /// Mutation: announce "Fatta" for a completed lesson and the first check fails.
+    @Test(.timeLimit(.minutes(1))) func progressCellAnnouncesWatchedLikeTheScreen() async throws {
+        AssistiveClient.acquire()
+        defer { AssistiveClient.release() }
+        let done = try await elements(isNew: false, isWatchlisted: false, watch: .init(known: true, fraction: 0, completed: true, pending: false, canEdit: true))
+        #expect(done.contains { $0.value == "Visto" }, "\(done)")
+        let partial = try await elements(isNew: false, isWatchlisted: false, watch: .init(known: true, fraction: 0.42, completed: false, pending: false, canEdit: true))
+        #expect(partial.contains { $0.value == "42% visto" }, "\(partial)")
+    }
+
     /// The bookmark button names the lecture it acts on, in both states and both languages.
     /// Mutation: go back to the bare "Aggiungi alla watchlist" label and both checks fail.
     @Test(.timeLimit(.minutes(1))) func bookmarkButtonNamesTheLecture() async throws {
@@ -138,9 +173,9 @@ extension ProbeHostedUI {
 
     /// A linked lesson's bookmark is a plain image with its explanation, not a button, so a click
     /// or a VoiceOver press can never delete (#286); the row's actions are in the context menu,
-    /// not in a per-row "⋯" button any more. Mutation: draw the pinned slot as a `Button` and the
+    /// not in a per-row menu button (the rows' menu is the right-click one). Mutation: draw the pinned slot as a `Button` and the
     /// first checks fail.
-    @Test(.timeLimit(.minutes(1))) func linkedLessonBookmarkIsInertAndRowsHaveAMenu() async throws {
+    @Test(.timeLimit(.minutes(1))) func linkedLessonBookmarkIsInertAndCellsCarryNoMenuButton() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let manual = ManualWebexLesson(title: "Guest", courseName: "", link: URL(string: "https://politecnicomilano.webex.com/ldr.php?RCID=a11y")!, addedAt: .now).recording

@@ -43,6 +43,17 @@ import BeepbarCore
         #expect(P.kindLabel("") == BilingualText("", ""))
     }
 
+    /// Search finds a lesson by the Type label the table shows, in both languages, besides the raw
+    /// kind Recman wrote. Mutation: match only `recording.kind` and "lecture"/"esercizio" fail.
+    @Test func searchMatchesTheTranslatedKind() {
+        let lesson = recording("k", at: date(2026, 11, 19), kind: "Lezione")
+        let exercise = recording("x", at: date(2026, 11, 19), kind: "Esercitazione")
+        #expect(RecmanPresentation.matches(lesson, query: "lecture"))
+        #expect(RecmanPresentation.matches(lesson, query: "lezione"))
+        #expect(RecmanPresentation.matches(exercise, query: "Exercise"))
+        #expect(!RecmanPresentation.matches(lesson, query: "exercise"))
+    }
+
     /// The progress policy and its boundaries: unavailable beats everything, an unknown state
     /// draws nothing, done beats the saved fraction, below 1 % is "not started", 1...99 is a bar
     /// with the whole percent, and a row never reads 100 % before it is done.
@@ -79,7 +90,7 @@ import BeepbarCore
         #expect(P.dateText(date(2026, 1, 2, 18, 0), now: now, calendar: calendar, locale: en) == "Fri 2 Jan, 18:00")
         // The narrow-column form drops the weekday and keeps the year rule.
         #expect(P.dateText(date(2026, 11, 19), now: now, calendar: calendar, locale: en, compact: true) == "19 Nov, 10:30")
-        #expect(P.dateText(date(2025, 12, 4, 9, 5), now: now, calendar: calendar, locale: en, compact: true) == "4 Dec 2025, 09:05")
+        #expect(P.dateText(date(2025, 12, 4, 9, 5), now: now, calendar: calendar, locale: en, compact: true) == "4 Dec 2025")
     }
 
     @Test func lengthReadsHoursAndKeepsUnparsableText() {

@@ -86,12 +86,12 @@ struct BeepbarShellView: View {
     private var subtitle: String {
         switch shownPage {
         case .home:
-            guard !authentication.courses.isEmpty else { return "" }
             let enabled = authentication.courses.reduce(0) { $0 + (authentication.isCourseEnabled($1) ? 1 : 0) }
-            return tr("\(enabled) di \(authentication.courses.count) sincronizzati", "\(enabled) of \(authentication.courses.count) synced")
+            return CoursesTableModel.subtitle(enabled: enabled, total: authentication.courses.count, root: authentication.rootURL.map(CoursesTableModel.displayPath(of:)))
+        case .activity:
+            return ShellSubtitle.activity(changes: ActivityTableModel.changeCount(authentication.lastSyncSummary))
         case .conflicts:
-            let pending = authentication.conflicts.count + authentication.remoteChanges.count
-            return pending == 0 ? "" : tr("\(pending) da risolvere", "\(pending) to resolve")
+            return ShellSubtitle.conflicts(pending: authentication.conflicts.count + authentication.remoteChanges.count)
         default: return ""
         }
     }

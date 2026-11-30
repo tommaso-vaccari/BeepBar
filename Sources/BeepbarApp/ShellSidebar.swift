@@ -66,6 +66,7 @@ private struct MainSidebarList: View {
                 ForEach(ShellPage.libraryPages) { page in
                     Label(page.title, systemImage: page.systemImage)
                         .badge(page == .conflicts ? authentication.conflicts.count + authentication.remoteChanges.count : 0)
+                        .help(page.sidebarHelp)
                         .tag(ShellSelection.page(page))
                 }
             }
@@ -83,6 +84,7 @@ private struct MainSidebarList: View {
         Section(tr("Registrazioni", "Recordings")) {
             Label(tr("Watchlist", "Watchlist"), systemImage: "bookmark")
                 .badge(recordings.watchlistCount(visibleCourseIDs: Set(model.courses.map(\.id))))
+                .help(tr("Watchlist (⌘4)", "Watchlist (⌘4)"))
                 .tag(ShellSelection.recordings(.watchlist))
             // The linked lessons' counts of every course, in one pass over the lessons.
             let linked = recordings.manualLessons.summaries()
@@ -233,7 +235,7 @@ struct AccountFooter: View {
 
     private var status: AccountPresentation.Status {
         AccountPresentation.status(for: authentication.syncState, pauseTitle: authentication.visibleDataSaverPause?.title) {
-            $0.formatted(.dateTime.hour().minute())
+            AccountPresentation.syncTimeText($0, now: Date(), calendar: .current, locale: BeepbarStyle.locale)
         }
     }
 

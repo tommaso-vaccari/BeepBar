@@ -54,6 +54,54 @@ extension ProbeHostedUI {
             #expect(shell.toggle != nil, "the toggle must survive a page without SwiftUI toolbar actions")
         }
 
+        /// The first launch hosts onboarding in the window and the shell replaces it in the same
+        /// hosting controller. The sidebar toggle and the toolbar search come from the SwiftUI
+        /// toolbar the shell declares, so they must exist after that late switch exactly as when the
+        /// shell is there from the start (the window is created with the full-size style mask).
+        @Test func shellAfterOnboardingHasToggleSearchAndFullSizeSplit() async throws {
+            let shell = try await MeasuredShell(onboarding: true)
+            defer { shell.close() }
+            try await shell.settle { shell.window.title == "BeepBar" }
+            #expect(shell.window.title == "BeepBar")
+            #expect(shell.split == nil, "onboarding shows no split view")
+            shell.authentication.setNeedsOnboardingForTesting(false)
+            try await shell.settle { shell.window.title == "Corsi" && shell.toggle != nil && shell.search?.placeholderString == "Cerca corsi" && shell.split != nil }
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(shell.window.title == "Corsi")
+            #expect(!shell.window.subtitle.isEmpty, "Courses' subtitle")
+            #expect(shell.toggle != nil, "the system sidebar toggle must exist after onboarding")
+            #expect(shell.search?.placeholderString == "Cerca corsi")
+            let split = try #require(shell.split)
+            let host = try #require(shell.window.contentView)
+            #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
+            // The toggle still works: it is the system item, not a leftover.
+            let sidebar = try #require(shell.sidebar)
+            try shell.clickToggle()
+            try await shell.settle { sidebar.isCollapsed }
+            #expect(sidebar.isCollapsed)
+        }
+
+        /// ⌃⌘S after SwiftUI itself changed the visibility: collapsing with the system toggle
+        /// button makes SwiftUI write `.detailOnly` back into the router, so one press of the
+        /// shortcut (which flips the router's value) must open the sidebar, not need two.
+        @Test func shortcutOpensTheSidebarCollapsedByTheSystemToggle() async throws {
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            try await shell.settle { shell.toggle != nil && shell.sidebar != nil }
+            let sidebar = try #require(shell.sidebar)
+            try shell.clickToggle()
+            try await shell.settle { sidebar.isCollapsed }
+            #expect(sidebar.isCollapsed)
+            try await shell.settle { shell.router.columnVisibility == .detailOnly }
+            #expect(shell.router.columnVisibility == .detailOnly, "SwiftUI writes the collapse back into the router")
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control, .command],
+                                                     timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
+                                                     characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
+            #expect(shell.window.performKeyEquivalent(with: event))
+            try await shell.settle { !sidebar.isCollapsed }
+            #expect(!sidebar.isCollapsed, "one press must reopen the sidebar")
+        }
+
         /// The full navigation sequence exercises the window's chrome at its supported minimum.
         @Test func navigationKeepsContentBelowTitlebarAndSearchInsideWindow() async throws {
             let shell = try await MeasuredShell()
@@ -161,10 +209,13 @@ extension ProbeHostedUI {
     let router = ShellRouter()
     var authentication: WeBeepAuthenticationController { fixture.controller }
 
-    init(appearance: NSAppearance? = nil) async throws {
+    /// `onboarding` builds the window the way a first launch does: hosting onboarding, with the
+    /// shell appearing in the same hosting controller once it ends.
+    init(appearance: NSAppearance? = nil, onboarding: Bool = false) async throws {
         _ = NSApplication.shared
         let scenario = try UIFixtureScenario(arguments: ["--scenario", "recordings-1000", "--report", "/tmp/ui-fixture-unused-\(UUID().uuidString).json"])
         fixture = try await UIFixture.make(scenario)
+        if onboarding { fixture.controller.setNeedsOnboardingForTesting(true) }
         window = ConfigurationWindowController.makeWindow(authentication: fixture.controller, router: router)
         window.appearance = appearance
         window.alphaValue = 0

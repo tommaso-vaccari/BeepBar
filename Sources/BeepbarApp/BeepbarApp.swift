@@ -332,6 +332,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         return NSRect(x: frame.minX, y: frame.maxY - height, width: width, height: height)
     }
 
+    /// `frame` moved (and, if it is larger than the screen, shrunk) to lie inside `visible`, the
+    /// screen's usable area. Growing an old saved frame keeps its top-left corner, which can push
+    /// its right or bottom edge past the screen; the title bar stays reachable this way.
+    nonisolated static func constrained(_ frame: NSRect, toVisible visible: NSRect) -> NSRect {
+        let width = min(frame.width, visible.width)
+        let height = min(frame.height, visible.height)
+        let x = min(max(frame.minX, visible.minX), visible.maxX - width)
+        let y = min(max(frame.minY, visible.minY), visible.maxY - height)
+        return NSRect(x: x, y: y, width: width, height: height)
+    }
+
     func show(_ authentication: WeBeepAuthenticationController, page: ShellPage? = nil, section: SettingsSection? = nil) {
         BeepbarLog.lifecycle.notice("Configuration window requested")
         self.authentication = authentication
@@ -360,8 +371,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 // needs more room, so a frame below the new minimum is enlarged, keeping its
                 // top-left corner. The autosave name stays the same.
                 let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.contentMinSize)).size
-                let enlarged = Self.enlarged(window.frame, toAtLeast: minimum)
-                if enlarged != window.frame { window.setFrame(enlarged, display: false) }
+                var enlarged = Self.enlarged(window.frame, toAtLeast: minimum)
+                if enlarged != window.frame {
+                    // Growing may push an edge off the screen: only a frame that had to grow is
+                    // moved, one that already fit stays where AppKit restored it.
+                    if let visible = (window.screen ?? NSScreen.main)?.visibleFrame { enlarged = Self.constrained(enlarged, toVisible: visible) }
+                    window.setFrame(enlarged, display: false)
+                }
             } else {
                 window.center()
             }

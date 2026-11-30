@@ -4,7 +4,7 @@
 
 ### New
 
-- A new window layout: a sidebar with Courses, Activity, Conflicts and Recordings, your name and sync status at the bottom, and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
+- A new window layout: a sidebar with Courses, Activity, Conflicts and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
 
 - Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.
 

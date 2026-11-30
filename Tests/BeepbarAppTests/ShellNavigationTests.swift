@@ -54,6 +54,62 @@ struct ShellNavigationTests {
         #expect(router.page == .home && router.settingsSection == .general && router.pageBeforeSettings == nil)
     }
 
+    /// Opening Settings with the sidebar collapsed (⌘, , "Open Settings", the gear) shows the
+    /// section list with it: General without the list would hide where the user is. Other pages
+    /// leave a collapsed sidebar alone.
+    @MainActor @Test func openingSettingsRevealsTheCollapsedSidebar() {
+        let router = ShellRouter()
+        router.columnVisibility = .detailOnly
+        router.go(.activity)
+        #expect(router.columnVisibility == .detailOnly)
+        router.go(.settings)
+        #expect(router.columnVisibility == .all)
+        router.reset()
+        router.columnVisibility = .detailOnly
+        router.apply(page: .settings, section: .general, needsOnboarding: false)
+        #expect(router.columnVisibility == .all)
+    }
+
+    /// The footer's "Up to date · …" names the day too once the last sync is not from today, in the
+    /// app language's locale: a bare "10:30" next to yesterday's sync reads as a fresh one.
+    /// Fails if the date is dropped, or if the formatter ignores the locale it is given.
+    @Test func syncTimeNamesTheDayWhenNotToday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min)))
+        }
+        let now = try at(2026, 11, 30, 18, 0)
+        let italian = Locale(identifier: "it")
+        let english = Locale(identifier: "en_US")
+        func text(_ date: Date, _ locale: Locale) -> String { AccountPresentation.syncTimeText(date, now: now, calendar: calendar, locale: locale) }
+        // Today: the time only.
+        #expect(text(try at(2026, 11, 30, 10, 30), italian) == "10:30")
+        #expect(text(try at(2026, 11, 30, 10, 30), english).hasPrefix("10:30"))
+        // Another day, and another year: date and time.
+        let yesterday = text(try at(2026, 11, 29, 10, 30), italian)
+        #expect(yesterday.contains("29") && yesterday.contains("nov") && yesterday.contains("10:30"), "got \(yesterday)")
+        let lastYear = text(try at(2025, 11, 30, 10, 30), italian)
+        #expect(lastYear.contains("2025") && lastYear.contains("10:30"), "got \(lastYear)")
+        // The locale decides the wording.
+        let inEnglish = text(try at(2026, 11, 29, 10, 30), english)
+        #expect(inEnglish.contains("Nov") && !inEnglish.contains("nov "), "got \(inEnglish)")
+        // It is the Activity page's helper's text.
+        let date = try at(2026, 11, 29, 10, 30)
+        #expect(text(date, italian) == date.shortText(locale: italian, calendar: calendar))
+    }
+
+    /// Each sidebar row's tooltip names its shortcut, and the shortcut it names is the one bound:
+    /// fails if a digit changes in one place only.
+    @Test func sidebarTooltipsNameTheBoundShortcut() throws {
+        for page in ShellPage.libraryPages {
+            let digit = try #require(page.shortcutDigit)
+            #expect(ShellPage.shortcutTarget(digit: digit, showsRecordings: false) == .page(page))
+            #expect(page.sidebarHelp == "\(page.title) (⌘\(digit))")
+        }
+        #expect(ShellPage.home.sidebarHelp == "Corsi (⌘1)")
+    }
+
     @Test func settingsSectionsFollowTheUniversity() {
         #expect(SettingsSection.visible(isPolimi: true).map(\.rawValue) == ["general", "sync", "recordings", "notifications", "account", "privacy", "terminal"])
         #expect(!SettingsSection.visible(isPolimi: false).contains(.recordings))
@@ -102,7 +158,9 @@ struct ShellNavigationTests {
         #expect(status(.syncing, pause: "In pausa").tone == .spinner)
     }
 
-    @Test func accountMenuMirrorsSettings() {
+    /// The visibility and disabled rules the account menu and Settings' Account section share
+    /// (both call these helpers). It checks the rules themselves, not that each view uses them.
+    @Test func accountActionRulesFollowTheAccountState() {
         #expect(AccountPresentation.showsSignIn(accountState: .notConnected))
         #expect(AccountPresentation.showsSignIn(accountState: .expired))
         #expect(!AccountPresentation.showsSignIn(accountState: .connected))
@@ -124,10 +182,30 @@ struct ShellNavigationTests {
         #expect(ConfigurationWindowController.enlarged(big, toAtLeast: minimum) == big)
     }
 
-    /// "Open Settings" from the menu bar lands on General (the folder control), not on whatever
-    /// section was last open; a request without a section keeps the section; onboarding ignores
-    /// the request. Fails if `show` stops passing the section through to `router.go`.
-    @MainActor @Test func openSettingsRequestLandsOnTheNamedSection() {
+    /// A grown saved frame never extends past the screen's usable area: near the right edge it
+    /// moves left, near the bottom up; one that already fits is untouched; one larger than the
+    /// screen shrinks to it.
+    @Test func grownFramesStayOnScreen() {
+        let screen = NSRect(x: 0, y: 25, width: 1440, height: 875)
+        let nearRight = NSRect(x: 1300, y: 300, width: 820, height: 520)
+        #expect(ConfigurationWindowController.constrained(nearRight, toVisible: screen) == NSRect(x: 620, y: 300, width: 820, height: 520))
+        let nearBottom = NSRect(x: 100, y: -40, width: 820, height: 520)
+        #expect(ConfigurationWindowController.constrained(nearBottom, toVisible: screen) == NSRect(x: 100, y: 25, width: 820, height: 520))
+        let fits = NSRect(x: 100, y: 300, width: 820, height: 520)
+        #expect(ConfigurationWindowController.constrained(fits, toVisible: screen) == fits)
+        let tooBig = NSRect(x: 100, y: 300, width: 2000, height: 1200)
+        #expect(ConfigurationWindowController.constrained(tooBig, toVisible: screen) == screen)
+        // On a second display whose origin is not zero.
+        let second = NSRect(x: 1440, y: 0, width: 1920, height: 1080)
+        #expect(ConfigurationWindowController.constrained(NSRect(x: 3000, y: 900, width: 820, height: 520), toVisible: second)
+            == NSRect(x: 2540, y: 560, width: 820, height: 520))
+    }
+
+    /// What `ShellRouter.apply(page:section:needsOnboarding:)` does with a request to show the
+    /// window: a named section is selected, a request without one keeps the section, onboarding
+    /// ignores it. It does NOT cover the callers (`show` and the menu bar's `.openSettings`, which
+    /// would need the shared, visible window): dropping `section:` there is not caught here.
+    @MainActor @Test func applyRoutesTheRequestedPageAndSection() {
         let router = ShellRouter()
         router.settingsSection = .account
         router.apply(page: .settings, section: .general, needsOnboarding: false)
@@ -152,6 +230,19 @@ struct ShellNavigationTests {
         #expect(TerminalSettingsSection.command(bundlePath: "/Users/me/Apps/My Beep's.app")
             == "mkdir -p ~/.local/bin && ln -sf '/Users/me/Apps/My Beep'\\''s.app/Contents/MacOS/Beepbar' ~/.local/bin/beepbar")
         #expect(TerminalSettingsSection.command(bundlePath: "/Applications/Beepbar.app").contains("ln -sf '/Applications/Beepbar.app/Contents/MacOS/Beepbar'"))
+    }
+
+    /// The symlink command is offered only for a copy in a lasting place. A translocated, mounted
+    /// or Downloads copy would leave a link that breaks (or changes every launch), so Settings
+    /// asks to move the app first. Fails if the check is dropped.
+    @Test func terminalCommandIsNotOfferedFromATemporaryLocation() {
+        let translocated = "/private/var/folders/ab/xyz/AppTranslocation/0A1B-2C3D/d/Beepbar.app"
+        #expect(TerminalSettingsSection.offeredCommand(bundlePath: translocated) == nil)
+        #expect(TerminalSettingsSection.offeredCommand(bundlePath: "/Volumes/Beepbar 3.0/Beepbar.app") == nil)
+        #expect(TerminalSettingsSection.offeredCommand(bundlePath: "/Users/me/Downloads/Beepbar.app") == nil)
+        #expect(TerminalSettingsSection.offeredCommand(bundlePath: "/Applications/Beepbar.app")
+            == TerminalSettingsSection.command(bundlePath: "/Applications/Beepbar.app"))
+        #expect(TerminalSettingsSection.offeredCommand(bundlePath: "/Users/me/Applications/Beepbar.app") != nil)
     }
 
     @Test func lecturesToWatchCount() {

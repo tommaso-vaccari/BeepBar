@@ -57,8 +57,10 @@ In a preliminary local measurement of the Release build, with automatic sync dis
 BeepBar ships with a terminal API built into the app, so an AI agent or any script can drive it on your behalf: start a sync, wait for its outcome, see which files arrived, list courses, pending conflicts and lecture recordings. No extra install, no server, no API key — the CLI is the app itself.
 
 ```sh
-# Optional: a short `beepbar` command
-mkdir -p ~/.local/bin && ln -s /Applications/Beepbar.app/Contents/MacOS/Beepbar ~/.local/bin/beepbar
+# Optional: a short `beepbar` command (Settings > Terminal shows this command for where
+# BeepBar is installed; it asks you to move the app to Applications first if it runs from a
+# disk image or Downloads)
+mkdir -p ~/.local/bin && ln -sf /Applications/Beepbar.app/Contents/MacOS/Beepbar ~/.local/bin/beepbar
 
 beepbar doctor                 # Is BeepBar ready? If not, what is the next step?
 beepbar sync --wait            # Sync now and return that run's outcome

@@ -800,6 +800,7 @@ struct CourseRecordings: View {
                     .accessibilityLabel(tr("Altre azioni", "More actions"))
             }
             .menuIndicator(.hidden)
+            .help(tr("Altre azioni", "More actions"))
         }
     }
 

@@ -64,37 +64,6 @@ struct SymbolTile: View {
     }
 }
 
-/// Big number + caption, used for sync summaries.
-struct MetricTile: View {
-    let value: Int
-    let label: String
-    let systemImage: String
-    var tint: Color = .secondary
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label {
-                Text(label)
-            } icon: {
-                Image(systemName: systemImage).foregroundStyle(tint)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .labelStyle(.titleAndIcon)
-            .lineLimit(1)
-            Text(value, format: .number)
-                .font(.system(.title2, design: .rounded, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(value == 0 ? .secondary : .primary)
-                .contentTransition(.numericText())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-    }
-}
-
 /// Small rounded count pill ("3 nuovi").
 struct CountPill: View {
     let text: String
@@ -129,30 +98,6 @@ struct NoticeBanner: View {
         .padding(.vertical, 9)
         .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 0.5))
-    }
-}
-
-/// Section title with optional trailing accessory, placed above a card.
-struct SectionHeader<Accessory: View>: View {
-    let title: String
-    var subtitle: String?
-    @ViewBuilder var accessory: Accessory
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).font(.title3.weight(.semibold))
-            if let subtitle {
-                Text(subtitle).font(.callout).foregroundStyle(.secondary).monospacedDigit()
-            }
-            Spacer(minLength: 8)
-            accessory
-        }
-    }
-}
-
-extension SectionHeader where Accessory == EmptyView {
-    init(title: String, subtitle: String? = nil) {
-        self.init(title: title, subtitle: subtitle) { EmptyView() }
     }
 }
 

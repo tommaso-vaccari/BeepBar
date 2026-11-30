@@ -153,9 +153,9 @@ By the owner's decision of 2026-11-15, 1,000 files in one expanded course is the
 case and therefore the acceptance case for #99. `activity-15000` remains available as a stress
 scenario (add it to `--scenarios` to run it); it is not a criterion.
 
-`--scroll-all` requires Activity scenarios and a revision containing the scrolling seam. It
-reveals the complete synthetic corpus before measurement, rather than clicking the pagination
-button. It performs 240 display-link callbacks with normal 48-point steps, a jump to the last
+`--scroll-all` requires Activity scenarios and a revision containing the scrolling seam. Since
+the native Activity table (no "Mostra altri" any more) every row is already reachable, so there
+is nothing to reveal: the run only scrolls the table, which virtualizes its rows itself. It performs 240 display-link callbacks with normal 48-point steps, a jump to the last
 row and a return to the top. Missing scroll movement, last-row construction, callback samples
 or completion invalidates the run. This establishes construction reachability; it does not
 prove viewport visibility, accessibility or real action behavior. The fixture disables all controls, so the

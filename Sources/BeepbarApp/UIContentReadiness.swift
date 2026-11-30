@@ -54,23 +54,6 @@ extension View {
 }
 
 #if DEBUG
-private struct UIFixtureExpansionKey: EnvironmentKey { static let defaultValue = false }
-private struct UIFixtureActivityRowsKey: EnvironmentKey { static let defaultValue = ActivityRowLayout.pageSize }
-extension EnvironmentValues {
-    /// Lets a hosted regression exercise the final revealed prefix without thousands of clicks.
-    var uiFixtureActivityVisibleRows: Int {
-        get { self[UIFixtureActivityRowsKey.self] }
-        set { self[UIFixtureActivityRowsKey.self] = newValue }
-    }
-    /// Only the isolated fixture uses this seam; ordinary app behavior stays collapsed.
-    var uiFixtureExpandedActivity: Bool {
-        get { self[UIFixtureExpansionKey.self] }
-        set { self[UIFixtureExpansionKey.self] = newValue }
-    }
-}
-#endif
-
-#if DEBUG
 /// Counts body evaluations of the pages a hosted benchmark watches (#280). Nil outside such a
 /// benchmark, so a body pays one optional check; it never feeds back into any view state. Names
 /// are the view's own, e.g. `HomePage`, `RecordingsPage`. A test sets `hit` and clears it after.

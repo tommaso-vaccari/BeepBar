@@ -494,8 +494,6 @@ struct UIFixtureReport: Encodable {
         // The immutable fixture is automated: disabling controls prevents a user click/shortcut
         // from launching settings, a real browser, login, folder panels or updater preferences.
         let root = BeepbarShellView(authentication: fixture.controller, recordings: fixture.controller.recordings, router: router)
-            .environment(\.uiFixtureExpandedActivity, scenario.activityCount > 0)
-            .environment(\.uiFixtureActivityVisibleRows, ProcessInfo.processInfo.environment["BEEPBAR_UI_SCROLL_ALL"] == "1" ? scenario.activityCount : ActivityRowLayout.pageSize)
             .environment(\.uiContentObserver, { [weak self] kind in
                 guard let self, self.generation == generation, self.contentMilliseconds[kind.rawValue] == nil else { return }
                 self.contentMilliseconds[kind.rawValue] = self.elapsed(since: self.openedAt)

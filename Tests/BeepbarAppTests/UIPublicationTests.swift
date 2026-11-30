@@ -201,8 +201,15 @@ extension ProbeHostedUI {
         #expect(empty.controllerPublications > 0, "the empty run published nothing: the baseline would prove nothing")
         #expect(burst.controllerPublications == empty.controllerPublications, "\(burst.controllerPublications) controller publications for the burst against \(empty.controllerPublications) for the same run without events")
         #expect(burst.bodies["HomePage", default: 0] <= empty.bodies["HomePage", default: 0] + 1, "HomePage body ran \(burst.bodies["HomePage", default: 0]) times against \(empty.bodies["HomePage", default: 0])")
+        // The table's cells are plain values: a progress tick builds no cell body again.
+        #expect(burst.bodies["HomeCourseRow", default: 0] <= empty.bodies["HomeCourseRow", default: 0], "course cells rebuilt \(burst.bodies["HomeCourseRow", default: 0]) times for the burst against \(empty.bodies["HomeCourseRow", default: 0])")
         #expect(empty.bodies["ShellSidebar", default: 0] > 0, "the sidebar never rendered: the comparison would prove nothing")
         #expect(burst.bodies["ShellSidebar", default: 0] <= empty.bodies["ShellSidebar", default: 0] + 1, "ShellSidebar body ran \(burst.bodies["ShellSidebar", default: 0]) times against \(empty.bodies["ShellSidebar", default: 0])")
+        // The row models are derived once per input change (name, code line, status, folder): a
+        // progress tick changes none of them, so the burst derives no more than the empty run.
+        // The empty run's own count may be zero (the rows were derived before the window of this
+        // measurement and cached), so the check is `<=`, with the probe proven live below.
+        #expect(burst.bodies["CourseSectionsDerived", default: 0] <= empty.bodies["CourseSectionsDerived", default: 0], "course rows were derived \(burst.bodies["CourseSectionsDerived", default: 0]) times for the burst against \(empty.bodies["CourseSectionsDerived", default: 0])")
         // The progress line's own store is what the burst moves.
         #expect(burst.progressPublications > empty.progressPublications)
     }

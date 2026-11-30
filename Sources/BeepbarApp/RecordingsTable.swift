@@ -329,23 +329,25 @@ enum RecordingsTableMetrics {
     static let length: CGFloat = 86
     static let progress: CGFloat = 116
     static let bookmark: CGFloat = 30
-    /// The narrowest each column may get, so every column still fits the 820 pt window (a 580 pt
-    /// detail pane, 17 pt of system space between the seven columns): the Title column gives way
-    /// first and its text truncates; the others only shrink below the spec's widths when the pane
-    /// is too narrow for them. Order: Type/Course, Date, Length, Progress.
+    /// The Title column's minimum width.
     static let titleMin: CGFloat = 94
-    static let compactMinimums: [CGFloat] = [60, 86, 68, 90]
-    /// The detail pane width from which the spec's widths (478 pt fixed, a 140 pt title, 17 pt of
-    /// system space between seven columns) fit without scrolling.
+    /// The Date and Progress widths in a narrow pane (below `roomyPaneWidth`), where the Type and
+    /// Length columns are left out so the Title keeps the space: the date loses its weekday and
+    /// the progress bar may shrink. 30 + 30 + 86 + 90 plus 5 × 17 pt of system space leaves the
+    /// Title 259 pt at the 820 pt window.
+    static let narrowDate: CGFloat = 86
+    static let narrowProgress: CGFloat = 90
+    /// The detail pane width from which all seven columns fit with the spec's widths (478 pt
+    /// fixed, a Title of at least 94 pt, 17 pt of system space between the columns).
     static let roomyPaneWidth: CGFloat = 760
     enum Column { case type, date, length, progress }
-    /// A column's width: the spec's in a roomy pane, the compact minimum in a narrow one.
+    /// A column's width: the spec's in a roomy pane; in a narrow one only Date and Progress exist.
     static func width(_ column: Column, roomy: Bool) -> CGFloat {
         switch column {
-        case .type: roomy ? type : compactMinimums[0]
-        case .date: roomy ? date : compactMinimums[1]
-        case .length: roomy ? length : compactMinimums[2]
-        case .progress: roomy ? progress : compactMinimums[3]
+        case .type: type
+        case .date: roomy ? date : narrowDate
+        case .length: length
+        case .progress: roomy ? progress : narrowProgress
         }
     }
     static let barWidth: CGFloat = 54
@@ -411,7 +413,7 @@ struct RecordingTitleCell: View, Equatable {
                 .truncationMode(.tail)
         }
         .frame(height: RecordingsTableMetrics.cellHeight, alignment: .leading)
-        .help(row.number.map { "\(row.title)\n#\($0)" } ?? row.title)
+        .help(row.title)
     }
 
     @ViewBuilder private var leading: some View {
@@ -552,10 +554,12 @@ struct RecordingsSectionHeaderView: View, Equatable {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(header.title).font(.system(size: 12, weight: .semibold))
+            Text(header.title)
             Spacer(minLength: 8)
-            Text(header.summary).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(header.summary)
         }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
         .lineLimit(1)
     }
 }
@@ -584,44 +588,32 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
     /// rebuild the table. Narrow panes get the compact widths.
     @State private var roomy = true
 
+    // The Type and Length columns drop out of a narrow pane. `if` inside a column builder needs
+    // macOS 14.4 and the target is 14.0, so a narrow pane gets a second `Table` with five
+    // columns (the shared ones are the helpers below); only crossing the threshold swaps them.
     var body: some View {
-        Table(of: Value.self, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("") { value in
-                RecordingCheckboxCell(row: memo.row(value)).equatable()
-            }
-            .width(RecordingsTableMetrics.checkbox)
-            TableColumn(tr("Titolo", "Title")) { value in
-                RecordingTitleCell(row: memo.row(value)).equatable()
-                    .uiContentReady(.recordings, enabled: value.id == firstID)
-            }
-            .width(min: RecordingsTableMetrics.titleMin)
-            TableColumn(showsCourse ? tr("Corso", "Course") : tr("Tipo", "Type")) { value in
-                let row = memo.row(value)
-                RecordingTextCell(text: showsCourse ? (row.courseName ?? "") : RecordingsPresentation.kindLabel(row.recording.kind).text).equatable()
-            }
-            .width(RecordingsTableMetrics.width(.type, roomy: roomy))
-            TableColumn(tr("Data", "Date"), value: \.recordedAt) { value in
-                RecordingDateCell(full: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale), compact: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale, compact: true)).equatable()
-            }
-            .width(RecordingsTableMetrics.width(.date, roomy: roomy))
-            TableColumn(tr("Durata", "Length")) { value in
-                RecordingTextCell(text: RecordingsPresentation.lengthText(duration: value.recording.duration), monospacedDigits: true).equatable()
-            }
-            .width(RecordingsTableMetrics.width(.length, roomy: roomy))
-            TableColumn(tr("Avanzamento", "Progress")) { value in
-                RecordingProgressCell(row: memo.row(value)).equatable()
-            }
-            .width(RecordingsTableMetrics.width(.progress, roomy: roomy))
-            TableColumn("") { value in
-                RecordingBookmarkCell(row: memo.row(value)).equatable()
-            }
-            .width(RecordingsTableMetrics.bookmark)
-        } rows: {
-            ForEach(sections) { section in
-                Section {
-                    ForEach(section.rows) { TableRow($0) }
-                } header: {
-                    RecordingsSectionHeaderView(header: section.header).equatable()
+        Group {
+            if roomy {
+                Table(of: Value.self, selection: $selection, sortOrder: $sortOrder) {
+                    checkboxColumn
+                    titleColumn
+                    kindColumn
+                    dateColumn
+                    lengthColumn
+                    progressColumn
+                    bookmarkColumn
+                } rows: {
+                    tableRows
+                }
+            } else {
+                Table(of: Value.self, selection: $selection, sortOrder: $sortOrder) {
+                    checkboxColumn
+                    titleColumn
+                    dateColumn
+                    progressColumn
+                    bookmarkColumn
+                } rows: {
+                    tableRows
                 }
             }
         }
@@ -629,7 +621,68 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
         .background(GeometryReader { proxy in
             Color.clear.onChange(of: proxy.size.width >= RecordingsTableMetrics.roomyPaneWidth, initial: true) { _, value in roomy = value }
         })
+    }
+
+    private var checkboxColumn: some TableColumnContent<Value, Never> {
+        TableColumn("") { value in
+            RecordingCheckboxCell(row: memo.row(value)).equatable()
+        }
+        .width(RecordingsTableMetrics.checkbox)
+    }
+
+    private var titleColumn: some TableColumnContent<Value, Never> {
+        TableColumn(tr("Titolo", "Title")) { value in
+            RecordingTitleCell(row: memo.row(value)).equatable()
+                .uiContentReady(.recordings, enabled: value.id == firstID)
+        }
+        .width(min: RecordingsTableMetrics.titleMin)
+    }
+
+    private var kindColumn: some TableColumnContent<Value, Never> {
+        TableColumn(showsCourse ? tr("Corso", "Course") : tr("Tipo", "Type")) { value in
+            let row = memo.row(value)
+            RecordingTextCell(text: showsCourse ? (row.courseName ?? "") : RecordingsPresentation.kindLabel(row.recording.kind).text).equatable()
+        }
+        .width(RecordingsTableMetrics.width(.type, roomy: true))
+    }
+
+    private var dateColumn: some TableColumnContent<Value, KeyPathComparator<Value>> {
+        TableColumn(tr("Data", "Date"), value: \.recordedAt) { value in
+            RecordingDateCell(full: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale), compact: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale, compact: true)).equatable()
+        }
+        .width(RecordingsTableMetrics.width(.date, roomy: roomy))
+    }
+
+    private var lengthColumn: some TableColumnContent<Value, Never> {
+        TableColumn(tr("Durata", "Length")) { value in
+            RecordingTextCell(text: RecordingsPresentation.lengthText(duration: value.recording.duration), monospacedDigits: true).equatable()
+        }
+        .width(RecordingsTableMetrics.width(.length, roomy: true))
+    }
+
+    private var progressColumn: some TableColumnContent<Value, Never> {
+        TableColumn(tr("Avanzamento", "Progress")) { value in
+            RecordingProgressCell(row: memo.row(value)).equatable()
+        }
+        .width(RecordingsTableMetrics.width(.progress, roomy: roomy))
+    }
+
+    private var bookmarkColumn: some TableColumnContent<Value, Never> {
+        TableColumn("") { value in
+            RecordingBookmarkCell(row: memo.row(value)).equatable()
+        }
+        .width(RecordingsTableMetrics.bookmark)
+    }
+
+    @TableRowBuilder<Value> private var tableRows: some TableRowContent<Value> {
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.rows) { TableRow($0) }
+                } header: {
+                    RecordingsSectionHeaderView(header: section.header).equatable()
+                }
             }
+    }
 }
 
 /// The clock and calendar the table writes dates with, taken once per render of the page.

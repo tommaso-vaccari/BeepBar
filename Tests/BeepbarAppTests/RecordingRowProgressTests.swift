@@ -209,6 +209,7 @@ extension ProbeHostedUI {
             var canEdit = true
             var canPlay = true
             var canUseLinks = false
+            var isSelected = false
             var courseName: String? = nil
             var unavailable = false
             var watchlistCourseName = "Analisi"
@@ -216,7 +217,7 @@ extension ProbeHostedUI {
         }
         func row(_ f: Fields, action: @escaping () -> Void = {}) -> RecordingRow {
             RecordingRow(recording: f.recording, number: f.number, isNew: f.isNew, isOpening: f.isOpening, isWatchlisted: f.isWatchlisted,
-                         canEdit: f.canEdit, canPlay: f.canPlay, canUseLinks: f.canUseLinks, courseName: f.courseName, unavailable: f.unavailable,
+                         canEdit: f.canEdit, canPlay: f.canPlay, canUseLinks: f.canUseLinks, courseName: f.courseName, unavailable: f.unavailable, isSelected: f.isSelected,
                          watchlistCourseName: f.watchlistCourseName,
                          watch: f.watch, actions: .init(toggleWatchlist: action, play: action, setDone: { _ in }))
         }
@@ -242,6 +243,7 @@ extension ProbeHostedUI {
         differs("canEdit") { $0.canEdit = false }
         differs("canPlay") { $0.canPlay = false }
         differs("canUseLinks") { $0.canUseLinks = true }
+        differs("isSelected") { $0.isSelected = true }
         differs("courseName") { $0.courseName = "Analisi" }
         differs("unavailable") { $0.unavailable = true }
         differs("watchlistCourseName") { $0.watchlistCourseName = "Analisi II" }
@@ -262,8 +264,8 @@ extension ProbeHostedUI {
             delete: ((RecmanRecording, @escaping () -> Void, @escaping () -> Void) -> Void)?) = (nil, nil, nil, nil, nil)
         var recordings: RecordingsController { fixture.controller.recordings }
 
-        @MainActor init() async throws {
-            let scenario = try UIFixtureScenario(arguments: ["--scenario", "recordings-1000", "--report", "/tmp/ui-fixture-unused-\(UUID().uuidString).json"])
+        @MainActor init(scenario name: String = "recordings-1000") async throws {
+            let scenario = try UIFixtureScenario(arguments: ["--scenario", name, "--report", "/tmp/ui-fixture-unused-\(UUID().uuidString).json"])
             fixture = try await UIFixture.make(scenario)
             host = NSHostingView(rootView: RecordingsPage(authentication: fixture.controller, recordings: fixture.controller.recordings))
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
@@ -351,6 +353,11 @@ extension ProbeHostedUI {
         #expect(page.recordings.watchProgress.isKnown(playing))
         #expect(page.bodies.keys.count > 1, "several rows are on screen, so a broad re-render would show")
 
+        // Warm-up tick: lets the table finish its first layout passes so late, unrelated
+        // row renders are not counted as the tick's cost.
+        page.recordings.watchProgress.setLive(0.2, for: identity)
+        try await page.settle { page.bodies[playing.id] != nil }
+        try await page.settle()
         page.rows = []
         page.recordings.watchProgress.setLive(0.37, for: identity)
         try await page.settle { page.bodies[playing.id] != nil }
@@ -724,6 +731,41 @@ extension ProbeHostedUI {
         #expect(action() == BulkAction(allDone: false, enabled: true), "the label follows the saved state after the save")
         #expect(cache.scans == 6)
     }
+
+    /// The cost of a tick does not grow with the list: on a 1000- and a 5000-lesson course, one
+    /// tick of the playing lecture fires the layout probe zero times (no re-sort, no re-grouping)
+    /// and reaches the same few cells of that one row, whatever the list size. Mutation: read
+    /// the progress model outside `WatchProgressReader` (or drop the layout cache) and the layout
+    /// count or the row count grows with the list.
+    @Test(.timeLimit(.minutes(2)), arguments: ["recordings-1000", "recordings-5000"])
+    func aTickCostIsFlatInTheListSize(scenario: String) async throws {
+        let page = try await HostedPage(scenario: scenario)
+        var layouts: [Int] = []
+        RecordingsPageProbes.layout = { layouts.append($0) }
+        defer { RecordingsPageProbes.layout = nil; page.close() }
+        let (key, playing) = try await page.loadedCourse()
+        let total = try #require(page.recordings.listings[key]?.recordings?.count)
+        #expect(total >= 1_000)
+        let identity = RecordingsStudyState.identity(playing)
+
+        // The first tick after the table is laid out also realizes the row's cells once (AppKit
+        // settling, the same at any size); the measured tick is the second.
+        page.recordings.watchProgress.setLive(0.2, for: identity)
+        try await page.settle { page.rows.last { $0.recording.id == playing.id }?.watch.barValue == 0.2 }
+
+        layouts = []
+        // Warm-up tick: lets the table finish its first layout passes so late, unrelated
+        // row renders are not counted as the tick's cost.
+        page.recordings.watchProgress.setLive(0.2, for: identity)
+        try await page.settle { page.bodies[playing.id] != nil }
+        try await page.settle()
+        page.rows = []
+        page.recordings.watchProgress.setLive(0.37, for: identity)
+        try await page.settle { page.bodies[playing.id] != nil }
+        #expect(layouts.isEmpty, "a tick rebuilt the layout of \(layouts) lessons")
+        #expect(page.rows.count == 1, "a tick of one lecture ran \(page.rows.count) cell bodies for \(total) lessons (\(scenario))")
+    }
+
 
     /// On the real page, a playback tick runs the toolbar's reader without scanning the listing,
     /// and a commit scans it once, with the whole listing (#209). Counted through the

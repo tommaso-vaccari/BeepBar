@@ -1566,14 +1566,22 @@ enum MaterialsRunEnd: Equatable, Sendable {
         controller.onMenuPlayNeedsPage = { [weak self] key in self?.showRecordingsCourse(for: key) }
 #if DEBUG
         if Self.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
+            if let key = RecmanCourseKey(courseCode: WatchlistPreviewBrowser.showcaseCourseCode, academicYear: 2026) {
+                RecordingsController.previewUnseenIDs = WatchlistPreviewBrowser.unseen(for: key)
+                RecordingsController.previewProgress = WatchlistPreviewBrowser.progress(for: key)
+            }
             if controllerDefaultsHaveNoWatchlist {
-                for course in courses.prefix(2) {
-                    if let key = RecmanCourseKey(course: course), let lesson = WatchlistPreviewBrowser.lessons(for: key).first {
-                        controller.toggleWatchlist(lesson, courseName: RecordingsPresentation.courseName(course))
+                for course in courses {
+                    guard let key = RecmanCourseKey(course: course) else { continue }
+                    let lessons = WatchlistPreviewBrowser.lessons(for: key)
+                    let picked = key.courseCode == WatchlistPreviewBrowser.showcaseCourseCode ? WatchlistPreviewBrowser.showcaseBookmarkedIndices : (course.id == 1_000 || course.id == 1_001 ? [0] : [])
+                    for index in picked where lessons.indices.contains(index) {
+                        controller.toggleWatchlist(lessons[index], courseName: RecordingsPresentation.courseName(course))
                     }
                 }
                 controller.selectDestination(.watchlist)
             }
+            _ = controller.confirmEmail(WatchlistPreviewBrowser.studentEmail)
             controller.signIn()
         }
 #endif

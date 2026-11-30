@@ -150,7 +150,10 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
 @MainActor final class UIFixtureBrowser: RecmanBrowsing {
     var isOpen = false
     let count: Int
-    init(count: Int) { self.count = count }
+    /// Serve the design's five lessons (`WatchlistPreviewBrowser`) instead of `count` synthetic
+    /// ones: used by the offscreen snapshots only.
+    let showcase: Bool
+    init(count: Int, showcase: Bool = false) { self.count = count; self.showcase = showcase }
     static var cookie: HTTPCookie { HTTPCookie(properties: [.name: "fixture", .value: "synthetic", .domain: "aunicalogin.polimi.it", .path: "/", .secure: "TRUE"])! }
     func open(cookies: [HTTPCookie]) async { isOpen = true }
     func cookies() async -> [HTTPCookie] { [Self.cookie] }
@@ -160,7 +163,8 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
     func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream { throw UIFixtureError.unexpectedResponse }
     func close() { isOpen = false }
     func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording] {
-        (0..<count).map { index in
+        if showcase { return WatchlistPreviewBrowser.showcaseLessons(for: key) }
+        return (0..<count).map { index in
             RecmanRecording(id: "fixture-\(index)", courseCode: key.courseCode, academicYear: key.academicYear, title: "Synthetic lecture \(index)", recordedAt: Date(timeIntervalSince1970: 1_791_504_000 - Double(index) * 3_600), kind: "Lecture", duration: "60 min", size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do?evn_preview_link&transfer_id=fixture-\(index)")!)
         }
     }
@@ -187,7 +191,7 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
     let actions: UIFixtureActions
     let scenario: UIFixtureScenario
 
-    static func make(_ scenario: UIFixtureScenario) async throws -> UIFixture {
+    static func make(_ scenario: UIFixtureScenario, showcase: Bool = false) async throws -> UIFixture {
         let parent = ProcessInfo.processInfo.environment["BEEPBAR_UI_FIXTURE_TEMP_ROOT"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &isDirectory), isDirectory.boolValue else { throw UIFixtureError.invalidArguments }
@@ -205,7 +209,7 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: courses[0].displayName, localFolder: "Synthetic course", enabled: true))
             guard let defaults = UserDefaults(suiteName: root.appending(path: "defaults").path) else { throw UIFixtureError.unexpectedResponse }
             let session = UIFixtureProtocol.session()
-            let browser = UIFixtureBrowser(count: scenario.recordingsCount)
+            let browser = UIFixtureBrowser(count: scenario.recordingsCount, showcase: showcase)
             let actions = UIFixtureActions()
             let store = RecordingsSessionStore { root.appending(path: "recordings") }
             let vault = CredentialVault(read: { _ in token }, write: { _ in })

@@ -25,8 +25,8 @@ import BeepbarCore
 }
 
 extension ProbeHostedUI {
-/// What VoiceOver finds in a Recordings row, read from the real accessibility tree of a hosted
-/// `RecordingRow` (#196). SwiftUI builds that tree only for an assistive client, so the test turns
+/// What VoiceOver finds in a Recordings row, read from the real accessibility tree of the hosted
+/// cells of one `RecordingRow` (#196). SwiftUI builds that tree only for an assistive client, so the test turns
 /// on `AXEnhancedUserInterface` for the app (the switch VoiceOver flips) while it runs and off
 /// again afterwards, shared with other tests using the process-global switch. Text is checked in the tests'
 /// Italian default, and both languages through `BilingualText`.
@@ -58,11 +58,24 @@ extension ProbeHostedUI {
 
     /// The accessibility elements of one hosted row, polled until SwiftUI has published the
     /// row's buttons (an observable fact, not a fixed wait), at most 10 s.
-    private func elements(isNew: Bool, isWatchlisted: Bool, recording lesson: RecmanRecording? = nil) async throws -> [Node] {
+    /// The cells that carry a row's controls, side by side as the table lays them out.
+    private struct Cells: View {
+        let row: RecordingRow
+        var body: some View {
+            HStack(spacing: 0) {
+                RecordingCheckboxCell(row: row)
+                RecordingTitleCell(row: row)
+                RecordingProgressCell(row: row)
+                RecordingBookmarkCell(row: row)
+            }
+        }
+    }
+
+    private func elements(isNew: Bool, isWatchlisted: Bool, isSelected: Bool = false, recording lesson: RecmanRecording? = nil) async throws -> [Node] {
         let row = RecordingRow(recording: lesson ?? recording(), number: 1, isNew: isNew, isOpening: false, isWatchlisted: isWatchlisted,
-                               canEdit: true, canPlay: true, watchlistCourseName: "Analisi", watch: .unknown,
+                               canEdit: true, canPlay: true, isSelected: isSelected, watchlistCourseName: "Analisi", watch: .unknown,
                                actions: .init(toggleWatchlist: {}, play: {}, setDone: { _ in }))
-        let host = NSHostingView(rootView: row.frame(width: 640))
+        let host = NSHostingView(rootView: Cells(row: row).frame(width: 640))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
@@ -77,27 +90,32 @@ extension ProbeHostedUI {
             try await Task.sleep(for: .milliseconds(20))
             nodes = []
             collect(window, into: &nodes)
-        } while !nodes.contains(where: { $0.label.hasPrefix("Riproduci") }) && Date() < deadline
+        } while !nodes.contains(where: { $0.label.hasPrefix("Aggiungi") || $0.label.hasPrefix("Rimuovi") || $0.label == RecordingRow.pinnedBookmarkHelp.italian }) && Date() < deadline
         return nodes
     }
 
-    /// A row that isn't new exposes no unnamed element: the clear dot is hidden from VoiceOver,
-    /// so it no longer stops on an empty element at the start of most rows. A new row still
-    /// announces "Nuova". Mutation: put back `.accessibilityLabel(isNew ? … : "")` without
-    /// `.accessibilityHidden(!isNew)` and the old row gains an unlabelled element; hide the dot
-    /// always and the new row loses "Nuova".
+    /// A row that isn't new exposes no unnamed element: no dot is drawn, so VoiceOver no longer
+    /// stops on an empty element at the start of most rows. A new row still announces "Nuova", and
+    /// the selected row names its Play button after the lecture instead (the glyph replaces the
+    /// dot). Mutation: draw a clear dot with an empty label for old rows and the first check
+    /// fails; drop the dot's label and the second does; keep the dot on the selected row and the
+    /// third does.
     @Test(.timeLimit(.minutes(1))) func onlyNewRowsExposeTheDot() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         do {
             let old = try await elements(isNew: false, isWatchlisted: false)
-            #expect(old.contains { $0.label == "Riproduci Lesson A" }, "the tree was read: \(old)")
+            #expect(old.contains { $0.label.hasPrefix("Aggiungi") }, "the tree was read: \(old)")
             let unnamed = old.filter { $0.label.isEmpty && $0.role != NSAccessibility.Role.staticText.rawValue && $0.role != NSAccessibility.Role.group.rawValue && $0.role != NSAccessibility.Role.window.rawValue }
             #expect(unnamed.isEmpty, "unnamed elements in a row that isn't new: \(unnamed)")
             #expect(!old.contains { $0.label == "Nuova" })
 
             let new = try await elements(isNew: true, isWatchlisted: false)
             #expect(new.contains { $0.label == "Nuova" }, "a new row announces it: \(new)")
+
+            let selected = try await elements(isNew: true, isWatchlisted: false, isSelected: true)
+            #expect(selected.contains { $0.role == NSAccessibility.Role.button.rawValue && $0.label == "Riproduci Lesson A" }, "the selected row's Play names the lecture: \(selected)")
+            #expect(!selected.contains { $0.label == "Nuova" }, "the glyph replaces the dot: \(selected)")
         }
     }
 
@@ -119,8 +137,9 @@ extension ProbeHostedUI {
     }
 
     /// A linked lesson's bookmark is a plain image with its explanation, not a button, so a click
-    /// or a VoiceOver press can never delete; every row has the "⋯" menu (#286). Mutation: draw
-    /// the pinned slot as a `Button` and the first check fails; drop `moreMenu` and the second does.
+    /// or a VoiceOver press can never delete (#286); the row's actions are in the context menu,
+    /// not in a per-row "⋯" button any more. Mutation: draw the pinned slot as a `Button` and the
+    /// first checks fail.
     @Test(.timeLimit(.minutes(1))) func linkedLessonBookmarkIsInertAndRowsHaveAMenu() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
@@ -130,11 +149,7 @@ extension ProbeHostedUI {
         #expect(nodes.contains { $0.label == pinned }, "the explanation is exposed: \(nodes)")
         #expect(!nodes.contains { $0.role == NSAccessibility.Role.button.rawValue && $0.label == pinned }, "the pinned bookmark is a button: \(nodes)")
         #expect(!nodes.contains { $0.role == NSAccessibility.Role.button.rawValue && ($0.label.hasPrefix("Rimuovi") || $0.label.hasPrefix("Elimina")) })
-        // The menu button's name is the system's ("More") whatever label SwiftUI is given, so the
-        // test checks that the element exists, on a linked and on an archive row.
-        #expect(nodes.contains { $0.role == NSAccessibility.Role.menuButton.rawValue }, "the ⋯ menu: \(nodes)")
-        let archive = try await elements(isNew: false, isWatchlisted: false)
-        #expect(archive.contains { $0.role == NSAccessibility.Role.menuButton.rawValue }, "\(archive)")
+        #expect(!nodes.contains { $0.role == NSAccessibility.Role.menuButton.rawValue }, "the cells carry no per-row menu: \(nodes)")
     }
 }
 }

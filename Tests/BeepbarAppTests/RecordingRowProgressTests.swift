@@ -753,10 +753,10 @@ extension ProbeHostedUI {
         #expect(scans == [total], "a commit scans the listing once, was \(scans)")
     }
 
-    /// The course header shows the model's live summary after the archive line, and nothing
-    /// when the summary is unknown. Mutation: build the header line without the summary (or
+    /// The course subtitle shows the model's live summary after the archive line, and nothing
+    /// when the summary is unknown. Mutation: build the subtitle without the summary (or
     /// read it outside the reader) and the progress text never appears.
-    @Test(.timeLimit(.minutes(1))) func headerShowsTheCourseSummary() async throws {
+    @Test(.timeLimit(.minutes(1))) func subtitleShowsTheCourseSummary() async throws {
         let page = try await HostedPage()
         defer { page.close() }
         let (key, _) = try await page.loadedCourse()
@@ -766,7 +766,7 @@ extension ProbeHostedUI {
         page.headers = []
         page.recordings.watchProgress.setSummary(summary, for: key)
         try await page.settle { page.headers.last?.hasSuffix(" · \(expected)") == true }
-        #expect(page.headers.last?.hasSuffix(" · \(expected)") == true, "header was \(page.headers.last ?? "never drawn")")
+        #expect(page.headers.last?.hasSuffix(" · \(expected)") == true, "subtitle was \(page.headers.last ?? "never applied")")
 
         page.recordings.watchProgress.setSummary(nil, for: key)
         try await page.settle { page.headers.last?.contains(expected) == false }

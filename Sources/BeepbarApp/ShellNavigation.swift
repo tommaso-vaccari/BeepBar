@@ -120,6 +120,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 @MainActor final class ShellRouter: ObservableObject {
     @Published var page: ShellPage = .home
     @Published var settingsSection: SettingsSection = .general
+    @Published var columnVisibility: NavigationSplitViewVisibility = .all
     /// The page the user was on when Settings opened. Settings is a destination of this window,
     /// not a separate one, so every way out (back row, toolbar arrow, Esc, ⌘[, the gear) returns
     /// here rather than to a fixed page. `nil` outside Settings.
@@ -132,6 +133,10 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         page = next.page
         pageBeforeSettings = next.before
         if let section { settingsSection = section }
+    }
+
+    func toggleSidebar() {
+        columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
     }
 
     /// Leaves Settings for the page the user was on (Courses when there is none).
@@ -164,6 +169,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     /// Back to the initial state when the window closes.
     func reset() {
+        columnVisibility = .all
         page = .home
         settingsSection = .general
         pageBeforeSettings = nil

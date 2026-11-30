@@ -379,7 +379,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // SwiftUI bridges `.navigationTitle` to the window only once it has a change to apply (a
         // window that is not yet key keeps "Untitled"), so the first title is set here, the same
         // one the shell computes. The app name is never the title: the page's is.
-        window.title = router.windowTitle(isPolimi: authentication.selectedSite.university == .polimi, showsRecordings: authentication.recordings.isEnabled, needsOnboarding: authentication.needsOnboarding)
+        let showsRecordings = authentication.recordings.isEnabled
+        if !authentication.needsOnboarding && ShellPage.shown(router.page, showsRecordings: showsRecordings) == .recordings {
+            window.title = RecordingsPage.initialWindowTitle(authentication: authentication)
+        } else {
+            window.title = router.windowTitle(isPolimi: authentication.selectedSite.university == .polimi,
+                                              showsRecordings: showsRecordings, needsOnboarding: authentication.needsOnboarding)
+        }
         return window
     }
 
@@ -392,9 +398,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // SwiftUI's `.navigationTitle`, `.navigationSubtitle`, `.toolbar` and `.searchable` reach the
         // window through scene bridging: it creates the window's NSToolbar and sets its title.
         controller.sceneBridgingOptions = [.title, .toolbars]
-        let window = ConfigurationWindow(contentViewController: controller)
+        // Configure the full-size title bar before hosting so SwiftUI registers the sidebar toolbar items.
+        let window = ConfigurationWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
+                                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                         backing: .buffered, defer: false)
         window.toolbarStyle = .unified
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.contentViewController = controller
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .visible
         window.setContentSize(Self.defaultContentSize)

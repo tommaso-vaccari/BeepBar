@@ -1,56 +1,60 @@
 import AppKit
 import Foundation
 import Testing
+import BeepbarCore
 @testable import BeepbarApp
 
-/// Opt-in visual check of the shell: renders Courses, a Recordings course and Settings in light
-/// and dark into the folder named by `BEEPBAR_SHELL_SNAPSHOT_DIR`, and does nothing when the
-/// variable is unset, so the regular run neither depends on it nor writes files. The window stays
-/// invisible and the app is never activated.
-@MainActor @Suite(.serialized) struct ShellSnapshotTests {
+extension ProbeHostedUI {
+/// Opt-in capture of the real window. Alpha stays at zero throughout the test.
+@MainActor struct ShellSnapshotTests {
     @Test(.timeLimit(.minutes(2))) func renderShell() async throws {
         guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_SHELL_SNAPSHOT_DIR"] else { return }
-        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        _ = NSApplication.shared
-        let scenario = try UIFixtureScenario(arguments: ["--scenario", "recordings-1000", "--report", "/tmp/ui-fixture-unused-\(UUID().uuidString).json"])
-        let fixture = try await UIFixture.make(scenario)
-        defer { fixture.dispose() }
-        let authentication = fixture.controller
+        let output = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-            for (name, step) in [("courses", 0), ("recordings-course", 1), ("settings-general", 2)] {
-                let router = ShellRouter()
-                let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
-                window.appearance = NSAppearance(named: appearance)
-                window.alphaValue = 0
-                window.setContentSize(ConfigurationWindowController.defaultContentSize)
-                window.orderFront(nil)
-                switch step {
-                case 1:
-                    if let id = authentication.courses.first?.id { authentication.recordings.selectDestination(.course(id)) }
-                    router.go(.recordings)
-                case 2: router.go(.settings, section: .general)
-                default: break
+            let shell = try await MeasuredShell(appearance: NSAppearance(named: appearance))
+            defer { shell.close() }
+            let course = try #require(shell.authentication.courses.first)
+            let key = try #require(RecmanCourseKey(course: course))
+            try await shell.settle { shell.search?.placeholderString == "Cerca corsi" }
+            shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
+            try await capture("courses")
+            shell.authentication.recordings.selectDestination(.course(course.id))
+            shell.router.go(.recordings)
+            try await shell.settle { shell.authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
+            try await capture("recordings-course")
+            let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
+            shell.authentication.recordings.toggleWatchlist(lesson, courseName: RecordingsPresentation.courseName(course))
+            shell.authentication.recordings.selectDestination(.watchlist)
+            try await shell.settle { shell.window.title == "Watchlist" }
+            try await capture("watchlist")
+            shell.router.go(.activity)
+            try await shell.settle { shell.window.title == "Attività" }
+            try await capture("activity")
+            shell.router.go(.conflicts)
+            try await shell.settle { shell.window.title == "Conflitti" }
+            try await capture("conflicts")
+            shell.router.go(.settings, section: .general)
+            try await shell.settle { shell.window.title == "Generali" }
+            try await capture("settings-general")
+            shell.router.go(.home)
+            try await shell.settle { shell.toggle != nil && shell.window.title == "Corsi" }
+            try shell.clickToggle()
+            try await shell.settle { shell.sidebar?.isCollapsed == true }
+            try #require(shell.sidebar?.isCollapsed == true)
+            try await capture("courses-collapsed")
+
+            func capture(_ name: String) async throws {
+                let view = try #require(shell.window.contentView?.superview)
+                Self.activateMaterials(in: view)
+                try await Task.sleep(for: .milliseconds(250))
+                view.layoutSubtreeIfNeeded()
+                let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try #require(rep.representation(using: .png, properties: [:])).write(to: output.appending(path: "\(name)-\(suffix).png"))
+                if let layer = view.layer ?? shell.window.contentView?.layer, let png = Self.render(layer: layer, size: view.bounds.size) {
+                    try png.write(to: output.appending(path: "\(name)-\(suffix)-layer.png"))
                 }
-                try await Task.sleep(for: .seconds(2))
-                if let view = window.contentView?.superview {
-                    // The sidebar's table, material and glass are layer-drawn and may be missing
-                    // from `cacheDisplay`; make every material active, then also render the layer tree.
-                    Self.activateMaterials(in: view)
-                    try await Task.sleep(for: .milliseconds(500))
-                    let url = URL(fileURLWithPath: directory)
-                    if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-                        view.cacheDisplay(in: view.bounds, to: rep)
-                        try rep.representation(using: .png, properties: [:])?.write(to: url.appending(path: "\(name)-\(suffix).png"))
-                    }
-                    if let layer = view.layer ?? window.contentView?.layer, let png = Self.render(layer: layer, size: view.bounds.size) {
-                        try png.write(to: url.appending(path: "\(name)-\(suffix)-layer.png"))
-                    }
-                    if name == "courses", suffix == "light" {
-                        func dump(_ v: NSView, _ depth: Int) -> [String] { ["\(String(repeating: " ", count: depth))\(type(of: v)) \(v.frame.integral) layer=\(v.layer != nil)"] + v.subviews.flatMap { dump($0, depth + 1) } }
-                        try dump(view, 0).joined(separator: "\n").write(to: url.appending(path: "tree.txt"), atomically: true, encoding: .utf8)
-                    }
-                }
-                window.close()
             }
         }
     }
@@ -105,4 +109,5 @@ import Testing
         }
         #expect(found != nil, "the Watchlist must put its search in the toolbar")
     }
+}
 }

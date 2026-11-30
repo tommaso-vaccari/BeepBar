@@ -27,7 +27,7 @@ struct BeepbarShellView: View {
                 .frame(minWidth: 680, minHeight: 500)
                 .navigationTitle(ShellRouter.windowTitle(page: shownPage, section: shownSection, isPolimi: isPolimi, showsRecordings: showsRecordings, needsOnboarding: true))
         } else {
-            NavigationSplitView {
+            NavigationSplitView(columnVisibility: $router.columnVisibility) {
                 ShellSidebar(authentication: authentication, recordings: recordings, router: router,
                              open: open, select: select, closeSettings: closeSettings,
                              requestSignOut: { showSignOutConfirmation = true })
@@ -52,18 +52,16 @@ struct BeepbarShellView: View {
     /// click in the sidebar.
     @ViewBuilder private var detail: some View {
         Group {
-            switch shownPage {
-            case .home: HomePage(authentication: authentication, open: open)
-            case .activity: ActivityPage(authentication: authentication)
-            case .conflicts: ConflictsPage(authentication: authentication)
-            case .recordings: RecordingsPage(authentication: authentication, recordings: recordings)
-            case .settings: SettingsPage(authentication: authentication, section: shownSection, requestSignOut: { showSignOutConfirmation = true })
+            if shownPage == .recordings {
+                RecordingsPage(authentication: authentication, recordings: recordings)
+            } else {
+                libraryDetail
+                    .navigationTitle(ShellRouter.windowTitle(page: shownPage, section: shownSection, isPolimi: isPolimi, showsRecordings: showsRecordings))
+                    .navigationSubtitle(subtitle)
             }
         }
         .id(shownPage)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .navigationTitle(ShellRouter.windowTitle(page: shownPage, section: shownSection, isPolimi: isPolimi, showsRecordings: showsRecordings))
-        .navigationSubtitle(subtitle)
         .toolbar {
             if shownPage == .settings {
                 ToolbarItem(placement: .navigation) {
@@ -72,6 +70,16 @@ struct BeepbarShellView: View {
                         .accessibilityLabel(tr("Torna a BeepBar", "Back to BeepBar"))
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var libraryDetail: some View {
+        switch shownPage {
+        case .home: HomePage(authentication: authentication, open: open)
+        case .activity: ActivityPage(authentication: authentication)
+        case .conflicts: ConflictsPage(authentication: authentication)
+        case .settings: SettingsPage(authentication: authentication, section: shownSection, requestSignOut: { showSignOutConfirmation = true })
+        case .recordings: EmptyView()
         }
     }
 
@@ -127,6 +135,10 @@ struct BeepbarShellView: View {
                         .keyboardShortcut(KeyEquivalent(Character(String(digit))), modifiers: .command)
                 }
             }
+            Button(tr("Mostra/Nascondi barra laterale", "Show/Hide Sidebar")) {
+                router.toggleSidebar()
+            }
+            .keyboardShortcut("s", modifiers: [.control, .command])
             Button("") { open(.settings) }.keyboardShortcut(",", modifiers: .command)
             Button("") { if let root = authentication.rootURL { Finder.reveal(root) } }
                 .keyboardShortcut("o", modifiers: [.command, .shift])

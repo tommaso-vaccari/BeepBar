@@ -504,6 +504,15 @@ struct RecordingsPage: View {
         sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders), compute: RecmanCourseSidebar.init)
     }
 
+    static func initialWindowTitle(authentication: WeBeepAuthenticationController) -> String {
+        let model = RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs))
+        let stored = authentication.recordings.study.destination
+        if case .watchlist = stored { return tr("Watchlist", "Watchlist") }
+        let id: Int64?
+        if case .course(let courseID) = stored { id = courseID } else { id = nil }
+        return model.selectedCourse(id: id).map(RecordingsPresentation.courseName) ?? tr("Watchlist", "Watchlist")
+    }
+
     private var keys: [RecmanCourseKey] { model.keys }
 
     private var selectedCourseID: Int64? {
@@ -530,7 +539,14 @@ struct RecordingsPage: View {
         let _ = UIBodyProbe.hit?("RecordingsPage")
 #endif
         Group {
-            if showsBrowser { browser } else { signIn }
+            if showsBrowser {
+                browser
+            } else {
+                signIn.navigationTitle(
+                    destination == .watchlist ? tr("Watchlist", "Watchlist") :
+                        selectedCourse.map(RecordingsPresentation.courseName) ?? tr("Watchlist", "Watchlist")
+                )
+            }
         }
         .onAppear {
             authentication.seedWatchSummariesIfNeeded()
@@ -683,10 +699,44 @@ struct CourseRecordings: View {
 #if DEBUG
         let _ = UIBodyProbe.hit?("CourseRecordings")
 #endif
+        // Resolve the listing summary outside the progress reader. A playback tick only joins
+        // it with the current watch progress.
+        let summary = summary
+        let linked = recordings.manualLessons.summaries()[courseID]
+        let pageContent = pageContent
+        WatchProgressReader(recordings: recordings) { progress in
+            let line = key.map { progress.headerLine(summary, for: $0, linked: linked) } ?? summary
+#if DEBUG
+            let _ = RecordingsPageProbes.header?(line)
+#endif
+            pageContent.navigationSubtitle(line)
+        }
+        .navigationTitle(name)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                addLessonButton
+                refreshButton
+                if let key {
+                    bulkMenu(key)
+                }
+            }
+        }
+        .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni", "Search lessons"))
+#if DEBUG
+        .onAppear { RecordingsPageProbes.beginCourseManualLesson = beginManualLesson }
+        .onDisappear { RecordingsPageProbes.beginCourseManualLesson = nil }
+#endif
+        .sheet(isPresented: $addingLesson) {
+            AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
+#if DEBUG
+                .onAppear { RecordingsPageProbes.submitCourseManualLesson = submitManualLesson }
+                .onDisappear { RecordingsPageProbes.submitCourseManualLesson = nil }
+#endif
+        }
+    }
+
+    private var pageContent: some View {
         VStack(spacing: 0) {
-            header
-            toolbar
-            Divider()
             if let problem = listing?.problem {
                 NoticeBanner(text: problem.message, systemImage: "wifi.exclamationmark", tint: .orange)
                     .padding([.horizontal, .top], 14)
@@ -697,15 +747,6 @@ struct CourseRecordings: View {
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        // The search field is the window's toolbar field (`BeepbarShellView` hosts the toolbar).
-        .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni", "Search lessons"))
-        .sheet(isPresented: $addingLesson) {
-            AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
-#if DEBUG
-                .onAppear { RecordingsPageProbes.submitCourseManualLesson = submitManualLesson }
-                .onDisappear { RecordingsPageProbes.submitCourseManualLesson = nil }
-#endif
         }
     }
 
@@ -724,81 +765,42 @@ struct CourseRecordings: View {
         return result.map { _ in () }
     }
 
-    private var header: some View {
-        // `summary` sums the listing's minutes: computed here, where a progress tick doesn't
-        // reach, and only joined with the progress line inside the reader.
-        let summary = summary
-        let linked = recordings.manualLessons.summaries()[courseID]
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(name)
-                .font(.title3.weight(.semibold))
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-            WatchProgressReader(recordings: recordings) { progress in
-                let line = key.map { progress.headerLine(summary, for: $0, linked: linked) } ?? summary
-                #if DEBUG
-                let _ = RecordingsPageProbes.header?(line)
-                #endif
-                Text(line)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let updatedAt = listing?.updatedAt {
-                Text(tr("Aggiornato \(updatedAt.relativeText)", "Updated \(updatedAt.relativeText)"))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 14)
+    private var addLessonButton: some View {
+        Button(action: beginManualLesson) { Image(systemName: "plus") }
+            .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+            .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+            .disabled(!recordings.canAddManualLesson)
     }
 
-    private var toolbar: some View {
-        // The bulk command covers the archive and the linked lessons: one array, built here and not
-        // in the reader's closure, so a progress tick re-compares the same storage (#209).
-        let bulkRecordings = listing?.recordings.map(combined)
-        return HStack(spacing: 12) {
-            Spacer(minLength: 0)
-            if let key {
-                WatchProgressReader(recordings: recordings) { progress in
-                    let action = bulkCache.action(for: key, recordings: bulkRecordings, values: progress)
-                    Button(action.label.text) { recordings.toggleAllDone(key, courseID: courseID) }
-                        .buttonStyle(.borderless)
-                        .font(.callout)
-                        .fixedSize()
-                        .disabled(!action.enabled)
-                }
+    private var refreshButton: some View {
+        let isLoading = listing?.isLoading == true
+        let help = tr("Aggiorna le registrazioni", "Refresh the recordings")
+        let updated = listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") }
+        return Button(action: refresh) {
+            ZStack {
+                ProgressView().controlSize(.small).opacity(isLoading ? 1 : 0)
+                Image(systemName: "arrow.clockwise").opacity(isLoading ? 0 : 1)
             }
-            Button(action: beginManualLesson) {
-                Image(systemName: "plus")
-#if DEBUG
-                    .onAppear { RecordingsPageProbes.beginCourseManualLesson = beginManualLesson }
-                    .onDisappear { RecordingsPageProbes.beginCourseManualLesson = nil }
-#endif
-            }
-                .buttonStyle(.borderless)
-                .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                .disabled(!recordings.canAddManualLesson)
-            Button(action: refresh) {
-                ZStack {
-                    ProgressView().controlSize(.small).opacity(listing?.isLoading == true ? 1 : 0)
-                    Image(systemName: "arrow.clockwise").opacity(listing?.isLoading == true ? 0 : 1)
-                }
-                .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.borderless)
-            // Without a Polimi session a refresh can't load anything (#237); the sign-in is offered
-            // in the pane and in the banner above, as on the Watchlist.
-            .disabled(key == nil || listing?.isLoading == true || recordings.access != .ready)
-            .help(tr("Aggiorna le registrazioni", "Refresh the recordings"))
-            .accessibilityLabel(tr("Aggiorna registrazioni", "Refresh recordings"))
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 14)
+        .disabled(key == nil || isLoading || recordings.access != .ready)
+        .help(updated.map { help + "\n" + $0 } ?? help)
+        .accessibilityLabel(tr("Aggiorna registrazioni", "Refresh recordings"))
+    }
+
+    private func bulkMenu(_ key: RecmanCourseKey) -> some View {
+        // Capture the combined list once so progress ticks compare the same storage (#209).
+        let bulkRecordings = listing?.recordings.map(combined)
+        return WatchProgressReader(recordings: recordings) { progress in
+            let action = bulkCache.action(for: key, recordings: bulkRecordings, values: progress)
+            Menu {
+                Button(action.label.text) { recordings.toggleAllDone(key, courseID: courseID) }
+                    .disabled(!action.enabled)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .accessibilityLabel(tr("Altre azioni", "More actions"))
+            }
+            .menuIndicator(.hidden)
+        }
     }
 
     private var summary: String {
@@ -1077,33 +1079,6 @@ private struct WatchlistRecordings: View {
             lesson.courseID.flatMap { courseIDs.contains($0) ? lesson.id : nil }
         })
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(tr("Watchlist", "Watchlist")).font(.title3.weight(.semibold))
-                Text(tr("Le lezioni che hai scelto, da tutti i corsi.", "The lessons you chose, from every course."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
-            HStack(spacing: 12) {
-                Spacer(minLength: 0)
-                Button(action: beginManualLesson) { Image(systemName: "plus") }
-                    .buttonStyle(.borderless)
-                    .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                    .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                    .disabled(!recordings.canAddManualLesson)
-                Button(action: refresh) {
-                    ZStack {
-                        Image(systemName: "arrow.clockwise").opacity(isLoading ? 0 : 1)
-                        if isLoading { ProgressView().controlSize(.small) }
-                    }
-                }
-                    .buttonStyle(.borderless)
-                    .help(tr("Aggiorna la watchlist", "Refresh watchlist"))
-                    .accessibilityLabel(tr("Aggiorna la watchlist", "Refresh watchlist"))
-                    .disabled(recordings.access != .ready || isLoading)
-            }
-            .padding(.horizontal, 20).padding(.bottom, 14)
-            Divider()
             if let problem = listings.compactMap(\.problem).first {
                 NoticeBanner(text: problem.message, systemImage: "wifi.exclamationmark", tint: .orange).padding(14)
             }
@@ -1161,6 +1136,25 @@ private struct WatchlistRecordings: View {
                         recordings.play(bookmark.recording)
                     }
                 }
+            }
+        }
+        .navigationTitle(tr("Watchlist", "Watchlist"))
+        .navigationSubtitle(tr("Le lezioni che hai scelto, da tutti i corsi", "Lessons you picked, from all your courses"))
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(action: beginManualLesson) { Image(systemName: "plus") }
+                    .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+                    .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+                    .disabled(!recordings.canAddManualLesson)
+                Button(action: refresh) {
+                    ZStack {
+                        Image(systemName: "arrow.clockwise").opacity(isLoading ? 0 : 1)
+                        if isLoading { ProgressView().controlSize(.small) }
+                    }
+                }
+                .help(tr("Aggiorna la watchlist", "Refresh watchlist"))
+                .accessibilityLabel(tr("Aggiorna la watchlist", "Refresh watchlist"))
+                .disabled(recordings.access != .ready || isLoading)
             }
         }
         .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }
@@ -1327,8 +1321,8 @@ struct WatchProgressReader<Content: View>: View {
 
 #if DEBUG
 /// Test seams of the Recordings page, nil (no cost beyond the check) outside tests: each row
-/// body hands over the row it draws, and the course header the line it shows, so a hosting test
-/// can prove what reached the screen and how often.
+/// body hands over the row it draws, and the course subtitle the line it shows, so a hosting test
+/// can prove what was presented and how often.
 @MainActor enum RecordingsPageProbes {
     static var row: ((RecordingRow) -> Void)?
     static var header: ((String) -> Void)?

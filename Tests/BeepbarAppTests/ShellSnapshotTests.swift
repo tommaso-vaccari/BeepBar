@@ -66,6 +66,57 @@ extension ProbeHostedUI {
         }
     }
 
+    /// Opt-in captures of the Recordings table with the design's data: the course in light and
+    /// dark, the Watchlist, the window at its minimum width, and the empty state of a search.
+    @Test(.timeLimit(.minutes(3))) func renderRecordingsTable() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_SHELL_SNAPSHOT_DIR"] else { return }
+        let output = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        defer { RecordingsController.previewUnseenIDs = []; RecordingsController.previewProgress = [:] }
+        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            let shell = try await MeasuredShell(appearance: NSAppearance(named: appearance), showcase: true)
+            defer { shell.close() }
+            shell.window.makeKeyAndOrderFront(nil)
+            let recordings = shell.authentication.recordings
+            let course = try #require(shell.authentication.courses.first)
+            let key = try #require(RecmanCourseKey(course: course))
+            RecordingsController.previewUnseenIDs = WatchlistPreviewBrowser.unseen(for: key)
+            RecordingsController.previewProgress = WatchlistPreviewBrowser.progress(for: key)
+            _ = recordings.confirmEmail(WatchlistPreviewBrowser.studentEmail)
+            shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
+            recordings.selectDestination(.course(course.id))
+            shell.router.go(.recordings)
+            try await shell.settle { recordings.listing(for: key)?.recordings?.count == 5 && shell.detailTable()?.numberOfRows ?? 0 >= 9 }
+            let lessons = try #require(recordings.listing(for: key)?.recordings)
+            let name = RecordingsPresentation.courseName(course)
+            for index in WatchlistPreviewBrowser.showcaseBookmarkedIndices { recordings.toggleWatchlist(lessons[index], courseName: name) }
+            try await capture(shell, "layer2-course-\(suffix)", suffix)
+            if suffix == "light" {
+                shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
+                try await capture(shell, "layer2-course-820-\(suffix)", suffix)
+                shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
+                let search = try #require(shell.search)
+                try shell.type("zzzz", into: search)
+                try await shell.settle { shell.detailTable() == nil }
+                try await capture(shell, "layer2-empty-\(suffix)", suffix)
+            }
+            recordings.selectDestination(.watchlist)
+            try await shell.settle { shell.window.title == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 3 }
+            try await capture(shell, "layer2-watchlist-\(suffix)", suffix)
+        }
+
+        @MainActor func capture(_ shell: MeasuredShell, _ name: String, _ suffix: String) async throws {
+            let view = try #require(shell.window.contentView?.superview)
+            Self.activateMaterials(in: view)
+            try await Task.sleep(for: .milliseconds(300))
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try #require(rep.representation(using: .png, properties: [:])).write(to: output.appending(path: "\(name).png"))
+        }
+    }
+
     /// Sets every visual effect view in `view` active, so sidebar materials draw in a window that
     /// is not key. Snapshot only.
     static func activateMaterials(in view: NSView) {

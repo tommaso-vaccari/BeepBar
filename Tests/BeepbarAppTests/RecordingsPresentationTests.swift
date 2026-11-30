@@ -286,7 +286,7 @@ extension RecordingsPresentationTests {
         ManualWebexLesson(title: "Guest", courseName: "", link: URL(string: "https://politecnicomilano.webex.com/ldr.php?RCID=t")!, addedAt: .now).recording
     }
 
-    /// Both the "⋯" menu and the right-click menu come from `menuEntries` (#286): a linked lesson
+    /// The right-click menu comes from `menuEntries` (#286): a linked lesson
     /// offers the two link items and "Delete lesson…" (destructive), never a watchlist toggle; an
     /// archive lesson offers the toggle and never a delete. Mutation: offer the toggle for manual
     /// lessons, or delete for archive ones, and this fails.

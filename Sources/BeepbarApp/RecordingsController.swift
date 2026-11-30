@@ -225,6 +225,11 @@ struct RecordingsListing: Equatable {
     /// Why the last attempt to open a recording failed, until the next one.
     @Published private(set) var openingProblem: RecordingsProblem?
     private var seenHistory: RecordingsSeenHistory
+    #if DEBUG
+    /// Only the `--ui-preview --watchlist-preview` demo sets these (a fixture: no real data).
+    static var previewUnseenIDs: Set<String> = []
+    static var previewProgress: [String: RecordingWatchEntry] = [:]
+    #endif
     private let makeSeenHistory: @MainActor (UUID?) -> RecordingsSeenHistory
     private var historyResetTask: Task<Void, Never>?
     private var historyRevision: [RecmanCourseKey: Int] = [:]
@@ -3423,7 +3428,13 @@ struct RecordingsListing: Equatable {
                 // returns. Requery rather than overwrite that newer state with an older snapshot.
                 if historyRevision[key, default: 0] == revision { break }
             }
+            #if DEBUG
+            // The `--watchlist-preview` demo marks some lessons new and some started (the
+            // history of a first listing is a baseline with nothing new or watched).
+            let seen = snapshot.seen.subtracting(Self.previewUnseenIDs)
+            #else
             let seen = snapshot.seen
+            #endif
             discardLegacyDefaults()
             // Read before anything below replaces them: the listing held in memory and the
             // saved summary's total are what "first observed in this refresh" compares with.
@@ -3455,6 +3466,9 @@ struct RecordingsListing: Equatable {
                 let identity = RecordingsStudyState.identity(recording)
                 identities.append(identity)
                 entries[identity] = snapshot.progress[recording.id]
+                #if DEBUG
+                if let demo = Self.previewProgress[identity] { entries[identity] = demo }
+                #endif
             }
             watchProgress.setEntries(entries, for: identities)
             refreshWatchSummary(for: key, persist: true)

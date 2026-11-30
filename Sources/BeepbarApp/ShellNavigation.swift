@@ -270,13 +270,18 @@ enum AccountPresentation {
         }
     }
 
-    /// When the last sync finished, for "Up to date · …": the time alone for today, and the date
-    /// with it otherwise (the same date-and-time text as `Date.shortText`, which the Activity page
-    /// uses), so "Up to date · 10:30" is never a different day's 10:30. `now`, the calendar and the
-    /// locale come from the caller (the app language, not the system one) so this stays pure.
+    /// When the last sync finished, for "Up to date · …", kept short for the narrow sidebar footer:
+    /// today the time alone ("10:30"), another day this year the day and month with the time
+    /// ("29 nov, 10:30"), an earlier year the day, month and year without the time ("29 nov 2025").
+    /// `now`, the calendar and the locale come from the caller (the app language, not the system
+    /// one) so this stays pure.
     nonisolated static func syncTimeText(_ completedAt: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
-        guard calendar.isDate(completedAt, inSameDayAs: now) else { return completedAt.shortText(locale: locale, calendar: calendar) }
-        return completedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+        func style() -> Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone) }
+        if calendar.isDate(completedAt, inSameDayAs: now) { return completedAt.formatted(style().hour().minute()) }
+        if calendar.component(.year, from: completedAt) == calendar.component(.year, from: now) {
+            return completedAt.formatted(style().day().month(.abbreviated).hour().minute())
+        }
+        return completedAt.formatted(style().day().month(.abbreviated).year())
     }
 
     /// Sign In / Sign Out visibility, mirroring Settings' Account section exactly.

@@ -20,11 +20,8 @@ extension Date {
         formatted(.relative(presentation: .named).locale(BeepbarStyle.locale))
     }
 
-    var shortText: String { shortText(locale: BeepbarStyle.locale) }
-
-    /// Date and time, in `locale` (and `calendar`'s time zone, so a test can pin it).
-    func shortText(locale: Locale, calendar: Calendar = .current) -> String {
-        formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+    var shortText: String {
+        formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(BeepbarStyle.locale))
     }
 }
 

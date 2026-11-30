@@ -571,21 +571,28 @@ struct TerminalSettingsSection: View {
 
     /// Whether the running copy sits somewhere temporary, where a symlink to it would break: App
     /// Translocation (macOS runs a quarantined app from a random read-only path until it is
-    /// moved), a mounted disk image (`/Volumes/…`) or the Downloads folder, where the app is
+    /// moved), a read-only volume (a mounted disk image) or the Downloads folder, where the app is
     /// usually moved or deleted afterwards. A link to such a path would dangle (or point at a
-    /// path that changes at every launch), so the command is not offered there.
-    nonisolated static func isTemporaryLocation(bundlePath: String) -> Bool {
-        bundlePath.contains("/AppTranslocation/") || bundlePath.hasPrefix("/Volumes/") || bundlePath.contains("/Downloads/")
+    /// path that changes at every launch), so the command is not offered there. A writable
+    /// volume (an external disk) is a lasting place.
+    nonisolated static func isTemporaryLocation(bundlePath: String, isOnReadOnlyVolume: Bool) -> Bool {
+        isOnReadOnlyVolume || bundlePath.contains("/AppTranslocation/") || bundlePath.contains("/Downloads/")
     }
 
     /// The command to show for `bundlePath`, or nil when the app must be moved first.
-    nonisolated static func offeredCommand(bundlePath: String) -> String? {
-        isTemporaryLocation(bundlePath: bundlePath) ? nil : command(bundlePath: bundlePath)
+    nonisolated static func offeredCommand(bundlePath: String, isOnReadOnlyVolume: Bool) -> String? {
+        isTemporaryLocation(bundlePath: bundlePath, isOnReadOnlyVolume: isOnReadOnlyVolume) ? nil : command(bundlePath: bundlePath)
+    }
+
+    /// Whether the running app's volume is read-only; false when that can't be read.
+    private static func runningFromReadOnlyVolume() -> Bool {
+        let values = try? URL(fileURLWithPath: Bundle.main.bundlePath).resourceValues(forKeys: [.volumeIsReadOnlyKey])
+        return values?.volumeIsReadOnly ?? false
     }
 
     var body: some View {
         Section {
-            if let command = Self.offeredCommand(bundlePath: Bundle.main.bundlePath) {
+            if let command = Self.offeredCommand(bundlePath: Bundle.main.bundlePath, isOnReadOnlyVolume: Self.runningFromReadOnlyVolume()) {
                 Text(command)
                     .font(.system(.callout, design: .monospaced))
                     .textSelection(.enabled)

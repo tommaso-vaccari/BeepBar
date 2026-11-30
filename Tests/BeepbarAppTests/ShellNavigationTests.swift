@@ -72,7 +72,7 @@ struct ShellNavigationTests {
 
     /// The footer's "Up to date · …" names the day too once the last sync is not from today, in the
     /// app language's locale: a bare "10:30" next to yesterday's sync reads as a fresh one.
-    /// Fails if the date is dropped, or if the formatter ignores the locale it is given.
+    /// Fails if the day is dropped, or if the formatter ignores the locale it is given.
     @Test func syncTimeNamesTheDayWhenNotToday() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
@@ -86,21 +86,19 @@ struct ShellNavigationTests {
         // Today: the time only.
         #expect(text(try at(2026, 11, 30, 10, 30), italian) == "10:30")
         #expect(text(try at(2026, 11, 30, 10, 30), english).hasPrefix("10:30"))
-        // Another day, and another year: date and time.
+        // Another day this year: day, month and time, no year.
         let yesterday = text(try at(2026, 11, 29, 10, 30), italian)
-        #expect(yesterday.contains("29") && yesterday.contains("nov") && yesterday.contains("10:30"), "got \(yesterday)")
+        #expect(yesterday == "29 nov, 10:30", "got \(yesterday)")
+        #expect(text(try at(2026, 1, 2, 9, 5), italian) == "2 gen, 09:05")
+        // An earlier year: day, month and year, no time.
         let lastYear = text(try at(2025, 11, 30, 10, 30), italian)
-        #expect(lastYear.contains("2025") && lastYear.contains("10:30"), "got \(lastYear)")
+        #expect(lastYear == "30 nov 2025", "got \(lastYear)")
         // The locale decides the wording.
         let inEnglish = text(try at(2026, 11, 29, 10, 30), english)
-        #expect(inEnglish.contains("Nov") && !inEnglish.contains("nov "), "got \(inEnglish)")
-        // It is the Activity page's helper's text.
-        let date = try at(2026, 11, 29, 10, 30)
-        #expect(text(date, italian) == date.shortText(locale: italian, calendar: calendar))
+        #expect(inEnglish.contains("Nov") && inEnglish.contains("29") && !inEnglish.contains("2026"), "got \(inEnglish)")
+        #expect(text(try at(2025, 11, 30, 10, 30), english).contains("2025"))
     }
 
-    /// Each sidebar row's tooltip names its shortcut, and the shortcut it names is the one bound:
-    /// fails if a digit changes in one place only.
     @Test func sidebarTooltipsNameTheBoundShortcut() throws {
         for page in ShellPage.libraryPages {
             let digit = try #require(page.shortcutDigit)
@@ -232,17 +230,18 @@ struct ShellNavigationTests {
         #expect(TerminalSettingsSection.command(bundlePath: "/Applications/Beepbar.app").contains("ln -sf '/Applications/Beepbar.app/Contents/MacOS/Beepbar'"))
     }
 
-    /// The symlink command is offered only for a copy in a lasting place. A translocated, mounted
-    /// or Downloads copy would leave a link that breaks (or changes every launch), so Settings
-    /// asks to move the app first. Fails if the check is dropped.
+    /// The symlink command is offered only for a copy in a lasting place. A translocated or
+    /// Downloads copy, or one on a read-only volume (a disk image), would leave a link that breaks
+    /// (or changes every launch), so Settings asks to move the app first; an app on a writable
+    /// external volume is fine. Fails if any check is dropped, or `/Volumes/` is blocked wholesale.
     @Test func terminalCommandIsNotOfferedFromATemporaryLocation() {
-        let translocated = "/private/var/folders/ab/xyz/AppTranslocation/0A1B-2C3D/d/Beepbar.app"
-        #expect(TerminalSettingsSection.offeredCommand(bundlePath: translocated) == nil)
-        #expect(TerminalSettingsSection.offeredCommand(bundlePath: "/Volumes/Beepbar 3.0/Beepbar.app") == nil)
-        #expect(TerminalSettingsSection.offeredCommand(bundlePath: "/Users/me/Downloads/Beepbar.app") == nil)
-        #expect(TerminalSettingsSection.offeredCommand(bundlePath: "/Applications/Beepbar.app")
-            == TerminalSettingsSection.command(bundlePath: "/Applications/Beepbar.app"))
-        #expect(TerminalSettingsSection.offeredCommand(bundlePath: "/Users/me/Applications/Beepbar.app") != nil)
+        func offered(_ path: String, readOnly: Bool = false) -> String? { TerminalSettingsSection.offeredCommand(bundlePath: path, isOnReadOnlyVolume: readOnly) }
+        #expect(offered("/private/var/folders/ab/xyz/AppTranslocation/0A1B-2C3D/d/Beepbar.app") == nil)
+        #expect(offered("/Volumes/Beepbar 3.0/Beepbar.app", readOnly: true) == nil)
+        #expect(offered("/Users/me/Downloads/Beepbar.app") == nil)
+        #expect(offered("/Volumes/External/Applications/BeepBar.app") == TerminalSettingsSection.command(bundlePath: "/Volumes/External/Applications/BeepBar.app"))
+        #expect(offered("/Applications/Beepbar.app") == TerminalSettingsSection.command(bundlePath: "/Applications/Beepbar.app"))
+        #expect(offered("/Users/me/Applications/Beepbar.app") != nil)
     }
 
     @Test func lecturesToWatchCount() {

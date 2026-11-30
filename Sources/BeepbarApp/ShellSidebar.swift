@@ -295,6 +295,7 @@ struct AccountFooter: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .truncationMode(.tail)
         }
     }
 

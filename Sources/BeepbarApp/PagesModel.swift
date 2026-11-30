@@ -48,6 +48,42 @@ enum CourseStatus: Equatable {
 }
 
 enum CoursesTableModel {
+    /// The course's human name: the WeBeep full name without its leading code and trailing year
+    /// label, exactly as the Recordings sidebar shows it (`RecmanCourseSidebar.courseName`; it
+    /// keeps the original casing and applies no casing rule). The full name when the pattern
+    /// does not match.
+    nonisolated static func displayName(of course: RemoteCourseSummary) -> String {
+        RecmanCourseSidebar.courseName(course)
+    }
+
+    /// The second line of a course: "058001 · 2026-27", built from whichever of the code and
+    /// the academic year the names carry. Nil when they carry neither.
+    nonisolated static func codeLine(of course: RemoteCourseSummary) -> String? {
+        var code: String?
+        var year: Int?
+        if let key = RecmanCourseKey(course: course) {
+            code = key.courseCode
+            year = key.academicYear
+        } else {
+            for name in [course.shortName, course.displayName] {
+                if code == nil, let match = name.range(of: #"^\s*[0-9]{6}(?=\s*-)"#, options: .regularExpression) {
+                    code = name[match].trimmingCharacters(in: .whitespaces)
+                }
+                if year == nil, let match = name.range(of: #"(?<![0-9])20[0-9]{2}(?=\s*[-/]\s*(?:20[0-9]{2}|[0-9]{2})(?![0-9]))"#, options: .regularExpression) {
+                    year = Int(name[match])
+                }
+            }
+        }
+        let yearLabel = year.map { "\($0)-" + String(format: "%02d", ($0 + 1) % 100) }
+        let line = [code, yearLabel].compactMap { $0 }.joined(separator: " · ")
+        return line.isEmpty ? nil : line
+    }
+
+    /// "1 corso" / "5 courses": the count shown beside a section title.
+    nonisolated static func courseCountText(_ count: Int) -> String {
+        tr(italianCount(count, "corso", "corsi"), englishCount(count, "course", "courses"))
+    }
+
     /// The status of one course from the last sync's per-course counts. A course that was not
     /// part of that sync (not enabled, or enabled since) reads "up to date" only when a sync
     /// exists at all, since a summary lists every course the sync looked at.

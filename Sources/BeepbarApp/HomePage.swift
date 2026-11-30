@@ -223,7 +223,7 @@ struct HomePage: View {
             SyncProgressLine(progressStore: authentication.progressStore)
         } else if let summary = authentication.lastSyncSummary {
             HStack(spacing: 10) {
-                SyncSummaryLine.text(summary)
+                SyncSummaryLabel(summary: summary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if summary.hasDetail {
@@ -318,6 +318,7 @@ struct HomePage: View {
                 CourseNameCell(course: row.course, isEnabled: row.isEnabled)
                     .uiContentReady(.courses, enabled: row.id == firstID)
             }
+            .width(min: 180, ideal: 360)
             TableColumn(tr("Cartella", "Folder")) { row in
                 CourseFolderCell(
                     row: row,
@@ -328,11 +329,11 @@ struct HomePage: View {
                     rename: { authentication.renameFolder(for: row.course, to: $0) }
                 )
             }
-            .width(min: 140, ideal: 220)
+            .width(min: 120, ideal: 170, max: 260)
             TableColumn(tr("Stato", "Status")) { row in
                 CourseStatusCell(status: row.status)
             }
-            .width(min: 110, ideal: 150)
+            .width(min: 110, ideal: 140)
             TableColumn("") { row in
                 HStack(spacing: 4) {
                     if authentication.renamingCourseID == row.id { ProgressView().controlSize(.small) }
@@ -350,13 +351,17 @@ struct HomePage: View {
             .width(40)
         } rows: {
             if !sections.syncing.isEmpty {
-                Section(tr("In sincronizzazione · \(sections.syncing.count)", "Syncing · \(sections.syncing.count)")) {
+                Section {
                     ForEach(sections.syncing)
+                } header: {
+                    SectionHeader(title: tr("In sincronizzazione", "Syncing"), count: sections.syncing.count)
                 }
             }
             if !sections.notSyncing.isEmpty {
-                Section(tr("Non sincronizzati · \(sections.notSyncing.count)", "Not syncing · \(sections.notSyncing.count)"), isExpanded: notSyncingBinding) {
+                Section(isExpanded: notSyncingBinding) {
                     ForEach(sections.notSyncing)
+                } header: {
+                    SectionHeader(title: tr("Non sincronizzati", "Not syncing"), count: sections.notSyncing.count)
                 }
             }
         }
@@ -482,6 +487,19 @@ private struct SyncProgressLine: View {
 
 // MARK: - Cells
 
+/// A section title (semibold) with its course count beside it (secondary, regular).
+private struct SectionHeader: View {
+    let title: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).fontWeight(.semibold)
+            Text(CoursesTableModel.courseCountText(count)).foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// The Course column: the course's own name and, under it, its short name. Never a professor.
 private struct CourseNameCell: View {
     let course: RemoteCourseSummary
@@ -492,11 +510,11 @@ private struct CourseNameCell: View {
         let _ = UIBodyProbe.hit?("HomeCourseRow")
 #endif
         VStack(alignment: .leading, spacing: 1) {
-            Text(course.displayName)
+            Text(CoursesTableModel.displayName(of: course))
                 .foregroundStyle(isEnabled ? .primary : .secondary)
                 .lineLimit(1)
-            if !course.shortName.isEmpty, course.shortName != course.displayName {
-                Text(course.shortName)
+            if let codeLine = CoursesTableModel.codeLine(of: course) {
+                Text(codeLine)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -609,19 +627,30 @@ private struct CourseFolderCell: View {
 }
 
 extension SyncSummaryLine {
-    /// The summary as one line of styled text: figures in heavier type, problems in orange.
-    /// Shared by the Courses page and Activity.
+    /// The summary as one quiet secondary line: "Sync finished at 10:42 · 4 new, 1 local change
+    /// kept". Figures stay in regular type; only problems are orange. Shared by the Courses page
+    /// and Activity.
     static func text(_ summary: SyncCompletionSummary) -> Text {
-        var text = Text("")
+        let time = summary.completedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(BeepbarStyle.locale))
+        var text = Text(tr("Sincronizzazione completata alle \(time)", "Sync finished at \(time)")).foregroundStyle(.secondary)
         for (index, part) in parts(summary).enumerated() {
-            if index > 0 { text = text + Text("  ·  ").foregroundStyle(.tertiary) }
-            let label = Text(part.text).foregroundStyle(part.isProblem ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            if let count = part.count {
-                text = text + Text("\(count)").fontWeight(.semibold).foregroundStyle(.primary) + label
-            } else {
-                text = text + label.fontWeight(.semibold)
-            }
+            text = text + Text(index == 0 ? "  ·  " : ", ").foregroundStyle(.secondary)
+            let figure = part.count.map { "\($0)" } ?? ""
+            text = text + Text(figure + part.text).foregroundStyle(part.isProblem ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         }
         return text
+    }
+}
+
+/// The checkmark plus `SyncSummaryLine.text`, as the result line of Courses and Activity.
+struct SyncSummaryLabel: View {
+    let summary: SyncCompletionSummary
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark").foregroundStyle(.secondary)
+            SyncSummaryLine.text(summary)
+        }
+        .font(.callout)
     }
 }

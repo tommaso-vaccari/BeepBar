@@ -111,12 +111,11 @@ struct ActivityPage: View {
             ContentUnavailableView(tr("Nessun corso con nuovi materiali", "No courses with new materials"), systemImage: "checkmark.circle", description: Text(tr("Tutto era già aggiornato.", "Everything was already up to date.")))
         } else {
             let rows = rowsCache.value(for: RowsInputs(summary: summary, filter: filter, courses: authentication.courses)) { inputs in
-                ActivityTableModel.rows(summary: inputs.summary, filter: inputs.filter, courseNames: Dictionary(inputs.courses.map { ($0.id, $0.displayName) }, uniquingKeysWith: { first, _ in first }))
+                ActivityTableModel.rows(summary: inputs.summary, filter: inputs.filter, courseNames: Dictionary(inputs.courses.map { ($0.id, CoursesTableModel.displayName(of: $0)) }, uniquingKeysWith: { first, _ in first }))
             }
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    Image(systemName: "checkmark").foregroundStyle(.secondary)
-                    SyncSummaryLine.text(summary)
+                    SyncSummaryLabel(summary: summary)
                     Spacer(minLength: 0)
                 }
                 .font(.callout)
@@ -153,18 +152,20 @@ struct ActivityPage: View {
                     .uiContentReady(.activity, enabled: row.id == firstID)
                     .uiContentReady(.expandedActivity, enabled: row.id == firstID)
             }
+            .width(min: 220)
             TableColumn(tr("Corso", "Course")) { row in
                 Text(row.courseName).foregroundStyle(.secondary).lineLimit(1)
             }
-            .width(min: 120, ideal: 200)
+            .width(min: 140, ideal: 220)
             TableColumn(tr("Modifica", "Change")) { row in
                 Text(ActivityChange.of(row.row.content).title).lineLimit(1)
             }
-            .width(min: 90, ideal: 120)
+            .width(min: 90, ideal: 130)
             TableColumn(tr("Ora", "Time")) { _ in
                 Text(time).foregroundStyle(.secondary).monospacedDigit()
             }
             .width(min: 50, ideal: 60)
+            .alignment(.trailing)
         } rows: {
             Section(tr("Ultima sincronizzazione · \(summary.completedAt.shortText)", "Last sync · \(summary.completedAt.shortText)")) {
                 ForEach(rows)

@@ -16,6 +16,41 @@ struct PagesModelTests {
     private let movedItem = MovedSyncItem(id: "m", name: "m.pdf", folder: "Sub", outcome: .moved)
     private let keptItem = MovedSyncItem(id: "k", name: "k.pdf", folder: "Sub", outcome: .keptEdited)
 
+    // MARK: Course name
+
+    private func course(_ short: String, _ display: String) -> RemoteCourseSummary {
+        RemoteCourseSummary(id: 1, shortName: short, displayName: display, isVisible: true, startDate: nil, endDate: nil)
+    }
+
+    /// The Courses and Activity pages show the human name with "code · year" under it, instead of
+    /// the raw WeBeep full name; fails if the raw name came back or the year label were lost.
+    @Test func courseNameAndCodeLineSplitTheRawName() {
+        let full = course("058001", "058001 - Analisi Matematica 1 [2026-27]")
+        #expect(CoursesTableModel.displayName(of: full) == "Analisi Matematica 1")
+        #expect(CoursesTableModel.codeLine(of: full) == "058001 · 2026-27")
+    }
+
+    /// No year label: the code alone; no code: the year alone. The name is cleaned only when both
+    /// are recognised (the Recordings rule), so a partial match keeps the full name.
+    @Test func codeLineKeepsWhicheverPartExists() {
+        #expect(CoursesTableModel.codeLine(of: course("058001", "058001 - Fisica")) == "058001")
+        #expect(CoursesTableModel.codeLine(of: course("FIS", "Fisica [2026-27]")) == "2026-27")
+        #expect(CoursesTableModel.displayName(of: course("058001", "058001 - Fisica")) == "058001 - Fisica")
+    }
+
+    /// Neither pattern: the full name, and no second line.
+    @Test func unparseableNameFallsBackToTheFullName() {
+        let plain = course("AN1", "Analisi Matematica")
+        #expect(CoursesTableModel.displayName(of: plain) == "Analisi Matematica")
+        #expect(CoursesTableModel.codeLine(of: plain) == nil)
+    }
+
+    /// "1 corso" / "5 corsi" beside a section title.
+    @Test func sectionCountUsesTheRightPlural() {
+        #expect(CoursesTableModel.courseCountText(1) == "1 corso")
+        #expect(CoursesTableModel.courseCountText(5) == "5 corsi")
+    }
+
     // MARK: Course status
 
     /// Before the first sync, and for a course that is not syncing, the cell stays blank.

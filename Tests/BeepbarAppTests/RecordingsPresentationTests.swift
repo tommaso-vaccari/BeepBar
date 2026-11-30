@@ -383,10 +383,11 @@ extension RecordingsPresentationTests {
 
 /// Hosts a Recordings page, so it lives in the serialized probe scope (see `ProbeHostedUI`).
 extension ProbeHostedUI {
-    /// Removing the last bookmark replaces the list with the empty state and the page still draws no
-    /// search field of its own (it is the window's toolbar field now). Before the move this also
-    /// pinned the field's position; there is nothing left in the page to move.
-    @MainActor @Test func watchlistHeaderStaysAtTopWhenLastLessonIsRemoved() async throws {
+    /// Removing the last bookmark replaces the list with the empty state, and the page draws no
+    /// search field of its own before or after (the toolbar field lives in the window; its prompt is
+    /// checked in `ShellGeometryTests`). Before the move to the toolbar this also pinned the field's
+    /// position; there is nothing left in the page to move.
+    @MainActor @Test func watchlistEmptyStateReplacesTheListAndThePageHasNoSearchField() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("watchlist-layout-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

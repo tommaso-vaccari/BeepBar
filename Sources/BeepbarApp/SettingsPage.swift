@@ -562,8 +562,6 @@ struct TerminalSettingsSection: View {
     /// The command for the app running now, wherever it is installed (`Bundle.main`, not a
     /// hard-coded /Applications). `ln -sf` so running it again after moving or updating the app
     /// replaces the old link instead of failing. The path is single-quoted for the shell.
-    static var command: String { command(bundlePath: Bundle.main.bundlePath) }
-
     nonisolated static func command(bundlePath: String) -> String {
         let executable = bundlePath + "/Contents/MacOS/Beepbar"
         let quoted = "'" + executable.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -571,17 +569,44 @@ struct TerminalSettingsSection: View {
     }
     static let documentation = URL(string: "https://github.com/tommaso-vaccari/BeepBar/blob/main/docs/cli.md")!
 
+    /// Whether the running copy sits somewhere temporary, where a symlink to it would break: App
+    /// Translocation (macOS runs a quarantined app from a random read-only path until it is
+    /// moved), a read-only volume (a mounted disk image) or the Downloads folder, where the app is
+    /// usually moved or deleted afterwards. A link to such a path would dangle (or point at a
+    /// path that changes at every launch), so the command is not offered there. A writable
+    /// volume (an external disk) is a lasting place.
+    nonisolated static func isTemporaryLocation(bundlePath: String, isOnReadOnlyVolume: Bool) -> Bool {
+        isOnReadOnlyVolume || bundlePath.contains("/AppTranslocation/") || bundlePath.contains("/Downloads/")
+    }
+
+    /// The command to show for `bundlePath`, or nil when the app must be moved first.
+    nonisolated static func offeredCommand(bundlePath: String, isOnReadOnlyVolume: Bool) -> String? {
+        isTemporaryLocation(bundlePath: bundlePath, isOnReadOnlyVolume: isOnReadOnlyVolume) ? nil : command(bundlePath: bundlePath)
+    }
+
+    /// Whether the running app's volume is read-only; false when that can't be read.
+    private static func runningFromReadOnlyVolume() -> Bool {
+        let values = try? URL(fileURLWithPath: Bundle.main.bundlePath).resourceValues(forKeys: [.volumeIsReadOnlyKey])
+        return values?.volumeIsReadOnly ?? false
+    }
+
     var body: some View {
         Section {
-            Text(Self.command)
-                .font(.system(.callout, design: .monospaced))
-                .textSelection(.enabled)
-            HStack {
-                Button(tr("Copia il comando", "Copy command")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(Self.command, forType: .string)
+            if let command = Self.offeredCommand(bundlePath: Bundle.main.bundlePath, isOnReadOnlyVolume: Self.runningFromReadOnlyVolume()) {
+                Text(command)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                HStack {
+                    Button(tr("Copia il comando", "Copy command")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                    }
+                    Spacer()
+                    Link(tr("Documentazione della CLI", "CLI documentation"), destination: Self.documentation)
                 }
-                Spacer()
+            } else {
+                Text(tr("BeepBar sta girando da una posizione temporanea (immagine disco, Download o app non ancora spostata). Sposta BeepBar nella cartella Applicazioni, riaprilo e torna qui per il comando.",
+                        "BeepBar is running from a temporary location (a disk image, Downloads, or an app not moved yet). Move BeepBar to the Applications folder, reopen it and come back here for the command."))
                 Link(tr("Documentazione della CLI", "CLI documentation"), destination: Self.documentation)
             }
         } header: {

@@ -56,7 +56,15 @@ extension RecordingsPresentation {
     /// "Thu 19 Nov, 10:30", with the year ("Thu 19 Nov 2025, 10:30") only when it isn't the
     /// current one. A verbatim pattern, so the order and the 24-hour time are the same in both
     /// languages (the locale only supplies the names); the pieces are the spec's, not the locale's.
-    nonisolated static func dateText(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
+    nonisolated static func dateText(_ date: Date, now: Date, calendar: Calendar, locale: Locale, compact: Bool = false) -> String {
+        if compact {
+            // The narrow-column form, without the weekday: "19 Nov, 10:30".
+            let withYear = calendar.component(.year, from: date) != calendar.component(.year, from: now)
+            let format: Date.FormatString = withYear
+                ? "\(day: .defaultDigits) \(month: .abbreviated) \(year: .defaultDigits), \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+                : "\(day: .defaultDigits) \(month: .abbreviated), \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+            return date.formatted(Date.VerbatimFormatStyle(format: format, locale: locale, timeZone: calendar.timeZone, calendar: calendar))
+        }
         let withYear = calendar.component(.year, from: date) != calendar.component(.year, from: now)
         let format: Date.FormatString = withYear
             ? "\(weekday: .abbreviated) \(day: .defaultDigits) \(month: .abbreviated) \(year: .defaultDigits), \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
@@ -288,6 +296,26 @@ struct RecordingTextCell: View, Equatable {
     }
 }
 
+/// The Date column: the full "Thu 19 Nov, 10:30", or, when the column is narrower than that, the
+/// same without the weekday. `ViewThatFits` picks by the width the column actually has.
+struct RecordingDateCell: View, Equatable {
+    let full: String
+    let compact: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            label(full)
+            label(compact)
+        }
+        .frame(height: RecordingsTableMetrics.cellHeight, alignment: .leading)
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).truncationMode(.tail)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
 /// Fixed numbers of the table, from the design's spec.
 enum RecordingsTableMetrics {
     /// The table's row height, from the spec.
@@ -301,6 +329,25 @@ enum RecordingsTableMetrics {
     static let length: CGFloat = 86
     static let progress: CGFloat = 116
     static let bookmark: CGFloat = 30
+    /// The narrowest each column may get, so every column still fits the 820 pt window (a 580 pt
+    /// detail pane, 17 pt of system space between the seven columns): the Title column gives way
+    /// first and its text truncates; the others only shrink below the spec's widths when the pane
+    /// is too narrow for them. Order: Type/Course, Date, Length, Progress.
+    static let titleMin: CGFloat = 94
+    static let compactMinimums: [CGFloat] = [60, 86, 68, 90]
+    /// The detail pane width from which the spec's widths (478 pt fixed, a 140 pt title, 17 pt of
+    /// system space between seven columns) fit without scrolling.
+    static let roomyPaneWidth: CGFloat = 760
+    enum Column { case type, date, length, progress }
+    /// A column's width: the spec's in a roomy pane, the compact minimum in a narrow one.
+    static func width(_ column: Column, roomy: Bool) -> CGFloat {
+        switch column {
+        case .type: roomy ? type : compactMinimums[0]
+        case .date: roomy ? date : compactMinimums[1]
+        case .length: roomy ? length : compactMinimums[2]
+        case .progress: roomy ? progress : compactMinimums[3]
+        }
+    }
     static let barWidth: CGFloat = 54
     static let barHeight: CGFloat = 4
     /// The leading slot of the Title cell (the 7 pt dot or the Play glyph, and the gap after it).
@@ -447,13 +494,17 @@ struct RecordingProgressCell: View, Equatable {
         }
     }
 
-    /// 54 × 4 pt, a track and a fill: read-only, so no control is faked.
+    /// 54 × 4 pt, a track and a fill: read-only, so no control is faked. In a narrow Progress
+    /// column the track shrinks (down to 24 pt) before the percentage would be cut off.
     private func bar(fraction: Double, tint: Color, selected: Bool) -> some View {
-        ZStack(alignment: .leading) {
-            Capsule().fill(selected ? Color.white.opacity(0.35) : Color.secondary.opacity(0.25))
-            Capsule().fill(tint).frame(width: RecordingsTableMetrics.barWidth * min(1, max(0, fraction)))
-        }
-        .frame(width: RecordingsTableMetrics.barWidth, height: RecordingsTableMetrics.barHeight)
+        Capsule().fill(selected ? Color.white.opacity(0.35) : Color.secondary.opacity(0.25))
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule().fill(tint).frame(width: proxy.size.width * min(1, max(0, fraction)))
+                }
+            }
+            .frame(minWidth: 24, maxWidth: RecordingsTableMetrics.barWidth)
+            .frame(height: RecordingsTableMetrics.barHeight)
     }
 }
 
@@ -528,6 +579,10 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
     let context: RecordingsTableContext
     @Binding var selection: String?
     @Binding var sortOrder: [KeyPathComparator<Value>]
+    /// Whether the pane is wide enough for the spec's column widths. Flips only when the pane
+    /// crosses `roomyPaneWidth` (never on each pixel of a live resize), so a resize does not
+    /// rebuild the table. Narrow panes get the compact widths.
+    @State private var roomy = true
 
     var body: some View {
         Table(of: Value.self, selection: $selection, sortOrder: $sortOrder) {
@@ -539,24 +594,24 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
                 RecordingTitleCell(row: memo.row(value)).equatable()
                     .uiContentReady(.recordings, enabled: value.id == firstID)
             }
-            .width(min: 120)
+            .width(min: RecordingsTableMetrics.titleMin)
             TableColumn(showsCourse ? tr("Corso", "Course") : tr("Tipo", "Type")) { value in
                 let row = memo.row(value)
                 RecordingTextCell(text: showsCourse ? (row.courseName ?? "") : RecordingsPresentation.kindLabel(row.recording.kind).text).equatable()
             }
-            .width(RecordingsTableMetrics.type)
+            .width(RecordingsTableMetrics.width(.type, roomy: roomy))
             TableColumn(tr("Data", "Date"), value: \.recordedAt) { value in
-                RecordingTextCell(text: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale), monospacedDigits: true).equatable()
+                RecordingDateCell(full: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale), compact: RecordingsPresentation.dateText(value.recordedAt, now: context.now, calendar: context.calendar, locale: context.locale, compact: true)).equatable()
             }
-            .width(RecordingsTableMetrics.date)
+            .width(RecordingsTableMetrics.width(.date, roomy: roomy))
             TableColumn(tr("Durata", "Length")) { value in
                 RecordingTextCell(text: RecordingsPresentation.lengthText(duration: value.recording.duration), monospacedDigits: true).equatable()
             }
-            .width(RecordingsTableMetrics.length)
+            .width(RecordingsTableMetrics.width(.length, roomy: roomy))
             TableColumn(tr("Avanzamento", "Progress")) { value in
                 RecordingProgressCell(row: memo.row(value)).equatable()
             }
-            .width(RecordingsTableMetrics.progress)
+            .width(RecordingsTableMetrics.width(.progress, roomy: roomy))
             TableColumn("") { value in
                 RecordingBookmarkCell(row: memo.row(value)).equatable()
             }
@@ -571,6 +626,9 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
             }
         }
         .alternatingRowBackgrounds(.disabled)
+        .background(GeometryReader { proxy in
+            Color.clear.onChange(of: proxy.size.width >= RecordingsTableMetrics.roomyPaneWidth, initial: true) { _, value in roomy = value }
+        })
             }
 }
 

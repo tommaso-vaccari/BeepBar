@@ -77,6 +77,9 @@ import BeepbarCore
         #expect(P.dateText(date(2026, 11, 19), now: now, calendar: calendar, locale: it).contains("19"))
         #expect(P.dateText(date(2025, 12, 4, 9, 5), now: now, calendar: calendar, locale: en) == "Thu 4 Dec 2025, 09:05")
         #expect(P.dateText(date(2026, 1, 2, 18, 0), now: now, calendar: calendar, locale: en) == "Fri 2 Jan, 18:00")
+        // The narrow-column form drops the weekday and keeps the year rule.
+        #expect(P.dateText(date(2026, 11, 19), now: now, calendar: calendar, locale: en, compact: true) == "19 Nov, 10:30")
+        #expect(P.dateText(date(2025, 12, 4, 9, 5), now: now, calendar: calendar, locale: en, compact: true) == "4 Dec 2025, 09:05")
     }
 
     @Test func lengthReadsHoursAndKeepsUnparsableText() {

@@ -126,7 +126,7 @@ extension ProbeHostedUI {
 
         /// The Recordings table at the spec's geometry, on the real window: lesson rows are 32 pt
         /// (SwiftUI adds 4 pt around a cell's content, so a 32 pt cell gave 40 pt rows), the fixed
-        /// columns keep their widths at the 820 pt minimum (the Title column takes the squeeze),
+        /// columns shrink to compact minimums at the 820 pt minimum (the Title column takes the squeeze, no horizontal scroll),
         /// with the split view still filling the window. Mutation: size the cells at the
         /// row height again and the row check fails; let the Title column go below its minimum and
         /// the width check fails.
@@ -143,20 +143,51 @@ extension ProbeHostedUI {
             let table = try #require(shell.detailTable())
             let lessonRows = (0..<min(table.numberOfRows, 12)).map { table.rect(ofRow: $0).height }.filter { $0 > 0 && $0 != 28 }
             #expect(!lessonRows.isEmpty && lessonRows.allSatisfy { $0 == RecordingsTableMetrics.rowHeight }, "lesson rows \(lessonRows)")
-            let fixed = table.tableColumns.map(\.width)
-            #expect(fixed.count == 7)
-            #expect(fixed.first == RecordingsTableMetrics.checkbox && fixed.last == RecordingsTableMetrics.bookmark, "columns \(fixed)")
-            #expect(Array(fixed[2...5]) == [RecordingsTableMetrics.type, RecordingsTableMetrics.date, RecordingsTableMetrics.length, RecordingsTableMetrics.progress], "columns \(fixed)")
+            let widths = table.tableColumns.map(\.width)
+            #expect(widths.count == 7)
+            #expect(widths.first == RecordingsTableMetrics.checkbox && widths.last == RecordingsTableMetrics.bookmark, "columns \(widths)")
+            // Every column fits the 820 pt window: the columns plus the system's space between them
+            // are no wider than the detail pane, so the table never scrolls sideways. Titles give
+            // way (they truncate); no column is dropped.
             let scroll = try #require(table.enclosingScrollView)
-            // At 820 pt the detail pane is 580 pt wide, less than the spec's fixed columns (478 pt)
-            // plus the system's 17 pt between columns need: the fixed columns keep their widths, the
-            // Title column is squeezed to its minimum, and the table scrolls sideways (an open
-            // question for the design, see the layer 2 report).
-            #expect(fixed[1] == 120, "the title column is at its minimum, \(fixed[1])")
-            _ = scroll
+            // The pane is the scroll view minus the inset the sidebar overlay occupies.
+            let pane = scroll.contentSize.width - scroll.contentInsets.left - scroll.contentInsets.right
+            let total = widths.reduce(0, +) + table.intercellSpacing.width * CGFloat(widths.count)
+            #expect(total <= pane + 0.5, "columns \(widths) + spacing = \(total) pt in a \(pane) pt pane")
+            #expect(widths[1] >= RecordingsTableMetrics.titleMin, "the title column keeps its minimum, \(widths[1])")
+            #expect(Array(widths[2...5]).enumerated().allSatisfy { $0.element >= RecordingsTableMetrics.compactMinimums[$0.offset] }, "columns \(widths)")
             let split = try #require(shell.split)
             let host = try #require(shell.window.contentView)
             #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
+        }
+
+        /// At the default window size the columns take the board's widths (the compact minimums are
+        /// only for narrow windows) and still fit the pane. Mutation: cap a column below its ideal
+        /// width, or drop the ideal, and the width check fails.
+        @Test(.timeLimit(.minutes(2))) func courseTableUsesTheBoardWidthsAtTheDefaultSize() async throws {
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let authentication = shell.authentication
+            let course = try #require(authentication.courses.first)
+            authentication.recordings.selectDestination(.course(course.id))
+            shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
+            shell.router.go(.recordings)
+            try await shell.settle { shell.window.title == RecordingsPresentation.courseName(course) && shell.detailTable()?.numberOfRows ?? 0 > 3 }
+            try await Task.sleep(for: .milliseconds(150))
+            let table = try #require(shell.detailTable())
+            let widths = table.tableColumns.map(\.width)
+            let scroll = try #require(table.enclosingScrollView)
+            let pane = scroll.contentSize.width - scroll.contentInsets.left - scroll.contentInsets.right
+            let total = widths.reduce(0, +) + table.intercellSpacing.width * CGFloat(widths.count)
+            #expect(Array(widths[2...5]) == [RecordingsTableMetrics.type, RecordingsTableMetrics.date, RecordingsTableMetrics.length, RecordingsTableMetrics.progress], "columns \(widths)")
+            #expect(total <= pane + 0.5, "columns \(widths) + spacing = \(total) pt in a \(pane) pt pane")
+            // Shrinking the same window to the minimum switches to the compact widths and still fits.
+            shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
+            try await shell.settle { table.tableColumns.map(\.width)[2] == RecordingsTableMetrics.compactMinimums[0] }
+            let narrow = table.tableColumns.map(\.width)
+            let narrowTotal = narrow.reduce(0, +) + table.intercellSpacing.width * CGFloat(narrow.count)
+            let narrowPane = scroll.contentSize.width - scroll.contentInsets.left - scroll.contentInsets.right
+            #expect(narrowTotal <= narrowPane + 0.5, "columns \(narrow) + spacing = \(narrowTotal) pt in a \(narrowPane) pt pane")
         }
 
         /// The Watchlist is the same table: a Course column instead of Type, lesson rows of 32 pt,

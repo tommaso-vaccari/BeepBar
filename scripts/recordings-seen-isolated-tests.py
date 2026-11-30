@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
     # Watchlist reconciliation now depends on the unchanged pure presentation rules.
     # Extract their source before the SwiftUI page rather than substitute the matcher.
     presentation = (root / "Sources/BeepbarApp/RecordingsPage.swift").read_text()
-    marker = "/// Registrazioni: the synced courses"
+    marker = "/// Registrazioni: the chosen course's (or the Watchlist's) recordings"
     if presentation.count(marker) != 1:
         raise SystemExit("Presentation extraction anchor changed; update the isolated fixture")
     probe = "    static var bulkScan: ((Int) -> Void)?"

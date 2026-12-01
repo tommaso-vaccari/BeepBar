@@ -391,12 +391,6 @@ struct MenuBarFile: Sendable, Equatable {
     let command: MenuBarCommand
 }
 
-/// The title beside Continue Watching and the exact lesson it refers to.
-struct ContinueWatchingItem: Sendable, Equatable {
-    let label: String
-    let target: RecordingMenuTarget
-}
-
 /// Everything `StatusItemController.menuNeedsUpdate(_:)` needs to draw the menu, precomputed
 /// on the main actor and read back without touching any `@MainActor`-isolated member. See
 /// `menuBarSnapshot` for why this exists.
@@ -422,22 +416,6 @@ struct MenuBarSnapshot: Sendable {
     var continueWatching: ContinueWatchingItem?
     var folderTitle: String?
     var settingsTitle = ""
-}
-
-/// Account-scoped identity carried from a recording menu item to the main actor. A course
-/// line resolves its current next lecture. Continue Watching names a specific recording, whose
-/// current availability is checked before playing. This payload is read from the item's
-/// `representedObject` by the nonisolated callback (issue #30).
-struct RecordingMenuTarget: Sendable, Equatable {
-    /// The WeBeep account (`recordingsOwnerUserID`) the line was drawn for: a click on a menu
-    /// drawn for another account is ignored.
-    let owner: Int
-    /// The WeBeep course the line stands for, which must still be synced when the click arrives.
-    let courseID: Int64
-    /// Nil for a linked Webex lesson, which has no archive key.
-    let key: RecmanCourseKey?
-    /// Continue Watching identifies the exact lesson. A course line still resolves its next one.
-    var recordingID: String?
 }
 
 /// One recordings line as the menu draws it, in one language (`recordingMenuSection`).

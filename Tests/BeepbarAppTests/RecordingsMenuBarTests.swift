@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import Testing
-import BeepbarCore
+@testable import BeepbarCore
 @testable import BeepbarApp
 
 /// The recordings lines of the menu bar (package F of "recording view tracking"): what the menu
@@ -358,7 +358,7 @@ struct RecordingsMenuBarTests {
     }
 
     private func snapshot(_ lines: [RecordingMenuLine]) -> MenuBarSnapshot {
-        MenuBarSnapshot(title: "Sincronizzato", detail: "3 nuovi", actionTitle: "Sincronizza ora", openTitle: "Apri BeepBar", quitTitle: "Esci da BeepBar", recordingsTitle: "Registrazioni", recordingLines: lines)
+        MenuBarSnapshot(title: "Sincronizzato", detail: "3 nuovi", actionTitle: "Sincronizza ora", openTitle: "Apri BeepBar", quitTitle: "Esci da BeepBar", recordingsTitle: "Registrazioni", recordingLines: lines, settingsTitle: "Impostazioni…")
     }
 
     /// The recordings section alone: nothing when there are no lines, otherwise a separator, the
@@ -393,13 +393,286 @@ struct RecordingsMenuBarTests {
         for lines in [["Analisi 2 — 12/30 · ~14 h", "Fisica — 10/10 · tutte fatte"], []] {
             StatusItemController.build(from: snapshot(lines), into: menu, target: nil)
             #expect(menu.items.map { $0.isSeparatorItem ? "—" : $0.title } == [
-                "Sincronizzato", "3 nuovi", "Sincronizza ora", "Apri BeepBar", "—", "Esci da BeepBar",
+                "Sincronizzato\n3 nuovi", "Sincronizza ora", "—", "Apri BeepBar", "Impostazioni…", "—", "Esci da BeepBar",
             ])
-            #expect(menu.items[2].action == NSSelectorFromString("performAction"))
+            #expect(menu.items[1].action == NSSelectorFromString("performAction"))
             #expect(menu.items[3].action == NSSelectorFromString("openConfiguration"))
-            #expect(menu.items[5].action == NSSelectorFromString("quit"))
+            #expect(menu.items[6].action == NSSelectorFromString("quit"))
             #expect(!menu.items.contains { $0.isSectionHeader || $0.representedObject is RecordingMenuTarget })
         }
+    }
+
+    private func syncSummary(_ count: Int) -> SyncCompletionSummary {
+        let items = (0..<count).map { SyncedItem(id: "file-\($0)", name: "File \($0).pdf", kind: $0 == 0 ? .updated : .added) }
+        return SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 1_790_000_000),
+            added: max(0, count - 1), updated: count > 0 ? 1 : 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0,
+            perCourse: [CourseSyncCount(courseID: 11, courseFolder: "Analisi", added: max(0, count - 1),
+                                       updated: count > 0 ? 1 : 0, items: items)])
+    }
+
+    private func renderedMenu(_ controller: WeBeepAuthenticationController) -> NSMenu {
+        let menu = NSMenu()
+        StatusItemController.build(from: controller.menuBarSnapshot, into: menu, target: nil)
+        return menu
+    }
+
+    private func menuTitles(_ menu: NSMenu) -> [String] {
+        menu.items.map { $0.isSeparatorItem ? "—" : String($0.title.split(separator: "\n").first ?? "") }
+    }
+
+    /// The installed native items follow the popup order, and only the intended actions have shortcuts.
+    @Test func menuRedesignOrderShortcutsAndAccountStates() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = try await signedIn(defaults: MemoryCountingDefaults.isolated())
+        controller.setSyncStateForTesting(.synced(syncSummary(0)))
+        let menu = renderedMenu(controller)
+        #expect(menuTitles(menu) == ["Sincronizzato", "Sincronizza ora", "—", "Apri cartella corsi",
+                                    "Apri BeepBar", "Impostazioni…", "—", "Esci da BeepBar"])
+        #expect(menu.items.map(\.keyEquivalent) == ["", "r", "", "o", "o", ",", "", "q"])
+        #expect(menu.items[3].keyEquivalentModifierMask == [.shift, .command])
+        for index in [1, 4, 5, 7] { #expect(menu.items[index].keyEquivalentModifierMask == .command) }
+        let header = menu.items[0]
+        #expect(header.action == nil && !header.isEnabled && header.view == nil && header.image != nil)
+        let text = try #require(header.attributedTitle)
+        #expect(text.string == controller.menuBarSnapshot.title + "\n" + controller.menuBarSnapshot.detail)
+        #expect((text.attribute(.font, at: text.length - 1, effectiveRange: nil) as? NSFont)?.pointSize == 11)
+
+        controller.setOperationForTesting(UUID())
+        controller.setSyncStateForTesting(.syncing)
+        #expect(renderedMenu(controller).items[1].title == "Annulla sincronizzazione")
+        #expect(renderedMenu(controller).items[1].keyEquivalent.isEmpty)
+        controller.setOperationForTesting(nil)
+        controller.setDisconnectedForTesting()
+        #expect(renderedMenu(controller).items[1].title == "Accedi")
+        #expect(renderedMenu(controller).items[1].keyEquivalent.isEmpty)
+
+        controller.setRootURLForMenuTesting(nil)
+        #expect(!menuTitles(renderedMenu(controller)).contains("Apri cartella corsi"))
+    }
+
+    /// The menu follows summary replacement and caps its preview at three files with a count.
+    @Test func menuRedesignRefreshesFromTheLastSync() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = try await signedIn(defaults: MemoryCountingDefaults.isolated())
+        let tail = ["—", "Apri cartella corsi", "Apri BeepBar", "Impostazioni…", "—", "Esci da BeepBar"]
+        let start = ["Sincronizzato", "Sincronizza ora", "—", "Novità dell'ultima sincronizzazione"]
+        for count in [1, 3, 5] {
+            controller.setSyncStateForTesting(.synced(syncSummary(count)))
+            let menu = renderedMenu(controller)
+            let files = (0..<min(3, count)).map { "File \($0).pdf" }
+            let more = count > 3 ? ["Mostra tutte le \(count) modifiche…"] : []
+            #expect(menuTitles(menu) == start + files + more + tail)
+            #expect(menu.items[3].isSectionHeader)
+            if #available(macOS 14.4, *) { #expect(menu.items[4].subtitle == "Analisi") }
+            if count > 3 {
+                #expect(menu.items[7].representedObject as? MenuBarCommand == .activity)
+                #expect(menu.items[7].attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .controlAccentColor)
+            }
+        }
+        controller.setSyncStateForTesting(.synced(syncSummary(0)))
+        #expect(controller.menuBarSnapshot.files.isEmpty && controller.menuBarSnapshot.showAllTitle == nil)
+    }
+
+    /// Both pending-choice feeds refresh the same count immediately, while ⌘R stays Sync Now.
+    @Test func menuRedesignRefreshesConflictsAndRemoteChanges() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = try await signedIn(defaults: MemoryCountingDefaults.isolated())
+        controller.setSyncStateForTesting(.conflicts(1, nil))
+        let pending = RemoteChange(rootID: UUID(), courseID: 11, remoteID: "moved",
+            kind: .removed, relativePath: try RelativePath("Analisi/file.pdf"), localSHA256: "", isLocallyModified: true)
+        let conflict = ConflictRecord(id: UUID(), rootID: pending.rootID, remoteID: "conflicted",
+            relativePath: pending.relativePath, incomingPath: try RelativePath("Analisi/incoming.pdf"),
+            baseSHA256: nil, localSHA256: "local", remoteSHA256: "remote", remoteRevision: "1",
+            detectedAt: Date(), status: .open)
+        controller.setConflictsForTesting([conflict])
+        #expect(controller.menuBarSnapshot.conflictsTitle == "Risolvi 1 conflitto…")
+        controller.setConflictsForTesting([conflict], remoteChanges: [pending])
+        let menu = renderedMenu(controller)
+        #expect(menu.items[1].title == "Sincronizza ora" && menu.items[1].keyEquivalent == "r")
+        #expect(menuTitles(menu).dropFirst(2).prefix(3) == ["—", "Risolvi 2 conflitti…", "—"])
+        #expect(menu.items[3].representedObject as? MenuBarCommand == .conflicts)
+        controller.setConflictsForTesting([])
+        #expect(controller.menuBarSnapshot.conflictsTitle == nil)
+    }
+
+    /// Every sync state supplies the intended native symbol, with Data Saver taking precedence.
+    @Test func menuRedesignHeaderTone() {
+        let summary = syncSummary(0)
+        let states: [(AppSyncState, MenuBarTone, String)] = [
+            (.starting, .working, "arrow.triangle.2.circlepath"),
+            (.checking, .working, "arrow.triangle.2.circlepath"),
+            (.syncing, .working, "arrow.triangle.2.circlepath"),
+            (.cancelling, .working, "arrow.triangle.2.circlepath"),
+            (.loginRequired, .error, "xmark.octagon.fill"),
+            (.needsFolder, .error, "xmark.octagon.fill"),
+            (.failed(.connectivity), .error, "xmark.octagon.fill"),
+            (.recoveryBlocked, .error, "xmark.octagon.fill"),
+            (.readyUnchecked, .neutral, "minus.circle"),
+            (.synced(summary), .success, "checkmark.circle.fill"),
+            (.partial(summary), .warning, "exclamationmark.triangle.fill"),
+            (.conflicts(1, summary), .warning, "exclamationmark.triangle.fill")
+        ]
+        for (state, tone, symbol) in states {
+            let actual = WeBeepAuthenticationController.menuBarTone(for: state, paused: false)
+            #expect(actual == tone && actual.rawValue == symbol)
+        }
+        #expect(WeBeepAuthenticationController.menuBarTone(for: .synced(summary), paused: true) == .paused)
+    }
+
+    /// A valid represented object reaches the main actor after dispatch, including all window routes.
+    @Test func menuRedesignCommandsHopBeforePerforming() async {
+        let commands: [MenuBarCommand] = [.activity, .conflicts, .settings, .coursesFolder,
+                                         .file(root: UUID(), id: "file", name: "File.pdf")]
+        var performed: [MenuBarCommand] = []
+        for command in commands {
+            let task = StatusItemController.dispatchMenuCommand(command) { performed.append($0) }
+            #expect(!performed.contains(command))
+            await task?.value
+            #expect(performed.last == command)
+        }
+        let invalid = StatusItemController.dispatchMenuCommand("forged") { performed.append($0) }
+        #expect(invalid == nil && performed == commands)
+    }
+
+    /// Resume order wins across courses, and untouched and finished lessons never beat a partial one.
+    @Test func menuRedesignChoosesOnlyTheMostRecentUnfinishedLesson() throws {
+        let older = lecture("older")
+        let newest = lecture("most-recent-partial-lesson", in: fisica)
+        let finished = lecture("finished")
+        let untouched = lecture("untouched")
+        let rows = [older, newest, finished, untouched]
+        let ids = rows.map(RecordingsStudyState.identity)
+        var points = RecordingResumePoints(owner: 7)
+        for id in ids { points.apply(.remember(60), for: id) }
+        let archive = Dictionary(uniqueKeysWithValues: zip(ids, rows))
+        let courses = accountCourses.map { course($0.id, $0.name) }
+
+        func choose(_ progress: [String: RecordingWatchEntry], owner: Int? = 7, on: Bool = true) -> ContinueWatchingItem? {
+            RecordingsController.selectContinueWatching(owner: owner, switchOn: on, courses: courses, points: points,
+                summaries: [:], archive: archive, progress: progress, manual: ManualWebexLessons())?.item
+        }
+        #expect(choose([:]) == nil)
+        #expect(choose([ids[3]: .untouched]) == nil)
+        let partial = RecordingWatchEntry(furthest: 0.4)
+        let progress = [ids[0]: partial, ids[1]: partial, ids[2]: RecordingWatchEntry(furthest: 0.8, completed: .manual), ids[3]: .untouched]
+        let item = try #require(choose(progress))
+        #expect(item.target == RecordingMenuTarget(owner: 7, courseID: 12, key: fisica, recordingID: newest.id))
+        #expect(item.label.count == 20 && item.label.hasSuffix("…"))
+        #expect(choose(progress, owner: nil) == nil)
+        #expect(choose(progress, owner: 9) == nil)
+        #expect(choose(progress, on: false) == nil)
+    }
+
+    /// A real checkpoint changes the chosen lesson; live ticks inside it leave the snapshot alone.
+    /// The snapshot dispatches the same lesson back through the normal player's resume path.
+    @Test func menuRedesignCandidateChangesWithoutProgressTickRefreshes() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (controller, browser, player, pages, _) = try await clickSetup()
+        let a = lecture("a")
+        let b = lecture("b")
+        browser.listResults[analisi.courseCode] = .success([a, b])
+        browser.streamResults["a"] = [.success(stream("a"))]
+        browser.streamResults["b"] = [.success(stream("b")), .success(stream("b"))]
+        #expect(!menuTitles(renderedMenu(controller)).contains("Continua a guardare"))
+
+        controller.recordings.play(a)
+        await settle("first lecture starts") { player.plays.count == 1 }
+        player.pause(at: 60)
+        await controller.recordings.settleWatchProgress()
+        #expect(controller.menuBarSnapshot.continueWatching?.target.recordingID == "a")
+
+        controller.recordings.play(b)
+        await settle("second lecture starts") { player.plays.count == 2 }
+        player.pause(at: 120)
+        await controller.recordings.settleWatchProgress()
+        let item = try #require(renderedMenu(controller).items.first { $0.title.hasPrefix("Continua a guardare") })
+        #expect((item.representedObject as? RecordingMenuTarget)?.recordingID == "b")
+        #expect(item.action == #selector(StatusItemController.playRecording(_:)))
+        if #available(macOS 14.4, *) { #expect(item.subtitle == "Lezione b") }
+        let refreshed = controller.menuSnapshotRefreshCountForTesting
+        player.tick(at: 150)
+        player.tick(at: 180)
+        await controller.recordings.settleWatchProgress()
+        #expect(controller.menuSnapshotRefreshCountForTesting == refreshed)
+        #expect(controller.menuBarSnapshot.continueWatching?.target.recordingID == "b")
+
+        player.close()
+        await controller.recordings.settleWatchProgress()
+        StatusItemController.dispatchRecordingClick(item.representedObject, to: controller)
+        #expect(player.plays.count == 2)
+        await settle("menu resumes the lecture") { player.plays.count == 3 }
+        #expect(player.plays.last?.recordingID == "b" && player.plays.last?.startAt == 180)
+        #expect(pages.courses.isEmpty)
+        controller.recordings.turnOff()
+        #expect(controller.menuBarSnapshot.continueWatching == nil)
+    }
+
+    /// A cold linked-lesson click resumes through normal Webex Play without querying the archive.
+    @Test func menuRedesignIncludesAStartedLinkedLesson() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaults = MemoryCountingDefaults.isolated()
+        var manual = ManualWebexLessons()
+        var lesson = try manual.add(link: "https://politecnicomilano.webex.com/ldr.php?RCID=linked",
+                                    title: "Seminario", courseName: "")
+        lesson.progress = RecordingWatchEntry(furthest: 0.3)
+        manual.replace(lesson)
+        defaults.set(try PropertyListEncoder().encode(manual), forKey: RecordingsController.manualLessonsKey(owner: 7))
+        var points = RecordingResumePoints(owner: 7)
+        points.apply(.remember(90), for: RecordingsStudyState.identity(lesson.recording))
+        defaults.set(try PropertyListEncoder().encode(points), forKey: RecordingsController.resumePointsKey)
+
+        try store.save(RecmanSessionCodec.encode([FakeRecmanBrowser.cookie("SSO_LOGIN")], ownerUserID: 7))
+        let browser = FakeRecmanBrowser()
+        let player = FakeRecordingPlayer()
+        let pages = PageRequests()
+        browser.streamResults[lesson.id] = [.success(stream("linked"))]
+        let controller = try await signedIn(defaults: defaults, browser: browser)
+        controller.recordingsPlayerForTesting = { player }
+        controller.showRecordingsPageForTesting = { pages.courses.append($0) }
+        let candidate = try #require(controller.menuBarSnapshot.continueWatching)
+        #expect(candidate.label == "Seminario" && candidate.target.key == nil)
+        #expect(candidate.target.recordingID == lesson.id)
+        #expect(controller.recordingsIfCreated == nil)
+        StatusItemController.dispatchRecordingClick(candidate.target, to: controller)
+        #expect(controller.recordingsIfCreated == nil)
+        await settle("linked lesson resumes") { player.plays.count == 1 }
+        #expect(player.plays.first?.recordingID == lesson.id && player.plays.first?.startAt == 90)
+        #expect(browser.listCalls.isEmpty && pages.courses.isEmpty)
+        controller.recordingsIfCreated?.turnOff()
+    }
+
+    /// The complete native item layout can be inspected without presenting the menu.
+    @Test func menuRedesignHeadlessItemDump() async throws {
+        guard let output = ProcessInfo.processInfo.environment["BEEPBAR_MENU_ITEM_DUMP"] else { return }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let row = lecture("a")
+        let defaults = MemoryCountingDefaults.isolated()
+        var points = RecordingResumePoints(owner: 7)
+        points.apply(.remember(90), for: RecordingsStudyState.identity(row))
+        defaults.set(try PropertyListEncoder().encode(points), forKey: RecordingsController.resumePointsKey)
+        try storeSummaries([analisi: summary(next: row)], owner: 7, in: defaults)
+        let controller = try await signedIn(defaults: defaults)
+        select([11], on: controller)
+        controller.setSyncStateForTesting(.conflicts(1, syncSummary(5)))
+        let pending = RemoteChange(rootID: UUID(), courseID: 11, remoteID: "moved",
+            kind: .removed, relativePath: try RelativePath("Analisi/file.pdf"), localSHA256: "", isLocallyModified: true)
+        controller.setConflictsForTesting([], remoteChanges: [pending])
+        let menu = renderedMenu(controller)
+        #expect(controller.recordingsIfCreated == nil)
+        #expect(menuTitles(menu).contains("Continua a guardare"))
+        var dump = menu.items.map { item -> String in
+            let subtitle: String?
+            if #available(macOS 14.4, *) { subtitle = item.subtitle } else { subtitle = nil }
+            let action = item.action.map(NSStringFromSelector) ?? ""
+            let modifiedKey = item.keyEquivalent.isEmpty ? "" : "\(item.keyEquivalentModifierMask.contains(.shift) ? "⇧" : "")⌘\(item.keyEquivalent.uppercased())"
+            return "title=\(item.title.debugDescription) key=\(modifiedKey) enabled=\(item.isEnabled) action=\(action) subtitle=\(subtitle.debugDescription) attributedTitle=\(item.attributedTitle.debugDescription) image=\(item.image != nil) section=\(item.isSectionHeader) separator=\(item.isSeparatorItem)"
+        }.joined(separator: "\n")
+        let clock = ContinuousClock()
+        let durations = (0..<100).map { _ in
+            clock.measure { StatusItemController.build(from: controller.menuBarSnapshot, into: menu, target: nil) }
+        }.sorted()
+        dump += "\n100 warm headless builds, median=\(durations[50]) p95=\(durations[94])\n"
+        try dump.write(to: URL(fileURLWithPath: output), atomically: true, encoding: .utf8)
     }
 
     // MARK: Account changes around the seed
@@ -940,6 +1213,7 @@ struct RecordingsMenuBarTests {
     /// would make the runtime verify the executor) makes this fail to compile.
     nonisolated private static func menuActionsAreNonisolated(_ status: StatusItemController, _ item: NSMenuItem, _ auth: WeBeepAuthenticationController) {
         status.playRecording(item)
+        status.selectMenuCommand(item)
         StatusItemController.dispatchRecordingClick(item.representedObject, to: auth)
     }
 }

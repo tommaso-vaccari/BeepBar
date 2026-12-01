@@ -364,6 +364,37 @@ enum AccountState: Equatable {
     }
 }
 
+/// The status header's symbol and semantic color, resolved without AppKit.
+enum MenuBarTone: String, Sendable {
+    case success = "checkmark.circle.fill"
+    case warning = "exclamationmark.triangle.fill"
+    case error = "xmark.octagon.fill"
+    case working = "arrow.triangle.2.circlepath"
+    case neutral = "minus.circle"
+    case paused = "pause.circle"
+}
+
+/// A menu click carries data across the AppKit-to-main-actor boundary.
+enum MenuBarCommand: Sendable, Equatable {
+    case activity
+    case conflicts
+    case coursesFolder
+    case settings
+    case file(root: UUID?, id: String, name: String)
+}
+
+struct MenuBarFile: Sendable, Equatable {
+    let name: String
+    let course: String
+    let command: MenuBarCommand
+}
+
+/// The title beside Continue Watching and the exact lesson it refers to.
+struct ContinueWatchingItem: Sendable, Equatable {
+    let label: String
+    let target: RecordingMenuTarget
+}
+
 /// Everything `StatusItemController.menuNeedsUpdate(_:)` needs to draw the menu, precomputed
 /// on the main actor and read back without touching any `@MainActor`-isolated member. See
 /// `menuBarSnapshot` for why this exists.
@@ -379,23 +410,32 @@ struct MenuBarSnapshot: Sendable {
     /// most `WeBeepAuthenticationController.maxRecordingMenuLines`, already in the current
     /// language. Empty means the menu has no recordings section at all.
     let recordingLines: [RecordingMenuLine]
+    var tone: MenuBarTone = .neutral
+    var syncShortcut = false
+    var changesTitle = ""
+    var files: [MenuBarFile] = []
+    var showAllTitle: String?
+    var conflictsTitle: String?
+    var continueTitle = ""
+    var continueWatching: ContinueWatchingItem?
+    var folderTitle: String?
+    var settingsTitle = ""
 }
 
-/// What a click on a course's recordings line in the menu bar carries to the main actor: who,
-/// which course, which archive key, and nothing else. The lecture itself is deliberately not in
-/// it: the main actor re-resolves the course's *current* next lecture when the click arrives
-/// (`WeBeepAuthenticationController.playNextRecording`), so a click on a menu drawn before a
-/// checkpoint plays what the student is missing now. A plain `Sendable` value, because it is the
-/// item's `representedObject` and is read by the `nonisolated` menu action, which must touch no
-/// main-actor state (issue #30).
+/// Account-scoped identity carried from a recording menu item to the main actor. A course
+/// line resolves its current next lecture. Continue Watching names a specific recording, whose
+/// current availability is checked before playing. This payload is read from the item's
+/// `representedObject` by the nonisolated callback (issue #30).
 struct RecordingMenuTarget: Sendable, Equatable {
     /// The WeBeep account (`recordingsOwnerUserID`) the line was drawn for: a click on a menu
     /// drawn for another account is ignored.
     let owner: Int
     /// The WeBeep course the line stands for, which must still be synced when the click arrives.
     let courseID: Int64
-    /// The archive key whose summary's `next` is played.
-    let key: RecmanCourseKey
+    /// Nil for a linked Webex lesson, which has no archive key.
+    let key: RecmanCourseKey?
+    /// Continue Watching identifies the exact lesson. A course line still resolves its next one.
+    var recordingID: String?
 }
 
 /// One recordings line as the menu draws it, in one language (`recordingMenuSection`).
@@ -464,15 +504,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
     //
     // `refreshMenuBarSnapshot()` is called from `didSet` on every stored property that feeds
     // `menuBarAction`/`menuBarTitle`/`menuBarActionTitle`/`menuBarDetail`/`menuBarSymbol` (currently: syncState,
-    // accountState, hasStoredCredential, recoveryBlocked, conflicts, rootURL, activeOperationID,
-    // dataSaverPause), and
-    // `setLanguage(_:)` calls it since every label depends on `AppLanguage.current`. The
-    // recordings lines (`recordingMenuLines`) are fed by courses, lastRunCourses (stands in for
+    // accountState, hasStoredCredential, recoveryBlocked, conflicts, remoteChanges, rootURL,
+    // activeOperationID, dataSaverPause). The last-sync summary comes from syncState; the file
+    // click identity also depends on rootID. `setLanguage(_:)` refreshes all the localized labels.
+    // The recordings lines (`recordingMenuLines`) are fed by courses, lastRunCourses (stands in for
     // `courses` while it is empty), enabledCourseIDs,
     // courseFolders, watchSummaries and siteInfo (the account is the `owner` of each line's click
     // target, so a menu drawn for one account never plays for another), whose `didSet` calls
     // `recordingMenuInputsChanged()`, which rebuilds the lines (text, tooltip and click target)
-    // and then calls `refreshMenuBarSnapshot()`. If you make
+    // and the Continue Watching candidate. RecordingsController also calls it on changes to
+    // the switch, resume order, committed eligibility, listings and linked lessons. It refreshes
+    // the snapshot only when the lines or the candidate's identity or label change. If you make
     // those computed properties depend on anything else, add a matching
     // `didSet { refreshMenuBarSnapshot() }` to that property too, or the menu bar will silently
     // go stale instead of crashing loudly.
@@ -677,9 +719,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet { refreshMenuBarSnapshot() }
     }
     @Published private(set) var resolvingConflictID: UUID?
-    /// Files Moodle moved or removed that wait for the user's choice in Conflicts. Not shown in the
-    /// menu bar or in notifications (sync behavior document, section 7), so no menu bar refresh.
-    @Published private(set) var remoteChanges: [RemoteChange] = []
+    /// Files Moodle moved or removed that wait for the user's choice in Conflicts.
+    @Published private(set) var remoteChanges: [RemoteChange] = [] {
+        didSet { if remoteChanges.count != oldValue.count { refreshMenuBarSnapshot() } }
+    }
     @Published private(set) var resolvingRemoteChangeID: UUID?
     /// A module move left half done that recovery cannot finish; the user can abandon it.
     @Published private(set) var hasPendingModuleMoves = false
@@ -806,6 +849,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var database: SyncDatabase?
     /// Created on first use (the window, a sign-out), so a launch with the window closed doesn't
     /// read anything for a feature that may be off.
+    private var continueWatching: (item: ContinueWatchingItem, recording: RecmanRecording)?
     private var recordingsStorage: RecordingsController?
     /// Opens or reveals a file clicked in Attività; a fake in tests, so no test opens real apps.
     private let fileOpener: ActivityFileOpening
@@ -909,6 +953,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 clearTerminalRuns()
                 notificationGeneration += 1
                 conflictChoiceFeedback = nil
+                refreshMenuBarSnapshot()
             }
         }
     }
@@ -1570,6 +1615,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // Pushed from the main actor (never read from the menu's AppKit callback). Each push is
         // the controller's whole picture, `[:]` included: that one is a reset.
         controller.onWatchSummaryChange = { [weak self] summaries in self?.watchSummaries = summaries }
+        controller.onContinueWatchingChange = { [weak self] in self?.recordingMenuInputsChanged() }
         // A menu Play that failed with no Recordings page on screen (session lapsed, lecture
         // can't be opened): show that course's page, where the message or "Accedi con Polimi"
         // explains it. Called on the main actor, never for a window Play.
@@ -1768,11 +1814,48 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    nonisolated static func menuBarTone(for state: AppSyncState, paused: Bool) -> MenuBarTone {
+        if paused { return .paused }
+        return switch state {
+        case .synced: .success
+        case .conflicts, .partial: .warning
+        case .failed, .loginRequired, .needsFolder, .recoveryBlocked: .error
+        case .starting, .checking, .syncing, .cancelling: .working
+        case .readyUnchecked: .neutral
+        }
+    }
+
+    /// The stored summary has alphabetical per-course rows and no per-file timestamps.
+    nonisolated static func menuBarFiles(_ summary: SyncCompletionSummary?, root: UUID?) -> [MenuBarFile] {
+        var files: [MenuBarFile] = []
+        for course in summary?.perCourse ?? [] {
+            for item in course.items {
+                files.append(MenuBarFile(name: item.name, course: course.courseFolder,
+                                         command: .file(root: root, id: item.id, name: item.name)))
+                if files.count == 3 { return files }
+            }
+        }
+        return files
+    }
+
+#if DEBUG
+    private(set) var menuSnapshotRefreshCountForTesting = 0
+
+    func setRootURLForMenuTesting(_ url: URL?) { rootURL = url }
+#endif
+
     private func refreshMenuBarSnapshot() {
+#if DEBUG
+        menuSnapshotRefreshCountForTesting += 1
+#endif
         // `language` mirrors `AppLanguage.current` (both set in `init` and `setLanguage`); reading
         // the property lets a test check an English menu without switching the process-global
         // language.
         let recordings = Self.recordingMenuSection(recordingMenuLines, language: language)
+        let summary = lastSyncSummary
+        let files = Self.menuBarFiles(summary, root: rootID)
+        let changeCount = (summary?.added ?? 0) + (summary?.updated ?? 0)
+        let pendingCount = conflicts.count + remoteChanges.count
         menuBarSnapshot = MenuBarSnapshot(
             title: menuBarTitle,
             detail: menuBarDetail,
@@ -1780,7 +1863,23 @@ enum MaterialsRunEnd: Equatable, Sendable {
             openTitle: tr("Apri BeepBar", "Open BeepBar"),
             quitTitle: tr("Esci da BeepBar", "Quit BeepBar"),
             recordingsTitle: recordings.title,
-            recordingLines: recordings.lines
+            recordingLines: recordings.lines,
+            tone: Self.menuBarTone(for: syncState, paused: visibleDataSaverPause != nil),
+            syncShortcut: menuBarAction == .synchronize,
+            changesTitle: tr("Novità dell'ultima sincronizzazione", "New in the last sync"),
+            files: files,
+            showAllTitle: changeCount > files.count ? tr(
+                "Mostra tutte le \(changeCount) modifiche…",
+                "Show all \(changeCount) \(englishCount(changeCount, "change", "changes"))…"
+            ) : nil,
+            conflictsTitle: pendingCount > 0 ? tr(
+                pendingCount == 1 ? "Risolvi 1 conflitto…" : "Risolvi \(pendingCount) conflitti…",
+                "Resolve \(pendingCount) \(englishCount(pendingCount, "Conflict", "Conflicts"))…"
+            ) : nil,
+            continueTitle: tr("Continua a guardare", "Continue Watching"),
+            continueWatching: continueWatching?.item,
+            folderTitle: rootURL.map { _ in tr("Apri cartella corsi", "Open Courses Folder") },
+            settingsTitle: tr("Impostazioni…", "Settings…")
         )
         let symbol = menuBarSymbol
         if symbol != lastMenuBarSymbol {
@@ -1806,9 +1905,21 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // `lastRunCourses` only while `courses` is empty: a window-less launch still gets its
         // lines from what the last automatic run fetched, and a loaded list changes nothing.
         let lines = Self.recordingMenuLines(courses: courses.isEmpty ? lastRunCourses : courses, enabledIDs: enabledCourseIDs, summaries: watchSummaries, owner: recordingsOwnerUserID, folders: courseFolders)
-        guard lines != recordingMenuLines else { return }
+        let previous = continueWatching?.item
+        continueWatching = currentContinueWatching()
+        guard lines != recordingMenuLines || previous != continueWatching?.item else { return }
         recordingMenuLines = lines
         refreshMenuBarSnapshot()
+    }
+
+    private func currentContinueWatching() -> (item: ContinueWatchingItem, recording: RecmanRecording)? {
+        guard let owner = recordingsOwnerUserID, selectedSite.university == .polimi,
+              recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults) else { return nil }
+        let visible = RecordingsPresentation.syncedCourses(courses.isEmpty ? lastRunCourses : courses, enabledIDs: enabledCourseIDs)
+        if let recordingsStorage {
+            return recordingsStorage.continueWatching(owner: owner, courses: visible, summaries: watchSummaries)
+        }
+        return RecordingsController.savedContinueWatching(owner: owner, courses: visible, summaries: watchSummaries, defaults: operationDefaults)
     }
 
     /// The menu's recordings lines: the synced courses (`enabledIDs`) in sidebar order (`courses`,
@@ -1886,6 +1997,22 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// where the usual message or "Accedi con Polimi" shows.
     func playNextRecording(_ target: RecordingMenuTarget) {
         let switchOn = recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)
+        if target.recordingID != nil {
+            guard switchOn, target.owner == recordingsOwnerUserID, target == continueWatching?.item.target,
+                  let recording = continueWatching?.recording else { return }
+            if target.key == nil {
+                if !recordings.playLinkedLessonFromMenu(recording, owner: target.owner) {
+                    recordings.selectDestination(.watchlist)
+#if DEBUG
+                    if let showRecordingsPageForTesting { showRecordingsPageForTesting(nil); return }
+#endif
+                    ConfigurationWindowController.shared.show(self, page: .recordings)
+                }
+            } else if !startMenuPlay(recording, owner: target.owner, courseID: target.courseID) {
+                showRecordingsCourse(target.courseID)
+            }
+            return
+        }
         guard let recording = Self.menuPlayRecording(target: target, owner: recordingsOwnerUserID, isPolimi: selectedSite.university == .polimi,
                                                      switchOn: switchOn, enabledIDs: enabledCourseIDs, summaries: watchSummaries) else {
             BeepbarLog.lifecycle.notice("Menu recording click ignored: no longer applies")
@@ -1908,7 +2035,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     nonisolated static func menuPlayRecording(target: RecordingMenuTarget, owner: Int?, isPolimi: Bool, switchOn: Bool,
                                               enabledIDs: Set<Int64>, summaries: [RecmanCourseKey: CourseWatchSummary]) -> RecmanRecording? {
         guard let owner, owner == target.owner, isPolimi, switchOn, enabledIDs.contains(target.courseID),
-              let next = summaries[target.key]?.next, RecordingsController.validatedNext(next, for: target.key) else { return nil }
+              let key = target.key, let next = summaries[key]?.next, RecordingsController.validatedNext(next, for: key) else { return nil }
         return next
     }
 
@@ -1986,7 +2113,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         return MenuBarActionPolicy.action(
             syncActive: isSyncActive,
             recoveryBlocked: recoveryBlocked,
-            hasConflicts: !conflicts.isEmpty,
+            // The dedicated Resolve item owns conflict navigation. Keep Sync Now primary.
+            hasConflicts: false,
             account: account,
             hasRoot: rootURL != nil
         )
@@ -2149,6 +2277,24 @@ enum MaterialsRunEnd: Equatable, Sendable {
         case .retryRecovery: retryRecovery()
         case .openSettings: ConfigurationWindowController.shared.show(self, page: .settings, section: .general)
         case .synchronize: synchronizeNow()
+        }
+    }
+
+    /// Runs on the main actor after an AppKit click. File clicks must still refer to this root
+    /// and a current menu row before the shared Activity opener resolves the tracked path.
+    func performMenuBarCommand(_ command: MenuBarCommand) async {
+        switch command {
+        case .activity:
+            ConfigurationWindowController.shared.show(self, page: .activity)
+        case .conflicts:
+            ConfigurationWindowController.shared.show(self, page: .conflicts)
+        case .settings:
+            ConfigurationWindowController.shared.show(self, page: .settings, section: .general)
+        case .coursesFolder:
+            if let rootURL { fileOpener.reveal(rootURL) }
+        case .file(let root, let id, let name):
+            guard root != nil, root == rootID, menuBarSnapshot.files.contains(where: { $0.command == command }) else { return }
+            await openActivityItem(id: id, name: name, showInFinder: false)
         }
     }
 

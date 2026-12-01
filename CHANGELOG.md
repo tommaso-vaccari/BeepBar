@@ -16,6 +16,8 @@
 
 ### Improved
 
+- The menu bar shows new and updated files from the last sync and gives you shortcuts to resolve conflicts, resume your last unfinished recording, open the courses folder and open Settings. Sync Now uses ⌘R.
+
 - The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.
 - The Watchlist groups lessons by course, with unassigned linked lessons in their own section.
 

@@ -188,41 +188,113 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         Self.build(from: authentication.menuBarSnapshot, into: menu, target: self)
     }
 
-    /// The whole menu, from `snapshot` alone, replacing what `menu` held: status, detail, action,
-    /// Open, separator, Quit. `nonisolated` and
-    /// static for the same reason as `menuNeedsUpdate` (it runs inside that AppKit callback and
-    /// must not touch main-actor state), and so tests can check the item order without a status
-    /// item; `target` is nil there. The three actions keep their `Task { @MainActor in … }` hops.
+    /// Builds the native menu from precomputed values, including all localized text.
     nonisolated static func build(from snapshot: MenuBarSnapshot, into menu: NSMenu, target: StatusItemController?) {
         menu.removeAllItems()
 
-        let titleItem = NSMenuItem()
-        titleItem.title = snapshot.title
-        titleItem.isEnabled = false
-        menu.addItem(titleItem)
+        let header = NSMenuItem(title: snapshot.title, action: nil, keyEquivalent: "")
+        header.attributedTitle = twoLineTitle(snapshot.title, detail: snapshot.detail, bold: true)
+        let color: NSColor = switch snapshot.tone {
+        case .success: .systemGreen
+        case .warning: .systemOrange
+        case .error: .systemRed
+        case .working, .neutral, .paused: .secondaryLabelColor
+        }
+        let configuration = NSImage.SymbolConfiguration(pointSize: 17, weight: .regular)
+            .applying(.init(paletteColors: [color]))
+        header.image = NSImage(systemSymbolName: snapshot.tone.rawValue, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        header.isEnabled = false
+        menu.addItem(header)
 
-        let detailItem = NSMenuItem()
-        detailItem.attributedTitle = NSAttributedString(
-            string: snapshot.detail,
-            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor]
-        )
-        detailItem.isEnabled = false
-        menu.addItem(detailItem)
+        func append(_ title: String, _ action: Selector, key: String = "",
+                    modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = target
+            menu.addItem(item)
+            return item
+        }
 
-        let actionItem = NSMenuItem(title: snapshot.actionTitle, action: #selector(performAction), keyEquivalent: "")
-        actionItem.target = target
-        menu.addItem(actionItem)
+        func command(_ title: String, _ payload: MenuBarCommand, key: String = "",
+                     modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let item = append(title, #selector(selectMenuCommand(_:)), key: key, modifiers: modifiers)
+            item.representedObject = payload
+            return item
+        }
 
-        // Open sits right under the action (Sync now), not at the end of the menu.
-        let openItem = NSMenuItem(title: snapshot.openTitle, action: #selector(openConfiguration), keyEquivalent: "")
-        openItem.target = target
-        menu.addItem(openItem)
-
+        _ = append(snapshot.actionTitle, #selector(performAction), key: snapshot.syncShortcut ? "r" : "")
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: snapshot.quitTitle, action: #selector(quit), keyEquivalent: "")
-        quitItem.target = target
-        menu.addItem(quitItem)
+        if !snapshot.files.isEmpty || snapshot.showAllTitle != nil {
+            menu.addItem(.sectionHeader(title: snapshot.changesTitle))
+            for file in snapshot.files {
+                let item = command(file.name, file.command)
+                if #available(macOS 14.4, *) {
+                    item.subtitle = file.course
+                } else {
+                    item.attributedTitle = twoLineTitle(file.name, detail: file.course)
+                }
+            }
+            if let title = snapshot.showAllTitle {
+                command(title, .activity).attributedTitle = NSAttributedString(
+                    string: title, attributes: [.foregroundColor: NSColor.controlAccentColor]
+                )
+            }
+            menu.addItem(.separator())
+        }
+
+        if let title = snapshot.conflictsTitle {
+            _ = command(title, .conflicts)
+        }
+        if let candidate = snapshot.continueWatching {
+            let item = append(snapshot.continueTitle, #selector(playRecording(_:)))
+            item.representedObject = candidate.target
+            if #available(macOS 14.4, *) {
+                item.subtitle = candidate.label
+            } else {
+                item.attributedTitle = twoLineTitle(snapshot.continueTitle, detail: candidate.label)
+            }
+        }
+        if snapshot.conflictsTitle != nil || snapshot.continueWatching != nil {
+            menu.addItem(.separator())
+        }
+
+        if let title = snapshot.folderTitle {
+            _ = command(title, .coursesFolder, key: "o", modifiers: [.shift, .command])
+        }
+        _ = append(snapshot.openTitle, #selector(openConfiguration), key: "o")
+        _ = command(snapshot.settingsTitle, .settings, key: ",")
+        menu.addItem(.separator())
+        _ = append(snapshot.quitTitle, #selector(quit), key: "q")
+    }
+
+    nonisolated private static func twoLineTitle(_ title: String, detail: String, bold: Bool = false) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: bold ? .bold : .regular)
+        ]
+        if bold { attributes[.foregroundColor] = NSColor.labelColor }
+        let text = NSMutableAttributedString(string: title, attributes: attributes)
+        text.append(NSAttributedString(string: "\n" + detail, attributes: [
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor
+        ]))
+        return text
+    }
+
+    @objc nonisolated func selectMenuCommand(_ sender: NSMenuItem) {
+        let authentication = authentication
+        Self.dispatchMenuCommand(sender.representedObject) { command in
+            await authentication.performMenuBarCommand(command)
+        }
+    }
+
+    /// As with recording clicks, this boundary accepts only a Sendable payload.
+    @discardableResult
+    nonisolated static func dispatchMenuCommand(
+        _ payload: Any?, perform: @escaping @MainActor @Sendable (MenuBarCommand) async -> Void
+    ) -> Task<Void, Never>? {
+        guard let command = payload as? MenuBarCommand else { return nil }
+        return Task { @MainActor in await perform(command) }
     }
 
     /// Not called by `build` since issue #164: the icon popup shows no recordings section.

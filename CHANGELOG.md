@@ -16,6 +16,7 @@
 
 ### Improved
 
+- The menu bar shows new and updated files from the last sync and gives you shortcuts to resolve files that need your attention, resume your last unfinished recording, open the courses folder and open Settings. In the menu, Sync Now also has ⌘R.
 - Attività (Activity) shows conflicts and files moved or removed online under “Da risolvere” (“To resolve”). Use ⌘1–⌘3 for Courses, Activity and Watchlist, respectively. Watchlist is available when Recordings is enabled.
 
 - The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.

@@ -367,6 +367,7 @@ class CountingDefaults: UserDefaults, @unchecked Sendable {
 /// Disk-backed defaults remain in the persistence tests that open separate suite handles.
 final class MemoryCountingDefaults: CountingDefaults, @unchecked Sendable {
     private var values: [String: Any] = [:]
+    private(set) var dataReads: [String: Int] = [:]
 
     static func isolated() -> MemoryCountingDefaults {
         MemoryCountingDefaults(suiteName: FileManager.default.temporaryDirectory.appending(path: "BeepbarMemoryDefaults-\(UUID().uuidString)").path)!
@@ -384,7 +385,10 @@ final class MemoryCountingDefaults: CountingDefaults, @unchecked Sendable {
     override func dictionaryRepresentation() -> [String: Any] { values }
     override func string(forKey key: String) -> String? { values[key] as? String }
     override func stringArray(forKey key: String) -> [String]? { values[key] as? [String] }
-    override func data(forKey key: String) -> Data? { values[key] as? Data }
+    override func data(forKey key: String) -> Data? {
+        dataReads[key, default: 0] += 1
+        return values[key] as? Data
+    }
     override func bool(forKey key: String) -> Bool { (values[key] as? NSNumber)?.boolValue ?? false }
     override func integer(forKey key: String) -> Int { (values[key] as? NSNumber)?.intValue ?? 0 }
     override func double(forKey key: String) -> Double { (values[key] as? NSNumber)?.doubleValue ?? 0 }

@@ -2275,6 +2275,19 @@ struct RecordingsControllerTests {
         restored.turnOff()
     }
 
+    /// Collapse choices belong to the study owner and disappear when study data is forgotten.
+    @Test func collapsedWatchlistResetsForOwnerAndForget() async {
+        defer { cleanUp() }
+        let controller = await readyController()
+        controller.collapsedWatchlistSections.insert("course")
+        world.owner = 99
+        controller.webBeepAccountChanged(to: 99)
+        #expect(controller.collapsedWatchlistSections.isEmpty)
+        controller.collapsedWatchlistSections.insert("course")
+        controller.forgetStudyData()
+        #expect(controller.collapsedWatchlistSections.isEmpty)
+    }
+
     @Test(arguments: [false, true])
     func forgettingStudyDataOnlyErasesTheCurrentAccount(disabled: Bool) async throws {
         defer { cleanUp() }

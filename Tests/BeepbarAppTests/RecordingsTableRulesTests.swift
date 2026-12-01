@@ -7,6 +7,27 @@ import BeepbarCore
 /// section layout). Text is compared through `BilingualText` so both languages are checked
 /// without switching `AppLanguage`. The views only render these results.
 @Suite struct RecordingsTableRulesTests {
+    /// Collapse hides only the chosen section; search temporarily reveals its matching rows.
+    @Test func watchlistVisibilityPreservesCollapseDuringSearch() {
+        struct Row: Identifiable, Equatable { let id: String }
+        let header = RecordingsTableHeader(title: "Course", summary: "1 recording")
+        let sections = [RecordingsTableSection(id: "a", header: header, rows: [Row(id: "1")]),
+                        RecordingsTableSection(id: "b", header: header, rows: [Row(id: "2")])]
+        let collapsed: Set<String> = ["a", "unknown"]
+        #expect(RecordingsPresentation.visibleWatchlistSections(sections, collapsed: [], query: "") == sections)
+        let hidden = RecordingsPresentation.visibleWatchlistSections(sections, collapsed: collapsed, query: "")
+        #expect(hidden[0].rows.isEmpty)
+        #expect(hidden[0].header == header)
+        #expect(hidden[1] == sections[1])
+        #expect(RecordingsPresentation.visibleWatchlistSections(sections, collapsed: collapsed, query: "match") == sections)
+        #expect(RecordingsPresentation.visibleWatchlistSections(sections, collapsed: collapsed, query: "") == hidden)
+        #expect(RecordingsPresentation.visibleWatchlistSections(sections, collapsed: collapsed, query: "  ") == hidden)
+        // Clearing search must clear a selection that becomes invisible again.
+        #expect(RecordingsPresentation.visibleSelection("1", in: sections) == "1")
+        #expect(RecordingsPresentation.visibleSelection("1", in: hidden) == nil)
+        #expect(RecordingsPresentation.visibleSelection("2", in: hidden) == "2")
+    }
+
     private typealias P = RecordingsPresentation
     private typealias WatchRow = RecordingsPresentation.WatchRow
 

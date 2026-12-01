@@ -102,6 +102,17 @@ extension ProbeHostedUI {
             #expect(!sidebar.isCollapsed, "one press must reopen the sidebar")
         }
 
+        /// The Courses toolbar's labels give way before the search field does: pure rule at both
+        /// sides of the threshold (the 820 pt window minimum leaves a 580 pt page, far below it).
+        /// Guards against labels at narrow widths, which pushed "Cerca corsi" into the overflow.
+        @Test func toolbarLabelsNeedRoom() {
+            let limit = HomePage.toolbarLabelsMinimumWidth
+            #expect(!HomePage.showsToolbarLabels(width: limit - 1))
+            #expect(HomePage.showsToolbarLabels(width: limit))
+            #expect(!HomePage.showsToolbarLabels(width: ConfigurationWindowController.contentMinSize.width - 240))
+            #expect(HomePage.showsToolbarLabels(width: ConfigurationWindowController.defaultContentSize.width))
+        }
+
         /// The full navigation sequence exercises the window's chrome at its supported minimum.
         @Test func navigationKeepsContentBelowTitlebarAndSearchInsideWindow() async throws {
             let shell = try await MeasuredShell()

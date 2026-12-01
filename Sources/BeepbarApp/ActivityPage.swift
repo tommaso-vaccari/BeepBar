@@ -74,15 +74,21 @@ struct InertFileOpener: ActivityFileOpening {
 struct ActivityPage: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     let scrollRequest: ActivityScrollRequest?
+    let openedToResolve: Bool
+    let consumeRequest: (ActivityScrollRequest) -> Bool
     @State private var filter = ActivityFilter.all
     @State private var selection: String?
     @State private var rowsCache = DerivedValueCache<RowsInputs, [ActivityTableRow]>()
 
     /// `initialFilter` lets a test host the page already on a filter (the segmented control is
     /// the only other way to change it); the shell always opens on All.
-    init(authentication: WeBeepAuthenticationController, initialFilter: ActivityFilter = .all, scrollRequest: ActivityScrollRequest? = nil) {
+    init(authentication: WeBeepAuthenticationController, initialFilter: ActivityFilter = .all,
+         scrollRequest: ActivityScrollRequest? = nil, openedToResolve: Bool = false,
+         consumeRequest: @escaping (ActivityScrollRequest) -> Bool = { _ in false }) {
         self.authentication = authentication
         self.scrollRequest = scrollRequest
+        self.openedToResolve = openedToResolve
+        self.consumeRequest = consumeRequest
         _filter = State(initialValue: initialFilter)
     }
 
@@ -93,30 +99,16 @@ struct ActivityPage: View {
     }
 
     var body: some View {
-        let pending = PendingChoicesSection.count(conflicts: authentication.conflicts.count, remoteChanges: authentication.remoteChanges.count)
-        let showsPending = PendingChoicesSection.isVisible(pending: pending, filter: filter)
-        let hasBothChoiceGroups = !authentication.conflicts.isEmpty && !authentication.remoteChanges.isEmpty
-        return VStack(spacing: 0) {
-            if !showsPending, let feedback = authentication.conflictChoiceFeedback {
-                PendingChoicesView.feedback(feedback.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-            }
-            // Keep each native scroll view bounded so the Table can virtualize its own rows.
-            VSplitView {
-                if showsPending {
-                    PendingChoicesView(authentication: authentication, scrollRequest: scrollRequest)
-                        // The two native section headers leave less room for actionable rows.
-                        .frame(minHeight: hasBothChoiceGroups ? 300 : 140, idealHeight: 220, maxHeight: 380)
+        ScrollViewReader { proxy in
+            activityContent
+                .onChange(of: scrollRequest, initial: true) { _, request in
+                    guard let request, consumeRequest(request) else { return }
+                    if request.target == .toResolve,
+                       let firstChoiceID = authentication.conflicts.first?.id ?? authentication.remoteChanges.first?.id {
+                        proxy.scrollTo(firstChoiceID, anchor: .top)
+                    }
+                    authentication.refreshConflicts()
                 }
-                lastSync
-                    .frame(minHeight: showsPending ? 150 : 0, maxHeight: .infinity)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: scrollRequest, initial: true) { _, request in
-            if request?.target == .toResolve { authentication.refreshConflicts() }
         }
         .toolbar {
             if authentication.lastSyncSummary?.hasDetail == true {
@@ -130,11 +122,42 @@ struct ActivityPage: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { authentication.refreshConflicts() } label: {
-                    Label(tr("Aggiorna conflitti", "Refresh conflicts"), systemImage: "arrow.clockwise")
+                    Label(tr("Aggiorna file da risolvere", "Refresh files to resolve"), systemImage: "arrow.clockwise")
                 }
-                .help(tr("Aggiorna l’elenco dei conflitti", "Refresh the conflict list"))
+                .help(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
             }
         }
+    }
+
+    /// Stacking the bounded list above the table keeps both in the detail's safe area when choices
+    /// arrive mid-page. The last-sync table keeps its identity as the list appears and disappears.
+    private var activityContent: some View {
+        let showsPending = !authentication.conflicts.isEmpty || !authentication.remoteChanges.isEmpty
+        let hasBothChoiceGroups = !authentication.conflicts.isEmpty && !authentication.remoteChanges.isEmpty
+        return VStack(spacing: 0) {
+            if showsPending {
+                PendingChoicesView(authentication: authentication)
+                    .frame(height: hasBothChoiceGroups ? 300 : 220)
+                Divider()
+            } else {
+                if openedToResolve {
+                    Label(tr("Nessun file da risolvere.", "Nothing to resolve."), systemImage: "checkmark.seal")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                }
+                if let feedback = authentication.conflictChoiceFeedback {
+                    PendingChoicesView.feedback(feedback.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                }
+            }
+            lastSync
+                .frame(maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private var lastSync: some View {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A choice offered for a `RemoteChange` in the Conflicts page.
+/// A choice offered for a `RemoteChange` in Activity’s To resolve section.
 public enum RemoteChangeAction: String, Sendable, Equatable {
     /// `moved`: "Sposta la mia versione nella nuova cartella".
     case moveMine

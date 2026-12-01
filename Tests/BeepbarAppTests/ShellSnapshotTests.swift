@@ -33,7 +33,7 @@ extension ProbeHostedUI {
             try await shell.settle { shell.window.title == "Attività" }
             try await capture("activity")
             shell.router.go(.resolveActivity)
-            try await shell.settle { shell.router.activityScrollRequest?.target == .toResolve }
+            try await shell.settle { shell.router.activityScrollRequest == nil }
             shell.router.go(.settings, section: .general)
             try await shell.settle { shell.window.title == "Generali" }
             try await capture("settings-general")

@@ -26,15 +26,6 @@ struct ShellNavigationTests {
         #expect(ShellPage.home.sidebarBadge(conflicts: 2, remoteChanges: 3) == 0)
     }
 
-    /// The old Conflicts page identity still leads to the pending choices in Activity.
-    @MainActor @Test func oldConflictsPageOpensActivityAtPendingChoices() throws {
-        let oldPage = try #require(ShellPage(rawValue: 2))
-        let router = ShellRouter()
-        router.apply(page: oldPage, section: nil, needsOnboarding: false)
-        #expect(router.page == .activity)
-        #expect(router.activityScrollRequest?.target == .toResolve)
-    }
-
     /// The menu and Courses banner share the resolution route, which can run twice in Activity.
     @MainActor @Test func resolutionRouteScrollsEveryTime() throws {
         let router = ShellRouter()
@@ -43,9 +34,15 @@ struct ShellNavigationTests {
         #expect(router.page == .activity && first.target == .toResolve)
         router.go(.resolveActivity)
         #expect(router.page == .activity && router.activityScrollRequest?.target == .toResolve)
-        #expect(router.activityScrollRequest != first)
-        router.go(.activity)
+        let second = try #require(router.activityScrollRequest)
+        #expect(!router.consumeActivityRequest(first))
+        #expect(router.consumeActivityRequest(second))
+        #expect(!router.consumeActivityRequest(second))
         #expect(router.activityScrollRequest == nil)
+        #expect(router.openedToResolve)
+        router.go(.activity)
+        #expect(router.activityScrollRequest != nil && router.activityScrollRequest?.target == nil)
+        #expect(!router.openedToResolve)
     }
 
     /// Guards "Recordings hidden when disabled": the Watchlist shortcut does nothing without the

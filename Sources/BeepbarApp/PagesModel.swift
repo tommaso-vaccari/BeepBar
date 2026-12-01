@@ -1,7 +1,7 @@
 import Foundation
 import BeepbarCore
 
-// The decisions behind the Courses, Activity and Conflicts pages, kept as pure `nonisolated`
+// The decisions behind the Courses and Activity pages, kept as pure `nonisolated`
 // functions on plain values so Swift Testing covers them without SwiftUI. The pages only draw
 // what these return. Nothing here reads a controller, so a sync progress tick cannot reach it.
 
@@ -401,13 +401,9 @@ enum ShellSubtitle {
     }
 }
 
+/// Counts the choices shown under To resolve and in the Activity badge.
 enum PendingChoicesSection {
     nonisolated static func count(conflicts: Int, remoteChanges: Int) -> Int {
         conflicts + remoteChanges
-    }
-
-    /// Pending choices stay visible under every last-sync filter.
-    nonisolated static func isVisible(pending: Int, filter _: ActivityFilter) -> Bool {
-        pending > 0
     }
 }

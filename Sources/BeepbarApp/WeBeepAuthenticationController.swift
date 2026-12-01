@@ -606,7 +606,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             refreshMenuBarSnapshot()
         }
     }
-    /// Refused or failed choices stay visible on the Conflicts page until the next choice.
+    /// Refused or failed choices stay visible in Activity’s To resolve section until the next choice.
     @Published private(set) var conflictChoiceFeedback: BilingualText?
     /// Login failures belong beside the sign-in button, including during onboarding.
     @Published private(set) var authenticationFeedback: BilingualText?
@@ -1171,7 +1171,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseListFreshness = courses.isEmpty ? .unknown : .current
     }
 
-    /// Stands for the lists a refresh of Conflicts would read from the database, so a hosted page
+    /// Stands for the lists Activity would load from the database, so a hosted page
     /// can be shown (and its buttons pressed) without staging real conflicting files.
     func setConflictsForTesting(_ conflicts: [ConflictRecord], remoteChanges: [RemoteChange] = []) {
         self.conflicts = conflicts
@@ -2154,7 +2154,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// Fills the Corsi page when the window opens: the course list saved at an earlier launch
     /// first, read from disk without waiting for the network, then Moodle's list (#98).
-    @discardableResult func refreshOnWindowOpen() -> Task<Void, Never> {
+    @discardableResult func refreshOnWindowOpen(refreshPendingChoices: Bool = true) -> Task<Void, Never> {
         // A list on its way (signed in, or the launch bootstrap still deciding) and none confirmed
         // on screen: the loading state shows from the first frame, not once the bootstrap and the
         // saved list are done. Signed out or expired, nothing loads, so nothing flashes.
@@ -2185,7 +2185,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             await self.courseLoadTaskForTesting?.value
 #endif
         }
-        refreshConflicts()
+        if refreshPendingChoices { refreshConflicts() }
         return refresh
     }
 

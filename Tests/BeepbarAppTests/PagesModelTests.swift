@@ -207,13 +207,6 @@ struct PagesModelTests {
         #expect(ShellSubtitle.activity(changes: 0, pending: 2) == "2 da risolvere")
     }
 
-    /// The last-sync filter never hides a pending choice, and an empty resolver never appears.
-    @Test(arguments: ActivityFilter.allCases) func pendingChoicesAreVisibleUnderEveryFilter(filter: ActivityFilter) {
-        #expect(!PendingChoicesSection.isVisible(pending: 0, filter: filter))
-        #expect(PendingChoicesSection.isVisible(pending: 1, filter: filter))
-        #expect(PendingChoicesSection.isVisible(pending: 3, filter: filter))
-    }
-
     // MARK: Singular and plural
 
     @Test func oneFileNotUpdatedIsSingularInItalian() {

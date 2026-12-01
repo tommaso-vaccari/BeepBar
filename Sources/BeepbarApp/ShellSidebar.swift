@@ -6,8 +6,8 @@ import BeepbarCore
 /// sections. The account row and gear are pinned under both.
 ///
 /// Navigation goes through the closures the shell passes (`open`, `select`), so that ⌘-number
-/// shortcuts, notification routes and a click here all take the same path (for example Conflicts
-/// always refreshes its list first).
+/// shortcuts, notification routes and a click here all take the same path. Activity refreshes
+/// its pending choices on entry.
 struct ShellSidebar: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController

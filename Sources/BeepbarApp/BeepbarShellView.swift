@@ -76,7 +76,9 @@ struct BeepbarShellView: View {
     @ViewBuilder private var libraryDetail: some View {
         switch shownPage {
         case .home: HomePage(authentication: authentication, open: open)
-        case .activity, .resolveActivity: ActivityPage(authentication: authentication, scrollRequest: router.activityScrollRequest)
+        case .activity, .resolveActivity:
+            ActivityPage(authentication: authentication, scrollRequest: router.activityScrollRequest,
+                         openedToResolve: router.openedToResolve, consumeRequest: router.consumeActivityRequest)
         case .settings: SettingsPage(authentication: authentication, section: shownSection, requestSignOut: { showSignOutConfirmation = true })
         case .recordings: EmptyView()
         }

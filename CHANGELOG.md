@@ -4,7 +4,7 @@
 
 ### New
 
-- A new window layout: Courses, Activity and Conflicts are now native tables and lists (Activity has an All / New / Updated / Problems filter in the toolbar and no “Show more”), with a sidebar with Courses, Activity, Conflicts and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
+- A new window layout: Courses and Activity now use native tables and lists (Activity has an All / New / Updated / Problems filter in the toolbar and no “Show more”), with a sidebar with Courses, Activity and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
 
 - Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.
 
@@ -16,7 +16,7 @@
 
 ### Improved
 
-- Activity now shows the files waiting for your choice in To resolve, replacing the separate Conflicts page. Use ⌘1 for Courses, ⌘2 for Activity and ⌘3 for Watchlist when Recordings is enabled.
+- Attività (Activity) shows conflicts and files moved or removed online under “Da risolvere” (“To resolve”). Use ⌘1–⌘3 for Courses, Activity and Watchlist, respectively. Watchlist is available when Recordings is enabled.
 
 - The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.
 - The Watchlist groups lessons by course, with unassigned linked lessons in their own section.

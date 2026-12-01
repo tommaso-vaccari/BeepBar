@@ -4,10 +4,8 @@ import BeepbarCore
 /// The native pending-choice list above the last sync in Activity.
 struct PendingChoicesView: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
-    let scrollRequest: ActivityScrollRequest?
 
     private var isBusy: Bool { authentication.resolvingConflictID != nil || authentication.resolvingRemoteChangeID != nil }
-    private var firstChoiceID: UUID? { authentication.conflicts.first?.id ?? authentication.remoteChanges.first?.id }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,13 +16,7 @@ struct PendingChoicesView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
             notes
-            ScrollViewReader { proxy in
-                conflictList
-                    .onChange(of: scrollRequest, initial: true) { _, request in
-                        guard request?.target == .toResolve, let firstChoiceID else { return }
-                        proxy.scrollTo(firstChoiceID, anchor: .top)
-                    }
-            }
+            conflictList
         }
     }
 

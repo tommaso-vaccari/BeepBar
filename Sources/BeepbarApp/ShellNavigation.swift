@@ -79,8 +79,9 @@ enum ActivityScrollTarget: Equatable {
     case toResolve
 }
 
+/// A single Activity entry refresh, optionally requesting a scroll to the choices.
 struct ActivityScrollRequest: Equatable {
-    let target: ActivityScrollTarget
+    let target: ActivityScrollTarget?
     private let id = UUID()
 }
 
@@ -152,6 +153,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 @MainActor final class ShellRouter: ObservableObject {
     @Published var page: ShellPage = .home
     @Published private(set) var activityScrollRequest: ActivityScrollRequest?
+    @Published private(set) var openedToResolve = false
     @Published var settingsSection: SettingsSection = .general
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
     /// The page the user was on when Settings opened. Settings is a destination of this window,
@@ -165,12 +167,20 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// not knowing where they are (⌘, and "Open Settings" can arrive with the sidebar collapsed).
     func go(_ target: ShellPage, section: SettingsSection? = nil) {
         let destination = ShellPage.destination(for: target)
-        activityScrollRequest = destination.scrollTarget.map { ActivityScrollRequest(target: $0) }
+        openedToResolve = destination.scrollTarget == .toResolve
+        activityScrollRequest = destination.page == .activity ? ActivityScrollRequest(target: destination.scrollTarget) : nil
         let next = Self.transition(from: page, before: pageBeforeSettings, to: destination.page)
         page = next.page
         pageBeforeSettings = next.before
         if let section { settingsSection = section }
         if target == .settings { columnVisibility = .all }
+    }
+
+    /// A stale view cannot consume a newer route. Clearing the request also survives view rebuilds.
+    func consumeActivityRequest(_ request: ActivityScrollRequest) -> Bool {
+        guard activityScrollRequest == request else { return false }
+        activityScrollRequest = nil
+        return true
     }
 
     func toggleSidebar() {
@@ -209,6 +219,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     func reset() {
         columnVisibility = .all
         activityScrollRequest = nil
+        openedToResolve = false
         page = .home
         settingsSection = .general
         pageBeforeSettings = nil

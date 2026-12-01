@@ -1,6 +1,15 @@
 import SwiftUI
 import BeepbarCore
 
+/// Title and icon when the toolbar has room, the icon alone otherwise. The title stays the
+/// button's accessibility label either way (`.iconOnly` keeps it), and each button keeps its help.
+private struct ToolbarLabelStyle: LabelStyle {
+    let showsTitle: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if showsTitle { Label(configuration).labelStyle(.titleAndIcon) } else { Label(configuration).labelStyle(.iconOnly) }
+    }
+}
+
 /// The Courses page: a native table of the courses, split into the ones that sync and the ones
 /// that do not. Title, subtitle, the automatic-sync menu, Sync Now, refresh and search live in the
 /// window's toolbar (the shell sets the title and subtitle).
@@ -27,6 +36,24 @@ struct HomePage: View {
     @State private var notSyncingExpanded = false
     @State private var showAbandonConfirmation = false
     @State private var sectionsCache = DerivedValueCache<SectionInputs, CourseTableSections>()
+    /// Whether the page is wide enough for the toolbar buttons to carry their titles. A Bool on
+    /// purpose: only crossing the threshold re-evaluates the body, not every pixel of a resize.
+    /// Starts icon-only so the first frame can never push the search field out of the toolbar.
+    @State private var toolbarShowsLabels = false
+
+    /// The toolbar's titled buttons ("Sincronizza ora" / "Ferma", the automatic-sync cadence)
+    /// need room: below this page width they turn icon-only, so the search field never
+    /// falls into the toolbar's overflow menu (it must stay visible at the 820 pt window minimum).
+    ///
+    /// The width measured is the page's (the window minus the sidebar), not the window's: the
+    /// trailing toolbar items share the title bar with the title and subtitle, and a collapsed
+    /// sidebar frees room for the labels while an open one takes it. Chosen empirically on the
+    /// real window with the Italian captions (the longest: "Sincronizza ora", the cadence): with
+    /// titles on, the search field was lost at page widths up to 740 pt (window 980 pt with the
+    /// 240 pt sidebar) and present from 760 pt; 820 pt adds a margin for longer subtitles and
+    /// cadences. Re-measure it if a caption or a toolbar item is added.
+    nonisolated static let toolbarLabelsMinimumWidth: CGFloat = 820
+    nonisolated static func showsToolbarLabels(width: CGFloat) -> Bool { width >= toolbarLabelsMinimumWidth }
 
     /// Everything the two sections depend on, cheap to compare: the cache is asked on every body
     /// evaluation, so an input that walked every file of the last sync would cost a pass per
@@ -51,6 +78,7 @@ struct HomePage: View {
             statusLines(sections: sections)
             content(sections: sections)
         }
+        .onGeometryChange(for: Bool.self) { Self.showsToolbarLabels(width: $0.size.width) } action: { toolbarShowsLabels = $0 }
         // "Not syncing" opens by itself when nothing syncs and then stays open (see
         // `notSyncingLatch`): latch it as soon as that happens, and when the page appears.
         .onAppear { notSyncingExpanded = notSyncingLatched }
@@ -138,7 +166,7 @@ struct HomePage: View {
                 Label(tr("Ferma", "Stop"), systemImage: "stop.fill")
             }
             .buttonStyle(.borderedProminent)
-            .labelStyle(.titleAndIcon)
+            .labelStyle(ToolbarLabelStyle(showsTitle: toolbarShowsLabels))
             .keyboardShortcut(".", modifiers: .command)
             .help(tr("Ferma la sincronizzazione (⌘.)", "Stop syncing (⌘.)"))
         } else {
@@ -146,7 +174,7 @@ struct HomePage: View {
                 Label(tr("Sincronizza ora", "Sync Now"), systemImage: "arrow.triangle.2.circlepath")
             }
             .buttonStyle(.borderedProminent)
-            .labelStyle(.titleAndIcon)
+            .labelStyle(ToolbarLabelStyle(showsTitle: toolbarShowsLabels))
             .keyboardShortcut("r", modifiers: .command)
             .help(authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"))
             .disabled(!authentication.canSynchronize)
@@ -167,7 +195,7 @@ struct HomePage: View {
         } label: {
             Label(automaticCaption, systemImage: "clock")
         }
-        .labelStyle(.titleAndIcon)
+        .labelStyle(ToolbarLabelStyle(showsTitle: toolbarShowsLabels))
         .disabled(authentication.isSyncActive)
         .help(tr("Frequenza del controllo automatico in background", "How often to check automatically in the background"))
     }

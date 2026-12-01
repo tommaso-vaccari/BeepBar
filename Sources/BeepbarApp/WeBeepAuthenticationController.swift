@@ -229,8 +229,8 @@ struct SyncCompletionSummary: Codable, Equatable, Sendable {
         var parts: [String] = []
         if added > 0 { parts.append(added == 1 ? tr("1 nuovo", "1 new") : tr("\(added) nuovi", "\(added) new")) }
         if updated > 0 { parts.append(updated == 1 ? tr("1 aggiornato", "1 updated") : tr("\(updated) aggiornati", "\(updated) updated")) }
-        // Moves are left out on purpose: this text is the menu bar's, and the sync behavior document
-        // (section 7) keeps moves and removals out of the menu bar.
+        // The header counts downloads. The menu's separate Resolve item counts pending choices,
+        // including files moved or removed on Moodle.
         return parts.isEmpty ? tr("Nessuna novità", "Nothing new") : parts.joined(separator: " · ")
     }
 
@@ -369,6 +369,8 @@ enum MenuBarTone: String, Sendable {
     case success = "checkmark.circle.fill"
     case warning = "exclamationmark.triangle.fill"
     case error = "xmark.octagon.fill"
+    case offline = "wifi.slash"
+    case retrying = "clock.arrow.circlepath"
     case working = "arrow.triangle.2.circlepath"
     case neutral = "minus.circle"
     case paused = "pause.circle"
@@ -755,6 +757,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // created later checks the saved session's owner when it reads it.
             guard siteInfo?.userID != oldValue?.userID else { return }
             if oldValue != nil { clearTerminalRuns() }
+            savedMenuResume = nil
             // A recordings follow-up belongs to the account it started for (its owner namespace
             // and keys): another account, or none, stops it and publishes nothing.
             cancelRecordingsFollowUp()
@@ -847,9 +850,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private(set) var menuRebuildCountForTesting = 0
 #endif
     private var database: SyncDatabase?
+    private var continueWatching: (item: ContinueWatchingItem, recording: RecmanRecording)?
+    /// Decoded once for the signed-in owner while Recordings has yet to be created.
+    private var savedMenuResume: (points: RecordingResumePoints, manual: ManualWebexLessons)?
     /// Created on first use (the window, a sign-out), so a launch with the window closed doesn't
     /// read anything for a feature that may be off.
-    private var continueWatching: (item: ContinueWatchingItem, recording: RecmanRecording)?
     private var recordingsStorage: RecordingsController?
     /// Opens or reveals a file clicked in Attività; a fake in tests, so no test opens real apps.
     private let fileOpener: ActivityFileOpening
@@ -974,6 +979,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// see that it was asked for, and for which course (nil: the page as it was), without a
     /// window.
     var showRecordingsPageForTesting: (@MainActor (Int64?) -> Void)?
+    var showMenuBarPageForTesting: (@MainActor (ShellPage) -> Void)?
     private var beforeAutomaticFailureForTesting: (@MainActor () -> Void)?
     private var beforeReconciliationStateForTesting: (@MainActor () async -> Void)?
     /// Whether the last sync result to be encoded was encoded on the main thread; nil until one
@@ -1357,7 +1363,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func waitForCourseLoadForTesting() async { await courseLoadTaskForTesting?.value }
     func waitForRecoveryForTesting() async { await recoveryRetryTask?.value }
 
-    func setRootIDForTesting(_ id: UUID) { rootID = id }
+    func setRootIDForTesting(_ id: UUID?) { rootID = id }
 
     /// Takes the folder lease as `operation`, as a running sync holds it.
     func acquireOperationGateForTesting(_ operation: RootOperation) async throws -> Lease {
@@ -1549,6 +1555,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if let recordingsStorage { return recordingsStorage }
         let controller = makeRecordings()
         recordingsStorage = controller
+        savedMenuResume = nil
         return controller
     }
 
@@ -1805,7 +1812,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     var menuBarActionTitle: String {
         switch menuBarAction {
         case .cancelSync: tr("Annulla sincronizzazione", "Cancel sync")
-        case .openConflicts: tr("Apri conflitti", "Open conflicts")
         case .signIn: accountState == .expired ? tr("Accedi di nuovo", "Sign in again") : tr("Accedi", "Sign in")
         case .retryCredentialStorage: tr("Riprova", "Retry")
         case .retryRecovery: tr("Riprova recupero", "Retry recovery")
@@ -1818,10 +1824,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if paused { return .paused }
         return switch state {
         case .synced: .success
-        case .conflicts, .partial: .warning
-        case .failed, .loginRequired, .needsFolder, .recoveryBlocked: .error
+        case .conflicts: .warning
+        case .partial: .retrying
+        case .failed(let failure): switch failure {
+        case .connectivity: .offline
+        case .serviceUnavailable, .partialSync: .retrying
+        case .authenticationExpired, .incompatibleResponse, .credentialUnavailable, .local: .error
+        }
+        case .recoveryBlocked: .error
         case .starting, .checking, .syncing, .cancelling: .working
-        case .readyUnchecked: .neutral
+        case .readyUnchecked, .loginRequired, .needsFolder: .neutral
         }
     }
 
@@ -1856,6 +1868,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let files = Self.menuBarFiles(summary, root: rootID)
         let changeCount = (summary?.added ?? 0) + (summary?.updated ?? 0)
         let pendingCount = conflicts.count + remoteChanges.count
+        let conflictsTitle: String?
+        if !remoteChanges.isEmpty {
+            conflictsTitle = tr("Risolvi \(pendingCount) file…", "Resolve \(pendingCount) \(englishCount(pendingCount, "file", "files"))…")
+        } else if pendingCount > 0 {
+            conflictsTitle = tr(pendingCount == 1 ? "Risolvi 1 conflitto…" : "Risolvi \(pendingCount) conflitti…",
+                                "Resolve \(pendingCount) \(englishCount(pendingCount, "conflict", "conflicts"))…")
+        } else {
+            conflictsTitle = nil
+        }
         menuBarSnapshot = MenuBarSnapshot(
             title: menuBarTitle,
             detail: menuBarDetail,
@@ -1872,10 +1893,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 "Mostra tutte le \(changeCount) modifiche…",
                 "Show all \(changeCount) \(englishCount(changeCount, "change", "changes"))…"
             ) : nil,
-            conflictsTitle: pendingCount > 0 ? tr(
-                pendingCount == 1 ? "Risolvi 1 conflitto…" : "Risolvi \(pendingCount) conflitti…",
-                "Resolve \(pendingCount) \(englishCount(pendingCount, "Conflict", "Conflicts"))…"
-            ) : nil,
+            conflictsTitle: conflictsTitle,
             continueTitle: tr("Continua a guardare", "Continue Watching"),
             continueWatching: continueWatching?.item,
             folderTitle: rootURL.map { _ in tr("Apri cartella corsi", "Open Courses Folder") },
@@ -1892,11 +1910,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// purpose (a glance), and the window has them all.
     nonisolated static let maxRecordingMenuLines = 10
 
-    /// Rebuilds `recordingMenuLines` from its inputs and refreshes the snapshot when they
-    /// changed. Called from the `didSet` of `courses`, `lastRunCourses`, `enabledCourseIDs`, `courseFolders`,
-    /// `watchSummaries` and `siteInfo` (see the invariant comment on `menuBarSnapshot`). Costs
-    /// nothing when no summary is known (every launch without Recordings), since the pure builder
-    /// returns before any course.
+    /// Recomputes the lines and Continue Watching from the recordings menu inputs.
+    /// The snapshot refreshes only if the visible lines or candidate change.
     private func recordingMenuInputsChanged() {
         if menuRebuildHolds > 0 { menuRebuildPending = true; return }
 #if DEBUG
@@ -1919,7 +1934,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if let recordingsStorage {
             return recordingsStorage.continueWatching(owner: owner, courses: visible, summaries: watchSummaries)
         }
-        return RecordingsController.savedContinueWatching(owner: owner, courses: visible, summaries: watchSummaries, defaults: operationDefaults)
+        if savedMenuResume?.points.owner != owner {
+            let points = RecordingsController.savedResumePoints(owner: owner, defaults: operationDefaults)
+            let manual = points.entries.isEmpty ? ManualWebexLessons()
+                : RecordingsController.savedManualLessons(owner: owner, defaults: operationDefaults)
+            savedMenuResume = (points, manual)
+        }
+        guard let savedMenuResume, !savedMenuResume.points.entries.isEmpty else { return nil }
+        // Only saved next rows carry playable archive metadata before Recordings loads a listing.
+        return RecordingsController.selectContinueWatching(owner: owner, switchOn: true, courses: visible,
+            points: savedMenuResume.points, summaries: watchSummaries, archive: [:], progress: [:], manual: savedMenuResume.manual)
     }
 
     /// The menu's recordings lines: the synced courses (`enabledIDs`) in sidebar order (`courses`,
@@ -1997,11 +2021,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// where the usual message or "Accedi con Polimi" shows.
     func playNextRecording(_ target: RecordingMenuTarget) {
         let switchOn = recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)
-        if target.recordingID != nil {
+        if let recordingID = target.recordingID {
             guard switchOn, target.owner == recordingsOwnerUserID, target == continueWatching?.item.target,
                   let recording = continueWatching?.recording else { return }
             if target.key == nil {
-                if !recordings.playLinkedLessonFromMenu(recording, owner: target.owner) {
+                if !recordings.playLinkedLessonFromMenu(id: recordingID, owner: target.owner) {
                     recordings.selectDestination(.watchlist)
 #if DEBUG
                     if let showRecordingsPageForTesting { showRecordingsPageForTesting(nil); return }
@@ -2110,11 +2134,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         } else {
             account = .connected
         }
+        // The dedicated Resolve item owns conflict navigation. Keep Sync Now primary.
         return MenuBarActionPolicy.action(
             syncActive: isSyncActive,
             recoveryBlocked: recoveryBlocked,
-            // The dedicated Resolve item owns conflict navigation. Keep Sync Now primary.
-            hasConflicts: false,
             account: account,
             hasRoot: rootURL != nil
         )
@@ -2271,7 +2294,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func performMenuBarAction() {
         switch menuBarAction {
         case .cancelSync: cancelSynchronization()
-        case .openConflicts: ConfigurationWindowController.shared.show(self, page: .conflicts)
         case .signIn: startLogin()
         case .retryCredentialStorage: validateConnection()
         case .retryRecovery: retryRecovery()
@@ -2280,12 +2302,19 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    private func showMenuBarActivity() {
+#if DEBUG
+        if let showMenuBarPageForTesting { showMenuBarPageForTesting(.activity); return }
+#endif
+        ConfigurationWindowController.shared.show(self, page: .activity)
+    }
+
     /// Runs on the main actor after an AppKit click. File clicks must still refer to this root
     /// and a current menu row before the shared Activity opener resolves the tracked path.
     func performMenuBarCommand(_ command: MenuBarCommand) async {
         switch command {
         case .activity:
-            ConfigurationWindowController.shared.show(self, page: .activity)
+            showMenuBarActivity()
         case .conflicts:
             ConfigurationWindowController.shared.show(self, page: .conflicts)
         case .settings:
@@ -2293,8 +2322,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         case .coursesFolder:
             if let rootURL { fileOpener.reveal(rootURL) }
         case .file(let root, let id, let name):
-            guard root != nil, root == rootID, menuBarSnapshot.files.contains(where: { $0.command == command }) else { return }
+            guard let root, root == rootID else { return }
+            guard menuBarSnapshot.files.contains(where: { $0.command == .file(root: rootID, id: id, name: name) }) else { return }
             await openActivityItem(id: id, name: name, showInFinder: false)
+            if root == rootID, activityItemProblems[id] != nil { showMenuBarActivity() }
         }
     }
 

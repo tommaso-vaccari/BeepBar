@@ -688,6 +688,8 @@ struct RecordingsListing: Equatable {
     @Published private(set) var study = RecordingsStudyState()
     @Published private(set) var studyProblem: BilingualText?
     private var studyOwner: Int?
+    /// The menu can read one owner's study data before the page loads it.
+    private var savedMenuStudy: (owner: Int, study: RecordingsStudyState, manual: ManualWebexLessons)?
     private var studyLoaded = false
     private var studyUnreadable = false
     nonisolated static func studyKey(owner: Int) -> String { "io.github.tvaccari.beepbar.recordings-study.v1.\(owner)" }
@@ -731,6 +733,7 @@ struct RecordingsListing: Equatable {
         guard !studyLoaded || studyOwner != owner else { return }
         defer { onContinueWatchingChange?() }
         studyLoaded = true
+        savedMenuStudy = nil
         studyOwner = owner
         study = RecordingsStudyState()
         studyProblem = nil
@@ -763,6 +766,7 @@ struct RecordingsListing: Equatable {
         do {
             let data = try PropertyListEncoder().encode(updated)
             defaults.set(data, forKey: Self.studyKey(owner: owner))
+            savedMenuStudy = nil
             study = updated
             onContinueWatchingChange?()
         } catch {
@@ -782,6 +786,7 @@ struct RecordingsListing: Equatable {
         forgetResumePoints()
         defaults.removeObject(forKey: Self.studyKey(owner: owner))
         defaults.removeObject(forKey: Self.manualLessonsKey(owner: owner))
+        savedMenuStudy = nil
         // What enhanced audio remembers about this account's lectures. Never created just for
         // this: an enhancer that was never needed remembers nothing.
         audioEnhancer?.removeAll()
@@ -859,6 +864,7 @@ struct RecordingsListing: Equatable {
         do {
             let data = try PropertyListEncoder().encode(updated)
             defaults.set(data, forKey: Self.manualLessonsKey(owner: owner))
+            savedMenuStudy = nil
             let previous = manualLessons
             manualLessons = updated
             publishManualProgress()
@@ -1136,6 +1142,10 @@ struct RecordingsListing: Equatable {
         let foreignSession = sessionOwner.map { $0 != userID } ?? false
         let unattributedMemory = sessionOwner == nil && (browser != nil || !playbackURLs.isEmpty
             || !watchProgress.known.isEmpty || listings.values.contains { $0.recordings != nil })
+        savedMenuStudy = nil
+        resumePoints = nil
+        resumedRecordings = [:]
+        Self.forgetResumePoints(in: defaults, notOwnedBy: userID)
         loadStudy()
         // Before the session check: an address learned with no Polimi session yet belongs to the
         // account that was signed in then, not to this one.
@@ -1143,9 +1153,6 @@ struct RecordingsListing: Equatable {
             log.notice("Polimi email belongs to another WeBeep account: dropped")
             resetEmail()
         }
-        resumePoints = nil
-        resumedRecordings = [:]
-        Self.forgetResumePoints(in: defaults, notOwnedBy: userID)
         // Before the guard below, which can return: a candidate made for another account must not
         // outlive the change, whether or not a session or memory is dropped (#234). The sign-in
         // delivers the new account's candidate only after this has run (`completeLogin`).
@@ -1424,13 +1431,14 @@ struct RecordingsListing: Equatable {
     }
 
     /// Linked lessons use their normal Webex Play path and never enqueue an archive listing.
-    func playLinkedLessonFromMenu(_ recording: RecmanRecording, owner: Int) -> Bool {
+    func playLinkedLessonFromMenu(id: String, owner: Int) -> Bool {
         guard isEnabled, access == .ready else { return false }
         guard resumeOwner() == owner else { return true }
         loadStudy()
-        guard studyOwner == owner, let lesson = manualLessons.lesson(id: recording.id),
-              lesson.recording == recording, Self.isPartlyWatched(lesson.progress),
-              RecmanURLPolicy.playbackURL(recording.previewURL) != nil else { return false }
+        guard studyOwner == owner, let lesson = manualLessons.lesson(id: id),
+              Self.isPartlyWatched(lesson.progress),
+              RecmanURLPolicy.playbackURL(lesson.link) != nil else { return false }
+        let recording = lesson.recording
         if stillShowing(recording) {
             player?.bringToFront()
         } else {
@@ -1660,6 +1668,7 @@ struct RecordingsListing: Equatable {
         for key in listings.keys { listings[key]?.seenIDs = nil }
         // Before the reset below, which publishes the lessons' (now empty) progress.
         Self.forgetManualProgress(in: defaults)
+        savedMenuStudy = nil
         let forgotten = manualLessons.forgettingProgress()
         if forgotten != manualLessons { manualLessons = forgotten }
         resetWatchProgress()
@@ -2478,17 +2487,22 @@ struct RecordingsListing: Equatable {
         }
     }
 
-    /// Before Recordings has loaded any listing, the stored next rows are the only archive
-    /// summaries carrying both playable metadata and a known unfinished state.
-    static func savedContinueWatching(owner: Int, courses: [RemoteCourseSummary], summaries: [RecmanCourseKey: CourseWatchSummary],
-                                     defaults: UserDefaults) -> (item: ContinueWatchingItem, recording: RecmanRecording)? {
-        let points = savedResumePoints(owner: owner, defaults: defaults)
-        guard !points.entries.isEmpty else { return nil }
-        let manual = defaults.data(forKey: manualLessonsKey(owner: owner)).flatMap {
+    nonisolated static func savedManualLessons(owner: Int, defaults: UserDefaults) -> ManualWebexLessons {
+        defaults.data(forKey: manualLessonsKey(owner: owner)).flatMap {
             try? PropertyListDecoder().decode(ManualWebexLessons.self, from: $0)
         } ?? ManualWebexLessons()
-        return selectContinueWatching(owner: owner, switchOn: true, courses: courses, points: points,
-                                      summaries: summaries, archive: [:], progress: [:], manual: manual)
+    }
+
+    /// Reading the menu must never load the page's study model, which publishes back to the menu.
+    private func studyForMenu(owner: Int) -> (study: RecordingsStudyState, manual: ManualWebexLessons) {
+        if studyOwner == owner { return (study, manualLessons) }
+        if let savedMenuStudy, savedMenuStudy.owner == owner { return (savedMenuStudy.study, savedMenuStudy.manual) }
+        let savedStudy = defaults.data(forKey: Self.studyKey(owner: owner)).flatMap {
+            try? PropertyListDecoder().decode(RecordingsStudyState.self, from: $0)
+        } ?? RecordingsStudyState()
+        let savedManual = Self.savedManualLessons(owner: owner, defaults: defaults)
+        savedMenuStudy = (owner, savedStudy, savedManual)
+        return (savedStudy, savedManual)
     }
 
     func continueWatching(owner: Int, courses: [RemoteCourseSummary], summaries: [RecmanCourseKey: CourseWatchSummary])
@@ -2507,14 +2521,15 @@ struct RecordingsListing: Equatable {
                 if identities.contains(identity) { archive[identity] = recording }
             }
         }
-        for bookmark in study.bookmarks where !bookmark.unavailable && identities.contains(bookmark.id) {
+        let (menuStudy, menuManual) = studyForMenu(owner: owner)
+        for bookmark in menuStudy.bookmarks where !bookmark.unavailable && identities.contains(bookmark.id) {
             if let key = Self.courseKey(of: bookmark.recording), listings[key]?.recordings == nil {
                 archive[bookmark.id] = bookmark.recording
             }
         }
         return Self.selectContinueWatching(owner: owner, switchOn: isEnabled, courses: courses, points: points,
                                            summaries: saved, archive: archive, progress: watchProgress.entries,
-                                           manual: studyOwner == owner ? manualLessons : ManualWebexLessons())
+                                           manual: menuManual)
     }
 
     /// Resume points already store write order. Only candidates with usable playback positions
@@ -3026,6 +3041,10 @@ struct RecordingsListing: Equatable {
             if !saveManualLessons(lessons, owner: owner) { log.error("Couldn't put the linked lessons' done marks back") }
         } else if let data = try? PropertyListEncoder().encode(lessons) {
             defaults.set(data, forKey: Self.manualLessonsKey(owner: owner))
+            if savedMenuStudy?.owner == owner {
+                savedMenuStudy = nil
+                onContinueWatchingChange?()
+            }
         } else {
             log.error("Couldn't put the linked lessons' done marks back")
         }

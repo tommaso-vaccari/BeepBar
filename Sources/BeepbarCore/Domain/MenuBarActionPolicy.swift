@@ -6,7 +6,6 @@ public enum MenuBarAccountCondition: Sendable, Equatable {
 
 public enum MenuBarAction: Sendable, Equatable {
     case cancelSync
-    case openConflicts
     case signIn
     case retryCredentialStorage
     case retryRecovery
@@ -18,7 +17,6 @@ public enum MenuBarActionPolicy {
     public static func action(
         syncActive: Bool,
         recoveryBlocked: Bool,
-        hasConflicts: Bool,
         account: MenuBarAccountCondition,
         hasRoot: Bool
     ) -> MenuBarAction {
@@ -26,7 +24,6 @@ public enum MenuBarActionPolicy {
         // Blocked recovery gates every other root operation (sync, conflict resolution, renames),
         // so retrying it comes before anything that would otherwise need the root.
         if recoveryBlocked { return .retryRecovery }
-        if hasConflicts { return .openConflicts }
         switch account {
         case .loginRequired: return .signIn
         case .credentialUnavailable: return .retryCredentialStorage

@@ -466,7 +466,7 @@ struct RecordingsMenuBarTests {
             if #available(macOS 14.4, *) { #expect(menu.items[4].subtitle == "Analisi") }
             if count > 3 {
                 #expect(menu.items[7].representedObject as? MenuBarCommand == .activity)
-                #expect(menu.items[7].attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .controlAccentColor)
+                #expect(menu.items[7].attributedTitle == nil)
             }
         }
         controller.setSyncStateForTesting(.synced(syncSummary(0)))
@@ -486,10 +486,12 @@ struct RecordingsMenuBarTests {
             detectedAt: Date(), status: .open)
         controller.setConflictsForTesting([conflict])
         #expect(controller.menuBarSnapshot.conflictsTitle == "Risolvi 1 conflitto…")
+        controller.setConflictsForTesting([], remoteChanges: [pending])
+        #expect(controller.menuBarSnapshot.conflictsTitle == "Risolvi 1 file…")
         controller.setConflictsForTesting([conflict], remoteChanges: [pending])
         let menu = renderedMenu(controller)
         #expect(menu.items[1].title == "Sincronizza ora" && menu.items[1].keyEquivalent == "r")
-        #expect(menuTitles(menu).dropFirst(2).prefix(3) == ["—", "Risolvi 2 conflitti…", "—"])
+        #expect(menuTitles(menu).dropFirst(2).prefix(3) == ["—", "Risolvi 2 file…", "—"])
         #expect(menu.items[3].representedObject as? MenuBarCommand == .conflicts)
         controller.setConflictsForTesting([])
         #expect(controller.menuBarSnapshot.conflictsTitle == nil)
@@ -503,13 +505,19 @@ struct RecordingsMenuBarTests {
             (.checking, .working, "arrow.triangle.2.circlepath"),
             (.syncing, .working, "arrow.triangle.2.circlepath"),
             (.cancelling, .working, "arrow.triangle.2.circlepath"),
-            (.loginRequired, .error, "xmark.octagon.fill"),
-            (.needsFolder, .error, "xmark.octagon.fill"),
-            (.failed(.connectivity), .error, "xmark.octagon.fill"),
+            (.loginRequired, .neutral, "minus.circle"),
+            (.needsFolder, .neutral, "minus.circle"),
+            (.failed(.connectivity), .offline, "wifi.slash"),
+            (.failed(.serviceUnavailable), .retrying, "clock.arrow.circlepath"),
+            (.failed(.partialSync), .retrying, "clock.arrow.circlepath"),
+            (.failed(.authenticationExpired), .error, "xmark.octagon.fill"),
+            (.failed(.credentialUnavailable), .error, "xmark.octagon.fill"),
+            (.failed(.incompatibleResponse), .error, "xmark.octagon.fill"),
+            (.failed(.local(BilingualText("Errore locale", "Local error"))), .error, "xmark.octagon.fill"),
             (.recoveryBlocked, .error, "xmark.octagon.fill"),
             (.readyUnchecked, .neutral, "minus.circle"),
             (.synced(summary), .success, "checkmark.circle.fill"),
-            (.partial(summary), .warning, "exclamationmark.triangle.fill"),
+            (.partial(summary), .retrying, "clock.arrow.circlepath"),
             (.conflicts(1, summary), .warning, "exclamationmark.triangle.fill")
         ]
         for (state, tone, symbol) in states {
@@ -579,7 +587,8 @@ struct RecordingsMenuBarTests {
         await settle("first lecture starts") { player.plays.count == 1 }
         player.pause(at: 60)
         await controller.recordings.settleWatchProgress()
-        #expect(controller.menuBarSnapshot.continueWatching?.target.recordingID == "a")
+        let oldTarget = try #require(controller.menuBarSnapshot.continueWatching?.target)
+        #expect(oldTarget.recordingID == "a")
 
         controller.recordings.play(b)
         await settle("second lecture starts") { player.plays.count == 2 }
@@ -589,11 +598,23 @@ struct RecordingsMenuBarTests {
         #expect((item.representedObject as? RecordingMenuTarget)?.recordingID == "b")
         #expect(item.action == #selector(StatusItemController.playRecording(_:)))
         if #available(macOS 14.4, *) { #expect(item.subtitle == "Lezione b") }
+        StatusItemController.dispatchRecordingClick(oldTarget, to: controller)
+        await drainTasks()
+        #expect(browser.streamCalls == ["stream a", "stream b"])
+        #expect(player.plays.count == 2 && player.broughtToFront == 0 && pages.courses.isEmpty)
+
         let refreshed = controller.menuSnapshotRefreshCountForTesting
+        let rebuilt = controller.menuRebuildCountForTesting
+        let onChange = controller.recordings.onContinueWatchingChange
+        var menuChanges = 0
+        controller.recordings.onContinueWatchingChange = { menuChanges += 1; onChange?() }
         player.tick(at: 150)
         player.tick(at: 180)
         await controller.recordings.settleWatchProgress()
         #expect(controller.menuSnapshotRefreshCountForTesting == refreshed)
+        #expect(controller.menuRebuildCountForTesting == rebuilt)
+        #expect(menuChanges == 0)
+        controller.recordings.onContinueWatchingChange = onChange
         #expect(controller.menuBarSnapshot.continueWatching?.target.recordingID == "b")
 
         player.close()
@@ -607,10 +628,7 @@ struct RecordingsMenuBarTests {
         #expect(controller.menuBarSnapshot.continueWatching == nil)
     }
 
-    /// A cold linked-lesson click resumes through normal Webex Play without querying the archive.
-    @Test func menuRedesignIncludesAStartedLinkedLesson() async throws {
-        defer { try? FileManager.default.removeItem(at: root) }
-        let defaults = MemoryCountingDefaults.isolated()
+    private func seedLinkedLesson(in defaults: UserDefaults) throws -> ManualWebexLesson {
         var manual = ManualWebexLessons()
         var lesson = try manual.add(link: "https://politecnicomilano.webex.com/ldr.php?RCID=linked",
                                     title: "Seminario", courseName: "")
@@ -620,12 +638,20 @@ struct RecordingsMenuBarTests {
         var points = RecordingResumePoints(owner: 7)
         points.apply(.remember(90), for: RecordingsStudyState.identity(lesson.recording))
         defaults.set(try PropertyListEncoder().encode(points), forKey: RecordingsController.resumePointsKey)
+        return lesson
+    }
 
+    /// A linked lesson resumes via Webex Play even if its duration changed after drawing the item.
+    @Test(arguments: [false, true])
+    func menuRedesignIncludesAStartedLinkedLesson(learnDuration: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaults = MemoryCountingDefaults.isolated()
+        let lesson = try seedLinkedLesson(in: defaults)
         try store.save(RecmanSessionCodec.encode([FakeRecmanBrowser.cookie("SSO_LOGIN")], ownerUserID: 7))
         let browser = FakeRecmanBrowser()
         let player = FakeRecordingPlayer()
         let pages = PageRequests()
-        browser.streamResults[lesson.id] = [.success(stream("linked"))]
+        browser.streamResults[lesson.id] = Array(repeating: .success(stream("linked")), count: learnDuration ? 2 : 1)
         let controller = try await signedIn(defaults: defaults, browser: browser)
         controller.recordingsPlayerForTesting = { player }
         controller.showRecordingsPageForTesting = { pages.courses.append($0) }
@@ -633,12 +659,86 @@ struct RecordingsMenuBarTests {
         #expect(candidate.label == "Seminario" && candidate.target.key == nil)
         #expect(candidate.target.recordingID == lesson.id)
         #expect(controller.recordingsIfCreated == nil)
+        if learnDuration {
+            let recordings = controller.recordings
+            recordings.selectDestination(.watchlist)
+            let rebuilds = controller.menuRebuildCountForTesting
+            recordings.play(lesson.recording)
+            await settle("ordinary Play learns the lesson's duration") { player.plays.count == 1 }
+            #expect(recordings.manualLessons.lesson(id: lesson.id)?.durationSeconds == 6_000)
+            player.isReady = false
+            player.close()
+            #expect(controller.menuRebuildCountForTesting == rebuilds)
+        }
+        let playsBeforeClick = player.plays.count
         StatusItemController.dispatchRecordingClick(candidate.target, to: controller)
-        #expect(controller.recordingsIfCreated == nil)
-        await settle("linked lesson resumes") { player.plays.count == 1 }
-        #expect(player.plays.first?.recordingID == lesson.id && player.plays.first?.startAt == 90)
+        #expect(player.plays.count == playsBeforeClick)
+        await settle("linked lesson resumes") { player.plays.count == playsBeforeClick + 1 }
+        #expect(player.plays.last?.recordingID == lesson.id && player.plays.last?.startAt == 90)
         #expect(browser.listCalls.isEmpty && pages.courses.isEmpty)
         controller.recordingsIfCreated?.turnOff()
+    }
+
+    /// Cold and existing-controller menu rebuilds reuse the saved inputs before study loads.
+    @Test func menuRedesignCachesSavedResumeAndStudyBeforeThePageLoads() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaults = MemoryCountingDefaults.isolated()
+        let lesson = try seedLinkedLesson(in: defaults)
+        let manualKey = RecordingsController.manualLessonsKey(owner: 7)
+        let resumeKey = RecordingsController.resumePointsKey
+        let studyKey = RecordingsController.studyKey(owner: 7)
+        let controller = try await signedIn(defaults: defaults)
+        #expect(controller.menuBarSnapshot.continueWatching?.target.recordingID == lesson.id)
+        let coldReads = defaults.dataReads
+        select([11], on: controller)
+        select([12], on: controller)
+        #expect(defaults.dataReads[manualKey] == coldReads[manualKey])
+        #expect(defaults.dataReads[resumeKey] == coldReads[resumeKey])
+
+        let recordings = controller.recordings
+        #expect(recordings.manualLessons.lessons.isEmpty)
+        select([11], on: controller)
+        #expect(controller.menuBarSnapshot.continueWatching?.target.recordingID == lesson.id)
+        #expect(recordings.manualLessons.lessons.isEmpty, "menu reads must not publish the page's study model")
+        let warmReads = defaults.dataReads
+        #expect(warmReads[studyKey] == 1)
+        select([12], on: controller)
+        #expect(defaults.dataReads[manualKey] == warmReads[manualKey])
+        #expect(defaults.dataReads[resumeKey] == warmReads[resumeKey])
+        #expect(defaults.dataReads[studyKey] == warmReads[studyKey])
+
+        recordings.forgetStudyData()
+        #expect(controller.menuBarSnapshot.continueWatching == nil)
+        select([11], on: controller)
+        #expect(controller.menuBarSnapshot.continueWatching == nil)
+    }
+
+    /// The old Continue Watching item does nothing after logout or a direct account switch.
+    @Test(arguments: [false, true])
+    func menuRedesignClearsContinueWatchingWhenTheAccountLeaves(signOut: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaults = MemoryCountingDefaults.isolated()
+        let linked = try seedLinkedLesson(in: defaults)
+        let browser = FakeRecmanBrowser()
+        browser.streamResults[linked.id] = [.success(stream("linked"))]
+        let player = FakeRecordingPlayer()
+        let pages = PageRequests()
+        let controller = try await signedIn(defaults: defaults, browser: browser)
+        controller.recordingsPlayerForTesting = { player }
+        controller.showRecordingsPageForTesting = { pages.courses.append($0) }
+        let oldTarget = try #require(controller.menuBarSnapshot.continueWatching?.target)
+        if signOut {
+            controller.signOut()
+            #expect(controller.recordingsOwnerUserID == nil)
+        } else {
+            await signIn(controller, as: 9)
+            #expect(controller.recordingsOwnerUserID == 9)
+        }
+        #expect(controller.menuBarSnapshot.continueWatching == nil)
+        StatusItemController.dispatchRecordingClick(oldTarget, to: controller)
+        await drainTasks()
+        #expect(browser.calls.isEmpty && player.plays.isEmpty && pages.courses.isEmpty)
+        await controller.recordingsIfCreated?.settleSessionFile()
     }
 
     /// The complete native item layout can be inspected without presenting the menu.

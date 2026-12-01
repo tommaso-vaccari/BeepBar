@@ -188,7 +188,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         Self.build(from: authentication.menuBarSnapshot, into: menu, target: self)
     }
 
-    /// Builds the native menu from precomputed values, including all localized text.
+    /// Builds the native menu inside AppKit's callback, using only precomputed snapshot values.
+    /// Never touch main-actor state here. The actions keep their `Task { @MainActor in … }` hops
+    /// so AppKit's callbacks can't trigger the executor check that crashed after wake (#30, #31).
     nonisolated static func build(from snapshot: MenuBarSnapshot, into menu: NSMenu, target: StatusItemController?) {
         menu.removeAllItems()
 
@@ -198,7 +200,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .success: .systemGreen
         case .warning: .systemOrange
         case .error: .systemRed
-        case .working, .neutral, .paused: .secondaryLabelColor
+        case .working, .neutral, .paused, .offline, .retrying: .secondaryLabelColor
         }
         let configuration = NSImage.SymbolConfiguration(pointSize: 17, weight: .regular)
             .applying(.init(paletteColors: [color]))
@@ -237,9 +239,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 }
             }
             if let title = snapshot.showAllTitle {
-                command(title, .activity).attributedTitle = NSAttributedString(
-                    string: title, attributes: [.foregroundColor: NSColor.controlAccentColor]
-                )
+                _ = command(title, .activity)
             }
             menu.addItem(.separator())
         }
@@ -275,12 +275,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         ]
         if bold { attributes[.foregroundColor] = NSColor.labelColor }
         let text = NSMutableAttributedString(string: title, attributes: attributes)
-        text.append(NSAttributedString(string: "\n" + detail, attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor
-        ]))
+        var detailAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11)]
+        if bold { detailAttributes[.foregroundColor] = NSColor.secondaryLabelColor }
+        text.append(NSAttributedString(string: "\n" + detail, attributes: detailAttributes))
         return text
     }
 
+    /// Reads only the item's Sendable payload in the AppKit callback. Never mark this
+    /// `@MainActor` or replace the hop with `DispatchQueue.main.async` (#30, #31).
     @objc nonisolated func selectMenuCommand(_ sender: NSMenuItem) {
         let authentication = authentication
         Self.dispatchMenuCommand(sender.representedObject) { command in
@@ -288,7 +290,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// As with recording clicks, this boundary accepts only a Sendable payload.
+    /// Drops unrecognized payloads and delivers valid menu commands through the main-actor hop.
+    /// Tests use the returned task to observe delivery without presenting a menu.
     @discardableResult
     nonisolated static func dispatchMenuCommand(
         _ payload: Any?, perform: @escaping @MainActor @Sendable (MenuBarCommand) async -> Void

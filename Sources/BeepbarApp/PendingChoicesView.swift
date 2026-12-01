@@ -1,44 +1,30 @@
 import SwiftUI
 import BeepbarCore
 
-/// The single conflict resolver: both the shell tab and the menu bar's "Apri conflitti"
-/// action land here. One native list with two sections; the resolution calls are the ones the
-/// cards made, untouched. The title and the "N to resolve" subtitle live in the window's
-/// toolbar (set by the shell), the refresh button too.
-///
-/// Observation: the page observes the controller (conflict lists, which one is resolving) and
-/// nothing finer. Rows are plain values with closures for the actions; a sync progress tick never
-/// reaches this page, since it observes no progress store.
-struct ConflictsPage: View {
+/// The native pending-choice list above the last sync in Activity.
+struct PendingChoicesView: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
 
-    private var pendingCount: Int { authentication.conflicts.count + authentication.remoteChanges.count }
     private var isBusy: Bool { authentication.resolvingConflictID != nil || authentication.resolvingRemoteChangeID != nil }
 
     var body: some View {
         VStack(spacing: 0) {
-            // Above both states: the feedback of the last choice (a resolution that left nothing
-            // pending, or failed) must stay readable when the list has just become empty.
+            Text(tr("Da risolvere", "To resolve"))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
             notes
-            if pendingCount == 0 {
-                ContentUnavailableView {
-                    Label(tr("Nessun conflitto aperto", "No open conflicts"), systemImage: "checkmark.seal")
-                } description: {
-                    Text(tr("Se lo stesso file cambia sia sul Mac sia su \(authentication.selectedSite.platformName), potrai scegliere qui quale versione tenere.", "If the same file changes both on your Mac and on \(authentication.selectedSite.platformName), you can choose here which version to keep."))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                conflictList
-            }
+            conflictList
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { authentication.refreshConflicts() } label: {
-                    Label(tr("Aggiorna conflitti", "Refresh conflicts"), systemImage: "arrow.clockwise")
-                }
-                .help(tr("Aggiorna l’elenco dei conflitti", "Refresh the conflict list"))
-            }
-        }
+    }
+
+    /// Keep a refused choice readable even if refreshing the list removed its entry.
+    static func feedback(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(.callout)
+            .foregroundStyle(.orange)
     }
 
     /// The standing guarantee and the feedback of the last choice, as slim lines above the list.
@@ -48,9 +34,7 @@ struct ConflictsPage: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
             if let feedback = authentication.conflictChoiceFeedback {
-                Label(feedback.text, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
+                Self.feedback(feedback.text)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

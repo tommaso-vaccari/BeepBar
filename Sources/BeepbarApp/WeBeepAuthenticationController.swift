@@ -136,7 +136,7 @@ enum AppSyncState: Equatable {
         case .syncing: tr("I file locali non vengono mai sovrascritti senza una scelta.", "Local files are never overwritten without your choice.")
         case .cancelling: tr("I file incompleti non verranno installati.", "Incomplete files won't be installed.")
         case .synced(let summary): summary.detail
-        case .conflicts(_, let summary): summary?.conflictDetail ?? tr("Scegli quale versione mantenere nella sezione Conflitti.", "Choose which version to keep in the Conflicts section.")
+        case .conflicts(_, let summary): summary?.conflictDetail ?? tr("Scegli quale versione mantenere in Attività, sotto Da risolvere.", "Choose which version to keep under To resolve in Activity.")
         case .partial(let summary): summary.partialDetail
         case .failed(let failure): failure.detail
         case .recoveryBlocked: tr("Il recupero locale non è stato completato. Riprova dal menu o scegli un'altra cartella.", "Local recovery wasn't completed. Retry from the menu or choose another folder.")
@@ -234,7 +234,7 @@ struct SyncCompletionSummary: Codable, Equatable, Sendable {
         return parts.isEmpty ? tr("Nessuna novità", "Nothing new") : parts.joined(separator: " · ")
     }
 
-    var conflictDetail: String { detail + tr(" Apri Conflitti per scegliere quale versione mantenere.", " Open Conflicts to choose which version to keep.") }
+    var conflictDetail: String { detail + tr(" Apri Attività e scegli quale versione mantenere sotto Da risolvere.", " Open Activity and choose which version to keep under To resolve.") }
     var partialDetail: String {
         let failedCourses = perCourse.filter { $0.courseFailure != nil }.count
         return SyncCopy.partialDetail(failedFiles: max(0, failures - failedCourses), failedCourses: failedCourses)
@@ -347,7 +347,7 @@ extension CourseSyncCount {
     var updatedLabel: String { updated == 1 ? tr("1 aggiornato", "1 updated") : tr("\(updated) aggiornati", "\(updated) updated") }
     var movedLabel: String { moved == 1 ? tr("1 spostato", "1 moved") : tr("\(moved) spostati", "\(moved) moved") }
     var keptInPlace: Int { movedItems.count - moved }
-    var keptInPlaceLabel: String { keptInPlace == 1 ? tr("1 da scegliere in Conflitti", "1 to decide in Conflicts") : tr("\(keptInPlace) da scegliere in Conflitti", "\(keptInPlace) to decide in Conflicts") }
+    var keptInPlaceLabel: String { keptInPlace == 1 ? tr("1 da scegliere in Attività", "1 to decide in Activity") : tr("\(keptInPlace) da scegliere in Attività", "\(keptInPlace) to decide in Activity") }
 }
 
 enum AccountState: Equatable {
@@ -650,7 +650,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             refreshMenuBarSnapshot()
         }
     }
-    /// Refused or failed choices stay visible on the Conflicts page until the next choice.
+    /// Refused or failed choices stay visible in Activity’s To resolve section until the next choice.
     @Published private(set) var conflictChoiceFeedback: BilingualText?
     /// Login failures belong beside the sign-in button, including during onboarding.
     @Published private(set) var authenticationFeedback: BilingualText?
@@ -721,7 +721,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet { refreshMenuBarSnapshot() }
     }
     @Published private(set) var resolvingConflictID: UUID?
-    /// Files Moodle moved or removed that wait for the user's choice in Conflicts.
+    /// Files Moodle moved or removed that wait for the user's choice in Activity.
     @Published private(set) var remoteChanges: [RemoteChange] = [] {
         didSet { if remoteChanges.count != oldValue.count { refreshMenuBarSnapshot() } }
     }
@@ -1222,7 +1222,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseListFreshness = courses.isEmpty ? .unknown : .current
     }
 
-    /// Stands for the lists a refresh of Conflicts would read from the database, so a hosted page
+    /// Stands for the lists Activity would load from the database, so a hosted page
     /// can be shown (and its buttons pressed) without staging real conflicting files.
     func setConflictsForTesting(_ conflicts: [ConflictRecord], remoteChanges: [RemoteChange] = []) {
         self.conflicts = conflicts
@@ -2302,11 +2302,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    private func showMenuBarActivity() {
+    private func showMenuBarPage(_ page: ShellPage) {
 #if DEBUG
-        if let showMenuBarPageForTesting { showMenuBarPageForTesting(.activity); return }
+        if let showMenuBarPageForTesting { showMenuBarPageForTesting(page); return }
 #endif
-        ConfigurationWindowController.shared.show(self, page: .activity)
+        ConfigurationWindowController.shared.show(self, page: page)
     }
 
     /// Runs on the main actor after an AppKit click. File clicks must still refer to this root
@@ -2314,9 +2314,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func performMenuBarCommand(_ command: MenuBarCommand) async {
         switch command {
         case .activity:
-            showMenuBarActivity()
+            showMenuBarPage(.activity)
         case .conflicts:
-            ConfigurationWindowController.shared.show(self, page: .conflicts)
+            showMenuBarPage(.resolveActivity)
         case .settings:
             ConfigurationWindowController.shared.show(self, page: .settings, section: .general)
         case .coursesFolder:
@@ -2325,13 +2325,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
             guard let root, root == rootID else { return }
             guard menuBarSnapshot.files.contains(where: { $0.command == .file(root: rootID, id: id, name: name) }) else { return }
             await openActivityItem(id: id, name: name, showInFinder: false)
-            if root == rootID, activityItemProblems[id] != nil { showMenuBarActivity() }
+            if root == rootID, activityItemProblems[id] != nil { showMenuBarPage(.activity) }
         }
     }
 
     /// Fills the Corsi page when the window opens: the course list saved at an earlier launch
     /// first, read from disk without waiting for the network, then Moodle's list (#98).
-    @discardableResult func refreshOnWindowOpen() -> Task<Void, Never> {
+    @discardableResult func refreshOnWindowOpen(refreshPendingChoices: Bool = true) -> Task<Void, Never> {
         // A list on its way (signed in, or the launch bootstrap still deciding) and none confirmed
         // on screen: the loading state shows from the first frame, not once the bootstrap and the
         // saved list are done. Signed out or expired, nothing loads, so nothing flashes.
@@ -2362,7 +2362,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             await self.courseLoadTaskForTesting?.value
 #endif
         }
-        refreshConflicts()
+        if refreshPendingChoices { refreshConflicts() }
         return refresh
     }
 
@@ -2969,7 +2969,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
             guard rootID == expectedRootID, hasStoredCredential, accountState != .expired, !isSyncActive else { return }
             conflicts = pending.conflicts
             remoteChanges = pending.changes
-            if !conflicts.isEmpty { setSyncState(.conflicts(conflicts.count, nil)) }
+            // Refreshing choices in Activity must leave its last-sync table available.
+            if !conflicts.isEmpty { setSyncState(.conflicts(conflicts.count, lastSyncSummary)) }
             else if case .conflicts = syncState { await restorePersistedSyncState() }
         } catch {
             guard rootID == expectedRootID, hasStoredCredential, accountState != .expired, !isSyncActive else { return }

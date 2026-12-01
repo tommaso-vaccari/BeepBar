@@ -2,7 +2,7 @@ import Foundation
 
 /// A tracked file that Moodle moved, removed, or deleted and uploaded again, in a way Beepbar will
 /// not settle on its own because it could cost the user something (see "Il professore riorganizza
-/// o rimuove materiali" in `docs/sync-behavior.en.md`). It waits in the Conflicts page until the
+/// o rimuove materiali" in `docs/sync-behavior.en.md`). It waits in Activity’s To resolve section until the
 /// user chooses.
 ///
 /// Entries are derived state: every sync that reads a course recomputes the entries that course

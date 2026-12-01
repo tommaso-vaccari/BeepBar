@@ -428,8 +428,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             appearanceTrace = PerformanceTrace.shared.begin("ui.configurationWindow", category: .ui)
         }
         // Onboarding ignores the page (it shows onboarding anyway), and keeping it would land the user
-        // on, say, Conflitti once onboarding ends instead of Corsi.
+        // on, say, Activity once onboarding ends instead of Corsi.
         router.apply(page: page, section: section, needsOnboarding: authentication.needsOnboarding)
+        // An Activity route owns its refresh, and window layout can consume it before we return.
+        let refreshPendingChoices = router.activityScrollRequest == nil
         // Activate before ordering the window in: with macOS 14+ cooperative activation the
         // deprecated `activate(ignoringOtherApps:)` is ignored, which left the window open but
         // inactive, so the first click only activated the app and seemed to do nothing.
@@ -460,7 +462,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             self.window = window
             window.makeKeyAndOrderFront(nil)
         }
-        authentication.refreshOnWindowOpen()
+        authentication.refreshOnWindowOpen(refreshPendingChoices: refreshPendingChoices)
     }
 
     /// Builds the window `show` opens, apart from its delegate and saved frame, so tests can host

@@ -102,6 +102,17 @@ extension ProbeHostedUI {
             #expect(!sidebar.isCollapsed, "one press must reopen the sidebar")
         }
 
+        /// The Courses toolbar's labels give way before the search field does: pure rule at both
+        /// sides of the threshold (the 820 pt window minimum leaves a 580 pt page, far below it).
+        /// Guards against labels at narrow widths, which pushed "Cerca corsi" into the overflow.
+        @Test func toolbarLabelsNeedRoom() {
+            let limit = HomePage.toolbarLabelsMinimumWidth
+            #expect(!HomePage.showsToolbarLabels(width: limit - 1))
+            #expect(HomePage.showsToolbarLabels(width: limit))
+            #expect(!HomePage.showsToolbarLabels(width: ConfigurationWindowController.contentMinSize.width - 240))
+            #expect(HomePage.showsToolbarLabels(width: ConfigurationWindowController.defaultContentSize.width))
+        }
+
         /// The full navigation sequence exercises the window's chrome at its supported minimum.
         @Test func navigationKeepsContentBelowTitlebarAndSearchInsideWindow() async throws {
             let shell = try await MeasuredShell()
@@ -128,14 +139,14 @@ extension ProbeHostedUI {
                 try await check("Watchlist", search: "Cerca lezioni o corsi")
                 shell.router.go(.activity)
                 try await check("Attività")
-                shell.router.go(.conflicts)
-                try await check("Conflitti")
+                shell.router.go(.resolveActivity)
+                try await check("Attività")
                 for section in SettingsSection.visible(isPolimi: true) {
                     shell.router.go(.settings, section: section)
                     try await check(section.title)
                 }
                 shell.router.closeSettings(showsRecordings: true)
-                try await check("Conflitti")
+                try await check("Attività")
             }
 
             func check(_ title: String, search prompt: String? = nil) async throws {
@@ -349,7 +360,7 @@ extension ProbeHostedUI {
 }
 
 @MainActor final class MeasuredShell {
-    private let fixture: UIFixture
+    let fixture: UIFixture
     let window: ConfigurationWindow
     let router = ShellRouter()
     var authentication: WeBeepAuthenticationController { fixture.controller }

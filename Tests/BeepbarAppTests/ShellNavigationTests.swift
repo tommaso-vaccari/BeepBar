@@ -9,30 +9,55 @@ import BeepbarCore
 /// the account row says. Tests run with the Italian default (`AppLanguage.current` is never
 /// switched here).
 struct ShellNavigationTests {
-    @Test func numberedShortcutsOpenTheirPages() {
-        #expect(ShellPage.shortcutTarget(digit: 1, showsRecordings: false) == .page(.home))
-        #expect(ShellPage.shortcutTarget(digit: 2, showsRecordings: false) == .page(.activity))
-        #expect(ShellPage.shortcutTarget(digit: 3, showsRecordings: false) == .page(.conflicts))
-        #expect(ShellPage.shortcutTarget(digit: 4, showsRecordings: true) == .watchlist)
-        #expect(ShellPage.shortcutTarget(digit: 5, showsRecordings: true) == nil)
+    /// The three shortcuts keep their destinations with either Recordings setting.
+    @Test(arguments: [false, true]) func numberedShortcutsOpenTheirPages(showsRecordings: Bool) {
+        #expect(ShellPage.shortcutTarget(digit: 1, showsRecordings: showsRecordings) == .page(.home))
+        #expect(ShellPage.shortcutTarget(digit: 2, showsRecordings: showsRecordings) == .page(.activity))
+        #expect(ShellPage.shortcutTarget(digit: 3, showsRecordings: showsRecordings) == (showsRecordings ? .watchlist : nil))
+        #expect(ShellPage.shortcutTarget(digit: 4, showsRecordings: showsRecordings) == nil)
+    }
+
+    /// The Library contains Activity once, and its badge includes both kinds of pending choice.
+    @Test func activityBadgeCountsConflictsAndRemoteChanges() {
+        #expect(ShellPage.libraryPages == [.home, .activity])
+        #expect(ShellPage.activity.sidebarBadge(conflicts: 2, remoteChanges: 3) == 5)
+        #expect(ShellPage.activity.sidebarBadge(conflicts: 0, remoteChanges: 1) == 1)
+        #expect(ShellPage.activity.sidebarBadge(conflicts: 0, remoteChanges: 0) == 0)
+        #expect(ShellPage.home.sidebarBadge(conflicts: 2, remoteChanges: 3) == 0)
+    }
+
+    /// The menu and Courses banner share the resolution route, which can run twice in Activity.
+    @MainActor @Test func resolutionRouteScrollsEveryTime() throws {
+        let router = ShellRouter()
+        router.go(.resolveActivity)
+        let first = try #require(router.activityScrollRequest)
+        #expect(router.page == .activity && first.target == .toResolve)
+        router.go(.resolveActivity)
+        #expect(router.page == .activity && router.activityScrollRequest?.target == .toResolve)
+        let second = try #require(router.activityScrollRequest)
+        #expect(!router.consumeActivityRequest(first))
+        #expect(router.consumeActivityRequest(second))
+        #expect(!router.consumeActivityRequest(second))
+        #expect(router.activityScrollRequest == nil)
+        #expect(router.openedToResolve)
+        router.go(.activity)
+        #expect(router.activityScrollRequest != nil && router.activityScrollRequest?.target == nil)
+        #expect(!router.openedToResolve)
     }
 
     /// Guards "Recordings hidden when disabled": the Watchlist shortcut does nothing without the
     /// feature, and a stale Recordings route shows Courses.
     @Test func recordingsAreHiddenWhenDisabled() {
-        #expect(ShellPage.shortcutTarget(digit: 4, showsRecordings: false) == nil)
         #expect(ShellPage.shown(.recordings, showsRecordings: false) == .home)
         #expect(ShellPage.shown(.recordings, showsRecordings: true) == .recordings)
         #expect(ShellPage.shown(.settings, showsRecordings: false) == .settings)
-        #expect(ShellPage.libraryPages == [.home, .activity, .conflicts])
     }
 
     @Test func settingsRemembersWhereItCameFrom() {
         #expect(ShellRouter.transition(from: .activity, before: nil, to: .settings) == (.settings, .activity))
         // Asking for Settings again (⌘, or the account menu) keeps the page to return to.
         #expect(ShellRouter.transition(from: .settings, before: .activity, to: .settings) == (.settings, .activity))
-        #expect(ShellRouter.transition(from: .settings, before: .activity, to: .conflicts) == (.conflicts, nil))
-        #expect(ShellRouter.pageAfterSettings(before: .conflicts, showsRecordings: true) == .conflicts)
+        #expect(ShellRouter.pageAfterSettings(before: .resolveActivity, showsRecordings: true) == .activity)
         #expect(ShellRouter.pageAfterSettings(before: nil, showsRecordings: true) == .home)
         // Recordings turned off inside Settings: back goes to Courses, not a vanished page.
         #expect(ShellRouter.pageAfterSettings(before: .recordings, showsRecordings: false) == .home)
@@ -209,8 +234,8 @@ struct ShellNavigationTests {
         router.apply(page: .settings, section: .general, needsOnboarding: false)
         #expect(router.page == .settings && router.settingsSection == .general)
         router.settingsSection = .privacy
-        router.apply(page: .conflicts, section: nil, needsOnboarding: false)
-        #expect(router.page == .conflicts && router.settingsSection == .privacy)
+        router.apply(page: .resolveActivity, section: nil, needsOnboarding: false)
+        #expect(router.page == .activity && router.settingsSection == .privacy)
         let onboarding = ShellRouter()
         onboarding.apply(page: .settings, section: .general, needsOnboarding: true)
         #expect(onboarding.page == .home, "onboarding shows onboarding, whatever was asked")
@@ -366,8 +391,11 @@ struct ShellNavigationTests {
         press("[", keyCode: 33, flags: .command, in: window)
         settle { router.page == .activity }
         #expect(router.page == .activity)
-        press("3", keyCode: 20, flags: .command, in: window)
-        settle { router.page == .conflicts }
-        #expect(router.page == .conflicts)
+        press("1", keyCode: 18, flags: .command, in: window)
+        settle { router.page == .home }
+        #expect(router.page == .home)
+        press("2", keyCode: 19, flags: .command, in: window)
+        settle { router.page == .activity }
+        #expect(router.page == .activity)
     }
 }

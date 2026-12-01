@@ -248,7 +248,7 @@ import BeepbarCore
     /// its begin and end only; progress lives in its own store) derive no rows again. The rows are
     /// cached per summary and filter, so the burst derives no more than the same run without
     /// events, and the first derivation is seen, so the probe is live. Fails when the rows are
-    /// rebuilt on every publication.
+    /// rebuilt on every publication, including with a pending choice above the table.
     @Test(.timeLimit(.minutes(2))) func progressEventsDoNotRebuildTheActivityRows() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appending(path: "ActivityProgress-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -257,6 +257,9 @@ import BeepbarCore
         let controller = WeBeepAuthenticationController(testRootURL: root)
         let course = CourseSyncCount(courseID: 1, courseFolder: "A", added: 3, updated: 0, items: (0..<3).map { SyncedItem(id: "f\($0)", name: "f\($0).pdf", kind: .added) })
         controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(), added: 3, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [course])))
+        let change = RemoteChange(rootID: UUID(), courseID: 1, remoteID: "removed", kind: .removed,
+            relativePath: try RelativePath("A/removed.pdf"), targetPath: nil, localSHA256: "local", isLocallyModified: false)
+        controller.setConflictsForTesting([], remoteChanges: [change])
         final class Count { var derived = 0 }
         let count = Count()
         let previous = UIBodyProbe.hit

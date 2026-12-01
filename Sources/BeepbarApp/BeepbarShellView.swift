@@ -76,8 +76,9 @@ struct BeepbarShellView: View {
     @ViewBuilder private var libraryDetail: some View {
         switch shownPage {
         case .home: HomePage(authentication: authentication, open: open)
-        case .activity: ActivityPage(authentication: authentication)
-        case .conflicts: ConflictsPage(authentication: authentication)
+        case .activity, .resolveActivity:
+            ActivityPage(authentication: authentication, scrollRequest: router.activityScrollRequest,
+                         openedToResolve: router.openedToResolve, consumeRequest: router.consumeActivityRequest)
         case .settings: SettingsPage(authentication: authentication, section: shownSection, requestSignOut: { showSignOutConfirmation = true })
         case .recordings: EmptyView()
         }
@@ -88,10 +89,11 @@ struct BeepbarShellView: View {
         case .home:
             let enabled = authentication.courses.reduce(0) { $0 + (authentication.isCourseEnabled($1) ? 1 : 0) }
             return CoursesTableModel.subtitle(enabled: enabled, total: authentication.courses.count, root: authentication.rootURL.map(CoursesTableModel.displayPath(of:)))
-        case .activity:
-            return ShellSubtitle.activity(changes: ActivityTableModel.changeCount(authentication.lastSyncSummary))
-        case .conflicts:
-            return ShellSubtitle.conflicts(pending: authentication.conflicts.count + authentication.remoteChanges.count)
+        case .activity, .resolveActivity:
+            return ShellSubtitle.activity(
+                changes: ActivityTableModel.changeCount(authentication.lastSyncSummary),
+                pending: PendingChoicesSection.count(conflicts: authentication.conflicts.count, remoteChanges: authentication.remoteChanges.count)
+            )
         default: return ""
         }
     }
@@ -99,9 +101,8 @@ struct BeepbarShellView: View {
     // MARK: Navigation
 
     /// Every way into a page: the sidebar, ⌘-number shortcuts, the Courses page's "Dettagli" and
-    /// "Risolvi". Conflicts refreshes its list first, as it always did.
+    /// "Risolvi".
     private func open(_ page: ShellPage) {
-        if page == .conflicts { authentication.refreshConflicts() }
         router.go(page)
     }
 
@@ -129,7 +130,7 @@ struct BeepbarShellView: View {
     /// itself.
     private var shortcuts: some View {
         Group {
-            ForEach(1...4, id: \.self) { digit in
+            ForEach(1...3, id: \.self) { digit in
                 if let target = ShellPage.shortcutTarget(digit: digit, showsRecordings: showsRecordings) {
                     Button("") { go(target) }
                         .keyboardShortcut(KeyEquivalent(Character(String(digit))), modifiers: .command)

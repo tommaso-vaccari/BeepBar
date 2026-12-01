@@ -4,7 +4,7 @@
 
 ### New
 
-- A new window layout: Courses, Activity and Conflicts are now native tables and lists (Activity has an All / New / Updated / Problems filter in the toolbar and no “Show more”), with a sidebar with Courses, Activity, Conflicts and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
+- A new window layout: Courses and Activity now use native tables and lists (Activity has an All / New / Updated / Problems filter in the toolbar and no “Show more”), with a sidebar with Courses, Activity and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
 
 - Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.
 
@@ -17,8 +17,10 @@
 ### Improved
 
 - The menu bar shows new and updated files from the last sync and gives you shortcuts to resolve files that need your attention, resume your last unfinished recording, open the courses folder and open Settings. In the menu, Sync Now also has ⌘R.
+- Attività (Activity) shows conflicts and files moved or removed online under “Da risolvere” (“To resolve”). Use ⌘1–⌘3 for Courses, Activity and Watchlist, respectively. Watchlist is available when Recordings is enabled.
+
 - The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.
-- The Watchlist groups lessons by course, with unassigned linked lessons in their own section.
+- The Watchlist groups lessons by course, with unassigned linked lessons in their own section. Click a course's name in the Watchlist to hide or show its lessons; while you search, matching lessons always show.
 
 - During synchronization, Courses shows how much of the current downloads has arrived. The menu shows the latest progress when you open it.
 - Recordings in a course are now a native table grouped by week, with Type, Date, Length and Progress columns and a highlighted selection. Right-click a lecture for “Apri nel browser” (“Open in browser”), “Copia link” (“Copy link”) and the Watchlist choice. The Watchlist is a table grouped by course, with the course in place of the Type. Lecture kinds are translated and sign-in, loading and empty states appear as short messages in the page.

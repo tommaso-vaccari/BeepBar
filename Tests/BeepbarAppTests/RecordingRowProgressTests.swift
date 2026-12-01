@@ -716,6 +716,13 @@ extension ProbeHostedUI {
         #expect(table.sendAction(table.doubleAction, to: table.target))
         #expect(recordings.openingRecordingID == newest.id, "a double click played \(recordings.openingRecordingID ?? "nothing")")
         try await page.untilOpeningEnds()
+        let sections = RecordingsStudyState.watchlistSections(recordings.study.bookmarks, manual: recordings.manualLessons, courses: page.fixture.controller.courses, fallback: "Senza corso")
+        let section = try #require(sections.first)
+        recordings.collapsedWatchlistSections.insert("\(section.id)")
+        try await page.settle { table.numberOfRows == 1 }
+        #expect(table.selectedRow == -1)
+        _ = table.sendAction(table.doubleAction, to: table.target)
+        #expect(recordings.openingRecordingID == nil)
     }
 
     /// The bulk button's cache scans the listing only when something the button reads changed

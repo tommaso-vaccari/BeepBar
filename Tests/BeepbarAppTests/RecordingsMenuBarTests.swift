@@ -497,6 +497,24 @@ struct RecordingsMenuBarTests {
         #expect(controller.menuBarSnapshot.conflictsTitle == nil)
     }
 
+    /// The pending-choice menu command opens Activity at the resolution section.
+    @Test func menuPendingChoicesOpenResolution() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = try await makeController(defaults: MemoryCountingDefaults.isolated())
+        let pending = RemoteChange(rootID: UUID(), courseID: 11, remoteID: "moved",
+            kind: .removed, relativePath: try RelativePath("Analisi/file.pdf"), localSHA256: "", isLocallyModified: true)
+        controller.setConflictsForTesting([], remoteChanges: [pending])
+        let menu = renderedMenu(controller)
+        let item = try #require(menu.items.first { $0.representedObject as? MenuBarCommand == .conflicts })
+        #expect(item.action == NSSelectorFromString("selectMenuCommand:"))
+        var pages: [ShellPage] = []
+        controller.showMenuBarPageForTesting = { pages.append($0) }
+        await StatusItemController.dispatchMenuCommand(item.representedObject) { command in
+            await controller.performMenuBarCommand(command)
+        }?.value
+        #expect(pages == [.resolveActivity])
+    }
+
     /// Every sync state supplies the intended native symbol, with Data Saver taking precedence.
     @Test func menuRedesignHeaderTone() {
         let summary = syncSummary(0)

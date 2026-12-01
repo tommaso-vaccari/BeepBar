@@ -1,20 +1,19 @@
 import SwiftUI
 import BeepbarCore
 
-/// The window's pages. The raw value is only the declaration order: it is never stored.
+/// The window's pages and the legacy route to pending choices. The raw value is never stored.
 /// Recordings is one page here; which course (or the Watchlist) it shows is
 /// `RecordingsController.study.destination`, whose single writer stays
 /// `RecordingsController.selectDestination`.
 enum ShellPage: Int, CaseIterable, Identifiable {
-    case home, activity, conflicts, recordings, settings
+    case home, activity, resolveActivity, recordings, settings
 
     var id: Int { rawValue }
 
     var title: String {
         switch self {
         case .home: tr("Corsi", "Courses")
-        case .activity: tr("Attività", "Activity")
-        case .conflicts: tr("Conflitti", "Conflicts")
+        case .activity, .resolveActivity: tr("Attività", "Activity")
         case .recordings: tr("Registrazioni", "Recordings")
         case .settings: tr("Impostazioni", "Settings")
         }
@@ -23,8 +22,7 @@ enum ShellPage: Int, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .home: "books.vertical"
-        case .activity: "clock"
-        case .conflicts: "exclamationmark.triangle"
+        case .activity, .resolveActivity: "clock"
         case .recordings: "play.rectangle"
         case .settings: "gearshape"
         }
@@ -36,8 +34,7 @@ enum ShellPage: Int, CaseIterable, Identifiable {
         switch self {
         case .home: 1
         case .activity: 2
-        case .conflicts: 3
-        case .recordings, .settings: nil
+        case .resolveActivity, .recordings, .settings: nil
         }
     }
 
@@ -47,25 +44,45 @@ enum ShellPage: Int, CaseIterable, Identifiable {
     }
 
     /// The rows of the sidebar's Library section, in order.
-    static let libraryPages: [ShellPage] = [.home, .activity, .conflicts]
+    static let libraryPages: [ShellPage] = [.home, .activity]
+
+    /// The Library badge counts only the choices that still require the user.
+    nonisolated func sidebarBadge(conflicts: Int, remoteChanges: Int) -> Int {
+        self == .activity ? PendingChoicesSection.count(conflicts: conflicts, remoteChanges: remoteChanges) : 0
+    }
+
+    /// Pending choices are part of Activity. Keeping this route separate from the page lets a
+    /// second click on a conflict notification scroll again while Activity is already open.
+    nonisolated static func destination(for route: ShellPage) -> (page: ShellPage, scrollTarget: ActivityScrollTarget?) {
+        route == .resolveActivity ? (.activity, .toResolve) : (route, nil)
+    }
 
     /// The page actually shown: Recordings while the feature is off (just turned off, or a stale
     /// route) falls back to Courses instead of an empty window.
     static func shown(_ page: ShellPage, showsRecordings: Bool) -> ShellPage {
-        page == .recordings && !showsRecordings ? .home : page
+        page == .recordings && !showsRecordings ? .home : destination(for: page).page
     }
 
-    /// Where ⌘1…⌘4 go: ⌘1 Courses, ⌘2 Activity, ⌘3 Conflicts, ⌘4 the Watchlist, only while
-    /// Recordings is on. `nil` for any other digit.
+    /// Where ⌘1…⌘3 go: Courses, Activity and (when enabled) the Watchlist.
     nonisolated static func shortcutTarget(digit: Int, showsRecordings: Bool) -> ShellShortcutTarget? {
         switch digit {
         case 1: .page(.home)
         case 2: .page(.activity)
-        case 3: .page(.conflicts)
-        case 4: showsRecordings ? .watchlist : nil
+        case 3: showsRecordings ? .watchlist : nil
         default: nil
         }
     }
+}
+
+/// The part of Activity a pending-choice route asks to reveal.
+enum ActivityScrollTarget: Equatable {
+    case toResolve
+}
+
+/// A single Activity entry refresh, optionally requesting a scroll to the choices.
+struct ActivityScrollRequest: Equatable {
+    let target: ActivityScrollTarget?
+    private let id = UUID()
 }
 
 /// What a numbered shortcut opens.
@@ -135,6 +152,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 /// change, which rebuilds the whole tree, does not lose it.
 @MainActor final class ShellRouter: ObservableObject {
     @Published var page: ShellPage = .home
+    @Published private(set) var activityScrollRequest: ActivityScrollRequest?
+    @Published private(set) var openedToResolve = false
     @Published var settingsSection: SettingsSection = .general
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
     /// The page the user was on when Settings opened. Settings is a destination of this window,
@@ -147,11 +166,21 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// visible: there the sidebar is the section list, and General without it would leave the user
     /// not knowing where they are (⌘, and "Open Settings" can arrive with the sidebar collapsed).
     func go(_ target: ShellPage, section: SettingsSection? = nil) {
-        let next = Self.transition(from: page, before: pageBeforeSettings, to: target)
+        let destination = ShellPage.destination(for: target)
+        openedToResolve = destination.scrollTarget == .toResolve
+        activityScrollRequest = destination.page == .activity ? ActivityScrollRequest(target: destination.scrollTarget) : nil
+        let next = Self.transition(from: page, before: pageBeforeSettings, to: destination.page)
         page = next.page
         pageBeforeSettings = next.before
         if let section { settingsSection = section }
         if target == .settings { columnVisibility = .all }
+    }
+
+    /// A stale view cannot consume a newer route. Clearing the request also survives view rebuilds.
+    func consumeActivityRequest(_ request: ActivityScrollRequest) -> Bool {
+        guard activityScrollRequest == request else { return false }
+        activityScrollRequest = nil
+        return true
     }
 
     func toggleSidebar() {
@@ -179,7 +208,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
 
     /// What a request to show the window does to the router: nothing while onboarding (it shows
-    /// onboarding anyway, and keeping the page would land the user on, say, Conflitti once it ends);
+    /// onboarding anyway, and keeping the page would land the user on, say, Activity once it ends);
     /// otherwise the page, and the Settings section when one is named.
     func apply(page requested: ShellPage?, section: SettingsSection?, needsOnboarding: Bool) {
         guard let requested, !needsOnboarding else { return }
@@ -189,6 +218,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// Back to the initial state when the window closes.
     func reset() {
         columnVisibility = .all
+        activityScrollRequest = nil
+        openedToResolve = false
         page = .home
         settingsSection = .general
         pageBeforeSettings = nil

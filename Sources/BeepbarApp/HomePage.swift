@@ -126,6 +126,7 @@ struct HomePage: View {
         ToolbarItem(placement: .primaryAction) { refreshButton }
     }
 
+    // The product owner requested visible labels for sync and cadence after the beta; other toolbar actions remain icon-only.
     /// Sync Now is the one prominent control of the page; it becomes Stop while a sync runs.
     @ViewBuilder private var primaryAction: some View {
         if authentication.accountState != .connected {
@@ -136,6 +137,8 @@ struct HomePage: View {
             Button { authentication.cancelSynchronization() } label: {
                 Label(tr("Ferma", "Stop"), systemImage: "stop.fill")
             }
+            .buttonStyle(.borderedProminent)
+            .labelStyle(.titleAndIcon)
             .keyboardShortcut(".", modifiers: .command)
             .help(tr("Ferma la sincronizzazione (⌘.)", "Stop syncing (⌘.)"))
         } else {
@@ -143,6 +146,7 @@ struct HomePage: View {
                 Label(tr("Sincronizza ora", "Sync Now"), systemImage: "arrow.triangle.2.circlepath")
             }
             .buttonStyle(.borderedProminent)
+            .labelStyle(.titleAndIcon)
             .keyboardShortcut("r", modifiers: .command)
             .help(authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"))
             .disabled(!authentication.canSynchronize)
@@ -163,6 +167,7 @@ struct HomePage: View {
         } label: {
             Label(automaticCaption, systemImage: "clock")
         }
+        .labelStyle(.titleAndIcon)
         .disabled(authentication.isSyncActive)
         .help(tr("Frequenza del controllo automatico in background", "How often to check automatically in the background"))
     }

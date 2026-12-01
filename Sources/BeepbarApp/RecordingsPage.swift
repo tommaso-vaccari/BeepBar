@@ -1065,6 +1065,7 @@ private struct WatchlistRecordings: View {
         let shown: ShownInputs
         let courses: [RemoteCourseSummary]
         let ascending: Bool
+        let collapsed: Set<String>
     }
 
     private func shownInputs(visibleCourseIDs: Set<Int64>) -> ShownInputs {
@@ -1096,10 +1097,11 @@ private struct WatchlistRecordings: View {
         let courseIDs = Set(courses.map(\.id))
         let shown = shown(visibleCourseIDs: courseIDs)
         let ascending = sortOrder.first?.order == .forward
-        let sections = layoutCache.value(for: LayoutInputs(shown: shownInputs(visibleCourseIDs: courseIDs), courses: courses, ascending: ascending)) { _ in
-            RecordingsPresentation.watchlistTableSections(
+        let sections = layoutCache.value(for: LayoutInputs(shown: shownInputs(visibleCourseIDs: courseIDs), courses: courses, ascending: ascending, collapsed: recordings.collapsedWatchlistSections)) { _ in
+            let all = RecordingsPresentation.watchlistTableSections(
                 RecordingsStudyState.watchlistSections(shown, manual: recordings.manualLessons, courses: courses, fallback: tr("Senza corso", "Unassigned")),
                 ascending: ascending)
+            return RecordingsPresentation.visibleWatchlistSections(all, collapsed: recordings.collapsedWatchlistSections, query: query)
         }
         let listings = self.listings
         let isLoading = listings.contains { $0.isLoading }
@@ -1125,12 +1127,23 @@ private struct WatchlistRecordings: View {
                     RecordingsTableView(
                         sections: sections, showsCourse: true,
                         memo: RecordingRowMemo { watchlistRow($0, toggleableLinkedIDs: toggleableLinkedIDs, selected: selected, progress: progress) },
-                        firstID: sections.first?.rows.first?.id, context: context, selection: $selection, sortOrder: $sortOrder)
+                        collapsedSections: query.isEmpty ? recordings.collapsedWatchlistSections : [],
+                        toggleSection: { id in
+                            if recordings.collapsedWatchlistSections.contains(id) {
+                                recordings.collapsedWatchlistSections.remove(id)
+                            } else {
+                                // Clear selection before hiding the row so Return cannot play it invisibly.
+                                if sections.first(where: { $0.id == id })?.rows.contains(where: { $0.id == selection }) == true { selection = nil }
+                                recordings.collapsedWatchlistSections.insert(id)
+                            }
+                        },
+                        disclosureEnabled: query.isEmpty,
+                        firstID: sections.lazy.flatMap(\.rows).first?.id, context: context, selection: $selection, sortOrder: $sortOrder)
                 }
                 // On the reader like the course table's; pinned by
                 // `watchlistMenuAndPrimaryActionReachTheList` (#198).
                 .contextMenu(forSelectionType: String.self) { ids in
-                    if let bookmark = shown.first(where: { ids.contains($0.id) }) {
+                    if let bookmark = sections.lazy.flatMap(\.rows).first(where: { ids.contains($0.id) }) {
                         RecordingMenuItems(
                             entries: RecordingsPresentation.menuEntries(for: bookmark.recording, isWatchlisted: true, canEdit: recordings.canEditStudy,
                                                                         canUseLinks: recordings.access == .ready && !bookmark.unavailable,
@@ -1138,11 +1151,14 @@ private struct WatchlistRecordings: View {
                             perform: { perform($0, on: bookmark) })
                     }
                 } primaryAction: { ids in
-                    if let bookmark = shown.first(where: { ids.contains($0.id) }), !bookmark.unavailable {
+                    if let bookmark = sections.lazy.flatMap(\.rows).first(where: { ids.contains($0.id) }), !bookmark.unavailable {
                         recordings.play(bookmark.recording)
                     }
                 }
             }
+        }
+        .onChange(of: query) { _, _ in
+            selection = RecordingsPresentation.visibleSelection(selection, in: sections)
         }
         .navigationTitle(tr("Watchlist", "Watchlist"))
         .navigationSubtitle(tr("Le lezioni che hai scelto, da tutti i corsi", "Lessons you picked, from all your courses"))

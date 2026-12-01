@@ -130,6 +130,20 @@ extension RecordingsPresentation {
 }
 
 extension RecordingsPresentation {
+    /// Keep section summaries intact while hiding rows, except during search.
+    nonisolated static func visibleWatchlistSections<Value>(_ sections: [RecordingsTableSection<Value>], collapsed: Set<String>, query: String) -> [RecordingsTableSection<Value>] {
+        guard query.isEmpty, !collapsed.isEmpty else { return sections }
+        return sections.map { section in
+            collapsed.contains(section.id) ? RecordingsTableSection(id: section.id, header: section.header, rows: []) : section
+        }
+    }
+
+    /// Drop a selection when filtering or restoring a collapsed section hides its row.
+    nonisolated static func visibleSelection<Value>(_ selection: String?, in sections: [RecordingsTableSection<Value>]) -> String? where Value.ID == String {
+        guard let selection, sections.contains(where: { $0.rows.contains(where: { $0.id == selection }) }) else { return nil }
+        return selection
+    }
+
     /// The Watchlist's sections (one per course, from `watchlistSections`) as table sections, each
     /// header carrying the course's name, count and length. `ascending` reverses the rows of each
     /// course; the courses keep their order.
@@ -571,9 +585,11 @@ struct RecordingBookmarkCell: View, Equatable {
         let filled = row.isWatchlisted
         let symbol = Image(systemName: RecordingRow.watchlistSymbol(for: row.recording, isWatchlisted: filled, canToggleLinkedBookmark: row.canToggleLinkedBookmark))
             .foregroundStyle(selected ? AnyShapeStyle(Color.white) : (filled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary)))
+            .font(.system(size: 14))
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
             .frame(maxWidth: .infinity)
             .frame(height: RecordingsTableMetrics.cellHeight)
-            .contentShape(Rectangle())
         switch RecordingRow.bookmarkSlot(for: row.recording, canToggleLinkedBookmark: row.canToggleLinkedBookmark) {
         case .toggle:
             Button(action: row.actions.toggleWatchlist) { symbol }
@@ -620,6 +636,9 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
     /// course's name in the Watchlist.
     let showsCourse: Bool
     let memo: RecordingRowMemo<Value>
+    var collapsedSections: Set<String> = []
+    var toggleSection: ((String) -> Void)? = nil
+    var disclosureEnabled = true
     /// The first row, which carries the readiness marker once it is on screen.
     let firstID: String?
     let context: RecordingsTableContext
@@ -739,7 +758,22 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
                 Section {
                     ForEach(section.rows) { TableRow($0) }
                 } header: {
-                    RecordingsSectionHeaderView(header: section.header).equatable()
+                    if let toggleSection {
+                        Button { toggleSection(section.id) } label: {
+                            HStack {
+                                Image(systemName: collapsedSections.contains(section.id) ? "chevron.right" : "chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                                RecordingsSectionHeaderView(header: section.header)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!disclosureEnabled)
+                        .accessibilityLabel(section.header.title)
+                        .accessibilityValue(collapsedSections.contains(section.id) ? tr("Chiuso", "Collapsed") : tr("Aperto", "Expanded"))
+                    } else {
+                        RecordingsSectionHeaderView(header: section.header).equatable()
+                    }
                 }
             }
     }

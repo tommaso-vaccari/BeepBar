@@ -126,8 +126,8 @@ struct HomePage: View {
         ToolbarItem(placement: .primaryAction) { refreshButton }
     }
 
-    // The product owner requested visible labels for sync and cadence after the beta; other toolbar actions remain icon-only.
-    /// Sync Now is the one prominent control of the page; it becomes Stop while a sync runs.
+    /// Sync Now becomes Stop during a sync; labels make the action and cadence clear at a glance,
+    /// while refresh stays icon-only.
     @ViewBuilder private var primaryAction: some View {
         if authentication.accountState != .connected {
             Button(tr("Accedi a \(authentication.selectedSite.platformName)", "Sign in to \(authentication.selectedSite.platformName)")) { authentication.startLogin() }

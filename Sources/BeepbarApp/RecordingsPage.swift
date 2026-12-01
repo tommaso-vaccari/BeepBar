@@ -1041,7 +1041,7 @@ private struct WatchlistRecordings: View {
     /// is used, inside the layout cache's key (see `CourseRecordings.sortOrder`).
     @State private var sortOrder = [KeyPathComparator(\RecordingsStudyState.Bookmark.recordedAt, order: .reverse)]
     /// The table's sections, headers written, in the Date column's order (#100): redone only when
-    /// the bookmarks, the courses, the language, the search or the sort direction change.
+    /// the bookmarks, the courses, the language, the search, the sort direction or collapse state change.
     @State private var layoutCache = DerivedValueCache<LayoutInputs, [RecordingsTableSection<RecordingsStudyState.Bookmark>]>()
     /// The bookmarks matching the search, newest first (#100): filtered and sorted again only when
     /// the bookmarks or the search change, not on every publication of the controller.
@@ -1127,17 +1127,18 @@ private struct WatchlistRecordings: View {
                     RecordingsTableView(
                         sections: sections, showsCourse: true,
                         memo: RecordingRowMemo { watchlistRow($0, toggleableLinkedIDs: toggleableLinkedIDs, selected: selected, progress: progress) },
-                        collapsedSections: query.isEmpty ? recordings.collapsedWatchlistSections : [],
+                        collapsedSections: recordings.collapsedWatchlistSections,
                         toggleSection: { id in
                             if recordings.collapsedWatchlistSections.contains(id) {
                                 recordings.collapsedWatchlistSections.remove(id)
                             } else {
                                 // Clear selection before hiding the row so Return cannot play it invisibly.
-                                if sections.first(where: { $0.id == id })?.rows.contains(where: { $0.id == selection }) == true { selection = nil }
+                                let hidden = RecordingsPresentation.visibleWatchlistSections(sections, collapsed: [id], query: "")
+                                selection = RecordingsPresentation.visibleSelection(selection, in: hidden)
                                 recordings.collapsedWatchlistSections.insert(id)
                             }
                         },
-                        disclosureEnabled: query.isEmpty,
+                        isSearching: RecordingsPresentation.isSearching(query),
                         firstID: sections.lazy.flatMap(\.rows).first?.id, context: context, selection: $selection, sortOrder: $sortOrder)
                 }
                 // On the reader like the course table's; pinned by

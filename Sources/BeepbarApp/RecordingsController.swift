@@ -728,6 +728,8 @@ struct RecordingsListing: Equatable {
         guard !studyLoaded || studyOwner != owner else { return }
         studyLoaded = true
         studyOwner = owner
+        // Course identifiers can be shared by accounts; never carry their UI choices across owners.
+        collapsedWatchlistSections.removeAll()
         study = RecordingsStudyState()
         studyProblem = nil
         studyUnreadable = false

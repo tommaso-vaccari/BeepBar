@@ -21,7 +21,7 @@ import BeepbarCore
         #expect(hidden[1] == sections[1])
         #expect(RecordingsPresentation.visibleWatchlistSections(sections, collapsed: collapsed, query: "match") == sections)
         #expect(RecordingsPresentation.visibleWatchlistSections(sections, collapsed: collapsed, query: "") == hidden)
-        #expect(collapsed == ["a", "unknown"])
+        #expect(RecordingsPresentation.visibleWatchlistSections(sections, collapsed: collapsed, query: "  ") == hidden)
         // Clearing search must clear a selection that becomes invisible again.
         #expect(RecordingsPresentation.visibleSelection("1", in: sections) == "1")
         #expect(RecordingsPresentation.visibleSelection("1", in: hidden) == nil)

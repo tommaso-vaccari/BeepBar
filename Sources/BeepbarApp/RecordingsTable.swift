@@ -130,9 +130,14 @@ extension RecordingsPresentation {
 }
 
 extension RecordingsPresentation {
+    /// Use the same whitespace rule as Watchlist filtering.
+    nonisolated static func isSearching(_ query: String) -> Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// Keep section summaries intact while hiding rows, except during search.
     nonisolated static func visibleWatchlistSections<Value>(_ sections: [RecordingsTableSection<Value>], collapsed: Set<String>, query: String) -> [RecordingsTableSection<Value>] {
-        guard query.isEmpty, !collapsed.isEmpty else { return sections }
+        guard !isSearching(query), !collapsed.isEmpty else { return sections }
         return sections.map { section in
             collapsed.contains(section.id) ? RecordingsTableSection(id: section.id, header: section.header, rows: []) : section
         }
@@ -587,9 +592,9 @@ struct RecordingBookmarkCell: View, Equatable {
             .foregroundStyle(selected ? AnyShapeStyle(Color.white) : (filled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary)))
             .font(.system(size: 14))
             .frame(width: 24, height: 24)
-            .contentShape(Rectangle())
             .frame(maxWidth: .infinity)
             .frame(height: RecordingsTableMetrics.cellHeight)
+            .contentShape(Rectangle())
         switch RecordingRow.bookmarkSlot(for: row.recording, canToggleLinkedBookmark: row.canToggleLinkedBookmark) {
         case .toggle:
             Button(action: row.actions.toggleWatchlist) { symbol }
@@ -636,9 +641,12 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
     /// course's name in the Watchlist.
     let showsCourse: Bool
     let memo: RecordingRowMemo<Value>
+    /// The sections whose expansion choice is collapsed.
     var collapsedSections: Set<String> = []
+    /// Updates the stored expansion choice for a section.
     var toggleSection: ((String) -> Void)? = nil
-    var disclosureEnabled = true
+    /// Search temporarily expands sections without changing their stored choices.
+    var isSearching = false
     /// The first row, which carries the readiness marker once it is on screen.
     let firstID: String?
     let context: RecordingsTableContext
@@ -754,28 +762,27 @@ struct RecordingsTableView<Value: RecordingsTableValue>: View {
     }
 
     @TableRowBuilder<Value> private var tableRows: some TableRowContent<Value> {
-            ForEach(sections) { section in
+        ForEach(sections) { section in
+            if let toggleSection {
+                Section(isExpanded: Binding(
+                    get: { isSearching || !collapsedSections.contains(section.id) },
+                    set: { expanded in
+                        guard !isSearching, expanded == collapsedSections.contains(section.id) else { return }
+                        toggleSection(section.id)
+                    }
+                )) {
+                    ForEach(section.rows) { TableRow($0) }
+                } header: {
+                    RecordingsSectionHeaderView(header: section.header).equatable()
+                }
+            } else {
                 Section {
                     ForEach(section.rows) { TableRow($0) }
                 } header: {
-                    if let toggleSection {
-                        Button { toggleSection(section.id) } label: {
-                            HStack {
-                                Image(systemName: collapsedSections.contains(section.id) ? "chevron.right" : "chevron.down")
-                                    .font(.caption2.weight(.semibold))
-                                RecordingsSectionHeaderView(header: section.header)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!disclosureEnabled)
-                        .accessibilityLabel(section.header.title)
-                        .accessibilityValue(collapsedSections.contains(section.id) ? tr("Chiuso", "Collapsed") : tr("Aperto", "Expanded"))
-                    } else {
-                        RecordingsSectionHeaderView(header: section.header).equatable()
-                    }
+                    RecordingsSectionHeaderView(header: section.header).equatable()
                 }
             }
+        }
     }
 }
 

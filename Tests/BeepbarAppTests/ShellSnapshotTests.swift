@@ -109,6 +109,9 @@ extension ProbeHostedUI {
                 try await shell.settle { shell.detailTable() == nil }
                 try await capture(shell, "layer2-empty-\(suffix)", suffix)
             }
+            if let second = shell.authentication.courses.dropFirst().first, let secondKey = RecmanCourseKey(course: second) {
+                recordings.toggleWatchlist(WatchlistPreviewBrowser.lessons(for: secondKey)[0], courseName: RecordingsPresentation.courseName(second))
+            }
             recordings.selectDestination(.watchlist)
             try await shell.settle { shell.window.title == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 3 }
             try await capture(shell, "layer2-watchlist-\(suffix)", suffix)
@@ -116,7 +119,7 @@ extension ProbeHostedUI {
                 let sections = RecordingsStudyState.watchlistSections(recordings.study.bookmarks, manual: recordings.manualLessons, courses: shell.authentication.courses, fallback: "Senza corso")
                 if let first = sections.first {
                     recordings.collapsedWatchlistSections.insert("\(first.id)")
-                    try await capture(shell, "watchlist-collapsed-light", suffix)
+                    try await capture(shell, "watchlist-collapsed-v2-light", suffix)
                 }
             }
         }

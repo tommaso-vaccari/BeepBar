@@ -39,12 +39,12 @@ public struct FailedSyncItem: Sendable, Equatable, Codable, Identifiable, Hashab
 }
 
 /// A tracked file whose place changed on Moodle during a sync: either moved to follow it, or left
-/// where it was because the user edited it (it then waits in Conflicts, see `RemoteChange`).
+/// where it was because the user edited it (it then waits under To resolve in Activity, see `RemoteChange`).
 public struct MovedSyncItem: Sendable, Equatable, Codable, Identifiable, Hashable {
     public enum Outcome: String, Sendable, Equatable, Codable {
         case moved
         /// Edited locally since it was downloaded, so it stays where the user left it until the
-        /// user chooses in Conflicts. Reported by the sync that first finds the move.
+        /// user chooses under To resolve in Activity. Reported by the sync that first finds the move.
         case keptEdited
     }
 

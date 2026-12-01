@@ -116,7 +116,7 @@ struct OnboardingView: View {
             accountBox
             VStack(alignment: .leading, spacing: 14) {
                 onboardingPoint(systemImage: "slider.horizontal.3", tint: .blue, text: tr("Frequenza del controllo automatico e aggiornamenti dell'app: sempre modificabili da Impostazioni.", "How often to check automatically and app updates: you can change both any time in Settings."))
-                onboardingPoint(systemImage: "exclamationmark.triangle.fill", tint: .orange, text: tr("Se un file cambia sia sul tuo Mac sia su \(authentication.selectedSite.platformName), lo trovi nella sezione Conflitti: decidi tu quale versione tenere.", "If a file changes both on your Mac and on \(authentication.selectedSite.platformName), you'll find it in the Conflicts section: you decide which version to keep."))
+                onboardingPoint(systemImage: "exclamationmark.triangle.fill", tint: .orange, text: tr("Se un file cambia sia sul tuo Mac sia su \(authentication.selectedSite.platformName), lo trovi in Attività, sotto Da risolvere: decidi tu quale versione tenere.", "If a file changes both on your Mac and on \(authentication.selectedSite.platformName), you'll find it under To resolve in Activity: you decide which version to keep."))
             }
             .padding(.top, 6)
         }

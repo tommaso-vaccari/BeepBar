@@ -57,7 +57,7 @@ struct InertFileOpener: ActivityFileOpening {
     func reveal(_ url: URL) {}
 }
 
-/// What the last synchronization brought in: one native table, a row per change.
+/// Pending choices and the last synchronization's virtualized table.
 ///
 /// Observation: the page observes the controller (it needs the summary, the course names and the
 /// per-file problems) and nothing finer; rows are plain values (`ActivityTableRow`). The rows are
@@ -73,14 +73,22 @@ struct InertFileOpener: ActivityFileOpening {
 /// per row stepped over.
 struct ActivityPage: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
+    let scrollRequest: ActivityScrollRequest?
+    let openedToResolve: Bool
+    let consumeRequest: (ActivityScrollRequest) -> Bool
     @State private var filter = ActivityFilter.all
     @State private var selection: String?
     @State private var rowsCache = DerivedValueCache<RowsInputs, [ActivityTableRow]>()
 
     /// `initialFilter` lets a test host the page already on a filter (the segmented control is
     /// the only other way to change it); the shell always opens on All.
-    init(authentication: WeBeepAuthenticationController, initialFilter: ActivityFilter = .all) {
+    init(authentication: WeBeepAuthenticationController, initialFilter: ActivityFilter = .all,
+         scrollRequest: ActivityScrollRequest? = nil, openedToResolve: Bool = false,
+         consumeRequest: @escaping (ActivityScrollRequest) -> Bool = { _ in false }) {
         self.authentication = authentication
+        self.scrollRequest = scrollRequest
+        self.openedToResolve = openedToResolve
+        self.consumeRequest = consumeRequest
         _filter = State(initialValue: initialFilter)
     }
 
@@ -91,17 +99,17 @@ struct ActivityPage: View {
     }
 
     var body: some View {
-        Group {
-            if let summary = authentication.lastSyncSummary {
-                // Ready as soon as a result is on screen, whatever it holds: rows, "nothing new" or
-                // an empty filter (as the old page's header was, whenever a summary existed).
-                populated(summary: summary)
-                    .uiContentReady(.activity)
-            } else {
-                ContentUnavailableView(tr("Nessuna sincronizzazione recente", "No recent sync"), systemImage: "clock", description: Text(tr("Qui troverai i materiali arrivati con l’ultima sincronizzazione.", "Materials from the last sync will show up here.")))
-            }
+        ScrollViewReader { proxy in
+            activityContent
+                .onChange(of: scrollRequest, initial: true) { _, request in
+                    guard let request, consumeRequest(request) else { return }
+                    if request.target == .toResolve,
+                       let firstChoiceID = authentication.conflicts.first?.id ?? authentication.remoteChanges.first?.id {
+                        proxy.scrollTo(firstChoiceID, anchor: .top)
+                    }
+                    authentication.refreshConflicts()
+                }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
             if authentication.lastSyncSummary?.hasDetail == true {
                 ToolbarItem(placement: .primaryAction) {
@@ -112,6 +120,53 @@ struct ActivityPage: View {
                     .labelsHidden()
                 }
             }
+            ToolbarItem(placement: .primaryAction) {
+                Button { authentication.refreshConflicts() } label: {
+                    Label(tr("Aggiorna file da risolvere", "Refresh files to resolve"), systemImage: "arrow.clockwise")
+                }
+                .help(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
+            }
+        }
+    }
+
+    /// Stacking the bounded list above the table keeps both in the detail's safe area when choices
+    /// arrive mid-page. The last-sync table keeps its identity as the list appears and disappears.
+    private var activityContent: some View {
+        let showsPending = !authentication.conflicts.isEmpty || !authentication.remoteChanges.isEmpty
+        let hasBothChoiceGroups = !authentication.conflicts.isEmpty && !authentication.remoteChanges.isEmpty
+        return VStack(spacing: 0) {
+            if showsPending {
+                PendingChoicesView(authentication: authentication)
+                    .frame(height: hasBothChoiceGroups ? 300 : 220)
+                Divider()
+            } else {
+                if openedToResolve {
+                    Label(tr("Nessun file da risolvere.", "Nothing to resolve."), systemImage: "checkmark.seal")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                }
+                if let feedback = authentication.conflictChoiceFeedback {
+                    PendingChoicesView.feedback(feedback.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                }
+            }
+            lastSync
+                .frame(maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var lastSync: some View {
+        if let summary = authentication.lastSyncSummary {
+            // Ready as soon as the last-sync result is visible, including an empty filter.
+            populated(summary: summary)
+                .uiContentReady(.activity)
+        } else {
+            ContentUnavailableView(tr("Nessuna sincronizzazione recente", "No recent sync"), systemImage: "clock", description: Text(tr("Qui troverai i materiali arrivati con l’ultima sincronizzazione.", "Materials from the last sync will show up here.")))
         }
     }
 
@@ -369,7 +424,7 @@ private extension MovedSyncItem {
             return tr("Spostato \(place), come su \(platform)", "Moved \(place), as on \(platform)")
         case .keptEdited:
             let location = folder.isEmpty ? tr("nella cartella del corso", "in the course folder") : tr("in “\(folder)”", "in “\(folder)”")
-            return tr("Su \(platform) ora è \(location). L’hai modificato: scegli in Conflitti se spostarlo", "Now \(location) on \(platform). You edited it: choose in Conflicts whether to move it")
+            return tr("Su \(platform) ora è \(location). L’hai modificato: scegli in Attività, sotto Da risolvere, se spostarlo", "Now \(location) on \(platform). You edited it: choose whether to move it under To resolve in Activity")
         }
     }
 }

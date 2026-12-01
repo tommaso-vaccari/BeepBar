@@ -246,7 +246,7 @@ struct HomePage: View {
                 InlineBanner(text: pause.title + " · " + pause.detail, systemImage: "pause.circle", tint: .secondary)
             }
             if !authentication.conflicts.isEmpty || !authentication.remoteChanges.isEmpty {
-                InlineBanner(text: conflictsBannerText, systemImage: "exclamationmark.triangle.fill", tint: .orange, actionTitle: tr("Risolvi", "Resolve")) { open(.conflicts) }
+                InlineBanner(text: conflictsBannerText, systemImage: "exclamationmark.triangle.fill", tint: .orange, actionTitle: tr("Risolvi", "Resolve")) { open(.resolveActivity) }
             }
             if authentication.recoveryBlocked && authentication.hasPendingModuleMoves {
                 InlineBanner(text: authentication.syncState.detail, systemImage: "exclamationmark.circle", tint: .red, actionTitle: tr("Abbandona spostamento…", "Abandon move…")) { showAbandonConfirmation = true }

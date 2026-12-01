@@ -6,8 +6,8 @@ import BeepbarCore
 /// sections. The account row and gear are pinned under both.
 ///
 /// Navigation goes through the closures the shell passes (`open`, `select`), so that ⌘-number
-/// shortcuts, notification routes and a click here all take the same path (for example Conflicts
-/// always refreshes its list first).
+/// shortcuts, notification routes and a click here all take the same path. Activity refreshes
+/// its pending choices on entry.
 struct ShellSidebar: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
@@ -65,7 +65,7 @@ private struct MainSidebarList: View {
             Section(tr("Libreria", "Library")) {
                 ForEach(ShellPage.libraryPages) { page in
                     Label(page.title, systemImage: page.systemImage)
-                        .badge(page == .conflicts ? authentication.conflicts.count + authentication.remoteChanges.count : 0)
+                        .badge(page.sidebarBadge(conflicts: authentication.conflicts.count, remoteChanges: authentication.remoteChanges.count))
                         .help(page.sidebarHelp)
                         .tag(ShellSelection.page(page))
                 }
@@ -84,7 +84,7 @@ private struct MainSidebarList: View {
         Section(tr("Registrazioni", "Recordings")) {
             Label(tr("Watchlist", "Watchlist"), systemImage: "bookmark")
                 .badge(recordings.watchlistCount(visibleCourseIDs: Set(model.courses.map(\.id))))
-                .help(tr("Watchlist (⌘4)", "Watchlist (⌘4)"))
+                .help(tr("Watchlist (⌘3)", "Watchlist (⌘3)"))
                 .tag(ShellSelection.recordings(.watchlist))
             // The linked lessons' counts of every course, in one pass over the lessons.
             let linked = recordings.manualLessons.summaries()

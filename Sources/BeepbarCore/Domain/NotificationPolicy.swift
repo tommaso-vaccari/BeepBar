@@ -18,7 +18,7 @@ public enum NotificationAuthorization: Sendable, Equatable {
 /// turns a missing or unknown value (e.g. "recordings" read by a build older than that case) into
 /// `.home` instead of failing.
 public enum NotificationDestination: String, Sendable, Equatable {
-    /// "Conflitti da risolvere": the Conflicts page, where the choice is made.
+    /// "Conflitti da risolvere": Activity’s To resolve section.
     case conflicts
     /// "Nuovi materiali": the Activity page, which lists what arrived.
     case activity

@@ -372,7 +372,7 @@ import Testing
 
     /// Proves that a run paused midway still shows what waits in Conflicts, as a finished run
     /// would: files handled before the refusal may have opened conflicts. Guards against the
-    /// Conflicts notice staying hidden until some later run.
+    /// Conflicts notice staying hidden until some later run or losing the last sync in Activity.
     @Test func aPauseMidwayStillShowsConflicts() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
         defer { harness.remove() }
@@ -389,7 +389,8 @@ import Testing
 
         #expect(outcome == .deferred)
         #expect(harness.controller.conflicts.count == 1)
-        #expect(harness.controller.syncState == .conflicts(1, nil))
+        #expect(harness.controller.syncState == .conflicts(1, Self.lastResult))
+        #expect(harness.controller.lastSyncSummary == Self.lastResult)
     }
 
     /// Proves that a run paused midway does not bring back an error from before it: it got as far

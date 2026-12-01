@@ -7,8 +7,8 @@ import Testing
 @testable import BeepbarApp
 
 extension ProbeHostedUI {
-/// The Conflicts page hosted offscreen (buttons reach the controller), and an opt-in capture of
-/// the Courses, Activity and Conflicts pages in the real window. Alpha stays at zero throughout.
+/// Activity’s pending choices hosted offscreen (buttons reach the controller), and an opt-in capture of
+/// the Courses and Activity pages in the real window. Alpha stays at zero throughout.
 @MainActor struct PagesSnapshotTests {
     private static func conflict(_ path: String, rootID: UUID = UUID()) throws -> ConflictRecord {
         ConflictRecord(id: UUID(), rootID: rootID, remoteID: path, relativePath: try RelativePath(path), incomingPath: try RelativePath(internal: ".beepbar/conflicts/\(UUID().uuidString)/x"), baseSHA256: "b", localSHA256: "l", remoteSHA256: "r", remoteRevision: "2", detectedAt: Date().addingTimeInterval(-3600), status: .open)
@@ -18,18 +18,20 @@ extension ProbeHostedUI {
         RemoteChange(rootID: UUID(), courseID: 1, remoteID: path, kind: kind, relativePath: try RelativePath(path), targetPath: try target.map { try RelativePath($0) }, localSHA256: "l", isLocallyModified: true)
     }
 
-    /// The page's list rows, from the table behind it: the accessibility tree of a list does not
-    /// reach into the cells of its rows.
+    private static func views<T: NSView>(of type: T.Type, in root: NSView) -> [T] {
+        ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
+    }
+
+    /// The list's accessibility tree does not reach into the cells of its rows.
     private static func rowViews(in root: NSView) -> [NSView] {
-        var tables: [NSTableView] = []
-        func walk(_ view: NSView) {
-            if let table = view as? NSTableView { tables.append(table) }
-            view.subviews.forEach(walk)
-        }
-        walk(root)
-        return tables.flatMap { table in
+        views(of: NSTableView.self, in: root).flatMap { table in
             (0..<table.numberOfRows).compactMap { table.rowView(atRow: $0, makeIfNecessary: true) }
         }
+    }
+
+    private static func activityFilter(in window: NSWindow) -> NSSegmentedControl? {
+        guard let root = window.contentView?.superview else { return nil }
+        return views(of: NSSegmentedControl.self, in: root).first { $0.segmentCount == 4 }
     }
 
     private static func buttons(_ element: Any, titled title: String, depth: Int = 0) -> [AnyObject] {
@@ -37,7 +39,7 @@ extension ProbeHostedUI {
         let object = element as AnyObject
         let role: NSAccessibility.Role? = object.accessibilityRole?() ?? nil
         let label: String = (object.accessibilityLabel?() ?? nil) ?? ""
-        let current = role == .button && label == title ? [object] : []
+        let current = (role == .button || role == .link) && label == title ? [object] : []
         return current + ((object.accessibilityChildren?() ?? nil) ?? []).flatMap { buttons($0, titled: title, depth: depth + 1) }
     }
 
@@ -54,7 +56,7 @@ extension ProbeHostedUI {
         let conflict = try Self.conflict("Analisi/esame.pdf")
         let change = try Self.remoteChange(.moved, "Fisica/tema.pdf", target: "Fisica/Archivio/tema.pdf")
         controller.setConflictsForTesting([conflict], remoteChanges: [change])
-        let host = NSHostingView(rootView: ConflictsPage(authentication: controller))
+        let host = NSHostingView(rootView: ActivityPage(authentication: controller))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
@@ -167,6 +169,7 @@ extension ProbeHostedUI {
     /// The Activity filter is a native segmented control in the toolbar; its selected segment
     /// carries its label ("Tutto"). An empty white pill in an offscreen capture is the inactive
     /// window drawing, not an empty label: this reads the labels from the control itself.
+    /// Each segment filters the last-sync table while the choices above it remain visible.
     @Test(.timeLimit(.minutes(3))) func activityFilterSegmentsKeepTheirLabels() async throws {
         let shell = try await MeasuredShell()
         defer { shell.close() }
@@ -175,22 +178,74 @@ extension ProbeHostedUI {
         let counts = [CourseSyncCount(courseID: course.id, courseFolder: "A", added: 1, updated: 0, items: [SyncedItem(id: "a", name: "a.pdf", kind: .added)])]
         controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
         shell.window.makeKeyAndOrderFront(nil)
+        controller.setConflictsForTesting([try Self.conflict("Analisi/Scelta.pdf")])
         shell.router.go(.activity)
-        func segmented(in view: NSView) -> [NSSegmentedControl] {
-            ((view as? NSSegmentedControl).map { [$0] } ?? []) + view.subviews.flatMap(segmented)
-        }
-        var control: NSSegmentedControl?
-        try await shell.settle {
-            let root = shell.window.contentView?.superview ?? shell.window.contentView
-            control = root.flatMap { segmented(in: $0).first { $0.segmentCount == 4 } }
-            return control != nil
-        }
+        try await shell.settle { Self.activityFilter(in: shell.window) != nil }
+        let control = Self.activityFilter(in: shell.window)
         let found = try #require(control)
         let labels = (0..<found.segmentCount).map { found.label(forSegment: $0) ?? "" }
         #expect(labels == ["Tutto", "Nuovi", "Aggiornati", "Problemi"])
         #expect(found.selectedSegment == 0)
+        let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
+        for (segment, hasRows) in [true, true, false, false].enumerated() {
+            if segment != 0 {
+                found.selectedSegment = segment
+                #expect(found.sendAction(found.action, to: found.target))
+            }
+            try await shell.settle { lastSyncTableIsVisible() == hasRows && pendingListIsVisible() }
+            #expect(lastSyncTableIsVisible() == hasRows)
+            #expect(pendingListIsVisible(), "segment \(segment) must keep the pending choice visible")
+        }
+
+        func lastSyncTableIsVisible() -> Bool {
+            Self.views(of: NSTableView.self, in: detail).contains { $0.tableColumns.count == 5 && $0.numberOfRows == 2 }
+        }
+
+        func pendingListIsVisible() -> Bool {
+            Self.views(of: NSTableView.self, in: detail).contains { $0.tableColumns.count == 1 && $0.numberOfRows == 2 }
+        }
     }
 
+    /// The Courses banner opens Activity at the pending choices, and a repeated resolution route
+    /// scrolls back to the first choice. Loading the choices keeps the last-sync rows.
+    @Test(.timeLimit(.minutes(2))) func reopeningResolutionScrollsAndKeepsLastSync() async throws {
+        AssistiveClient.acquire()
+        defer { AssistiveClient.release() }
+        let shell = try await MeasuredShell()
+        defer { shell.close() }
+        let controller = shell.authentication
+        let counts = [CourseSyncCount(courseID: 1, courseFolder: "Analisi", added: 1, updated: 0,
+            items: [SyncedItem(id: "a", name: "Riepilogo.pdf", kind: .added)])]
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)
+        controller.setSyncStateForTesting(.synced(summary))
+        let items = try (0..<24).map { try Self.conflict("Analisi/Scelta \($0).pdf", rootID: shell.fixture.rootID) }
+        for item in items { try await shell.fixture.database.insertConflict(item) }
+        controller.setConflictsForTesting(Array(items.prefix(1)))
+
+        try await shell.settle { !Self.buttons(shell.window, titled: "Risolvi").isEmpty }
+        let resolve = try #require(Self.buttons(shell.window, titled: "Risolvi").first)
+        #expect(resolve.accessibilityPerformPress?() == true)
+        try await shell.settle { controller.conflicts.count == 24 && pendingTable()?.numberOfRows == 25 }
+        #expect(shell.router.page == .activity)
+        #expect(shell.router.activityScrollRequest?.target == .toResolve)
+        #expect(controller.conflicts.count == 24)
+        #expect(controller.lastSyncSummary == summary)
+        let table = try #require(pendingTable())
+        let visible = try #require(table.enclosingScrollView?.contentView)
+        table.scrollRowToVisible(table.numberOfRows - 1)
+        try await shell.settle { visible.bounds.minY > 50 }
+        #expect(visible.bounds.minY > 50)
+        shell.router.go(.resolveActivity)
+        try await shell.settle { visible.bounds.minY < 50 }
+        #expect(visible.bounds.minY < 50, "the first choice must be visible after reopening the resolver")
+
+        func pendingTable() -> NSTableView? {
+            guard let detail = shell.split?.splitViewItems.last?.viewController.view else { return nil }
+            return Self.views(of: NSTableView.self, in: detail).first { $0.numberOfRows > 20 }
+        }
+    }
+
+    /// Captures the native pages with synthetic rows, including Activity with and without choices.
     @Test(.timeLimit(.minutes(5))) func renderPages() async throws {
         guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_PAGES_SNAPSHOT_DIR"] else { return }
         let output = URL(fileURLWithPath: directory, isDirectory: true)
@@ -243,15 +298,31 @@ extension ProbeHostedUI {
             shell.window.contentView = problems
             try await capture("activity-problems")
             shell.window.contentView = original
-            shell.router.go(.conflicts)
-            try await shell.settle { shell.window.title == "Conflitti" }
-            try await capture("conflicts-empty")
             controller.setConflictsForTesting([try Self.conflict("Analisi 2/Esame.pdf"), try Self.conflict("Fisica/Note.pdf")], remoteChanges: [
-                try Self.remoteChange(.moved, "Fisica/Tema 2023.pdf", target: "Fisica/Archivio/Tema 2023.pdf"),
                 try Self.remoteChange(.removed, "Chimica/Vecchio.pdf", target: nil),
             ])
-            try await shell.settle { shell.window.subtitle.hasPrefix("4") }
-            try await capture("conflicts-items")
+            try await shell.settle { shell.window.subtitle.hasPrefix("3 da risolvere") }
+            try #require(shell.window.subtitle.hasPrefix("3 da risolvere"))
+            try await capture("activity-to-resolve-all")
+            if suffix == "light" {
+                shell.window.setContentSize(NSSize(width: 820, height: ConfigurationWindowController.defaultContentSize.height))
+                try await capture("activity-to-resolve-820")
+                shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
+                let filter = try #require(Self.activityFilter(in: shell.window))
+                filter.selectedSegment = 1
+                #expect(filter.sendAction(filter.action, to: filter.target))
+                try await shell.settle {
+                    guard let detail = shell.split?.splitViewItems.last?.viewController.view else { return false }
+                    return Self.views(of: NSTableView.self, in: detail).contains { $0.tableColumns.count == 5 && $0.numberOfRows == 4 }
+                }
+                let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
+                try #require(Self.views(of: NSTableView.self, in: detail).contains { $0.tableColumns.count == 5 && $0.numberOfRows == 4 })
+                try await capture("activity-to-resolve-new")
+                // An unselected row keeps its text and badge legible in an alpha-zero window.
+                shell.router.go(.home)
+                try await shell.settle { shell.window.title == "Corsi" }
+                try await capture("activity-sidebar-badge")
+            }
 
             func capture(_ name: String) async throws {
                 let view = try #require(shell.window.contentView?.superview)

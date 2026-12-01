@@ -16,6 +16,8 @@
 
 ### Improved
 
+- Activity now shows the files waiting for your choice in To resolve, replacing the separate Conflicts page. Use ⌘1 for Courses, ⌘2 for Activity and ⌘3 for Watchlist when Recordings is enabled.
+
 - The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.
 - The Watchlist groups lessons by course, with unassigned linked lessons in their own section.
 

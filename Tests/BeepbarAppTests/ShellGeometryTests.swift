@@ -128,14 +128,14 @@ extension ProbeHostedUI {
                 try await check("Watchlist", search: "Cerca lezioni o corsi")
                 shell.router.go(.activity)
                 try await check("Attività")
-                shell.router.go(.conflicts)
-                try await check("Conflitti")
+                shell.router.go(.resolveActivity)
+                try await check("Attività")
                 for section in SettingsSection.visible(isPolimi: true) {
                     shell.router.go(.settings, section: section)
                     try await check(section.title)
                 }
                 shell.router.closeSettings(showsRecordings: true)
-                try await check("Conflitti")
+                try await check("Attività")
             }
 
             func check(_ title: String, search prompt: String? = nil) async throws {
@@ -349,7 +349,7 @@ extension ProbeHostedUI {
 }
 
 @MainActor final class MeasuredShell {
-    private let fixture: UIFixture
+    let fixture: UIFixture
     let window: ConfigurationWindow
     let router = ShellRouter()
     var authentication: WeBeepAuthenticationController { fixture.controller }

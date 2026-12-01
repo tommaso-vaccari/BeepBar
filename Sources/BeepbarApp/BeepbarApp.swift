@@ -353,7 +353,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             appearanceTrace = PerformanceTrace.shared.begin("ui.configurationWindow", category: .ui)
         }
         // Onboarding ignores the page (it shows onboarding anyway), and keeping it would land the user
-        // on, say, Conflitti once onboarding ends instead of Corsi.
+        // on, say, Activity once onboarding ends instead of Corsi.
         router.apply(page: page, section: section, needsOnboarding: authentication.needsOnboarding)
         // Activate before ordering the window in: with macOS 14+ cooperative activation the
         // deprecated `activate(ignoringOtherApps:)` is ignored, which left the window open but

@@ -390,12 +390,24 @@ enum ActivityTableModel {
 
 /// The subtitle under each library page's title in the window toolbar.
 enum ShellSubtitle {
-    nonisolated static func activity(changes: Int) -> String {
-        guard changes > 0 else { return "" }
-        return changes == 1 ? tr("1 modifica nell’ultima sincronizzazione", "1 change in the last sync") : tr("\(changes) modifiche nell’ultima sincronizzazione", "\(changes) changes in the last sync")
+    nonisolated static func activity(changes: Int, pending: Int) -> String {
+        let lastSync = changes == 0 ? "" : tr(
+            "\(italianCount(changes, "modifica", "modifiche")) nell’ultima sincronizzazione",
+            "\(englishCount(changes, "change", "changes")) in the last sync"
+        )
+        guard pending > 0 else { return lastSync }
+        let toResolve = tr("\(pending) da risolvere", "\(englishCount(pending, "to resolve", "to resolve"))")
+        return lastSync.isEmpty ? toResolve : "\(toResolve) · \(lastSync)"
+    }
+}
+
+enum PendingChoicesSection {
+    nonisolated static func count(conflicts: Int, remoteChanges: Int) -> Int {
+        conflicts + remoteChanges
     }
 
-    nonisolated static func conflicts(pending: Int) -> String {
-        pending == 0 ? "" : tr("\(pending) da risolvere", "\(pending) to resolve")
+    /// Pending choices stay visible under every last-sync filter.
+    nonisolated static func isVisible(pending: Int, filter _: ActivityFilter) -> Bool {
+        pending > 0
     }
 }

@@ -159,6 +159,8 @@ struct RecordingsListing: Equatable {
 ///   `invalidate`), or when its task is cancelled (well within a second: nothing is awaited
 ///   first). A failure of this refresh is never shown as a sync failure.
 @MainActor final class RecordingsController: ObservableObject {
+    /// Session-only Watchlist disclosure state, retained when the window closes.
+    @Published var collapsedWatchlistSections: Set<String> = []
     nonisolated static let enabledKey = "io.github.tvaccari.beepbar.recordings-enabled.v1"
     nonisolated static let sessionDeletionPendingKey = "io.github.tvaccari.beepbar.recordings-session-deletion-pending.v1"
     /// The session file is obsolete (turn-off, logout, account change, damage): never read it.
@@ -726,6 +728,8 @@ struct RecordingsListing: Equatable {
         guard !studyLoaded || studyOwner != owner else { return }
         studyLoaded = true
         studyOwner = owner
+        // Course identifiers can be shared by accounts; never carry their UI choices across owners.
+        collapsedWatchlistSections.removeAll()
         study = RecordingsStudyState()
         studyProblem = nil
         studyUnreadable = false

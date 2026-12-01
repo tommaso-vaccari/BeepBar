@@ -20,6 +20,11 @@ extension ProbeHostedUI {
             try await shell.settle { shell.search?.placeholderString == "Cerca corsi" }
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             try await capture("courses")
+            if suffix == "light" {
+                shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
+                try await capture("courses-820")
+                shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
+            }
             shell.authentication.recordings.selectDestination(.course(course.id))
             shell.router.go(.recordings)
             try await shell.settle { shell.authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
@@ -83,12 +88,16 @@ extension ProbeHostedUI {
             RecordingsController.previewProgress = WatchlistPreviewBrowser.progress(for: key)
             _ = recordings.confirmEmail(WatchlistPreviewBrowser.studentEmail)
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
+            if suffix == "dark" { try await capture(shell, "courses-dark", suffix) }
             recordings.selectDestination(.course(course.id))
             shell.router.go(.recordings)
             try await shell.settle { recordings.listing(for: key)?.recordings?.count == 5 && shell.detailTable()?.numberOfRows ?? 0 >= 9 }
             let lessons = try #require(recordings.listing(for: key)?.recordings)
             let name = RecordingsPresentation.courseName(course)
             for index in WatchlistPreviewBrowser.showcaseBookmarkedIndices { recordings.toggleWatchlist(lessons[index], courseName: name) }
+            if suffix == "light", let table = shell.detailTable(), table.numberOfRows > 1 {
+                table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+            }
             try await capture(shell, "layer2-course-\(suffix)", suffix)
             if suffix == "light" {
                 shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
@@ -99,9 +108,19 @@ extension ProbeHostedUI {
                 try await shell.settle { shell.detailTable() == nil }
                 try await capture(shell, "layer2-empty-\(suffix)", suffix)
             }
+            if let second = shell.authentication.courses.dropFirst().first, let secondKey = RecmanCourseKey(course: second) {
+                recordings.toggleWatchlist(WatchlistPreviewBrowser.lessons(for: secondKey)[0], courseName: RecordingsPresentation.courseName(second))
+            }
             recordings.selectDestination(.watchlist)
             try await shell.settle { shell.window.title == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 3 }
             try await capture(shell, "layer2-watchlist-\(suffix)", suffix)
+            if suffix == "light" {
+                let sections = RecordingsStudyState.watchlistSections(recordings.study.bookmarks, manual: recordings.manualLessons, courses: shell.authentication.courses, fallback: "Senza corso")
+                if let first = sections.first {
+                    recordings.collapsedWatchlistSections.insert("\(first.id)")
+                    try await capture(shell, "watchlist-collapsed-v2-light", suffix)
+                }
+            }
         }
 
         @MainActor func capture(_ shell: MeasuredShell, _ name: String, _ suffix: String) async throws {

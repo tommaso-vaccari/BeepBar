@@ -64,22 +64,6 @@ struct SymbolTile: View {
     }
 }
 
-/// Small rounded count pill ("3 nuovi").
-struct CountPill: View {
-    let text: String
-    var tint: Color = .secondary
-
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.medium))
-            .monospacedDigit()
-            .foregroundStyle(tint)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(tint.opacity(0.12), in: Capsule())
-    }
-}
-
 /// Inline, non-modal error or warning strip.
 struct NoticeBanner: View {
     let text: String

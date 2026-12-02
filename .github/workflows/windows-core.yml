@@ -1,0 +1,47 @@
+name: Windows Core
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'Sources/BeepbarCore/**'
+      - 'Sources/CSQLite/**'
+      - 'Sources/CWinHTTP/**'
+      - 'Sources/BeepbarHeadless/**'
+      - 'Sources/BeepbarHeadlessSwift/**'
+      - 'Tests/BeepbarCoreTests/**'
+      - 'Tests/HeadlessCConsumer/**'
+      - 'windows/tray-spike/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - '.github/workflows/windows-core.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-core:
+    name: Windows Core x64
+    if: github.base_ref == 'dev' || github.head_ref == 'dev'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+      - name: Install SQLite
+        shell: pwsh
+        run: |
+          vcpkg install sqlite3:x64-windows
+          "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "INCLUDE=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\include;$env:INCLUDE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIB=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\lib;$env:LIB" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build and run supported Core tests
+        run: swift test
+      - name: Build the DLL
+        run: swift build --product BeepbarCore
+      - name: Verify C ABI cancellation
+        run: python Tests/HeadlessCConsumer/run.py
+      - name: Verify the Win32 tray lifecycle and sample idle usage
+        run: python windows/tray-spike/run.py

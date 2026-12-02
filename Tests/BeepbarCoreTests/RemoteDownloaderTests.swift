@@ -44,7 +44,7 @@ import Testing
         StreamingProtocol.reset(chunks: 1, chunkSize: 1)
         let barrier = StageBarrier()
         let store = fixture.store
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self), writeStage: { write($0, $1, $2) }, afterStageOpened: { await barrier.pause() })
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self), writeStage: { write($0, $1, $2) }, afterStageOpened: { await barrier.pause() })
         let done = CompletionProbe()
         let task = Task {
             do {
@@ -68,7 +68,7 @@ import Testing
     @Test func reportsBytesWhileTransferIsInFlight() async throws {
         StreamingProtocol.reset(chunks: 1_000, chunkSize: 256)
         let counter = DownloadWriteCounter()
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self))
         let store = fixture.store
         let task = Task { try await downloader.download(Self.file(size: 256_000), token: "token", access: .unrestricted, into: store, onBytes: { counter.add(Int($0)) }) }
         await Self.waitUntil { StreamingProtocol.deliveredChunks >= 10 }
@@ -86,7 +86,7 @@ import Testing
         let db = try SyncDatabase(url: fixture.root.appending(path: "state.sqlite"))
         let rootID = UUID()
         try await db.registerRoot(id: rootID, canonicalPath: fixture.root.path)
-        let runner = ManualSyncRun(rootID: rootID, database: db, fileStore: fixture.store, gate: RootOperationGate(), downloader: RemoteDownloader(session: Self.session(GatedDownloadProtocol.self)), networkAccess: .unrestricted)
+        let runner = ManualSyncRun(rootID: rootID, database: db, fileStore: fixture.store, gate: RootOperationGate(), downloader: RemoteDownloader(transport: Self.transport(GatedDownloadProtocol.self)), networkAccess: .unrestricted)
         let item = PreparedSyncItem(remote: Self.file(size: 1_024), destination: try RelativePath("Course/file.txt"))
         let seen = SyncProgressProbe()
         let task = Task { try await runner.start(items: [item], token: "token", progress: { seen.append($0) }) }
@@ -105,7 +105,7 @@ import Testing
         let fixture = try DownloadFixture()
         StreamingProtocol.reset(chunks: 4, chunkSize: 256)
         let counter = DownloadWriteCounter()
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self), writeStage: { fd, bytes, count in
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self), writeStage: { fd, bytes, count in
             let result = write(fd, bytes, count)
             if result > 0 { counter.add(result) }
             return result
@@ -125,7 +125,7 @@ import Testing
     /// something other than what was saved, and against the download path changing file modes.
     @Test func completedDownloadMatchesItsDigestSizeAndStageMode() async throws {
         StreamingProtocol.reset(chunks: 200, chunkSize: 256)
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self))
         let artifact = try await downloader.download(Self.file(size: 51_200), token: "token", access: .unrestricted, into: fixture.store)
         let path = fixture.root.appending(path: artifact.stagePath.value)
         let bytes = try Data(contentsOf: path)
@@ -150,7 +150,7 @@ import Testing
         StreamingProtocol.reset(chunks: 4, chunkSize: 256)
         let counter = DownloadWriteCounter()
         let staging = fixture.root.appending(path: ".beepbar/staging")
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self), writeStage: { fd, bytes, count in
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self), writeStage: { fd, bytes, count in
             let result = write(fd, bytes, count)
             if result > 0 { counter.add(result) }
             if counter.total == 1_024 {
@@ -180,7 +180,7 @@ import Testing
     @Test func truncatedStageFailsHandOffOnSizeAndIsRemoved() async throws {
         StreamingProtocol.reset(chunks: 4, chunkSize: 256)
         let counter = DownloadWriteCounter()
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self), writeStage: { fd, bytes, count in
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self), writeStage: { fd, bytes, count in
             let result = write(fd, bytes, count)
             if result > 0 { counter.add(result) }
             if counter.total == 1_024 { _ = ftruncate(fd, 512) }
@@ -196,7 +196,7 @@ import Testing
     /// its partial stage removed, instead of being handed over as if complete.
     @Test func shorterBodyThanReportedIsRejectedAndRemoved() async throws {
         StreamingProtocol.reset(chunks: 2, chunkSize: 256)
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self))
         await #expect(throws: RemoteDownloadError.invalidResponse) {
             try await downloader.download(Self.file(size: 1_024), token: "token", access: .unrestricted, into: fixture.store)
         }
@@ -206,7 +206,7 @@ import Testing
     /// A short syscall write must reject the transfer and discard its partial stage.
     @Test func shortWriteRejectsAndRemovesTheStage() async throws {
         StreamingProtocol.reset(chunks: 4, chunkSize: 256)
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self), writeStage: { fd, bytes, count in
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self), writeStage: { fd, bytes, count in
             write(fd, bytes, max(1, count / 2))
         })
         await #expect(throws: FileStoreError.ioFailure) {
@@ -235,9 +235,7 @@ import Testing
     ])
     func preservesNetworkFailure(_ code: URLError.Code, _ expected: RemoteDownloadError) async {
         DownloadFailureProtocol.code = code
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DownloadFailureProtocol.self]
-        let downloader = RemoteDownloader(session: URLSession(configuration: configuration))
+        let downloader = RemoteDownloader(transport: FixtureHTTPTransport(DownloadFailureProtocol.self))
         let file = RemoteFileCandidate(
             id: "file", courseID: 1, sectionID: 1, moduleID: 1,
             sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/",
@@ -249,9 +247,7 @@ import Testing
     }
 
     @Test func removesTemporaryFileWhenResponseIsRejected() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DownloadRejectedProtocol.self]
-        let downloader = RemoteDownloader(session: URLSession(configuration: configuration))
+        let downloader = RemoteDownloader(transport: FixtureHTTPTransport(DownloadRejectedProtocol.self))
         let file = RemoteFileCandidate(
             id: "file", courseID: 1, sectionID: 1, moduleID: 1,
             sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/",
@@ -271,17 +267,12 @@ import Testing
         // written to the partial file before the overrun: the leak check below then proves the
         // partial file is removed, which a first chunk already over the limit never exercised.
         StreamingProtocol.reset(chunks: 400, chunkSize: 256)
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self))
         await #expect(throws: RemoteDownloadError.invalidResponse) {
             try await downloader.download(Self.file(size: 1_000), token: "token", access: .unrestricted, into: fixture.store)
         }
-        // URLSession tears the transfer down (`stopLoading`) on its own queue a few ms after the
-        // downloader cancels it. Asserting `wasStopped` right away is what failed 19 of 25 runs
-        // under CPU load; waiting for it also leaves `deliveredChunks` final and nothing running
-        // into the next test. `wasStopped` is only the wait condition, since `stopLoading` also
-        // runs after a body that finished normally. The proof of an early stop is
-        // `deliveredChunks < 400`: a transfer never cut off delivers all 400 chunks (under a
-        // second) before the download even throws.
+        // Wait for producer shutdown before reading its final count and starting the next test.
+        // The count proves reception stopped before the complete body was sent.
         await Self.waitUntil { StreamingProtocol.wasStopped }
         #expect(StreamingProtocol.deliveredChunks < 400)
         #expect(fixture.stageFiles.isEmpty)
@@ -289,7 +280,7 @@ import Testing
 
     @Test func acceptsABodyOfExactlyTheReportedSizeWithoutContentLength() async throws {
         StreamingProtocol.reset(chunks: 4, chunkSize: 256)
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self))
         let downloaded = try await downloader.download(Self.file(size: 1_024), token: "token", access: .unrestricted, into: fixture.store)
         #expect(downloaded.size == 1_024)
         #expect(try Data(contentsOf: fixture.root.appending(path: downloaded.stagePath.value)).count == 1_024)
@@ -298,24 +289,11 @@ import Testing
     /// Proves nothing is left behind; the body may reach disk before the rejection removes it.
     @Test func aRedirectedResponseIsRejectedAndLeavesNothingBehind() async throws {
         let before = Self.downloadTemporaryFiles()
-        let downloader = RemoteDownloader(session: Self.session(RedirectingProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(RedirectingProtocol.self))
         await #expect(throws: RemoteDownloadError.unexpectedRedirect) {
             try await downloader.download(Self.file(size: Int64(RedirectingProtocol.body.count)), token: "token", access: .unrestricted, into: fixture.store)
         }
         #expect(Self.leakedDownloadTemporaries(since: before, body: RedirectingProtocol.body).isEmpty)
-        #expect(fixture.stageFiles.isEmpty)
-    }
-
-    @Test func anHTTPRedirectIsRefusedBeforeTheSecondRequest() async throws {
-        let server = try LocalRedirectServer()
-        defer { server.stop() }
-        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: server.url, scheme: "http", host: "127.0.0.1", port: server.port)
-        let downloader = RemoteDownloader(policy: policy)
-        let file = RemoteFileCandidate(id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file", downloadURL: server.url, size: 1, modifiedAt: nil, observedRevision: "1", isSupported: true)
-        await #expect(throws: RemoteDownloadError.transport(302)) {
-            try await downloader.download(file, token: "token", access: .unrestricted, into: fixture.store)
-        }
-        #expect(server.requestCount == 1)
         #expect(fixture.stageFiles.isEmpty)
     }
 
@@ -324,7 +302,7 @@ import Testing
     /// the overrun check would reject it too and hide a missing Content-Length check).
     @Test func aMismatchedContentLengthIsRejectedAndLeavesNothingBehind() async throws {
         let before = Self.downloadTemporaryFiles()
-        let downloader = RemoteDownloader(session: Self.session(WrongLengthProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(WrongLengthProtocol.self))
         await #expect(throws: RemoteDownloadError.invalidResponse) {
             try await downloader.download(Self.file(size: Int64(WrongLengthProtocol.body.count + 10)), token: "token", access: .unrestricted, into: fixture.store)
         }
@@ -334,7 +312,7 @@ import Testing
 
     @Test func aServerErrorKeepsItsStatusWhateverTheBodySize() async throws {
         // Error pages are larger than most files: the size cap must not hide a 401/500.
-        let downloader = RemoteDownloader(session: Self.session(DownloadRejectedProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(DownloadRejectedProtocol.self))
         await #expect(throws: RemoteDownloadError.transport(404)) {
             try await downloader.download(Self.file(size: 1), token: "token", access: .unrestricted, into: fixture.store)
         }
@@ -343,13 +321,11 @@ import Testing
     @Test func cancellingTheSyncIsStillACancellationNotARejectedFile() async throws {
         // Chunks at least as long as the marker, so the partial file starts with it.
         StreamingProtocol.reset(chunks: 10_000, chunkSize: 64)
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self))
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self))
         let store = fixture.store
         let task = Task { try await downloader.download(Self.file(size: 640_000), token: "token", access: .unrestricted, into: store) }
         // Cancel only once the downloader has really written a partial file. Without a
-        // Content-Type, URLSession held back the first 512 bytes to guess one, so a cancel after a
-        // few chunks never reached the cleanup this test is about; `StreamingProtocol` now sends
-        // a Content-Type, and waiting for the file keeps the test independent of that buffering.
+        // Wait for the write itself, not merely for the producer to offer a chunk.
         await Self.waitUntil { !fixture.stages(startingWith: StreamingProtocol.marker).isEmpty }
         #expect(!fixture.stages(startingWith: StreamingProtocol.marker).isEmpty, "the partial file must exist before cancelling")
         #expect(StreamingProtocol.deliveredChunks < 10_000)
@@ -370,7 +346,7 @@ import Testing
 
     @Test func rejectsAFileReportedLargerThanTheLimitWithoutDownloading() async {
         StreamingProtocol.reset(chunks: 1, chunkSize: 1)
-        let downloader = RemoteDownloader(session: Self.session(StreamingProtocol.self), maximumSize: 10)
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self), maximumSize: 10)
         await #expect(throws: RemoteDownloadError.tooLarge) {
             try await downloader.download(Self.file(size: 11), token: "token", access: .unrestricted, into: fixture.store)
         }
@@ -384,10 +360,8 @@ import Testing
         while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
-    private static func session(_ protocolClass: AnyClass) -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [protocolClass]
-        return URLSession(configuration: configuration)
+    private static func transport(_ protocolClass: FixtureHTTPProtocol.Type) -> FixtureHTTPTransport {
+        FixtureHTTPTransport(protocolClass)
     }
 
     private static func file(size: Int64) -> RemoteFileCandidate {
@@ -429,7 +403,7 @@ private final class SyncProgressProbe: @unchecked Sendable {
     var values: [SyncProgress] { lock.withLock { stored } }
 }
 
-private final class GatedDownloadProtocol: URLProtocol, @unchecked Sendable {
+private final class GatedDownloadProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var current: GatedDownloadProtocol?
     nonisolated(unsafe) private static var didFinish = false
@@ -442,8 +416,6 @@ private final class GatedDownloadProtocol: URLProtocol, @unchecked Sendable {
         instance.client?.urlProtocolDidFinishLoading(instance)
         lock.withLock { didFinish = true }
     }
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/octet-stream"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -453,10 +425,8 @@ private final class GatedDownloadProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() { Self.lock.withLock { if Self.current === self { Self.current = nil } } }
 }
 
-private final class DownloadRejectedProtocol: URLProtocol, @unchecked Sendable {
+private final class DownloadRejectedProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     static let body = Data("rejected-body-\(UUID().uuidString)".utf8)
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let response = HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -466,19 +436,15 @@ private final class DownloadRejectedProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-private final class DownloadFailureProtocol: URLProtocol, @unchecked Sendable {
+private final class DownloadFailureProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var code = URLError.Code.notConnectedToInternet
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(Self.code)) }
     override func stopLoading() {}
 }
 
 /// Streams `chunks` pieces of body from a background queue, without a Content-Length, until
-/// the loading system stops it: lets a test see whether a transfer was cut short. It sends a
-/// Content-Type so URLSession delivers each chunk as it arrives instead of buffering the first
-/// 512 bytes to guess one.
-private final class StreamingProtocol: URLProtocol, @unchecked Sendable {
+/// the transport stops it, so a test can see whether a transfer was cut short.
+private final class StreamingProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     static let marker = Data("streaming-body-\(UUID().uuidString)".utf8)
     private static let lock = NSLock()
     nonisolated(unsafe) private static var chunks = 0
@@ -494,14 +460,10 @@ private final class StreamingProtocol: URLProtocol, @unchecked Sendable {
     static var deliveredChunks: Int { lock.withLock { delivered } }
     static var wasStopped: Bool { lock.withLock { stopped } }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/octet-stream"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         let (count, size) = Self.lock.withLock { (Self.chunks, Self.chunkSize) }
-        // `URLProtocol` is not `Sendable` on Linux's Foundation, so the class's own `@unchecked
-        // Sendable` does not reach the closure there; the instance is guarded by `queue` anyway.
         nonisolated(unsafe) let this = self
         queue.async { this.send(index: 0, count: count, size: size) }
     }
@@ -521,10 +483,8 @@ private final class StreamingProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
-private final class RedirectingProtocol: URLProtocol, @unchecked Sendable {
+private final class RedirectingProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     static let body = Data("redirected-body-\(UUID().uuidString)".utf8)
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let target = URL(string: "https://webeep.polimi.it/pluginfile.php/elsewhere")!
         let response = HTTPURLResponse(url: target, statusCode: 200, httpVersion: nil, headerFields: nil)!
@@ -535,15 +495,75 @@ private final class RedirectingProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// Exercises the real URLSession transport without a URLProtocol, including on Linux.
+struct DownloadLoopbackTests {
+    private let fixture = try! DownloadFixture()
+
+    @Test func anHTTPRedirectIsRefusedBeforeTheSecondRequest() async throws {
+        let server = try LocalRedirectServer()
+        defer { server.stop() }
+        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: server.url, scheme: "http", host: "127.0.0.1", port: server.port)
+        let downloader = RemoteDownloader(policy: policy)
+        let file = RemoteFileCandidate(id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file", downloadURL: server.url, size: 1, modifiedAt: nil, observedRevision: "1", isSupported: true)
+        await #expect(throws: RemoteDownloadError.transport(302)) {
+            try await downloader.download(file, token: "token", access: .unrestricted, into: fixture.store)
+        }
+        #expect(server.requestCount == 1)
+        #expect(fixture.stageFiles.isEmpty)
+    }
+
+#if os(Linux)
+    /// Corelibs ignores the response disposition. The session router must cancel a rejected
+    /// header without waiting for more bytes. Windows exercises this in its native C fixture.
+    @Test func invalidLengthRejectsBeforeTheBodyArrives() async throws {
+        let server = try LocalRedirectServer(streaming: true, withholdBody: true)
+        defer { server.stop() }
+        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: server.url, scheme: "http", host: "127.0.0.1", port: server.port)
+        let file = RemoteFileCandidate(id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file", downloadURL: server.url, size: 1, modifiedAt: nil, observedRevision: "1", isSupported: true)
+        await #expect(throws: RemoteDownloadError.invalidResponse) {
+            try await RemoteDownloader(policy: policy).download(file, token: "fixture", access: .unrestricted, into: fixture.store)
+        }
+        #expect(!server.releasedHeldBody)
+        #expect(fixture.stageFiles.isEmpty)
+    }
+
+#endif
+
+    /// Cancelling an active URLSession transfer stops reception and removes its partial stage.
+    @Test func cancellingAnActiveTransferDiscardsTheStage() async throws {
+        let server = try LocalRedirectServer(streaming: true)
+        defer { server.stop() }
+        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: server.url, scheme: "http", host: "127.0.0.1", port: server.port)
+        let downloader = RemoteDownloader(policy: policy)
+        let file = RemoteFileCandidate(id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file", downloadURL: server.url, size: 100_000, modifiedAt: nil, observedRevision: "1", isSupported: true)
+        let received = DownloadWriteCounter()
+        let store = fixture.store
+        let task = Task { try await downloader.download(file, token: "token", access: .unrestricted, into: store, onBytes: { received.add(Int($0)) }) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while received.total == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(received.total > 0)
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(fixture.stageFiles.isEmpty)
+        #expect(server.requestCount == 1)
+    }
+}
+
 private final class LocalRedirectServer: @unchecked Sendable {
     let port: Int
     let url: URL
     private let fd: Int32
+    private let withholdBody: Bool
+    private let streaming: Bool
     private let lock = NSLock()
+    private var released = false
+    var releasedHeldBody: Bool { lock.withLock { released } }
     private var requests = 0
     var requestCount: Int { lock.withLock { requests } }
 
-    init() throws {
+    init(streaming: Bool = false, withholdBody: Bool = false) throws {
+        self.withholdBody = withholdBody
+        self.streaming = streaming
 #if canImport(Darwin)
         let listeningFD = socket(AF_INET, SOCK_STREAM, 0)
         guard listeningFD >= 0 else { throw CocoaError(.fileReadUnknown) }
@@ -573,6 +593,22 @@ private final class LocalRedirectServer: @unchecked Sendable {
             let count = lock.withLock { requests += 1; return requests }
             var buffer = [UInt8](repeating: 0, count: 4096)
             _ = recv(client, &buffer, buffer.count, 0)
+            if streaming {
+                let header = "HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n"
+                _ = header.withCString { send(client, $0, strlen($0), 0) }
+                if withholdBody {
+                    var watchdog = timeval(tv_sec: 6, tv_usec: 0)
+                    _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &watchdog, socklen_t(MemoryLayout<timeval>.size))
+                } else {
+                    let bytes = [UInt8](repeating: 65, count: 1024)
+                    _ = bytes.withUnsafeBytes { send(client, $0.baseAddress, $0.count, 0) }
+                }
+                if recv(client, &buffer, buffer.count, 0) < 0, withholdBody {
+                    lock.withLock { released = true }
+                }
+                close(client)
+                continue
+            }
             let response = count == 1
                 ? "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:\(port)/pluginfile.php/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 : "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx"
@@ -582,10 +618,8 @@ private final class LocalRedirectServer: @unchecked Sendable {
     }
 }
 
-private final class WrongLengthProtocol: URLProtocol, @unchecked Sendable {
+private final class WrongLengthProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     static let body = Data("wrong-length-\(UUID().uuidString)".utf8)
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": String(Self.body.count)])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

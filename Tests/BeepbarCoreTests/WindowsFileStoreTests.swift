@@ -6,6 +6,28 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// The created indicator and identity come from the same directory operation.
+    @Test func ensuresCourseDirectoryWithoutReplacingAnExistingEntry() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        let first = try await store.ensureTopLevelDirectory("Course")
+        let second = try await store.ensureTopLevelDirectory("COURSE")
+        #expect(first.created)
+        #expect(!second.created)
+        #expect(first.identity == second.identity)
+
+        let occupied = root.appendingPathComponent("file")
+        try Data([1]).write(to: occupied)
+        await #expect(throws: FileStoreError.ioFailure) {
+            _ = try await store.ensureTopLevelDirectory("file")
+        }
+        #expect(try Data(contentsOf: occupied) == Data([1]))
+    }
+
     /// Incoming conflict bytes can be recovered and copied without touching the user's file.
     @Test func preservesAndResolvesWindowsConflictArtifacts() async throws {
         let fm = FileManager.default

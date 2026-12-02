@@ -9,6 +9,7 @@ final class WindowsNTFSRoot {
     struct Entry {
         let identity: DirectoryIdentity
         let isDirectory: Bool
+        let created: Bool
     }
 
     /// Owned by FileStore until the downloader hands off or discards the stage.
@@ -41,6 +42,15 @@ final class WindowsNTFSRoot {
     /// Returns metadata from the opened entry, without reopening an absolute path.
     func entry(at path: RelativePath) throws -> Entry? {
         try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA)) { _, entry in entry }
+    }
+
+    /// One native open-or-create obtains identity and the created flag without a separate lookup.
+    func ensureDirectory(_ path: RelativePath) throws -> Entry {
+        guard let entry = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_ENSURE_DIRECTORY),
+                                        { _, entry in entry }), entry.isDirectory else {
+            throw FileStoreError.ioFailure
+        }
+        return entry
     }
 
     /// The batch presence query ignores names that cannot designate a directly reached file.
@@ -288,7 +298,7 @@ final class WindowsNTFSRoot {
 
         guard let leaf = opened.last else { throw FileStoreError.invalidStage }
         let entry = Entry(identity: DirectoryIdentity(device: Int64(info.volume), inode: info.index),
-                          isDirectory: info.directory != 0)
+                          isDirectory: info.directory != 0, created: info.created != 0)
         let result = try body(leaf, entry)
         if let keepParents {
             beepbar_ntfs_close(opened.removeLast())

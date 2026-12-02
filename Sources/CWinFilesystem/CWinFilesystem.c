@@ -29,6 +29,7 @@ enum {
     nt_directory_file = 0x1,
     nt_open = 1,
     nt_create = 2,
+    nt_result_created = 2,
     nt_open_if = 3,
     nt_rename_information = 10,
     nt_write_through = 0x2,
@@ -200,6 +201,7 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         CloseHandle(entry);
         return inspected;
     }
+    identity->created = result.Information == nt_result_created;
     *child = entry;
     return BEEPBAR_NTFS_OK;
 }

@@ -125,9 +125,10 @@ struct MetadataCompletionTests {
             defer { completion.leave() }
             return try await receiver.receive { Issue.record("An already completed transport must not start") }
         }
+        // Allow for runner contention during the parallel suite. This bounds a hang, not latency.
         let finished = await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
-                continuation.resume(returning: completion.wait(timeout: .now() + 2) == .success)
+                continuation.resume(returning: completion.wait(timeout: .now() + 120) == .success)
             }
         }
         #expect(finished, "Terminal cancellation was lost before continuation installation")

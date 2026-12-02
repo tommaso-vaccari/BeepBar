@@ -6,6 +6,248 @@ import SQLite3
 @testable import BeepbarApp
 
 struct SyncFinalizationTests {
+    /// Refreshing pending choices must not replace a failed sync result.
+    @Test @MainActor func pendingRefreshKeepsFailedState() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "pending", relativePath: try RelativePath("Course/pending.pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/pending.pdf"), baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
+        controller.setSyncStateForTesting(.failed(.connectivity))
+        await controller.reloadPendingChoicesForTesting()
+        #expect(controller.conflicts.count == 1)
+        #expect(controller.syncState == .failed(.connectivity))
+    }
+
+    /// A cold restore with conflicts retains the saved summary and its newer timestamp.
+    @Test @MainActor func pendingColdRestoreShowsSavedSummary() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "pending", relativePath: try RelativePath("Course/pending.pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/pending.pdf"), baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+        let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
+        defer { removeTestDefaults(suite) }
+        let defaults = CountingDefaults(suiteName: suite)!
+        let item = SyncedItem(id: "new", name: "new.pdf", kind: .added)
+        let course = CourseSyncCount(courseID: 1, courseFolder: "Course", added: 1, updated: 0, items: [item])
+        let summary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 123), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 1, failures: 0, perCourse: [course])
+        defaults.set(try JSONEncoder().encode(summary), forKey: "io.github.tvaccari.beepbar.last-successful-summary.v1." + rootID.uuidString)
+        defaults.set(200.0, forKey: "io.github.tvaccari.beepbar.last-successful-reconciliation.v1." + rootID.uuidString)
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: defaults)
+        defaults.resetWrites()
+        await controller.restorePersistedSyncStateForTesting()
+        #expect(controller.syncState == .conflicts(1, summary.withCompletionTime(atLeast: Date(timeIntervalSince1970: 200))))
+        #expect(defaults.writes.isEmpty)
+        #expect(controller.menuBarSnapshot.files.map(\.name) == ["new.pdf"])
+    }
+
+    /// A completed sync with pending conflicts saves its result for a later restore.
+    @Test @MainActor func pendingCompletionPersistsNewSummary() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "pending", relativePath: try RelativePath("Course/pending.pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/pending.pdf"), baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+        let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
+        defer { removeTestDefaults(suite) }
+        let defaults = CountingDefaults(suiteName: suite)!
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: defaults)
+        let operation = UUID()
+        controller.setOperationForTesting(operation)
+        await controller.completeSyncForTesting(operation, summary: SyncProgress(completed: 1, total: 1, added: 2, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 1, failures: 0))
+        let data = try #require(defaults.data(forKey: "io.github.tvaccari.beepbar.last-successful-summary.v1." + rootID.uuidString))
+        #expect(try JSONDecoder().decode(SyncCompletionSummary.self, from: data) == controller.lastSyncSummary)
+    }
+
+    /// Passive refreshes cannot replace active, failed or partial states.
+    @Test @MainActor func pendingRefreshStateMatrix() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let summary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 123), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        let states: [AppSyncState] = [.starting, .loginRequired, .needsFolder, .checking, .syncing, .cancelling, .partial(summary), .failed(.connectivity), .recoveryBlocked]
+        for state in states {
+            #expect(WeBeepAuthenticationController.pendingChoicesState(state, count: 0) == nil)
+            #expect(WeBeepAuthenticationController.pendingChoicesState(state, count: 1) == nil)
+            let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
+            controller.setSyncStateForTesting(state)
+            await controller.reloadPendingChoicesForTesting()
+            #expect(controller.syncState == state)
+        }
+        #expect(WeBeepAuthenticationController.pendingChoicesState(.readyUnchecked, count: 1) == .conflicts(1, nil))
+        #expect(WeBeepAuthenticationController.pendingChoicesState(.synced(summary), count: 1) == .conflicts(1, summary))
+        #expect(WeBeepAuthenticationController.pendingChoicesState(.conflicts(2, summary), count: 1) == .conflicts(1, summary))
+    }
+
+    /// A refresh overlapping a cold decode cannot strand startup or publish the stale choices.
+    @Test @MainActor func startupRestoreSurvivesOverlappingRefresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
+        defer { removeTestDefaults(suite) }
+        let defaults = CountingDefaults(suiteName: suite)!
+        let summary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 123), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        defaults.set(try JSONEncoder().encode(summary), forKey: "io.github.tvaccari.beepbar.last-successful-summary.v1." + rootID.uuidString)
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: defaults)
+        controller.setSyncStateForTesting(.starting)
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        controller.setBeforeRestoredSummaryPublicationForTesting {
+            started.continuation.yield()
+            for await _ in release.stream { break }
+        }
+        let restore = Task { await controller.restorePersistedSyncStateForTesting() }
+        var iterator = started.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        controller.setBeforeRestoredSummaryPublicationForTesting {}
+        try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "pending", relativePath: try RelativePath("Course/pending.pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/pending.pdf"), baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+        await controller.reloadPendingChoicesForTesting()
+        release.continuation.yield()
+        await restore.value
+        #expect(controller.syncState == .conflicts(1, summary))
+        #expect(controller.conflicts.count == 1)
+    }
+
+    /// Successful sign-out removes every folder's saved result before the folder is reused.
+    @Test @MainActor func signOutRetiresSavedResults() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
+        defer { removeTestDefaults(suite) }
+        let defaults = CountingDefaults(suiteName: suite)!
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, deleteCredential: {}, defaults: defaults)
+        let summary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 123), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        controller.setSyncStateForTesting(synced: await EncodedSyncSummary.encode(summary))
+        let secondKey = "io.github.tvaccari.beepbar.last-successful-summary.v1." + UUID().uuidString
+        defaults.set(Data([1]), forKey: secondKey)
+        controller.signOut()
+        #expect(defaults.data(forKey: secondKey) == nil)
+        let next = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: defaults)
+        await next.restorePersistedSyncStateForTesting()
+        #expect(next.syncState == .readyUnchecked)
+    }
+
+    /// Resolving the last choice restores the result just completed, not an earlier sync.
+    @Test @MainActor func resolvingLastConflictRestoresNewestResult() async throws {
+        let fixture = try await ChoiceFixture()
+        defer { fixture.remove() }
+        try fixture.write("mine", path: "Course/file.txt")
+        try fixture.write("remote", path: ".beepbar/conflicts/fixture/remote.txt")
+        let conflict = ConflictRecord(id: UUID(), rootID: fixture.rootID, remoteID: "file", relativePath: try RelativePath("Course/file.txt"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/fixture/remote.txt"), baseSHA256: "original", localSHA256: try await fixture.hash("Course/file.txt"), remoteSHA256: try await fixture.hash(".beepbar/conflicts/fixture/remote.txt"), remoteRevision: "2", detectedAt: .now, status: .open)
+        try await fixture.database.insertConflict(conflict)
+        let controller = fixture.controller()
+        let old = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 123), added: 9, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        controller.setSyncStateForTesting(synced: await EncodedSyncSummary.encode(old))
+        let operation = UUID()
+        controller.setOperationForTesting(operation)
+        await controller.completeSyncForTesting(operation, summary: SyncProgress(completed: 1, total: 1, added: 2, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 1, failures: 0))
+        let newest = try #require(controller.lastSyncSummary)
+        controller.resolve(conflict, with: .keepLocal)
+        for _ in 0..<1000 {
+            if case .synced = controller.syncState { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(controller.resolvingConflictID == nil)
+        guard case .synced(let restored) = controller.syncState else { Issue.record("Resolution did not restore the result"); return }
+        #expect(restored.added == newest.added)
+        #expect(abs(restored.completedAt.timeIntervalSince(newest.completedAt)) < 0.001)
+        #expect(restored != old)
+    }
+
+    /// A refresh that started before a run cannot publish its old pending choices after it ends.
+    @Test @MainActor func delayedRefreshCannotReplaceCompletedRun() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "pending", relativePath: try RelativePath("Course/pending.pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/pending.pdf"), baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        controller.setBeforePendingChoicesForTesting {
+            started.continuation.yield()
+            for await _ in release.stream { break }
+        }
+        let refresh = Task { await controller.reloadPendingChoicesForTesting() }
+        var iterator = started.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        controller.setSyncStateForTesting(.syncing)
+        let summary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 123), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        controller.setSyncStateForTesting(.synced(summary))
+        release.continuation.yield()
+        await refresh.value
+        #expect(controller.syncState == .synced(summary))
+        #expect(controller.conflicts.isEmpty)
+    }
+
+    /// Legacy timestamp-only state remains visible with conflicts without a restore write.
+    @Test(arguments: [false, true]) @MainActor func pendingColdRestoreUsesLegacyTimestamp(_ corrupt: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "pending", relativePath: try RelativePath("Course/pending.pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/pending.pdf"), baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+        let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
+        defer { removeTestDefaults(suite) }
+        let defaults = CountingDefaults(suiteName: suite)!
+        defaults.set(123.0, forKey: "io.github.tvaccari.beepbar.last-successful-reconciliation.v1." + rootID.uuidString)
+        if corrupt { defaults.set(Data([1]), forKey: "io.github.tvaccari.beepbar.last-successful-summary.v1." + rootID.uuidString) }
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: defaults)
+        defaults.resetWrites()
+        await controller.restorePersistedSyncStateForTesting()
+        guard case .conflicts(1, let summary?) = controller.syncState else { Issue.record("Missing legacy result"); return }
+        #expect(summary.completedAt == Date(timeIntervalSince1970: 123))
+        #expect(defaults.writes.isEmpty)
+    }
+
+    /// Repeating a conflict outcome updates only its timestamp, not its stored summary.
+    @Test @MainActor func repeatedConflictResultWritesOnlyTime() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "pending", relativePath: try RelativePath("Course/pending.pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/pending.pdf"), baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+        let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
+        defer { removeTestDefaults(suite) }
+        let defaults = CountingDefaults(suiteName: suite)!
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: defaults)
+        let progress = SyncProgress(completed: 1, total: 1, added: 2, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 1, failures: 0)
+        let first = UUID()
+        controller.setOperationForTesting(first)
+        await controller.completeSyncForTesting(first, summary: progress)
+        defaults.resetWrites()
+        let second = UUID()
+        controller.setOperationForTesting(second)
+        await controller.completeSyncForTesting(second, summary: progress)
+        let keys = defaults.writes.filter { $0.contains("last-successful-") }
+        #expect(keys == ["io.github.tvaccari.beepbar.last-successful-reconciliation.v1." + rootID.uuidString])
+    }
+
     /// Restoring a valid summary publishes every detail without writing the timestamp or JSON again.
     @Test @MainActor func restoredSummaryDoesNotPersistAgain() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -454,12 +696,12 @@ struct SyncFinalizationTests {
         #expect(relaunched.lastSyncSummary == previous)
     }
 
-    /// A sync with a failure or an open conflict is shown as such and saves nothing: neither key
+    /// A sync with a failure is shown as partial and saves nothing: neither key
     /// is written, the previous result stays for the next launch, and nothing is encoded (R01,
     /// #109). A failure takes precedence over a conflict, as before R01. Fails if the encode
-    /// condition stops requiring both no failures and no open conflicts, which would end such a
+    /// condition stops requiring no failures, which would end such a
     /// sync as "synced" and overwrite the last successful result.
-    @Test(arguments: [(1, false), (0, true), (1, true)]) @MainActor
+    @Test(arguments: [(1, false), (1, true)]) @MainActor
     func syncWithFailuresOrConflictsSavesNothing(failures: Int, openConflict: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

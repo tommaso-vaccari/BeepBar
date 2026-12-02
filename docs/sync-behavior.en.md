@@ -42,6 +42,9 @@ To move files so that BeepBar keeps tracking them, use "Organizza cartelle" or r
 
 ## 3. Conflicts
 
+**[unreleased]** A completed sync with conflicts keeps its last-sync details after a restart and after the last choice is resolved. Refreshing pending choices preserves an incomplete or failed sync’s status. Signing out, changing university or replacing the account removes the saved last-sync results for that account.
+
+
 A conflict happens when a file was edited both by you and on Moodle. Moodle's version is kept separately; yours stays in place until you choose.
 
 | Choice | What happens |

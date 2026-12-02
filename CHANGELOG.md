@@ -31,6 +31,8 @@
 
 ### Fixed
 
+- Activity and the menu show the latest completed sync after restarting with unresolved conflicts or after resolving the last file. Refreshing pending choices preserves the status of an incomplete or failed sync.
+
 - Enhanced audio no longer raises the microphone's background hiss during a long pause in a lecture.
 
 - After setup, Courses shows when the list is loading and tells you if you need to sign in or turn on a course before syncing. “Accedi” (“Sign in”) starts sign-in right away.

@@ -134,6 +134,33 @@ import os
         #expect(defaults.object(forKey: "io.github.tvaccari.beepbar.last-successful-reconciliation.v1." + install.rootID.uuidString) == nil)
     }
 
+    /// An old automatic run held before transfer must not start after another account signs in.
+    @Test func newAccountDuringEnrollmentStopsOldAutomaticRun() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let a = MoodleRecordingProtocol.register(courses: [(1, "Analisi")], userID: 11)
+        let b = MoodleRecordingProtocol.register(courses: [(2, "Fisica")], userID: 22)
+        defer { MoodleRecordingProtocol.releaseCourseLists(token: a); MoodleRecordingProtocol.revoke(token: a); MoodleRecordingProtocol.revoke(token: b) }
+        let controller = install.launch(token: a)
+        await controller.refreshOnWindowOpen().value
+        let selected = try #require(controller.courses.first { $0.id == 1 })
+        controller.setCourse(selected, enabled: true)
+        MoodleRecordingProtocol.holdCourseLists(token: a)
+        let run = Task { await controller.runAutomaticSyncForTesting() }
+        try await waitUntil { MoodleRecordingProtocol.heldCourseListCount(token: a) == 1 }
+        var states: [AppSyncState] = []
+        let subscription = controller.$syncState.dropFirst().sink { states.append($0) }
+        defer { subscription.cancel() }
+        await controller.completeLoginForTesting(moodleLoginCallback(token: b))
+        let newState = controller.syncState
+        MoodleRecordingProtocol.releaseCourseLists(token: a)
+        _ = await run.value
+        #expect(controller.syncState == newState)
+        #expect(!controller.isSyncActive)
+        #expect(!states.contains(.syncing))
+        #expect(!MoodleRecordingProtocol.requests(token: a).contains { $0.function == "core_course_get_contents" || $0.function == MoodleRecordingProtocol.downloadFunction })
+    }
+
     /// The validated name disappears with the account and a replacement cannot inherit it.
     @Test func accountNamesFollowIdentity() async throws {
         let install = try await Install.make()

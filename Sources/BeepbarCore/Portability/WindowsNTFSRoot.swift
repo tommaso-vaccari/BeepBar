@@ -30,11 +30,27 @@ final class WindowsNTFSRoot {
         }) else {
             throw FileStoreError.invalidRoot
         }
-        let widePath = Array(path.utf16) + [0]
+        let widePath = Array(try Self.rootPath(path).utf16) + [0]
         guard let handle = widePath.withUnsafeBufferPointer({ beepbar_ntfs_open_root($0.baseAddress) }) else {
             throw FileStoreError.invalidRoot
         }
         self.handle = handle
+    }
+
+    /// Extended paths bypass the Win32 MAX_PATH limit before handle-relative traversal starts.
+    private static func rootPath(_ path: String) throws -> String {
+        guard path.utf16.count >= 260 else { return path }
+        let native = path.replacingOccurrences(of: "/", with: "\\")
+        if native.hasPrefix(#"\\?\"#) { return native }
+        guard !native.hasPrefix(#"\\.\"#) else { throw FileStoreError.invalidRoot }
+        if native.hasPrefix(#"\\"#) { return #"\\?\UNC\"# + native.dropFirst(2) }
+
+        let prefix = Array(native.utf16.prefix(3))
+        guard prefix.count == 3, prefix[1] == 58, prefix[2] == 92,
+              (65...90).contains(prefix[0]) || (97...122).contains(prefix[0]) else {
+            throw FileStoreError.invalidRoot
+        }
+        return #"\\?\"# + native
     }
 
     deinit { beepbar_ntfs_close(handle) }

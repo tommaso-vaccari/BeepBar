@@ -203,7 +203,7 @@ public actor FileStore {
     }
 
     public func sweepUnreferencedStages(referencedPaths: Set<RelativePath>) throws {
-        throw FileStoreError.unsupported
+        try rootDirectory.sweepStages(referencedPaths: referencedPaths.union(activeDownloads.keys))
     }
 
     public func discard(_ artifact: StagedArtifact) throws {

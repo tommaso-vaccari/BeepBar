@@ -4,6 +4,32 @@ import Testing
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// Reads file identities through a held NTFS directory and distinguishes missing entries.
+    @Test func readsNestedNTFSIdentityWithoutReopeningAnAbsolutePath() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let course = root.appendingPathComponent("Course")
+        try fm.createDirectory(at: course, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try Data([1]).write(to: course.appendingPathComponent("notes.txt"))
+        try Data([2]).write(to: course.appendingPathComponent("other.txt"))
+
+        let directory = try WindowsNTFSRoot(root)
+        let folder = try #require(try directory.entry(at: RelativePath("Course")))
+        let first = try #require(try directory.entry(at: RelativePath("Course/notes.txt")))
+        let same = try #require(try directory.entry(at: RelativePath("course/NOTES.txt")))
+        let second = try #require(try directory.entry(at: RelativePath("Course/other.txt")))
+
+        #expect(folder.isDirectory)
+        #expect(!first.isDirectory)
+        #expect(first.identity == same.identity)
+        #expect(first.identity != second.identity)
+        #expect(try directory.entry(at: RelativePath("Course/missing/file.txt")) == nil)
+        #expect(throws: FileStoreError.ioFailure) {
+            try directory.entry(at: RelativePath("Course/notes.txt/child"))
+        }
+    }
+
     /// Until NTFS support lands, even a valid root must be rejected before staging or trash can touch it.
     @Test func unsupportedRootPreservesExistingContents() throws {
         let fm = FileManager.default

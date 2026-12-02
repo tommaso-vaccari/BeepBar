@@ -181,6 +181,19 @@ final class WindowsNTFSRoot {
         guard moved else { throw FileStoreError.destinationExists }
     }
 
+    /// Rename the exact directory the journal recorded, refusing an occupied destination.
+    func renameDirectory(from source: RelativePath, to destination: RelativePath,
+                         expectedIdentity: DirectoryIdentity?) throws {
+        guard source != destination else { return }
+        guard source.comparisonKey != destination.comparisonKey else { throw FileStoreError.destinationExists }
+        let moved = try withEntry(at: source, leafMode: Int32(BEEPBAR_NTFS_MOVE_DIRECTORY)) { handle, entry in
+            if let expectedIdentity, entry.identity != expectedIdentity { throw FileStoreError.invalidStage }
+            return try renameNew(handle, to: destination)
+        }
+        guard let moved else { throw FileStoreError.ioFailure }
+        guard moved else { throw FileStoreError.destinationExists }
+    }
+
     private func renameNew(_ source: UnsafeMutableRawPointer, to destination: RelativePath) throws -> Bool {
         let components = destination.components
         guard let leaf = components.last else { throw FileStoreError.invalidStage }

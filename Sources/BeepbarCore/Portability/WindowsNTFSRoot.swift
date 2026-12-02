@@ -106,15 +106,7 @@ final class WindowsNTFSRoot {
 
     func append(_ data: Data, to stage: StageHandle) throws {
         try withStage(stage, mode: Int32(BEEPBAR_NTFS_UPDATE_STAGE)) { handle in
-            try data.withUnsafeBytes { bytes in
-                var offset = 0
-                while offset < bytes.count {
-                    let count = min(bytes.count - offset, 1_048_576)
-                    let written = beepbar_ntfs_append(handle, bytes.baseAddress?.advanced(by: offset), UInt32(count))
-                    guard written > 0 else { throw FileStoreError.ioFailure }
-                    offset += Int(written)
-                }
-            }
+            try data.withUnsafeBytes { try Self.append($0, to: handle) }
         }
     }
 
@@ -174,11 +166,47 @@ final class WindowsNTFSRoot {
         }
     }
 
-    func stagedArtifact(at path: RelativePath, name: String) throws -> StagedArtifact? {
+    func artifact(at path: RelativePath, name: String, checksCancellation: Bool) throws -> StagedArtifact? {
         try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_READ_CONTENTS)) { handle, entry in
-            let contents = try Self.hashContents(handle, checksCancellation: false)
+            let contents = try Self.hashContents(handle, checksCancellation: checksCancellation)
             return StagedArtifact(name: name, identity: FileIdentity(device: entry.identity.device, inode: entry.identity.inode),
                                   stagePath: path, sha256: contents.hash, size: contents.size)
+        }
+    }
+
+    func copyArtifact(at path: RelativePath, expectedSHA256: String, to stage: StageHandle) throws -> StagedArtifact {
+        guard let artifact = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_READ_CONTENTS), { source, _ in
+            try withStage(stage, mode: Int32(BEEPBAR_NTFS_UPDATE_STAGE)) { destination in
+                let contents = try Self.hashContents(source, checksCancellation: true) {
+                    try Self.append($0, to: destination)
+                }
+                guard contents.hash == expectedSHA256 else { throw FileStoreError.invalidStage }
+                guard beepbar_ntfs_flush(destination) == 0 else { throw FileStoreError.ioFailure }
+                return StagedArtifact(name: stage.name, identity: stage.identity, stagePath: stage.relativePath,
+                                      sha256: contents.hash, size: contents.size)
+            }
+        }) else { throw FileStoreError.invalidStage }
+        return artifact
+    }
+
+    /// Check the hash and delete on the same handle, with concurrent writes excluded.
+    func discardArtifact(at path: RelativePath, expectedSHA256: String) throws {
+        let deleted = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_DELETE_STAGE)) { handle, _ in
+            let contents = try Self.hashContents(handle, checksCancellation: false)
+            guard contents.hash == expectedSHA256 else { throw FileStoreError.localChanged }
+            guard beepbar_ntfs_delete(handle) == 0 else { throw FileStoreError.ioFailure }
+            return true
+        }
+        guard deleted == true else { throw FileStoreError.localChanged }
+    }
+
+    private static func append(_ bytes: UnsafeRawBufferPointer, to handle: UnsafeMutableRawPointer) throws {
+        var offset = 0
+        while offset < bytes.count {
+            let count = min(bytes.count - offset, 1_048_576)
+            let written = beepbar_ntfs_append(handle, bytes.baseAddress?.advanced(by: offset), UInt32(count))
+            guard written > 0 else { throw FileStoreError.ioFailure }
+            offset += Int(written)
         }
     }
 
@@ -194,7 +222,8 @@ final class WindowsNTFSRoot {
     }
 
     private static func hashContents(_ handle: UnsafeMutableRawPointer,
-                                     checksCancellation: Bool) throws -> (hash: String, size: Int64) {
+                                     checksCancellation: Bool,
+                                     consume: ((UnsafeRawBufferPointer) throws -> Void)? = nil) throws -> (hash: String, size: Int64) {
         var buffer = [UInt8](repeating: 0, count: 1_048_576)
         var hash = SHA256()
         var size: Int64 = 0
@@ -206,8 +235,10 @@ final class WindowsNTFSRoot {
             guard count >= 0 else { throw FileStoreError.ioFailure }
             if count == 0 { break }
             size += Int64(count)
-            buffer.withUnsafeBytes { bytes in
-                hash.update(bufferPointer: UnsafeRawBufferPointer(start: bytes.baseAddress, count: Int(count)))
+            try buffer.withUnsafeBytes { bytes in
+                let chunk = UnsafeRawBufferPointer(start: bytes.baseAddress, count: Int(count))
+                hash.update(bufferPointer: chunk)
+                try consume?(chunk)
             }
         }
         if checksCancellation { try Task.checkCancellation() }

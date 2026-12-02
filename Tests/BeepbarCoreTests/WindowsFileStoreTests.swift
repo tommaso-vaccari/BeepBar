@@ -6,6 +6,35 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// A late local file remains intact and the pending stage remains available to the journal.
+    @Test func exclusiveWindowsInstallPreservesAFileThatAppearsAtDestination() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let course = root.appendingPathComponent("Course")
+        try fm.createDirectory(at: course, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        let stage = try await store.createStage()
+        let incoming = Data("incoming".utf8)
+        try await store.write(incoming, to: stage)
+        let artifact = try await store.finalize(stage)
+
+        let occupied = try RelativePath("Course/notes.txt")
+        let occupiedURL = course.appendingPathComponent("notes.txt")
+        let local = Data("local edit".utf8)
+        try local.write(to: occupiedURL)
+        #expect(try await store.install(artifact, at: occupied, expectedLocal: .missing) == .localChanged)
+        #expect(try Data(contentsOf: occupiedURL) == local)
+        #expect(try await store.stagedArtifact(at: artifact.stagePath) == artifact)
+
+        let free = try RelativePath("Course/New/notes.txt")
+        #expect(try await store.install(artifact, at: free, expectedLocal: .missing) == .installedNew)
+        #expect(try await store.stagedArtifact(at: artifact.stagePath) == nil)
+        let installed = course.appendingPathComponent("New").appendingPathComponent("notes.txt")
+        #expect(try Data(contentsOf: installed) == incoming)
+    }
+
     /// A bulk check keeps the tracked file and ignores a directory or an impossible descendant.
     @Test func findsExistingRegularFilesOnWindows() async throws {
         let fm = FileManager.default

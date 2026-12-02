@@ -24,6 +24,10 @@ struct WindowsFileStoreTests {
         let recovered = try #require(try await store.conflictArtifact(at: incoming))
         #expect(recovered.sha256 == artifact.sha256)
         #expect(recovered.size == artifact.size)
+        await #expect(throws: FileStoreError.invalidStage) { try await store.discard(recovered) }
+        await #expect(throws: FileStoreError.invalidStage) {
+            _ = try await store.install(recovered, at: RelativePath("different.txt"), expectedLocal: .missing)
+        }
         #expect(try await store.stagedArtifact(at: artifact.stagePath) == nil)
 
         await #expect(throws: FileStoreError.invalidStage) {

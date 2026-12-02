@@ -212,6 +212,10 @@ final class WindowsNTFSRoot {
 
     private func withStage<Result>(_ stage: StageHandle, mode: Int32,
                                     _ body: (UnsafeMutableRawPointer) throws -> Result) throws -> Result {
+        guard stage.name.hasSuffix(".partial"),
+              stage.relativePath.components == [".beepbar", "staging", stage.name] else {
+            throw FileStoreError.invalidStage
+        }
         guard let result = try withEntry(at: stage.relativePath, leafMode: mode, { handle, entry in
             guard entry.identity.device == stage.identity.device, entry.identity.inode == stage.identity.inode else {
                 throw FileStoreError.invalidStage

@@ -86,7 +86,12 @@ public actor FileStore {
     }
 
     public func existingRegularFiles(_ paths: [RelativePath]) throws -> Set<RelativePath> {
-        throw FileStoreError.unsupported
+        var existing: Set<RelativePath> = []
+        for path in paths {
+            try Task.checkCancellation()
+            if try rootDirectory.isExistingRegularFile(path) { existing.insert(path) }
+        }
+        return existing
     }
 
     public func renameTopLevelDirectory(from old: String, to new: String, expectedIdentity: DirectoryIdentity? = nil) throws {

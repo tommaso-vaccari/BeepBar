@@ -170,6 +170,9 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     if ((uint32_t)status == 0xc000050b) {
         return BEEPBAR_NTFS_REPARSE;
     }
+    if ((uint32_t)status == 0xc0000103) {
+        return BEEPBAR_NTFS_NOT_DIRECTORY;
+    }
     if (status < 0) {
         return BEEPBAR_NTFS_IO;
     }

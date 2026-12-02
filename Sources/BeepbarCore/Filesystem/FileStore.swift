@@ -12,7 +12,7 @@ import Foundation
 
 public enum FileStoreError: Error, Sendable, Equatable { case invalidRoot, symbolicLink, invalidStage, localChanged, destinationExists, sizeMismatch, tooLarge, ioFailure, mutationNotDurable, unsupported }
 
-private struct FileIdentity: Sendable, Equatable {
+struct FileIdentity: Sendable, Equatable {
     let device: Int64
     let inode: UInt64
 }
@@ -27,14 +27,14 @@ private struct ContentStamp: Hashable {
 }
 
 public struct StageHandle: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let relativePath: RelativePath
 }
 
 public struct StagedArtifact: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let stagePath: RelativePath
     public let sha256: String
     public let size: Int64

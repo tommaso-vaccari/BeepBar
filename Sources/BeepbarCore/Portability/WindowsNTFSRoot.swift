@@ -3,7 +3,7 @@ import CWinFilesystem
 import Crypto
 import Foundation
 
-/// A directory handle anchors read-only NTFS lookups. Each ancestor stays open until the
+/// A directory handle anchors NTFS operations. Each ancestor stays open until the
 /// lookup completes, so a concurrent rename cannot move the descendant outside that chain.
 final class WindowsNTFSRoot {
     struct Entry {
@@ -40,39 +40,105 @@ final class WindowsNTFSRoot {
     func snapshot(at path: RelativePath, checksCancellation: Bool) throws -> FileSnapshot? {
         if checksCancellation { try Task.checkCancellation() }
         return try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_READ_CONTENTS)) { handle, entry in
-            var buffer = [UInt8](repeating: 0, count: 1_048_576)
-            var hash = SHA256()
-            while true {
-                if checksCancellation { try Task.checkCancellation() }
-                let count = buffer.withUnsafeMutableBytes { bytes in
-                    beepbar_ntfs_read(handle, bytes.baseAddress, UInt32(bytes.count))
-                }
-                guard count >= 0 else { throw FileStoreError.ioFailure }
-                if count == 0 { break }
-                buffer.withUnsafeBytes { bytes in
-                    hash.update(bufferPointer: UnsafeRawBufferPointer(start: bytes.baseAddress, count: Int(count)))
-                }
-            }
-            if checksCancellation { try Task.checkCancellation() }
-            return FileSnapshot(device: entry.identity.device, inode: entry.identity.inode,
-                                sha256: hexSHA256(hash.finalize()))
+            let contents = try Self.hashContents(handle, checksCancellation: checksCancellation)
+            return FileSnapshot(device: entry.identity.device, inode: entry.identity.inode, sha256: contents.hash)
         }
     }
 
-    private func withEntry<Result>(at path: RelativePath, leafMode: Int32,
+    /// The leaf is created exclusively under pinned staging directories.
+    func createStage(at path: RelativePath) throws -> FileIdentity {
+        guard let identity = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_CREATE_STAGE),
+                                           createParents: true, { _, entry in entry.identity }) else {
+            throw FileStoreError.ioFailure
+        }
+        return FileIdentity(device: identity.device, inode: identity.inode)
+    }
+
+    func append(_ data: Data, to stage: StageHandle) throws {
+        try withStage(stage, mode: Int32(BEEPBAR_NTFS_UPDATE_STAGE)) { handle in
+            try data.withUnsafeBytes { bytes in
+                var offset = 0
+                while offset < bytes.count {
+                    let count = min(bytes.count - offset, 1_048_576)
+                    let written = beepbar_ntfs_append(handle, bytes.baseAddress?.advanced(by: offset), UInt32(count))
+                    guard written > 0 else { throw FileStoreError.ioFailure }
+                    offset += Int(written)
+                }
+            }
+        }
+    }
+
+    func finalize(_ stage: StageHandle) throws -> StagedArtifact {
+        try withStage(stage, mode: Int32(BEEPBAR_NTFS_UPDATE_STAGE)) { handle in
+            guard beepbar_ntfs_flush(handle) == 0 else { throw FileStoreError.ioFailure }
+            let contents = try Self.hashContents(handle, checksCancellation: true)
+            return StagedArtifact(name: stage.name, identity: stage.identity, stagePath: stage.relativePath,
+                                  sha256: contents.hash, size: contents.size)
+        }
+    }
+
+    func discard(_ stage: StageHandle) throws {
+        try withStage(stage, mode: Int32(BEEPBAR_NTFS_DELETE_STAGE)) { handle in
+            // Delete the verified handle. Re-resolving a name here could delete a replacement.
+            guard beepbar_ntfs_delete(handle) == 0 else { throw FileStoreError.ioFailure }
+        }
+    }
+
+    func stagedArtifact(at path: RelativePath, name: String) throws -> StagedArtifact? {
+        try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_READ_CONTENTS)) { handle, entry in
+            let contents = try Self.hashContents(handle, checksCancellation: false)
+            return StagedArtifact(name: name, identity: FileIdentity(device: entry.identity.device, inode: entry.identity.inode),
+                                  stagePath: path, sha256: contents.hash, size: contents.size)
+        }
+    }
+
+    private func withStage<Result>(_ stage: StageHandle, mode: Int32,
+                                    _ body: (UnsafeMutableRawPointer) throws -> Result) throws -> Result {
+        guard let result = try withEntry(at: stage.relativePath, leafMode: mode, { handle, entry in
+            guard entry.identity.device == stage.identity.device, entry.identity.inode == stage.identity.inode else {
+                throw FileStoreError.invalidStage
+            }
+            return try body(handle)
+        }) else { throw FileStoreError.invalidStage }
+        return result
+    }
+
+    private static func hashContents(_ handle: UnsafeMutableRawPointer,
+                                     checksCancellation: Bool) throws -> (hash: String, size: Int64) {
+        var buffer = [UInt8](repeating: 0, count: 1_048_576)
+        var hash = SHA256()
+        var size: Int64 = 0
+        while true {
+            if checksCancellation { try Task.checkCancellation() }
+            let count = buffer.withUnsafeMutableBytes { bytes in
+                beepbar_ntfs_read(handle, bytes.baseAddress, UInt32(bytes.count))
+            }
+            guard count >= 0 else { throw FileStoreError.ioFailure }
+            if count == 0 { break }
+            size += Int64(count)
+            buffer.withUnsafeBytes { bytes in
+                hash.update(bufferPointer: UnsafeRawBufferPointer(start: bytes.baseAddress, count: Int(count)))
+            }
+        }
+        if checksCancellation { try Task.checkCancellation() }
+        return (hexSHA256(hash.finalize()), size)
+    }
+
+    private func withEntry<Result>(at path: RelativePath, leafMode: Int32, createParents: Bool = false,
                                    _ body: (UnsafeMutableRawPointer, Entry) throws -> Result) throws -> Result? {
         var opened: [UnsafeMutableRawPointer] = []
         defer { for child in opened.reversed() { beepbar_ntfs_close(child) } }
 
         let components = path.components
         var info = beepbar_ntfs_identity()
+        let directoryMode = Int32(createParents ? BEEPBAR_NTFS_ENSURE_DIRECTORY : BEEPBAR_NTFS_DIRECTORY)
         for (index, component) in components.enumerated() {
             let name = Array(component.utf16)
             guard RelativePath.isWindowsFilename(component[...]),
                   let length = UInt16(exactly: name.count) else { throw FileStoreError.invalidStage }
             var child: UnsafeMutableRawPointer?
             let parent = opened.last ?? handle
-            let mode = index < components.count - 1 ? Int32(BEEPBAR_NTFS_DIRECTORY) : leafMode
+            let mode = index < components.count - 1 ? directoryMode : leafMode
             let status = name.withUnsafeBufferPointer {
                 beepbar_ntfs_open_child(parent, $0.baseAddress, length, mode, &child, &info)
             }

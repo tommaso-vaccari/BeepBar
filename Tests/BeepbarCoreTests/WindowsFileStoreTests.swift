@@ -30,8 +30,8 @@ struct WindowsFileStoreTests {
         }
     }
 
-    /// Until NTFS support lands, even a valid root must be rejected before staging or trash can touch it.
-    @Test func unsupportedRootPreservesExistingContents() throws {
+    /// Identity queries reach the real adapter, while staging cannot touch existing contents.
+    @Test func readOnlyRootPreservesExistingContents() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -40,7 +40,12 @@ struct WindowsFileStoreTests {
         let localEdit = Data("unpublished local work".utf8)
         try localEdit.write(to: document)
 
-        #expect(throws: FileStoreError.unsupported) { _ = try FileStore(root: root) }
+        let store = try FileStore(root: root)
+        let path = try RelativePath("edited.txt")
+        #expect(try await store.containsRegularFile(path))
+        #expect(try await store.regularFileIdentity(path) != nil)
+        #expect(try await store.topLevelDirectoryState("edited.txt") == .other)
+        await #expect(throws: FileStoreError.unsupported) { _ = try await store.createStage() }
         #expect(throws: FileStoreError.unsupported) { try FileStore.defaultTrash(document) }
         #expect(try fm.contentsOfDirectory(atPath: root.path) == ["edited.txt"])
         #expect(try Data(contentsOf: document) == localEdit)

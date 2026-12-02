@@ -8,6 +8,7 @@ typedef struct {
     uint64_t index;
     int32_t directory;
     int32_t created;
+    int32_t exact_spelling;
 } beepbar_ntfs_identity;
 
 enum {
@@ -16,6 +17,7 @@ enum {
     BEEPBAR_NTFS_REPARSE,
     BEEPBAR_NTFS_NOT_DIRECTORY,
     BEEPBAR_NTFS_OCCUPIED,
+    BEEPBAR_NTFS_ALIAS,
     BEEPBAR_NTFS_IO
 };
 

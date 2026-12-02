@@ -117,7 +117,7 @@ static BOOL valid_leaf(const uint16_t *name, uint16_t length) {
 
 // Compare with the opened object's actual basename. A DOS short alias (including a custom
 // alias without a tilde) must not bypass the Swift reserved-name or destination checks.
-static BOOL has_requested_name(HANDLE handle, const uint16_t *name, uint16_t length) {
+static int32_t compare_opened_name(HANDLE handle, const uint16_t *name, uint16_t length, int32_t *exact) {
     WCHAR local[512];
     WCHAR *path = local;
     DWORD capacity = sizeof(local) / sizeof(local[0]);
@@ -127,20 +127,29 @@ static BOOL has_requested_name(HANDLE handle, const uint16_t *name, uint16_t len
         capacity = count;
         path = LocalAlloc(LMEM_FIXED, (SIZE_T)capacity * sizeof(WCHAR));
         if (!path) {
-            return FALSE;
+            return BEEPBAR_NTFS_IO;
         }
         count = GetFinalPathNameByHandleW(handle, path, capacity, flags);
     }
 
-    BOOL matches = FALSE;
+    int32_t status = BEEPBAR_NTFS_IO;
     if (count > 0 && count < capacity) {
         const WCHAR *leaf = wcsrchr(path, L'\\');
-        matches = leaf && CompareStringOrdinal(leaf + 1, -1, (LPCWSTR)name, length, TRUE) == CSTR_EQUAL;
+        if (leaf) {
+            int32_t actual_length = (int32_t)(path + count - (leaf + 1));
+            int folded = CompareStringOrdinal(leaf + 1, actual_length, (LPCWSTR)name, length, TRUE);
+            if (folded == CSTR_EQUAL) {
+                *exact = CompareStringOrdinal(leaf + 1, actual_length, (LPCWSTR)name, length, FALSE) == CSTR_EQUAL;
+                status = BEEPBAR_NTFS_OK;
+            } else if (folded != 0) {
+                status = BEEPBAR_NTFS_ALIAS;
+            }
+        }
     }
     if (path != local) {
         LocalFree(path);
     }
-    return matches;
+    return status;
 }
 
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
@@ -234,9 +243,13 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         return inspected;
     }
     identity->created = result.Information == nt_result_created;
-    if (!identity->created && !has_requested_name(entry, name, length)) {
-        CloseHandle(entry);
-        return BEEPBAR_NTFS_IO;
+    identity->exact_spelling = 1;
+    if (!identity->created) {
+        int32_t spelling = compare_opened_name(entry, name, length, &identity->exact_spelling);
+        if (spelling != BEEPBAR_NTFS_OK) {
+            CloseHandle(entry);
+            return spelling;
+        }
     }
     *child = entry;
     return BEEPBAR_NTFS_OK;

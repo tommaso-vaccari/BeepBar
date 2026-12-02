@@ -1,13 +1,15 @@
 #if os(Windows)
 import Foundation
 
-/// Windows roots stay inaccessible until #255 implements containment and durable operations on NTFS.
-/// Reject opening the root before any filesystem access, even when the caller supplies a trash handler.
+/// Read-only identity lookups use anchored NTFS handles. Mutating operations remain unavailable
+/// until Windows has the same durability and recovery guarantees as the shared Core expects.
 public actor FileStore {
+    private let rootDirectory: WindowsNTFSRoot
+
     public static let defaultTrash: @Sendable (URL) throws -> Void = { _ in throw FileStoreError.unsupported }
 
     public init(root: URL, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash) throws {
-        throw FileStoreError.unsupported
+        rootDirectory = try WindowsNTFSRoot(root)
     }
 
     public func inspect(_ path: RelativePath, checksCancellation: Bool = true) throws -> LocalState {
@@ -15,7 +17,9 @@ public actor FileStore {
     }
 
     public func containsRegularFile(_ path: RelativePath) throws -> Bool {
-        throw FileStoreError.unsupported
+        guard let entry = try rootDirectory.entry(at: path) else { return false }
+        guard !entry.isDirectory else { throw FileStoreError.ioFailure }
+        return true
     }
 
     public func openableFileState(_ path: RelativePath) throws -> OpenableFileState {
@@ -27,7 +31,12 @@ public actor FileStore {
     }
 
     public func regularFileIdentity(_ path: RelativePath) throws -> DirectoryIdentity? {
-        throw FileStoreError.unsupported
+        guard path.components.allSatisfy({ !ReservedNamespace.isReservedComponent($0) }) else {
+            throw FileStoreError.invalidStage
+        }
+        guard let entry = try rootDirectory.entry(at: path) else { return nil }
+        guard !entry.isDirectory else { throw FileStoreError.ioFailure }
+        return entry.identity
     }
 
     public func destinationIsOccupied(_ path: RelativePath) throws -> Bool {
@@ -71,7 +80,9 @@ public actor FileStore {
     }
 
     public func topLevelDirectoryIdentity(_ name: String) throws -> DirectoryIdentity? {
-        throw FileStoreError.unsupported
+        guard let entry = try topLevelEntry(name) else { return nil }
+        guard entry.isDirectory else { throw FileStoreError.ioFailure }
+        return entry.identity
     }
 
     public func ensureTopLevelDirectory(_ name: String) throws -> (identity: DirectoryIdentity, created: Bool) {
@@ -79,7 +90,16 @@ public actor FileStore {
     }
 
     public func topLevelDirectoryState(_ name: String) throws -> TopLevelDirectoryState {
-        throw FileStoreError.unsupported
+        guard let entry = try topLevelEntry(name) else { return .missing }
+        return entry.isDirectory ? .directory : .other
+    }
+
+    private func topLevelEntry(_ name: String) throws -> WindowsNTFSRoot.Entry? {
+        guard !ReservedNamespace.isReservedTopLevelName(name), let path = try? RelativePath(name),
+              path.components.count == 1, path.value.utf16.elementsEqual(name.utf16) else {
+            throw FileStoreError.invalidStage
+        }
+        return try rootDirectory.entry(at: path)
     }
 
     public func createStage() throws -> StageHandle {

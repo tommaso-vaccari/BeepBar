@@ -918,10 +918,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // new files, with a button that no longer did anything.
     @Published private var activeOperationID: UUID? {
         didSet {
+            if activeOperationID != oldValue {
+                operationIdentityEpoch = activeOperationID == nil ? nil : courseListEpoch
+            }
             if activeOperationID != nil { notificationGeneration += 1 }
             refreshMenuBarSnapshot()
         }
     }
+    /// Identity captured when the run starts, before any credential or database await.
+    private var operationIdentityEpoch: Int?
     /// Survives operation finalization, so awaiting notification permission cannot resurrect an
     /// earlier result once a new run or account state has replaced it.
     private var notificationGeneration = 0
@@ -1383,7 +1388,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // The rest of the credential handling waits for recovery, as before.
         // An expired list is pruned at every launch with a credential, blocked recovery included:
         // no sync runs then, so nothing else would enforce the age limit.
-        if Self.credentialIsGone(result.credential) { forgetCourseList() } else { pruneExpiredCourseList() }
+        if Self.credentialIsGone(result.credential) { clearSavedSyncResults(); forgetCourseList() } else { pruneExpiredCourseList() }
         if result.recoveryBlocked {
             bootstrapCredentialAwaitingRecovery = result.credential
             recoveryBlocked = true
@@ -1701,6 +1706,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         Self.defaults.removeObject(forKey: Self.credentialExpiredKey)
         notificationCoordinator.clearFailure()
         siteInfo = nil
+        clearSavedSyncResults()
         forgetCourseList()
         courseLoadError = nil
         courseLoadFailedForConnection = false
@@ -2186,6 +2192,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// or read it; `nil` until one of the two happened. Only ever compared for the outcome (never
     /// the time) by `saveSuccessfulResult`.
     private var lastSavedSummary: (rootID: UUID, summary: SyncCompletionSummary)?
+    // A restore may decode while a newer refresh publishes; use that newer complete snapshot.
+    private var pendingChoicesGeneration = 0
+    private var pendingChoicesPublishedGeneration = 0
+
+    /// Results are keyed by reusable folder ID, so retiring an account must remove all its results.
+    private func clearSavedSyncResults() {
+        lastSavedSummary = nil
+        for key in operationDefaults.dictionaryRepresentation().keys where key.hasPrefix(Self.lastSuccessfulSummaryKey) || key.hasPrefix(Self.lastSuccessfulReconciliationKey) {
+            operationDefaults.removeObject(forKey: key)
+        }
+    }
 
     private func restorePersistedSyncState(launchBootstrap: Bool = false) async {
         guard !Self.isUIPreview else { return }
@@ -2193,6 +2210,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard accountState != .expired else { setSyncState(.failed(.authenticationExpired)); return }
         guard hasStoredCredential else { setSyncState(.loginRequired); return }
         guard rootURL != nil, let rootID else { setSyncState(.needsFolder); return }
+        pendingChoicesGeneration += 1
+        let pendingGeneration = pendingChoicesGeneration
+        let identityEpoch = courseListEpoch
         let generation = notificationGeneration
         let expectedSite = selectedSite
         let expectedURL = rootURL
@@ -2200,7 +2220,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // The generation permits only that run's checking/cancelling publications, not a newer
         // identity or operation, even if the restore began before the run (#270).
         func current() -> Bool {
-            guard self.rootID == rootID, selectedSite == expectedSite, rootURL == expectedURL,
+            guard courseListEpoch == identityEpoch,
+                  self.rootID == rootID, selectedSite == expectedSite, rootURL == expectedURL,
                   hasStoredCredential, accountState != .expired, !recoveryBlocked, !Task.isCancelled else { return false }
             if !isSyncActive { return notificationGeneration == generation }
             guard launchBootstrap, let marker = launchSyncRestore, activeOperationID == marker.id,
@@ -2214,19 +2235,19 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 publishSyncState(state)
             }
         }
-        let open: [ConflictRecord]
+        var pending: (conflicts: [ConflictRecord], changes: [RemoteChange])
         do {
-            let pending = try await loadPendingChoices()
+            pending = try await loadPendingChoices()
             guard current() else { return }
-            open = pending.conflicts
-            conflicts = open
-            remoteChanges = pending.changes
         } catch {
             guard current() else { return }
-            reportPendingChoicesReadFailure()
-            return
+            if pendingChoicesPublishedGeneration > pendingGeneration {
+                pending = (conflicts, remoteChanges)
+            } else {
+                reportPendingChoicesReadFailure()
+                return
+            }
         }
-        if !open.isEmpty { publishRestored(.conflicts(open.count, nil)); return }
         if let data = operationDefaults.data(forKey: Self.lastSuccessfulSummaryKey + rootID.uuidString) {
             // A large Activity summary can take more than a frame to decode. A detached task
             // keeps that CPU work off the UI; its result remains subject to the captured identity.
@@ -2237,17 +2258,28 @@ enum MaterialsRunEnd: Equatable, Sendable {
             await beforeRestoredSummaryPublicationForTesting?()
 #endif
             guard current() else { return }
+            if pendingChoicesPublishedGeneration > pendingGeneration { pending = (conflicts, remoteChanges) }
             if let summary {
                 lastSavedSummary = (rootID, summary)
                 // A run with nothing new saves only the time key (`saveSuccessfulResult`): the
                 // later of the two is the last sync.
                 let timestamp = operationDefaults.double(forKey: Self.lastSuccessfulReconciliationKey + rootID.uuidString)
-                publishRestored(.synced(summary.withCompletionTime(atLeast: Date(timeIntervalSince1970: timestamp))))
+                conflicts = pending.conflicts
+                remoteChanges = pending.changes
+                let restored = summary.withCompletionTime(atLeast: Date(timeIntervalSince1970: timestamp))
+                publishRestored(pending.conflicts.isEmpty ? .synced(restored) : .conflicts(pending.conflicts.count, restored))
                 return
             }
         }
+        if pendingChoicesPublishedGeneration > pendingGeneration { pending = (conflicts, remoteChanges) }
         let timestamp = operationDefaults.double(forKey: Self.lastSuccessfulReconciliationKey + rootID.uuidString)
         let legacy = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: timestamp), added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        conflicts = pending.conflicts
+        remoteChanges = pending.changes
+        if !pending.conflicts.isEmpty {
+            publishRestored(.conflicts(pending.conflicts.count, timestamp > 0 ? legacy : nil))
+            return
+        }
         // Timestamp-only installs migrate once; later restores take the read-only summary path.
         if launchBootstrap, let marker = launchSyncRestore, activeOperationID == marker.id {
             publishRestored(timestamp > 0 ? .synced(legacy) : .readyUnchecked)
@@ -2721,7 +2753,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 guard let self else { return }
                 await self.bootstrapTask?.value
                 try Task.checkCancellation()
-                guard self.activeOperationID == operationID else { return }
+                guard self.currentOperation(operationID) else { return }
                 // Launch recovery or credential failure is authoritative: do not start work over it.
                 if self.launchSyncRestore?.id == operationID, self.syncState != .checking {
                     self.recordRunEnd(operationID, .unconfigured)
@@ -2737,7 +2769,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     let token = try await self.credentialVault.load()
                     try await self.refreshCourseList(token: token)
                     try Task.checkCancellation()
-                    guard self.activeOperationID == operationID else { return }
+                    guard self.currentOperation(operationID) else { return }
                 }
                 // Only a list Moodle confirmed selects anything: if the refresh above could not run
                 // (not connected), a saved list on screen still selects nothing (#98).
@@ -2757,6 +2789,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 }
                 let targets = selected.map { SyncTarget(courseID: $0.id, localFolder: self.folder(for: $0)) }
                 let token = try await self.credentialVault.load()
+                guard self.currentOperation(operationID) else { return }
                 let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: self.operationGate, apiClient: self.apiClient, downloader: self.downloader, platformName: self.selectedSite.platformName)
                 let run = self.beginTransfer(operationID, automatic: false)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .manual, networkAccess: .unrestricted, progress: self.progressSink(operationID, run: run))
@@ -2766,9 +2799,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             } catch let error as WeBeepAPIError {
                 await self?.failedSync(operationID, error: error, automatic: false)
             } catch let error as CredentialStorageError {
-                self?.recordRunEnd(operationID, .credentialUnavailable)
-                await self?.handleCredentialStorageError(error)
-                self?.endOperation(operationID)
+                guard let self, self.currentOperation(operationID) else { return }
+                self.recordRunEnd(operationID, .credentialUnavailable)
+                await self.handleCredentialStorageError(error)
+                self.endOperation(operationID)
             } catch is RootOperationGateError {
                 self?.busySync(operationID)
             } catch let error as RemoteMoveRecoveryError {
@@ -2941,18 +2975,37 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     private func reloadPendingChoices() async {
+        pendingChoicesGeneration += 1
+        let generation = pendingChoicesGeneration
+        let epoch = courseListEpoch
+        let stateGeneration = notificationGeneration
         let expectedRootID = rootID
         do {
             let pending = try await loadPendingChoices()
-            guard rootID == expectedRootID, hasStoredCredential, accountState != .expired, !isSyncActive else { return }
+            guard pendingChoicesGeneration == generation, notificationGeneration == stateGeneration, courseListEpoch == epoch, rootID == expectedRootID, hasStoredCredential, accountState != .expired, !isSyncActive else { return }
             conflicts = pending.conflicts
             remoteChanges = pending.changes
+            pendingChoicesPublishedGeneration = generation
             // Refreshing choices in Activity must leave its last-sync table available.
-            if !conflicts.isEmpty { setSyncState(.conflicts(conflicts.count, lastSyncSummary)) }
-            else if case .conflicts = syncState { await restorePersistedSyncState() }
+            if let state = Self.pendingChoicesState(syncState, count: conflicts.count) {
+                publishSyncState(state)
+            } else if conflicts.isEmpty, case .conflicts = syncState {
+                await restorePersistedSyncState()
+            }
         } catch {
-            guard rootID == expectedRootID, hasStoredCredential, accountState != .expired, !isSyncActive else { return }
+            guard pendingChoicesGeneration == generation, notificationGeneration == stateGeneration, courseListEpoch == epoch, rootID == expectedRootID, hasStoredCredential, accountState != .expired, !isSyncActive else { return }
             reportPendingChoicesReadFailure()
+        }
+    }
+
+    /// A passive refresh changes only resting conflict states, never an error or active run.
+    nonisolated static func pendingChoicesState(_ state: AppSyncState, count: Int) -> AppSyncState? {
+        guard count > 0 else { return nil }
+        switch state {
+        case .synced(let summary): return .conflicts(count, summary)
+        case .conflicts(_, let summary): return .conflicts(count, summary)
+        case .readyUnchecked: return .conflicts(count, nil)
+        default: return nil
         }
     }
 
@@ -3053,6 +3106,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func selectSite(_ site: MoodleSite) {
         guard !hasStoredCredential, !isAuthenticating, !isVerifying, site != selectedSite else { return }
+        clearSavedSyncResults()
         selectedSite = site
         operationDefaults.set(site.id, forKey: Self.selectedSiteKey)
         apiClient = WeBeepAPIClient(policy: site.serverPolicy)
@@ -3472,6 +3526,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 // Only a token that was accepted and stored replaces the previous account's state,
                 // including the course list saved for the previous sign-in, even if it is the same
                 // account: the new token has its own fingerprint (#98).
+                if self.siteInfo?.userID != siteInfo.userID { self.clearSavedSyncResults() }
                 self.forgetCourseList()
                 self.siteInfo = siteInfo
                 // After `siteInfo`, whose change runs the account-change cleanup in Recordings:
@@ -3776,30 +3831,31 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let changes = pending.changes
         // The same check as the guard below, before paying for the encode: a sync cancelled or
         // replaced while its pending choices were read has nothing left to encode (R01, #109).
-        guard activeOperationID == operationID, self.rootID == rootID, !Task.isCancelled else { return }
+        guard activeOperationID == operationID, operationIdentityEpoch == courseListEpoch, self.rootID == rootID, !Task.isCancelled else { return }
         let summary = SyncCompletionSummary(progress: progress)
         // Only a successful result is saved. Its encode runs off the main actor here, while this
         // operation is still the active one, and before the guard below, which then also drops a
         // result superseded or cancelled during the encode (R01, #109). Encoding after the guard
         // would publish across a suspension the guard no longer covers.
-        let encoded = progress.failures == 0 && open.isEmpty ? await EncodedSyncSummary.encode(summary) : nil
+        let encoded = progress.failures == 0 ? await EncodedSyncSummary.encode(summary) : nil
 #if DEBUG
         if let encoded { summaryEncodedOnMainThreadForTesting = encoded.encodedOnMainThread }
         await beforeReconciliationStateForTesting?()
 #endif
         // Cancellation keeps the operation ID until its task unwinds. Checking the ID alone
         // would publish a completed result over the user's pending cancellation.
-        guard activeOperationID == operationID, self.rootID == rootID, !Task.isCancelled else { return }
+        guard activeOperationID == operationID, operationIdentityEpoch == courseListEpoch, self.rootID == rootID, !Task.isCancelled else { return }
         conflicts = open
         remoteChanges = changes
         let ordered = Self.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
         if courses != ordered { courses = ordered }
-        if let encoded {
+        if let encoded, open.isEmpty {
             setSyncState(synced: encoded, rootID: rootID)
-        } else if progress.failures > 0 {
-            setSyncState(.partial(summary))
+        } else if let encoded {
+            publishSyncState(.conflicts(open.count, summary))
+            saveSuccessfulResult(summary, data: encoded.data, rootID: rootID)
         } else {
-            setSyncState(.conflicts(open.count, summary))
+            setSyncState(.partial(summary))
         }
     }
 
@@ -3929,12 +3985,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         activeOperationID = operationID
         automaticOutcome = .finished
         await scopeWriteTask?.value
-        guard activeOperationID == operationID else { return .cancelled }
+        guard currentOperation(operationID) else { return .cancelled }
         // Nothing to check: leave the last result on screen instead of replacing it with "Pronto".
         let automaticScopes: [SyncScope]
         do { automaticScopes = try await database.scopes(rootID: rootID, enabledOnly: true) }
         catch {
-            guard activeOperationID == operationID else { return .cancelled }
+            guard currentOperation(operationID) else { return .cancelled }
             guard !Task.isCancelled else { cancelledSync(operationID); return .cancelled }
             recordRunEnd(operationID, .localFailure)
             setSyncState(.failed(.local(BilingualText("Impossibile leggere i corsi selezionati. Riprova.", "Couldn't read selected courses. Try again."))))
@@ -3943,14 +3999,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
             return .finished
         }
         guard !automaticScopes.isEmpty else {
-            guard activeOperationID == operationID else { return .cancelled }
+            guard currentOperation(operationID) else { return .cancelled }
             BeepbarLog.sync.notice("Automatic synchronization skipped reason=no-enabled-courses")
             recordRunEnd(operationID, .unconfigured)
             endOperation(operationID)
             followUpAfterRun(operationID, trigger: .automatic)
             return .finished
         }
-        guard activeOperationID == operationID else { return .cancelled }
+        guard currentOperation(operationID) else { return .cancelled }
         BeepbarLog.sync.notice("Automatic synchronization started dataSaver=\(networkAccess == .dataSaver, privacy: .public)")
         // Put back if "Risparmio dati" stops the run midway, so the last result stays on screen.
         stateBeforeSync = syncState
@@ -3966,6 +4022,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 // A course stays enabled in the database after the user leaves it; only the courses
                 // the account is still enrolled in are checked.
                 let enrolledCourses = try await self.fetchEnrolledCourses(token: token)
+                guard self.currentOperation(operationID) else { return }
                 // Kept for the menu's recordings lines and the recordings follow-up's keys in a
                 // launch where the window never loaded `courses`: no extra WeBeep request.
                 if self.lastRunCourses != enrolledCourses { self.lastRunCourses = enrolledCourses }
@@ -3987,9 +4044,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 if networkAccess == .dataSaver, await self.pausedMidRun(operationID, error: error) { return }
                 await self.failedSync(operationID, error: error, automatic: true)
             } catch let error as CredentialStorageError {
-                self?.recordRunEnd(operationID, .credentialUnavailable)
-                await self?.handleCredentialStorageError(error)
-                self?.endOperation(operationID)
+                guard let self, self.currentOperation(operationID) else { return }
+                self.recordRunEnd(operationID, .credentialUnavailable)
+                await self.handleCredentialStorageError(error)
+                self.endOperation(operationID)
             } catch is RootOperationGateError {
                 self?.deferredAutomaticSync(operationID)
             } catch let error as RemoteMoveRecoveryError {
@@ -4277,11 +4335,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// folder is checked again after every suspension: if it was replaced meanwhile, the run ends
     /// as superseded instead of reporting over the new folder (#167).
     private func completeSync(_ operationID: UUID, rootID: UUID?, summary: SyncProgress, automatic: Bool) async {
-        guard activeOperationID == operationID else { return }
+        guard currentOperation(operationID) else { return }
         do {
             try await finishReconciliation(progress: summary, operationID: operationID, rootID: rootID)
         } catch {
-            guard activeOperationID == operationID else { return }
+            guard currentOperation(operationID) else { return }
             guard self.rootID == rootID else { await supersededByFolderChange(operationID); return }
             if Task.isCancelled { cancelledSync(operationID); return }
             recordRunEnd(operationID, .pendingChoicesUnreadable)
@@ -4289,7 +4347,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             endOperation(operationID)
             return
         }
-        guard activeOperationID == operationID else { return }
+        guard currentOperation(operationID) else { return }
         guard self.rootID == rootID else { await supersededByFolderChange(operationID); return }
         guard !Task.isCancelled else { cancelledSync(operationID); return }
         recordRunEnd(operationID, .completed(conflicts: summary.conflicts, failures: summary.failures))
@@ -4339,8 +4397,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         await restorePersistedSyncState()
     }
 
+    /// Ends a run from a retired identity without publishing its result or failure.
+    private func currentOperation(_ operationID: UUID) -> Bool {
+        guard activeOperationID == operationID else { return false }
+        guard operationIdentityEpoch == courseListEpoch else { endOperation(operationID); return false }
+        return true
+    }
+
     private func cancelledSync(_ operationID: UUID) {
-        guard activeOperationID == operationID else { return }
+        guard currentOperation(operationID) else { return }
         BeepbarLog.sync.notice("Synchronization cancelled")
         recordRunEnd(operationID, .cancelled)
         restoreStateBeforeSync()
@@ -4362,7 +4427,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// A manual sync found the folder busy with a rename, a module move or a conflict being resolved.
     private func busySync(_ operationID: UUID) {
-        guard activeOperationID == operationID else { return }
+        guard currentOperation(operationID) else { return }
         recordRunEnd(operationID, .localFailure)
         setSyncState(.failed(.local(BilingualText("Un'altra operazione è in corso sulla cartella. Riprova tra poco.", "Another operation is running on the folder. Try again shortly."))))
         endOperation(operationID)
@@ -4376,10 +4441,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// `true`. On an ordinary or no network it returns `false` and the failure is reported as
     /// usual, so a real outage still says so.
     private func pausedMidRun(_ operationID: UUID, error: WeBeepAPIError) async -> Bool {
-        guard SyncServiceFailure(error) == .connectivity, activeOperationID == operationID else { return false }
+        guard SyncServiceFailure(error) == .connectivity, currentOperation(operationID) else { return false }
         let network = await automaticSyncEnvironment.currentNetwork()
         // The run may have been cancelled, or the app quit, while the network was read.
-        guard activeOperationID == operationID else { return true }
+        guard currentOperation(operationID) else { return true }
         if Task.isCancelled { cancelledSync(operationID); return true }
         // An ordinary network now: the refusal was a real outage, reported as one.
         guard let pause = AutomaticSyncPolicy.dataSaverPause(for: network) else { return false }
@@ -4426,7 +4491,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     private func deferredAutomaticSync(_ operationID: UUID) {
-        guard activeOperationID == operationID else { return }
+        guard currentOperation(operationID) else { return }
         recordRunEnd(operationID, .deferredWhileBusy)
         automaticOutcome = .deferred
         restoreStateBeforeSync()
@@ -4442,7 +4507,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// `pendingFolderRename`: the run refused because a course-folder rename is unfinished
     /// (`PendingCourseFolderRenameError`, #183); the retry action recovers it before more work.
     private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, automatic: Bool, unreadableMove: RelativePath? = nil, pendingFolderRename: Bool = false) async {
-        guard activeOperationID == operationID else { return }
+        guard currentOperation(operationID) else { return }
         recordRunEnd(operationID, error.map(MaterialsRunEnd.serviceFailure) ?? .localFailure)
         BeepbarLog.sync.error("Synchronization failed automatic=\(automatic, privacy: .public) errorType=\(error.map { String(reflecting: type(of: $0)) } ?? (unreadableMove != nil ? "unreadableMove" : pendingFolderRename ? "pendingFolderRename" : "unknown"), privacy: .public)")
         if let unreadableMove { BeepbarLog.sync.error("Interrupted move blocked by an unreadable path=\(unreadableMove.value, privacy: .private)") }
@@ -4458,6 +4523,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             else { setSyncState(.failed(.partialSync)) }
             issue = automatic ? .partialSync : nil
         }
+        guard currentOperation(operationID) else { return }
         let isCurrent = currentNotificationCheck()
         await finishOperationBeforeNotification(operationID) {
             if let issue { await notificationCoordinator.notify(issue: issue, isCurrent: isCurrent) }
@@ -4484,7 +4550,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     private func expireCredential() async {
+        let epoch = courseListEpoch
         await credentialVault.invalidate()
+        guard courseListEpoch == epoch else { return }
         operationDefaults.set(true, forKey: Self.credentialExpiredKey)
         accountState = .expired
         // An expired sign-in is not fixed by the network coming back (#168).
@@ -4500,13 +4568,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
     #endif
 
     private func handleCredentialStorageError(_ error: CredentialStorageError) async {
+        let epoch = courseListEpoch
         await credentialVault.invalidate()
+        guard courseListEpoch == epoch else { return }
         switch error {
         case .absent, .corrupt:
             siteInfo = nil
             hasStoredCredential = false
             accountState = .notConnected
             // Signed out in all but name: the list of an account with no credential goes too (#98).
+            clearSavedSyncResults()
             forgetCourseList()
             setSyncState(.loginRequired)
         case .write:

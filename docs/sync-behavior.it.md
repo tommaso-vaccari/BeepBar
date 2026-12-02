@@ -42,6 +42,9 @@ Per spostare file in modo che BeepBar continui a seguirli si usano "Organizza ca
 
 ## 3. Conflitti
 
+**[non rilasciato]** Un sync completato con conflitti conserva i dettagli dell’ultima sincronizzazione dopo il riavvio e dopo l’ultima scelta. Aggiornare le scelte in sospeso conserva lo stato di un sync incompleto o fallito. Disconnettersi, cambiare università o sostituire l’account elimina i risultati salvati dell’ultima sincronizzazione di quell’account.
+
+
 Un conflitto nasce quando un file è stato modificato sia da te sia su Moodle. La versione di Moodle viene conservata a parte; la tua resta al suo posto finché non scegli.
 
 | Scelta | Cosa succede |

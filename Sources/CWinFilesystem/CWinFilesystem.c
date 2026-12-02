@@ -13,6 +13,11 @@ typedef union {
     BYTE bytes[sizeof(ACL) + sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE];
 } user_acl;
 
+typedef union {
+    DWORD alignment;
+    BYTE bytes[SECURITY_MAX_SID_SIZE];
+} user_sid;
+
 
 enum {
     nt_directory_file = 0x1,
@@ -65,7 +70,7 @@ void beepbar_ntfs_close(void *handle) {
 
 // Set a protected DACL at creation, before stage bytes can be written. The current
 // process user is explicit, including when an elevated token defaults to a group owner.
-static BOOL private_stage_security(SECURITY_DESCRIPTOR *security, user_acl *acl) {
+static BOOL private_stage_security(SECURITY_DESCRIPTOR *security, user_acl *acl, user_sid *owner) {
     HANDLE token;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
         return FALSE;
@@ -75,9 +80,11 @@ static BOOL private_stage_security(SECURITY_DESCRIPTOR *security, user_acl *acl)
     GetTokenInformation(token, TokenUser, NULL, 0, &bytes);
     TOKEN_USER *user = bytes ? LocalAlloc(LMEM_FIXED, bytes) : NULL;
     BOOL ok = user && GetTokenInformation(token, TokenUser, user, bytes, &bytes) &&
+              CopySid(sizeof(owner->bytes), owner->bytes, user->User.Sid) &&
               InitializeAcl(&acl->alignment, sizeof(acl->bytes), ACL_REVISION) &&
               AddAccessAllowedAce(&acl->alignment, ACL_REVISION, FILE_ALL_ACCESS, user->User.Sid) &&
               InitializeSecurityDescriptor(security, SECURITY_DESCRIPTOR_REVISION) &&
+              SetSecurityDescriptorOwner(security, owner->bytes, FALSE) &&
               SetSecurityDescriptorDacl(security, TRUE, &acl->alignment, FALSE) &&
               SetSecurityDescriptorControl(security, SE_DACL_PROTECTED, SE_DACL_PROTECTED);
     if (user) {
@@ -122,6 +129,7 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     ULONG disposition = nt_open;
     SECURITY_DESCRIPTOR security;
     user_acl acl;
+    user_sid owner;
     if (mode == BEEPBAR_NTFS_DIRECTORY || mode == BEEPBAR_NTFS_ENSURE_DIRECTORY) {
         access |= FILE_TRAVERSE;
         options |= nt_directory_file;
@@ -135,11 +143,11 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         options |= nt_non_directory_file;
         sharing = FILE_SHARE_READ;
     } else if (mode == BEEPBAR_NTFS_CREATE_STAGE || mode == BEEPBAR_NTFS_UPDATE_STAGE) {
-        access |= FILE_READ_DATA | FILE_WRITE_DATA;
+        access |= FILE_READ_DATA | FILE_GENERIC_WRITE;
         options |= nt_non_directory_file;
         sharing = FILE_SHARE_READ;
         if (mode == BEEPBAR_NTFS_CREATE_STAGE) {
-            if (!private_stage_security(&security, &acl)) {
+            if (!private_stage_security(&security, &acl, &owner)) {
                 return BEEPBAR_NTFS_IO;
             }
             attributes.SecurityDescriptor = &security;

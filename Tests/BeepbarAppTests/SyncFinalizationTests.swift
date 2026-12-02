@@ -44,7 +44,7 @@ struct SyncFinalizationTests {
         await controller.restorePersistedSyncStateForTesting()
         #expect(controller.syncState == .conflicts(1, summary.withCompletionTime(atLeast: Date(timeIntervalSince1970: 200))))
         #expect(defaults.writes.isEmpty)
-        #expect(controller.menuBarSnapshot.files.map(\.name) == ["new.pdf"])
+        #expect(controller.lastSyncSummary?.perCourse.flatMap(\.items).map(\.name) == ["new.pdf"])
     }
 
     /// A completed sync with pending conflicts saves its result for a later restore.

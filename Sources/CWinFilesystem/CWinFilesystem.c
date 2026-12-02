@@ -347,7 +347,13 @@ void beepbar_ntfs_cursor_destroy(beepbar_ntfs_cursor *cursor) {
     LocalFree(cursor);
 }
 
-int32_t beepbar_ntfs_next_file(beepbar_ntfs_cursor *cursor, void *directory,
+void *beepbar_ntfs_reopen_for_listing(void *directory) {
+    HANDLE listing = ReOpenFile(directory, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    return listing == INVALID_HANDLE_VALUE ? NULL : listing;
+}
+
+int32_t beepbar_ntfs_next_entry(beepbar_ntfs_cursor *cursor, void *directory, int32_t files_only,
                                const uint16_t **name, uint16_t *length, uint64_t *id) {
     for (;;) {
         if (!cursor->next) {
@@ -361,7 +367,7 @@ int32_t beepbar_ntfs_next_file(beepbar_ntfs_cursor *cursor, void *directory,
         cursor->next = entry->NextEntryOffset ?
             (FILE_ID_BOTH_DIR_INFO *)((BYTE *)entry + entry->NextEntryOffset) : NULL;
 
-        if (entry->FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+        if (files_only && (entry->FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
             continue;
         }
         if (!entry->FileNameLength || entry->FileNameLength > 255 * sizeof(WCHAR) ||

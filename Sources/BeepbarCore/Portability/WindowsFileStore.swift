@@ -1,10 +1,12 @@
 #if os(Windows)
 import Foundation
+import ucrt
 
 /// NTFS lookups and private stages use anchored handles. Installation and other user-file
 /// mutations remain unavailable until the Windows backend provides the required recovery guarantees.
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
+    private var activeDownloads: [RelativePath: WindowsNTFSRoot.DownloadPins] = [:]
 
     public static let defaultTrash: @Sendable (URL) throws -> Void = { _ in throw FileStoreError.unsupported }
 
@@ -121,11 +123,17 @@ public actor FileStore {
     }
 
     func openDownloadStage() throws -> (StageHandle, Int32) {
-        throw FileStoreError.unsupported
+        let name = UUID().uuidString + ".partial"
+        let path = try RelativePath(internal: ".beepbar/staging/\(name)")
+        let (stage, descriptor, pins) = try rootDirectory.openDownload(at: path, name: name)
+        activeDownloads[path] = pins
+        return (stage, descriptor)
     }
 
     func downloadedArtifact(_ stage: StageHandle, sha256: String, size: Int64) throws -> StagedArtifact {
-        throw FileStoreError.unsupported
+        let artifact = try rootDirectory.downloadedArtifact(stage, sha256: sha256, size: size)
+        activeDownloads.removeValue(forKey: stage.relativePath)
+        return artifact
     }
 
     public func write(_ data: Data, to stage: StageHandle) throws {
@@ -169,6 +177,7 @@ public actor FileStore {
     }
 
     public func discard(_ stage: StageHandle) throws {
+        defer { activeDownloads.removeValue(forKey: stage.relativePath) }
         try rootDirectory.discard(stage)
     }
 
@@ -180,6 +189,9 @@ public actor FileStore {
     }
 }
 
-/// A Windows root cannot issue a download descriptor until #255 implements staging.
-func posixWrite(_ fd: Int32, _ bytes: UnsafeRawPointer, _ count: Int) -> Int { -1 }
+/// Uses the same binary CRT descriptor as the shared downloader's flush and close calls.
+func posixWrite(_ fd: Int32, _ bytes: UnsafeRawPointer, _ count: Int) -> Int {
+    guard let count = UInt32(exactly: count), count <= UInt32(Int32.max) else { return -1 }
+    return Int(_write(fd, bytes, count))
+}
 #endif

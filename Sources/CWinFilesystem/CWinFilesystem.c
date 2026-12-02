@@ -1,5 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #include <winternl.h>
 #include <wchar.h>
 #include "CWinFilesystem.h"
@@ -150,6 +152,7 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
             if (!private_stage_security(&security, &acl, &owner)) {
                 return BEEPBAR_NTFS_IO;
             }
+            access |= DELETE;
             attributes.SecurityDescriptor = &security;
             disposition = nt_create;
         }
@@ -205,4 +208,22 @@ int32_t beepbar_ntfs_flush(void *handle) {
 int32_t beepbar_ntfs_delete(void *handle) {
     FILE_DISPOSITION_INFO info = { TRUE };
     return SetFileInformationByHandle(handle, FileDispositionInfo, &info, sizeof(info)) ? 0 : -1;
+}
+
+int32_t beepbar_ntfs_download_descriptor(void *handle) {
+    HANDLE process = GetCurrentProcess();
+    HANDLE copy;
+    if (!DuplicateHandle(process, handle, process, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+        return -1;
+    }
+    int fd = _open_osfhandle((intptr_t)copy, _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(copy);
+    }
+    return fd;
+}
+
+int64_t beepbar_ntfs_size(void *handle) {
+    LARGE_INTEGER size;
+    return GetFileSizeEx(handle, &size) ? size.QuadPart : -1;
 }

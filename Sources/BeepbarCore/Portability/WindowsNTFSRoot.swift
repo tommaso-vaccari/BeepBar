@@ -188,13 +188,14 @@ final class WindowsNTFSRoot {
         guard source.comparisonKey != destination.comparisonKey else { throw FileStoreError.destinationExists }
         let moved = try withEntry(at: source, leafMode: Int32(BEEPBAR_NTFS_MOVE_DIRECTORY)) { handle, entry in
             if let expectedIdentity, entry.identity != expectedIdentity { throw FileStoreError.invalidStage }
-            return try renameNew(handle, to: destination)
+            return try renameNew(handle, to: destination, flushFileAfterRename: false)
         }
         guard let moved else { throw FileStoreError.ioFailure }
         guard moved else { throw FileStoreError.destinationExists }
     }
 
-    private func renameNew(_ source: UnsafeMutableRawPointer, to destination: RelativePath) throws -> Bool {
+    private func renameNew(_ source: UnsafeMutableRawPointer, to destination: RelativePath,
+                           flushFileAfterRename: Bool = true) throws -> Bool {
         let components = destination.components
         guard let leaf = components.last else { throw FileStoreError.invalidStage }
         let name = Array(leaf.utf16)
@@ -209,9 +210,11 @@ final class WindowsNTFSRoot {
             switch status {
             case Int32(BEEPBAR_NTFS_OCCUPIED): return false
             case Int32(BEEPBAR_NTFS_OK):
-                // Rename used a write-through NTFS handle. A failed post-rename
-                // flush leaves the coordinator's journal available for recovery.
-                guard beepbar_ntfs_flush(source) == 0 else { throw FileStoreError.mutationNotDurable }
+                // NTFS flushes rename metadata through the write-through handle. For regular
+                // files also flush data before the coordinator commits its journal entry.
+                if flushFileAfterRename, beepbar_ntfs_flush(source) != 0 {
+                    throw FileStoreError.mutationNotDurable
+                }
                 return true
             default: throw FileStoreError.ioFailure
             }

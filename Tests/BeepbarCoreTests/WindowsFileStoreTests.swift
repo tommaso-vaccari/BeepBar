@@ -1,6 +1,7 @@
 #if os(Windows)
 import Foundation
 import Testing
+import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
@@ -34,6 +35,40 @@ struct WindowsFileStoreTests {
             return try await store.snapshotRegularFile(path, checksCancellation: false)
         }
         #expect(try await recovery.value == expected)
+    }
+
+    /// Even a writer that permits other readers must be excluded from a consistent snapshot.
+    @Test func snapshotRefusesAnExistingWritableHandle() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let name = "edited.txt"
+        let file = root.appendingPathComponent(name)
+        try Data([1]).write(to: file)
+        let path = try RelativePath(name)
+        let store = try FileStore(root: root)
+
+        do {
+            let nativePath = try #require(file.withUnsafeFileSystemRepresentation {
+                $0.flatMap { String(validatingCString: $0) }
+            })
+            let wide = Array(nativePath.utf16) + [0]
+            let writer = try #require(wide.withUnsafeBufferPointer {
+                CreateFileW($0.baseAddress, DWORD(GENERIC_WRITE),
+                            DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
+                            nil, DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+            })
+            try #require(Int(bitPattern: writer) != -1)
+            defer { _ = CloseHandle(writer) }
+
+            await #expect(throws: FileStoreError.ioFailure) {
+                _ = try await store.snapshotRegularFile(path)
+            }
+        }
+
+        let result = try await store.snapshotRegularFile(path)
+        #expect(result != .missing)
     }
 
     /// Reads file identities through a held NTFS directory and distinguishes missing entries.

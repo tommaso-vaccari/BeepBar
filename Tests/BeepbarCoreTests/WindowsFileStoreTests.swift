@@ -1,10 +1,46 @@
 #if os(Windows)
 import Foundation
+import FoundationNetworking
 import Testing
 import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// The common downloader writes binary bytes and cleans a rejected transfer up on NTFS.
+    @Test func streamedDownloadUsesAndCleansWindowsStage() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        let body = Data([13, 10, 26, 0])
+        let file = RemoteFileCandidate(
+            id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "",
+            filename: "file.bin", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file",
+            downloadURL: URL(string: "https://webeep.polimi.it/pluginfile.php/file"),
+            size: 4, modifiedAt: nil, observedRevision: "1", isSupported: true
+        )
+        let downloader = RemoteDownloader(transport: FixtureHTTPTransport { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                             headerFields: ["Content-Length": "4"])!, body)
+        })
+        let artifact = try await downloader.download(file, token: "synthetic", access: .unrestricted, into: store)
+        #expect(artifact.size == 4)
+        #expect(artifact.sha256 == "dc4f42ea3ec96e3158465adae80a22413cd2c8160df7bcceaf2050c5dcb270b6")
+        #expect(try await store.stagedArtifact(at: artifact.stagePath) == artifact)
+        try await store.discard(artifact)
+
+        let rejected = RemoteDownloader(transport: FixtureHTTPTransport { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        })
+        await #expect(throws: RemoteDownloadError.transport(404)) {
+            _ = try await rejected.download(file, token: "synthetic", access: .unrestricted, into: store)
+        }
+        let staging = root.appendingPathComponent(".beepbar").appendingPathComponent("staging")
+        #expect(try fm.contentsOfDirectory(atPath: staging.path).isEmpty)
+    }
+
     /// Staged bytes are appended, flushed, reopened for recovery and discarded by identity.
     @Test func stagesAndRecoversWindowsDownloadBytes() async throws {
         let fm = FileManager.default

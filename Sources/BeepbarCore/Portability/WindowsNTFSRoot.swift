@@ -11,6 +11,14 @@ final class WindowsNTFSRoot {
         let isDirectory: Bool
     }
 
+    /// Owned by FileStore until the downloader hands off or discards the stage.
+    final class DownloadPins {
+        private let parents: [UnsafeMutableRawPointer]
+
+        init(_ parents: [UnsafeMutableRawPointer]) { self.parents = parents }
+        deinit { for parent in parents.reversed() { beepbar_ntfs_close(parent) } }
+    }
+
     private let handle: UnsafeMutableRawPointer
 
     init(_ url: URL) throws {
@@ -52,6 +60,34 @@ final class WindowsNTFSRoot {
             throw FileStoreError.ioFailure
         }
         return FileIdentity(device: identity.device, inode: identity.inode)
+    }
+
+    func openDownload(at path: RelativePath, name: String) throws -> (StageHandle, Int32, DownloadPins) {
+        var pins = DownloadPins([])
+        guard let (stage, descriptor) = try withEntry(
+            at: path, leafMode: Int32(BEEPBAR_NTFS_CREATE_STAGE), createParents: true,
+            keepParents: { pins = DownloadPins($0) },
+            { handle, entry in
+                let descriptor = beepbar_ntfs_download_descriptor(handle)
+                guard descriptor >= 0 else {
+                    _ = beepbar_ntfs_delete(handle)
+                    throw FileStoreError.ioFailure
+                }
+                let identity = FileIdentity(device: entry.identity.device, inode: entry.identity.inode)
+                return (StageHandle(name: name, identity: identity, relativePath: path), descriptor)
+            }
+        ) else { throw FileStoreError.ioFailure }
+        return (stage, descriptor, pins)
+    }
+
+    func downloadedArtifact(_ stage: StageHandle, sha256: String, size: Int64) throws -> StagedArtifact {
+        try withStage(stage, mode: Int32(BEEPBAR_NTFS_READ_CONTENTS)) { handle in
+            let actualSize = beepbar_ntfs_size(handle)
+            guard actualSize >= 0 else { throw FileStoreError.ioFailure }
+            guard actualSize == size else { throw FileStoreError.sizeMismatch }
+            return StagedArtifact(name: stage.name, identity: stage.identity, stagePath: stage.relativePath,
+                                  sha256: sha256, size: size)
+        }
     }
 
     func append(_ data: Data, to stage: StageHandle) throws {
@@ -125,6 +161,7 @@ final class WindowsNTFSRoot {
     }
 
     private func withEntry<Result>(at path: RelativePath, leafMode: Int32, createParents: Bool = false,
+                                   keepParents: (([UnsafeMutableRawPointer]) -> Void)? = nil,
                                    _ body: (UnsafeMutableRawPointer, Entry) throws -> Result) throws -> Result? {
         var opened: [UnsafeMutableRawPointer] = []
         defer { for child in opened.reversed() { beepbar_ntfs_close(child) } }
@@ -158,7 +195,13 @@ final class WindowsNTFSRoot {
         guard let leaf = opened.last else { throw FileStoreError.invalidStage }
         let entry = Entry(identity: DirectoryIdentity(device: Int64(info.volume), inode: info.index),
                           isDirectory: info.directory != 0)
-        return try body(leaf, entry)
+        let result = try body(leaf, entry)
+        if let keepParents {
+            beepbar_ntfs_close(opened.removeLast())
+            keepParents(opened)
+            opened.removeAll()
+        }
+        return result
     }
 }
 #endif

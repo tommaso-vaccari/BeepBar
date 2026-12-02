@@ -90,7 +90,7 @@ public enum LocalPathPolicy {
     }
 
     public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil) throws -> RelativePath {
-        let course = component(courseFolder)
+        let course = try courseDirectoryComponent(courseFolder)
         let module = component(file.moduleName)
         let remotePath = try file.remoteFilePath.split(separator: "/", omittingEmptySubsequences: true)
             .map { try validRemoteComponent(String($0)) }
@@ -110,6 +110,17 @@ public enum LocalPathPolicy {
         }
         let modulePrefix = moduleFolderOverride == nil && !file.moduleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [module] : []
         return try RelativePath((prefix + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
+    }
+
+    /// A persisted course directory is an explicit selection on Windows.
+    static func courseDirectoryComponent(_ input: String) throws -> String {
+        #if os(Windows)
+        let path = try RelativePath(input)
+        guard path.components.count == 1 else { throw RelativePathError.invalid }
+        return path.value
+        #else
+        return component(input)
+        #endif
     }
 
     public static func moduleFolder(_ input: String) throws -> RelativePath {
@@ -175,8 +186,8 @@ public enum LocalPathPolicy {
         return try RelativePath(directory.isEmpty ? renamed : "\(directory)/\(renamed)")
     }
 
-    /// Generated names are adapted before relative-path validation. Explicit overrides still
-    /// go through the path validator and are never silently rewritten here.
+    /// Generated names are adapted before relative-path validation. Stored course and module
+    /// selections use their own validation before being used as destinations.
     private static func limitedGeneratedComponent(_ value: String) -> String {
         #if os(Windows)
         var safe = value.replacingOccurrences(of: "\\", with: "_")

@@ -22,7 +22,8 @@ jobs:
   windows-core:
     name: Windows Core x64
     if: github.base_ref == 'dev' || github.head_ref == 'dev'
-    runs-on: windows-latest
+    # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1

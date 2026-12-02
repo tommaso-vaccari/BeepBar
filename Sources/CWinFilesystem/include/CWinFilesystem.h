@@ -14,6 +14,7 @@ enum {
     BEEPBAR_NTFS_MISSING,
     BEEPBAR_NTFS_REPARSE,
     BEEPBAR_NTFS_NOT_DIRECTORY,
+    BEEPBAR_NTFS_OCCUPIED,
     BEEPBAR_NTFS_IO
 };
 
@@ -24,7 +25,8 @@ enum {
     BEEPBAR_NTFS_ENSURE_DIRECTORY,
     BEEPBAR_NTFS_CREATE_STAGE,
     BEEPBAR_NTFS_UPDATE_STAGE,
-    BEEPBAR_NTFS_DELETE_STAGE
+    BEEPBAR_NTFS_DELETE_STAGE,
+    BEEPBAR_NTFS_INSTALL_STAGE
 };
 
 /* The root and each opened ancestor deny delete sharing while borrowed. */
@@ -41,5 +43,7 @@ int32_t beepbar_ntfs_flush(void *handle);
 int32_t beepbar_ntfs_delete(void *handle);
 int32_t beepbar_ntfs_download_descriptor(void *handle);
 int64_t beepbar_ntfs_size(void *handle);
+
+int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name, uint16_t length);
 
 #endif

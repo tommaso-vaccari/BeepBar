@@ -2,8 +2,8 @@
 import Foundation
 import ucrt
 
-/// NTFS lookups and private stages use anchored handles. Installation and other user-file
-/// mutations remain unavailable until the Windows backend provides the required recovery guarantees.
+/// NTFS lookups, private stages and exclusive installs use anchored handles. Replacing and
+/// moving existing user files still require the Windows recovery implementation.
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
     private var activeDownloads: [RelativePath: WindowsNTFSRoot.DownloadPins] = [:]
@@ -151,7 +151,9 @@ public actor FileStore {
     }
 
     public func install(_ artifact: StagedArtifact, at path: RelativePath, expectedLocal: LocalState) throws -> InstallResult {
-        throw FileStoreError.unsupported
+        try requireMovablePath(path)
+        guard expectedLocal == .missing else { throw FileStoreError.unsupported }
+        return try rootDirectory.installNew(artifact, at: path)
     }
 
     public func discard(_ recovery: RecoveryArtifact) throws {

@@ -395,9 +395,10 @@ final class WindowsNTFSRoot {
             let parent = opened.last ?? handle
             if let ambiguousMigration {
                 switch try migrationNameMatch(component, in: parent) {
-                case .missing: return nil
                 case .differentSpelling, .ambiguous: return ambiguousMigration
-                case .exact: break
+                // The listing only contains long names. An anchored open still has
+                // to rule out short aliases before declaring that a name is missing.
+                case .missing, .exact: break
                 }
             }
             let mode = index < components.count - 1 ? directoryMode : leafMode

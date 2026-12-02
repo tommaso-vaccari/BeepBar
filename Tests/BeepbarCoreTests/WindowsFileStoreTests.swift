@@ -191,6 +191,7 @@ struct WindowsFileStoreTests {
         guard length > 0, length < capacity,
               let alias = String(decoding: buffer.prefix(Int(length)), as: UTF16.self).split(separator: "\\").last,
               alias.caseInsensitiveCompare(name) != .orderedSame else { return }
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("\(alias)/new.txt")))
         await #expect(throws: FileStoreError.ioFailure) {
             _ = try await store.ensureTopLevelDirectory(String(alias))
         }

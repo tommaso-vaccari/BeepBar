@@ -225,7 +225,7 @@ final class WindowsNTFSRoot {
                 var spelling: UnsafePointer<UInt16>?
                 var length: UInt16 = 0
                 var id: UInt64 = 0
-                let status = beepbar_ntfs_next_file(cursor, handle, &spelling, &length, &id)
+                let status = beepbar_ntfs_next_entry(cursor, handle, 1, &spelling, &length, &id)
                 if status == Int32(BEEPBAR_NTFS_MISSING) { return }
                 guard status == Int32(BEEPBAR_NTFS_OK), let spelling else { throw FileStoreError.ioFailure }
                 let name = String(decoding: UnsafeBufferPointer(start: spelling, count: Int(length)), as: UTF16.self)
@@ -336,6 +336,30 @@ final class WindowsNTFSRoot {
         return (hexSHA256(hash.finalize()), size)
     }
 
+    /// NTFS can store distinct UTF-16 names that share BeepBar's PathKey. Inspect the
+    /// actual sibling names under the same pinned parent instead of relying on the kernel's
+    /// name matching alone. Stop as soon as the path is known to be ambiguous.
+    private func migrationNameMatch(_ name: String, in parent: UnsafeMutableRawPointer) throws -> MigrationDirectoryEntryMatch {
+        guard let directory = beepbar_ntfs_reopen_for_listing(parent) else { throw FileStoreError.ioFailure }
+        defer { beepbar_ntfs_close(directory) }
+        guard let cursor = beepbar_ntfs_cursor_create() else { throw FileStoreError.ioFailure }
+        defer { beepbar_ntfs_cursor_destroy(cursor) }
+        let key = PathKey.of(name)
+        var found: MigrationDirectoryEntryMatch = .missing
+        while true {
+            var spelling: UnsafePointer<UInt16>?
+            var length: UInt16 = 0
+            var id: UInt64 = 0
+            let status = beepbar_ntfs_next_entry(cursor, directory, 0, &spelling, &length, &id)
+            if status == Int32(BEEPBAR_NTFS_MISSING) { return found }
+            guard status == Int32(BEEPBAR_NTFS_OK), let spelling else { throw FileStoreError.ioFailure }
+            let entry = String(decoding: UnsafeBufferPointer(start: spelling, count: Int(length)), as: UTF16.self)
+            guard PathKey.of(entry) == key else { continue }
+            if found != .missing { return .ambiguous }
+            found = entry.utf16.elementsEqual(name.utf16) ? .exact : .differentSpelling
+        }
+    }
+
     private func withEntry<Result>(at path: RelativePath, leafMode: Int32, createParents: Bool = false,
                                    keepParents: (([UnsafeMutableRawPointer]) -> Void)? = nil,
                                    leafReparse: Result? = nil, skipNonRegularPath: Bool = false,
@@ -353,6 +377,13 @@ final class WindowsNTFSRoot {
                   let length = UInt16(exactly: name.count) else { throw FileStoreError.invalidStage }
             var child: UnsafeMutableRawPointer?
             let parent = opened.last ?? handle
+            if let ambiguousMigration {
+                switch try migrationNameMatch(component, in: parent) {
+                case .missing: return nil
+                case .differentSpelling, .ambiguous: return ambiguousMigration
+                case .exact: break
+                }
+            }
             let mode = index < components.count - 1 ? directoryMode : leafMode
             let status = name.withUnsafeBufferPointer {
                 beepbar_ntfs_open_child(parent, $0.baseAddress, length, mode, &child, &info)

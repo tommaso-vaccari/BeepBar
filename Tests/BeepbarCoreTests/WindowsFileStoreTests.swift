@@ -6,6 +6,27 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// NTFS distinguishes composed and decomposed names, while the shared migration key does not.
+    @Test func detectsWindowsMigrationNormalizationCollisions() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let native = try #require(root.withUnsafeFileSystemRepresentation {
+            $0.flatMap { String(validatingCString: $0) }
+        })
+        let decomposed = Array((native + "\\Cafe\u{0301}").utf16) + [0]
+        try #require(decomposed.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) } != 0)
+        defer { _ = decomposed.withUnsafeBufferPointer { RemoveDirectoryW($0.baseAddress) } }
+        let composed = try RelativePath("Café/new.txt")
+        let store = try FileStore(root: root)
+        #expect(try await store.migrationDestinationIsOccupied(composed))
+
+        try fm.createDirectory(at: root.appendingPathComponent("Café"), withIntermediateDirectories: false)
+        #expect(try await store.migrationDestinationIsOccupied(composed))
+    }
+
     /// Migration treats a differently spelled parent as occupied even if the leaf is missing.
     @Test func detectsWindowsMigrationCaseCollisionsBeforeMoving() async throws {
         let fm = FileManager.default

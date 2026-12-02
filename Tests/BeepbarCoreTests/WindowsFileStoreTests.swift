@@ -6,6 +6,36 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// If this volume generates DOS aliases, a short alias cannot adopt a different directory.
+    @Test func rejectsAnAlternateShortDirectoryName() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let name = "Long Course Folder"
+        let course = root.appendingPathComponent(name)
+        try fm.createDirectory(at: course, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let nativePath = try #require(course.withUnsafeFileSystemRepresentation {
+            $0.flatMap { String(validatingCString: $0) }
+        })
+        let wide = Array(nativePath.utf16) + [0]
+        var buffer = [UInt16](repeating: 0, count: 32_768)
+        let capacity = DWORD(buffer.count)
+        let length = wide.withUnsafeBufferPointer { path in
+            buffer.withUnsafeMutableBufferPointer {
+                GetShortPathNameW(path.baseAddress, $0.baseAddress, capacity)
+            }
+        }
+        let store = try FileStore(root: root)
+        #expect(try await store.topLevelDirectoryState(name) == .directory)
+        guard length > 0, length < capacity,
+              let alias = String(decoding: buffer.prefix(Int(length)), as: UTF16.self).split(separator: "\\").last,
+              alias.caseInsensitiveCompare(name) != .orderedSame else { return }
+        await #expect(throws: FileStoreError.ioFailure) {
+            _ = try await store.ensureTopLevelDirectory(String(alias))
+        }
+    }
+
     /// The created indicator and identity come from the same directory operation.
     @Test func ensuresCourseDirectoryWithoutReplacingAnExistingEntry() async throws {
         let fm = FileManager.default

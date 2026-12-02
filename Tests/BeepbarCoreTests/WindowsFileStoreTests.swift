@@ -6,6 +6,39 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// The chosen root itself may exceed Win32 MAX_PATH, not just its descendants.
+    @Test func opensAnNTFSRootBeyondWin32MaxPath() async throws {
+        let fm = FileManager.default
+        let parent = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: parent) }
+        let start = try #require(parent.withUnsafeFileSystemRepresentation {
+            $0.flatMap { String(validatingCString: $0) }
+        })
+        var extended = #"\\?\"# + start.replacingOccurrences(of: "/", with: "\\")
+        var root = parent
+        var created: [[UInt16]] = []
+        defer {
+            for path in created.reversed() {
+                _ = path.withUnsafeBufferPointer { RemoveDirectoryW($0.baseAddress) }
+            }
+        }
+        for index in 0..<8 {
+            let name = "folder-\(index)-" + String(repeating: "x", count: 36)
+            extended += "\\" + name
+            root.appendPathComponent(name)
+            let path = Array(extended.utf16) + [0]
+            try #require(path.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) } != 0)
+            created.append(path)
+        }
+
+        try #require(root.path.utf16.count > 260)
+        do {
+            let store = try FileStore(root: root)
+            #expect(try await store.topLevelDirectoryState("missing") == .missing)
+        }
+    }
+
     /// Recovery removes only unreferenced stage files and honours NTFS name casing.
     @Test func sweepsOnlyUnreferencedWindowsStages() async throws {
         let fm = FileManager.default

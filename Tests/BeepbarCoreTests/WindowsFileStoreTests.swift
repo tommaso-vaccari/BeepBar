@@ -6,6 +6,23 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// Migration treats a differently spelled parent as occupied even if the leaf is missing.
+    @Test func detectsWindowsMigrationCaseCollisionsBeforeMoving() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let course = root.appendingPathComponent("Course")
+        try fm.createDirectory(at: course, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try Data([1]).write(to: course.appendingPathComponent("file.txt"))
+
+        let store = try FileStore(root: root)
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("course/new.txt")))
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("Course/FILE.txt")))
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("Course/file.txt/child")))
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("Course/new.txt")) == false)
+        #expect(try await store.downloadDestinationIsOccupied(RelativePath("course/new.txt")) == false)
+    }
+
     /// The chosen root itself may exceed Win32 MAX_PATH, not just its descendants.
     @Test func opensAnNTFSRootBeyondWin32MaxPath() async throws {
         let fm = FileManager.default

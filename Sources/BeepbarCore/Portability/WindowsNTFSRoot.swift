@@ -83,6 +83,11 @@ final class WindowsNTFSRoot {
         try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), leafReparse: true) { _, _ in true } ?? false
     }
 
+    /// Migration must not assume a differently named parent is the chosen directory.
+    func migrationDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
+        try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), ambiguousMigration: true) { _, _ in true } ?? false
+    }
+
     /// The leaf is opened for reading without write or delete sharing. The identity and hash
     /// therefore describe the same file, and the ancestor chain remains pinned through EOF.
     func snapshot(at path: RelativePath, checksCancellation: Bool) throws -> FileSnapshot? {
@@ -334,6 +339,7 @@ final class WindowsNTFSRoot {
     private func withEntry<Result>(at path: RelativePath, leafMode: Int32, createParents: Bool = false,
                                    keepParents: (([UnsafeMutableRawPointer]) -> Void)? = nil,
                                    leafReparse: Result? = nil, skipNonRegularPath: Bool = false,
+                                   ambiguousMigration: Result? = nil,
                                    _ body: (UnsafeMutableRawPointer, Entry) throws -> Result) throws -> Result? {
         var opened: [UnsafeMutableRawPointer] = []
         defer { for child in opened.reversed() { beepbar_ntfs_close(child) } }
@@ -354,13 +360,18 @@ final class WindowsNTFSRoot {
             switch status {
             case Int32(BEEPBAR_NTFS_MISSING): return nil
             case Int32(BEEPBAR_NTFS_NOT_DIRECTORY) where skipNonRegularPath: return nil
+            case Int32(BEEPBAR_NTFS_ALIAS), Int32(BEEPBAR_NTFS_NOT_DIRECTORY):
+                if let ambiguousMigration { return ambiguousMigration }
+                throw FileStoreError.ioFailure
             case Int32(BEEPBAR_NTFS_REPARSE):
+                if let ambiguousMigration { return ambiguousMigration }
                 if skipNonRegularPath { return nil }
                 if index == components.count - 1, let leafReparse { return leafReparse }
                 throw FileStoreError.symbolicLink
             case Int32(BEEPBAR_NTFS_OK):
                 guard let child else { throw FileStoreError.ioFailure }
                 opened.append(child)
+                if info.exact_spelling == 0, let ambiguousMigration { return ambiguousMigration }
             default: throw FileStoreError.ioFailure
             }
             if index < components.count - 1 && info.directory == 0 {

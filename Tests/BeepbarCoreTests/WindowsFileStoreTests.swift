@@ -30,6 +30,24 @@ struct WindowsFileStoreTests {
         }
     }
 
+    /// A metadata-only handle would let the root be renamed while lookups were in flight.
+    @Test func retainedRootPreventsRename() throws {
+        let fm = FileManager.default
+        let parent = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = parent.appendingPathComponent("root")
+        let moved = parent.appendingPathComponent("moved")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: parent) }
+
+        do {
+            let directory = try WindowsNTFSRoot(root)
+            withExtendedLifetime(directory) {
+                #expect(throws: (any Error).self) { try fm.moveItem(at: root, to: moved) }
+            }
+        }
+        try fm.moveItem(at: root, to: moved)
+    }
+
     /// Identity queries reach the real adapter, while staging cannot touch existing contents.
     @Test func readOnlyRootPreservesExistingContents() async throws {
         let fm = FileManager.default

@@ -20,6 +20,7 @@ enum {
 void *beepbar_ntfs_open_root(const uint16_t *path);
 void beepbar_ntfs_close(void *handle);
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
+                               int32_t require_directory,
                                void **child, beepbar_ntfs_identity *identity);
 
 #endif

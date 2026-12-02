@@ -13,6 +13,8 @@ final class WindowsNTFSRoot {
     private let handle: UnsafeMutableRawPointer
 
     init(_ url: URL) throws {
+        // As with the POSIX root initializer, the selected root itself must be a real
+        // directory. The caller's already-selected absolute path can have parent aliases.
         guard url.isFileURL, let path = url.standardizedFileURL.withUnsafeFileSystemRepresentation({
             $0.flatMap { String(validatingCString: $0) }
         }) else {
@@ -40,8 +42,9 @@ final class WindowsNTFSRoot {
                   let length = UInt16(exactly: name.count) else { throw FileStoreError.invalidStage }
             var child: UnsafeMutableRawPointer?
             let parent = opened.last ?? handle
+            let requireDirectory: Int32 = index < components.count - 1 ? 1 : 0
             let status = name.withUnsafeBufferPointer {
-                beepbar_ntfs_open_child(parent, $0.baseAddress, length, &child, &info)
+                beepbar_ntfs_open_child(parent, $0.baseAddress, length, requireDirectory, &child, &info)
             }
             switch status {
             case Int32(BEEPBAR_NTFS_MISSING): return nil

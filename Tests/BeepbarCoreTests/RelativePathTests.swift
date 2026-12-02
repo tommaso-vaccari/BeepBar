@@ -40,7 +40,7 @@ struct RelativePathTests {
     @Test(arguments: [
         "Course/notes.pdf:stream", #"Course\notes.pdf"#, "Course/notes. ", "Course./notes",
         "Course/NuL.txt", "Course/COM¹.txt", "Course/LPT9 .txt", "Course/CONOUT$",
-        "Course/question?.txt", "Course/line\nfeed.txt",
+        "Course/NUL.\u{FE0F}txt", "Course/question?.txt", "Course/line\nfeed.txt",
     ])
     func rejectsWindowsAliasesAndInvalidCharacters(_ value: String) {
         #expect(throws: RelativePathError.invalid) { try RelativePath(value) }

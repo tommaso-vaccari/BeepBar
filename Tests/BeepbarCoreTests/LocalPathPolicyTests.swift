@@ -192,7 +192,8 @@ struct LocalPathPolicyTests {
         #expect(try LocalPathPolicy.destination(courseFolder: course, file: file).value
                 == "_con/Esami._/_AUX/cartella_interna/_NUL.pdf")
         #expect(throws: RelativePathError.invalid) { try LocalPathPolicy.moduleFolder("NUL") }
-        for folder in ["NUL", "Esami.", "Course/Nested"] {
+        #expect(throws: RelativePathError.invalid) { try LocalPathPolicy.moduleFolder("Cafe\u{0301}") }
+        for folder in ["NUL", "Esami.", "Course/Nested", "Cafe\u{0301}"] {
             #expect(throws: RelativePathError.invalid) {
                 try LocalPathPolicy.destination(courseFolder: folder, file: file)
             }

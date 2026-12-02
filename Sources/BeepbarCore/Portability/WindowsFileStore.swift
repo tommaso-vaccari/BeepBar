@@ -53,11 +53,12 @@ public actor FileStore {
     }
 
     public func destinationIsOccupied(_ path: RelativePath) throws -> Bool {
-        throw FileStoreError.unsupported
+        try requireMovablePath(path)
+        return try rootDirectory.destinationIsOccupied(path)
     }
 
     func downloadDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
-        throw FileStoreError.unsupported
+        try destinationIsOccupied(path)
     }
 
     public func migrationDestinationIsOccupied(_ path: RelativePath) throws -> Bool {

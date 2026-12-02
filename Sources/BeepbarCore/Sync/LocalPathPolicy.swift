@@ -54,7 +54,7 @@ public enum LocalPathPolicy {
                 needsSeparator = true
             }
         }
-        return limited(slug.isEmpty ? "_" : slug)
+        return limitedGeneratedComponent(slug.isEmpty ? "_" : slug)
     }
 
     private static func legacyCourseFolder(_ courseName: String) -> String {
@@ -145,7 +145,7 @@ public enum LocalPathPolicy {
         let collapsed = String(replaced).trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "..", with: "-")
         let safe = collapsed.isEmpty || collapsed == "." || collapsed == ".." || ReservedNamespace.isReservedComponent(collapsed) ? "_" : collapsed
-        return limited(safe)
+        return limitedGeneratedComponent(safe)
     }
 
     private static func validRemoteComponent(_ input: String) throws -> String {
@@ -173,6 +173,21 @@ public enum LocalPathPolicy {
         let stem = filename.deletingPathExtension
         let renamed = ext.isEmpty ? "\(stem) (\(suffix))" : "\(stem) (\(suffix)).\(ext)"
         return try RelativePath(directory.isEmpty ? renamed : "\(directory)/\(renamed)")
+    }
+
+    /// Generated names are adapted before relative-path validation. Explicit overrides still
+    /// go through the path validator and are never silently rewritten here.
+    private static func limitedGeneratedComponent(_ value: String) -> String {
+        #if os(Windows)
+        var safe = value.replacingOccurrences(of: "\\", with: "_")
+        if safe.unicodeScalars.last?.value == 0x2E || safe.unicodeScalars.last?.value == 0x20 {
+            safe.append("_")
+        }
+        let bounded = limited(safe)
+        return RelativePath.isWindowsFilename(bounded[...]) ? bounded : limited("_" + safe)
+        #else
+        return limited(value)
+        #endif
     }
 
     private static func limited(_ value: String) -> String {

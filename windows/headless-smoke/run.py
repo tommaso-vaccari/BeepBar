@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="beepbar-c-abi-") as directory:
     else:
         link = ["-L", str(bin_dir), "-lBeepbarHeadless"]
     subprocess.run(["clang", "-I", str(repo / "Sources/BeepbarHeadless/include"),
-                    str(repo / "Tests/HeadlessCConsumer/main.c"), *link, "-o", str(exe)], check=True)
+                    str(Path(__file__).with_name("main.c")), *link, "-o", str(exe)], check=True)
     env = os.environ.copy()
     for key in ("PATH", "DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"):
         env[key] = str(bin_dir) + os.pathsep + env.get(key, "")

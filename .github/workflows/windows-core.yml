@@ -10,8 +10,7 @@ on:
       - 'Sources/BeepbarHeadless/**'
       - 'Sources/BeepbarHeadlessSwift/**'
       - 'Tests/BeepbarCoreTests/**'
-      - 'Tests/HeadlessCConsumer/**'
-      - 'windows/tray-spike/**'
+      - 'windows/**'
       - 'Package.swift'
       - 'Package.resolved'
       - '.github/workflows/windows-core.yml'
@@ -42,6 +41,6 @@ jobs:
       - name: Build the DLL
         run: swift build --product BeepbarCore
       - name: Verify C ABI cancellation
-        run: python Tests/HeadlessCConsumer/run.py
+        run: python windows/headless-smoke/run.py
       - name: Verify the Win32 tray lifecycle and sample idle usage
         run: python windows/tray-spike/run.py

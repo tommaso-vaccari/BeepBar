@@ -536,13 +536,18 @@ struct DownloadLoopbackTests {
         let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: server.url, scheme: "http", host: "127.0.0.1", port: server.port)
         let downloader = RemoteDownloader(policy: policy)
         let file = RemoteFileCandidate(id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file", downloadURL: server.url, size: 100_000, modifiedAt: nil, observedRevision: "1", isSupported: true)
-        let received = DownloadWriteCounter()
+        let received = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let store = fixture.store
-        let task = Task { try await downloader.download(file, token: "token", access: .unrestricted, into: store, onBytes: { received.add(Int($0)) }) }
-        let deadline = ContinuousClock.now + .seconds(5)
-        while received.total == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(received.total > 0)
+        let task = Task {
+            defer { received.continuation.finish() }
+            return try await downloader.download(file, token: "token", access: .unrestricted, into: store) { count in
+                if count > 0 { received.continuation.yield(()) }
+            }
+        }
+        var bytes = received.stream.makeAsyncIterator()
+        let didReceiveBytes = await bytes.next() != nil
         task.cancel()
+        #expect(didReceiveBytes)
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(fixture.stageFiles.isEmpty)
         #expect(server.requestCount == 1)

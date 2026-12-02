@@ -19,7 +19,7 @@ struct WindowsFileStoreTests {
         let stale = try await store.createStage()
         let staging = root.appendingPathComponent(".beepbar").appendingPathComponent("staging")
         let folder = staging.appendingPathComponent("folder.partial")
-        let other = staging.appendingPathComponent("other.txt")
+        let other = staging.appendingPathComponent("notes.partial")
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
         try Data([1]).write(to: other)
 

@@ -208,7 +208,8 @@ final class WindowsNTFSRoot {
                 if status == Int32(BEEPBAR_NTFS_MISSING) { return }
                 guard status == Int32(BEEPBAR_NTFS_OK), let spelling else { throw FileStoreError.ioFailure }
                 let name = String(decoding: UnsafeBufferPointer(start: spelling, count: Int(length)), as: UTF16.self)
-                guard name.hasSuffix(".partial"),
+                let suffix = ".partial"
+                guard name.hasSuffix(suffix), UUID(uuidString: String(name.dropLast(suffix.count))) != nil,
                       let path = try? RelativePath(internal: ".beepbar/staging/\(name)"),
                       path.components.last?.utf16.elementsEqual(name.utf16) == true,
                       !protectedNames.contains(path.comparisonKey) else { continue }

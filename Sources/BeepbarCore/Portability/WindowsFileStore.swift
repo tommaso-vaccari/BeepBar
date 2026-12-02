@@ -13,7 +13,10 @@ public actor FileStore {
     }
 
     public func inspect(_ path: RelativePath, checksCancellation: Bool = true) throws -> LocalState {
-        throw FileStoreError.unsupported
+        guard let snapshot = try rootDirectory.snapshot(at: path, checksCancellation: checksCancellation) else {
+            return .missing
+        }
+        return .present(sha256: snapshot.sha256)
     }
 
     public func containsRegularFile(_ path: RelativePath) throws -> Bool {
@@ -27,16 +30,24 @@ public actor FileStore {
     }
 
     public func snapshotRegularFile(_ path: RelativePath, checksCancellation: Bool = true) throws -> FileSnapshotState {
-        throw FileStoreError.unsupported
+        try requireMovablePath(path)
+        guard let snapshot = try rootDirectory.snapshot(at: path, checksCancellation: checksCancellation) else {
+            return .missing
+        }
+        return .present(snapshot)
     }
 
     public func regularFileIdentity(_ path: RelativePath) throws -> DirectoryIdentity? {
-        guard path.components.allSatisfy({ !ReservedNamespace.isReservedComponent($0) }) else {
-            throw FileStoreError.invalidStage
-        }
+        try requireMovablePath(path)
         guard let entry = try rootDirectory.entry(at: path) else { return nil }
         guard !entry.isDirectory else { throw FileStoreError.ioFailure }
         return entry.identity
+    }
+
+    private func requireMovablePath(_ path: RelativePath) throws {
+        guard path.components.allSatisfy({ !ReservedNamespace.isReservedComponent($0) }) else {
+            throw FileStoreError.invalidStage
+        }
     }
 
     public func destinationIsOccupied(_ path: RelativePath) throws -> Bool {

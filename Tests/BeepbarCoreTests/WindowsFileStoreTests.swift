@@ -4,6 +4,38 @@ import Testing
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// The public FileStore API hashes multiple chunks from the same file used for identity.
+    @Test func snapshotsWindowsFilesAndHonorsCancellation() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let path = try RelativePath("notes.bin")
+        try Data(count: 1_048_577).write(to: root.appendingPathComponent(path.value))
+        let store = try FileStore(root: root)
+        let digest = "2cb74edba754a81d121c9db6833704a8e7d417e5b13d1a19f4a52f007d644264"
+        let identity = try #require(try await store.regularFileIdentity(path))
+        let expected = FileSnapshotState.present(
+            FileSnapshot(device: identity.device, inode: identity.inode, sha256: digest)
+        )
+
+        #expect(try await store.inspect(path) == .present(sha256: digest))
+        #expect(try await store.snapshotRegularFile(path) == expected)
+        #expect(try await store.snapshotRegularFile(RelativePath("missing.bin")) == .missing)
+
+        let interrupted = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await store.snapshotRegularFile(path)
+        }
+        await #expect(throws: CancellationError.self) { _ = try await interrupted.value }
+
+        let recovery = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await store.snapshotRegularFile(path, checksCancellation: false)
+        }
+        #expect(try await recovery.value == expected)
+    }
+
     /// Reads file identities through a held NTFS directory and distinguishes missing entries.
     @Test func readsNestedNTFSIdentityWithoutReopeningAnAbsolutePath() throws {
         let fm = FileManager.default

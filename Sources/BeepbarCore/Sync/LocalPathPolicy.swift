@@ -116,7 +116,9 @@ public enum LocalPathPolicy {
     static func courseDirectoryComponent(_ input: String) throws -> String {
         #if os(Windows)
         let path = try RelativePath(input)
-        guard path.components.count == 1 else { throw RelativePathError.invalid }
+        guard path.components.count == 1, path.value.utf16.elementsEqual(input.utf16) else {
+            throw RelativePathError.invalid
+        }
         return path.value
         #else
         return component(input)
@@ -126,6 +128,9 @@ public enum LocalPathPolicy {
     public static func moduleFolder(_ input: String) throws -> RelativePath {
         guard input.utf8.count <= 512 else { throw RelativePathError.invalid }
         let path = try RelativePath(input)
+        #if os(Windows)
+        guard path.value.utf16.elementsEqual(input.utf16) else { throw RelativePathError.invalid }
+        #endif
         guard path.components.allSatisfy({
             $0.utf8.count <= 255 && !ReservedNamespace.isReservedComponent($0)
         }) else { throw RelativePathError.invalid }

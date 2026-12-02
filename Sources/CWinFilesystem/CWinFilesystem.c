@@ -12,6 +12,7 @@ enum {
     nt_case_insensitive = 0x40,
     nt_dont_reparse = 0x1000,
     nt_synchronous_nonalert = 0x20,
+    nt_non_directory_file = 0x40,
     nt_open_reparse_point = 0x00200000
 };
 
@@ -53,7 +54,7 @@ void beepbar_ntfs_close(void *handle) {
 }
 
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
-                               int32_t require_directory,
+                               int32_t mode,
                                void **child, beepbar_ntfs_identity *identity) {
     *child = NULL;
     if (length == 0 || length > 255 || name[length - 1] == '.' || name[length - 1] == ' ') {
@@ -83,12 +84,18 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     // pins retained ancestors against rename while still allowing other readers/writers.
     ACCESS_MASK access = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
     ULONG options = nt_synchronous_nonalert | nt_open_reparse_point;
-    if (require_directory) {
+    ULONG sharing = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    if (mode == BEEPBAR_NTFS_DIRECTORY) {
         access |= FILE_TRAVERSE;
         options |= nt_directory_file;
+    } else if (mode == BEEPBAR_NTFS_READ_CONTENTS) {
+        // A writable open or mapping must be rejected before hashing, so a snapshot
+        // never describes a blend of different versions of the same file.
+        access |= FILE_READ_DATA;
+        options |= nt_non_directory_file;
+        sharing = FILE_SHARE_READ;
     }
-    NTSTATUS status = open_file(&entry, access, &attributes, &result,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE, options);
+    NTSTATUS status = open_file(&entry, access, &attributes, &result, sharing, options);
     if ((uint32_t)status == 0xc0000034 || (uint32_t)status == 0xc000003a) {
         return BEEPBAR_NTFS_MISSING;
     }
@@ -106,4 +113,12 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     }
     *child = entry;
     return BEEPBAR_NTFS_OK;
+}
+
+int32_t beepbar_ntfs_read(void *handle, void *buffer, uint32_t capacity) {
+    DWORD count = 0;
+    if (!ReadFile(handle, buffer, capacity, &count, NULL)) {
+        return GetLastError() == ERROR_HANDLE_EOF ? 0 : -1;
+    }
+    return (int32_t)count;
 }

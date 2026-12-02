@@ -3,28 +3,6 @@ import Foundation
 import OSLog
 import BeepbarCore
 
-/// The title beside Continue Watching and the exact lesson it refers to.
-struct ContinueWatchingItem: Sendable, Equatable {
-    let label: String
-    let target: RecordingMenuTarget
-}
-
-/// Account-scoped identity carried from a recording menu item to the main actor. A course
-/// line resolves its current next lecture. Continue Watching names a specific recording, whose
-/// current availability is checked before playing. This payload is read from the item's
-/// `representedObject` by the nonisolated callback (issue #30).
-struct RecordingMenuTarget: Sendable, Equatable {
-    /// The WeBeep account (`recordingsOwnerUserID`) the line was drawn for: a click on a menu
-    /// drawn for another account is ignored.
-    let owner: Int
-    /// The WeBeep course the line stands for, which must still be synced when the click arrives.
-    let courseID: Int64
-    /// Nil for a linked Webex lesson, which has no archive key.
-    let key: RecmanCourseKey?
-    /// Continue Watching identifies the exact lesson. A course line still resolves its next one.
-    var recordingID: String?
-}
-
 /// Why the Recordings page can't show something, in words for the user. The message is resolved
 /// when shown, so a language switch changes it.
 enum RecordingsProblem: Equatable {
@@ -231,9 +209,7 @@ struct RecordingsListing: Equatable {
     @Published private(set) var sessionDeletionFailed = false
     private var sessionExpirationTask: Task<Void, Never>?
 
-    @Published private(set) var isEnabled: Bool {
-        didSet { if isEnabled != oldValue { onContinueWatchingChange?() } }
-    }
+    @Published private(set) var isEnabled: Bool
     @Published private(set) var access: RecordingsAccess
     /// How many course listings stay in memory (#100), the page's own included. The page's courses
     /// are pinned and never evicted, even past the bound, so reopening one stays immediate; the
@@ -354,9 +330,6 @@ struct RecordingsListing: Equatable {
     private var scheduledRecoverySerial = 0
     private let recoverySleep: @Sendable (TimeInterval) async throws -> Void
     private var resumePoints: RecordingResumePoints?
-    /// Metadata from checkpoints can outlive an evicted listing, within the resume-point cap.
-    private var resumedRecordings: [String: RecmanRecording] = [:]
-    var onContinueWatchingChange: (@MainActor () -> Void)?
     /// A recovery ran with no Recordings page on screen: the browser it opened closes after it.
     private var closesBrowserWhenIdle = false
     /// Cancels the running `.learn` lookup when something else is queued (see `queue`).
@@ -712,8 +685,6 @@ struct RecordingsListing: Equatable {
     @Published private(set) var study = RecordingsStudyState()
     @Published private(set) var studyProblem: BilingualText?
     private var studyOwner: Int?
-    /// The menu can read one owner's study data before the page loads it.
-    private var savedMenuStudy: (owner: Int, study: RecordingsStudyState, manual: ManualWebexLessons)?
     private var studyLoaded = false
     private var studyUnreadable = false
     nonisolated static func studyKey(owner: Int) -> String { "io.github.tvaccari.beepbar.recordings-study.v1.\(owner)" }
@@ -755,9 +726,7 @@ struct RecordingsListing: Equatable {
     private func loadStudy() {
         let owner = isEnabled ? ownerUserID() : nil
         guard !studyLoaded || studyOwner != owner else { return }
-        defer { onContinueWatchingChange?() }
         studyLoaded = true
-        savedMenuStudy = nil
         studyOwner = owner
         // Course identifiers can be shared by accounts; never carry their UI choices across owners.
         collapsedWatchlistSections.removeAll()
@@ -792,9 +761,7 @@ struct RecordingsListing: Equatable {
         do {
             let data = try PropertyListEncoder().encode(updated)
             defaults.set(data, forKey: Self.studyKey(owner: owner))
-            savedMenuStudy = nil
             study = updated
-            onContinueWatchingChange?()
         } catch {
             studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
         }
@@ -812,7 +779,6 @@ struct RecordingsListing: Equatable {
         forgetResumePoints()
         defaults.removeObject(forKey: Self.studyKey(owner: owner))
         defaults.removeObject(forKey: Self.manualLessonsKey(owner: owner))
-        savedMenuStudy = nil
         // What enhanced audio remembers about this account's lectures. Never created just for
         // this: an enhancer that was never needed remembers nothing.
         audioEnhancer?.removeAll()
@@ -890,11 +856,8 @@ struct RecordingsListing: Equatable {
         do {
             let data = try PropertyListEncoder().encode(updated)
             defaults.set(data, forKey: Self.manualLessonsKey(owner: owner))
-            savedMenuStudy = nil
-            let previous = manualLessons
             manualLessons = updated
             publishManualProgress()
-            if Self.linkedMenuInputsChanged(previous, updated) { onContinueWatchingChange?() }
             return true
         } catch {
             return false
@@ -954,7 +917,7 @@ struct RecordingsListing: Equatable {
     /// rather than on the store's write chain (they are a separate key, which nothing else
     /// writes). Like the store, nothing is written when nothing changes, and never on a tick:
     /// only checkpoints and the checkbox reach here. The lesson stays out of everything keyed by
-    /// course (archive summaries and acknowledgements).
+    /// course (summaries, the menu bar, acknowledgements).
     private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int) {
         let identity = RecordingsStudyState.identity(recording)
         let isTick = if case .manual = event { true } else { false }
@@ -1168,10 +1131,6 @@ struct RecordingsListing: Equatable {
         let foreignSession = sessionOwner.map { $0 != userID } ?? false
         let unattributedMemory = sessionOwner == nil && (browser != nil || !playbackURLs.isEmpty
             || !watchProgress.known.isEmpty || listings.values.contains { $0.recordings != nil })
-        savedMenuStudy = nil
-        resumePoints = nil
-        resumedRecordings = [:]
-        Self.forgetResumePoints(in: defaults, notOwnedBy: userID)
         loadStudy()
         // Before the session check: an address learned with no Polimi session yet belongs to the
         // account that was signed in then, not to this one.
@@ -1179,6 +1138,8 @@ struct RecordingsListing: Equatable {
             log.notice("Polimi email belongs to another WeBeep account: dropped")
             resetEmail()
         }
+        resumePoints = nil
+        Self.forgetResumePoints(in: defaults, notOwnedBy: userID)
         // Before the guard below, which can return: a candidate made for another account must not
         // outlive the change, whether or not a session or memory is dropped (#234). The sign-in
         // delivers the new account's candidate only after this has run (`completeLogin`).
@@ -1456,24 +1417,6 @@ struct RecordingsListing: Equatable {
         return true
     }
 
-    /// Linked lessons use their normal Webex Play path and never enqueue an archive listing.
-    func playLinkedLessonFromMenu(id: String, owner: Int) -> Bool {
-        guard isEnabled, access == .ready else { return false }
-        guard resumeOwner() == owner else { return true }
-        loadStudy()
-        guard studyOwner == owner, let lesson = manualLessons.lesson(id: id),
-              Self.isPartlyWatched(lesson.progress),
-              RecmanURLPolicy.playbackURL(lesson.link) != nil else { return false }
-        let recording = lesson.recording
-        if stillShowing(recording) {
-            player?.bringToFront()
-        } else {
-            play(recording)
-            if visiblePages == 0 { closesBrowserWhenIdle = true }
-        }
-        return true
-    }
-
     /// Whether a stored next lecture (`CourseWatchSummary.next`, read back from UserDefaults and
     /// so untrusted) may be played for `key`: it belongs to that course and academic year, and
     /// its preview link is an archive preview link for its own id (`RecmanURLPolicy`, the check
@@ -1694,12 +1637,9 @@ struct RecordingsListing: Equatable {
         for key in listings.keys { listings[key]?.seenIDs = nil }
         // Before the reset below, which publishes the lessons' (now empty) progress.
         Self.forgetManualProgress(in: defaults)
-        savedMenuStudy = nil
         let forgotten = manualLessons.forgettingProgress()
         if forgotten != manualLessons { manualLessons = forgotten }
         resetWatchProgress()
-        resumedRecordings = [:]
-        defer { onContinueWatchingChange?() }
         sessions = [:]
         unsavedCheckpoints = [:]
         untickCounts = [:]
@@ -2486,116 +2426,13 @@ struct RecordingsListing: Equatable {
     /// count as empty (a lost position costs a few seconds of scrubbing, not data).
     private func loadedResumePoints(owner: Int) -> RecordingResumePoints {
         if let resumePoints, resumePoints.owner == owner { return resumePoints }
-        let loaded = Self.savedResumePoints(owner: owner, defaults: defaults)
+        var loaded = RecordingResumePoints(owner: owner)
+        if let data = defaults.data(forKey: Self.resumePointsKey),
+           let stored = try? PropertyListDecoder().decode(RecordingResumePoints.self, from: data), stored.owner == owner {
+            loaded = stored
+        }
         resumePoints = loaded
         return loaded
-    }
-
-    nonisolated static func savedResumePoints(owner: Int, defaults: UserDefaults) -> RecordingResumePoints {
-        if let data = defaults.data(forKey: resumePointsKey),
-           let stored = try? PropertyListDecoder().decode(RecordingResumePoints.self, from: data), stored.owner == owner {
-            return stored
-        }
-        return RecordingResumePoints(owner: owner)
-    }
-
-    nonisolated static func isPartlyWatched(_ progress: RecordingWatchEntry?) -> Bool {
-        guard let progress else { return false }
-        return progress.furthest > 0 && !progress.isCompleted
-    }
-
-    /// The menu only needs a new linked-lesson projection when eligibility or row metadata changes.
-    nonisolated private static func linkedMenuInputsChanged(_ previous: ManualWebexLessons, _ current: ManualWebexLessons) -> Bool {
-        guard previous.lessons.count == current.lessons.count else { return true }
-        return zip(previous.lessons, current.lessons).contains { old, new in
-            old.id != new.id || old.title != new.title || old.courseID != new.courseID
-                || old.isWatchlisted != new.isWatchlisted || isPartlyWatched(old.progress) != isPartlyWatched(new.progress)
-        }
-    }
-
-    nonisolated static func savedManualLessons(owner: Int, defaults: UserDefaults) -> ManualWebexLessons {
-        defaults.data(forKey: manualLessonsKey(owner: owner)).flatMap {
-            try? PropertyListDecoder().decode(ManualWebexLessons.self, from: $0)
-        } ?? ManualWebexLessons()
-    }
-
-    /// Reading the menu must never load the page's study model, which publishes back to the menu.
-    private func studyForMenu(owner: Int) -> (study: RecordingsStudyState, manual: ManualWebexLessons) {
-        if studyOwner == owner { return (study, manualLessons) }
-        if let savedMenuStudy, savedMenuStudy.owner == owner { return (savedMenuStudy.study, savedMenuStudy.manual) }
-        let savedStudy = defaults.data(forKey: Self.studyKey(owner: owner)).flatMap {
-            try? PropertyListDecoder().decode(RecordingsStudyState.self, from: $0)
-        } ?? RecordingsStudyState()
-        let savedManual = Self.savedManualLessons(owner: owner, defaults: defaults)
-        savedMenuStudy = (owner, savedStudy, savedManual)
-        return (savedStudy, savedManual)
-    }
-
-    func continueWatching(owner: Int, courses: [RemoteCourseSummary], summaries: [RecmanCourseKey: CourseWatchSummary])
-        -> (item: ContinueWatchingItem, recording: RecmanRecording)? {
-        guard isEnabled, ownerUserID() == owner else { return nil }
-        let points = loadedResumePoints(owner: owner)
-        guard !points.entries.isEmpty else { return nil }
-        let identities = Set(points.entries.map(\.id))
-        var archive = resumedRecordings
-        var saved = summaries
-        for key in listings.keys {
-            guard let recordings = listings[key]?.recordings else { continue }
-            saved[key] = nil
-            for recording in recordings {
-                let identity = RecordingsStudyState.identity(recording)
-                if identities.contains(identity) { archive[identity] = recording }
-            }
-        }
-        let (menuStudy, menuManual) = studyForMenu(owner: owner)
-        for bookmark in menuStudy.bookmarks where !bookmark.unavailable && identities.contains(bookmark.id) {
-            if let key = Self.courseKey(of: bookmark.recording), listings[key]?.recordings == nil {
-                archive[bookmark.id] = bookmark.recording
-            }
-        }
-        return Self.selectContinueWatching(owner: owner, switchOn: isEnabled, courses: courses, points: points,
-                                           summaries: saved, archive: archive, progress: watchProgress.entries,
-                                           manual: menuManual)
-    }
-
-    /// Resume points already store write order. Only candidates with usable playback positions
-    /// and eligible progress can win. Cold archive rows may fall back to the saved next lesson.
-    nonisolated static func selectContinueWatching(
-        owner: Int?, switchOn: Bool, courses: [RemoteCourseSummary], points: RecordingResumePoints,
-        summaries: [RecmanCourseKey: CourseWatchSummary], archive: [String: RecmanRecording],
-        progress: [String: RecordingWatchEntry], manual: ManualWebexLessons
-    ) -> (item: ContinueWatchingItem, recording: RecmanRecording)? {
-        guard switchOn, let owner, points.owner == owner else { return nil }
-        let byKey = Dictionary(courses.compactMap { course in
-            RecmanCourseKey(course: course).map { ($0, course.id) }
-        }, uniquingKeysWith: { first, _ in first })
-        let visibleCourseIDs = Set(courses.map(\.id))
-        let linked = Dictionary(manual.lessons.filter {
-            $0.courseID.map(visibleCourseIDs.contains) == true
-                || RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs)
-        }.map { (RecordingsStudyState.identity($0.recording), $0) }, uniquingKeysWith: { first, _ in first })
-        let saved = Dictionary(byKey.keys.compactMap { key in
-            summaries[key]?.next.map { (RecordingsStudyState.identity($0), $0) }
-        }, uniquingKeysWith: { first, _ in first })
-        for entry in points.entries.reversed() where RecordingPlaybackProgress.startAt(stored: entry.position) != nil {
-            let recording: RecmanRecording
-            let target: RecordingMenuTarget
-            if let lesson = linked[entry.id], isPartlyWatched(lesson.progress),
-               RecmanURLPolicy.playbackURL(lesson.link) != nil {
-                recording = lesson.recording
-                target = RecordingMenuTarget(owner: owner, courseID: lesson.courseID ?? 0, key: nil, recordingID: recording.id)
-            } else {
-                guard let row = archive[entry.id] ?? saved[entry.id], let key = RecmanCourseKey(courseCode: row.courseCode, academicYear: row.academicYear),
-                      let courseID = byKey[key], validatedNext(row, for: key),
-                      progress[entry.id].map({ isPartlyWatched($0) }) ?? (saved[entry.id] != nil) else { continue }
-                recording = row
-                target = RecordingMenuTarget(owner: owner, courseID: courseID, key: key, recordingID: row.id)
-            }
-            let title = RecmanPresentation.title(recording).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            let label = title.count > 20 ? String(title.prefix(19)) + "…" : title
-            return (ContinueWatchingItem(label: label, target: target), recording)
-        }
-        return nil
     }
 
     private func storedPosition(for recording: RecmanRecording) -> TimeInterval? {
@@ -2631,10 +2468,8 @@ struct RecordingsListing: Equatable {
         guard let recording = nowPlaying[id], let owner = resumeOwner() else { return }
         recordWatchCheckpoint(checkpoint, of: recording, owner: owner)
         let update = RecordingPlaybackProgress.update(position: checkpoint.position, duration: checkpoint.duration)
-        let previous = loadedResumePoints(owner: owner)
-        var points = previous
-        let identity = RecordingsStudyState.identity(recording)
-        if points.apply(update, for: identity) {
+        var points = loadedResumePoints(owner: owner)
+        if points.apply(update, for: RecordingsStudyState.identity(recording)) {
             resumePoints = points
             if points.entries.isEmpty {
                 if defaults.object(forKey: Self.resumePointsKey) != nil { defaults.removeObject(forKey: Self.resumePointsKey) }
@@ -2643,15 +2478,6 @@ struct RecordingsListing: Equatable {
             } else {
                 log.error("Couldn't save the playback position")
             }
-            if points.entries.map(\.id) != previous.entries.map(\.id) {
-                let resumable = Set(points.entries.map(\.id))
-                resumedRecordings = resumedRecordings.filter { resumable.contains($0.key) }
-                if resumable.contains(identity) { resumedRecordings[identity] = recording }
-                onContinueWatchingChange?()
-            }
-        } else if points.entries.last?.id == identity, resumedRecordings[identity] == nil {
-            resumedRecordings[identity] = recording
-            onContinueWatchingChange?()
         }
         if update == .finished, let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) {
             scheduleAcknowledge([recording.id], for: key)
@@ -2734,9 +2560,7 @@ struct RecordingsListing: Equatable {
     /// Positions are removed on disconnect, university change and account change.
     private func forgetResumePoints() {
         resumePoints = nil
-        resumedRecordings = [:]
         if defaults.object(forKey: Self.resumePointsKey) != nil { defaults.removeObject(forKey: Self.resumePointsKey) }
-        onContinueWatchingChange?()
     }
 
     // MARK: Watch progress
@@ -3015,7 +2839,6 @@ struct RecordingsListing: Equatable {
                 self.clearSavedNextIfCompleted(recording, in: key)
             }
             self.scheduleAcknowledge(completed, for: key)
-            if results.contains(where: \.changed) { self.onContinueWatchingChange?() }
         }
     }
 
@@ -3067,10 +2890,6 @@ struct RecordingsListing: Equatable {
             if !saveManualLessons(lessons, owner: owner) { log.error("Couldn't put the linked lessons' done marks back") }
         } else if let data = try? PropertyListEncoder().encode(lessons) {
             defaults.set(data, forKey: Self.manualLessonsKey(owner: owner))
-            if savedMenuStudy?.owner == owner {
-                savedMenuStudy = nil
-                onContinueWatchingChange?()
-            }
         } else {
             log.error("Couldn't put the linked lessons' done marks back")
         }
@@ -3148,11 +2967,7 @@ struct RecordingsListing: Equatable {
         // An ended session's position now lives in the entry (or never will, if the save failed
         // and is waiting for a retry): the live value goes unless the lecture is playing again.
         if case .checkpoint(_, true) = event, sessions[recording.id] == nil { watchProgress.setLive(nil, for: identity) }
-        let wasResumable = Self.isPartlyWatched(watchProgress.entries[identity])
         let published = watchProgress.setEntry(result.entry, for: identity)
-        defer {
-            if wasResumable != Self.isPartlyWatched(result.entry) { onContinueWatchingChange?() }
-        }
         if result.changed { historyRevision[key, default: 0] += 1 }
         if result.changed || published { refreshWatchSummary(for: key, persist: true) }
         if result.changed, result.entry?.isCompleted == true {
@@ -3648,16 +3463,12 @@ struct RecordingsListing: Equatable {
             // list cannot use an incomplete/stale membership cache or show 0 % for a lecture
             // whose progress wasn't read.
             listings[key] = listing
-            // A successful listing replaces checkpoint metadata, even after this listing is evicted.
-            let previousResumeIDs = Set(resumedRecordings.values.filter { Self.courseKey(of: $0) == key }.map(RecordingsStudyState.identity))
-            for identity in previousResumeIDs { resumedRecordings[identity] = nil }
             var identities: [String] = []
             var entries: [String: RecordingWatchEntry] = [:]
             identities.reserveCapacity(recordings.count)
             for recording in recordings {
                 let identity = RecordingsStudyState.identity(recording)
                 identities.append(identity)
-                if previousResumeIDs.contains(identity) { resumedRecordings[identity] = recording }
                 entries[identity] = snapshot.progress[recording.id]
                 #if DEBUG
                 if let demo = Self.previewProgress[identity] { entries[identity] = demo }
@@ -3666,7 +3477,6 @@ struct RecordingsListing: Equatable {
             watchProgress.setEntries(entries, for: identities)
             refreshWatchSummary(for: key, persist: true)
             updateStudy { $0.reconcile(recordings, for: key) }
-            onContinueWatchingChange?()
             return .published(newlyPublished: newlyPublished)
         } catch {
             guard isCurrentHistory(history, owner: owner, generation: generation) else { return .stale }

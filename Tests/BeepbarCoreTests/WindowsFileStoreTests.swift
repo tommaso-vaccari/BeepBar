@@ -6,6 +6,31 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// Recovery removes only unreferenced stage files and honours NTFS name casing.
+    @Test func sweepsOnlyUnreferencedWindowsStages() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        try await store.sweepUnreferencedStages(referencedPaths: [])
+        let kept = try await store.createStage()
+        let stale = try await store.createStage()
+        let staging = root.appendingPathComponent(".beepbar").appendingPathComponent("staging")
+        let folder = staging.appendingPathComponent("folder.partial")
+        let other = staging.appendingPathComponent("other.txt")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        try Data([1]).write(to: other)
+
+        let reference = try RelativePath(internal: ".beepbar/staging/\(kept.name.lowercased())")
+        try await store.sweepUnreferencedStages(referencedPaths: [reference])
+        #expect(try await store.stagedArtifact(at: kept.relativePath) != nil)
+        #expect(try await store.stagedArtifact(at: stale.relativePath) == nil)
+        #expect(fm.fileExists(atPath: folder.path))
+        #expect(try Data(contentsOf: other) == Data([1]))
+    }
+
     /// The strict move refuses post-snapshot edits. The explicit preserving move keeps them.
     @Test func movesOnlyTheVerifiedWindowsFileWithoutReplacingItsDestination() async throws {
         let fm = FileManager.default

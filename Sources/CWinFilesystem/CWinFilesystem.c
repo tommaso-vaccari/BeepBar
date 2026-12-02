@@ -174,9 +174,13 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     SECURITY_DESCRIPTOR security;
     user_acl acl;
     user_sid owner;
-    if (mode == BEEPBAR_NTFS_DIRECTORY || mode == BEEPBAR_NTFS_ENSURE_DIRECTORY) {
+    if (mode == BEEPBAR_NTFS_DIRECTORY || mode == BEEPBAR_NTFS_ENSURE_DIRECTORY ||
+        mode == BEEPBAR_NTFS_LIST_DIRECTORY) {
         access |= FILE_TRAVERSE;
         options |= nt_directory_file;
+        if (mode == BEEPBAR_NTFS_LIST_DIRECTORY) {
+            access |= FILE_LIST_DIRECTORY;
+        }
         if (mode == BEEPBAR_NTFS_ENSURE_DIRECTORY) {
             disposition = nt_open_if;
             options |= nt_write_through;
@@ -312,4 +316,48 @@ int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name
         return BEEPBAR_NTFS_OCCUPIED;
     }
     return status < 0 ? BEEPBAR_NTFS_IO : BEEPBAR_NTFS_OK;
+}
+
+struct beepbar_ntfs_cursor {
+    union {
+        FILE_ID_BOTH_DIR_INFO alignment;
+        BYTE bytes[65536];
+    } buffer;
+    FILE_ID_BOTH_DIR_INFO *next;
+};
+
+beepbar_ntfs_cursor *beepbar_ntfs_cursor_create(void) {
+    return LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, sizeof(beepbar_ntfs_cursor));
+}
+
+void beepbar_ntfs_cursor_destroy(beepbar_ntfs_cursor *cursor) {
+    LocalFree(cursor);
+}
+
+int32_t beepbar_ntfs_next_file(beepbar_ntfs_cursor *cursor, void *directory,
+                               const uint16_t **name, uint16_t *length, uint64_t *id) {
+    for (;;) {
+        if (!cursor->next) {
+            if (!GetFileInformationByHandleEx(directory, FileIdBothDirectoryInfo,
+                                               cursor->buffer.bytes, sizeof(cursor->buffer.bytes))) {
+                return GetLastError() == ERROR_NO_MORE_FILES ? BEEPBAR_NTFS_MISSING : BEEPBAR_NTFS_IO;
+            }
+            cursor->next = &cursor->buffer.alignment;
+        }
+        FILE_ID_BOTH_DIR_INFO *entry = cursor->next;
+        cursor->next = entry->NextEntryOffset ?
+            (FILE_ID_BOTH_DIR_INFO *)((BYTE *)entry + entry->NextEntryOffset) : NULL;
+
+        if (entry->FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+            continue;
+        }
+        if (!entry->FileNameLength || entry->FileNameLength > 255 * sizeof(WCHAR) ||
+            entry->FileNameLength % sizeof(WCHAR)) {
+            return BEEPBAR_NTFS_IO;
+        }
+        *name = (const uint16_t *)entry->FileName;
+        *length = (uint16_t)(entry->FileNameLength / sizeof(WCHAR));
+        *id = (uint64_t)entry->FileId.QuadPart;
+        return BEEPBAR_NTFS_OK;
+    }
 }

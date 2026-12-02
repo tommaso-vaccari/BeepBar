@@ -19,7 +19,11 @@ enum {
 enum {
     BEEPBAR_NTFS_METADATA,
     BEEPBAR_NTFS_DIRECTORY,
-    BEEPBAR_NTFS_READ_CONTENTS
+    BEEPBAR_NTFS_READ_CONTENTS,
+    BEEPBAR_NTFS_ENSURE_DIRECTORY,
+    BEEPBAR_NTFS_CREATE_STAGE,
+    BEEPBAR_NTFS_UPDATE_STAGE,
+    BEEPBAR_NTFS_DELETE_STAGE
 };
 
 /* The root and each opened ancestor deny delete sharing while borrowed. */
@@ -30,5 +34,9 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
                                void **child, beepbar_ntfs_identity *identity);
 
 int32_t beepbar_ntfs_read(void *handle, void *buffer, uint32_t capacity);
+
+int32_t beepbar_ntfs_append(void *handle, const void *buffer, uint32_t capacity);
+int32_t beepbar_ntfs_flush(void *handle);
+int32_t beepbar_ntfs_delete(void *handle);
 
 #endif

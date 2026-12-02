@@ -268,8 +268,11 @@ int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name
     rename.info.FileNameLength = length * sizeof(WCHAR);
     memcpy(rename.bytes + offsetof(FILE_RENAME_INFO, FileName), name, rename.info.FileNameLength);
     IO_STATUS_BLOCK result;
-    NTSTATUS status = set_information(source, &result, &rename,
-                                       (ULONG)(offsetof(FILE_RENAME_INFO, FileName) + rename.info.FileNameLength),
+    size_t information_size = offsetof(FILE_RENAME_INFO, FileName) + rename.info.FileNameLength;
+    if (information_size < sizeof(rename.info)) {
+        information_size = sizeof(rename.info);
+    }
+    NTSTATUS status = set_information(source, &result, &rename, (ULONG)information_size,
                                        nt_rename_information);
     if ((uint32_t)status == 0xc0000035) {
         return BEEPBAR_NTFS_OCCUPIED;

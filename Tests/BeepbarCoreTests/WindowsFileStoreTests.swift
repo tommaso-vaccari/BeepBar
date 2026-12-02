@@ -28,10 +28,10 @@ struct WindowsFileStoreTests {
         #expect(try Data(contentsOf: occupiedURL) == local)
         #expect(try await store.stagedArtifact(at: artifact.stagePath) == artifact)
 
-        let free = try RelativePath("Course/New/notes.txt")
+        let free = try RelativePath("Course/New/n")
         #expect(try await store.install(artifact, at: free, expectedLocal: .missing) == .installedNew)
         #expect(try await store.stagedArtifact(at: artifact.stagePath) == nil)
-        let installed = course.appendingPathComponent("New").appendingPathComponent("notes.txt")
+        let installed = course.appendingPathComponent("New").appendingPathComponent("n")
         #expect(try Data(contentsOf: installed) == incoming)
     }
 

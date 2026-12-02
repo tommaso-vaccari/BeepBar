@@ -67,7 +67,7 @@ public struct RelativePath: Sendable, Equatable, Hashable, Codable, CustomString
     }
 
     /// Rejects names Win32 would reinterpret as a device, stream, separator or alias.
-    private static func isWindowsFilename(_ component: Substring) -> Bool {
+    static func isWindowsFilename(_ component: Substring) -> Bool {
         guard component.utf16.count <= 255,
               component.unicodeScalars.last?.value != 0x2E,
               component.unicodeScalars.last?.value != 0x20,

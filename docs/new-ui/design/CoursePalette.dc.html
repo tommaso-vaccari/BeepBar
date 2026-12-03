@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>BeepBar — palette dei corsi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#0a64d8}a:hover{color:#084fa8}
+.pl{box-sizing:border-box;width:1280px;height:780px;padding:44px 48px;display:flex;flex-direction:column;gap:22px;background:#f6f7fb;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Inter,system-ui,sans-serif;font-size:13px;-webkit-font-smoothing:antialiased}
+.pl *{box-sizing:border-box}
+.pl h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.015em}
+.pl .lead{margin:8px 0 0;max-width:940px;font-size:14px;line-height:20px;color:#55555b}
+.wall{border-radius:22px;padding:22px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+.wall.l{background:radial-gradient(90% 90% at 0% 0%,#a9c4ff 0%,rgba(169,196,255,0) 60%),radial-gradient(80% 90% at 100% 20%,#ffc6a8 0%,rgba(255,198,168,0) 60%),linear-gradient(#e8edf6,#e8edf6)}
+.wall.d{background:radial-gradient(90% 90% at 0% 0%,#1f3d82 0%,rgba(31,61,130,0) 60%),radial-gradient(80% 90% at 100% 20%,#5c2b4c 0%,rgba(92,43,76,0) 60%),linear-gradient(#0e1120,#0e1120)}
+.sw{height:112px;border-radius:18px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8)}
+.wall.l .sw{color:rgba(0,0,0,.86);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 0 0 .5px rgba(0,0,0,.07),0 8px 18px -12px rgba(20,20,60,.4)}
+.wall.d .sw{height:84px;color:rgba(255,255,255,.93);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 0 .5px rgba(255,255,255,.08)}
+.top{display:flex;align-items:center;gap:10px}
+.dot{width:30px;height:30px;border-radius:9px;flex:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 -1px 0 rgba(0,0,0,.14)}
+.top b{font-size:14px;font-weight:650}
+.hx{font-size:11px;font-variant-numeric:tabular-nums;opacity:.7}
+.lbl{font-size:12px;font-weight:600;color:#55555b;margin-bottom:-10px}
+</style>
+</helmet>
+<div class="pl">
+  <div>
+    <h1>Dieci colori per i corsi, tutti distinti</h1>
+    <p class="lead">Dieci tinte equidistanti sul cerchio dei colori, con la stessa luminosità percepita: nessuna spicca sulle altre e due corsi non si confondono. Regola «un colore, un significato»: il colore del corso va sulle superfici grandi (riquadro, istogramma, play); lo stato (in pari, un po' indietro, indietro) sta solo nel pallino con la parola. Assegnati in ordine, si cambiano con il tasto destro sul corso.</p>
+  </div>
+  <div class="lbl">Tema chiaro</div>
+  <div class="wall l">
+    <sc-for list="{{pal}}" as="p" hint-placeholder-count="10">
+    <div class="sw" style="background: linear-gradient(135deg, {{p.la}}, {{p.lb}}), rgba(255,255,255,.5)">
+      <div class="top"><span class="dot" style="background: linear-gradient(135deg, {{p.a}}, {{p.b}})"></span><b>{{p.name}}</b></div>
+      <span class="hx">{{p.a}} → {{p.b}}</span>
+    </div>
+    </sc-for>
+  </div>
+  <div class="lbl">Tema scuro</div>
+  <div class="wall d">
+    <sc-for list="{{pal}}" as="p" hint-placeholder-count="10">
+    <div class="sw" style="background: linear-gradient(135deg, {{p.da}}, {{p.db}}), rgba(26,26,34,.5)">
+      <div class="top"><span class="dot" style="background: linear-gradient(135deg, {{p.a}}, {{p.b}})"></span><b>{{p.name}}</b></div>
+    </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const rgba = (hex, a) => {
+      const n = parseInt(hex.slice(1), 16);
+      return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    };
+    // Tinte equidistanti in OKLCH (36° l'una dall'altra), stessa luminosità percepita:
+    // A con L 0.56 (bianco sopra ≥ 4.4:1), B con L 0.78 per la sfumatura.
+    const pal = [
+      ['Blu', '#426DD7', '#95B6FE'],
+      ['Viola', '#8756C7', '#C6A3FD'],
+      ['Magenta', '#AF4498', '#EC96D6'],
+      ['Lampone', '#C33D57', '#FF93A0'],
+      ['Arancio', '#B75301', '#FA9D69'],
+      ['Senape', '#936E03', '#DDB049'],
+      ['Oliva', '#697F01', '#ABC460'],
+      ['Smeraldo', '#058B54', '#67D096'],
+      ['Laguna', '#0B8584', '#1DD1CE'],
+      ['Cielo', '#0280A8', '#49C7F9']
+    ].map(([name, a, b]) => ({ name, a, b, la: rgba(a, 0.34), lb: rgba(b, 0.14), da: rgba(a, 0.42), db: rgba(b, 0.16) }));
+    return { pal };
+  }
+}
+</script>
+</body>
+</html>

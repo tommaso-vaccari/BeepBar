@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>BeepBar — logo e icona della barra dei menu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#0a64d8}a:hover{color:#084fa8}
+.ic{box-sizing:border-box;width:1280px;height:1040px;padding:44px 48px;display:flex;flex-direction:column;gap:24px;background:#f6f7fb;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Inter,system-ui,sans-serif;font-size:13px;-webkit-font-smoothing:antialiased}
+.ic *{box-sizing:border-box}
+.ic h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.015em}
+.ic .lead{margin:8px 0 0;max-width:900px;font-size:14px;line-height:20px;color:#55555b}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.card{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:20px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.08),0 2px 8px rgba(20,20,60,.05)}
+.card.pick{box-shadow:0 0 0 2px #2b4fc7,0 10px 26px -10px rgba(43,79,199,.45)}
+.icons{display:flex;gap:12px;align-items:center}
+.app{width:80px;height:80px;border-radius:19px;display:grid;place-items:center;color:#fff;flex:none;background:linear-gradient(150deg,#6b9bf5 0%,#2b4fc7 52%,#5a3fd1 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.45),inset 0 -2px 0 rgba(0,0,0,.18),0 10px 22px -10px rgba(43,79,199,.7)}
+.app svg{width:46px;height:46px}
+.tpl{flex:1;height:80px;border-radius:16px;display:grid;place-items:center;background:#eef1f8;color:#1d1d1f}
+.tpl svg{width:46px;height:46px}
+.tpl.d{background:#1f2233;color:#fff}
+.nmr{display:flex;align-items:center;gap:8px}
+.nmr b{font-size:15px;font-weight:650}
+.tag{height:20px;padding:0 8px;border-radius:10px;background:#2b4fc7;color:#fff;font-size:11px;font-weight:600;display:inline-flex;align-items:center}
+.tag.alt{background:#e7ebf7;color:#2b4fc7}
+.why{margin:0;font-size:12.5px;line-height:17px;color:#55555b;min-height:51px}
+.bars{display:flex;flex-direction:column;gap:6px}
+.bar{height:28px;border-radius:8px;display:flex;align-items:center;justify-content:flex-end;gap:13px;padding:0 10px;font-size:12.5px;font-weight:500}
+.bar.l{background:linear-gradient(90deg,#b9cdf7,#f3cdbb);color:rgba(0,0,0,.86)}
+.bar.d{background:linear-gradient(90deg,#1c2c57,#4a2440);color:rgba(255,255,255,.92)}
+.bar .me{display:grid;place-items:center;width:28px;height:22px;border-radius:6px}
+.bar.l .me{background:rgba(0,0,0,.1)}
+.bar.d .me{background:rgba(255,255,255,.18)}
+.bar svg{width:16px;height:16px;display:block}
+.bar .me svg{width:17px;height:17px}
+.st h2{margin:0 0 4px;font-size:17px;font-weight:650}
+.st p{margin:0 0 14px;font-size:12.5px;color:#55555b}
+.states{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+.sc{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:16px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.08)}
+.pair{display:flex;gap:8px}
+.big{flex:1;height:64px;border-radius:12px;display:grid;place-items:center}
+.big.l{background:#eef1f8;color:#1d1d1f}
+.big.d{background:#1f2233;color:#fff}
+.big svg{width:34px;height:34px}
+.sc b{font-size:13px;font-weight:600}
+.sc span{font-size:11.5px;line-height:15px;color:#55555b}
+</style>
+</helmet>
+<div class="ic">
+  <div>
+    <h1>Logo e icona nella barra dei menu</h1>
+    <p class="lead">Sei nuove proposte. Ognuna ha la sua icona dell'app (colorata, in vetro) e l'icona per la barra, che macOS mostra in un solo colore: nera sulla barra chiara, bianca su quella scura. Richiamano l'università e WeBeep senza copiare i loghi del Politecnico o di WeBeep, che sono marchi loro.</p>
+  </div>
+
+  <div class="cards">
+    <section class="card pick">
+      <div class="icons">
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Tocco di laurea, icona dell'app"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path></svg></span>
+        <span class="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path></svg></span>
+        <span class="tpl d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path></svg></span>
+      </div>
+      <div class="nmr"><b>1 · Tocco</b><span class="tag">Scelto</span></div>
+      <p class="why">Il cappello di laurea, pieno e semplice: dice «università» a chiunque, anche a 16 pt. È il logo per ora: pannello, app e stati lo usano già.</p>
+      <div class="bars">
+        <div class="bar l" aria-label="Barra chiara"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+        <div class="bar d" aria-label="Barra scura"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="icons">
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Cartella del corso, icona dell'app"><path d="M3.5 8a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M12 10.5 16.5 12.5 12 14.5 7.5 12.5z"></path><path d="M9.8 13.6v1.8c.6.6 1.3.9 2.2.9s1.6-.3 2.2-.9v-1.8"></path></svg></span>
+        <span class="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M12 10.5 16.5 12.5 12 14.5 7.5 12.5z"></path><path d="M9.8 13.6v1.8c.6.6 1.3.9 2.2.9s1.6-.3 2.2-.9v-1.8"></path></svg></span>
+        <span class="tpl d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M12 10.5 16.5 12.5 12 14.5 7.5 12.5z"></path><path d="M9.8 13.6v1.8c.6.6 1.3.9 2.2.9s1.6-.3 2.2-.9v-1.8"></path></svg></span>
+      </div>
+      <div class="nmr"><b>2 · Cartella del corso</b><span class="tag alt">Alternativa</span></div>
+      <p class="why">La cartella con il tocco dentro dice cosa fa BeepBar: i materiali dei corsi sul Mac. A 16 pt il tocco interno diventa piccolo.</p>
+      <div class="bars">
+        <div class="bar l" aria-label="Barra chiara"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M12 10.5 16.5 12.5 12 14.5 7.5 12.5z"></path><path d="M9.8 13.6v1.8c.6.6 1.3.9 2.2.9s1.6-.3 2.2-.9v-1.8"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+        <div class="bar d" aria-label="Barra scura"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M12 10.5 16.5 12.5 12 14.5 7.5 12.5z"></path><path d="M9.8 13.6v1.8c.6.6 1.3.9 2.2.9s1.6-.3 2.2-.9v-1.8"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="icons">
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Battito, icona dell'app"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M6.5 12.5h2.8l1.6-4 2.6 7.5 1.6-3.5h2.4"></path></svg></span>
+        <span class="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M6.5 12.5h2.8l1.6-4 2.6 7.5 1.6-3.5h2.4"></path></svg></span>
+        <span class="tpl d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M6.5 12.5h2.8l1.6-4 2.6 7.5 1.6-3.5h2.4"></path></svg></span>
+      </div>
+      <div class="nmr"><b>3 · Battito</b></div>
+      <p class="why">Il «beep» preso alla lettera: un battito dentro un riquadro. Moderno e pulito, ma da solo non dice «università».</p>
+      <div class="bars">
+        <div class="bar l" aria-label="Barra chiara"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M6.5 12.5h2.8l1.6-4 2.6 7.5 1.6-3.5h2.4"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+        <div class="bar d" aria-label="Barra scura"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M6.5 12.5h2.8l1.6-4 2.6 7.5 1.6-3.5h2.4"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="icons">
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Monogramma B, icona dell'app"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M9.5 7.5v9h3.6a2.25 2.25 0 0 0 0-4.5H9.5m0 0h3.1a2.25 2.25 0 0 0 0-4.5H9.5"></path></svg></span>
+        <span class="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M9.5 7.5v9h3.6a2.25 2.25 0 0 0 0-4.5H9.5m0 0h3.1a2.25 2.25 0 0 0 0-4.5H9.5"></path></svg></span>
+        <span class="tpl d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M9.5 7.5v9h3.6a2.25 2.25 0 0 0 0-4.5H9.5m0 0h3.1a2.25 2.25 0 0 0 0-4.5H9.5"></path></svg></span>
+      </div>
+      <div class="nmr"><b>4 · Monogramma B</b></div>
+      <p class="why">Una B in un riquadro, come un badge. Molto riconoscibile come marchio dell'app, ma non spiega né l'università né i corsi.</p>
+      <div class="bars">
+        <div class="bar l" aria-label="Barra chiara"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M9.5 7.5v9h3.6a2.25 2.25 0 0 0 0-4.5H9.5m0 0h3.1a2.25 2.25 0 0 0 0-4.5H9.5"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+        <div class="bar d" aria-label="Barra scura"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect><path d="M9.5 7.5v9h3.6a2.25 2.25 0 0 0 0-4.5H9.5m0 0h3.1a2.25 2.25 0 0 0 0-4.5H9.5"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="icons">
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Ateneo, icona dell'app"><path d="M3 9.5 12 4l9 5.5z"></path><path d="M6 12v5.5M10 12v5.5M14 12v5.5M18 12v5.5"></path><path d="M3.5 20h17"></path></svg></span>
+        <span class="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5z"></path><path d="M6 12v5.5M10 12v5.5M14 12v5.5M18 12v5.5"></path><path d="M3.5 20h17"></path></svg></span>
+        <span class="tpl d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5z"></path><path d="M6 12v5.5M10 12v5.5M14 12v5.5M18 12v5.5"></path><path d="M3.5 20h17"></path></svg></span>
+      </div>
+      <div class="nmr"><b>5 · Ateneo</b><span class="tag alt">Alternativa</span></div>
+      <p class="why">Il frontone con le colonne ricorda la sede storica del Politecnico in piazza Leonardo. Più originale del tocco, un po' meno immediato.</p>
+      <div class="bars">
+        <div class="bar l" aria-label="Barra chiara"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5z"></path><path d="M6 12v5.5M10 12v5.5M14 12v5.5M18 12v5.5"></path><path d="M3.5 20h17"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+        <div class="bar d" aria-label="Barra scura"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5z"></path><path d="M6 12v5.5M10 12v5.5M14 12v5.5M18 12v5.5"></path><path d="M3.5 20h17"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="icons">
+        <span class="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Lezione, icona dell'app"><rect x="3" y="8" width="18" height="12.5" rx="3"></rect><path d="M10.5 11.5v6l5-3z" fill="currentColor" stroke="none"></path><path d="M12 2.5 16.5 4.6 12 6.7 7.5 4.6z"></path></svg></span>
+        <span class="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="12.5" rx="3"></rect><path d="M10.5 11.5v6l5-3z" fill="currentColor" stroke="none"></path><path d="M12 2.5 16.5 4.6 12 6.7 7.5 4.6z"></path></svg></span>
+        <span class="tpl d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="12.5" rx="3"></rect><path d="M10.5 11.5v6l5-3z" fill="currentColor" stroke="none"></path><path d="M12 2.5 16.5 4.6 12 6.7 7.5 4.6z"></path></svg></span>
+      </div>
+      <div class="nmr"><b>6 · Lezione</b></div>
+      <p class="why">Uno schermo con il play e il tocco sopra: le registrazioni delle lezioni. Racconta bene le Registrazioni, meno i materiali.</p>
+      <div class="bars">
+        <div class="bar l" aria-label="Barra chiara"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="12.5" rx="3"></rect><path d="M10.5 11.5v6l5-3z" fill="currentColor" stroke="none"></path><path d="M12 2.5 16.5 4.6 12 6.7 7.5 4.6z"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+        <div class="bar d" aria-label="Barra scura"><span class="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="12.5" rx="3"></rect><path d="M10.5 11.5v6l5-3z" fill="currentColor" stroke="none"></path><path d="M12 2.5 16.5 4.6 12 6.7 7.5 4.6z"></path></svg></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a13.5 13.5 0 0 1 19 0M5.5 12.3a9 9 0 0 1 13 0M8.6 15.6a4.6 4.6 0 0 1 6.8 0"></path><circle cx="12" cy="18.6" r=".9" fill="currentColor"></circle></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg><span>mer 10:43</span></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="st">
+    <h2>Stati del Tocco</h2>
+    <p>Gli stessi livelli di oggi più sincronizzazione e pausa. Il segno sta in alto a destra, nello spazio libero sopra la punta del tocco.</p>
+    <div class="states">
+      <div class="sc"><div class="pair">
+        <span class="big l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Tutto a posto"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path></svg></span>
+        <span class="big d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path></svg></span>
+      </div><b>Tutto a posto</b><span>Solo il tocco: niente da dire.</span></div>
+      <div class="sc"><div class="pair">
+        <span class="big l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Sincronizzazione"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path><circle cx="20" cy="4" r="3.2" fill="currentColor" stroke="none"></circle><path d="M21.3 3.2a1.5 1.5 0 1 0 .1 1.6" stroke="#eef1f8" stroke-width="1.1"></path></svg></span>
+        <span class="big d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path><circle cx="20" cy="4" r="3.2" fill="currentColor" stroke="none"></circle><path d="M21.3 3.2a1.5 1.5 0 1 0 .1 1.6" stroke="#1f2233" stroke-width="1.1"></path></svg></span>
+      </div><b>Sincronizzazione</b><span>Un piccolo cerchio che gira finché scarica.</span></div>
+      <div class="sc"><div class="pair">
+        <span class="big l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Serve te"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path><circle cx="20" cy="4" r="3.2" fill="currentColor" stroke="none"></circle></svg></span>
+        <span class="big d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path><circle cx="20" cy="4" r="3.2" fill="currentColor" stroke="none"></circle></svg></span>
+      </div><b>Serve te</b><span>Un pallino pieno: file da risolvere o accesso scaduto.</span></div>
+      <div class="sc"><div class="pair">
+        <span class="big l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Offline"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path><path d="M3 2.5 21.5 21"></path></svg></span>
+        <span class="big d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path><path d="M3 2.5 21.5 21"></path></svg></span>
+      </div><b>Offline</b><span>Una barra diagonale: niente rete, riprova da sola.</span></div>
+      <div class="sc"><div class="pair">
+        <span class="big l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="In pausa"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path><path d="M19 1.5v5M22 1.5v5"></path></svg></span>
+        <span class="big d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"></path><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"></path><path d="M21.5 9.5v5"></path><path d="M19 1.5v5M22 1.5v5"></path></svg></span>
+      </div><b>In pausa</b><span>Due tratti: Risparmio dati su hotspot.</span></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

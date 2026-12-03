@@ -266,15 +266,21 @@ struct CourseTile: View {
         }
     }
 
+    /// The list row sits on `surface` (`surface-2` on hover), the grid card on `fill` (`fill-2`).
+    nonisolated static func backgroundToken(for variant: Variant, hovering: Bool) -> ColorToken {
+        switch variant {
+        case .list: hovering ? BeepbarStyle.Tokens.surface2 : BeepbarStyle.Tokens.surface
+        case .grid: hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill
+        }
+    }
+
     var body: some View {
         let hue = CoursePalette.hues[model.hueIndex]
         let wash = hue.tileWash(for: scheme)
         let status = model.lessons.status
         let radius = Self.metrics(for: variant).radius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let base: ColorToken = variant == .list
-            ? (hovering ? BeepbarStyle.Tokens.surface2 : BeepbarStyle.Tokens.surface)
-            : (hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill)
+        let base = Self.backgroundToken(for: variant, hovering: hovering)
         Group {
             switch variant {
             case .list:
@@ -501,10 +507,10 @@ struct LessonRow: View {
         .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .overlay(alignment: .trailing) {
             HStack(spacing: 2) {
-                IconButton(systemImage: "play.fill", label: tr("Riproduci", "Play"), action: play)
+                IconButton(systemImage: "play.fill", label: Self.playActionLabel, action: play)
                     .focused($focused, equals: .play)
                 IconButton(systemImage: isInWatchlist ? "bookmark.fill" : "bookmark",
-                           label: isInWatchlist ? tr("Togli dalla watchlist", "Remove from Watchlist") : tr("Aggiungi alla watchlist", "Add to Watchlist"),
+                           label: Self.watchlistActionLabel(isInWatchlist: isInWatchlist),
                            isOn: isInWatchlist, action: toggleWatchlist)
                     .focused($focused, equals: .watchlist)
             }
@@ -517,6 +523,16 @@ struct LessonRow: View {
         .onHover { hovering = $0 }
         .animation(BeepbarStyle.Motion.hover, value: showsActions)
         .accessibilityElement(children: .contain)
+        // The buttons are hidden with opacity 0, which removes them from the VoiceOver tree, and
+        // accessibility focus does not drive `focused`. The same actions are therefore exposed on
+        // the row itself, always, so VoiceOver users never depend on hover (review of #336, P1-2).
+        .accessibilityAction(named: Text(Self.playActionLabel)) { play() }
+        .accessibilityAction(named: Text(Self.watchlistActionLabel(isInWatchlist: isInWatchlist))) { toggleWatchlist() }
+    }
+
+    nonisolated static var playActionLabel: String { tr("Riproduci", "Play") }
+    nonisolated static func watchlistActionLabel(isInWatchlist: Bool) -> String {
+        isInWatchlist ? tr("Togli dalla watchlist", "Remove from Watchlist") : tr("Aggiungi alla watchlist", "Add to Watchlist")
     }
 
     private var rowBackground: Color {

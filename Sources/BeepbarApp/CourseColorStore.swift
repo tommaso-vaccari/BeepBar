@@ -78,8 +78,14 @@ nonisolated struct CourseColorStore {
     static let keyPrefix = "io.github.tvaccari.beepbar.course-colors.v1."
 
     let defaults: UserDefaults
+    /// Called with the defaults key after every real write, so a test can count writes instead of
+    /// comparing bytes (a rewrite of identical bytes would otherwise go unnoticed). Nil in the app.
+    var writeObserver: (@Sendable (String) -> Void)?
 
-    init(defaults: UserDefaults) { self.defaults = defaults }
+    init(defaults: UserDefaults, writeObserver: (@Sendable (String) -> Void)? = nil) {
+        self.defaults = defaults
+        self.writeObserver = writeObserver
+    }
 
     private func decode(_ scope: CourseColorScope) -> CourseColorPreferences? {
         guard let data = defaults.data(forKey: scope.defaultsKey) else { return CourseColorPreferences() }
@@ -89,8 +95,14 @@ nonisolated struct CourseColorStore {
     func load(_ scope: CourseColorScope) -> CourseColorPreferences { decode(scope) ?? CourseColorPreferences() }
 
     /// The palette index of every course, allocating a colour to each course seen for the first
-    /// time and recording it. Reading with nothing new writes nothing; an unreadable stored entry
-    /// is left untouched (the colours are then computed but not recorded).
+    /// time and recording it.
+    ///
+    /// Write rule: exactly one write, and only when at least one course has no recorded colour
+    /// (a course with a chosen colour needs none). So an upgrading user's first call writes once;
+    /// any later call with the same courses, a subset (removal, filtering) or courses that are
+    /// already recorded writes nothing. A write per launch can only happen if each launch shows a
+    /// course never seen before, i.e. cost stays proportional to new courses. An unreadable stored
+    /// entry is left untouched (the colours are then computed but not recorded).
     func resolve(courseIDs: [Int64], in scope: CourseColorScope) -> [Int64: Int] {
         let preferences = load(scope)
         let assignment = CoursePalette.resolve(courseIDs: courseIDs, chosen: preferences.chosen(for: courseIDs), automatic: preferences.automatic(for: courseIDs))
@@ -118,6 +130,7 @@ nonisolated struct CourseColorStore {
         change(&preferences)
         guard preferences != before, let data = try? PropertyListEncoder().encode(preferences) else { return false }
         defaults.set(data, forKey: scope.defaultsKey)
+        writeObserver?(scope.defaultsKey)
         return true
     }
 

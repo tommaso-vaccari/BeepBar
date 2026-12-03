@@ -51,6 +51,12 @@
 		B27100000000000000000001 /* TerminalAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = B27100000000000000000011 /* TerminalAPI.swift */; };
 		B27100000000000000000002 /* TerminalCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B27100000000000000000012 /* TerminalCatalog.swift */; };
 		B27100000000000000000003 /* TerminalTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B27100000000000000000013 /* TerminalTransport.swift */; };
+		C1A0000000000000000001A1 /* BeepbarStyleTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000001A2 /* BeepbarStyleTokens.swift */; };
+		C1A0000000000000000002A1 /* CoursePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000002A2 /* CoursePalette.swift */; };
+		C1A0000000000000000003A1 /* CourseColorStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000003A2 /* CourseColorStore.swift */; };
+		C1A0000000000000000004A1 /* ProgressStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000004A2 /* ProgressStatus.swift */; };
+		C1A0000000000000000005A1 /* StyleComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000005A2 /* StyleComponents.swift */; };
+		C1A0000000000000000006A1 /* StyleGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000006A2 /* StyleGallery.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -99,6 +105,12 @@
 		B27100000000000000000011 /* TerminalAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAPI.swift; sourceTree = "<group>"; };
 		B27100000000000000000012 /* TerminalCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalCatalog.swift; sourceTree = "<group>"; };
 		B27100000000000000000013 /* TerminalTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalTransport.swift; sourceTree = "<group>"; };
+		C1A0000000000000000001A2 /* BeepbarStyleTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeepbarStyleTokens.swift; sourceTree = "<group>"; };
+		C1A0000000000000000002A2 /* CoursePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoursePalette.swift; sourceTree = "<group>"; };
+		C1A0000000000000000003A2 /* CourseColorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseColorStore.swift; sourceTree = "<group>"; };
+		C1A0000000000000000004A2 /* ProgressStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressStatus.swift; sourceTree = "<group>"; };
+		C1A0000000000000000005A2 /* StyleComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleComponents.swift; sourceTree = "<group>"; };
+		C1A0000000000000000006A2 /* StyleGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleGallery.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -158,6 +170,12 @@
 				A100000000000000000000A1 /* DesignSystem.swift */,
 				A100000000000000000000A3 /* HomePage.swift */,
 				A1000000000000000000F302 /* PagesModel.swift */,
+				C1A0000000000000000006A2 /* StyleGallery.swift */,
+				C1A0000000000000000005A2 /* StyleComponents.swift */,
+				C1A0000000000000000004A2 /* ProgressStatus.swift */,
+				C1A0000000000000000003A2 /* CourseColorStore.swift */,
+				C1A0000000000000000002A2 /* CoursePalette.swift */,
+				C1A0000000000000000001A2 /* BeepbarStyleTokens.swift */,
 				A100000000000000000000A5 /* SettingsPage.swift */,
 				A100000000000000000000A7 /* PendingChoicesView.swift */,
 				A100000000000000000000A9 /* ActivityPage.swift */,
@@ -287,6 +305,12 @@
 				A100000000000000000000A0 /* DesignSystem.swift in Sources */,
 				A100000000000000000000A2 /* HomePage.swift in Sources */,
 				A1000000000000000000F301 /* PagesModel.swift in Sources */,
+				C1A0000000000000000006A1 /* StyleGallery.swift in Sources */,
+				C1A0000000000000000005A1 /* StyleComponents.swift in Sources */,
+				C1A0000000000000000004A1 /* ProgressStatus.swift in Sources */,
+				C1A0000000000000000003A1 /* CourseColorStore.swift in Sources */,
+				C1A0000000000000000002A1 /* CoursePalette.swift in Sources */,
+				C1A0000000000000000001A1 /* BeepbarStyleTokens.swift in Sources */,
 				A100000000000000000000A4 /* SettingsPage.swift in Sources */,
 				A100000000000000000000A6 /* PendingChoicesView.swift in Sources */,
 				A100000000000000000000A8 /* ActivityPage.swift in Sources */,

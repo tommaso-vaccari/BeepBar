@@ -1,0 +1,98 @@
+import Foundation
+
+/// Whose course colours these are: the Moodle site and the account on it. Course IDs repeat
+/// across sites and accounts, so a choice made for one account is never shown to another
+/// (the rule `RecordingsStudyState` follows for the watchlist).
+nonisolated struct CourseColorScope: Equatable, Hashable, Sendable {
+    let siteID: String
+    let accountID: Int
+
+    var defaultsKey: String { "\(CourseColorStore.keyPrefix)\(siteID).\(accountID)" }
+}
+
+/// The colours a student picked, for one `CourseColorScope`.
+///
+/// Stored as `courseID -> hue id` (strings, see `CourseHue.id`), not as palette positions, so a
+/// future version can add or reorder hues without changing what an old choice means. Values this
+/// version does not know are kept as they are and ignored when resolving: that course falls back
+/// to its automatic colour, nothing else changes, and saving another choice does not erase the
+/// unknown one (a user who goes back and forth between versions keeps their choice).
+nonisolated struct CourseColorPreferences: Codable, Equatable, Sendable {
+    private(set) var hueIDs: [String: String] = [:]
+
+    init(hueIDs: [String: String] = [:]) { self.hueIDs = hueIDs }
+
+    /// The palette index chosen for `courseID`, or nil when nothing valid is stored.
+    func chosenIndex(for courseID: Int64) -> Int? {
+        hueIDs[String(courseID)].flatMap(CoursePalette.index(ofHue:))
+    }
+
+    /// Choices for the given courses, ready for `CoursePalette.resolve`.
+    func chosen(for courseIDs: [Int64]) -> [Int64: Int] {
+        var result: [Int64: Int] = [:]
+        for id in courseIDs { if let index = chosenIndex(for: id) { result[id] = index } }
+        return result
+    }
+
+    mutating func choose(paletteIndex: Int, for courseID: Int64) {
+        guard CoursePalette.hues.indices.contains(paletteIndex) else { return }
+        hueIDs[String(courseID)] = CoursePalette.hues[paletteIndex].id
+    }
+
+    /// Back to the automatic colour.
+    mutating func reset(courseID: Int64) { hueIDs[String(courseID)] = nil }
+}
+
+/// Reads and writes `CourseColorPreferences` in `UserDefaults`, one entry per account and site.
+///
+/// Compatibility: before this feature nothing is stored, and a missing, unreadable or
+/// wrong-typed entry reads as empty, so an upgrade (or a skipped release) shows the automatic
+/// colours and creates nothing. Nothing is written until the student chooses a colour. Reading
+/// never throws and never deletes: an entry this version cannot decode is left untouched.
+nonisolated struct CourseColorStore {
+    static let keyPrefix = "io.github.tvaccari.beepbar.course-colors.v1."
+
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults) { self.defaults = defaults }
+
+    private func decode(_ scope: CourseColorScope) -> CourseColorPreferences? {
+        guard let data = defaults.data(forKey: scope.defaultsKey) else { return CourseColorPreferences() }
+        return try? PropertyListDecoder().decode(CourseColorPreferences.self, from: data)
+    }
+
+    func load(_ scope: CourseColorScope) -> CourseColorPreferences { decode(scope) ?? CourseColorPreferences() }
+
+    /// Writes only when the choice changes the stored value. An entry that exists but cannot be
+    /// decoded is not replaced (the original is preserved, as for the watchlist), so a choice
+    /// made while it is unreadable is reported as not saved.
+    @discardableResult
+    func choose(paletteIndex: Int, for courseID: Int64, in scope: CourseColorScope) -> Bool {
+        update(scope) { $0.choose(paletteIndex: paletteIndex, for: courseID) }
+    }
+
+    @discardableResult
+    func reset(courseID: Int64, in scope: CourseColorScope) -> Bool {
+        update(scope) { $0.reset(courseID: courseID) }
+    }
+
+    private func update(_ scope: CourseColorScope, _ change: (inout CourseColorPreferences) -> Void) -> Bool {
+        guard var preferences = decode(scope) else { return false }
+        let before = preferences
+        change(&preferences)
+        guard preferences != before, let data = try? PropertyListEncoder().encode(preferences) else { return false }
+        defaults.set(data, forKey: scope.defaultsKey)
+        return true
+    }
+
+    /// Drops the colours other accounts saved on `siteID`: called when the signed-in account
+    /// changes, like the other per-account stores, so a previous account's choices do not linger
+    /// on the disk. Other sites are left alone.
+    func forget(notOwnedBy accountID: Int, on siteID: String) {
+        let keep = CourseColorScope(siteID: siteID, accountID: accountID).defaultsKey
+        let sitePrefix = Self.keyPrefix + siteID + "."
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(sitePrefix) && key != keep {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}

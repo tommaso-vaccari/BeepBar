@@ -187,29 +187,90 @@ private struct SettingsIconTile: View {
 }
 
 /// The shape a `GlassChrome` element takes.
-enum GlassChromeShape { case capsule, circle, rounded }
+enum GlassChromeShape: Equatable {
+    case capsule, circle, rounded
+    /// A rounded rectangle with the radius of the mockup element (toolbar bars, toast, menus).
+    case radius(CGFloat)
+}
 
-/// Native chrome for the sidebar's custom elements (the account row, the gear, the back row).
-/// macOS 26 and later: an interactive Liquid Glass effect, which the system lights and refracts.
-/// macOS 14 and 15: a quiet fill behind the same content. Never imitate glass by hand there.
+/// Which of the mockup's glass recipes (`.lg`, `.lgm` in app.css) a `GlassChrome` element uses.
+enum GlassChromeKind: Equatable {
+    /// Small interactive controls in the sidebar (account row, gear, back row): the original use.
+    case control
+    /// Floating navigation and bars (`.lg`: toolbar capsule, selection bar, player, toast).
+    case floating
+    /// Menus and popovers (`.lgm`): more opaque, so text stays readable over any content.
+    case menu
+}
+
+/// The one glass mechanism of the app (the sidebar's controls and the new style's bars, toast and
+/// menus all go through it).
+///
+/// macOS 26 and later: a Liquid Glass effect, which the system lights and refracts; only `.control`
+/// is interactive. macOS 14 and 15: a quiet system look behind the same content: the sidebar
+/// controls keep their light fill, `.floating` uses the thin system material with the mockup's
+/// hairline rim and soft drop shadow, `.menu` the thicker material. Never imitate glass by hand
+/// (no hand-drawn highlights or refraction) on either path.
 struct GlassChrome: ViewModifier {
     let shape: GlassChromeShape
+    var kind: GlassChromeKind = .control
     var padding: CGFloat = 0
+
+    init(shape: GlassChromeShape, kind: GlassChromeKind = .control, padding: CGFloat = 0) {
+        self.shape = shape
+        self.kind = kind
+        self.padding = padding
+    }
 
     func body(content: Content) -> some View {
         if #available(macOS 26, *) {
+            let glass: Glass = kind == .control ? .regular.interactive() : .regular
             switch shape {
-            case .capsule: content.padding(padding).glassEffect(.regular.interactive(), in: .capsule)
-            case .circle: content.padding(padding).glassEffect(.regular.interactive(), in: .circle)
-            case .rounded: content.padding(padding).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 12))
+            case .capsule: content.padding(padding).glassEffect(glass, in: .capsule)
+            case .circle: content.padding(padding).glassEffect(glass, in: .circle)
+            case .rounded: content.padding(padding).glassEffect(glass, in: .rect(cornerRadius: 12))
+            case .radius(let radius): content.padding(padding).glassEffect(glass, in: .rect(cornerRadius: radius))
             }
         } else {
-            switch shape {
-            case .capsule: content.padding(padding)
-            case .circle: content.padding(padding).background(.quaternary.opacity(0.5), in: Circle())
-            case .rounded: content.padding(padding).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            switch kind {
+            case .control:
+                switch shape {
+                case .capsule: content.padding(padding)
+                case .circle: content.padding(padding).background(.quaternary.opacity(0.5), in: Circle())
+                case .rounded: content.padding(padding).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                case .radius(let radius): content.padding(padding).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                }
+            case .floating, .menu:
+                let material: Material = kind == .menu ? .thickMaterial : .regularMaterial
+                switch shape {
+                case .capsule: content.padding(padding).background(material, in: Capsule()).overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: BeepbarStyle.hairline)).shadow(color: BeepbarStyle.Tokens.drop.color.opacity(0.5), radius: 10, y: 4)
+                case .circle: content.padding(padding).background(material, in: Circle()).overlay(Circle().strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: BeepbarStyle.hairline)).shadow(color: BeepbarStyle.Tokens.drop.color.opacity(0.5), radius: 10, y: 4)
+                case .rounded: content.padding(padding).modifier(FallbackGlassRect(radius: 12, material: material))
+                case .radius(let radius): content.padding(padding).modifier(FallbackGlassRect(radius: radius, material: material))
+                }
             }
         }
+    }
+}
+
+/// The macOS 14-15 look of a floating rounded rectangle: system material, hairline rim, soft shadow.
+private struct FallbackGlassRect: ViewModifier {
+    let radius: CGFloat
+    let material: Material
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background(material, in: shape)
+            .overlay(shape.strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: BeepbarStyle.hairline))
+            .shadow(color: BeepbarStyle.Tokens.drop.color.opacity(0.5), radius: 10, y: 4)
+    }
+}
+
+extension View {
+    /// Glass chrome for a floating element; see `GlassChrome`.
+    func beepbarGlass(_ shape: GlassChromeShape, kind: GlassChromeKind = .floating, padding: CGFloat = 0) -> some View {
+        modifier(GlassChrome(shape: shape, kind: kind, padding: padding))
     }
 }
 

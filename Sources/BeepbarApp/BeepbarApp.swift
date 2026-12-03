@@ -91,6 +91,11 @@ struct BeepbarApp: App {
         }
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--ui-preview") {
+            // The new visual system's gallery (issue #336): literal sample data, no account or store.
+            if ProcessInfo.processInfo.arguments.contains("--style-gallery") {
+                StyleGalleryWindow.show()
+                return
+            }
             ConfigurationWindowController.shared.show(authentication, page: ProcessInfo.processInfo.arguments.contains("--watchlist-preview") ? .recordings : .home)
             return
         }

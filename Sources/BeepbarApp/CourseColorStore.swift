@@ -18,9 +18,34 @@ nonisolated struct CourseColorScope: Equatable, Hashable, Sendable {
 /// to its automatic colour, nothing else changes, and saving another choice does not erase the
 /// unknown one (a user who goes back and forth between versions keeps their choice).
 nonisolated struct CourseColorPreferences: Codable, Equatable, Sendable {
+    /// What the student picked.
     private(set) var hueIDs: [String: String] = [:]
+    /// The colour each course was given automatically the first time it was seen, so it never
+    /// changes when other courses come and go (`CoursePalette.resolve`).
+    private(set) var automaticHueIDs: [String: String] = [:]
 
-    init(hueIDs: [String: String] = [:]) { self.hueIDs = hueIDs }
+    init(hueIDs: [String: String] = [:], automaticHueIDs: [String: String] = [:]) {
+        self.hueIDs = hueIDs
+        self.automaticHueIDs = automaticHueIDs
+    }
+
+    /// Entries written before `automaticHueIDs` existed decode with none.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hueIDs = try container.decodeIfPresent([String: String].self, forKey: .hueIDs) ?? [:]
+        automaticHueIDs = try container.decodeIfPresent([String: String].self, forKey: .automaticHueIDs) ?? [:]
+    }
+
+    /// The recorded automatic colours as palette indices (unknown hues are skipped).
+    func automatic(for courseIDs: [Int64]) -> [Int64: Int] {
+        var result: [Int64: Int] = [:]
+        for id in courseIDs { if let index = automaticHueIDs[String(id)].flatMap(CoursePalette.index(ofHue:)) { result[id] = index } }
+        return result
+    }
+
+    mutating func recordAutomatic(_ added: [Int64: Int]) {
+        for (id, index) in added where CoursePalette.hues.indices.contains(index) { automaticHueIDs[String(id)] = CoursePalette.hues[index].id }
+    }
 
     /// The palette index chosen for `courseID`, or nil when nothing valid is stored.
     func chosenIndex(for courseID: Int64) -> Int? {
@@ -63,6 +88,16 @@ nonisolated struct CourseColorStore {
 
     func load(_ scope: CourseColorScope) -> CourseColorPreferences { decode(scope) ?? CourseColorPreferences() }
 
+    /// The palette index of every course, allocating a colour to each course seen for the first
+    /// time and recording it. Reading with nothing new writes nothing; an unreadable stored entry
+    /// is left untouched (the colours are then computed but not recorded).
+    func resolve(courseIDs: [Int64], in scope: CourseColorScope) -> [Int64: Int] {
+        let preferences = load(scope)
+        let assignment = CoursePalette.resolve(courseIDs: courseIDs, chosen: preferences.chosen(for: courseIDs), automatic: preferences.automatic(for: courseIDs))
+        if !assignment.added.isEmpty { update(scope) { $0.recordAutomatic(assignment.added) } }
+        return assignment.indices
+    }
+
     /// Writes only when the choice changes the stored value. An entry that exists but cannot be
     /// decoded is not replaced (the original is preserved, as for the watchlist), so a choice
     /// made while it is unreadable is reported as not saved.
@@ -76,6 +111,7 @@ nonisolated struct CourseColorStore {
         update(scope) { $0.reset(courseID: courseID) }
     }
 
+    @discardableResult
     private func update(_ scope: CourseColorScope, _ change: (inout CourseColorPreferences) -> Void) -> Bool {
         guard var preferences = decode(scope) else { return false }
         let before = preferences

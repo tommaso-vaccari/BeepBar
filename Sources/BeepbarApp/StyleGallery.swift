@@ -11,11 +11,12 @@ import SwiftUI
 
 /// The prototype's sample data, as the plain models the components take.
 enum StyleGallerySamples {
-    /// One lesson per element, `done` watched fully, `partial` (1-based lesson number -> 0...1)
-    /// started, `fresh` (1-based) new.
-    private static func lessons(count: Int, done: Int, partial: [Int: Double] = [:], fresh: [Int] = []) -> [LessonProgress] {
+    /// One lesson per element, like the prototype's `lv`: lessons up to `done` are watched fully
+    /// except the `skipped` ones (1-based, left unfinished), `partial` (1-based lesson number ->
+    /// 0...1) are started, `fresh` (1-based) are new.
+    private static func lessons(count: Int, done: Int, skipped: [Int] = [], partial: [Int: Double] = [:], fresh: [Int] = []) -> [LessonProgress] {
         (1...count).map { number in
-            let watched = number <= done ? 1.0 : (partial[number] ?? 0)
+            let watched = number <= done && !skipped.contains(number) ? 1.0 : (partial[number] ?? 0)
             return LessonProgress(watched: watched, isNew: fresh.contains(number) && watched < 1)
         }
     }
@@ -29,29 +30,31 @@ enum StyleGallerySamples {
 
     /// NAML violet (index 1), AMSC blue (0), PC lagoon (8), NMPDE magenta (2), QP orange (4): the
     /// colours the prototype gives them.
-    static let courses: [CourseTileModel] = [
+    ///
+    /// Computed, never a `static let`: the copy goes through `tr()` and must follow a language switch.
+    static var courses: [CourseTileModel] { [
         tile(1, "NAML", "Numerical Analysis for Machine Learning", hue: 1, lessons(count: 24, done: 14, partial: [15: 0.62], fresh: [24]), newCount: 1),
-        tile(2, "AMSC", "Advanced Methods for Scientific Computing", hue: 0, lessons(count: 20, done: 16, partial: [17: 0.38], fresh: [20]), newCount: 1),
+        tile(2, "AMSC", "Advanced Methods for Scientific Computing", hue: 0, lessons(count: 20, done: 16, skipped: [5], partial: [17: 0.38], fresh: [20]), newCount: 1),
         tile(3, "PC", "Parallel Computing", hue: 8, lessons(count: 22, done: 20), newCount: 0),
-        tile(4, "NMPDE", "Numerical Methods for PDEs", hue: 2, lessons(count: 16, done: 7, fresh: [16]), newCount: 1),
+        tile(4, "NMPDE", "Numerical Methods for PDEs", hue: 2, lessons(count: 16, done: 7, skipped: [5], fresh: [16]), newCount: 1),
         tile(5, "QP", "Quantum Physics", hue: 4, lessons(count: 12, done: 12), newCount: 0),
-    ]
+    ] }
 
-    static let lessonRows: [(LessonRowModel, selected: Bool, watchlisted: Bool)] = [
-        (LessonRowModel(id: "naml:24", title: "Lezione 24 · Neural networks and automatic differentiation", subtitle: tr("gio 3 dic · Lezione", "Thu 3 Dec · Lecture"), courseAbbreviation: "NAML", hueIndex: 1, isNew: true, meta: "1 h 42"), false, false),
-        (LessonRowModel(id: "naml:15", title: "Lezione 15 · Regularization and ridge regression", subtitle: tr("mar 11 nov · Lezione", "Tue 11 Nov · Lecture"), courseAbbreviation: "NAML", hueIndex: 1, progress: 0.62, meta: "1 h 38"), true, true),
-        (LessonRowModel(id: "amsc:17", title: "Lezione 17 · Linear algebra with Eigen", subtitle: tr("lun 24 nov · Laboratorio", "Mon 24 Nov · Lab"), courseAbbreviation: "AMSC", hueIndex: 0, progress: 0.38, meta: "1 h 52"), false, false),
-        (LessonRowModel(id: "pc:20", title: "Lezione 20 · MPI collectives", subtitle: tr("ven 28 nov · Lezione", "Fri 28 Nov · Lecture"), courseAbbreviation: "PC", hueIndex: 8, isDone: true, meta: "1 h 45"), false, false),
-        (LessonRowModel(id: "nmpde:16", title: "Lezione 16 · Advection–diffusion problems", subtitle: tr("gio 3 dic · Lezione", "Thu 3 Dec · Lecture"), courseAbbreviation: "NMPDE", hueIndex: 2, isNew: true, meta: "1 h 30"), false, false),
-    ]
+    static var lessonRows: [(LessonRowModel, selected: Bool, watchlisted: Bool)] { [
+        (LessonRowModel(id: "naml:24", title: tr("Lezione 24 · ", "Lesson 24 · ") + "Neural networks and automatic differentiation", subtitle: tr("gio 3 dic · Lezione", "Thu 3 Dec · Lecture"), courseAbbreviation: "NAML", hueIndex: 1, isNew: true, meta: "1 h 42"), false, false),
+        (LessonRowModel(id: "naml:15", title: tr("Lezione 15 · ", "Lesson 15 · ") + "Regularization and ridge regression", subtitle: tr("mar 11 nov · Lezione", "Tue 11 Nov · Lecture"), courseAbbreviation: "NAML", hueIndex: 1, progress: 0.62, meta: "1 h 38"), true, true),
+        (LessonRowModel(id: "amsc:17", title: tr("Lezione 17 · ", "Lesson 17 · ") + "Linear algebra with Eigen", subtitle: tr("lun 24 nov · Laboratorio", "Mon 24 Nov · Lab"), courseAbbreviation: "AMSC", hueIndex: 0, progress: 0.38, meta: "1 h 52"), false, false),
+        (LessonRowModel(id: "pc:20", title: tr("Lezione 20 · ", "Lesson 20 · ") + "MPI collectives", subtitle: tr("ven 28 nov · Lezione", "Fri 28 Nov · Lecture"), courseAbbreviation: "PC", hueIndex: 8, isDone: true, meta: "1 h 45"), false, false),
+        (LessonRowModel(id: "nmpde:16", title: tr("Lezione 16 · ", "Lesson 16 · ") + "Advection–diffusion problems", subtitle: tr("gio 3 dic · Lezione", "Thu 3 Dec · Lecture"), courseAbbreviation: "NMPDE", hueIndex: 2, isNew: true, meta: "1 h 30"), false, false),
+    ] }
 
-    static let fileRows: [FileRowModel] = [
+    static var fileRows: [FileRowModel] { [
         FileRowModel(id: "f1", name: "Problem set", fileExtension: "", modified: tr("oggi", "today"), size: "—", isFolder: true, hueIndex: 1),
-        FileRowModel(id: "f2", name: "Lecture 24 slides.pdf", fileExtension: "pdf", modified: tr("oggi", "today"), size: "3,2 MB", isNew: true),
+        FileRowModel(id: "f2", name: "Lecture 24 slides.pdf", fileExtension: "pdf", modified: tr("oggi", "today"), size: tr("3,2 MB", "3.2 MB"), isNew: true),
         FileRowModel(id: "f3", name: "Problem set 8.pdf", fileExtension: "pdf", modified: tr("ieri", "yesterday"), size: "412 KB"),
-        FileRowModel(id: "f4", name: "Notebook.zip", fileExtension: "zip", modified: "28 nov", size: "18,4 MB"),
-        FileRowModel(id: "f5", name: "Dataset.csv", fileExtension: "csv", modified: "21 nov", size: "1,1 MB"),
-    ]
+        FileRowModel(id: "f4", name: "Notebook.zip", fileExtension: "zip", modified: tr("28 nov", "28 Nov"), size: tr("18,4 MB", "18.4 MB")),
+        FileRowModel(id: "f5", name: "Dataset.csv", fileExtension: "csv", modified: tr("21 nov", "21 Nov"), size: tr("1,1 MB", "1.1 MB")),
+    ] }
 }
 
 /// One page of the gallery in one appearance.

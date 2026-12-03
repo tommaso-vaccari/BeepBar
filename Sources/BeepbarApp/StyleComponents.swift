@@ -151,12 +151,14 @@ struct CourseTileIcon: View {
     let abbreviation: String
     let hueIndex: Int
     var size: CGFloat = 40
-    var newCount = 0
+    var cornerRadius: CGFloat = BeepbarStyle.Radius.tile
+    /// The grid card's `.nbg` count on the icon's corner; the list tile shows its count beside the name.
+    var cornerCount = 0
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let hue = CoursePalette.hues[hueIndex]
-        RoundedRectangle(cornerRadius: size >= 40 ? BeepbarStyle.Radius.tile : BeepbarStyle.Radius.control, style: .continuous)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(hue.solid(for: scheme).color)
             .frame(width: size, height: size)
             .overlay {
@@ -168,9 +170,25 @@ struct CourseTileIcon: View {
                     .padding(.horizontal, 3)
             }
             .overlay(alignment: .topTrailing) {
-                if newCount > 0 { CountBadge(count: newCount, style: .new).offset(x: 6, y: -6) }
+                if cornerCount > 0 { CornerCountBadge(count: cornerCount).offset(x: 5, y: -5) }
             }
             .accessibilityHidden(true)
+    }
+}
+
+/// The count on a grid card's icon (`.nbg`): 16 pt, blue, ringed in the surface colour.
+struct CornerCountBadge: View {
+    let count: Int
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Text("\(count)")
+            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.micro, .bold))
+            .foregroundStyle(scheme == .dark ? RGBA(hex: 0x06162B).color : .white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(BeepbarStyle.Tokens.new.color, in: Capsule())
+            .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.surface2.color, lineWidth: 1.5).padding(-1.5))
     }
 }
 
@@ -207,8 +225,12 @@ struct CourseTileModel: Identifiable, Equatable {
     var lessons: [LessonProgress]
 }
 
-/// A course on the Home page, in two sizes of the same piece (`.cc` list row, `.pcard` grid card).
-/// The wash behind it is the course hue at low opacity; the status is a dot and a word.
+/// A course on the Home page, in two pieces with their own styling (app.css):
+/// - list (`.cc`): 64 pt row, 14 pt radius, `surface` fill (`surface-2` on hover), 40 pt icon with a
+///   10 pt radius, the new-count badge beside the name;
+/// - grid (`.pcard`): 16 pt radius, `fill` (`fill-2` on hover), 12 pt padding, 34 pt icon with a 9 pt
+///   radius, the count on the icon's corner, a chevron, then the progress row.
+/// A wash of the course hue sits over the fill; the status is a dot and a word.
 struct CourseTile: View {
     enum Variant { case list, grid }
     enum Progress { case histogram, pie }
@@ -219,31 +241,45 @@ struct CourseTile: View {
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
+    /// The sizes that differ between the two pieces (`.cc` vs `.pcard`), kept pure so a test can
+    /// pin them to app.css: the grid card is not the list row at another width.
+    nonisolated static func metrics(for variant: Variant) -> (radius: CGFloat, icon: CGFloat, iconRadius: CGFloat) {
+        switch variant {
+        case .list: (BeepbarStyle.Radius.course, 40, 10)
+        case .grid: (BeepbarStyle.Radius.pill, 34, 9)
+        }
+    }
+
     var body: some View {
         let hue = CoursePalette.hues[model.hueIndex]
         let wash = hue.tileWash(for: scheme)
         let status = model.lessons.status
-        let shape = RoundedRectangle(cornerRadius: BeepbarStyle.Radius.course, style: .continuous)
+        let radius = Self.metrics(for: variant).radius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let base: ColorToken = variant == .list
+            ? (hovering ? BeepbarStyle.Tokens.surface2 : BeepbarStyle.Tokens.surface)
+            : (hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill)
         Group {
             switch variant {
             case .list:
                 HStack(spacing: BeepbarStyle.space(3)) {
-                    CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, newCount: model.newCount)
+                    CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex)
                     titleBlock(status: status)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+                    if model.newCount > 0 { CountBadge(count: model.newCount, style: .new).padding(.top, 12).frame(maxHeight: .infinity, alignment: .top) }
                 }
                 .padding(.horizontal, BeepbarStyle.space(3))
                 .frame(height: 64)
             case .grid:
-                VStack(alignment: .leading, spacing: BeepbarStyle.space(2.5)) {
-                    HStack(spacing: BeepbarStyle.space(3)) {
-                        CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, newCount: model.newCount)
-                        titleBlock(status: status, showsStatus: false)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, size: Self.metrics(for: .grid).icon, cornerRadius: Self.metrics(for: .grid).iconRadius, cornerCount: model.newCount)
+                        titleBlock(status: status, showsStatus: false, spacing: 1)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
                     }
-                    HStack(spacing: BeepbarStyle.space(2.5)) {
+                    .frame(height: 34)
+                    HStack(spacing: 10) {
                         switch progress {
                         case .histogram: ProgressHistogram(lessons: model.lessons, hueIndex: model.hueIndex)
                         case .pie:
@@ -256,14 +292,14 @@ struct CourseTile: View {
                         StatusIndicator(status: status)
                     }
                 }
-                .padding(BeepbarStyle.space(3))
+                .padding(12)
             }
         }
         .background {
-            shape.fill(hovering ? BeepbarStyle.Tokens.surface2.color : BeepbarStyle.Tokens.surface.color)
+            shape.fill(base.color)
             shape.fill(LinearGradient(colors: [wash.0.color, wash.1.color], startPoint: .topLeading, endPoint: .bottomTrailing))
         }
-        .hairlineRing(cornerRadius: BeepbarStyle.Radius.course)
+        .hairlineRing(cornerRadius: radius)
         .contentShape(shape)
         .onHover { hovering = $0 }
         .animation(BeepbarStyle.Motion.control, value: hovering)
@@ -271,8 +307,8 @@ struct CourseTile: View {
     }
 
     @ViewBuilder
-    private func titleBlock(status: ProgressStatus, showsStatus: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func titleBlock(status: ProgressStatus, showsStatus: Bool = true, spacing: CGFloat = 2) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
             Text(model.name)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold))
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
@@ -410,10 +446,22 @@ struct LessonRow: View {
     var toggleDone: () -> Void = {}
     var toggleWatchlist: () -> Void = {}
     @State private var hovering = false
+    /// Which control of the row has keyboard focus: the row's actions show then, as `.row:focus-within`.
+    @FocusState private var focused: Control?
+    enum Control: Hashable { case done, play, watchlist }
+
+    /// Whether the hover actions are visible. Pure so it is tested: they show on hover, when the
+    /// row is selected, and whenever any control in the row has keyboard focus. They are never
+    /// removed from the view tree, only hidden, so Tab and VoiceOver still reach them.
+    nonisolated static func actionsVisible(hovering: Bool, selected: Bool, focusWithin: Bool) -> Bool {
+        hovering || selected || focusWithin
+    }
 
     var body: some View {
+        let showsActions = Self.actionsVisible(hovering: hovering, selected: isSelected, focusWithin: focused != nil)
         HStack(spacing: 10) {
             DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone)
+                .focused($focused, equals: .done)
             CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex)
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.title)
@@ -436,21 +484,22 @@ struct LessonRow: View {
         .frame(height: 40)
         .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .overlay(alignment: .trailing) {
-            if hovering || isSelected {
-                HStack(spacing: 2) {
-                    IconButton(systemImage: "play.fill", label: tr("Riproduci", "Play"), action: play)
-                    IconButton(systemImage: isInWatchlist ? "bookmark.fill" : "bookmark",
-                               label: isInWatchlist ? tr("Togli dalla watchlist", "Remove from Watchlist") : tr("Aggiungi alla watchlist", "Add to Watchlist"),
-                               isOn: isInWatchlist, action: toggleWatchlist)
-                }
-                .padding(.leading, 20)
-                .padding(.trailing, 6)
-                .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
-                .transition(.opacity)
+            HStack(spacing: 2) {
+                IconButton(systemImage: "play.fill", label: tr("Riproduci", "Play"), action: play)
+                    .focused($focused, equals: .play)
+                IconButton(systemImage: isInWatchlist ? "bookmark.fill" : "bookmark",
+                           label: isInWatchlist ? tr("Togli dalla watchlist", "Remove from Watchlist") : tr("Aggiungi alla watchlist", "Add to Watchlist"),
+                           isOn: isInWatchlist, action: toggleWatchlist)
+                    .focused($focused, equals: .watchlist)
             }
+            .padding(.leading, 20)
+            .padding(.trailing, 6)
+            .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
+            .opacity(showsActions ? 1 : 0)
+            .allowsHitTesting(showsActions)
         }
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.hover, value: hovering)
+        .animation(BeepbarStyle.Motion.hover, value: showsActions)
         .accessibilityElement(children: .contain)
     }
 

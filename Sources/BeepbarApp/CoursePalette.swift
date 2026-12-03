@@ -52,26 +52,45 @@ nonisolated enum CoursePalette {
     /// future version, or damaged).
     static func index(ofHue id: String) -> Int? { hues.firstIndex { $0.id == id } }
 
-    /// The automatic colour of the course at `rank` (0-based) in the course ordering: in palette
-    /// order, wrapping after the tenth.
-    static func automaticIndex(rank: Int) -> Int {
-        let count = hues.count
-        return ((rank % count) + count) % count
+    /// The result of `resolve`: every course's palette index, and the automatic colours that were
+    /// allocated just now (the only thing a caller needs to persist).
+    nonisolated struct Assignment: Equatable, Sendable {
+        var indices: [Int64: Int]
+        var added: [Int64: Int]
     }
 
     /// The palette index of every course in `courseIDs`.
     ///
-    /// A course the student coloured keeps the chosen hue; every other course gets the colour of
-    /// its rank when the IDs are sorted ascending, wrapping after ten. Ranking by course ID rather
-    /// than by list position keeps existing courses stable when the list is reordered or filtered
-    /// and a newer course (a larger ID) is added at the end, and it needs no stored state: a
-    /// student upgrading with nothing saved sees the same colours on every launch. Choosing a
-    /// colour for one course never moves another course's colour.
-    static func resolve(courseIDs: [Int64], chosen: [Int64: Int] = [:]) -> [Int64: Int] {
-        var result: [Int64: Int] = [:]
-        for (rank, id) in Set(courseIDs).sorted().enumerated() {
-            result[id] = chosen[id].flatMap { hues.indices.contains($0) ? $0 : nil } ?? automaticIndex(rank: rank)
+    /// Identity is stable: a course keeps what it has (a colour the student chose, else the
+    /// automatic colour recorded for it in `automatic`), whatever else is added, removed, filtered
+    /// or reordered. Only a course with neither is allocated a colour, in ascending ID order: the
+    /// next free colour in palette order, and once all ten are in use, the least used one, lowest
+    /// index first (so the eleventh course wraps to the first colour). Only courses present in
+    /// `courseIDs` count as "in use", so a removed course's colour is free again for new ones.
+    ///
+    /// With nothing stored (an upgrade, or a skipped release) the courses are allocated in
+    /// ascending ID order, which is deterministic. The function is pure: `CourseColorStore` records
+    /// `added`, and writes nothing when it is empty.
+    static func resolve(courseIDs: [Int64], chosen: [Int64: Int] = [:], automatic: [Int64: Int] = [:]) -> Assignment {
+        func valid(_ index: Int?) -> Int? { index.flatMap { hues.indices.contains($0) ? $0 : nil } }
+        var indices: [Int64: Int] = [:]
+        var usage = [Int](repeating: 0, count: hues.count)
+        var pending: [Int64] = []
+        for id in Set(courseIDs).sorted() {
+            if let fixed = valid(chosen[id]) ?? valid(automatic[id]) {
+                indices[id] = fixed
+                usage[fixed] += 1
+            } else {
+                pending.append(id)
+            }
         }
-        return result
+        var added: [Int64: Int] = [:]
+        for id in pending {
+            let index = usage.indices.min { (usage[$0], $0) < (usage[$1], $1) }!
+            usage[index] += 1
+            indices[id] = index
+            added[id] = index
+        }
+        return Assignment(indices: indices, added: added)
     }
 }

@@ -8,36 +8,57 @@ import Testing
 struct NewUIStyleTests {
     // MARK: Palette assignment
 
-    /// Courses get the ten colours in order, by ascending course ID, and wrap after the tenth.
-    /// Fails if the order, the count or the wrap-around changes.
+    /// With nothing stored, courses are allocated in ascending ID order through the ten colours
+    /// and wrap after the tenth. Fails if the order, the count or the wrap-around changes.
     @Test func assignmentFollowsPaletteOrderAndWraps() {
         let ids = (1...12).map { Int64($0) * 10 }
-        let resolved = CoursePalette.resolve(courseIDs: ids)
+        let resolved = CoursePalette.resolve(courseIDs: ids).indices
         #expect(CoursePalette.hues.count == 10)
         #expect(ids.prefix(10).map { resolved[$0] } == Array(0..<10))
         #expect(resolved[110] == 0)
         #expect(resolved[120] == 1)
+        // The input order does not matter for a first allocation.
+        #expect(CoursePalette.resolve(courseIDs: ids.reversed()).indices == resolved)
     }
 
-    /// A course keeps its colour when the list order changes or a newer course is added: the
-    /// rank comes from the sorted IDs, not from the list position. Fails if the assignment used
-    /// the position in the given array.
-    @Test func existingCoursesAreStable() {
-        let before = CoursePalette.resolve(courseIDs: [5, 9, 20])
-        #expect(CoursePalette.resolve(courseIDs: [20, 5, 9]) == before)
-        let after = CoursePalette.resolve(courseIDs: [20, 100, 5, 9])
-        for id: Int64 in [5, 9, 20] { #expect(after[id] == before[id]) }
-        #expect(after[100] == 3)
+    /// A course keeps its recorded colour when another course is removed, when the list is
+    /// filtered, and when a course with a lower ID appears (review of #336, P1-1). Fails if colours
+    /// were recomputed from the ranks of the current set.
+    @Test func recordedColoursSurviveRemovalFilteringAndLowerIDs() {
+        let first = CoursePalette.resolve(courseIDs: [5, 9, 20])
+        #expect(first.indices == [5: 0, 9: 1, 20: 2])
+        let recorded = first.indices
+        // Removing 9 does not recolour 20.
+        #expect(CoursePalette.resolve(courseIDs: [5, 20], automatic: recorded).indices == [5: 0, 20: 2])
+        // A filtered list (a subset) gives the same colours.
+        #expect(CoursePalette.resolve(courseIDs: [20], automatic: recorded).indices == [20: 2])
+        // A new, lower ID takes the next free colour and moves nobody.
+        let inserted = CoursePalette.resolve(courseIDs: [1, 5, 9, 20], automatic: recorded)
+        #expect(inserted.indices == [1: 3, 5: 0, 9: 1, 20: 2])
+        #expect(inserted.added == [1: 3])
+    }
+
+    /// A removed course frees its colour for the next new course; once all ten are used the
+    /// least-used colour, lowest index first, is given (the wrap-around). Fails if a freed colour
+    /// stayed reserved or the wrap picked a busy colour.
+    @Test func newCoursesTakeTheNextFreeColourThenWrap() {
+        let ids = (1...10).map { Int64($0) }
+        let full = CoursePalette.resolve(courseIDs: ids).indices
+        // All ten used: the eleventh wraps to the first colour.
+        #expect(CoursePalette.resolve(courseIDs: ids + [11], automatic: full).indices[11] == 0)
+        // Course 4 (colour 3) is gone: the new course reuses its freed colour.
+        let without4 = ids.filter { $0 != 4 }
+        #expect(CoursePalette.resolve(courseIDs: without4 + [11], automatic: full).indices[11] == 3)
     }
 
     /// A chosen colour applies to that course only and never moves the others. Fails if choosing
-    /// shifted the automatic colours of the courses after it.
+    /// shifted the colours of other courses.
     @Test func chosenColourDoesNotMoveOthers() {
-        let plain = CoursePalette.resolve(courseIDs: [1, 2, 3])
-        let chosen = CoursePalette.resolve(courseIDs: [1, 2, 3], chosen: [2: 7])
+        let plain = CoursePalette.resolve(courseIDs: [1, 2, 3]).indices
+        let chosen = CoursePalette.resolve(courseIDs: [1, 2, 3], chosen: [2: 7], automatic: plain).indices
         #expect(chosen[2] == 7 && chosen[1] == plain[1] && chosen[3] == plain[3])
         // An out-of-range stored index is ignored, not trusted.
-        #expect(CoursePalette.resolve(courseIDs: [1, 2], chosen: [2: 99])[2] == 1)
+        #expect(CoursePalette.resolve(courseIDs: [1, 2], chosen: [2: 99]).indices[2] == 1)
     }
 
     /// Light mode uses variant A and dark mode variant B (spec section 2). Fails if they swap.
@@ -78,16 +99,41 @@ struct NewUIStyleTests {
         #expect(store.load(CourseColorScope(siteID: "other", accountID: 42)).chosenIndex(for: 7) == nil)
     }
 
-    /// Upgrading from today (nothing stored) gives the automatic colours, creates no entry, and
-    /// is the same on every launch. Fails if reading wrote something or changed the colours.
-    @Test func nothingStoredFallsBackToAutomaticWithoutWriting() {
+    /// Upgrading from today (nothing stored) gives deterministic colours, and a read with nothing
+    /// new writes nothing. Fails if a second read wrote again or the colours changed between launches.
+    @Test func nothingStoredIsDeterministicAndOnlyNewCoursesWrite() {
         let defaults = makeDefaults()
         let store = CourseColorStore(defaults: defaults)
         let ids: [Int64] = [3, 8, 15]
-        let first = CoursePalette.resolve(courseIDs: ids, chosen: store.load(scope).chosen(for: ids))
-        let second = CoursePalette.resolve(courseIDs: ids, chosen: CourseColorStore(defaults: defaults).load(scope).chosen(for: ids))
-        #expect(first == second && first == CoursePalette.resolve(courseIDs: ids))
-        #expect(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix(CourseColorStore.keyPrefix) })
+        #expect(defaults.data(forKey: scope.defaultsKey) == nil)
+        let first = store.resolve(courseIDs: ids, in: scope)
+        #expect(first == CoursePalette.resolve(courseIDs: ids).indices)
+        let written = defaults.data(forKey: scope.defaultsKey)
+        #expect(written != nil)
+        // Same colours on the next launch, and no write: the bytes are untouched.
+        #expect(CourseColorStore(defaults: defaults).resolve(courseIDs: ids, in: scope) == first)
+        #expect(defaults.data(forKey: scope.defaultsKey) == written)
+    }
+
+    /// Recorded colours persist across store instances and survive a course leaving and a lower
+    /// one arriving (the P1-1 scenario end to end). Fails if the automatic colour was not stored.
+    @Test func recordedColoursPersistAcrossLaunches() {
+        let defaults = makeDefaults()
+        _ = CourseColorStore(defaults: defaults).resolve(courseIDs: [5, 9, 20], in: scope)
+        let later = CourseColorStore(defaults: defaults).resolve(courseIDs: [1, 5, 20], in: scope)
+        #expect(later[20] == 2 && later[5] == 0)
+        #expect(later[1] == 1, "course 9 left, so its colour is the next free one")
+    }
+
+    /// An entry written before automatic colours existed (only choices) still decodes. Fails if
+    /// the new field made old entries unreadable.
+    @Test func entryWithoutAutomaticColoursStillDecodes() throws {
+        struct Old: Codable { var hueIDs: [String: String] }
+        let defaults = makeDefaults()
+        defaults.set(try PropertyListEncoder().encode(Old(hueIDs: ["7": "sky"])), forKey: scope.defaultsKey)
+        let loaded = CourseColorStore(defaults: defaults).load(scope)
+        #expect(loaded.chosenIndex(for: 7) == 9)
+        #expect(loaded.automaticHueIDs.isEmpty)
     }
 
     /// A hue written by a future version is ignored for that course only, other choices still
@@ -101,7 +147,7 @@ struct NewUIStyleTests {
         let loaded = store.load(scope)
         #expect(loaded.chosenIndex(for: 1) == nil)
         #expect(loaded.chosenIndex(for: 2) == 9)
-        #expect(CoursePalette.resolve(courseIDs: [1, 2], chosen: loaded.chosen(for: [1, 2])) == [1: 0, 2: 9])
+        #expect(CoursePalette.resolve(courseIDs: [1, 2], chosen: loaded.chosen(for: [1, 2])).indices == [1: 0, 2: 9])
         store.choose(paletteIndex: 0, for: 3, in: scope)
         #expect(store.load(scope).hueIDs["1"] == "turquoise-2030")
     }
@@ -194,5 +240,36 @@ struct NewUIStyleTests {
         #expect(T.selectionStrong.light.alpha == 0.11 && T.selectionStrong.dark.alpha == 0.15)
         #expect(BeepbarStyle.TypeSize.scale == [10, 10.5, 11, 12, 13, 15, 17, 22, 26])
         #expect(BeepbarStyle.space(3) == 12)
+    }
+
+    // MARK: Row actions, tile styling, gallery sample
+
+    /// The row's actions show on hover, selection and keyboard focus within the row (`.row:focus-within`),
+    /// and stay hidden otherwise (review of #336, P1-2). Fails if focus no longer reveals them.
+    @Test func rowActionsShowOnHoverSelectionAndFocus() {
+        #expect(!LessonRow.actionsVisible(hovering: false, selected: false, focusWithin: false))
+        #expect(LessonRow.actionsVisible(hovering: true, selected: false, focusWithin: false))
+        #expect(LessonRow.actionsVisible(hovering: false, selected: true, focusWithin: false))
+        #expect(LessonRow.actionsVisible(hovering: false, selected: false, focusWithin: true))
+    }
+
+    /// The grid card and the list row have their own radius and icon, as in app.css (`.pcard`: 16 pt,
+    /// 34 pt icon with a 9 pt radius; `.cc`: 14 pt, 40 pt, 10 pt) (review of #336, P1-3).
+    @Test func gridAndListTilesHaveTheirOwnMetrics() {
+        let list = CourseTile.metrics(for: .list), grid = CourseTile.metrics(for: .grid)
+        #expect(list.radius == 14 && list.icon == 40 && list.iconRadius == 10)
+        #expect(grid.radius == 16 && grid.icon == 34 && grid.iconRadius == 9)
+    }
+
+    /// The gallery shows the prototype's states: lesson 5 of AMSC and NMPDE was skipped, so AMSC has
+    /// 5 of 20 left («Un po' indietro») and NMPDE 10 of 16 (review of #336, P1-4).
+    @Test func gallerySamplesKeepSkippedLessons() {
+        let courses = Dictionary(uniqueKeysWithValues: StyleGallerySamples.courses.map { ($0.abbreviation, $0) })
+        #expect(courses["AMSC"]?.lessons.toWatch == 5)
+        #expect(courses["AMSC"]?.lessons.status == .aBitBehind)
+        #expect(courses["NMPDE"]?.lessons.toWatch == 10)
+        #expect(courses["NAML"]?.lessons.toWatch == 10)
+        #expect(courses["PC"]?.lessons.status == .almostCaughtUp)
+        #expect(courses["QP"]?.lessons.status == .caughtUp)
     }
 }

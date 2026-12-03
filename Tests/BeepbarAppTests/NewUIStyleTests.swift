@@ -99,20 +99,54 @@ struct NewUIStyleTests {
         #expect(store.load(CourseColorScope(siteID: "other", accountID: 42)).chosenIndex(for: 7) == nil)
     }
 
-    /// Upgrading from today (nothing stored) gives deterministic colours, and a read with nothing
-    /// new writes nothing. Fails if a second read wrote again or the colours changed between launches.
-    @Test func nothingStoredIsDeterministicAndOnlyNewCoursesWrite() {
+    /// Counts the writes a store performs (injected through `writeObserver`), so a rewrite of
+    /// identical bytes is seen too.
+    private final class WriteCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        var count: Int { lock.withLock { value } }
+        func record(_: String) { lock.withLock { value += 1 } }
+    }
+
+    private func countingStore(_ defaults: UserDefaults, _ counter: WriteCounter) -> CourseColorStore {
+        CourseColorStore(defaults: defaults, writeObserver: { counter.record($0) })
+    }
+
+    /// Upgrading from today (nothing stored): the first `resolve` writes exactly once, deterministic
+    /// colours come back, and a second or later `resolve` with the same courses writes nothing, on
+    /// the same store and on a new one (next launch). Fails if the write is unconditional.
+    @Test func firstResolveWritesOnceThenNever() {
         let defaults = makeDefaults()
-        let store = CourseColorStore(defaults: defaults)
+        let counter = WriteCounter()
+        let store = countingStore(defaults, counter)
         let ids: [Int64] = [3, 8, 15]
-        #expect(defaults.data(forKey: scope.defaultsKey) == nil)
         let first = store.resolve(courseIDs: ids, in: scope)
         #expect(first == CoursePalette.resolve(courseIDs: ids).indices)
-        let written = defaults.data(forKey: scope.defaultsKey)
-        #expect(written != nil)
-        // Same colours on the next launch, and no write: the bytes are untouched.
-        #expect(CourseColorStore(defaults: defaults).resolve(courseIDs: ids, in: scope) == first)
-        #expect(defaults.data(forKey: scope.defaultsKey) == written)
+        #expect(counter.count == 1)
+        #expect(store.resolve(courseIDs: ids, in: scope) == first)
+        #expect(countingStore(defaults, counter).resolve(courseIDs: ids, in: scope) == first)
+        #expect(counter.count == 1)
+    }
+
+    /// Removing or filtering courses never writes, and a colour chosen by the student needs no
+    /// recorded automatic one. Fails if a subset or a chosen course triggered a write.
+    @Test func removalFilteringAndChosenCoursesNeverWrite() {
+        let defaults = makeDefaults()
+        let counter = WriteCounter()
+        let store = countingStore(defaults, counter)
+        _ = store.resolve(courseIDs: [1, 2, 3], in: scope)
+        #expect(counter.count == 1)
+        _ = store.resolve(courseIDs: [1, 3], in: scope)
+        _ = store.resolve(courseIDs: [2], in: scope)
+        _ = store.resolve(courseIDs: [], in: scope)
+        #expect(counter.count == 1)
+        // A new course writes once; a course whose colour the student chose needs no record.
+        _ = store.resolve(courseIDs: [1, 2, 3, 4], in: scope)
+        #expect(counter.count == 2)
+        store.choose(paletteIndex: 7, for: 9, in: scope)
+        #expect(counter.count == 3)
+        _ = store.resolve(courseIDs: [1, 2, 3, 4, 9], in: scope)
+        #expect(counter.count == 3)
     }
 
     /// Recorded colours persist across store instances and survive a course leaving and a lower
@@ -271,5 +305,49 @@ struct NewUIStyleTests {
         #expect(courses["NAML"]?.lessons.toWatch == 10)
         #expect(courses["PC"]?.lessons.status == .almostCaughtUp)
         #expect(courses["QP"]?.lessons.status == .caughtUp)
+    }
+
+    /// The grid card uses the `fill` / `fill-2` tokens and the list row `surface` / `surface-2`
+    /// (app.css `.pcard` vs `.cc`). Fails if the two pieces share a background again.
+    @Test func gridAndListTilesUseTheirOwnBackgroundTokens() {
+        let list = CourseTile.backgroundToken(for: .list, hovering: false), listHover = CourseTile.backgroundToken(for: .list, hovering: true)
+        let grid = CourseTile.backgroundToken(for: .grid, hovering: false), gridHover = CourseTile.backgroundToken(for: .grid, hovering: true)
+        #expect(list == BeepbarStyle.Tokens.surface && listHover == BeepbarStyle.Tokens.surface2)
+        #expect(grid == BeepbarStyle.Tokens.fill && gridHover == BeepbarStyle.Tokens.fill2)
+    }
+
+    /// The row's play and watchlist actions are in the accessibility tree while visually hidden
+    /// (not hovered, not selected, no focus): VoiceOver cannot hover and does not drive `@FocusState`
+    /// (review of #336, P1-2). Fails if the actions are only reachable through the hidden buttons.
+    @MainActor @Test func hiddenRowActionsStayAccessible() async throws {
+        let model = LessonRowModel(id: "l1", title: "Lezione 1", subtitle: "Oggi", courseAbbreviation: "NAML", hueIndex: 0, progress: nil, meta: "1 h")
+        let host = NSHostingView(rootView: LessonRow(model: model).frame(width: 600))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderFront(nil)
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        // SwiftUI builds its accessibility tree only for an assistive client, so the shared switch
+        // used by the Recordings row tests is on while this runs.
+        func names(_ element: Any, depth: Int = 0) -> [String] {
+            guard depth < 30 else { return [] }
+            let object = element as AnyObject
+            let actions: [NSAccessibilityCustomAction] = (object.accessibilityCustomActions?() ?? nil) ?? []
+            var found = actions.map { $0.name }
+            let children: [Any] = (object.accessibilityChildren?() ?? nil) ?? []
+            for child in children { found += names(child, depth: depth + 1) }
+            return found
+        }
+        var found: [String] = []
+        for _ in 0..<50 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            found = names(window)
+            if found.contains(LessonRow.playActionLabel) { break }
+        }
+        #expect(found.contains(LessonRow.playActionLabel), "found \(found)")
+        #expect(found.contains(LessonRow.watchlistActionLabel(isInWatchlist: false)), "found \(found)")
     }
 }

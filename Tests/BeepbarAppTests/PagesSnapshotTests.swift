@@ -55,8 +55,8 @@ extension ProbeHostedUI {
             items: [SyncedItem(id: "a", name: "Riepilogo.pdf", kind: .added)])]
         controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(),
             added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
-        shell.router.go(.activity)
-        try await shell.settle { shell.window.title == "Attività" && lastSyncTable() != nil }
+        shell.router.go(.news)
+        try await shell.settle { shell.window.title == "Novità" && lastSyncTable() != nil }
         try await Task.sleep(for: .milliseconds(350))
         let table = try #require(lastSyncTable())
         #expect(Self.text("Da risolvere", in: shell.window) == nil)
@@ -106,16 +106,16 @@ extension ProbeHostedUI {
         let controller = shell.authentication
         var refreshes = 0
         controller.setBeforePendingChoicesForTesting { refreshes += 1 }
-        try await shell.settle { shell.window.title == "Corsi" && shell.toggle != nil }
+        try await shell.settle { shell.window.title == "Home" && shell.toggle != nil }
         let shortcut = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
-            characters: "2", charactersIgnoringModifiers: "2", isARepeat: false, keyCode: 19))
+            characters: "3", charactersIgnoringModifiers: "3", isARepeat: false, keyCode: 20))
         #expect(shell.window.performKeyEquivalent(with: shortcut))
-        try await shell.settle { shell.window.title == "Attività" && refreshes == 1 }
+        try await shell.settle { shell.window.title == "Novità" && refreshes == 1 }
         #expect(refreshes == 1)
         #expect(emptyMessage() == nil)
 
-        shell.router.go(.resolveActivity)
+        shell.router.goToResolve()
         try await shell.settle { refreshes == 2 && emptyMessage() != nil }
         #expect(refreshes == 2)
         #expect(emptyMessage() != nil)
@@ -132,13 +132,14 @@ extension ProbeHostedUI {
         #expect(shell.router.activityScrollRequest == nil)
 
         shell.router.go(.home)
-        try await shell.settle { shell.window.title == "Corsi" }
+        try await shell.settle { shell.window.title == "Home" }
         let sidebar = try #require(shell.sidebar?.viewController.view)
         let outline = try #require(Self.views(of: NSTableView.self, in: sidebar).first { $0.selectedRow >= 0 })
-        // Activity is the next Library row after the selected Courses row.
-        outline.selectRowIndexes(IndexSet(integer: outline.selectedRow + 1), byExtendingSelection: false)
-        try await shell.settle { shell.window.title == "Attività" && refreshes == 3 }
-        #expect(shell.window.title == "Attività")
+        // Novità follows Home, after the Watchlist when Recordings shows it.
+        let watchlistRows = (controller.recordingsIfCreated?.isEnabled ?? false) ? 1 : 0
+        outline.selectRowIndexes(IndexSet(integer: outline.selectedRow + 1 + watchlistRows), byExtendingSelection: false)
+        try await shell.settle { shell.window.title == "Novità" && refreshes == 3 }
+        #expect(shell.window.title == "Novità")
         #expect(refreshes == 3)
         #expect(emptyMessage() == nil)
 
@@ -250,9 +251,9 @@ extension ProbeHostedUI {
             CourseSyncCount(courseID: course.id, courseFolder: "Cartella \(index)", added: 1, updated: 0, items: [SyncedItem(id: "a\(index)", name: "Lezione \(index).pdf", kind: .added)])
         }
         controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(), added: 3, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
-        try await shell.settle { shell.window.title == "Corsi" && controller.lastSyncSummary != nil }
+        try await shell.settle { shell.window.title == "Home" && controller.lastSyncSummary != nil }
         shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
-        for (page, route) in [("Courses", ShellPage.home), ("Activity", .activity)] {
+        for (page, route) in [("Courses", ShellPage.home), ("Activity", .news)] {
             shell.router.go(route)
             var fit: (columns: CGFloat, visible: CGFloat, count: Int)?
             try await shell.settle {
@@ -284,7 +285,7 @@ extension ProbeHostedUI {
         shell.window.makeKeyAndOrderFront(nil)
         let choice = try Self.conflict("Analisi/Scelta.pdf", rootID: shell.fixture.rootID)
         try await shell.fixture.database.insertConflict(choice)
-        shell.router.go(.activity)
+        shell.router.go(.news)
         try await shell.settle { Self.activityFilter(in: shell.window) != nil && controller.conflicts.map(\.id) == [choice.id] }
         #expect(controller.conflicts.map(\.id) == [choice.id])
         let control = Self.activityFilter(in: shell.window)
@@ -332,7 +333,7 @@ extension ProbeHostedUI {
         let resolve = try #require(Self.buttons(shell.window, titled: "Risolvi").first)
         #expect(resolve.accessibilityPerformPress?() == true)
         try await shell.settle { controller.conflicts.count == 24 && pendingTable()?.numberOfRows == 25 }
-        #expect(shell.router.page == .activity)
+        #expect(shell.router.page == .news)
         #expect(shell.router.activityScrollRequest == nil)
         #expect(shell.router.openedToResolve)
         #expect(controller.conflicts.count == 24)
@@ -342,7 +343,7 @@ extension ProbeHostedUI {
         table.scrollRowToVisible(table.numberOfRows - 1)
         try await shell.settle { visible.bounds.minY > 50 }
         #expect(visible.bounds.minY > 50)
-        shell.router.go(.resolveActivity)
+        shell.router.goToResolve()
         try await shell.settle { visible.bounds.minY < 50 }
         #expect(visible.bounds.minY < 50, "the first choice must be visible after reopening the resolver")
 
@@ -378,7 +379,7 @@ extension ProbeHostedUI {
             ]
             let summary = SyncCompletionSummary(completedAt: Date().addingTimeInterval(-600), added: 3, updated: 1, unchanged: 12, preservedLocal: 1, conflicts: 0, failures: 2, perCourse: counts)
             controller.setSyncStateForTesting(.synced(summary))
-            try await shell.settle { shell.window.title == "Corsi" }
+            try await shell.settle { shell.window.title == "Home" }
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             try await capture("courses-idle")
             let operation = UUID()
@@ -393,8 +394,8 @@ extension ProbeHostedUI {
             shell.window.setContentSize(NSSize(width: 820, height: ConfigurationWindowController.defaultContentSize.height))
             try await capture("courses-820")
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
-            shell.router.go(.activity)
-            try await shell.settle { shell.window.title == "Attività" }
+            shell.router.go(.news)
+            try await shell.settle { shell.window.title == "Novità" }
             try await capture("activity-all")
             shell.window.setContentSize(NSSize(width: 820, height: ConfigurationWindowController.defaultContentSize.height))
             try await capture("activity-820")
@@ -428,7 +429,7 @@ extension ProbeHostedUI {
                 try await capture("activity-to-resolve-new")
                 // An unselected row keeps its text and badge legible in an alpha-zero window.
                 shell.router.go(.home)
-                try await shell.settle { shell.window.title == "Corsi" }
+                try await shell.settle { shell.window.title == "Home" }
                 try await capture("activity-sidebar-badge")
             }
 

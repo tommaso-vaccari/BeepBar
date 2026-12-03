@@ -1,188 +1,217 @@
 import SwiftUI
 import BeepbarCore
 
-/// The window's sidebar, in two modes that replace each other: the main list (Library, and
-/// Recordings when it is on) and, while Settings is open, "Back to BeepBar" plus the Settings
-/// sections. The account row and gear are pinned under both.
+/// Reads the controllers into the plain values the shell's pure functions take
+/// (`ShellSidebarModel`, `ShellSyncState`, `ShellSyncPresentation`). One place, so the sidebar,
+/// the toolbar and the app menus can never derive the same thing two ways.
+@MainActor enum ShellLiveState {
+    /// Every course of the account, synced or not, with its name as Moodle gives it.
+    static func courseNames(_ authentication: WeBeepAuthenticationController) -> [(id: Int64, name: String)] {
+        authentication.courses.map { (id: $0.id, name: $0.displayName) }
+    }
+
+    /// New files per course from the last sync: the blue badge of a course row.
+    static func newCounts(_ authentication: WeBeepAuthenticationController) -> [Int64: Int] {
+        guard let summary = authentication.lastSyncSummary else { return [:] }
+        return Dictionary(summary.perCourse.map { ($0.courseID, $0.added) }, uniquingKeysWith: +)
+    }
+
+    static func groups(_ authentication: WeBeepAuthenticationController, query: String = "") -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
+        ShellSidebarModel.groups(courses: courseNames(authentication), enabledIDs: authentication.enabledCourseIDs,
+                                 newCounts: newCounts(authentication), query: query)
+    }
+
+    /// Conflicts plus remote changes: «Da risolvere».
+    static func pendingChoices(_ authentication: WeBeepAuthenticationController) -> Int {
+        PendingChoicesSection.count(conflicts: authentication.conflicts.count, remoteChanges: authentication.remoteChanges.count)
+    }
+
+    /// The state the toolbar and the footer show. `override` is the `--ui-preview` harness's.
+    static func syncState(_ authentication: WeBeepAuthenticationController, recordings: RecordingsController?, override: ShellSyncState? = nil) -> ShellSyncState {
+        if let override { return override }
+        let recordingsOn = recordings?.isEnabled ?? false
+        return ShellSyncState.resolve(.init(
+            syncState: authentication.syncState,
+            isSyncActive: authentication.isSyncActive,
+            dataSaverPaused: authentication.visibleDataSaverPause != nil,
+            pendingChoices: pendingChoices(authentication),
+            recordingsEnabled: recordingsOn,
+            polimiSignInNeeded: { if case .needsSignIn? = recordings?.access { true } else { false } }(),
+            // Not known in this wave without reading every course's summary on each publication:
+            // `nil` keeps the state at «ok» rather than claiming «tutto visto» (wave 4, panel).
+            lessonsToWatch: nil
+        ))
+    }
+
+    static func syncPresentation(_ authentication: WeBeepAuthenticationController, recordings: RecordingsController?, override: ShellSyncState? = nil) -> ShellSyncPresentation {
+        let state = syncState(authentication, recordings: recordings, override: override)
+        let summary = authentication.lastSyncSummary
+        let lastSync = summary.map { AccountPresentation.syncTimeText($0.completedAt, now: Date(), calendar: .current, locale: BeepbarStyle.locale) }
+        return ShellSyncPresentation.make(state, .init(
+            lastSync: lastSync ?? (override != nil ? "10:42" : nil),
+            newFiles: summary?.added ?? 0,
+            pendingChoices: pendingChoices(authentication),
+            folder: authentication.rootURL.map(CoursesTableModel.displayPath(of:))
+        ))
+    }
+}
+
+/// The window's sidebar (spec §3, mockup `.sb`): Home, Watchlist and Novità, the synced courses
+/// with their colour and short name, «Non sincronizzati», and a footer with the sync state, the
+/// account and the gear that opens Settings (its own window, ⌘,).
 ///
-/// Navigation goes through the closures the shell passes (`open`, `select`), so that ⌘-number
-/// shortcuts, notification routes and a click here all take the same path. Activity refreshes
-/// its pending choices on entry.
+/// A click goes through `open`, the same path as the ⌘-digit keys and the Vista menu.
 struct ShellSidebar: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var router: ShellRouter
     let open: (ShellPage) -> Void
-    let select: (ShellSelection) -> Void
-    let closeSettings: () -> Void
+    let openSettings: () -> Void
     let requestSignOut: () -> Void
-
-    var body: some View {
-        Group {
-            if router.page == .settings {
-                SettingsSidebarList(authentication: authentication, router: router, closeSettings: closeSettings)
-            } else {
-                MainSidebarList(authentication: authentication, recordings: recordings, router: router, select: select)
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            AccountFooter(authentication: authentication, recordings: recordings, router: router, open: open, closeSettings: closeSettings, requestSignOut: requestSignOut)
-        }
-    }
-}
-
-/// Library and Recordings. One `List` selection for the whole window: a Library page, or a
-/// Recordings destination whose writer is `RecordingsController.selectDestination` (via `select`).
-private struct MainSidebarList: View {
-    @ObservedObject var authentication: WeBeepAuthenticationController
-    @ObservedObject var recordings: RecordingsController
-    @ObservedObject var router: ShellRouter
-    let select: (ShellSelection) -> Void
-    /// The sidebar derived from the synced courses (#100): worked out again only when the course
-    /// list, the chosen courses or the folders change, not on every publication (a spinner, a
-    /// bookmark). A cache, not view state.
-    @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
-
-    private var model: RecmanCourseSidebar {
-        sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders), compute: RecmanCourseSidebar.init)
-    }
+    /// Shown or hidden by its header; closed by default, as in the mockup.
+    @State private var showsUnsynced = false
 
     private var showsRecordings: Bool { recordings.isEnabled }
-
-    private var selection: ShellSelection {
-        let page = ShellPage.shown(router.page, showsRecordings: showsRecordings)
-        guard page == .recordings else { return .page(page) }
-        let stored = recordings.study.destination
-        let courseID: Int64? = stored == .watchlist ? nil : model.selectedCourse(id: { if case .course(let id)? = stored { id } else { nil } }())?.id
-        return .recordings(RecordingsPresentation.resolvedDestination(stored: stored, resolvedCourseID: courseID))
-    }
 
     var body: some View {
 #if DEBUG
         let _ = UIBodyProbe.hit?("ShellSidebar")
 #endif
-        List(selection: Binding<ShellSelection?>(get: { selection }, set: { if let value = $0 { select(value) } })) {
-            Section(tr("Libreria", "Library")) {
-                ForEach(ShellPage.libraryPages) { page in
-                    Label(page.title, systemImage: page.systemImage)
-                        .badge(page.sidebarBadge(conflicts: authentication.conflicts.count, remoteChanges: authentication.remoteChanges.count))
-                        .help(page.sidebarHelp)
-                        .tag(ShellSelection.page(page))
+        // The sidebar filters by the toolbar's query in this wave (scope «corsi»).
+        let query = router.searchScope == .courses ? router.searchQuery : ""
+        let groups = ShellLiveState.groups(authentication, query: query)
+        // The ⌘-digits follow the unfiltered list, as the Vista menu and the window keys bind
+        // them: a search must not relabel Parallel Computing ⌘4 while ⌘4 still opens NAML.
+        let shortcuts = ShellShortcutTable.sidebarGlyphs(shown: groups.synced, unfiltered: query.isEmpty ? groups.synced : ShellLiveState.groups(authentication).synced)
+        let shown = ShellPage.shown(router.page, syncedCourseIDs: Set(authentication.enabledCourseIDs), showsRecordings: showsRecordings)
+        List(selection: Binding<ShellPage?>(get: { shown }, set: { if let page = $0 { open(page) } })) {
+            Section {
+                ForEach(ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings }, id: \.self) { page in
+                    SidebarPageRow(page: page, badge: badge(for: page))
+                        .tag(page)
                 }
             }
-            if showsRecordings { recordingsSection }
+            Section(tr("Corsi", "Courses")) {
+                ForEach(groups.synced) { course in
+                    SidebarCourseRow(course: course, shortcut: shortcuts[course.id])
+                        .equatable()
+                        .tag(ShellPage.course(course.id))
+                        .contextMenu { CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router) }
+                }
+            }
+            if !groups.unsynced.isEmpty {
+                Section(isExpanded: $showsUnsynced) {
+                    ForEach(groups.unsynced) { course in
+                        SidebarCourseRow(course: course, shortcut: nil, dimmed: true)
+                            .equatable()
+                            .tag(ShellPage.unsynced)
+                            .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
+                    }
+                } header: {
+                    Text(tr("Non sincronizzati", "Not synced")) + Text(" \(groups.unsynced.count)").foregroundStyle(.tertiary)
+                }
+            }
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
-        // The course badges read the saved summaries, which show before any listing loads (and
-        // without a Polimi session); they are seeded once the sidebar has them to show.
+        .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            AccountFooter(authentication: authentication, recordings: recordings, router: router, openSettings: openSettings, requestSignOut: requestSignOut)
+        }
         .onAppear { if showsRecordings { authentication.seedWatchSummariesIfNeeded() } }
         .onChange(of: showsRecordings) { _, on in if on { authentication.seedWatchSummariesIfNeeded() } }
     }
 
-    @ViewBuilder private var recordingsSection: some View {
-        Section(tr("Registrazioni", "Recordings")) {
-            Label(tr("Watchlist", "Watchlist"), systemImage: "bookmark")
-                .badge(recordings.watchlistCount(visibleCourseIDs: Set(model.courses.map(\.id))))
-                .help(tr("Watchlist (⌘3)", "Watchlist (⌘3)"))
-                .tag(ShellSelection.recordings(.watchlist))
-            // The linked lessons' counts of every course, in one pass over the lessons.
-            let linked = recordings.manualLessons.summaries()
-            ForEach(model.searchable) { entry in
-                SidebarCourseRow(name: entry.sidebarName, key: entry.key,
-                                 toWatch: RecordingsPresentation.lecturesToWatchCount(summary: authentication.watchSummaries[entry.key], linked: linked[entry.course.id]))
-                    .equatable()
-                    .tag(ShellSelection.recordings(.course(entry.course.id)))
-            }
-            // Courses without a code or year come last, in secondary colour. They stay selectable:
-            // their page says why they can't list recordings.
-            ForEach(model.unsearchable) { entry in
-                Label { Text(entry.sidebarName).lineLimit(1) } icon: { Image(systemName: "play.rectangle") }
-                    .foregroundStyle(.secondary)
-                    .help(tr("Senza codice o anno: non si possono cercare le registrazioni", "No code or year: its recordings can't be searched"))
-                    .tag(ShellSelection.recordings(.course(entry.course.id)))
-            }
+    private func badge(for page: ShellPage) -> Int {
+        switch page {
+        case .watchlist:
+            return recordings.watchlistCount(visibleCourseIDs: authentication.enabledCourseIDs)
+        case .news:
+            return ActivityTableModel.changeCount(authentication.lastSyncSummary) + ShellLiveState.pendingChoices(authentication)
+        default: return 0
         }
     }
 }
 
-/// A course in the Recordings section: one line, truncated, and the lectures still to watch as
-/// its badge (hidden at 0).
+/// Home, Watchlist or Novità, with its symbol and count.
+private struct SidebarPageRow: View {
+    let page: ShellPage
+    let badge: Int
+
+    private var symbol: String {
+        switch page {
+        case .home: "house"
+        case .watchlist: "bookmark"
+        case .news: "sparkles"
+        default: "folder"
+        }
+    }
+
+    private var digit: Int {
+        switch page {
+        case .home: 1
+        case .watchlist: 2
+        default: 3
+        }
+    }
+
+    var body: some View {
+        Label(page.title, systemImage: symbol)
+            .badge(badge)
+            .help("\(page.title) (⌘\(digit))")
+    }
+}
+
+/// A course: its coloured tile with the short name, the full name in the tooltip, and the new
+/// files of the last sync as its badge (hidden at 0).
 ///
 /// `Equatable` on plain values on purpose: the sidebar sits in a view that reruns on every
 /// controller publication, and a playback tick must not rerun any row body (principle 6).
 private struct SidebarCourseRow: View, Equatable {
-    let name: String
-    let key: RecmanCourseKey
-    let toWatch: Int
+    let course: ShellCourseLink
+    let shortcut: String?
+    var dimmed = false
 
     var body: some View {
 #if DEBUG
-        let _ = RecordingsPageProbes.sidebarRow?(name, "\(toWatch)")
+        let _ = RecordingsPageProbes.sidebarRow?(course.abbreviation, "\(course.newCount)")
 #endif
-        Label { Text(name).lineLimit(1) } icon: { Image(systemName: "play.rectangle") }
-            .badge(toWatch)
-            .help("\(name) · \(key.courseCode) · \(key.academicYearLabel)")
-    }
-}
-
-/// The Settings mode: "‹ Back to BeepBar" on top, then one row per section.
-private struct SettingsSidebarList: View {
-    @ObservedObject var authentication: WeBeepAuthenticationController
-    @ObservedObject var router: ShellRouter
-    let closeSettings: () -> Void
-
-    private var isPolimi: Bool { authentication.selectedSite.university == .polimi }
-
-    var body: some View {
-        List(selection: Binding<SettingsSection?>(
-            get: { SettingsSection.shown(router.settingsSection, isPolimi: isPolimi) },
-            set: { if let value = $0 { router.settingsSection = value } }
-        )) {
-            Section {
-                BackRow(action: closeSettings)
-                    .listRowSeparator(.hidden)
-            }
-            Section(tr("Impostazioni", "Settings")) {
-                ForEach(SettingsSection.visible(isPolimi: isPolimi)) { section in
-                    Label { Text(section.title) } icon: { SettingsIconTile(section: section) }
-                        .tag(section)
-                }
-            }
+        Label {
+            Text(course.abbreviation).lineLimit(1)
+        } icon: {
+            // The mockup's 20 pt `.th`: colour only, since the abbreviation is the row's text
+            // (a label in the old 18 pt tile was cut to «N…», issue #337).
+            CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, size: 20, cornerRadius: 6, showsLabel: false)
+                .opacity(dimmed ? 0.55 : 1)
         }
-        .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+        .foregroundStyle(dimmed ? .secondary : .primary)
+        .badge(course.newCount)
+        .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)
+        .accessibilityLabel(course.name)
     }
 }
 
-/// "‹ Back to BeepBar": accent colour, no shortcut hint (⌘[ and Esc work all the same).
-/// On macOS 26 and later it is a Liquid Glass capsule; on 14–15 plain accent text.
-private struct BackRow: View {
-    let action: () -> Void
-
+/// The sync state as a dot plus its line (`syncLine`): the dot's colour never says it alone.
+struct ShellSyncLine: View {
+    let presentation: ShellSyncPresentation
+    /// 11 pt in the sidebar footer (`.who small`), 12 pt in the toolbar (`.stt`).
+    var fontSize: CGFloat = 11
     var body: some View {
-        Button(action: action) {
-            Label(tr("Torna a BeepBar", "Back to BeepBar"), systemImage: "chevron.left")
-                .foregroundStyle(Color.accentColor)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        HStack(spacing: 5) {
+            switch presentation.tone {
+            case .syncing: ProgressView().controlSize(.mini)
+            case .ok: StatusDot(token: BeepbarStyle.Tokens.ok)
+            case .warning: StatusDot(token: BeepbarStyle.Tokens.warn)
+            case .muted: StatusDot(token: BeepbarStyle.Tokens.tertiary)
+            }
+            Text(presentation.line)
+                .font(.system(size: fontSize))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
-        .buttonStyle(.plain)
-        .modifier(GlassChrome(shape: .capsule, padding: 7))
-        .help(tr("Torna a BeepBar (esc)", "Back to BeepBar (esc)"))
-    }
-}
-
-/// A 20 pt rounded colour tile with a white symbol, System Settings style.
-private struct SettingsIconTile: View {
-    let section: SettingsSection
-
-    var body: some View {
-        Image(systemName: section.systemImage)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(section.tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .help(presentation.line)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(presentation.line)
     }
 }
 
@@ -276,13 +305,13 @@ extension View {
 
 // MARK: Account row
 
-/// The pinned footer: the account button (an account menu) and the gear that toggles Settings.
+/// The pinned footer: the account button (an account menu, with the sync state as its second
+/// line) and the gear that opens the Settings window.
 struct AccountFooter: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var router: ShellRouter
-    let open: (ShellPage) -> Void
-    let closeSettings: () -> Void
+    let openSettings: () -> Void
     let requestSignOut: () -> Void
 
     /// The name comes from `accountFullName` (layer 4), else from the one account email known
@@ -292,12 +321,13 @@ struct AccountFooter: View {
     private var signedIn: Bool { authentication.hasStoredCredential }
     private var siteName: String { authentication.selectedSite.platformName }
     private var name: String { AccountPresentation.displayName(fullName: authentication.accountFullName, email: email, siteName: siteName) }
-    private var settingsOpen: Bool { router.page == .settings }
-
-    private var status: AccountPresentation.Status {
-        AccountPresentation.status(for: authentication.syncState, pauseTitle: authentication.visibleDataSaverPause?.title) {
-            AccountPresentation.syncTimeText($0, now: Date(), calendar: .current, locale: BeepbarStyle.locale)
-        }
+    /// The same state and line as the toolbar (`ShellLiveState`), so the two never disagree.
+    private var presentation: ShellSyncPresentation {
+#if DEBUG
+        ShellLiveState.syncPresentation(authentication, recordings: recordings, override: router.previewSyncState)
+#else
+        ShellLiveState.syncPresentation(authentication, recordings: recordings)
+#endif
     }
 
     var body: some View {
@@ -308,10 +338,10 @@ struct AccountFooter: View {
                 .menuIndicator(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
                 .modifier(GlassChrome(shape: .rounded, padding: 6))
-            Button { settingsOpen ? closeSettings() : open(.settings) } label: {
+            Button(action: openSettings) {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14))
-                    .foregroundStyle(settingsOpen ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(Color.secondary)
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
             }
@@ -319,7 +349,6 @@ struct AccountFooter: View {
             .modifier(GlassChrome(shape: .circle))
             .help(tr("Impostazioni (⌘,)", "Settings (⌘,)"))
             .accessibilityLabel(tr("Impostazioni", "Settings"))
-            .accessibilityAddTraits(settingsOpen ? .isSelected : [])
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -333,7 +362,7 @@ struct AccountFooter: View {
                 Text(signedIn ? name : tr("Non connesso", "Not signed in"))
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
-                if signedIn { statusLine }
+                if signedIn { ShellSyncLine(presentation: presentation) }
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.up.chevron.down")
@@ -341,23 +370,6 @@ struct AccountFooter: View {
                 .foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
-    }
-
-    private var statusLine: some View {
-        HStack(spacing: 5) {
-            switch status.tone {
-            case .spinner: ProgressView().controlSize(.mini)
-            case .green: Circle().fill(.green).frame(width: 6, height: 6)
-            case .orange: Circle().fill(.orange).frame(width: 6, height: 6)
-            case .red: Circle().fill(.red).frame(width: 6, height: 6)
-            case .gray: Circle().fill(.gray).frame(width: 6, height: 6)
-            }
-            Text(status.text)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
     }
 
     @ViewBuilder private var accountMenu: some View {
@@ -370,13 +382,13 @@ struct AccountFooter: View {
         } else {
             Text(tr("Non connesso", "Not signed in"))
         }
-        Button(tr("Impostazioni…", "Settings…")) { open(.settings) }
-            .keyboardShortcut(",", modifiers: .command)
+        // No shortcut here: ⌘, belongs to the app menu (`BeepbarCommands`), and a key equivalent
+        // declared twice would run twice.
+        Button(tr("Impostazioni…", "Settings…"), action: openSettings)
         Button(tr("Apri \(siteName) nel browser", "Open \(siteName) in Browser")) { NSWorkspace.shared.open(authentication.selectedSite.baseURL) }
         Button(tr("Apri la cartella dei corsi", "Open Courses Folder")) {
             if let root = authentication.rootURL { Finder.reveal(root) }
         }
-        .keyboardShortcut("o", modifiers: [.command, .shift])
         .disabled(authentication.rootURL == nil)
         Divider()
         if AccountPresentation.showsSignIn(accountState: authentication.accountState) {
@@ -389,7 +401,6 @@ struct AccountFooter: View {
         }
         Divider()
         Button(tr("Esci da BeepBar", "Quit BeepBar")) { quit() }
-            .keyboardShortcut("q", modifiers: .command)
     }
 
     /// The menu bar's "Esci" routine, never a plain `NSApp.terminate` (hard rule in AGENTS.md:

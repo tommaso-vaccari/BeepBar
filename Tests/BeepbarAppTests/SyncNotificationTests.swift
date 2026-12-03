@@ -367,22 +367,24 @@ struct NotificationMappingTests {
         #expect(SystemNotificationCenter.authorization(from: .denied) == .denied)
     }
 
-    /// Each destination opens its page: swapping two would send the user to the wrong place.
+    /// Each destination opens its page: swapping two would send the user to the wrong place. The
+    /// raw strings stay those of BeepBar 2.x (already delivered notifications carry them), and each
+    /// lands on a page of the new shell (issue #337): Attività is now Novità.
     @Test func eachDestinationOpensItsPage() {
-        let conflicts = ShellPage.destination(for: ShellPage(NotificationDestination.conflicts))
-        #expect(conflicts.page == .activity && conflicts.scrollTarget == .toResolve)
-        #expect(ShellPage(NotificationDestination.activity) == .activity)
-        #expect(ShellPage(NotificationDestination.home) == .home)
-        #expect(ShellPage(NotificationDestination.recordings) == .recordings)
+        #expect(ShellRoute(NotificationDestination.conflicts) == .resolve)
+        #expect(ShellRouter.resolve(ShellRoute(.conflicts), storedDestination: nil, showsRecordings: true) == .page(.news, scrollToResolve: true))
+        #expect(ShellRoute(NotificationDestination.activity) == .page(.news))
+        #expect(ShellRoute(NotificationDestination.home) == .page(.home))
+        #expect(ShellRoute(NotificationDestination.recordings) == .recordings)
     }
 
     /// An already-delivered notification still decodes its legacy string and opens the resolver.
     @MainActor @Test func oldConflictNotificationScrollsToPendingChoices() async {
         let router = ShellRouter()
-        let responder = NotificationResponder { router.go(ShellPage($0)) }
+        let responder = NotificationResponder { router.open(ShellRouter.resolve(ShellRoute($0), storedDestination: nil, showsRecordings: true)) }
         responder.route(isDefaultAction: true, userInfo: [NotificationPolicy.destinationKey: "conflicts"])
-        for _ in 0..<20 where router.page != .activity { await Task.yield() }
-        #expect(router.page == .activity)
+        for _ in 0..<20 where router.page != .news { await Task.yield() }
+        #expect(router.page == .news)
         #expect(router.activityScrollRequest?.target == .toResolve)
     }
 

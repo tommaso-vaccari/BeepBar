@@ -38,6 +38,21 @@
 		A100000000000000000000C2 /* UIPerformanceHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C3 /* UIPerformanceHarness.swift */; };
 		B12300000000000000000001 /* RecordingsStudyState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12300000000000000000002 /* RecordingsStudyState.swift */; };
 		B12300000000000000000F01 /* ShellNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12300000000000000000F02 /* ShellNavigation.swift */; };
+		C337000000000000000000B1 /* ShellCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000000F1 /* ShellCommands.swift */; };
+		C337000000000000000001B1 /* ShellSyncState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000001F1 /* ShellSyncState.swift */; };
+		C337000000000000000002B1 /* ShortcutsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000002F1 /* ShortcutsSheet.swift */; };
+		C337000000000000000003B1 /* ShellPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000003F1 /* ShellPreview.swift */; };
+		C337000000000000000004B1 /* SettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000004F1 /* SettingsScreen.swift */; };
+		C337000000000000000005B1 /* HomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000005F1 /* HomeScreen.swift */; };
+		C337000000000000000006B1 /* NewsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000006F1 /* NewsScreen.swift */; };
+		C337000000000000000007B1 /* WatchlistScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000007F1 /* WatchlistScreen.swift */; };
+		C337000000000000000008B1 /* LectureScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000008F1 /* LectureScreen.swift */; };
+		C337000000000000000009B1 /* OnboardingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000009F1 /* OnboardingScreen.swift */; };
+		C337000000000000000010B1 /* CourseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000010F1 /* CourseScreen.swift */; };
+		C337000000000000000011B1 /* CourseLessonsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000011F1 /* CourseLessonsScreen.swift */; };
+		C337000000000000000012B1 /* CourseMaterialsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000012F1 /* CourseMaterialsScreen.swift */; };
+		C337000000000000000013B1 /* CourseOrganizeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000013F1 /* CourseOrganizeScreen.swift */; };
+		C337000000000000000014B1 /* AppWindowActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000014F1 /* AppWindowActivation.swift */; };
 		B12400000000000000000F01 /* RecordingsTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12400000000000000000F02 /* RecordingsTable.swift */; };
 		B12300000000000000000F03 /* ShellSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12300000000000000000F04 /* ShellSidebar.swift */; };
 		C4A7E0000000000000000001 /* RecordingsWatchProgressModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */; };
@@ -92,6 +107,21 @@
 		A100000000000000000000C3 /* UIPerformanceHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIPerformanceHarness.swift; sourceTree = "<group>"; };
 		B12300000000000000000002 /* RecordingsStudyState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsStudyState.swift; sourceTree = "<group>"; };
 		B12300000000000000000F02 /* ShellNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellNavigation.swift; sourceTree = "<group>"; };
+		C337000000000000000000F1 /* ShellCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellCommands.swift; sourceTree = "<group>"; };
+		C337000000000000000001F1 /* ShellSyncState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellSyncState.swift; sourceTree = "<group>"; };
+		C337000000000000000002F1 /* ShortcutsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsSheet.swift; sourceTree = "<group>"; };
+		C337000000000000000003F1 /* ShellPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellPreview.swift; sourceTree = "<group>"; };
+		C337000000000000000004F1 /* SettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000005F1 /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000006F1 /* NewsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000007F1 /* WatchlistScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000008F1 /* LectureScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LectureScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000009F1 /* OnboardingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000010F1 /* CourseScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000011F1 /* CourseLessonsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseLessonsScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000012F1 /* CourseMaterialsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseMaterialsScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000013F1 /* CourseOrganizeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseOrganizeScreen.swift; sourceTree = "<group>"; };
+		C337000000000000000014F1 /* AppWindowActivation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowActivation.swift; sourceTree = "<group>"; };
 		B12400000000000000000F02 /* RecordingsTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsTable.swift; sourceTree = "<group>"; };
 		B12300000000000000000F04 /* ShellSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellSidebar.swift; sourceTree = "<group>"; };
 		C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsWatchProgressModel.swift; sourceTree = "<group>"; };
@@ -188,6 +218,21 @@
 				A100000000000000000000B5 /* RecordingsSessionStore.swift */,
 				B12300000000000000000002 /* RecordingsStudyState.swift */,
 				B12300000000000000000F02 /* ShellNavigation.swift */,
+				C337000000000000000000F1 /* ShellCommands.swift */,
+				C337000000000000000001F1 /* ShellSyncState.swift */,
+				C337000000000000000002F1 /* ShortcutsSheet.swift */,
+				C337000000000000000003F1 /* ShellPreview.swift */,
+				C337000000000000000004F1 /* SettingsScreen.swift */,
+				C337000000000000000005F1 /* HomeScreen.swift */,
+				C337000000000000000006F1 /* NewsScreen.swift */,
+				C337000000000000000007F1 /* WatchlistScreen.swift */,
+				C337000000000000000008F1 /* LectureScreen.swift */,
+				C337000000000000000009F1 /* OnboardingScreen.swift */,
+				C337000000000000000010F1 /* CourseScreen.swift */,
+				C337000000000000000011F1 /* CourseLessonsScreen.swift */,
+				C337000000000000000012F1 /* CourseMaterialsScreen.swift */,
+				C337000000000000000013F1 /* CourseOrganizeScreen.swift */,
+				C337000000000000000014F1 /* AppWindowActivation.swift */,
 				B12400000000000000000F02 /* RecordingsTable.swift */,
 				B12300000000000000000F04 /* ShellSidebar.swift */,
 				C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */,
@@ -323,6 +368,21 @@
 				A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */,
 				B12300000000000000000001 /* RecordingsStudyState.swift in Sources */,
 				B12300000000000000000F01 /* ShellNavigation.swift in Sources */,
+				C337000000000000000000B1 /* ShellCommands.swift in Sources */,
+				C337000000000000000001B1 /* ShellSyncState.swift in Sources */,
+				C337000000000000000002B1 /* ShortcutsSheet.swift in Sources */,
+				C337000000000000000003B1 /* ShellPreview.swift in Sources */,
+				C337000000000000000004B1 /* SettingsScreen.swift in Sources */,
+				C337000000000000000005B1 /* HomeScreen.swift in Sources */,
+				C337000000000000000006B1 /* NewsScreen.swift in Sources */,
+				C337000000000000000007B1 /* WatchlistScreen.swift in Sources */,
+				C337000000000000000008B1 /* LectureScreen.swift in Sources */,
+				C337000000000000000009B1 /* OnboardingScreen.swift in Sources */,
+				C337000000000000000010B1 /* CourseScreen.swift in Sources */,
+				C337000000000000000011B1 /* CourseLessonsScreen.swift in Sources */,
+				C337000000000000000012B1 /* CourseMaterialsScreen.swift in Sources */,
+				C337000000000000000013B1 /* CourseOrganizeScreen.swift in Sources */,
+				C337000000000000000014B1 /* AppWindowActivation.swift in Sources */,
 				B12400000000000000000F01 /* RecordingsTable.swift in Sources */,
 				B12300000000000000000F03 /* ShellSidebar.swift in Sources */,
 				C4A7E0000000000000000001 /* RecordingsWatchProgressModel.swift in Sources */,

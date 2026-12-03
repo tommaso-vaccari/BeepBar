@@ -195,9 +195,18 @@ import BeepbarCore
         return NSPoint(x: contentBounds.midX, y: contentBounds.midY)
     }
 
-    /// The empty space between "Corsi" and the search field.
+    /// The empty space between the title and the toolbar's controls. Since wave 2 the sync
+    /// control and the keyboard button sit left of the field (#337), so the first blank point is
+    /// found by scanning left from the field instead of at a fixed offset.
     var headerBlankPoint: NSPoint {
         let field = searchField.convert(searchField.bounds, to: nil)
+        var x = field.minX - 8
+        while x > 0 {
+            let point = NSPoint(x: x, y: field.midY)
+            if let hit = hitView(at: point), hit.enclosingScrollView == nil, !(hit is NSControl), !(hit is NSText),
+               !String(describing: type(of: hit)).contains("Button") { return point }
+            x -= 4
+        }
         return NSPoint(x: field.minX - 60, y: field.midY)
     }
 

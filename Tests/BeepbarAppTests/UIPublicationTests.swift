@@ -57,7 +57,7 @@ extension ProbeHostedUI {
             case .courses where withSidebar:
                 // The shell's sidebar beside the page, as the window has them, to count its bodies.
                 AnyView(HStack(spacing: 0) {
-                    ShellSidebar(authentication: controller, recordings: controller.recordings, router: ShellRouter(), open: { _ in }, select: { _ in }, closeSettings: {}, requestSignOut: {}).frame(width: 260)
+                    ShellSidebar(authentication: controller, recordings: controller.recordings, router: ShellRouter(), open: { _ in }, openSettings: {}, requestSignOut: {}).frame(width: 260)
                     HomePage(authentication: controller, open: { _ in })
                 })
             case .courses: AnyView(HomePage(authentication: fixture.controller, open: { _ in }))

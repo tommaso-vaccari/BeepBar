@@ -26,7 +26,7 @@ extension ProbeHostedUI {
                 shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             }
             shell.authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             try await shell.settle { shell.authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
             try await capture("recordings-course")
             let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
@@ -34,16 +34,13 @@ extension ProbeHostedUI {
             shell.authentication.recordings.selectDestination(.watchlist)
             try await shell.settle { shell.window.title == "Watchlist" }
             try await capture("watchlist")
-            shell.router.go(.activity)
-            try await shell.settle { shell.window.title == "Attività" }
+            shell.router.go(.news)
+            try await shell.settle { shell.window.title == "Novità" }
             try await capture("activity")
-            shell.router.go(.resolveActivity)
+            shell.router.goToResolve()
             try await shell.settle { shell.router.activityScrollRequest == nil }
-            shell.router.go(.settings, section: .general)
-            try await shell.settle { shell.window.title == "Generali" }
-            try await capture("settings-general")
             shell.router.go(.home)
-            try await shell.settle { shell.toggle != nil && shell.window.title == "Corsi" }
+            try await shell.settle { shell.toggle != nil && shell.window.title == "Home" }
             try shell.clickToggle()
             try await shell.settle { sidebarCollapseLaidOut() }
             try #require(sidebarCollapseLaidOut())
@@ -90,7 +87,7 @@ extension ProbeHostedUI {
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             if suffix == "dark" { try await capture(shell, "courses-dark", suffix) }
             recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             try await shell.settle { recordings.listing(for: key)?.recordings?.count == 5 && shell.detailTable()?.numberOfRows ?? 0 >= 9 }
             let lessons = try #require(recordings.listing(for: key)?.recordings)
             let name = RecordingsPresentation.courseName(course)
@@ -168,7 +165,7 @@ extension ProbeHostedUI {
         let authentication = fixture.controller
         authentication.recordings.selectDestination(.watchlist)
         let router = ShellRouter()
-        router.go(.recordings)
+        router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
         let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
         defer { window.close() }
         window.alphaValue = 0

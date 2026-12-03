@@ -49,8 +49,8 @@ extension ProbeHostedUI {
             try await shell.settle { !sidebar.isCollapsed }
             #expect(!sidebar.isCollapsed)
 
-            shell.router.go(.activity)
-            try await shell.settle { shell.window.title == "Attività" && shell.toggle != nil }
+            shell.router.go(.news)
+            try await shell.settle { shell.window.title == "Novità" && shell.toggle != nil }
             #expect(shell.toggle != nil, "the toggle must survive a page without SwiftUI toolbar actions")
         }
 
@@ -65,9 +65,9 @@ extension ProbeHostedUI {
             #expect(shell.window.title == "BeepBar")
             #expect(shell.split == nil, "onboarding shows no split view")
             shell.authentication.setNeedsOnboardingForTesting(false)
-            try await shell.settle { shell.window.title == "Corsi" && shell.toggle != nil && shell.search?.placeholderString == "Cerca corsi" && shell.split != nil }
+            try await shell.settle { shell.window.title == "Home" && shell.toggle != nil && shell.search?.placeholderString == "Cerca corsi" && shell.split != nil }
             try await Task.sleep(for: .milliseconds(150))
-            #expect(shell.window.title == "Corsi")
+            #expect(shell.window.title == "Home")
             #expect(!shell.window.subtitle.isEmpty, "Courses' subtitle")
             #expect(shell.toggle != nil, "the system sidebar toggle must exist after onboarding")
             #expect(shell.search?.placeholderString == "Cerca corsi")
@@ -102,15 +102,51 @@ extension ProbeHostedUI {
             #expect(!sidebar.isCollapsed, "one press must reopen the sidebar")
         }
 
-        /// The Courses toolbar's labels give way before the search field does: pure rule at both
-        /// sides of the threshold (the 820 pt window minimum leaves a 580 pt page, far below it).
-        /// Guards against labels at narrow widths, which pushed "Cerca corsi" into the overflow.
-        @Test func toolbarLabelsNeedRoom() {
-            let limit = HomePage.toolbarLabelsMinimumWidth
-            #expect(!HomePage.showsToolbarLabels(width: limit - 1))
-            #expect(HomePage.showsToolbarLabels(width: limit))
-            #expect(!HomePage.showsToolbarLabels(width: ConfigurationWindowController.contentMinSize.width - 240))
-            #expect(HomePage.showsToolbarLabels(width: ConfigurationWindowController.defaultContentSize.width))
+        /// At the window's minimum every control of the shell toolbar stays in the window, none
+        /// pushed into the overflow menu, and the search keeps a usable field instead of collapsing
+        /// to a magnifier (owner rework, #337): back, sidebar toggle, sync line and button, keyboard
+        /// button and search, on every page. Guards the minimum in `contentMinSize`: lower it
+        /// below what the toolbar needs (900 pt collapses the search) and this fails.
+        @Test(.timeLimit(.minutes(2))) func toolbarKeepsEveryControlAtTheMinimum() async throws {
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let authentication = shell.authentication
+            let course = try #require(authentication.courses.first)
+            shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
+            let pages: [(String, () -> Void)] = [
+                ("Home", { shell.router.go(.home) }),
+                ("Novità", { shell.router.go(.news) }),
+                (RecordingsPresentation.courseName(course), {
+                    authentication.recordings.selectDestination(.course(course.id))
+                    shell.router.go(.watchlist)
+                }),
+            ]
+            for (title, go) in pages {
+                go()
+                try await shell.settle { shell.window.title == title && shell.search != nil && shell.toggle != nil }
+                try await Task.sleep(for: .milliseconds(200))
+                shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
+                let search = try #require(shell.search, "\(title): the search collapsed at \(shell.window.frame.width) pt")
+                let searchFrame = search.convert(search.bounds, to: nil)
+                #expect(searchFrame.width >= 150, "\(title): search field \(searchFrame.width) pt wide")
+                #expect(searchFrame.minX >= 0 && searchFrame.maxX <= shell.window.frame.width)
+                let items = try #require(shell.window.toolbar?.items)
+                let shown = items.compactMap { item -> (String, NSRect)? in
+                    guard let view = item.view, view.window === shell.window, !view.isHiddenOrHasHiddenAncestor else { return nil }
+                    return (item.itemIdentifier.rawValue, view.convert(view.bounds, to: nil))
+                }
+                // Toggle, back, sync and keyboard have a view in the window; the search item is
+                // checked through its field above.
+                #expect(items.contains { $0 is NSSearchToolbarItem || $0.itemIdentifier.rawValue == "com.apple.SwiftUI.search" })
+                #expect(shown.count >= 4, "\(title): items in the window \(shown.map(\.0)) of \(items.map(\.itemIdentifier.rawValue))")
+                for (identifier, frame) in shown {
+                    #expect(frame.width >= 16 && frame.minX >= 0 && frame.maxX <= shell.window.frame.width + 0.5,
+                            "\(title): \(identifier) at \(frame)")
+                }
+                let sync = try #require(shown.map(\.1).sorted { $0.width > $1.width }.first { $0 != searchFrame },
+                                        "\(title): no sync control")
+                #expect(sync.width >= 60, "\(title): the sync line keeps its text, \(sync.width) pt")
+            }
         }
 
         /// The full navigation sequence exercises the window's chrome at its supported minimum.
@@ -126,9 +162,9 @@ extension ProbeHostedUI {
             for size in widths {
                 shell.router.go(.home)
                 shell.window.setContentSize(size)
-                try await check("Corsi", search: "Cerca corsi")
+                try await check("Home", search: "Cerca corsi")
                 authentication.recordings.selectDestination(.course(course.id))
-                shell.router.go(.recordings)
+                shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
                 try await shell.settle { authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
                 try await check(name, search: "Cerca lezioni")
                 let lesson = try #require(authentication.recordings.listing(for: key)?.recordings?.first)
@@ -137,16 +173,10 @@ extension ProbeHostedUI {
                 }
                 authentication.recordings.selectDestination(.watchlist)
                 try await check("Watchlist", search: "Cerca lezioni o corsi")
-                shell.router.go(.activity)
-                try await check("Attività")
-                shell.router.go(.resolveActivity)
-                try await check("Attività")
-                for section in SettingsSection.visible(isPolimi: true) {
-                    shell.router.go(.settings, section: section)
-                    try await check(section.title)
-                }
-                shell.router.closeSettings(showsRecordings: true)
-                try await check("Attività")
+                shell.router.go(.news)
+                try await check("Novità", search: "Cerca corsi") // The shared field filters the sidebar's courses (issue #337).
+                shell.router.goToResolve()
+                try await check("Novità", search: "Cerca corsi") // The shared field filters the sidebar's courses (issue #337).
             }
 
             func check(_ title: String, search prompt: String? = nil) async throws {
@@ -173,7 +203,7 @@ extension ProbeHostedUI {
                 #expect(shell.window.contentMinSize.height - host.safeAreaInsets.top == ConfigurationWindowController.contentMinSize.height)
                 #expect(abs(host.frame.width - shell.window.frame.width) <= 1)
                 if let prompt {
-                    let search = try #require(shell.search, "\(title) should show \(prompt)")
+                    let search = try #require(shell.search, "\(title) should show \(prompt) at \(shell.window.frame.width) pt")
                     let frame = search.convert(search.bounds, to: nil)
                     #expect(search.placeholderString == prompt)
                     #expect(frame.minX >= 0 && frame.maxX < shell.window.frame.width && frame.maxY <= shell.window.frame.height)
@@ -195,7 +225,7 @@ extension ProbeHostedUI {
             let authentication = shell.authentication
             let course = try #require(authentication.courses.first)
             authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
             try await shell.settle { shell.window.title == RecordingsPresentation.courseName(course) && shell.detailTable()?.numberOfRows ?? 0 > 3 }
             try await Task.sleep(for: .milliseconds(150))
@@ -230,7 +260,7 @@ extension ProbeHostedUI {
             let course = try #require(authentication.courses.first)
             authentication.recordings.selectDestination(.course(course.id))
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             try await shell.settle { shell.window.title == RecordingsPresentation.courseName(course) && shell.detailTable()?.numberOfRows ?? 0 > 3 }
             try await Task.sleep(for: .milliseconds(150))
             let table = try #require(shell.detailTable())
@@ -260,7 +290,7 @@ extension ProbeHostedUI {
             let course = try #require(authentication.courses.first)
             let key = try #require(RecmanCourseKey(course: course))
             authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             try await shell.settle { authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
             let lesson = try #require(authentication.recordings.listing(for: key)?.recordings?.first)
             authentication.recordings.toggleWatchlist(lesson, courseName: RecordingsPresentation.courseName(course))
@@ -272,6 +302,9 @@ extension ProbeHostedUI {
             #expect(!table.tableColumns.map { $0.title }.contains("Tipo"))
             let lessonRows = (0..<table.numberOfRows).map { table.rect(ofRow: $0).height }.filter { $0 > 0 && $0 != 28 }
             #expect(!lessonRows.isEmpty && lessonRows.allSatisfy { $0 == RecordingsTableMetrics.rowHeight }, "rows \(lessonRows)")
+            // The prompt comes from the shell's `.searchable`, bridged separately from the page:
+            // settle on it too, or a slow run reads the field before the Watchlist's prompt lands.
+            try await shell.settle { shell.search?.placeholderString == "Cerca lezioni o corsi" }
             #expect(shell.search?.placeholderString == "Cerca lezioni o corsi")
         }
 
@@ -283,7 +316,7 @@ extension ProbeHostedUI {
             let authentication = shell.authentication
             let course = try #require(authentication.courses.first)
             authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             try await shell.settle { shell.detailTable()?.numberOfRows ?? 0 > 3 }
             let search = try #require(shell.search)
             try shell.type("zzzz", into: search)
@@ -305,7 +338,7 @@ extension ProbeHostedUI {
             let course = try #require(shell.authentication.courses.first)
             let key = try #require(RecmanCourseKey(course: course))
             recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             try await shell.settle { recordings.listing(for: key)?.recordings?.isEmpty == false && shell.detailTable()?.numberOfRows ?? 0 > 3 }
             let beforeTable = try #require(shell.detailTable())
             let before = beforeTable.convert(beforeTable.bounds, to: nil).maxY
@@ -336,7 +369,7 @@ extension ProbeHostedUI {
             let key = try #require(RecmanCourseKey(course: course))
             let name = RecordingsPresentation.courseName(course)
             authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             let summary = "2026 / 27 · 1000 registrazioni · 1000 h · 0/1000 fatte · ~1000 h rimanenti"
             try await shell.settle { shell.window.title == name && shell.window.subtitle == summary }
             #expect(shell.window.title == name)
@@ -346,8 +379,10 @@ extension ProbeHostedUI {
             // the detail. The former title and summary would take up space above it.
             let firstRow = try #require(MeasuredShell.firstRow(in: detail))
             let gap = shell.window.contentLayoutRect.maxY - firstRow.maxY
-            // The table's own column header (28 pt) sits between the toolbar and the first row.
-            #expect((0...40).contains(gap), "the list starts directly below the toolbar, gap \(gap)")
+            // The page's action bar (`PageActionBar`, at least 40 pt: the page actions moved
+            // out of the toolbar, #337) and the table's column header (28 pt) sit between the
+            // toolbar and the first row; anything more is a title block come back.
+            #expect((0...80).contains(gap), "the list starts directly below the toolbar, gap \(gap)")
 
             let progress = CourseWatchSummary(done: 3, total: 1_000, remainingMinutes: 600, unknownDurationCount: 0)
             let progressText = try #require(RecordingsPresentation.watchSummaryText(progress)).text

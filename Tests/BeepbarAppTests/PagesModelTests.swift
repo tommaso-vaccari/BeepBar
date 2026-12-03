@@ -302,3 +302,23 @@ struct PagesModelTests {
         #expect(SyncSummaryIdentity(one) != SyncSummaryIdentity(later))
     }
 }
+
+extension PagesModelTests {
+    /// Codex review P1-3 (#337): the Novità row selected in the table becomes the file «Apri»
+    /// (⌘↓) and «Mostra nel Finder» (⌥⌘R) act on: a file row gives its remote id and name, a
+    /// failure row and an unknown or empty selection give nothing. Fails if the menu's selection
+    /// stops following the table, or a row without a file enables the commands.
+    @Test func activitySelectionNamesTheFileForTheMenus() {
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1,
+                                            perCourse: [count(1, added: 1, failed: [failedItem], moved: [movedItem])])
+        let rows = ActivityTableModel.rows(summary: summary, filter: .all, courseNames: [1: "Analisi"])
+        let file = try? #require(rows.first { if case .file = $0.row.content { true } else { false } })
+        let failure = try? #require(rows.first { if case .failed = $0.row.content { true } else { false } })
+        let moved = try? #require(rows.first { if case .moved = $0.row.content { true } else { false } })
+        #expect(ActivityPage.selectedFile(file?.id, in: rows) == ShellSelectedFile(id: "a0", name: "new0.pdf"))
+        #expect(ActivityPage.selectedFile(moved?.id, in: rows) == ShellSelectedFile(id: "m", name: "m.pdf"))
+        #expect(ActivityPage.selectedFile(failure?.id, in: rows) == nil)
+        #expect(ActivityPage.selectedFile(nil, in: rows) == nil)
+        #expect(ActivityPage.selectedFile("gone", in: rows) == nil, "a selection the filter hid selects nothing")
+    }
+}

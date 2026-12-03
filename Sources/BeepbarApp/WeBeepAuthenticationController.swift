@@ -1024,6 +1024,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         if Self.isUIPreview {
             needsOnboarding = false
+            // The new shell's harness (issue #337): the prototype's five courses plus two not synced.
+            if ProcessInfo.processInfo.arguments.contains("--shell-preview") {
+                courses = ShellPreview.courses
+                enabledCourseIDs = Set(ShellPreview.courses.prefix(5).map(\.id))
+                courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, $0.displayName) })
+                hasStoredCredential = true
+                accountState = .connected
+                rootURL = FileManager.default.temporaryDirectory
+                setSyncState(.synced(ShellPreview.lastSync))
+                return
+            }
             // Real Polimi course names ("058167 - NAME [2026-27]", one per line) can be passed in
             // BEEPBAR_PREVIEW_COURSES to try Recordings against the real archive: the mock names
             // carry no code or year, so they have no recordings.
@@ -1934,7 +1945,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
         if let showRecordingsPageForTesting { showRecordingsPageForTesting(courseID); return }
 #endif
-        ConfigurationWindowController.shared.show(self, page: .recordings)
+        ConfigurationWindowController.shared.show(self, route: .recordings)
     }
 
     /// `onMenuPlayNeedsPage` hands over an archive key: the synced course with that key that the
@@ -1949,7 +1960,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
         if let showRecordingsPageForTesting { showRecordingsPageForTesting(nil); return }
 #endif
-        ConfigurationWindowController.shared.show(self, page: .recordings)
+        ConfigurationWindowController.shared.show(self, route: .recordings)
     }
 
     /// One short line for the status menu; the full sentences live in the window.
@@ -2175,11 +2186,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func performMenuBarAction() {
         switch menuBarAction {
         case .cancelSync: cancelSynchronization()
-        case .openConflicts: ConfigurationWindowController.shared.show(self, page: .resolveActivity)
+        case .openConflicts: ConfigurationWindowController.shared.show(self, route: .resolve)
         case .signIn: startLogin()
         case .retryCredentialStorage: validateConnection()
         case .retryRecovery: retryRecovery()
-        case .openSettings: ConfigurationWindowController.shared.show(self, page: .settings, section: .general)
+        case .openSettings: ConfigurationWindowController.shared.show(self, route: .settings(.general))
         case .synchronize: synchronizeNow()
         }
     }

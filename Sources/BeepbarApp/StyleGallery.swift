@@ -11,6 +11,21 @@ import SwiftUI
 
 /// The prototype's sample data, as the plain models the components take.
 enum StyleGallerySamples {
+    /// A stand-in for a course picture, drawn in code (no file, no network, no real course image):
+    /// a diagonal gradient with a soft circle. Shows the `CourseTile` image case next to the
+    /// colour + abbreviation fallback used by the other tiles.
+    static var placeholderImage: Image {
+        let size = NSSize(width: 120, height: 120)
+        let ns = NSImage(size: size, flipped: false) { rect in
+            NSGradient(colors: [NSColor(srgbRed: 0.98, green: 0.62, blue: 0.30, alpha: 1), NSColor(srgbRed: 0.55, green: 0.25, blue: 0.75, alpha: 1)])?
+                .draw(in: rect, angle: 315)
+            NSColor.white.withAlphaComponent(0.35).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 52, y: 44, width: 84, height: 84)).fill()
+            return true
+        }
+        return Image(nsImage: ns)
+    }
+
     /// One lesson per element, like the prototype's `lv`: lessons up to `done` are watched fully
     /// except the `skipped` ones (1-based, left unfinished), `partial` (1-based lesson number ->
     /// 0...1) are started, `fresh` (1-based) are new.
@@ -131,12 +146,12 @@ struct StyleGalleryPanel: View {
             }
         }
         section(tr("Corsi: elenco", "Courses: list")) {
-            VStack(spacing: 10) { ForEach(StyleGallerySamples.courses.prefix(3)) { CourseTile(model: $0, variant: .list) } }
+            VStack(spacing: 10) { ForEach(Array(StyleGallerySamples.courses.prefix(3).enumerated()), id: \.offset) { index, course in CourseTile(model: course, variant: .list, image: index == 1 ? StyleGallerySamples.placeholderImage : nil) } }
         }
         section(tr("Corsi: griglia", "Courses: grid")) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(Array(StyleGallerySamples.courses.enumerated()), id: \.offset) { index, course in
-                    CourseTile(model: course, variant: .grid, progress: index == 3 ? .pie : .histogram)
+                    CourseTile(model: course, variant: .grid, progress: index == 3 ? .pie : .histogram, image: index == 1 ? StyleGallerySamples.placeholderImage : nil)
                 }
             }
         }

@@ -145,11 +145,16 @@ struct LessonProgressBar: View {
 
 // MARK: Course tile
 
-/// The square at the head of a course tile. The mockup shows the course's own picture; those do
-/// not exist in the app yet, so it shows the course colour with the abbreviation until they do.
+/// The square at the head of a course tile.
+/// - With `image` (the course's own picture, `.ci` in the mockup) the picture fills the square,
+///   clipped to the same rounded shape.
+/// - Without it (`nil`, the default) the tile shows the course colour with the abbreviation. This is
+///   the documented fallback, used while no picture is available or when loading one failed.
 struct CourseTileIcon: View {
     let abbreviation: String
     let hueIndex: Int
+    /// The course picture, or `nil` for the colour + abbreviation fallback.
+    var image: Image? = nil
     var size: CGFloat = 40
     var cornerRadius: CGFloat = BeepbarStyle.Radius.tile
     /// The grid card's `.nbg` count on the icon's corner; the list tile shows its count beside the name.
@@ -158,16 +163,23 @@ struct CourseTileIcon: View {
 
     var body: some View {
         let hue = CoursePalette.hues[hueIndex]
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
             .fill(hue.solid(for: scheme).color)
             .frame(width: size, height: size)
             .overlay {
-                Text(abbreviation)
-                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .bold))
-                    .foregroundStyle(hue.onSolid(for: scheme).color)
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-                    .padding(.horizontal, 3)
+                if let image {
+                    image.resizable().scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipShape(shape)
+                } else {
+                    Text(abbreviation)
+                        .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .bold))
+                        .foregroundStyle(hue.onSolid(for: scheme).color)
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                        .padding(.horizontal, 3)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if cornerCount > 0 { CornerCountBadge(count: cornerCount).offset(x: 5, y: -5) }
@@ -238,6 +250,10 @@ struct CourseTile: View {
     let model: CourseTileModel
     var variant: Variant = .list
     var progress: Progress = .histogram
+    /// The course's own picture, shown in the icon square of both variants. `nil` (the default) keeps
+    /// the course colour with the abbreviation, the documented fallback. Kept out of the model so
+    /// `CourseTileModel` stays plain, `Equatable` data.
+    var image: Image? = nil
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
@@ -263,7 +279,7 @@ struct CourseTile: View {
             switch variant {
             case .list:
                 HStack(spacing: BeepbarStyle.space(3)) {
-                    CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex)
+                    CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, image: image)
                     titleBlock(status: status)
                     Spacer(minLength: 0)
                     if model.newCount > 0 { CountBadge(count: model.newCount, style: .new).padding(.top, 12).frame(maxHeight: .infinity, alignment: .top) }
@@ -273,7 +289,7 @@ struct CourseTile: View {
             case .grid:
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
-                        CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, size: Self.metrics(for: .grid).icon, cornerRadius: Self.metrics(for: .grid).iconRadius, cornerCount: model.newCount)
+                        CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, image: image, size: Self.metrics(for: .grid).icon, cornerRadius: Self.metrics(for: .grid).iconRadius, cornerCount: model.newCount)
                         titleBlock(status: status, showsStatus: false, spacing: 1)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)

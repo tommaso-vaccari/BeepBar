@@ -150,7 +150,40 @@ struct LessonProgressBar: View {
 ///   clipped to the same rounded shape.
 /// - Without it (`nil`, the default) the tile shows the course colour with the abbreviation. This is
 ///   the documented fallback, used while no picture is available or when loading one failed.
+///
+/// The abbreviation is drawn whole or not at all (`fallbackLabelSize`), never cut to «N…»: a
+/// 18 pt tile once showed NAML that way in the sidebar (wave 1 fix, issue #337). It takes the
+/// type of the abbreviation chip (`.cab`: bold, tracking .02 em) at 10.5 pt, or smaller down to
+/// `minimumLabelSize` to fit; a tile too small for the whole abbreviation shows its colour alone,
+/// as the mockup's 20 pt sidebar tile (`.th`) carries no text beside the name.
 struct CourseTileIcon: View {
+    /// The `.cab` type size, the largest the label takes.
+    nonisolated static let labelSize: CGFloat = BeepbarStyle.TypeSize.badge
+    /// Below this the label is no longer legible, so the tile draws none.
+    nonisolated static let minimumLabelSize: CGFloat = 7.5
+    /// Room kept on each side of the label inside the tile.
+    nonisolated static let labelInset: CGFloat = 3
+
+    /// The point size at which `abbreviation` fits whole in a `size` pt tile, or `nil` when it
+    /// would have to go below `minimumLabelSize` (the tile then shows only its colour).
+    /// `width(text, pointSize)` measures the label; AppKit's measurement in the app.
+    nonisolated static func fallbackLabelSize(_ abbreviation: String, size: CGFloat,
+                                              width: (String, CGFloat) -> CGFloat = measuredWidth) -> CGFloat? {
+        guard !abbreviation.isEmpty else { return nil }
+        let room = size - 2 * labelInset
+        let natural = width(abbreviation, labelSize)
+        guard natural > 0 else { return nil }
+        let fitted = natural <= room ? labelSize : (labelSize * room / natural * 2).rounded(.down) / 2
+        return fitted >= minimumLabelSize ? fitted : nil
+    }
+
+    /// The label's width in its font (bold system, tracking .02 em), rounded up.
+    nonisolated static func measuredWidth(_ text: String, _ pointSize: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: pointSize, weight: .bold)
+        let attributed = NSAttributedString(string: text, attributes: [.font: font, .kern: pointSize * 0.02])
+        return ceil(attributed.size().width)
+    }
+
     let abbreviation: String
     let hueIndex: Int
     /// The course picture, or `nil` for the colour + abbreviation fallback.
@@ -159,6 +192,9 @@ struct CourseTileIcon: View {
     var cornerRadius: CGFloat = BeepbarStyle.Radius.tile
     /// The grid card's `.nbg` count on the icon's corner; the list tile shows its count beside the name.
     var cornerCount = 0
+    /// `false` where the abbreviation is already written beside the tile (the sidebar row), so
+    /// every row's tile looks alike instead of only the short abbreviations fitting.
+    var showsLabel = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -172,13 +208,15 @@ struct CourseTileIcon: View {
                     image.resizable().scaledToFill()
                         .frame(width: size, height: size)
                         .clipShape(shape)
-                } else {
+                } else if showsLabel, let labelSize = Self.fallbackLabelSize(abbreviation, size: size) {
+                    // `fixedSize` so the text is never cut: `fallbackLabelSize` chose a size at
+                    // which it fits whole.
                     Text(abbreviation)
-                        .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .bold))
+                        .font(BeepbarStyle.font(labelSize, .bold))
+                        .tracking(labelSize * 0.02)
                         .foregroundStyle(hue.onSolid(for: scheme).color)
-                        .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                        .padding(.horizontal, 3)
+                        .fixedSize()
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -434,6 +472,10 @@ struct CourseAbbreviationBadge: View {
             .font(BeepbarStyle.font(BeepbarStyle.TypeSize.badge, .bold))
             .tracking(0.2)
             .foregroundStyle(hue.badgeInk(for: scheme).color)
+            // Whole, never «N…» in a narrow column: the chip grows past its 50 pt minimum
+            // instead (`.cab` has no truncation; wave 1 fix, #337).
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .frame(minWidth: 50, minHeight: 18)
             .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.tiny, style: .continuous))

@@ -351,3 +351,30 @@ struct NewUIStyleTests {
         #expect(found.contains(LessonRow.watchlistActionLabel(isInWatchlist: false)), "found \(found)")
     }
 }
+
+extension NewUIStyleTests {
+    /// Wave 1 fix (#337): a course tile draws its abbreviation whole or not at all, never cut to
+    /// «N…» as NAML once was in an 18 pt sidebar tile. For the mockup's courses, at the grid's
+    /// 40 pt every label is drawn and fits inside the tile's insets; at the sidebar's 20 pt and at
+    /// 18 pt each one fits whole or is left out. Fails if the size stops shrinking to fit (NMPDE
+    /// overflows at 10.5 pt) or a label is kept at a size it cannot fit.
+    @Test func tileAbbreviationsAreNeverTruncated() {
+        let room = { (size: CGFloat) in size - 2 * CourseTileIcon.labelInset }
+        for abbreviation in ["NAML", "AMSC", "PC", "NMPDE", "QP"] {
+            let large = CourseTileIcon.fallbackLabelSize(abbreviation, size: 40)
+            #expect(large != nil, "\(abbreviation) is drawn on a 40 pt tile")
+            if let large {
+                #expect(CourseTileIcon.measuredWidth(abbreviation, large) <= room(40), "\(abbreviation) at \(large) pt")
+                #expect(large >= CourseTileIcon.minimumLabelSize && large <= CourseTileIcon.labelSize)
+            }
+            for size: CGFloat in [20, 18] {
+                if let small = CourseTileIcon.fallbackLabelSize(abbreviation, size: size) {
+                    #expect(CourseTileIcon.measuredWidth(abbreviation, small) <= room(size), "\(abbreviation) at \(small) pt in \(size) pt")
+                }
+            }
+        }
+        #expect(CourseTileIcon.fallbackLabelSize("PC", size: 40) == CourseTileIcon.labelSize, "short labels keep the .cab size")
+        #expect(CourseTileIcon.fallbackLabelSize("", size: 40) == nil)
+        #expect(CourseTileIcon.fallbackLabelSize("WIDE", size: 40, width: { _, _ in 400 }) == nil, "too wide even at the minimum: colour only")
+    }
+}

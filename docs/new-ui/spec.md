@@ -123,3 +123,4 @@ Change from today: ⌘2 was Activity and ⌘3 Watchlist; now ⌘2 Watchlist, ⌘
 - Known content immediately, refresh in the background; no work proportional to every element on each event.
 - AppKit callbacks: `nonisolated`, snapshot only, `Task { @MainActor in … }`.
 - Never change `AppLanguage.current` in tests.
+- **Window size** (owner decision, 3 Dec 2026): default = mockup `.win` 1280×820 pt; minimum = the smallest size where the full mockup chrome fits with no control dropped (value chosen and documented in wave 2); responsive between the minimum and full screen (`.win.fs`) following the `app.css` flex rules; saved frames below the minimum are raised to it.

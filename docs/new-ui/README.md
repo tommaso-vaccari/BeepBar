@@ -8,6 +8,7 @@ Work coordinated by the [plan](../new-ui-plan.md). Integration branch: `feature/
 | [`parity.md`](parity.md) | today's features → place in the mockup, and owner decisions | whoever touches a screen that replaces a page of today |
 | [`design/`](design/) | mockup source (single prototype + standalone boards + `boards.json`) | every agent, **only its slice's boards** |
 | `design/boards/*.webp` | reference images of the boards (2880×1800, WebP q92) | fidelity review |
+| [`orchestrator.md`](orchestrator.md) | loop protocol of the orchestrator session: state, pacing, authorizations | the orchestrator |
 | `briefs/<slice>.md` | each slice's brief, written by the main session | the slice's agent |
 
 ## Rules

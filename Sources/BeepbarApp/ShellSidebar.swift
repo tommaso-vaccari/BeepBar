@@ -166,15 +166,64 @@ struct ShellSidebar: View {
     }
 }
 
-/// The window's background (`--win` over a behind-window blur, `.win` in app.css): the panel
-/// floats over it and it shows around the panel and under the toolbar. One recipe on every
-/// macOS: the system's behind-window material, tinted with `--win` (translucent white or ink).
-/// macOS has no public way to give a window the mockup's backdrop-filter, and this is the
-/// closest the system draws on 14-15 and on 26-27 alike.
+/// The mockup's `--wall` (`.mac { background }`): the desktop the window floats over. Four
+/// elliptical radial gradients over a vertical two-stop base, light and dark. The `.win` is
+/// `--win` (28% see-through) over this, so the panel's glass and the window's tint show its
+/// colour: without it the window shows whatever the real desktop is, and the sidebar panel reads
+/// as an opaque grey (owner, #337). Values are app.css's; `DesignCSSParityTests` compares them.
+nonisolated enum ShellWall {
+    /// `radial-gradient(rx% ry% at cx% cy%, colour 0%, transparent fade%)`, all as fractions.
+    struct Layer: Equatable, Sendable {
+        let colour: ColorToken
+        let radius: CGSize
+        let centre: CGPoint
+        let fade: CGFloat
+    }
+
+    /// First is on top, as in the CSS.
+    static let layers: [Layer] = [
+        Layer(colour: ColorToken(light: RGBA(hex: 0xa3bdff), dark: RGBA(hex: 0x203f8a)), radius: CGSize(width: 0.7, height: 0.6), centre: CGPoint(x: 0.08, y: 0), fade: 0.62),
+        Layer(colour: ColorToken(light: RGBA(hex: 0xffc4a8), dark: RGBA(hex: 0x5e2a4f)), radius: CGSize(width: 0.6, height: 0.55), centre: CGPoint(x: 1, y: 0.08), fade: 0.6),
+        Layer(colour: ColorToken(light: RGBA(hex: 0xcbb8ff), dark: RGBA(hex: 0x2e2369)), radius: CGSize(width: 0.7, height: 0.7), centre: CGPoint(x: 0.7, y: 1), fade: 0.64),
+        Layer(colour: ColorToken(light: RGBA(hex: 0xa6e3d2), dark: RGBA(hex: 0x0f4a45)), radius: CGSize(width: 0.5, height: 0.5), centre: CGPoint(x: 0, y: 1), fade: 0.6),
+    ]
+    /// `linear-gradient(top, bottom)` underneath.
+    static let base = (top: ColorToken(light: RGBA(hex: 0xe9edf6), dark: RGBA(hex: 0x0c0f1d)),
+                       bottom: ColorToken(light: RGBA(hex: 0xeef0f6), dark: RGBA(hex: 0x0e0f1c)))
+}
+
+/// Draws `ShellWall` in the size it is given. A `Canvas`, so the ellipses are true radial
+/// gradients (a circle scaled by the two radii) and nothing animates: one draw per resize.
+private struct ShellWallView: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size)
+            context.fill(Path(rect), with: .linearGradient(
+                Gradient(colors: [ShellWall.base.top.value(for: scheme).color, ShellWall.base.bottom.value(for: scheme).color]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            for layer in ShellWall.layers.reversed() {
+                let solid = layer.colour.value(for: scheme)
+                var layerContext = context
+                layerContext.translateBy(x: size.width * layer.centre.x, y: size.height * layer.centre.y)
+                layerContext.scaleBy(x: size.width * layer.radius.width, y: size.height * layer.radius.height)
+                layerContext.fill(Path(CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(
+                    Gradient(stops: [.init(color: solid.color, location: 0), .init(color: solid.with(alpha: 0).color, location: layer.fade)]),
+                    center: .zero, startRadius: 0, endRadius: 1))
+            }
+        }
+    }
+}
+
+/// The window's background (`--win` over the wall, `.win` in app.css): the panel floats over it
+/// and it shows around the panel and under the toolbar. The mockup's `backdrop-filter` has no
+/// public equivalent for a window, so the wall it blurs is drawn here, under the tint, on every
+/// macOS: the same picture on 14-15 and on 26-27.
 struct ShellWindowBackground: View {
     var body: some View {
         ZStack {
-            BehindWindowMaterial()
+            ShellWallView()
             BeepbarStyle.Tokens.window.color
             // `.aura` is inside `.win`, above its background and below `.side` and `.main`.
             ShellAuraLayer()
@@ -447,19 +496,6 @@ private struct WindowVisibilityReader: NSViewRepresentable {
     }
 }
 
-/// `NSVisualEffectView` blending behind the window: what makes the window translucent.
-private struct BehindWindowMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.blendingMode = .behindWindow
-        view.material = .underWindowBackground
-        view.state = .followsWindowActiveState
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
-}
-
 /// The sidebar column's background: the window background (covering the system sidebar
 /// material) and the floating glass panel inset 8 pt from the window edges, radius 16.
 /// Liquid Glass tinted with `.lg`'s fill on macOS 26 and later; on 14-15 the same fill over
@@ -623,6 +659,8 @@ nonisolated enum ShellMetrics {
     static let badgeTextSize: CGFloat = 11
     static let badgeWarningInk = RGBA(hex: 0x2a1a00)
     static let badgeNewInkDark = RGBA(hex: 0x06162b)
+    /// `.th`'s inner ring: black at .16, in light and dark.
+    static let tileRing = RGBA.black(0.16)
     // `.th`
     static let tileSize: CGFloat = 20
     static let tileRadius: CGFloat = 6
@@ -662,6 +700,13 @@ private struct SidebarCourseRow: View, Equatable {
     var dimmed = false
     var selected = false
 
+    /// `.th`'s `inset 0 0 0 .5px rgba(0,0,0,.16)`, on the course tile and on the unsynced one (`.th.off`).
+    private var tileRing: some View {
+        RoundedRectangle(cornerRadius: ShellMetrics.tileRadius, style: .continuous)
+            .strokeBorder(ShellMetrics.tileRing.color, lineWidth: BeepbarStyle.hairline)
+            .frame(width: ShellMetrics.tileSize, height: ShellMetrics.tileSize)
+    }
+
     var body: some View {
 #if DEBUG
         let _ = RecordingsPageProbes.sidebarRow?(course.abbreviation, "\(course.newCount)")
@@ -676,11 +721,13 @@ private struct SidebarCourseRow: View, Equatable {
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .frame(width: ShellMetrics.tileSize, height: ShellMetrics.tileSize)
                     .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: ShellMetrics.tileRadius, style: .continuous))
+                    .overlay(tileRing)
             } else {
                 // The mockup's 20 pt `.th` holds the course picture; without one the tile
                 // shows its colour and the abbreviation's initial (the whole abbreviation
                 // was cut to «N…» at this size, issue #337; it is written beside the tile).
                 CourseTileIcon(abbreviation: String(course.abbreviation.prefix(1)), hueIndex: course.hueIndex, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius)
+                    .overlay(tileRing)
             }
             Text(dimmed ? course.name : course.abbreviation)
                 .font(.system(size: BeepbarStyle.TypeSize.body, weight: selected ? .semibold : .regular))
@@ -712,7 +759,7 @@ struct ShellSyncLine: View {
             }
             Text(presentation.line)
                 .font(.system(size: fontSize))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color) // `.who small`, `.stt span`: `--sec`
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
@@ -737,9 +784,42 @@ enum GlassChromeKind: Equatable {
     case floating
     /// Menus and popovers (`.lgm`): more opaque, so text stays readable over any content.
     case menu
-    /// The sidebar panel (`.side.lg`): floating glass tinted with the mockup's `.lg` fill
-    /// (`BeepbarStyle.Tokens.panel`), so it reads lighter than the window behind it.
+    /// The sidebar panel (`.side.lg`): the mockup's `.lg` fill and edges drawn as the CSS gives
+    /// them (`MockupPanelSurface`). System Liquid Glass drew it as an opaque grey, not the light
+    /// translucent panel with the window's aura showing through (owner, #337).
     case panel
+}
+
+/// `.lg` for the sidebar panel: `--glass` (a vertical two-stop gradient) over what is behind it,
+/// the top highlight `inset 0 1px 0 --spec`, the bottom and edge lines in `--spec-2`, and the
+/// `--rim` hairline. The blur and saturation of `backdrop-filter` are not drawn: the aura and the
+/// wall behind the panel are already smooth, so they would change nothing. The drop shadow
+/// (`0 10px 28px -14px`, mostly under the 8 pt window margin) is not drawn either.
+private struct MockupPanelSurface: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let hair = BeepbarStyle.hairline
+        content
+            .background(LinearGradient(colors: [BeepbarStyle.Tokens.glassStart.color, BeepbarStyle.Tokens.glassEnd.color], startPoint: .top, endPoint: .bottom), in: shape)
+            .overlay(shape.strokeBorder(BeepbarStyle.Tokens.spec2.color, lineWidth: hair))
+            .overlay(edge(shape, colour: BeepbarStyle.Tokens.spec.color, y: 1))
+            .overlay(edge(shape, colour: BeepbarStyle.Tokens.spec2.color, y: -hair))
+            .overlay(shape.inset(by: -hair / 2).strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: hair))
+    }
+
+    /// `inset 0 y 0 colour`: the band of the shape that the shape shifted by `y` leaves uncovered.
+    private func edge(_ shape: RoundedRectangle, colour: Color, y: CGFloat) -> some View {
+        shape.fill(colour)
+            .mask {
+                shape.fill(.black)
+                    .overlay { shape.fill(.black).offset(y: y).blendMode(.destinationOut) }
+                    .compositingGroup()
+            }
+            .allowsHitTesting(false)
+    }
 }
 
 /// The one glass mechanism of the app (the sidebar's controls and the new style's bars, toast and
@@ -755,6 +835,11 @@ struct GlassChrome: ViewModifier {
     var kind: GlassChromeKind = .control
     var padding: CGFloat = 0
 
+    private var panelRadius: CGFloat {
+        if case .radius(let radius) = shape { return radius }
+        return 12
+    }
+
     init(shape: GlassChromeShape, kind: GlassChromeKind = .control, padding: CGFloat = 0) {
         self.shape = shape
         self.kind = kind
@@ -762,10 +847,12 @@ struct GlassChrome: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
+        if kind == .panel {
+            // The sidebar panel is the mockup's `.lg` recipe drawn as it is, on every macOS (below).
+            content.padding(padding).modifier(MockupPanelSurface(radius: panelRadius))
+        } else if #available(macOS 26, *) {
             let glass: Glass = switch kind {
-            case .control: .regular.interactive()
-            case .panel: .regular.tint(BeepbarStyle.Tokens.panel.color)
+            case .control, .panel: .regular.interactive()
             case .floating, .menu: .regular
             }
             switch shape {
@@ -784,10 +871,7 @@ struct GlassChrome: ViewModifier {
                 case .radius(let radius): content.padding(padding).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
                 }
             case .panel:
-                switch shape {
-                case .radius(let radius): content.padding(padding).background(BeepbarStyle.Tokens.panel.color, in: RoundedRectangle(cornerRadius: radius, style: .continuous)).modifier(FallbackGlassRect(radius: radius, material: .thinMaterial))
-                default: content.padding(padding).modifier(FallbackGlassRect(radius: 12, material: .thinMaterial))
-                }
+                content.padding(padding)
             case .floating, .menu:
                 let material: Material = kind == .menu ? .thickMaterial : .regularMaterial
                 switch shape {
@@ -881,6 +965,7 @@ struct AccountFooter: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(signedIn ? name : tr("Non connesso", "Not signed in"))
                     .font(.system(size: ShellMetrics.accountNameSize, weight: .semibold))
+                    .foregroundStyle(BeepbarStyle.Tokens.label.color) // `.who b` inherits `--label`
                     .lineLimit(1)
                 if signedIn { ShellSyncLine(presentation: presentation) }
             }

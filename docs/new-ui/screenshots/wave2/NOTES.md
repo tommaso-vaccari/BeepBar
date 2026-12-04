@@ -106,7 +106,7 @@ Each line below names a shell element. ✓ means it matches the board; Δ is a r
 
 **Window**
 - ✓ **Default size:** 1280 × 820 pt, the `.win` size.
-- ✓ **Background:** translucent `--win` (rgba 246,246,250,.72 light; 22,22,30,.74 dark) over the behind-window blur. This is `ShellWindowBackground`, an `NSVisualEffectView` blending behind the window, tinted with `BeepbarStyle.Tokens.window`. macOS 14–15 draw the same recipe: the material is a system one there too, so no separate fallback is needed.
+- ✓ **Background:** `--win` (rgba 246,246,250,.72 light; 22,22,30,.74 dark) over `--wall`, the mockup's four radial gradients on a two-stop base (`ShellWall`, drawn by `ShellWindowBackground`; `DesignCSSParityTests.windowWallIsTheMacWall` compares every stop). The behind-window blur was dropped: it showed the real desktop, which made the panel read as grey. The same picture on macOS 14–15 and 26–27.
 - ✓ **Corner radius:** 18 pt. macOS draws it and AppKit has no public API to set it, so it is measured instead: the first opaque pixel on the top row of `home-light` is 35 px from the corner at 2×, about 17.5 pt, the mockup's `.win` radius of 18 pt.
 - ✓ **Aura** (`.aura`): four blurred blobs (`.b1`–`.b4`, blur 70, opacity .78 light and .55 dark: app.css overrides its first .6 with .78) inside the window, above `--win` and below the sidebar panel and the page. They drift with `@keyframes drift` (42/51/47/58 s, delays 0/−14/−7/−21 s, alternate). On a course page `--a1` and `--a2` take the course colour, as the prototype's `aura` binding does, with a 0.6 s transition. `ShellAura` holds the values and `DesignCSSParityTests.auraMatchesTheDesign` compares them.
   - Quiet at rest: the drift runs only while macOS reports the window visible (not occluded, miniaturised, ordered out or closed) and Reduce Motion is off; otherwise no timeline exists, so nothing ticks. `ShellAuraTests` counts the timeline's renders in each case. The harness window is reported occluded, so the captures show the still pose.
@@ -115,14 +115,15 @@ Each line below names a shell element. ✓ means it matches the board; Δ is a r
 
 **Sidebar**
 - ✓ **Floating panel:** 248 pt column (232 pt panel plus 8 pt of window on each side), inset 8 pt left, top and bottom, radius 16. It is drawn by `ShellSidebarPanel` because the system sidebar on macOS 26–27 is flush with the window edge.
-  - macOS 26 and later: Liquid Glass tinted with the `.lg` fill (`Tokens.panel`).
-  - macOS 14–15: the same fill over the thin material, with the hairline rim and the drop shadow (`GlassChrome` `.panel`).
+  - The glass is the `.lg` recipe drawn as the CSS gives it, on every macOS (`MockupPanelSurface`): `--glass` (white .66 to .44 light, (86,86,104,.5) to (44,44,56,.44) dark) over the window, the `--spec` top highlight, the `--spec-2` edge lines and the `--rim` hairline. System Liquid Glass drew an opaque grey and hid the aura (owner, #337). Not drawn: `backdrop-filter` (the aura and wall behind are already smooth) and the 28 pt drop shadow (`-14px` spread, under the 8 pt margin).
 - ✓ **Traffic lights** inside the panel, top left.
 - ✓ **Rows** (`.it`): BeepBar's own rows, not a system list (Codex round 3 P2: the list's insets put Home 8 pt and «Corsi» 12 pt low and the headers 4 pt left, with oversized symbols). The first row starts 44 pt from the window's top (`.side` 8 + padding 10 + `.lights` 26) and 16 pt from its left; rows are 32 pt with 8 pt padding and radius 8, 16 pt monochrome symbols, 8 pt gap. `ShellGeometryTests.sidebarRowsAndHeadersSitWhereTheBoardHasThem` measures them in the window. Sections are Home, Watchlist and Novità; Novità carries the amber `.bdg.w` badge for choices to resolve plus the plain count of changes (the board's «3 9»), and the Watchlist shows its count.
 - ✓ **Section headers** «Corsi» and «Non sincronizzati» (`.sh`): 28 pt tall, text 8 pt from the top and sides, 11 pt semibold, secondary.
 - ✓ **Selection** (`.it.on`): `--sel-strong` fill, semibold text and the label colour on the symbol; `--fill` under the pointer. Rows are reached by click and ⌘1–⌘n.
 - ✓ **No sidebar button,** as on the board. The Vista menu's «Mostra/Nascondi barra laterale» (⌃⌘S) collapses and reopens it.
-- ✓ **Course rows:** a 20 pt tile with radius 6, the abbreviation, and a blue `.bdg.n` badge with the count of new files.
+- ✓ **Course rows:** a 20 pt tile with radius 6 and its `.th` ring (inset .5 pt black .16), the abbreviation, and a blue `.bdg.n` badge with the count of new files.
+- ✓ **Colours** (`DesignCSSParityTests.sidebarColoursAreTheSidebarRules`, `sidebarPanelGlassIsTheLgRecipe`): row text `--label`; symbols, section headers, plain counts and unsynced names `--sec`; selected row `--sel-strong`; blue badge `--new` with white (dark: #06162b) text; amber badge `--warn` with #2a1a00; unsynced tile `--fill-2` with a `--sec` crossed cloud; account name `--label`, its sync line `--sec`, separator `--hair`. Light and dark compared side by side in `fidelity/`.
+- Δ **Course tiles** show the course colour and the initial, not the boards' artwork: the pictures are not available offline.
 - ✓ **«Non sincronizzati» listed open,** with the crossed-cloud `.th.off` tile and the full course name. It used to be a folded «Non sincronizzati 2» line; `ShellGeometryTests.unsyncedCoursesAreListedOpen` guards the change.
 - ✓ **Account footer** (`.acct`):
   - a hairline on top;

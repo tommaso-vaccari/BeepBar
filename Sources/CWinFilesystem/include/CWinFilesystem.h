@@ -7,6 +7,7 @@ typedef struct {
     uint32_t volume;
     uint64_t index;
     int32_t directory;
+    int32_t created;
 } beepbar_ntfs_identity;
 
 enum {

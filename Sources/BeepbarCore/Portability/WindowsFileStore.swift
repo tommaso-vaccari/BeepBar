@@ -99,26 +99,27 @@ public actor FileStore {
     }
 
     public func topLevelDirectoryIdentity(_ name: String) throws -> DirectoryIdentity? {
-        guard let entry = try topLevelEntry(name) else { return nil }
+        guard let entry = try rootDirectory.entry(at: topLevelPath(name)) else { return nil }
         guard entry.isDirectory else { throw FileStoreError.ioFailure }
         return entry.identity
     }
 
     public func ensureTopLevelDirectory(_ name: String) throws -> (identity: DirectoryIdentity, created: Bool) {
-        throw FileStoreError.unsupported
+        let directory = try rootDirectory.ensureDirectory(topLevelPath(name))
+        return (directory.identity, directory.created)
     }
 
     public func topLevelDirectoryState(_ name: String) throws -> TopLevelDirectoryState {
-        guard let entry = try topLevelEntry(name) else { return .missing }
+        guard let entry = try rootDirectory.entry(at: topLevelPath(name)) else { return .missing }
         return entry.isDirectory ? .directory : .other
     }
 
-    private func topLevelEntry(_ name: String) throws -> WindowsNTFSRoot.Entry? {
+    private func topLevelPath(_ name: String) throws -> RelativePath {
         guard !ReservedNamespace.isReservedTopLevelName(name), let path = try? RelativePath(name),
               path.components.count == 1, path.value.utf16.elementsEqual(name.utf16) else {
             throw FileStoreError.invalidStage
         }
-        return try rootDirectory.entry(at: path)
+        return path
     }
 
     public func createStage() throws -> StageHandle {

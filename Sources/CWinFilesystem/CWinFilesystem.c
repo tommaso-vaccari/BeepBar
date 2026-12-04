@@ -29,6 +29,7 @@ enum {
     nt_directory_file = 0x1,
     nt_open = 1,
     nt_create = 2,
+    nt_result_created = 2,
     nt_open_if = 3,
     nt_rename_information = 10,
     nt_write_through = 0x2,
@@ -112,6 +113,34 @@ static BOOL valid_leaf(const uint16_t *name, uint16_t length) {
         }
     }
     return TRUE;
+}
+
+// Compare with the opened object's actual basename. A DOS short alias (including a custom
+// alias without a tilde) must not bypass the Swift reserved-name or destination checks.
+static BOOL has_requested_name(HANDLE handle, const uint16_t *name, uint16_t length) {
+    WCHAR local[512];
+    WCHAR *path = local;
+    DWORD capacity = sizeof(local) / sizeof(local[0]);
+    DWORD flags = FILE_NAME_NORMALIZED | VOLUME_NAME_NT;
+    DWORD count = GetFinalPathNameByHandleW(handle, path, capacity, flags);
+    if (count >= capacity) {
+        capacity = count;
+        path = LocalAlloc(LMEM_FIXED, (SIZE_T)capacity * sizeof(WCHAR));
+        if (!path) {
+            return FALSE;
+        }
+        count = GetFinalPathNameByHandleW(handle, path, capacity, flags);
+    }
+
+    BOOL matches = FALSE;
+    if (count > 0 && count < capacity) {
+        const WCHAR *leaf = wcsrchr(path, L'\\');
+        matches = leaf && CompareStringOrdinal(leaf + 1, -1, (LPCWSTR)name, length, TRUE) == CSTR_EQUAL;
+    }
+    if (path != local) {
+        LocalFree(path);
+    }
+    return matches;
 }
 
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
@@ -199,6 +228,11 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     if (inspected != BEEPBAR_NTFS_OK) {
         CloseHandle(entry);
         return inspected;
+    }
+    identity->created = result.Information == nt_result_created;
+    if (!identity->created && !has_requested_name(entry, name, length)) {
+        CloseHandle(entry);
+        return BEEPBAR_NTFS_IO;
     }
     *child = entry;
     return BEEPBAR_NTFS_OK;

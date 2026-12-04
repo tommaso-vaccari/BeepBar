@@ -22,10 +22,10 @@ import BeepbarCore
     private func fit(height: CGFloat) {
         guard let window, height > 0 else { return }
         let target = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: height + SettingsScreen.titleBarHeight))
-        guard abs(window.frame.height - target.height) > 0.5 else { return }
+        guard abs(window.frame.height - target.height) > 0.5 || abs(window.frame.width - target.width) > 0.5 else { return }
         var frame = window.frame
         frame.origin.y += frame.height - target.height
-        frame.size.height = target.height
+        frame.size = NSSize(width: target.width, height: target.height)
         window.setFrame(frame, display: true)
     }
 
@@ -33,7 +33,6 @@ import BeepbarCore
     func writePreviewSnapshot(to path: String) {
         guard let view = window?.contentView?.superview ?? window?.contentView else { return }
         let bounds = view.bounds
-        fputs("settings-window-frame \(window?.frame ?? .zero) content \(bounds)\n", stderr)
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2), pixelsHigh: Int(bounds.height * 2),
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
@@ -668,3 +667,18 @@ struct SessionDeletionWarning: View {
         }
     }
 }
+
+#if DEBUG
+// One preview per board of slice 3h (#345): the sample controller, no real account or network.
+@MainActor private func settingsBoard(_ tab: SettingsTab) -> some View {
+    let model = SettingsScreenModel()
+    model.tab = tab
+    return SettingsScreen(authentication: ShellPreview.sampleController(), model: model)
+}
+#Preview("AppSettings") { settingsBoard(.general) }
+#Preview("AppSettingsDark") { settingsBoard(.general).preferredColorScheme(.dark) }
+#Preview("AppSettingsSync") { settingsBoard(.sync) }
+#Preview("AppSettingsLessons dark") { settingsBoard(.lessons).preferredColorScheme(.dark) }
+#Preview("AppSettingsAccount") { settingsBoard(.account) }
+#Preview("AppSettingsAdvanced") { settingsBoard(.advanced) }
+#endif

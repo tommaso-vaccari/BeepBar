@@ -267,9 +267,17 @@ private struct ShellWallView: View {
 /// and it shows around the panel and under the toolbar. The mockup's `backdrop-filter` has no
 /// public equivalent for a window, so the wall it blurs is drawn here, under the tint, on every
 /// macOS: the same picture on 14-15 and on 26-27.
+///
+/// `reportingSizeTo` is the window-size model the shell fills (`ShellWindowSizeModel`): the size
+/// is measured on the backdrop *inside* `ignoresSafeArea`, so it is the whole window's. Measured
+/// from outside, SwiftUI reports the size without the safe area, 52 pt short under the toolbar,
+/// and everything drawn at that size left a pale band along the bottom of the page (#337).
 struct ShellWindowBackground: View {
+    var reportingSizeTo: ShellWindowSizeModel?
+
     var body: some View {
-        ShellBackdrop()
+        ShellBackdrop(probe: "backdrop-window")
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { reportingSizeTo?.size = $0 }
             .ignoresSafeArea()
             .accessibilityHidden(true)
     }
@@ -289,6 +297,8 @@ struct ShellWindowBackground: View {
 struct ShellBackdrop: View {
     @Environment(\.shellWindowSize) private var windowSizeModel
     var bleed: CGFloat = 0
+    /// DEBUG only: the name under which the stack's frame is recorded (`SidebarProbes.frames`).
+    var probe: String?
 
     var body: some View {
         GeometryReader { proxy in
@@ -301,6 +311,9 @@ struct ShellBackdrop: View {
                 if bleed > 0 { ShellWallEdge().frame(width: area.width, height: area.height) }
                 ShellBackdropStack()
                     .frame(width: window.width, height: window.height)
+#if DEBUG
+                    .modifier(SidebarProbe(name: probe))
+#endif
                     .offset(x: bleed - shift.x, y: bleed - shift.y)
             }
             .frame(width: area.width, height: area.height, alignment: .topLeading)

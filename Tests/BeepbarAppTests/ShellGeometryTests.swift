@@ -25,21 +25,19 @@ extension ProbeHostedUI {
                 #expect(MeasuredShell.views(in: splitView).contains { $0 is NSGlassEffectView })
             }
             try shell.clickToggle()
-            try await shell.settle { sidebar.isCollapsed }
-            #expect(sidebar.isCollapsed)
+            try await requireSidebar(collapsed: true)
             let restore = try #require(shell.toggle)
             #expect(!restore.isHiddenOrHasHiddenAncestor)
             try shell.clickToggle()
-            try await shell.settle { !sidebar.isCollapsed }
-            #expect(!sidebar.isCollapsed)
+            try await requireSidebar(collapsed: false)
 
             for collapsed in [true, false] {
+                shell.window.makeKeyAndOrderFront(nil)
                 let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control, .command],
                                                          timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
                                                          characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
-                #expect(shell.window.performKeyEquivalent(with: event))
-                try await shell.settle { sidebar.isCollapsed == collapsed }
-                #expect(sidebar.isCollapsed == collapsed)
+                try #require(shell.window.performKeyEquivalent(with: event))
+                try await requireSidebar(collapsed: collapsed)
             }
 
             // AppKit owns divider collapse. The same toolbar item must be able to reopen it.
@@ -52,6 +50,15 @@ extension ProbeHostedUI {
             shell.router.go(.activity)
             try await shell.settle { shell.window.title == "Attività" && shell.toggle != nil }
             #expect(shell.toggle != nil, "the toggle must survive a page without SwiftUI toolbar actions")
+
+            func requireSidebar(collapsed: Bool) async throws {
+                // AppKit updates the item and SwiftUI writes back its binding separately.
+                // The next shortcut reads the binding, so wait for both before sending it.
+                var routerIsCollapsed: Bool { shell.router.columnVisibility == .detailOnly }
+                try await shell.settle { sidebar.isCollapsed == collapsed && routerIsCollapsed == collapsed }
+                try #require(sidebar.isCollapsed == collapsed, "native sidebar should be \(collapsed ? "collapsed" : "expanded")")
+                try #require(routerIsCollapsed == collapsed, "the router should agree with the native sidebar")
+            }
         }
 
         /// The first launch hosts onboarding in the window and the shell replaces it in the same

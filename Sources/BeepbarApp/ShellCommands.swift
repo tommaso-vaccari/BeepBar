@@ -587,7 +587,7 @@ enum ShellMenuCatalog {
         let showsRecordings = recordings?.isEnabled ?? false
         let courses = ShellLiveState.groups(authentication).synced
         let synced = Set(courses.map(\.id))
-        let page = hasWindow ? ShellPage.shown(router.page, syncedCourseIDs: synced, showsRecordings: showsRecordings) : nil
+        let page = hasWindow ? ShellPage.shown(router.page, syncedCourseIDs: synced, showsRecordings: showsRecordings, lectureOwner: authentication.recordingsIfCreated?.manualLessonOwner) : nil
         let selectedFile = menuSelection(page: page, activitySelection: router.selectedActivityFile)
         return MenuCommandContext(
             hasWindow: hasWindow, needsOnboarding: authentication.needsOnboarding, page: page, courses: courses,

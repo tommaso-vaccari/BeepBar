@@ -262,6 +262,10 @@ struct RecordingsListing: Equatable {
     private let fetchProfileEmail: @MainActor () async -> String?
     /// Created by the first Play that has a stream, never earlier.
     private var player: RecordingPlaying?
+    /// Presentation access only; never creates a player or replaces its playback callbacks.
+    @Published private(set) var lecturePlayer: RecordingPlayerController?
+    /// Presentation notification only, including Next from fullscreen; no playback callback is replaced.
+    @Published private(set) var presentedLecture: LectureRoute?
     /// The lectures whose reports are still accepted, by recording id. Filled before a `play` (the
     /// lecture it replaces reports inside that call) and cut down to the new lecture right after;
     /// emptied before the player is closed for an identity change, so the close's last report is
@@ -2237,6 +2241,13 @@ struct RecordingsListing: Equatable {
         playbackMetadata = (recording.id, metadata)
         player.play(played.url, title: recording.title.isEmpty ? (stream.title ?? "") : recording.title, cookies: [], startAt: startAt, recordingID: recording.id, metadata: metadata)
         pendingPlayID = nil
+        if let native = player as? RecordingPlayerController {
+            let preferred: Int64? = if case .course(let id) = study.destination { id } else { nil }
+            let route = LectureRoute.make(recording: recording, preferredID: preferred, courses: courses(), manual: manualLessons, owner: manualLessonOwner)
+            presentedLecture = route
+            let model = lectureModel(for: route)
+            native.configureLectureFullscreen(recordings: self, model: model)
+        }
         publishAudioState()
         nowPlaying = nowPlaying.filter { $0.key == recording.id }
         recoveredLectures = recoveredLectures.intersection(nowPlaying.keys)
@@ -2291,6 +2302,7 @@ struct RecordingsListing: Equatable {
             self?.playerClosed(id: id)
         }
         self.player = player
+        lecturePlayer = player as? RecordingPlayerController
         return player
     }
 
@@ -4118,5 +4130,21 @@ struct RecordingsListing: Equatable {
     /// file from outside the vault.
     func settleSessionFile() async {
         await vault.settle()
+    }
+}
+
+extension RecordingsController {
+    /// A snapshot of already-loaded data only. Reading this never queues a listing or touches
+    /// the filesystem; a course's linked Webex rows use its Moodle ID, not their archive code.
+    func lectureModel(for route: LectureRoute) -> LectureModel {
+        let loadedCourses = courses()
+        let course = loadedCourses.first { $0.id == route.courseID }
+        let archive = course.flatMap(RecmanCourseKey.init(course:)).flatMap { listings[$0]?.recordings } ?? []
+        let linked = route.courseID.map { manualLessons.recordings(courseID: $0) } ?? []
+        let name = course?.displayName ?? ""
+        let hues = CoursePalette.resolve(courseIDs: loadedCourses.map(\.id)).indices
+        return .make(recording: route.recording, courseName: name, abbreviation: CourseAbbreviation.make(name),
+                     hueIndex: route.courseID.flatMap { hues[$0] } ?? 0,
+                     lessons: LectureRoute.scope(recording: route.recording, courseID: route.courseID, archive: archive, linked: linked))
     }
 }

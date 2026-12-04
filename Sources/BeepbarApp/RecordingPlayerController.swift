@@ -368,6 +368,9 @@ enum RecordingPlayerError: Error {
     private(set) var window: NSWindow?
     /// The `AVPlayerView`, typed as `NSView` because AVKit is loaded at runtime.
     private(set) var playerView: NSView?
+    /// Presentation-only fullscreen chrome. AVKit remains in its original window and hierarchy.
+    var makeLectureFullscreenOverlay: (@MainActor () -> NSView)?
+    weak var lectureFullscreenOverlay: NSView?
     private(set) var player: AVPlayer?
     /// The speed menu in the title bar; internal so tests can drive it.
     private(set) var speedPopUp: NSPopUpButton?

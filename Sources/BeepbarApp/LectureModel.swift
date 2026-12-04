@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import BeepbarCore
 
 /// Value-only lecture header and neighbours. Input is the loaded course list, never a search
@@ -145,5 +146,54 @@ nonisolated enum LectureWatchlistPolicy {
     static func canToggle(_ recording: RecmanRecording, manual: ManualWebexLessons, canEditManual: Bool) -> Bool {
         guard ManualWebexLesson.isManual(recording) else { return true }
         return canEditManual && manual.lesson(id: recording.id)?.courseID != nil
+    }
+}
+
+/// A shell route retains the selected value, not a row index in a filtered search result.
+/// Moodle ID disambiguates courses sharing the same archive; unassigned links stay singletons.
+nonisolated struct LectureRoute: Hashable, Sendable {
+    let recording: RecmanRecording
+    let courseID: Int64?
+    var owner: Int? = nil
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        RecordingsStudyState.identity(lhs.recording) == RecordingsStudyState.identity(rhs.recording) && lhs.courseID == rhs.courseID && lhs.owner == rhs.owner
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(RecordingsStudyState.identity(recording))
+        hasher.combine(courseID)
+        hasher.combine(owner)
+    }
+
+    static func make(recording: RecmanRecording, preferredID: Int64?, courses: [RemoteCourseSummary], manual: ManualWebexLessons, owner: Int? = nil) -> Self {
+        let id: Int64?
+        if ManualWebexLesson.isManual(recording) {
+            id = manual.lesson(id: recording.id)?.courseID
+        } else {
+            id = RecordingsController.playbackCourse(for: recording, preferredID: preferredID, in: courses)?.id
+        }
+        return Self(recording: recording, courseID: id, owner: owner)
+    }
+
+    /// Only the selected course's loaded archive and linked rows participate. A missing selected
+    /// row (e.g. an old bookmark) remains playable without inventing a neighbour in another course.
+    static func scope(recording: RecmanRecording, courseID: Int64?, archive: [RecmanRecording], linked: [RecmanRecording]) -> [RecmanRecording] {
+        guard courseID != nil else { return [recording] }
+        var identities = Set<String>()
+        return (archive + linked + [recording]).filter { identities.insert(RecordingsStudyState.identity($0)).inserted }
+    }
+}
+
+/// The two additive board commands take priority only while Lecture fullscreen chrome exists.
+/// All other chords, including unshifted F, keep today's native parser and repeat policy.
+nonisolated enum LectureStudyShortcut: Equatable {
+    case done, watchlist
+
+    static func resolve(key: String?, modifiers: NSEvent.ModifierFlags) -> Self? {
+        let chord = modifiers.intersection([.command, .shift, .control, .option])
+        if key?.lowercased() == "f", chord == .shift { return .done }
+        if key?.lowercased() == "d", chord == .command { return .watchlist }
+        return nil
     }
 }

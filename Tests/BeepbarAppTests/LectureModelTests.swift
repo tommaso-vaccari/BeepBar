@@ -270,3 +270,107 @@ struct LectureModelTests {
     }
 }
 #endif
+
+/// Routing tests use values and the actual router, never synthetic gestures or Text accessibility.
+struct LectureRoutingTests {
+    private func recording(_ id: String) -> RecmanRecording {
+        RecmanRecording(id: id, courseCode: "054321", academicYear: 2026, title: id,
+                        recordedAt: .distantPast, kind: "", duration: "60 min", size: nil,
+                        previewURL: URL(string: "https://example.invalid/\(id)")!)
+    }
+
+    /// Hidden courses remain playable from Watchlist, but routes cannot return after account change.
+    @Test @MainActor func lectureRouteKeepsSelectionAndBackHistory() {
+        let router = ShellRouter()
+        let route = LectureRoute(recording: recording("selected"), courseID: 101, owner: 42)
+        router.go(.watchlist)
+        router.go(.lecture(route))
+        #expect(router.page == .lecture(route))
+        #expect(ShellPage.shown(router.page, syncedCourseIDs: [], showsRecordings: true, lectureOwner: 42) == .lecture(route))
+        #expect(ShellPage.shown(router.page, syncedCourseIDs: [101], showsRecordings: true, lectureOwner: 43) == .home)
+        #expect(ShellPage.shown(router.page, syncedCourseIDs: [101], showsRecordings: false, lectureOwner: 42) == .home)
+        router.back()
+        #expect(router.page == .watchlist)
+    }
+
+    /// Scope is one Moodle course; an unassigned Webex lesson ignores every supplied list.
+    @Test func scopeIncludesLinkedRowsAndDeduplicatesSelection() {
+        let selected = recording("selected"), linked = recording("linked")
+        #expect(LectureRoute.scope(recording: selected, courseID: 101, archive: [selected], linked: [linked, selected]) == [selected, linked])
+        #expect(LectureRoute.scope(recording: linked, courseID: nil, archive: [selected], linked: [selected]) == [linked])
+    }
+
+    /// Study chords must beat the legacy F parser only while the board handler is installed.
+    @Test func fullscreenStudyChordsDoNotConsumeNativeShortcuts() {
+        #expect(LectureStudyShortcut.resolve(key: "F", modifiers: .shift) == .done)
+        #expect(LectureStudyShortcut.resolve(key: "d", modifiers: .command) == .watchlist)
+        #expect(LectureStudyShortcut.resolve(key: "f", modifiers: []) == nil)
+        #expect(LectureStudyShortcut.resolve(key: "+", modifiers: .command) == nil)
+        #expect(LectureStudyShortcut.resolve(key: "f", modifiers: [.control, .shift]) == nil)
+    }
+}
+
+extension LecturePlayerLifetimeTests {
+    /// Page and fullscreen observe the very same native player. Starting twice is idempotent;
+    /// hiding either releases only its token, and callbacks remain owned by Recordings.
+    @Test func presentationsReuseNativePlayerAndStopIndependently() {
+        let avPlayer = CountingPlayer()
+        var made = 0
+        var reported: [String] = []
+        let controller = RecordingPlayerController(present: { _ in }, makePlayerView: { FakePlayerView() },
+            makePlayer: { made += 1; return avPlayer },
+            activationPolicy: ActivationPolicyControl(current: { .accessory }, set: { _ in }),
+            frameAutosaveName: nil, defaults: PlayerTestDefaults.throwaway(), nowPlaying: SilentNowPlaying())
+        controller.onProgress = { id, _, _ in reported.append(id) }
+        controller.play(URL(fileURLWithPath: "/nonexistent-lecture-fixture.m3u8"), title: "Fixture", cookies: [], startAt: nil, recordingID: "fixture", metadata: nil)
+        defer { controller.close() }
+        let page = LecturePlayerPresentation(controller: controller, recordingID: "fixture")
+        let fullscreen = LecturePlayerPresentation(controller: controller, recordingID: "fixture")
+        let baseline = avPlayer.active
+        page.start(); page.start()
+        #expect(avPlayer.active == baseline + 1)
+        fullscreen.start()
+        #expect(avPlayer.active == baseline + 2)
+        #expect(controller.player === avPlayer)
+        #expect(made == 1)
+        fullscreen.stop(); fullscreen.stop()
+        #expect(avPlayer.active == baseline + 1)
+        page.stop()
+        #expect(avPlayer.active == baseline)
+        controller.onProgress?("still-owned", 0, nil)
+        #expect(reported == ["still-owned"])
+    }
+}
+
+extension LectureRoutingTests {
+    /// Archive twins require the selected Moodle ID; manual lessons use saved assignment even
+    /// when their reserved archive fields cannot match any course. No assignment means singleton.
+    @Test func routeUsesMoodleSelectionAndSavedWebexAssignment() {
+        let courses = [101, 102].map { id in
+            RemoteCourseSummary(id: Int64(id), shortName: "054321 - Analysis [2026-27]",
+                displayName: "054321 - Analysis [2026-27]", isVisible: true, startDate: nil, endDate: nil)
+        }
+        let archive = recording("archive")
+        #expect(LectureRoute.make(recording: archive, preferredID: 102, courses: courses, manual: .init()).courseID == 102)
+        #expect(LectureRoute.make(recording: archive, preferredID: nil, courses: courses, manual: .init()).courseID == nil)
+        var linked = ManualWebexLesson(title: "Linked", courseName: "Analysis",
+            link: URL(string: "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/linked-fixture")!,
+            addedAt: .distantPast, courseID: 101)
+        #expect(LectureRoute.make(recording: linked.recording, preferredID: 102, courses: courses,
+                                 manual: ManualWebexLessons(lessons: [linked])).courseID == 101)
+        linked.courseID = nil
+        #expect(LectureRoute.make(recording: linked.recording, preferredID: 102, courses: courses,
+                                 manual: ManualWebexLessons(lessons: [linked])).courseID == nil)
+    }
+}
+
+
+extension LectureRoutingTests {
+    /// A menu above the transport bar must receive clicks instead of falling through to AVKit;
+    /// with menus closed the video center remains available to the original native view.
+    @Test func fullscreenMenuReceivesInputAboveTheBar() {
+        #expect(!LectureFullscreenOverlay.containsControl(x: 500, top: 500, width: 1000, height: 800))
+        #expect(LectureFullscreenOverlay.containsControl(x: 500, top: 500, width: 1000, height: 800, menuOpen: true))
+        #expect(LectureFullscreenOverlay.containsControl(x: 500, top: 780, width: 1000, height: 800))
+    }
+}

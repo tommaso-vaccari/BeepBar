@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import BeepbarCore
 
@@ -197,11 +198,14 @@ struct LectureFullscreen<Video: View>: View {
     let toggleWatchlist: () -> Void
     let open: (RecmanRecording) -> Void
     let video: Video
+    var overlaysNativeVideo = false
+    var menuVisibility: (Bool) -> Void = { _ in }
+    var nativeControls: (() -> Void)? = nil
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
-                LectureMetrics.fullscreenBackground.color
+                if !overlaysNativeVideo { LectureMetrics.fullscreenBackground.color }
                 video.padding(.top, LectureMetrics.slideTop)
                     .padding(.bottom, LectureMetrics.slideBottom)
                     .padding(.horizontal, min(LectureMetrics.slideHorizontal, proxy.size.width * LectureMetrics.gap / LectureMetrics.fullscreenTop))
@@ -212,6 +216,9 @@ struct LectureFullscreen<Video: View>: View {
                     Text(model.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .bold)).lineLimit(1)
                     Text("\(model.abbreviation) · \(model.date)").font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(LectureMetrics.timeInk.color)
                     Spacer(minLength: 0)
+                    if let nativeControls {
+                        ComponentVideoChip(title: tr("Controlli nativi", "Native controls"), symbol: "pip", action: nativeControls)
+                    }
                     ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"), symbol: "bookmark", action: toggleWatchlist)
                         .disabled(!canEditWatchlist).keyboardShortcut("d", modifiers: .command)
                 }.frame(height: LectureMetrics.fullscreenTop).padding(.horizontal, LectureMetrics.fullscreenHorizontal)
@@ -223,10 +230,164 @@ struct LectureFullscreen<Video: View>: View {
                 VStack {
                     Spacer(minLength: 0)
                     LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
-                                        done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark)
+                                        done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility)
                         .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
                 }
             }.foregroundStyle(ComponentTokens.white.color)
         }
+    }
+}
+
+private struct OpenLectureKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (RecmanRecording, Int64?) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// Shell-only row routing; older standalone hosts retain their native playback action.
+    var openLecture: (@MainActor (RecmanRecording, Int64?) -> Void)? {
+        get { self[OpenLectureKey.self] }
+        set { self[OpenLectureKey.self] = newValue }
+    }
+}
+
+/// The native window remains the video host: moving AVKit into the shell would lose its
+/// window-level key/gesture interception. Explicit access preserves every existing feature.
+struct LectureNativePlayerLink: View {
+    let player: RecordingPlayerController?
+    let recordingID: String
+
+    var body: some View {
+        ComponentButton(title: tr("Apri il player completo", "Open full player"), systemImage: "play.rectangle") {
+            guard player?.recordingID == recordingID else { return }
+            player?.bringToFront()
+        }.disabled(player?.recordingID != recordingID)
+    }
+}
+
+/// The observation owner follows the fullscreen overlay's visible lifetime. Values continue
+/// to come from the committed progress reader; no playback callback is reassigned.
+private struct LectureNativeFullscreen: View {
+    @ObservedObject var recordings: RecordingsController
+    let model: LectureModel
+    var menuVisibility: (Bool) -> Void
+    let player: RecordingPlayerController
+    @State private var visible = false
+    @State private var presentation: LecturePlayerPresentation
+
+    init(recordings: RecordingsController, model: LectureModel, player: RecordingPlayerController, menuVisibility: @escaping (Bool) -> Void) {
+        self.recordings = recordings
+        self.model = model
+        self.menuVisibility = menuVisibility
+        self.player = player
+        _presentation = State(initialValue: LecturePlayerPresentation(controller: player, recordingID: model.recording.id))
+    }
+
+    var body: some View {
+        WatchProgressReader(recordings: recordings) { values in
+            let progress = values.row(for: model.recording)
+            LectureFullscreen(model: model, presentation: presentation, progress: progress,
+                              inWatchlist: LectureWatchlistPolicy.contains(model.recording, study: recordings.study, manual: recordings.manualLessons),
+                              canEditWatchlist: LectureControlPolicy.canEditWatchlist(
+                                canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson), progress: progress),
+                              mark: { recordings.setDone(model.recording, !progress.isOn) },
+                              toggleWatchlist: { recordings.toggleWatchlist(model.recording, courseName: model.courseName) },
+                              open: { recordings.play($0) }, video: EmptyView(), overlaysNativeVideo: true, menuVisibility: menuVisibility, nativeControls: { player.showNativeFullscreenControls() })
+        }
+        .onAppear { visible = true; presentation.start() }
+        .onDisappear { visible = false; presentation.stop() }
+        .onReceive(recordings.objectWillChange) { _ in
+            Task { @MainActor in
+                guard visible else { return }
+                presentation.start()
+            }
+        }
+    }
+}
+
+/// Transparent outside the board's controls, so AVKit still receives pointer input. The window
+/// intercepts its existing key, pinch and pan events before hit testing, as it always did.
+final class LectureFullscreenOverlay: NSHostingView<AnyView> {
+    nonisolated(unsafe) var menuOpen = false
+    nonisolated override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        let top = isFlipped ? local.y : bounds.height - local.y
+        guard Self.containsControl(x: local.x, top: top, width: bounds.width, height: bounds.height, menuOpen: menuOpen) else { return nil }
+        return super.hitTest(point)
+    }
+
+    nonisolated static func containsControl(x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat, menuOpen: Bool = false) -> Bool {
+        menuOpen || top <= LectureMetrics.fullscreenTop || top >= height - LectureMetrics.fullscreenBottom - LectureMetrics.fullscreenHeight ||
+            (x >= width - ComponentMetrics.nextCard.width - LectureMetrics.fullscreenHorizontal && top >= LectureMetrics.slideTop && top <= LectureMetrics.slideTop + LectureMetrics.slideBottom)
+    }
+}
+
+extension RecordingPlayerController {
+    /// Rebuild chrome for the new recording, including when Next is used in fullscreen. The
+    /// exact same AVPlayerView stays attached to the exact same RecordingPlayerWindow.
+    func configureLectureFullscreen(recordings: RecordingsController, model: LectureModel) {
+        (window as? RecordingPlayerWindow)?.lectureStudyHandler = nil
+        makeLectureFullscreenOverlay = { [weak self, weak recordings] in
+            guard let self, let recordings else { return NSView() }
+            self.installLectureStudyCommands(recordings: recordings, model: model)
+            let overlay = LectureFullscreenOverlay(rootView: AnyView(EmptyView()))
+            overlay.rootView = AnyView(LectureNativeFullscreen(recordings: recordings, model: model, player: self,
+                menuVisibility: { [weak overlay] in overlay?.menuOpen = $0 }))
+            return overlay
+        }
+        updateLectureFullscreenOverlay()
+    }
+
+    /// Native AVKit controls (including its system fullscreen panel and PiP) remain available
+    /// without board chrome obscuring them. Leaving and reentering fullscreen restores the board.
+    func showNativeFullscreenControls() {
+        lectureFullscreenOverlay?.removeFromSuperview()
+        lectureFullscreenOverlay = nil
+        (window as? RecordingPlayerWindow)?.lectureStudyHandler = nil
+    }
+
+    private func installLectureStudyCommands(recordings: RecordingsController, model: LectureModel) {
+        let owner = recordings.manualLessonOwner
+        (window as? RecordingPlayerWindow)?.lectureStudyHandler = { [weak self, weak recordings] command in
+            guard let self, self.recordingID == model.recording.id, let recordings,
+                  recordings.manualLessonOwner == owner else { return }
+            let progress = RecordingsPresentation.WatchValues(recordings.watchProgress, canEdit: recordings.canEditProgress).row(for: model.recording)
+            switch command {
+            case .done:
+                if progress.checkboxEnabled { recordings.setDone(model.recording, !progress.isOn) }
+            case .watchlist:
+                if LectureControlPolicy.canEditWatchlist(canEditStudy: recordings.canEditStudy &&
+                    LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson), progress: progress) {
+                    recordings.toggleWatchlist(model.recording, courseName: model.courseName)
+                }
+            }
+        }
+    }
+
+    /// Fullscreen notifications carry no synchronous access to main-actor state (#30).
+    nonisolated func windowDidEnterFullScreen(_ notification: Notification) {
+        guard let entered = notification.object as? NSWindow else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.window === entered else { return }
+            self.updateLectureFullscreenOverlay()
+        }
+    }
+
+    nonisolated func windowDidExitFullScreen(_ notification: Notification) {
+        guard let exited = notification.object as? NSWindow else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.window === exited, !exited.styleMask.contains(.fullScreen) else { return }
+            self.showNativeFullscreenControls()
+        }
+    }
+
+    private func updateLectureFullscreenOverlay() {
+        lectureFullscreenOverlay?.removeFromSuperview()
+        lectureFullscreenOverlay = nil
+        guard window?.styleMask.contains(.fullScreen) == true, let view = playerView,
+              let overlay = makeLectureFullscreenOverlay?() else { return }
+        overlay.frame = view.bounds
+        overlay.autoresizingMask = [.width, .height]
+        view.addSubview(overlay)
+        lectureFullscreenOverlay = overlay
     }
 }

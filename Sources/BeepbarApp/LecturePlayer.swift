@@ -152,17 +152,19 @@ struct LecturePlayerChrome: View {
     var done = false
     var canMark = false
     var mark: () -> Void = {}
+    var menuVisibility: (Bool) -> Void = { _ in }
     @State private var menu: MenuKind?
     private enum MenuKind: Equatable { case speed, audio, zoom, keys }
 
     init(presentation: LecturePlayerPresentation, hueIndex: Int, fullscreen: Bool = false,
-         done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false) {
+         done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false, menuVisibility: @escaping (Bool) -> Void = { _ in }) {
         self.presentation = presentation
         self.hueIndex = hueIndex
         self.fullscreen = fullscreen
         self.done = done
         self.canMark = canMark
         self.mark = mark
+        self.menuVisibility = menuVisibility
         _menu = State(initialValue: initialAudioOpen ? .audio : nil)
     }
 
@@ -177,6 +179,7 @@ struct LecturePlayerChrome: View {
                     .padding(.bottom, ComponentMetrics.player.height + LectureMetrics.gap)
             }
         }
+        .onChange(of: menu) { _, value in menuVisibility(value != nil) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Controlli del video", "Video controls"))
     }

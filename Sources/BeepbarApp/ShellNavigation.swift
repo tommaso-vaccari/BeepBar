@@ -8,6 +8,7 @@ import BeepbarCore
 /// back to a page.
 enum ShellPage: Hashable, Sendable {
     case home, watchlist, news
+    case lecture(LectureRoute)
     /// A synced course, by its Moodle ID. A course that has gone (unsynced, left, another
     /// account) is never shown: `ShellPage.shown` falls back to Home.
     case course(Int64)
@@ -22,6 +23,7 @@ enum ShellPage: Hashable, Sendable {
         case .watchlist: tr("Watchlist", "Watchlist")
         case .news: tr("Novità", "What's New")
         case .course: tr("Corso", "Course")
+        case .lecture: tr("Lezione", "Lecture")
         case .unsynced: tr("Non sincronizzati", "Not synced")
         }
     }
@@ -34,8 +36,10 @@ enum ShellPage: Hashable, Sendable {
     /// - a course that is not among the synced ones any more (unsynced while open, removed from
     ///   Moodle, another account after a sign-in) falls back to Home.
     /// Never an empty window: whatever was asked, a page with content is drawn.
-    nonisolated static func shown(_ page: ShellPage, syncedCourseIDs: Set<Int64>, showsRecordings: Bool) -> ShellPage {
+    nonisolated static func shown(_ page: ShellPage, syncedCourseIDs: Set<Int64>, showsRecordings: Bool, lectureOwner: Int? = nil) -> ShellPage {
         switch page {
+        case .lecture(let route):
+            showsRecordings && route.owner == lectureOwner ? page : .home
         case .watchlist: showsRecordings ? .watchlist : .home
         case .course(let id): syncedCourseIDs.contains(id) ? page : .home
         default: page

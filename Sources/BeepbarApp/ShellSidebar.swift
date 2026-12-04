@@ -110,7 +110,7 @@ struct ShellSidebar: View {
         // The ⌘-digits follow the unfiltered list, as the Vista menu and the window keys bind
         // them: a search must not relabel Parallel Computing ⌘4 while ⌘4 still opens NAML.
         let shortcuts = ShellShortcutTable.sidebarGlyphs(shown: groups.synced, unfiltered: query.isEmpty ? groups.synced : ShellLiveState.groups(authentication).synced)
-        let shown = ShellPage.shown(router.page, syncedCourseIDs: Set(authentication.enabledCourseIDs), showsRecordings: showsRecordings)
+        let shown = ShellPage.shown(router.page, syncedCourseIDs: Set(authentication.enabledCourseIDs), showsRecordings: showsRecordings, lectureOwner: recordings.manualLessonOwner)
         // Drawn to app.css rather than as a system List: the mockup's rows, headers and selection
         // (`.it`, `.sh`, `--sel-strong`) differ from the system sidebar's insets, symbol sizes and
         // accent selection (owner, Codex round 3 P2, #337). Every size is `ShellMetrics`.

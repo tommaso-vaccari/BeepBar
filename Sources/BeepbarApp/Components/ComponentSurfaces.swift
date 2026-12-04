@@ -86,7 +86,7 @@ struct ComponentPaneHeader<Actions: View>: View {
             Spacer(minLength: 0)
             actions
         }.foregroundStyle(BeepbarStyle.Tokens.label.color)
-            .padding(.leading, 16).padding(.trailing, 12).padding(.top, 8).padding(.bottom, 4)
+            .padding(ComponentMetrics.paneHeaderPadding)
             .frame(minHeight: ComponentMetrics.paneHeader.height)
     }
 }
@@ -163,7 +163,7 @@ struct ComponentAlert<Icon: View, Actions: View>: View {
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 8) { actions }.environment(\.componentFullWidthButtons, true).padding(.top, 8).frame(maxWidth: .infinity)
         }.foregroundStyle(BeepbarStyle.Tokens.label.color).multilineTextAlignment(.center)
-            .padding(.top, 20).padding([.horizontal, .bottom], 16).frame(width: ComponentMetrics.alert.width)
+            .padding(ComponentMetrics.alertPadding).frame(width: ComponentMetrics.alert.width)
             .componentGlass(ComponentMetrics.alert.radius, menu: true)
             .accessibilityElement(children: .contain)
     }
@@ -213,7 +213,8 @@ private struct ComponentMenuItem: View {
         Button(action: item.action) {
             HStack(spacing: ComponentMetrics.menuItem.gap) {
                 if let checked = item.checked { Text(checked ? "✓" : "").font(.system(size: 12)).frame(width: 12).padding(.leading, -3) }
-                if let symbol = item.symbol { Image(systemName: symbol).frame(width: 15, height: 15) }
+                if let symbol = item.symbol { Image(systemName: symbol).frame(width: 15, height: 15)
+                    .foregroundStyle((active ? ComponentTokens.white : BeepbarStyle.Tokens.secondary).color) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title)
                     if let subtitle = item.subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(video ? .white.opacity(0.6) : BeepbarStyle.Tokens.secondary.color) }
@@ -222,7 +223,8 @@ private struct ComponentMenuItem: View {
                     .foregroundStyle(item.disabled ? BeepbarStyle.Tokens.tertiary.color : active ? .white.opacity(0.85) : BeepbarStyle.Tokens.secondary.color)
             }.font(.system(size: ComponentMetrics.menuItem.font))
                 .foregroundStyle(item.disabled ? BeepbarStyle.Tokens.tertiary.color : active || video ? .white : item.destructive ? BeepbarStyle.Tokens.badInk.color : BeepbarStyle.Tokens.label.color)
-                .padding(.horizontal, 9).padding(.vertical, item.subtitle == nil ? 2 : 5).frame(minHeight: ComponentMetrics.menuItem.height)
+                .padding(.horizontal, ComponentMetrics.menuItemPadding.leading)
+                .padding(.vertical, item.subtitle == nil ? ComponentMetrics.menuItemPadding.top : ComponentMetrics.menuSubtitlePadding).frame(minHeight: ComponentMetrics.menuItem.height)
                 .background(active ? (item.destructive ? BeepbarStyle.Tokens.bad : BeepbarStyle.Tokens.new).color : .clear,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.menuItem.radius))
         }.buttonStyle(.plain).disabled(item.disabled).onHover { hovering = $0 }.focused($focused)
@@ -258,7 +260,7 @@ struct ComponentKeySheet: View {
                 }
             }
         }.foregroundStyle(BeepbarStyle.Tokens.label.color)
-            .padding(.top, 20).padding([.horizontal, .bottom], 24).frame(width: ComponentMetrics.keySheet.width)
+            .padding(ComponentMetrics.keySheetPadding).frame(width: ComponentMetrics.keySheet.width)
             .componentGlass(ComponentMetrics.keySheet.radius, menu: true)
     }
 }

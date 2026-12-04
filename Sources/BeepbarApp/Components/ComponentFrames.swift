@@ -35,7 +35,7 @@ struct ComponentBrandTile: View {
             .background(LinearGradient(stops: [.init(color: ComponentTokens.brand[0].color, location: 0), .init(color: ComponentTokens.brand[1].color, location: 0.52), .init(color: ComponentTokens.brand[2].color, location: 1)], startPoint: .topLeading, endPoint: .bottomTrailing),
                         in: RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius))
             .overlay(alignment: .top) { RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius).strokeBorder(.white.opacity(0.45), lineWidth: 1) }
-            .shadow(color: RGBA(hex: 0x2b4fc7, alpha: 0.7).color, radius: 8, y: 6)
+            .shadow(color: ComponentTokens.brandShadow.color, radius: 8, y: 6)
             .accessibilityLabel(tr("BeepBar", "BeepBar"))
     }
 }
@@ -102,7 +102,7 @@ struct ComponentNextCard: View {
                     Text(title).font(.system(size: 13)).lineLimit(2)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.foregroundStyle(.white).padding(ComponentMetrics.nextCard.padding).frame(width: ComponentMetrics.nextCard.width)
-                .background(LinearGradient(colors: [RGBA(60,60,72,0.55).color, RGBA(24,24,32,0.5).color], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: ComponentMetrics.nextCard.radius))
+                .background(LinearGradient(colors: [ComponentTokens.nextCardTop.color, ComponentTokens.nextCardBottom.color], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: ComponentMetrics.nextCard.radius))
         }.buttonStyle(ComponentPressStyle()).componentFocus(14)
     }
 }

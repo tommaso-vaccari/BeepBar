@@ -230,8 +230,15 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         options |= nt_non_directory_file;
         sharing = FILE_SHARE_READ;
     }
+    // Explorer does not hide dot-folders, so the private `.beepbar` folder (staging and
+    // conflict copies) is created hidden, as macOS sets UF_HIDDEN on it.
+    ULONG file_attributes = FILE_ATTRIBUTE_NORMAL;
+    if (mode == BEEPBAR_NTFS_ENSURE_DIRECTORY &&
+        CompareStringOrdinal((LPCWSTR)name, length, L".beepbar", -1, TRUE) == CSTR_EQUAL) {
+        file_attributes = FILE_ATTRIBUTE_HIDDEN;
+    }
     NTSTATUS status = create_file(&entry, access, &attributes, &result, NULL,
-                                  FILE_ATTRIBUTE_NORMAL, sharing, disposition, options, NULL, 0);
+                                  file_attributes, sharing, disposition, options, NULL, 0);
     if ((uint32_t)status == 0xc000000f || (uint32_t)status == 0xc0000034 ||
         (uint32_t)status == 0xc000003a) {
         return BEEPBAR_NTFS_MISSING;
@@ -242,12 +249,24 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     if ((uint32_t)status == 0xc0000103) {
         return BEEPBAR_NTFS_NOT_DIRECTORY;
     }
+    if ((uint32_t)status == 0xc0000043) {
+        return BEEPBAR_NTFS_BUSY;
+    }
+    if ((uint32_t)status == 0xc00000ba) {
+        return BEEPBAR_NTFS_IS_DIRECTORY;
+    }
     if (status < 0) {
         return BEEPBAR_NTFS_IO;
     }
 
     int32_t inspected = identity_of(entry, identity);
     if (inspected != BEEPBAR_NTFS_OK) {
+        // A stage this call just created would otherwise stay behind in staging with nobody
+        // knowing its identity. CREATE_STAGE holds DELETE, so remove it before closing.
+        if (mode == BEEPBAR_NTFS_CREATE_STAGE && result.Information == nt_result_created) {
+            FILE_DISPOSITION_INFO remove = { TRUE };
+            SetFileInformationByHandle(entry, FileDispositionInfo, &remove, sizeof(remove));
+        }
         CloseHandle(entry);
         return inspected;
     }

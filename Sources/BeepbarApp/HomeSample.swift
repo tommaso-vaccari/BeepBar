@@ -32,7 +32,6 @@ import Foundation
              titles: ["Why parallel computing", "Performance models", "Memory hierarchy", "Vectorization", "Threads", "OpenMP basics", "OpenMP scheduling", "Data races", "OpenMP tasks", "Message passing", "MPI basics", "MPI collectives", "Domain decomposition", "Load balancing", "Parallel I/O", "Scalability", "Roofline model", "GPU architecture", "CUDA programming model", "CUDA memory model", "CUDA streams", "Multi-GPU"]),
         Spec(id: 104, days: [1, 4], count: 16, start: (11, 30), base: 101, done: 7, skipped: [5], partial: [:], fresh: [16],
              titles: ["Elliptic problems", "Weak formulation", "Lax–Milgram", "Galerkin method", "Finite elements in 1D", "Finite elements in 2D", "Error estimates", "Mesh generation", "Parabolic problems", "Time discretization", "Stability", "Advection–diffusion", "Stabilization", "The Stokes problem", "The inf-sup condition", "Navier–Stokes"]),
-        Spec(id: 105, days: [3], count: 12, start: (11, 25), base: 88, done: 12, skipped: [], partial: [:], fresh: [], titles: []),
     ]
 
     /// Lessons marked done in this session (the harness's stand-in for the study-state store).
@@ -56,6 +55,12 @@ import Foundation
             courses: { [self] in courses() },
             toResolve: { ShellPreview.pendingChanges.count },
             setDone: { [self] lesson, done in if done { marked.insert(lesson.id) } else { marked.remove(lesson.id) } },
+            entry: { _ in nil },
+            restore: { [self] lesson, _ in marked.remove(lesson.id); return true },
+            signInPolimi: {},
+            // The harness controller has no account, so its real answer would hide «Da link Webex»:
+            // the sample states the enabled capability itself instead of reading the live one.
+            canAddLesson: { true },
             scope: { HomeMarkCoordinator.Scope(account: 1, site: "preview") },
             play: { _ in },
             toggleWatchlist: { _ in })
@@ -100,7 +105,7 @@ import Foundation
 
     func courses() -> [HomeCourseInput] {
         let links = ShellSidebarModel.groups(courses: ShellPreview.courses.map { (id: $0.id, name: $0.displayName) },
-                                             enabledIDs: Set(ShellPreview.courses.prefix(5).map(\.id))).synced
+                                             enabledIDs: Set(ShellPreview.courses.prefix(4).map(\.id))).synced
         return links.map { link in
             var input = HomeCourseInput(link: link)
             if let spec = Self.specs.first(where: { $0.id == link.id }) { input.lessons = lessons(spec) }

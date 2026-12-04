@@ -230,6 +230,8 @@ public struct RecordingsSeenStore: Sendable {
             return RecordingWatchProgress.applyCheckpoint(stored?.entry, session: session, closes: closes)
         case .manual(let done):
             return RecordingWatchProgress.setManual(stored?.entry, done: done)
+        case .restoreManual(let prior):
+            return RecordingWatchProgress.restoreManual(stored?.entry, prior: prior)
         }
     }
 
@@ -418,6 +420,17 @@ public enum RecordingProgressEvent: Equatable, Sendable {
     case checkpoint(session: RecordingWatchSession, closes: Bool)
     /// The student ticked (`done: true`) or un-ticked the lecture.
     case manual(done: Bool)
+    /// Takes back a tick (Home's «Annulla»): puts `prior`, the entry as it was before the tick,
+    /// back, but only while the stored entry is still exactly what that tick wrote. Unlike
+    /// `manual(done: false)` it also restores `autoCompletionBlocked`, so the lecture returns to
+    /// the state before «In aula», not to «un-ticked by the student».
+    case restoreManual(prior: RecordingWatchEntry?)
+
+    /// Whether this is a student's tick, un-tick or undo: the events that disable the checkbox
+    /// while they are saved (a checkpoint never does).
+    public var isTick: Bool {
+        if case .checkpoint = self { false } else { true }
+    }
 }
 
 /// What a progress event left in the store.

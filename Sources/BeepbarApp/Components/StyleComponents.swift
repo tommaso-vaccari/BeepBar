@@ -502,6 +502,10 @@ struct LessonRowModel: Identifiable, Equatable {
     var progress: Double?
     /// The right-hand text (duration).
     var meta: String
+    /// The checkbox keeps its place but is hidden while the lesson's saved state is unknown, and
+    /// disabled while a save of it is in flight (as the Recordings table's).
+    var checkboxVisible = true
+    var checkboxEnabled = true
 }
 
 /// A lesson as a 40 pt row: done checkbox, course chip, title and subtitle, optional progress bar,
@@ -531,6 +535,9 @@ struct LessonRow: View {
         HStack(spacing: ComponentMetrics.row.gap) {
             DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone)
                 .focused($focused, equals: .done)
+                .disabled(!model.checkboxEnabled)
+                .opacity(model.checkboxVisible ? 1 : 0)
+                .accessibilityHidden(!model.checkboxVisible)
             CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex)
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.title)

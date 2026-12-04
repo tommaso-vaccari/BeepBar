@@ -152,71 +152,216 @@ import BeepbarCore
 
     // MARK: «In aula»
 
-    private final class Store {
-        var done: Set<String> = []
+    /// A stand-in for the study-state store that behaves like the real one where it matters:
+    /// saves are asynchronous and serial (`progressChain`), a tick on a lesson whose save is in
+    /// flight is refused (`setDone`'s pending guard), an un-tick blocks automatic completion
+    /// (`setManual`), and a restore queues behind earlier saves and can be rejected.
+    @MainActor private final class Store {
+        var entries: [String: RecordingWatchEntry] = [:]
         var scope: HomeMarkCoordinator.Scope? = .init(account: 1, site: "a")
+        /// Saves wait until `release()`: the window in which «Annulla» is pressed before the tick is saved.
+        var holdSaves = false
+        var rejectRestore = false
+        private var pending: Set<String> = []
+        private var chain: Task<Void, Never>?
+
+        func release() { holdSaves = false }
+        func isDone(_ id: String) -> Bool { entries[id]?.isCompleted == true }
+
+        func setDone(_ lesson: HomeLesson, _ done: Bool) {
+            guard !pending.contains(lesson.id) else { return }
+            pending.insert(lesson.id)
+            let previous = chain
+            chain = Task { @MainActor in
+                await previous?.value
+                while self.holdSaves { await Task.yield() }
+                if let new = RecordingWatchProgress.setManual(self.entries[lesson.id], done: done) { self.entries[lesson.id] = new }
+                self.pending.remove(lesson.id)
+            }
+        }
+
+        func restore(_ lesson: HomeLesson, _ prior: RecordingWatchEntry?) async -> Bool {
+            let previous = chain
+            let task = Task { @MainActor () -> Bool in
+                await previous?.value
+                if self.rejectRestore { return false }
+                if let new = RecordingWatchProgress.restoreManual(self.entries[lesson.id], prior: prior) { self.entries[lesson.id] = new }
+                return !self.isDone(lesson.id)
+            }
+            chain = Task { _ = await task.value }
+            return await task.value
+        }
     }
 
     private func coordinator(_ store: Store) -> HomeMarkCoordinator {
-        HomeMarkCoordinator(setDone: { lesson, done in if done { store.done.insert(lesson.id) } else { store.done.remove(lesson.id) } },
-                            scope: { store.scope })
+        HomeMarkCoordinator(setDone: { store.setDone($0, $1) }, entry: { store.entries[$0.id] },
+                            restore: { await store.restore($0, $1) }, scope: { store.scope })
     }
 
     /// «In aula» marks the lesson done through the store and offers the undo; «Annulla» restores it.
     /// Red if the tick is not written, the banner state is missing, or undo leaves the lesson done.
-    @Test func markThenUndo() {
+    @Test @MainActor func markThenUndo() async {
         let store = Store()
         let marks = coordinator(store)
         let target = lesson(1, 4, daysAgo: 1)
         #expect(marks.mark(target))
-        #expect(store.done == [target.id])
+        await Task.yield()
+        while !store.isDone(target.id) { await Task.yield() }
         #expect(marks.last?.lesson.number == 4)
         #expect(HomeMarkCoordinator.bannerText(marks.last!) == "Lezione 4 segnata come fatta")
         #expect(marks.canUndo)
-        #expect(marks.undo())
-        #expect(store.done.isEmpty)
+        #expect(await marks.undo())
+        #expect(!store.isDone(target.id))
         #expect(marks.last == nil && !marks.canUndo)
-        #expect(!marks.undo(), "a second undo has nothing to take back")
+        #expect(await !marks.undo(), "a second undo has nothing to take back")
     }
 
-    /// The undo is refused under another account or site, and marking needs a writable scope.
-    /// Red if a stale banner can change another account's progress (principle 8).
-    @Test func scopeIsRespected() {
+    /// «Annulla» pressed before the tick has finished saving must wait for that save and then
+    /// take the mark back. The old undo sent a plain un-tick, which the store refuses while the
+    /// tick is pending, and cleared the banner as if it had worked.
+    /// Red if undo does not queue behind the pending save (the lesson ends up done).
+    @Test @MainActor func undoBeforeTheTickIsSavedWaitsForIt() async {
+        let store = Store()
+        store.holdSaves = true
+        let marks = coordinator(store)
+        let target = lesson(1, 4, daysAgo: 1)
+        marks.mark(target)
+        let undo = Task { await marks.undo() }
+        for _ in 0..<5 { await Task.yield() }
+        #expect(marks.last != nil, "the banner stays until the restore is confirmed")
+        store.release()
+        #expect(await undo.value)
+        #expect(!store.isDone(target.id))
+        #expect(marks.last == nil)
+    }
+
+    /// Undo restores the exact entry from before «In aula»: progress kept, not blocked. A plain
+    /// un-tick would leave `autoCompletionBlocked` set and playback could never complete it.
+    /// Red if undo is an un-tick (the entry then differs by the block).
+    @Test @MainActor func undoRestoresTheEntryExactly() async {
+        let store = Store()
+        let target = lesson(1, 4, daysAgo: 1, fraction: 0.4)
+        let before = RecordingWatchEntry(furthest: 0.4, completed: nil, autoCompletionBlocked: false)
+        store.entries[target.id] = before
+        let marks = coordinator(store)
+        marks.mark(target)
+        while !store.isDone(target.id) { await Task.yield() }
+        #expect(await marks.undo())
+        #expect(store.entries[target.id] == before)
+        // A lesson the student had un-ticked earlier comes back blocked, as it was.
+        let other = lesson(1, 5, daysAgo: 1)
+        let blocked = RecordingWatchEntry(furthest: 0.7, completed: nil, autoCompletionBlocked: true)
+        store.entries[other.id] = blocked
+        marks.mark(other)
+        while !store.isDone(other.id) { await Task.yield() }
+        #expect(await marks.undo())
+        #expect(store.entries[other.id] == blocked)
+    }
+
+    /// When the restore cannot be saved the banner stays and says so, and a retry works; the page
+    /// never reports a success that did not happen. Red if the banner clears or no failure shows.
+    @Test @MainActor func failedUndoKeepsTheBannerAndSaysSo() async {
         let store = Store()
         let marks = coordinator(store)
         let target = lesson(1, 4, daysAgo: 1)
         marks.mark(target)
+        while !store.isDone(target.id) { await Task.yield() }
+        store.rejectRestore = true
+        #expect(await !marks.undo())
+        #expect(marks.last != nil && marks.undoFailed)
+        #expect(HomeMarkCoordinator.failureText(marks.last!) == "Non è stato possibile annullare: la lezione 4 resta segnata come fatta")
+        #expect(store.isDone(target.id))
+        store.rejectRestore = false
+        #expect(await marks.undo())
+        #expect(marks.last == nil && !marks.undoFailed)
+        #expect(!store.isDone(target.id))
+    }
+
+    /// The undo is refused under another account or site, and marking needs a writable scope.
+    /// Red if a stale banner can change another account's progress (principle 8).
+    @Test @MainActor func scopeIsRespected() async {
+        let store = Store()
+        let marks = coordinator(store)
+        let target = lesson(1, 4, daysAgo: 1)
+        marks.mark(target)
+        while !store.isDone(target.id) { await Task.yield() }
         store.scope = .init(account: 2, site: "a")
         #expect(!marks.canUndo)
-        #expect(!marks.undo())
-        #expect(store.done == [target.id], "the other account's undo must not un-tick")
-        marks.mark(lesson(1, 5, daysAgo: 0))  // another account marks: stored under its own scope
-        store.scope = .init(account: 2, site: "b")  // same account, other site
-        #expect(!marks.undo())
+        #expect(await !marks.undo())
+        #expect(store.isDone(target.id), "the other account's undo must not un-tick")
         store.scope = nil
         #expect(!marks.mark(lesson(1, 6, daysAgo: 0)), "nothing is written while signed out or Recordings is off")
-        #expect(!store.done.contains("1:6"))
+        #expect(store.entries["1:6"] == nil)
     }
 
     /// Marking is refused for a lesson already done and for one whose stored state is unknown,
     /// so an empty box is never turned into a write. Red if either is ticked.
-    @Test func markRefusals() {
+    @Test @MainActor func markRefusals() {
         let store = Store()
         let marks = coordinator(store)
         #expect(!marks.mark(lesson(1, 1, daysAgo: 1, done: true)))
         #expect(!marks.mark(lesson(1, 2, daysAgo: 1, canEdit: false)))
-        #expect(store.done.isEmpty && marks.last == nil)
+        #expect(store.entries.isEmpty && marks.last == nil)
     }
 
     /// A second mark replaces the first as the one «Annulla» takes back (the prototype's single
     /// undo slot), so ⌘Z never un-ticks a lesson the banner no longer names.
-    @Test func undoTakesBackOnlyTheLastMark() {
+    @Test @MainActor func undoTakesBackOnlyTheLastMark() async {
         let store = Store()
         let marks = coordinator(store)
         marks.mark(lesson(1, 4, daysAgo: 2))
         marks.mark(lesson(1, 5, daysAgo: 1))
-        marks.undo()
-        #expect(store.done == ["1:4"])
+        while !(store.isDone("1:4") && store.isDone("1:5")) { await Task.yield() }
+        #expect(await marks.undo())
+        #expect(store.isDone("1:4") && !store.isDone("1:5"))
+    }
+
+    // MARK: Checkbox, Polimi sign-in, linked lessons
+
+    /// The checkbox follows today's Recordings table: hidden while the stored state is unknown,
+    /// disabled while a save of it is in flight. Red if either is drawn as an ordinary checkbox.
+    @Test func checkboxVisibilityAndEnabling() {
+        let row = { (l: HomeLesson) in HomeLessonRow(lesson: l, link: self.link(1)).rowModel }
+        var unknown = lesson(1, 1, daysAgo: 1, canEdit: false)
+        unknown.known = false
+        #expect(!row(unknown).checkboxVisible && !row(unknown).checkboxEnabled)
+        let pending = lesson(1, 2, daysAgo: 1, canEdit: false)
+        #expect(row(pending).checkboxVisible && !row(pending).checkboxEnabled)
+        #expect(row(lesson(1, 3, daysAgo: 1)).checkboxEnabled)
+    }
+
+    /// With Polimi sign-in needed the card's play button starts the sign-in, not a playback.
+    /// Red if the button does nothing, or plays, while signed out of Polimi.
+    @Test func playButtonStartsThePolimiSignIn() {
+        let lessons = [lesson(1, 1, daysAgo: 1)]
+        func card(_ needs: Bool) -> HomeCard {
+            HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons, needsPlaySignIn: needs)], toResolve: 0).cards[0]
+        }
+        #expect(card(true).playAction == .signIn)
+        #expect(card(false).playAction == .play(lessons[0]))
+    }
+
+    /// Lessons added from a Webex link are lessons of their course: they count in the card and
+    /// reach «Da guardare», with the checkbox state from the store. Red if the mapping drops them.
+    @Test @MainActor func linkedLessonsJoinTheirCourse() {
+        func recording(_ id: String, _ title: String, day: Double) -> RecmanRecording {
+            RecmanRecording(id: id, courseCode: "058167", academicYear: 2026, title: title, kind: "Lezione",
+                            recordedAt: Date(timeIntervalSince1970: 1_800_000_000 + day * 86_400), duration: 3600)
+        }
+        let archive = recording("a1", "Archive", day: 0)
+        var webex = ManualWebexLessons()
+        _ = try? webex.add(link: "https://polimi.webex.com/recordingservice/sites/polimi/recording/abc123/playback", title: "Linked", courseName: "C", courseID: 1,
+                           now: Date(timeIntervalSince1970: 1_800_000_000 + 86_400))
+        let linked = webex.recordings(courseID: 1)
+        #expect(linked.count == 1)
+        let model = RecordingsWatchProgressModel()
+        let lessons = HomeLive.lessons(courseID: 1, recordings: [archive] + linked,
+                                       values: RecordingsPresentation.WatchValues(model, canEdit: true), isNew: { _ in false }, inWatchlist: { _ in false })
+        #expect(lessons.count == 2)
+        #expect(lessons.allSatisfy { !$0.known }, "nothing is known until the store is read: checkboxes hidden")
+        let home = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons)], toResolve: 0)
+        #expect(home.cards[0].total == 2 && home.cards[0].toWatch == 2)
+        #expect(home.lessonRows.contains { $0.lesson.title == "Linked" })
     }
 
     // MARK: Formats

@@ -7,6 +7,14 @@ import SwiftUI
     var courses: () -> [HomeCourseInput]
     var toResolve: () -> Int
     var setDone: (HomeLesson, Bool) -> Void
+    /// The lesson's stored entry, read before «In aula» ticks it.
+    var entry: (HomeLesson) -> RecordingWatchEntry?
+    /// «Annulla»: puts that entry back after any save in flight; true only once it is restored.
+    var restore: (HomeLesson, RecordingWatchEntry?) async -> Bool
+    /// The Polimi sign-in, as the Recordings page starts it.
+    var signInPolimi: () -> Void
+    /// Whether «Da link Webex» can add a lesson now.
+    var canAddLesson: () -> Bool
     var scope: () -> HomeMarkCoordinator.Scope?
     var play: (HomeLesson) -> Void
     var toggleWatchlist: (HomeLesson) -> Void
@@ -56,6 +64,13 @@ struct HomeScreen: View {
             courses: { courses(authentication) },
             toResolve: { ShellLiveState.pendingChoices(authentication) },
             setDone: { lesson, done in if let recording = lesson.recording { recordings.setDone(recording, done) } },
+            entry: { lesson in lesson.recording.flatMap { recordings.committedEntry(of: $0) } },
+            restore: { lesson, prior in
+                guard let recording = lesson.recording else { return false }
+                return await recordings.restoreDone(recording, to: prior)
+            },
+            signInPolimi: { recordings.signIn() },
+            canAddLesson: { recordings.canAddManualLesson },
             scope: {
                 guard recordings.isEnabled, recordings.canEditProgress, let owner = recordings.manualLessonOwner else { return nil }
                 return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id)
@@ -66,6 +81,22 @@ struct HomeScreen: View {
                 let name = authentication.courses.first { $0.id == lesson.courseID }.map(RecordingsPresentation.courseName) ?? ""
                 recordings.toggleWatchlist(recording, courseName: name)
             })
+    }
+
+    /// One course's lessons for Home, from its archive and linked recordings together. Pure over
+    /// its inputs so the mapping (numbering, the checkbox's `known` and `canEdit`) is tested.
+    static func lessons(courseID: Int64, recordings list: [RecmanRecording], values: RecordingsPresentation.WatchValues,
+                        isNew: (RecmanRecording) -> Bool, inWatchlist: (RecmanRecording) -> Bool) -> [HomeLesson] {
+        let numbers = RecmanPresentation.numbers(list)
+        return list.map { recording in
+            let row = values.row(for: recording)
+            return HomeLesson(
+                id: RecordingsStudyState.identity(recording), courseID: courseID, number: numbers[recording.id] ?? 0,
+                title: RecmanPresentation.title(recording), date: recording.recordedAt,
+                minutes: RecmanPresentation.minutes(recording.duration), fraction: row.fraction, isDone: row.completed,
+                isNew: isNew(recording), canEdit: row.checkboxEnabled,
+                inWatchlist: inWatchlist(recording), recording: recording, known: row.known)
+        }
     }
 
     static func courses(_ authentication: WeBeepAuthenticationController) -> [HomeCourseInput] {
@@ -86,18 +117,14 @@ struct HomeScreen: View {
                     HomeFile(id: "\(link.id)/\($0.id)", name: $0.name, courseID: link.id, when: added.at, isNew: true)
                 }
             }
-            guard recordings.isEnabled, let course = authentication.courses.first(where: { $0.id == link.id }),
-                  let key = RecmanCourseKey(course: course), let list = recordings.listing(for: key)?.recordings else { return input }
-            let numbers = RecmanPresentation.numbers(list)
-            input.lessons = list.map { recording in
-                let row = values.row(for: recording)
-                return HomeLesson(
-                    id: RecordingsStudyState.identity(recording), courseID: link.id, number: numbers[recording.id] ?? 0,
-                    title: RecmanPresentation.title(recording), date: recording.recordedAt,
-                    minutes: RecmanPresentation.minutes(recording.duration), fraction: row.fraction, isDone: row.completed,
-                    isNew: recordings.isNew(recording), canEdit: row.known && row.canEdit && !row.pending,
-                    inWatchlist: recordings.study.contains(recording), recording: recording)
-            }
+            guard recordings.isEnabled, let course = authentication.courses.first(where: { $0.id == link.id }) else { return input }
+            // The archive's lessons and the ones added by Webex link to this course (#289) are
+            // one list, as in the course page: counts, the next lesson and «Da guardare» include both.
+            let archive = RecmanCourseKey(course: course).flatMap { recordings.listing(for: $0)?.recordings }
+            let linked = recordings.manualLessons.recordings(courseID: link.id)
+            guard archive != nil || !linked.isEmpty else { return input }
+            input.lessons = lessons(courseID: link.id, recordings: (archive ?? []) + linked, values: values,
+                                    isNew: recordings.isNew, inWatchlist: recordings.study.contains)
             return input
         }
     }
@@ -122,7 +149,7 @@ private struct HomeContent: View {
         self.open = open
         self.addLesson = addLesson
         self.source = source
-        _marks = StateObject(wrappedValue: HomeMarkCoordinator(setDone: source.setDone, scope: source.scope))
+        _marks = StateObject(wrappedValue: HomeMarkCoordinator(setDone: source.setDone, entry: source.entry, restore: source.restore, scope: source.scope))
     }
 
     var body: some View {
@@ -145,7 +172,7 @@ private struct HomeContent: View {
         .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
         .overlay(alignment: .bottom) {
             if let mark = marks.last {
-                UndoBanner(text: HomeMarkCoordinator.bannerText(mark)) { marks.undo() }
+                UndoBanner(text: marks.undoFailed ? HomeMarkCoordinator.failureText(mark) : HomeMarkCoordinator.bannerText(mark)) { undo() }
                     .padding(.bottom, ComponentMetrics.homeGap * 2)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -164,10 +191,14 @@ private struct HomeContent: View {
         // something to undo, so ⌘Z is left to the text fields and the rest of the window otherwise.
         .background {
             if marks.canUndo {
-                Button("") { marks.undo() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
+                Button("") { undo() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
             }
         }
     }
+
+    /// «Annulla» and ⌘Z. The restore is asynchronous (it waits for the tick's own save), so the
+    /// banner stays until the store confirms it.
+    private func undo() { Task { await marks.undo() } }
 
     // MARK: I tuoi corsi
 
@@ -187,7 +218,7 @@ private struct HomeContent: View {
                                   : tr("Accedi a WeBeep per vedere i tuoi corsi.", "Sign in to WeBeep to see your courses."))
                     }
                     ForEach(model.cards) { card in
-                        HomeCardView(card: card, marks: marks, play: source.play, open: { open($0.route) })
+                        HomeCardView(card: card, marks: marks, play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
                     }
                 }.padding(.horizontal, 4).padding(.bottom, 4)
             }
@@ -215,7 +246,7 @@ private struct HomeContent: View {
     private func lessonsPane(_ model: HomeModel) -> some View {
         pane {
             ComponentPaneHeader(title: tr("Da guardare", "To watch"), note: tr("dalla più recente", "newest first")) {
-                if let addLesson, recordings.canAddManualLesson {
+                if let addLesson, source.canAddLesson() {
                     ComponentButton(title: tr("Da link Webex", "From Webex link"), systemImage: "plus", action: addLesson)
                 }
             }
@@ -227,7 +258,7 @@ private struct HomeContent: View {
                                   : tr("Le registrazioni sono disattivate nelle Impostazioni.", "Recordings are off in Settings."))
                     }
                     ForEach(model.lessonRows) { row in
-                        LessonRow(model: lessonModel(row), isInWatchlist: row.lesson.inWatchlist,
+                        LessonRow(model: row.rowModel, isInWatchlist: row.lesson.inWatchlist,
                                   play: { source.play(row.lesson) },
                                   toggleDone: { source.setDone(row.lesson, !row.lesson.isDone) },
                                   toggleWatchlist: { source.toggleWatchlist(row.lesson) })
@@ -241,16 +272,6 @@ private struct HomeContent: View {
                 }.padding(.horizontal, 8).padding(.bottom, 8)
             }
         }
-    }
-
-    private func lessonModel(_ row: HomeLessonRow) -> LessonRowModel {
-        let lesson = row.lesson
-        return LessonRowModel(
-            id: lesson.id, title: lesson.rowTitle,
-            subtitle: (lesson.isNew ? tr("Nuova · ", "New · ") : "") + HomeFormat.day(lesson.date), courseAbbreviation: row.link.abbreviation,
-            hueIndex: row.link.hueIndex, isDone: lesson.isDone, isNew: lesson.isNew,
-            progress: lesson.fraction > 0 && !lesson.isDone ? lesson.fraction : nil,
-            meta: HomeFormat.lessonMeta(lesson))
     }
 
     // MARK: Nuovi materiali
@@ -334,6 +355,7 @@ private struct HomeCardView: View {
     let card: HomeCard
     @ObservedObject var marks: HomeMarkCoordinator
     let play: (HomeLesson) -> Void
+    let signIn: () -> Void
     let open: (HomeTarget) -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
@@ -393,7 +415,6 @@ private struct HomeCardView: View {
 
     /// The card's last row: play and «In aula», «Tutte fatte», or the quiet «Niente di nuovo».
     @ViewBuilder private var actions: some View {
-        let undoable = marks.last.flatMap { $0.lesson.courseID == card.link.id ? $0 : nil }
         HStack(spacing: 6) {
             if !card.hasLessons {
                 ComponentDoneSummary(title: card.newFiles == 0 ? tr("Niente di nuovo", "Nothing new") : card.meta, muted: true)
@@ -404,13 +425,18 @@ private struct HomeCardView: View {
             } else if let next = card.next {
                 ComponentPlayButton(title: card.needsPlaySignIn ? tr("Accedi con Polimi per riprodurre", "Sign in with Polimi to play") : (card.nextTitle ?? ""),
                                     detail: card.needsPlaySignIn ? "" : (next.fraction > 0 ? "\(Int((next.fraction * 100).rounded()))%" : next.minutes.map(HomeFormat.hm) ?? ""),
-                                    hueIndex: card.link.hueIndex, loginRequired: card.needsPlaySignIn) { if !card.needsPlaySignIn { play(next) } }
+                                    hueIndex: card.link.hueIndex, loginRequired: card.needsPlaySignIn) {
+                    switch card.playAction {
+                    case .signIn: signIn()
+                    case .play(let lesson): play(lesson)
+                    case nil: break
+                    }
+                }
                     .accessibilityLabel(next.fraction > 0 ? tr("Riprendi \(next.title)", "Resume \(next.title)") : tr("Inizia \(next.title)", "Start \(next.title)"))
             }
-            if undoable != nil {
-                ComponentMarkButton(undo: true) { marks.undo() }
-                    .accessibilityLabel(tr("Annulla l'ultima lezione segnata come fatta", "Undo the last lesson marked as done"))
-            } else if let target = card.markTarget, target.canEdit, card.toWatch > 0 {
+            // The card keeps «In aula» after a mark (the prototype's `showUndo` is true only for a
+            // mark made from the course panel): «Annulla» lives in the banner and on ⌘Z.
+            if let target = card.markTarget, target.canEdit, card.toWatch > 0 {
                 ComponentMarkButton { marks.mark(target) }
                     .help(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
                     .accessibilityLabel(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))

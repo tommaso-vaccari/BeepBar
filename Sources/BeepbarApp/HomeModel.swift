@@ -27,6 +27,10 @@ nonisolated struct HomeLesson: Equatable, Identifiable {
     let inWatchlist: Bool
     /// The archive row behind it, for Play, the tick and the Watchlist; `nil` in the harness.
     let recording: RecmanRecording?
+    /// The stored state of this lesson has been read (`RecordingsWatchProgressModel.known`). False:
+    /// its checkbox is hidden, like the Recordings table's, because an empty box would say «not
+    /// done» for a lesson the store may say is done. `canEdit` is the stricter «a click can be saved now».
+    var known = true
 
     /// «Lezione 24 · Graph neural networks» (`.lrow` title): the number first, as students say it.
     var rowTitle: String {
@@ -111,6 +115,18 @@ nonisolated struct HomeCard: Equatable, Identifiable {
         return tr("\(toWatch) da guardare · ~\(hoursLeft) h", "\(toWatch) to watch · ~\(hoursLeft) h")
     }
 
+    /// What the play button does: start the Polimi sign-in when playing needs it (the button then
+    /// reads «Accedi con Polimi per riprodurre»), else play `next`. Nil when there is nothing to play.
+    enum PlayAction: Equatable {
+        case signIn
+        case play(HomeLesson)
+    }
+
+    var playAction: PlayAction? {
+        guard let next else { return nil }
+        return needsPlaySignIn ? .signIn : .play(next)
+    }
+
     var doneText: String { tr("Tutte le \(total) lezioni fatte", "All \(total) lessons done") }
     var doneCount: Int { total - toWatch }
 
@@ -123,6 +139,18 @@ nonisolated struct HomeLessonRow: Equatable, Identifiable {
     var id: String { lesson.id }
     let lesson: HomeLesson
     let link: ShellCourseLink
+
+    /// The `LessonRow` for it. The checkbox follows today's Recordings table: hidden (it keeps its
+    /// place) while the stored state is unknown, disabled while a save of it is in flight or
+    /// ticks are not allowed (`HomeLesson.canEdit`).
+    var rowModel: LessonRowModel {
+        LessonRowModel(
+            id: lesson.id, title: lesson.rowTitle,
+            subtitle: (lesson.isNew ? tr("Nuova · ", "New · ") : "") + HomeFormat.day(lesson.date), courseAbbreviation: link.abbreviation,
+            hueIndex: link.hueIndex, isDone: lesson.isDone, isNew: lesson.isNew,
+            progress: lesson.fraction > 0 && !lesson.isDone ? lesson.fraction : nil,
+            meta: HomeFormat.lessonMeta(lesson), checkboxVisible: lesson.known, checkboxEnabled: lesson.known && lesson.canEdit)
+    }
 }
 
 /// The whole page.
@@ -192,14 +220,21 @@ nonisolated struct HomeModel: Equatable {
     var filesNote: String { newFilesTotal > 0 ? tr("\(newFilesTotal) da ieri", "\(newFilesTotal) since yesterday") : tr("nessun file nuovo", "no new files") }
 }
 
-/// «In aula»: marks a lesson done and keeps what is needed to take it back (the banner's
+/// «In aula»: marks a lesson done and keeps what is needed to take it back exactly (the banner's
 /// «Annulla» and ⌘Z).
 ///
 /// The tick goes through the existing study-state store (`RecordingsController.setDone`), which
-/// writes per account and site, so no new persisted format exists. What this class adds is the
-/// guard around the undo: it remembers the scope (`account` and `site`) the mark was made under
-/// and refuses to un-tick under another, so after a sign-out and a sign-in as someone else a stale
-/// banner can never change that account's progress (principle 8).
+/// writes per account and site, so no new persisted format exists. What this class adds:
+/// - the entry the lesson had before the tick (`Mark.prior`), so «Annulla» restores that state,
+///   `autoCompletionBlocked` included, and not merely «un-ticked» (which blocks automatic
+///   completion);
+/// - an undo that waits for the tick's own save and is truthful: it reports success only when the
+///   store confirms the restore, and otherwise keeps the banner and says it could not (a plain
+///   un-tick sent while the tick was still saving was refused, and Home cleared the banner as if
+///   it had worked);
+/// - the guard around the undo: it remembers the scope (`account` and `site`) the mark was made
+///   under and refuses to restore under another, so after a sign-out and a sign-in as someone else
+///   a stale banner can never change that account's progress (principle 8).
 @MainActor final class HomeMarkCoordinator: ObservableObject {
     /// Who a mark belongs to: the account and the site, as the study-state store scopes them.
     struct Scope: Equatable {
@@ -210,16 +245,28 @@ nonisolated struct HomeModel: Equatable {
     struct Mark: Equatable {
         let lesson: HomeLesson
         let scope: Scope
+        /// The stored entry before the tick; nil when the lesson had none.
+        let prior: RecordingWatchEntry?
     }
 
     @Published private(set) var last: Mark?
+    /// The last «Annulla» could not be saved: the banner stays and says so.
+    @Published private(set) var undoFailed = false
+    private var restoring = false
     private let setDone: (HomeLesson, Bool) -> Void
+    private let entry: (HomeLesson) -> RecordingWatchEntry?
+    private let restore: (HomeLesson, RecordingWatchEntry?) async -> Bool
     private let scope: () -> Scope?
 
-    /// `setDone` performs the tick; `scope` is the current account and site, `nil` when nothing
-    /// can be written (signed out, Recordings off).
-    init(setDone: @escaping (HomeLesson, Bool) -> Void, scope: @escaping () -> Scope?) {
+    /// `setDone` performs the tick, `entry` reads the lesson's stored entry (captured before the
+    /// tick), `restore` puts an entry back after any save in flight and says whether it did;
+    /// `scope` is the current account and site, `nil` when nothing can be written (signed out,
+    /// Recordings off).
+    init(setDone: @escaping (HomeLesson, Bool) -> Void, entry: @escaping (HomeLesson) -> RecordingWatchEntry?,
+         restore: @escaping (HomeLesson, RecordingWatchEntry?) async -> Bool, scope: @escaping () -> Scope?) {
         self.setDone = setDone
+        self.entry = entry
+        self.restore = restore
         self.scope = scope
     }
 
@@ -229,24 +276,44 @@ nonisolated struct HomeModel: Equatable {
     /// no writable scope marks nothing.
     @discardableResult func mark(_ lesson: HomeLesson) -> Bool {
         guard !lesson.isDone, lesson.canEdit, let current = scope() else { return false }
+        let prior = entry(lesson)
         setDone(lesson, true)
-        last = Mark(lesson: lesson, scope: current)
+        undoFailed = false
+        last = Mark(lesson: lesson, scope: current, prior: prior)
         return true
     }
 
-    /// Takes back the last mark, only under the scope it was made in.
-    @discardableResult func undo() -> Bool {
-        guard let last else { return false }
-        self.last = nil
-        guard last.scope == scope() else { return false }
-        setDone(last.lesson, false)
-        return true
+    /// Takes back the last mark, only under the scope it was made in. True once the store has
+    /// restored the lesson; false (banner kept, `undoFailed` set) when it could not, so the page
+    /// never claims a success that did not happen. Under another scope the banner is dropped: it
+    /// names a lesson of an account that is not here.
+    @discardableResult func undo() async -> Bool {
+        guard let mark = last, !restoring else { return false }
+        guard mark.scope == scope() else {
+            last = nil
+            undoFailed = false
+            return false
+        }
+        restoring = true
+        undoFailed = false
+        let restored = await restore(mark.lesson, mark.prior)
+        restoring = false
+        // A newer mark may have replaced this one while the restore was saving: leave its banner.
+        guard last == mark else { return restored }
+        if restored { last = nil } else { undoFailed = true }
+        return restored
     }
 
-    func dismiss() { last = nil }
+    func dismiss() { last = nil; undoFailed = false }
 
     /// The banner's sentence.
     static func bannerText(_ mark: Mark) -> String {
         tr("Lezione \(mark.lesson.number) segnata come fatta", "Lesson \(mark.lesson.number) marked as done")
+    }
+
+    /// What the banner says when «Annulla» could not be saved.
+    static func failureText(_ mark: Mark) -> String {
+        tr("Non è stato possibile annullare: la lezione \(mark.lesson.number) resta segnata come fatta",
+           "Couldn't undo: lesson \(mark.lesson.number) stays marked as done")
     }
 }

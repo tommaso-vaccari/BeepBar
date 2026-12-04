@@ -10,7 +10,9 @@ import Glibc
 #endif
 import Foundation
 
-public enum FileStoreError: Error, Sendable, Equatable { case invalidRoot, symbolicLink, invalidStage, localChanged, destinationExists, sizeMismatch, tooLarge, ioFailure, mutationNotDurable, unsupported }
+/// `fileInUse`: another program holds the file open without sharing what BeepBar needs (on
+/// Windows: Office, an antivirus scan, a sync client). Nothing was changed; the next sync retries.
+public enum FileStoreError: Error, Sendable, Equatable { case invalidRoot, symbolicLink, invalidStage, localChanged, destinationExists, sizeMismatch, tooLarge, ioFailure, mutationNotDurable, unsupported, fileInUse }
 
 struct FileIdentity: Sendable, Equatable {
     let device: Int64
@@ -41,8 +43,8 @@ public struct StagedArtifact: Sendable, Equatable {
 }
 
 public struct RecoveryArtifact: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let relativePath: RelativePath
     public let sha256: String
 }
@@ -797,6 +799,10 @@ public actor FileStore {
         guard fsync(staging) == 0, fsync(destinationParent) == 0 else { throw fileStoreError() }
         return result
     }
+
+    /// `RENAME_SWAP` leaves no intermediate state to undo: see the Windows `FileStore`, whose
+    /// replacement takes two renames, for what this hook is for.
+    public func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath) throws {}
 
     public func discard(_ recovery: RecoveryArtifact) throws {
         let staging = try directoryFD(for: [".beepbar", "staging"], create: false)

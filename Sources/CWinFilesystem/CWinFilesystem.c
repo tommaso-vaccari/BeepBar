@@ -1,5 +1,8 @@
 #define WIN32_LEAN_AND_MEAN
+#define COBJMACROS
 #include <windows.h>
+#include <shellapi.h>
+#include <shobjidl.h>
 #include <fcntl.h>
 #include <io.h>
 #include <stddef.h>
@@ -37,7 +40,8 @@ enum {
     nt_dont_reparse = 0x1000,
     nt_synchronous_nonalert = 0x20,
     nt_non_directory_file = 0x40,
-    nt_open_reparse_point = 0x00200000
+    nt_open_reparse_point = 0x00200000,
+    nt_open_no_recall = 0x00400000
 };
 
 static int32_t identity_of(HANDLE handle, beepbar_ntfs_identity *identity) {
@@ -229,6 +233,22 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         access |= DELETE | FILE_READ_DATA;
         options |= nt_non_directory_file;
         sharing = FILE_SHARE_READ;
+    } else if (mode == BEEPBAR_NTFS_TRASH_SOURCE) {
+        // Writers stay excluded while the verified bytes travel to the Recycle Bin, whose
+        // own rename needs delete sharing. This handle then follows the file there.
+        access |= FILE_READ_DATA;
+        options |= nt_non_directory_file;
+        sharing = FILE_SHARE_READ | FILE_SHARE_DELETE;
+    } else if (mode == BEEPBAR_NTFS_DELETE_DIRECTORY) {
+        access |= DELETE;
+        options |= nt_directory_file;
+        sharing = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    } else if (mode == BEEPBAR_NTFS_PROBE_READ) {
+        // Opening for read checks the DACL like a later open by the user's app would. No
+        // byte is read, and no-recall keeps an evicted OneDrive file evicted.
+        access |= FILE_READ_DATA;
+        options |= nt_open_no_recall;
+        sharing = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     }
     // Explorer does not hide dot-folders, so the private `.beepbar` folder (staging and
     // conflict copies) is kept hidden, as macOS sets UF_HIDDEN on it at every open. A folder
@@ -252,7 +272,9 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     if ((uint32_t)status == 0xc0000103) {
         return BEEPBAR_NTFS_NOT_DIRECTORY;
     }
-    if ((uint32_t)status == 0xc0000043) {
+    // Sharing violation or byte-range lock conflict: another program holds the file
+    // (Office, an antivirus scan, a sync client). Recoverable; nothing was changed.
+    if ((uint32_t)status == 0xc0000043 || (uint32_t)status == 0xc0000054) {
         return BEEPBAR_NTFS_BUSY;
     }
     if ((uint32_t)status == 0xc00000ba) {
@@ -262,6 +284,9 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     // that handle closes. It is as unavailable as a locked file, not an I/O failure.
     if ((uint32_t)status == 0xc0000056) {
         return BEEPBAR_NTFS_BUSY;
+    }
+    if ((uint32_t)status == 0xc0000022) {
+        return BEEPBAR_NTFS_DENIED;
     }
     if (status < 0) {
         return BEEPBAR_NTFS_IO;
@@ -325,6 +350,43 @@ int32_t beepbar_ntfs_flush(void *handle) {
 int32_t beepbar_ntfs_delete(void *handle) {
     FILE_DISPOSITION_INFO info = { TRUE };
     return SetFileInformationByHandle(handle, FileDispositionInfo, &info, sizeof(info)) ? 0 : -1;
+}
+
+int32_t beepbar_ntfs_delete_now(void *handle) {
+    FILE_DISPOSITION_INFO_EX info = { FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS };
+    return SetFileInformationByHandle(handle, FileDispositionInfoEx, &info, sizeof(info)) ? 0 : -1;
+}
+
+int32_t beepbar_ntfs_is_linked(void *handle) {
+    FILE_STANDARD_INFO info;
+    if (!GetFileInformationByHandleEx(handle, FileStandardInfo, &info, sizeof(info))) {
+        return 0;
+    }
+    return info.NumberOfLinks > 0 && !info.DeletePending;
+}
+
+uint32_t beepbar_ntfs_final_path(void *handle, uint16_t *buffer, uint32_t capacity) {
+    DWORD count = GetFinalPathNameByHandleW(handle, (LPWSTR)buffer, capacity,
+                                            FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (count == 0 || count >= capacity) {
+        return count;
+    }
+    // The shell parses ordinary Win32 paths. Keep the extended form only when it is needed.
+    const WCHAR *path = (const WCHAR *)buffer;
+    DWORD skip = 0;
+    if (wcsncmp(path, L"\\\\?\\UNC\\", 8) == 0) {
+        skip = 6;
+        buffer[6] = '\\';
+    } else if (wcsncmp(path, L"\\\\?\\", 4) == 0 && count > 6 && path[5] == L':') {
+        skip = 4;
+    }
+    if (skip && count - skip < MAX_PATH) {
+        memmove(buffer, buffer + skip, (count - skip + 1) * sizeof(WCHAR));
+        count -= skip;
+    } else if (skip == 6) {
+        buffer[6] = 'C';
+    }
+    return count;
 }
 
 int32_t beepbar_ntfs_download_descriptor(void *handle) {
@@ -424,4 +486,154 @@ int32_t beepbar_ntfs_next_entry(beepbar_ntfs_cursor *cursor, void *directory, in
         *id = (uint64_t)entry->FileId.QuadPart;
         return BEEPBAR_NTFS_OK;
     }
+}
+
+/* Recycle Bin. The shell deletes permanently, without asking under FOF_NOCONFIRMATION, an
+   item it cannot recycle: a volume without a Recycle Bin, one that is switched off, or a file
+   larger than the bin's quota. The progress sink sees that decision before the deletion and
+   aborts it, so the only outcomes are "in the Recycle Bin" or "left where it was". */
+
+typedef struct {
+    IFileOperationProgressSink iface;
+    LONG references;
+    BOOL refused;
+} recycle_sink;
+
+static recycle_sink *sink_of(IFileOperationProgressSink *iface) {
+    return (recycle_sink *)iface;
+}
+
+static HRESULT STDMETHODCALLTYPE sink_query(IFileOperationProgressSink *self, REFIID riid, void **out) {
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IFileOperationProgressSink)) {
+        *out = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE sink_add_ref(IFileOperationProgressSink *self) {
+    return (ULONG)InterlockedIncrement(&sink_of(self)->references);
+}
+
+/* The sink lives on the worker's stack and outlives the operation; nothing is freed here. */
+static ULONG STDMETHODCALLTYPE sink_release(IFileOperationProgressSink *self) {
+    return (ULONG)InterlockedDecrement(&sink_of(self)->references);
+}
+
+static HRESULT STDMETHODCALLTYPE sink_start(IFileOperationProgressSink *self) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE sink_finish(IFileOperationProgressSink *self, HRESULT result) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE sink_pre_rename(IFileOperationProgressSink *self, DWORD flags,
+                                                 IShellItem *item, LPCWSTR name) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE sink_post_rename(IFileOperationProgressSink *self, DWORD flags,
+                                                  IShellItem *item, LPCWSTR name, HRESULT result,
+                                                  IShellItem *created) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE sink_pre_move(IFileOperationProgressSink *self, DWORD flags,
+                                               IShellItem *item, IShellItem *folder, LPCWSTR name) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE sink_post_move(IFileOperationProgressSink *self, DWORD flags,
+                                                IShellItem *item, IShellItem *folder, LPCWSTR name,
+                                                HRESULT result, IShellItem *created) { return S_OK; }
+
+static HRESULT STDMETHODCALLTYPE sink_pre_delete(IFileOperationProgressSink *self, DWORD flags,
+                                                 IShellItem *item) {
+    if (!(flags & TSF_DELETE_RECYCLE_IF_POSSIBLE)) {
+        sink_of(self)->refused = TRUE;
+        return E_ABORT;
+    }
+    return S_OK;
+}
+
+/* The caller proves the outcome on its own handle to the file. */
+static HRESULT STDMETHODCALLTYPE sink_post_delete(IFileOperationProgressSink *self, DWORD flags,
+                                                  IShellItem *item, HRESULT result, IShellItem *created) {
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE sink_pre_new(IFileOperationProgressSink *self, DWORD flags,
+                                              IShellItem *folder, LPCWSTR name) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE sink_post_new(IFileOperationProgressSink *self, DWORD flags,
+                                               IShellItem *folder, LPCWSTR name, LPCWSTR template_name,
+                                               DWORD attributes, HRESULT result, IShellItem *created) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE sink_progress(IFileOperationProgressSink *self, UINT total, UINT done) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE sink_timer(IFileOperationProgressSink *self) { return S_OK; }
+
+static IFileOperationProgressSinkVtbl recycle_sink_vtable = {
+    sink_query, sink_add_ref, sink_release, sink_start, sink_finish,
+    sink_pre_rename, sink_post_rename, sink_pre_move, sink_post_move,
+    sink_pre_move, sink_post_move, sink_pre_delete, sink_post_delete,
+    sink_pre_new, sink_post_new, sink_progress, sink_timer, sink_timer, sink_timer
+};
+
+typedef struct {
+    const uint16_t *path;
+    int32_t result;
+} recycle_request;
+
+static DWORD WINAPI recycle_worker(void *context) {
+    recycle_request *request = context;
+    request->result = BEEPBAR_RECYCLE_FAILED;
+    HRESULT initialized = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(initialized)) {
+        return 0;
+    }
+
+    recycle_sink sink = { { &recycle_sink_vtable }, 1, FALSE };
+    IFileOperation *operation = NULL;
+    IShellItem *item = NULL;
+    DWORD cookie = 0;
+    BOOL advised = FALSE;
+    BOOL aborted = FALSE;
+    HRESULT hr = CoCreateInstance(&CLSID_FileOperation, NULL, CLSCTX_ALL, &IID_IFileOperation,
+                                  (void **)&operation);
+    if (SUCCEEDED(hr)) {
+        hr = IFileOperation_SetOperationFlags(operation, FOF_ALLOWUNDO | FOF_NO_UI |
+                                              FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE);
+    }
+    if (SUCCEEDED(hr)) {
+        hr = IFileOperation_Advise(operation, &sink.iface, &cookie);
+        advised = SUCCEEDED(hr);
+    }
+    if (SUCCEEDED(hr)) {
+        hr = SHCreateItemFromParsingName((PCWSTR)request->path, NULL, &IID_IShellItem, (void **)&item);
+    }
+    if (SUCCEEDED(hr)) {
+        hr = IFileOperation_DeleteItem(operation, item, NULL);
+    }
+    if (SUCCEEDED(hr)) {
+        hr = IFileOperation_PerformOperations(operation);
+    }
+    if (operation && FAILED(IFileOperation_GetAnyOperationsAborted(operation, &aborted))) {
+        aborted = TRUE;
+    }
+    if (sink.refused) {
+        request->result = BEEPBAR_RECYCLE_REFUSED;
+    } else if (SUCCEEDED(hr) && !aborted) {
+        request->result = BEEPBAR_RECYCLE_OK;
+    }
+
+    if (item) {
+        IShellItem_Release(item);
+    }
+    if (advised) {
+        IFileOperation_Unadvise(operation, cookie);
+    }
+    if (operation) {
+        IFileOperation_Release(operation);
+    }
+    CoUninitialize();
+    return 0;
+}
+
+/* IFileOperation needs a single-threaded apartment. A dedicated thread owns it, so the caller's
+   thread (a Swift concurrency worker) never changes apartment or pumps shell messages. */
+int32_t beepbar_recycle(const uint16_t *path) {
+    recycle_request request = { path, BEEPBAR_RECYCLE_FAILED };
+    HANDLE thread = CreateThread(NULL, 0, recycle_worker, &request, 0, NULL);
+    if (!thread) {
+        return BEEPBAR_RECYCLE_FAILED;
+    }
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    return request.result;
 }

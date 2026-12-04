@@ -99,6 +99,7 @@ struct BeepbarApp: App {
                 StyleGalleryWindow.show()
                 return
             }
+            if MenuPanelPreview.start(authentication) { return }
             if ShellPreview.start(authentication) { return }
             ConfigurationWindowController.shared.show(authentication, route: ProcessInfo.processInfo.arguments.contains("--watchlist-preview") ? .recordings : .page(.home))
             return
@@ -164,30 +165,69 @@ struct BeepbarApp: App {
 /// Objective-C thunk performs the crashing check before the method body can read the snapshot.
 /// The method reads only `authentication`'s `nonisolated(unsafe) menuBarSnapshot` — see its doc
 /// comment — and the action methods hand off to the main actor via `Task`.
+///
+/// Since wave 4 (issue #347) a left click opens the SwiftUI panel (`MenuPanelController`) and the
+/// icon is the «Tocco» mortarboard (`MenuBarIcon`). Today's menu is kept whole as the secondary
+/// menu (right click or Control-click): same items, same `build(from:)`, same actions and hops.
+/// The click handler `statusItemClicked(_:)` follows the same rule as the menu: `nonisolated`,
+/// it reads only `NSEvent`'s class state, and reaches the panel only through
+/// `Task { @MainActor in … }`.
 final class StatusItemController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let authentication: WeBeepAuthenticationController
+    /// The panel, `@MainActor` (so `Sendable`): the click handler only hands it to a hop.
+    private let panel: MenuPanelController
+    /// Today's menu, shown on a secondary click. Not `statusItem.menu`: a status item with a menu
+    /// never sends its action, and the action is what opens the panel.
+    private let secondaryMenu = NSMenu()
 
     @MainActor init(authentication: WeBeepAuthenticationController) {
         self.authentication = authentication
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        panel = MenuPanelController(authentication: authentication)
         super.init()
-        Self.setSymbol(authentication.menuBarSymbol, on: statusItem)
-        // Updates arrive from the main actor (see `onMenuBarSymbolChange`), never from an AppKit
+        Self.setIcon(authentication.menuBarSnapshot.iconState, label: authentication.menuBarSnapshot.iconLabel, on: statusItem)
+        // Updates arrive from the main actor (see `onMenuBarIconChange`), never from an AppKit
         // callback into this class.
-        authentication.onMenuBarSymbolChange = { [statusItem] symbol in Self.setSymbol(symbol, on: statusItem) }
+        authentication.onMenuBarIconChange = { [statusItem] state, label in Self.setIcon(state, label: label, on: statusItem) }
+        authentication.onMenuPanelChange = { [panel] snapshot in panel.update(snapshot) }
 #if !UI_PERFORMANCE_HARNESS
-        let menu = NSMenu()
-        menu.delegate = self
-        statusItem.menu = menu
+        secondaryMenu.delegate = self
+        panel.button = statusItem.button
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusItemClicked(_:))
+        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
 #endif
         PerformanceTrace.shared.event("ui.iconReady", category: .ui)
     }
 
-    @MainActor private static func setSymbol(_ symbol: String, on statusItem: NSStatusItem) {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "BeepBar")
-        image?.isTemplate = true
-        statusItem.button?.image = image
+    /// Draws `state` as the «Tocco» template image; `label` is what VoiceOver and the tooltip say
+    /// («BeepBar · sincronizzazione 40%»), so the state is never only a drawing.
+    @MainActor private static func setIcon(_ state: MenuBarIconState, label: String, on statusItem: NSStatusItem) {
+        statusItem.button?.image = MenuBarIcon.image(for: state)
+        statusItem.button?.image?.accessibilityDescription = label
+        statusItem.button?.setAccessibilityLabel(label)
+        statusItem.button?.toolTip = label
+    }
+
+    /// Whether a status item click asks for the secondary menu: the right button, or the left
+    /// one with Control held, as everywhere in macOS. Pure, for tests.
+    nonisolated static func isSecondaryClick(pressedButtons: Int, modifiers: NSEvent.ModifierFlags) -> Bool {
+        pressedButtons & 0b10 != 0 || modifiers.contains(.control)
+    }
+
+    /// The status item's click. `nonisolated` for the reason in the type's comment. A secondary
+    /// click pops today's menu up right here, synchronously: inside a main-actor hop the menu's
+    /// tracking loop would run as a main-queue job and block every later hop until it closes.
+    /// A primary click toggles the panel inside the `Task { @MainActor in … }` hop.
+    @objc nonisolated func statusItemClicked(_ sender: Any?) {
+        if Self.isSecondaryClick(pressedButtons: NSEvent.pressedMouseButtons, modifiers: NSEvent.modifierFlags) {
+            BeepbarLog.lifecycle.notice("Menu bar secondary menu opened")
+            secondaryMenu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            return
+        }
+        let panel = panel
+        Task { @MainActor in panel.toggle() }
     }
 
     nonisolated func menuNeedsUpdate(_ menu: NSMenu) {

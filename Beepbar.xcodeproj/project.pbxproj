@@ -42,6 +42,12 @@
 		C337000000000000000001B1 /* ShellSyncState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000001F1 /* ShellSyncState.swift */; };
 		C337000000000000000002B1 /* ShortcutsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000002F1 /* ShortcutsSheet.swift */; };
 		C337000000000000000003B1 /* ShellPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000003F1 /* ShellPreview.swift */; };
+		C347000000000000000001B1 /* MenuPanelModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000001F1 /* MenuPanelModel.swift */; };
+		C347000000000000000002B1 /* MenuPanelIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000002F1 /* MenuPanelIcon.swift */; };
+		C347000000000000000003B1 /* MenuPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000003F1 /* MenuPanelView.swift */; };
+		C347000000000000000004B1 /* MenuPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000004F1 /* MenuPanelController.swift */; };
+		C347000000000000000005B1 /* MenuPanelPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000005F1 /* MenuPanelPreview.swift */; };
+		C347000000000000000006B1 /* ComponentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000006F1 /* ComponentPanel.swift */; };
 		C337000000000000000004B1 /* SettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000004F1 /* SettingsScreen.swift */; };
 		C337000000000000000005B1 /* HomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000005F1 /* HomeScreen.swift */; };
 		C337000000000000000006B1 /* NewsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000006F1 /* NewsScreen.swift */; };
@@ -118,6 +124,12 @@
 		C337000000000000000001F1 /* ShellSyncState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellSyncState.swift; sourceTree = "<group>"; };
 		C337000000000000000002F1 /* ShortcutsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsSheet.swift; sourceTree = "<group>"; };
 		C337000000000000000003F1 /* ShellPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellPreview.swift; sourceTree = "<group>"; };
+		C347000000000000000001F1 /* MenuPanelModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelModel.swift; sourceTree = "<group>"; };
+		C347000000000000000002F1 /* MenuPanelIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelIcon.swift; sourceTree = "<group>"; };
+		C347000000000000000003F1 /* MenuPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelView.swift; sourceTree = "<group>"; };
+		C347000000000000000004F1 /* MenuPanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelController.swift; sourceTree = "<group>"; };
+		C347000000000000000005F1 /* MenuPanelPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelPreview.swift; sourceTree = "<group>"; };
+		C347000000000000000006F1 /* ComponentPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentPanel.swift; sourceTree = "<group>"; };
 		C337000000000000000004F1 /* SettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScreen.swift; sourceTree = "<group>"; };
 		C337000000000000000005F1 /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeScreen.swift; sourceTree = "<group>"; };
 		C337000000000000000006F1 /* NewsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsScreen.swift; sourceTree = "<group>"; };
@@ -243,6 +255,12 @@
 				C337000000000000000001F1 /* ShellSyncState.swift */,
 				C337000000000000000002F1 /* ShortcutsSheet.swift */,
 				C337000000000000000003F1 /* ShellPreview.swift */,
+				C347000000000000000001F1 /* MenuPanelModel.swift */,
+				C347000000000000000002F1 /* MenuPanelIcon.swift */,
+				C347000000000000000003F1 /* MenuPanelView.swift */,
+				C347000000000000000004F1 /* MenuPanelController.swift */,
+				C347000000000000000005F1 /* MenuPanelPreview.swift */,
+				C347000000000000000006F1 /* ComponentPanel.swift */,
 				C337000000000000000004F1 /* SettingsScreen.swift */,
 				C337000000000000000005F1 /* HomeScreen.swift */,
 				C337000000000000000006F1 /* NewsScreen.swift */,
@@ -400,6 +418,12 @@
 				C337000000000000000001B1 /* ShellSyncState.swift in Sources */,
 				C337000000000000000002B1 /* ShortcutsSheet.swift in Sources */,
 				C337000000000000000003B1 /* ShellPreview.swift in Sources */,
+				C347000000000000000001B1 /* MenuPanelModel.swift in Sources */,
+				C347000000000000000002B1 /* MenuPanelIcon.swift in Sources */,
+				C347000000000000000003B1 /* MenuPanelView.swift in Sources */,
+				C347000000000000000004B1 /* MenuPanelController.swift in Sources */,
+				C347000000000000000005B1 /* MenuPanelPreview.swift in Sources */,
+				C347000000000000000006B1 /* ComponentPanel.swift in Sources */,
 				C337000000000000000004B1 /* SettingsScreen.swift in Sources */,
 				C337000000000000000005B1 /* HomeScreen.swift in Sources */,
 				C337000000000000000006B1 /* NewsScreen.swift in Sources */,

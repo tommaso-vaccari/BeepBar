@@ -1,0 +1,63 @@
+# Wave 4 screenshots: the menu bar panel and the «Tocco» icon (issue #347)
+
+These screenshots come from the isolated debug harness only, with synthetic data. No real account was used, and no Release app was launched.
+
+```sh
+swift build --product Beepbar
+# For Liquid Glass, use the SDK-patched copy described in ../wave2/NOTES.md (BeepbarGlass).
+.build/debug/Beepbar --ui-preview --panel=<state> [--gallery-scheme=dark] \
+    [--panel-layout=list|grid] [--panel-progress=histogram|pie|hidden] [--panel-courses=N] -AppleLanguages "(it)"
+.build/debug/Beepbar --ui-preview --panel=icons [--gallery-scheme=dark]
+```
+
+## How the harness works
+
+- `<state>` is one of the 11 `ShellSyncState` values: ok, syncing, pending, polimi, webeep, offline, saver, incomplete, nofolder, norec, caughtup.
+- `icons` draws every «Tocco» state twice: at 18 pt (menu bar size) and at 72 pt.
+- The panel is drawn by the app's own path (`refreshMenuPanel` → `MenuPanelModel.make`), but in a plain borderless window rather than the real pop-up. A capture therefore never closes it. Clicks do nothing.
+- Each window prints `shell-preview-window <n>` on stderr. Capture it with `screencapture -o -l<n>`. The window can take 3 to 4 s to become capturable.
+- The sample is the shell harness's courses, given Recordings keys:
+  - NAML: 9 of 14 done, 2 new.
+  - AMSC: all 12 done.
+  - PC: 3 of 9 done, 1 new.
+  - NMPDE: no Recordings summary, so it gets a files card.
+  - QP: 0 of 5 done, all new.
+- The last sync is at 10:42, with 6 new files and 3 remote changes waiting.
+- `--panel-courses=N` repeats the sample to check the scroll limit.
+
+## Per-board checklist
+
+Mark each row once the side-by-side capture has been compared with `docs/new-ui/design/boards/<Board>.webp`.
+
+| Board | Harness | Check | Known difference |
+|---|---|---|---|
+| MenuPanel | `--panel=ok` | Header: «Tutto aggiornato alle 10:42 · N file nuovi» with sync. Label row: «N da guardare · ~H h». Cards: tile, name, meta and «N nuove» chip; histogram, status word and «N file» chip; «Riprendi» CTA and «In aula» | Abbreviation tiles instead of course pictures. Name is the sidebar's abbreviation (PC, not «Parallel Computing»). CTA detail is the lesson length, not «62%» (summaries keep no partial position). Files chip uses the folder glyph of `ComponentMaterialChips` |
+| MenuPanelDark | `--panel=ok --gallery-scheme=dark` | Same as MenuPanel in dark | As above |
+| MenuPanelGrid / GridDark | `--panel-layout=grid` | Two columns. Corner count on the tile. No chips. Icon-only CTA and «In aula» | — |
+| MenuPanelPie | `--panel-progress=pie` | Pie and «N di M fatte» | Started lessons count as not done |
+| MenuPanelHidden | `--panel-progress=hidden` | No progress row and no files chip (as the prototype) | Style comes from the `menu-panel-progress.v1` default until the Settings control (slice 3h) exists |
+| MenuPanelSyncing | `--panel=syncing` | Ring icon with progress. «Ferma» button | No per-course progress line on the cards |
+| MenuPanelPending | `--panel=pending` | Amber banner «3 file da risolvere · Risolvi» opens To resolve. Remote changes are counted | The header icon is amber, because `ShellSyncPresentation` gives pending the warning tone (shared with the toolbar). The board shows it green |
+| MenuPanelIncomplete | `--panel=incomplete` | Banner with the failed course and «riprovo alle». Header keeps sync | «riprovo alle» exists only after a completed run (no stored last-attempt time, parity #15) |
+| MenuPanelOffline | `--panel=offline` | Grey offline icon. Subtitle with the last sync | No dim on the status item |
+| MenuPanelNoFolder | `--panel=nofolder` | Banner «Scegli» opens Settings › General. Folder tile disabled without a root | — |
+| MenuPanelNoRec | `--panel=norec` | Cards show new files only: «Ultimo: …» line, «Mostra i N file nuovi» CTA, «Nessuna novità» / «Niente di nuovo» | — |
+| MenuPanelCaughtUp | `--panel=caughtup` | «Tutto fatto» in the label row. No files chips | — |
+| MenuPanelSaver | `--panel=saver` | Muted icon and pause subtitle | — |
+| MenuPanelPolimi | `--panel=polimi` | Banner «Accedi» starts the Polimi sign-in. Cards show «Accedi con Polimi per riprodurre» | No Polimi days-left line (parity #14, the session length is not known to the app) |
+| MenuPanelWebeep | `--panel=webeep` | Banner «Accedi» runs today's sign-in action | Subtitle has no last-sync time in failed states (`lastSyncSummary` is nil there) |
+| MenuPanel3 / MenuPanel5 | `--panel-courses=3` / `=5` | Card count and scroll | — |
+| MenuIcon | `--panel=icons` | idle, syncing (dot with the ring knocked out), attention (dot), offline (slash), paused (bars) | No dimming or spin animation on the status item |
+| AppPanelOpen | (real status item only) | Panel 6 pt under the icon, which sits 150 pt from the panel's right edge. Esc, an outside click and a click on the icon close it | Not capturable by the harness |
+
+## Where today's menu actions are
+
+The classic menu is unchanged. It now opens on a right click or a Control-click.
+
+| Action | Where it is |
+|---|---|
+| Status, detail | Panel header |
+| Primary action (Sincronizza ora, Annulla, Accedi, Riprova…) | Header button. When it duplicates the banner, the banner button |
+| Apri BeepBar | Footer |
+| Esci | Footer power tile, via `performMenuQuit` |
+| Recording Play | «Riprendi» CTA on the card |

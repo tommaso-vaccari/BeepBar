@@ -6,6 +6,47 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// NTFS distinguishes composed and decomposed names, while the shared migration key does not.
+    @Test func detectsWindowsMigrationNormalizationCollisions() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let native = try #require(root.withUnsafeFileSystemRepresentation {
+            $0.flatMap { String(validatingCString: $0) }
+        })
+        let decomposed = Array((native + "\\Cafe\u{0301}").utf16) + [0]
+        try #require(decomposed.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) })
+        defer { _ = decomposed.withUnsafeBufferPointer { RemoveDirectoryW($0.baseAddress) } }
+        let composed = try RelativePath("Café/new.txt")
+        let store = try FileStore(root: root)
+        #expect(try await store.migrationDestinationIsOccupied(composed))
+        // The root handle is pinned and listed again: a scan that resumed where the previous
+        // one ended would see no names and miss the decomposed folder.
+        #expect(try await store.migrationDestinationIsOccupied(composed))
+
+        try fm.createDirectory(at: root.appendingPathComponent("Café"), withIntermediateDirectories: false)
+        #expect(try await store.migrationDestinationIsOccupied(composed))
+    }
+
+    /// Migration treats a differently spelled parent as occupied even if the leaf is missing.
+    @Test func detectsWindowsMigrationCaseCollisionsBeforeMoving() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let course = root.appendingPathComponent("Course")
+        try fm.createDirectory(at: course, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try Data([1]).write(to: course.appendingPathComponent("file.txt"))
+
+        let store = try FileStore(root: root)
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("course/new.txt")))
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("Course/FILE.txt")))
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("Course/file.txt/child")))
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("Course/new.txt")) == false)
+        #expect(try await store.downloadDestinationIsOccupied(RelativePath("course/new.txt")) == false)
+    }
+
     /// The chosen root itself may exceed Win32 MAX_PATH, not just its descendants.
     @Test func opensAnNTFSRootBeyondWin32MaxPath() async throws {
         let fm = FileManager.default
@@ -127,6 +168,7 @@ struct WindowsFileStoreTests {
         guard length > 0, length < capacity,
               let alias = String(decoding: buffer.prefix(Int(length)), as: UTF16.self).split(separator: "\\").last,
               alias.caseInsensitiveCompare(name) != .orderedSame else { return }
+        #expect(try await store.migrationDestinationIsOccupied(RelativePath("\(alias)/new.txt")))
         await #expect(throws: FileStoreError.ioFailure) {
             _ = try await store.ensureTopLevelDirectory(String(alias))
         }

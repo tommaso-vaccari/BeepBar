@@ -62,7 +62,8 @@ public actor FileStore {
     }
 
     public func migrationDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
-        throw FileStoreError.unsupported
+        try requireMovablePath(path)
+        return try rootDirectory.migrationDestinationIsOccupied(path)
     }
 
     public func moveRegularFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {

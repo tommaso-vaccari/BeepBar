@@ -19,11 +19,11 @@ codesign --force -s - .build/debug/BeepbarGlass
 | «I tuoi corsi» header with «N da guardare · ~H h» | Same, plus «Tutti i corsi ›» (see below) |
 | Card: tile, name, «N da guardare · ~H h», «N nuova», chevron | Same |
 | Card: histogram, new outline, status dot and word, «N file» chip | Same |
-| Card: play row with «L16 · title» and 62 % or length, «In aula», undo state | Same |
+| Card: play row with «L16 · title» and 62 % or length, «In aula» | Same. The card keeps «In aula» after a mark, as the board does (the prototype's card undo shows only for marks made in the course panel); «Annulla» is in the banner and on ⌘Z |
 | Card of a course with everything done, or without lessons | «Tutte le N lezioni fatte»; no lessons shows the file line or «Niente di nuovo» |
 | «Da guardare»: chip, title (bold when new), date, length or «rimasti», checkbox, hover actions | Same (existing `LessonRow`) |
 | «Altre N nei corsi» and «Watchlist ›» | Same, go to the Watchlist |
-| «Da link Webex» | Opens the existing sheet; shown only when Recordings can add a lesson |
+| «Da link Webex» | Opens the existing sheet; shown only when Recordings can add a lesson; the harness sample states that capability itself (`HomeSample`), so it is enabled in the captures |
 | «Nuovi materiali»: «N file da risolvere» row, files with «Nuovo» and time, «Tutte le novità ›» | Same; the row goes to Novità / Da risolvere |
 | «In aula» banner with «Annulla» and ⌘Z | Same |
 | Light and dark | Both captured |
@@ -50,3 +50,9 @@ codesign --force -s - .build/debug/BeepbarGlass
 | Data-saver pause | A quiet row above the cards |
 | «Abbandona spostamento…» | A quiet row «Spostamento interrotto» above the cards, leading to the page that holds the confirmation |
 | Conflicts and remote changes | The «N file da risolvere» row, to Novità / Da risolvere |
+
+## Review changes (Codex, 686dd74..f65a765)
+
+- The Home sample shows four cards (NAML, AMSC, PC, NMPDE) as the boards do. The sidebar still lists a fifth synced course (QP): it is slice 2's shared preview data, not Home's.
+- «Annulla» restores the exact entry from before «In aula» (including the automatic-completion block), waits for the tick's own save, and on failure keeps the banner and says so.
+- The card's «Accedi con Polimi per riprodurre» starts the Polimi sign-in. Checkboxes are hidden while a lesson's state is unknown and disabled while a save is pending. Lessons added from a Webex link count in cards, next lesson and «Da guardare».

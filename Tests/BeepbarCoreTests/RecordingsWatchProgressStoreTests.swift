@@ -248,6 +248,7 @@ struct RecordingsWatchProgressStoreTests {
             switch event {
             case .checkpoint(let session, let closes): next = RecordingWatchProgress.applyCheckpoint(expected, session: session, closes: closes)
             case .manual(let done): next = RecordingWatchProgress.setManual(expected, done: done)
+            case .restoreManual(let prior): next = RecordingWatchProgress.restoreManual(expected, prior: prior)
             }
             expected = next ?? expected
             let result = try store.applyProgress(owner: 42, key: key, id: "a", event: event)
@@ -256,6 +257,30 @@ struct RecordingsWatchProgressStoreTests {
         }
         // The un-tick block held against the resumed close; only the crossing completed it.
         #expect(expected == RecordingWatchEntry(furthest: 0.95, completed: .manual))
+    }
+
+    /// Proves: taking back a tick (Home's «Annulla») restores the entry from before it, block
+    /// included, in the stored row; it leaves a lecture alone that is no longer done by hand
+    /// (un-ticked already, or completed by playback), and keeps a furthest point that grew.
+    /// Guards against: undo implemented as an un-tick, which leaves `blocked` set so playback can
+    /// never complete the lecture again (mutation: make `restoreManual` call `setManual(done: false)`).
+    @Test func restoringATickPutsTheEntryBackExactly() throws {
+        defer { cleanUp() }
+        let store = store()
+        _ = try store.applyProgress(owner: 42, key: key, id: "a", event: .checkpoint(session: session(0, 0.4), closes: false))
+        let before = RecordingWatchEntry(furthest: 0.4, completed: nil, autoCompletionBlocked: false)
+        _ = try store.applyProgress(owner: 42, key: key, id: "a", event: .manual(done: true))
+        let restored = try store.applyProgress(owner: 42, key: key, id: "a", event: .restoreManual(prior: before))
+        #expect(restored == RecordingProgressResult(entry: before, changed: true))
+        #expect(try progress(store, ids: ["a"])["a"] == before)
+        // Nothing to take back now: no write.
+        let again = try store.applyProgress(owner: 42, key: key, id: "a", event: .restoreManual(prior: before))
+        #expect(!again.changed)
+        // A lecture completed by playback after the tick is never un-done by the undo.
+        _ = try store.applyProgress(owner: 42, key: key, id: "b", event: .checkpoint(session: session(0, 0.95), closes: true))
+        let played = try progress(store, ids: ["b"])["b"]
+        let kept = try store.applyProgress(owner: 42, key: key, id: "b", event: .restoreManual(prior: nil))
+        #expect(!kept.changed && kept.entry == played)
     }
 
     /// Proves: an existing v2 file written by the previous build (only baseline/seen/legacy/

@@ -200,7 +200,7 @@ import BeepbarCore
 
     /// «In aula» marks the lesson done through the store and offers the undo; «Annulla» restores it.
     /// Red if the tick is not written, the banner state is missing, or undo leaves the lesson done.
-    @Test @MainActor func markThenUndo() async {
+    @Test func markThenUndo() async {
         let store = Store()
         let marks = coordinator(store)
         let target = lesson(1, 4, daysAgo: 1)
@@ -220,7 +220,7 @@ import BeepbarCore
     /// take the mark back. The old undo sent a plain un-tick, which the store refuses while the
     /// tick is pending, and cleared the banner as if it had worked.
     /// Red if undo does not queue behind the pending save (the lesson ends up done).
-    @Test @MainActor func undoBeforeTheTickIsSavedWaitsForIt() async {
+    @Test func undoBeforeTheTickIsSavedWaitsForIt() async {
         let store = Store()
         store.holdSaves = true
         let marks = coordinator(store)
@@ -238,7 +238,7 @@ import BeepbarCore
     /// Undo restores the exact entry from before «In aula»: progress kept, not blocked. A plain
     /// un-tick would leave `autoCompletionBlocked` set and playback could never complete it.
     /// Red if undo is an un-tick (the entry then differs by the block).
-    @Test @MainActor func undoRestoresTheEntryExactly() async {
+    @Test func undoRestoresTheEntryExactly() async {
         let store = Store()
         let target = lesson(1, 4, daysAgo: 1, fraction: 0.4)
         let before = RecordingWatchEntry(furthest: 0.4, completed: nil, autoCompletionBlocked: false)
@@ -260,7 +260,7 @@ import BeepbarCore
 
     /// When the restore cannot be saved the banner stays and says so, and a retry works; the page
     /// never reports a success that did not happen. Red if the banner clears or no failure shows.
-    @Test @MainActor func failedUndoKeepsTheBannerAndSaysSo() async {
+    @Test func failedUndoKeepsTheBannerAndSaysSo() async {
         let store = Store()
         let marks = coordinator(store)
         let target = lesson(1, 4, daysAgo: 1)
@@ -279,7 +279,7 @@ import BeepbarCore
 
     /// The undo is refused under another account or site, and marking needs a writable scope.
     /// Red if a stale banner can change another account's progress (principle 8).
-    @Test @MainActor func scopeIsRespected() async {
+    @Test func scopeIsRespected() async {
         let store = Store()
         let marks = coordinator(store)
         let target = lesson(1, 4, daysAgo: 1)
@@ -296,7 +296,7 @@ import BeepbarCore
 
     /// Marking is refused for a lesson already done and for one whose stored state is unknown,
     /// so an empty box is never turned into a write. Red if either is ticked.
-    @Test @MainActor func markRefusals() {
+    @Test func markRefusals() {
         let store = Store()
         let marks = coordinator(store)
         #expect(!marks.mark(lesson(1, 1, daysAgo: 1, done: true)))
@@ -306,7 +306,7 @@ import BeepbarCore
 
     /// A second mark replaces the first as the one «Annulla» takes back (the prototype's single
     /// undo slot), so ⌘Z never un-ticks a lesson the banner no longer names.
-    @Test @MainActor func undoTakesBackOnlyTheLastMark() async {
+    @Test func undoTakesBackOnlyTheLastMark() async {
         let store = Store()
         let marks = coordinator(store)
         marks.mark(lesson(1, 4, daysAgo: 2))
@@ -343,17 +343,18 @@ import BeepbarCore
 
     /// Lessons added from a Webex link are lessons of their course: they count in the card and
     /// reach «Da guardare», with the checkbox state from the store. Red if the mapping drops them.
-    @Test @MainActor func linkedLessonsJoinTheirCourse() {
+    @Test func linkedLessonsJoinTheirCourse() {
         func recording(_ id: String, _ title: String, day: Double) -> RecmanRecording {
-            RecmanRecording(id: id, courseCode: "058167", academicYear: 2026, title: title, kind: "Lezione",
-                            recordedAt: Date(timeIntervalSince1970: 1_800_000_000 + day * 86_400), duration: 3600)
+            RecmanRecording(id: id, courseCode: "058167", academicYear: 2026, title: title,
+                            recordedAt: Date(timeIntervalSince1970: 1_800_000_000 + day * 86_400), kind: "Lezione",
+                            duration: "60 min", size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/")!)
         }
         let archive = recording("a1", "Archive", day: 0)
         var webex = ManualWebexLessons()
-        _ = try? webex.add(link: "https://polimi.webex.com/recordingservice/sites/polimi/recording/abc123/playback", title: "Linked", courseName: "C", courseID: 1,
-                           now: Date(timeIntervalSince1970: 1_800_000_000 + 86_400))
+        let added = try? webex.add(link: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123", title: "Linked", courseName: "C", courseID: 1,
+                                   now: Date(timeIntervalSince1970: 1_800_000_000 + 86_400))
         let linked = webex.recordings(courseID: 1)
-        #expect(linked.count == 1)
+        #expect(added != nil && linked.count == 1)
         let model = RecordingsWatchProgressModel()
         let lessons = HomeLive.lessons(courseID: 1, recordings: [archive] + linked,
                                        values: RecordingsPresentation.WatchValues(model, canEdit: true), isNew: { _ in false }, inWatchlist: { _ in false })

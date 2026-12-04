@@ -89,8 +89,23 @@ public enum LocalPathPolicy {
         return currentDefault
     }
 
-    public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil) throws -> RelativePath {
+    /// `weekFolder`: the course is organized «Per settimana» and the file belongs to this week's
+    /// folder (sync rules §3.1). Its folder then depends on nothing Moodle can move: a single-file
+    /// resource goes directly in the week, the files of a Moodle folder in a subfolder with the
+    /// module's name. Module folders of «Organizza cartelle» are ignored (D13).
+    public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> RelativePath {
         let course = try courseDirectoryComponent(courseFolder)
+        if let weekFolder {
+            let week = component(weekFolder)
+            let remotePath = try file.remoteFilePath.split(separator: "/", omittingEmptySubsequences: true).map { try validRemoteComponent(String($0)) }
+            if file.moduleType == "resource", file.isSingleFileResource {
+                let ext = URL(fileURLWithPath: file.filename).pathExtension
+                let module = component(file.moduleName)
+                return try RelativePath(([course, week] + remotePath + [ext.isEmpty ? module : "\(module).\(component(ext))"]).joined(separator: "/"))
+            }
+            let modulePrefix = file.moduleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [component(file.moduleName)]
+            return try RelativePath(([course, week] + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
+        }
         let module = component(file.moduleName)
         let remotePath = try file.remoteFilePath.split(separator: "/", omittingEmptySubsequences: true)
             .map { try validRemoteComponent(String($0)) }

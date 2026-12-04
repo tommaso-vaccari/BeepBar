@@ -6,6 +6,11 @@
 #include <string.h>
 #include <wchar.h>
 
+/* Windows 8.1+ value, for SDK headers that predate it. */
+#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
+#endif
+
 struct beepbar_http_cancel { HANDLE event; };
 typedef struct {
     HANDLE completed;
@@ -120,14 +125,14 @@ uint32_t beepbar_http_perform(const char *url, const char *method, const char *h
     if (!url || !method || !cancel || !on_headers || !on_chunk || !timeout_ms || (body_length && !body)) return error;
     if (WaitForSingleObject(cancel->event, 0) == WAIT_OBJECT_0) return ERROR_CANCELLED;
     url_w = wide(url); method_w = wide(method); headers_w = headers ? wide(headers) : NULL;
-    if (!url_w || !method_w || (headers && !headers_w)) { error = ERROR_INVALID_DATA; goto cleanup; }
+    if (!url_w || !method_w || (headers && !headers_w)) { error = ERROR_INVALID_PARAMETER; goto cleanup; }
     URL_COMPONENTSW components = {0};
     components.dwStructSize = sizeof(components);
     components.dwSchemeLength = components.dwHostNameLength = components.dwUrlPathLength = components.dwExtraInfoLength = (DWORD)-1;
     components.dwUserNameLength = components.dwPasswordLength = (DWORD)-1;
     if (!WinHttpCrackUrl(url_w, 0, 0, &components) ||
         (components.nScheme != INTERNET_SCHEME_HTTP && components.nScheme != INTERNET_SCHEME_HTTPS) ||
-        !components.dwHostNameLength || components.dwUserNameLength || components.dwPasswordLength) { error = ERROR_INVALID_DATA; goto cleanup; }
+        !components.dwHostNameLength || components.dwUserNameLength || components.dwPasswordLength) { error = ERROR_INVALID_PARAMETER; goto cleanup; }
     host = copy_part(components.lpszHostName, components.dwHostNameLength);
     size_t path_len = (size_t)components.dwUrlPathLength + components.dwExtraInfoLength;
     path = malloc((path_len + 2) * sizeof(wchar_t));
@@ -136,12 +141,19 @@ uint32_t beepbar_http_perform(const char *url, const char *method, const char *h
     else { path[0] = L'/'; path_len++; }
     if (components.dwExtraInfoLength) memcpy(path + path_len - components.dwExtraInfoLength, components.lpszExtraInfo, components.dwExtraInfoLength * sizeof(wchar_t));
     path[path_len] = 0;
-    if (wcschr(path, L'#')) { error = ERROR_INVALID_DATA; goto cleanup; }
+    if (wcschr(path, L'#')) { error = ERROR_INVALID_PARAMETER; goto cleanup; }
     state.completed = CreateEventW(NULL, FALSE, FALSE, NULL);
     state.closed = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!state.completed || !state.closed) { error = GetLastError(); goto cleanup; }
-    session = WinHttpOpen(L"Beepbar/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+    // AUTOMATIC_PROXY follows the proxy and PAC script set in Windows Settings, as URLSession
+    // follows the system proxy on macOS. DEFAULT_PROXY would read only the netsh WinHTTP proxy.
+    session = WinHttpOpen(L"Beepbar/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
     if (!session) { error = GetLastError(); goto cleanup; }
+    // WinHTTP's own defaults (30 s receive) would end a transfer before the caller's limit,
+    // which is what macOS applies, so every phase uses the caller's timeout.
+    if (!WinHttpSetTimeouts(session, (int)timeout_ms, (int)timeout_ms, (int)timeout_ms, (int)timeout_ms)) {
+        error = GetLastError(); goto cleanup;
+    }
     connection = WinHttpConnect(session, host, components.nPort, 0);
     if (!connection) { error = GetLastError(); goto cleanup; }
     request = WinHttpOpenRequest(connection, method_w, path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,

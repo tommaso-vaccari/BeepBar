@@ -69,15 +69,30 @@ private final class WindowsHTTPTask: HTTPTransportTask, @unchecked Sendable {
                 return task.receiver.shouldStop(after: data) ? 1 : 0
             })
         }
+        return WindowsHTTPResult.error(for: result)
+    }
+}
+
+/// Result codes of `beepbar_http_perform`, kept outside the task so tests can pin the mapping.
+enum WindowsHTTPResult {
+    /// Maps a Win32/WinHTTP result to the URLError the shared Core already understands.
+    /// `.badServerResponse` is never produced: `RemoteDownloader` reads it as a rejected
+    /// redirect, and WinHTTP reports redirects as a 3xx status the receiver rejects itself.
+    static func error(for result: UInt32) -> URLError? {
         switch result {
         case 0: return nil
         case 995, 1223, 12017: return URLError(.cancelled)
         case 1460, 12002: return URLError(.timedOut)
         case 12007: return URLError(.cannotFindHost)
         case 12029: return URLError(.cannotConnectToHost)
-        case 12030: return URLError(.networkConnectionLost)
-        case 12175: return URLError(.secureConnectionFailed)
-        default: return URLError(.badServerResponse)
+        case 12030, 12031: return URLError(.networkConnectionLost)
+        case 12037, 12038, 12044, 12045, 12057, 12157, 12169, 12175: return URLError(.secureConnectionFailed)
+        // 87: the request was refused before sending (unparsable URL, credentials, fragment).
+        case 87, 12005, 12006: return URLError(.badURL)
+        // Malformed or unsupported responses: invalid data, unsupported encoding, oversized or
+        // missing headers, WinHTTP's own invalid-response error.
+        case 13, 50, 122, 12150, 12152: return URLError(.cannotParseResponse)
+        default: return URLError(.unknown)
         }
     }
 }

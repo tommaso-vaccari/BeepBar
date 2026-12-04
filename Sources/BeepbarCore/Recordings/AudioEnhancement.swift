@@ -217,6 +217,14 @@ public enum AudioEnhancement {
     /// The largest segment accepted, in bytes: a 30-second segment of a lecture is 2–4 MB, so
     /// anything this big is not one, and fetching it would cost the student's data plan.
     public static let maximumSegmentBytes: Int64 = 64 * 1024 * 1024
+    /// Webex normally uses 30-second segments. Longer segments are supported up to five minutes
+    /// so the filter keeps bounded decode work even if the media timestamps disagree with HLS.
+    private static let maximumSegmentDuration: Double = 5 * 60
+
+    public static func canRenderAudio(from start: Double, to end: Double) -> Bool {
+        let duration = end - start
+        return duration > 0 && duration <= maximumSegmentDuration
+    }
 
     /// The lecture behind `playlist` when it is the Webex layout, or nil.
     ///
@@ -263,7 +271,7 @@ public enum AudioEnhancement {
                 continue
             }
             guard let url = URL(string: line, relativeTo: playlistURL)?.absoluteURL, same(url),
-                  let seconds = duration, seconds <= maximumDuration - totalDuration,
+                  let seconds = duration, canRenderAudio(from: 0, to: seconds), seconds <= maximumDuration - totalDuration,
                   let span = range, span.length <= maximumSegmentBytes else { return nil }
             segments.append(.init(span: span, duration: seconds))
             totalDuration += seconds

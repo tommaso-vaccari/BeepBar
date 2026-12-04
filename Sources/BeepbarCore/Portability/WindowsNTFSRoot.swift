@@ -69,6 +69,62 @@ final class WindowsNTFSRoot {
         return entry
     }
 
+    /// The identity of the regular file at `path`, `nil` for anything else or nothing, with the
+    /// same skipping rules as `isExistingRegularFile`.
+    func existingRegularFileIdentity(_ path: RelativePath) throws -> DirectoryIdentity? {
+        try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), skipNonRegularPath: true) {
+            _, entry -> DirectoryIdentity? in entry.isDirectory ? nil : entry.identity
+        } ?? nil
+    }
+
+    /// Every regular file under `folder` with identity and size (sync rules §1.2). Each entry is
+    /// reached through the anchored chain, so a reparse point is never followed; the private
+    /// `.beepbar` folder is skipped, and so is a subfolder that cannot be listed.
+    func regularFiles(under folder: RelativePath, limit: Int) throws -> [LocalFileEntry] {
+        var found: [LocalFileEntry] = []
+        var pending: [RelativePath] = [folder]
+        while let directory = pending.popLast() {
+            try Task.checkCancellation()
+            let names: [String]?
+            do { names = try entryNames(in: directory) }
+            catch { if directory == folder { throw error }; continue }
+            guard let names else { if directory == folder { return [] }; continue }
+            for name in names where !ReservedNamespace.isReservedComponent(name) {
+                guard let path = try? RelativePath(internal: directory.value + "/" + name) else { continue }
+                let described = try? withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), skipNonRegularPath: true) {
+                    handle, entry -> (Entry, Int64) in (entry, entry.isDirectory ? 0 : beepbar_ntfs_size(handle))
+                }
+                guard let (entry, size) = described ?? nil else { continue }
+                if entry.isDirectory {
+                    if path.components.count < 64 { pending.append(path) }
+                } else if size >= 0 {
+                    found.append(LocalFileEntry(path: path, identity: entry.identity, size: size))
+                    if found.count >= limit { return found }
+                }
+            }
+        }
+        return found
+    }
+
+    /// The names in `directory`, `nil` when it does not exist.
+    private func entryNames(in directory: RelativePath) throws -> [String]? {
+        try withEntry(at: directory, leafMode: Int32(BEEPBAR_NTFS_LIST_DIRECTORY)) { handle, _ in
+            guard let cursor = beepbar_ntfs_cursor_create() else { throw FileStoreError.ioFailure }
+            defer { beepbar_ntfs_cursor_destroy(cursor) }
+            var names: [String] = []
+            while true {
+                var spelling: UnsafePointer<UInt16>?
+                var length: UInt16 = 0
+                var id: UInt64 = 0
+                let status = beepbar_ntfs_next_entry(cursor, handle, 0, &spelling, &length, &id)
+                if status == Int32(BEEPBAR_NTFS_MISSING) { return names }
+                guard status == Int32(BEEPBAR_NTFS_OK), let spelling else { throw FileStoreError.ioFailure }
+                let name = String(decoding: UnsafeBufferPointer(start: spelling, count: Int(length)), as: UTF16.self)
+                if name != "." && name != ".." { names.append(name) }
+            }
+        }
+    }
+
     /// The batch presence query ignores names that cannot designate a directly reached file.
     /// Permission and other I/O failures still propagate to its caller.
     func isExistingRegularFile(_ path: RelativePath) throws -> Bool {
@@ -171,7 +227,11 @@ final class WindowsNTFSRoot {
     func moveFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot,
                   preservingCurrentContents: Bool) throws {
         guard source != destination else { return }
-        guard source.comparisonKey != destination.comparisonKey else { throw FileStoreError.destinationExists }
+        // A name that differs only in letter case is the same NTFS entry (sync rules §1.1,
+        // «Slide.pdf» for «slide.pdf»): renaming the open handle to it changes the spelling, and
+        // NTFS refuses it as occupied only if another file holds that name.
+        let caseOnly = source.comparisonKey == destination.comparisonKey
+        guard !caseOnly || source.components.dropLast() == destination.components.dropLast() else { throw FileStoreError.destinationExists }
         let moved = try withEntry(at: source, leafMode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { handle, entry in
             guard entry.identity.device == expected.device, entry.identity.inode == expected.inode else {
                 throw FileStoreError.localChanged

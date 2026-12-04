@@ -50,8 +50,42 @@ public struct RelativePath: Sendable, Equatable, Hashable, Codable, CustomString
               allowsReservedNamespace || !ReservedNamespace.isReservedComponent(String(components.first ?? "")) else {
             throw RelativePathError.invalid
         }
+        #if os(Windows)
+        guard components.allSatisfy(Self.isWindowsFilename) else { throw RelativePathError.invalid }
+        #endif
         self.value = components.joined(separator: "/")
     }
+
+    #if os(Windows)
+    private enum CodingKeys: String, CodingKey { case value }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let value = try container.decode(String.self, forKey: .value)
+        // Persisted paths can refer to internal staging and conflict files.
+        try self.init(internal: value)
+    }
+
+    /// Rejects names Win32 would reinterpret as a device, stream, separator or alias.
+    private static func isWindowsFilename(_ component: Substring) -> Bool {
+        guard component.utf16.count <= 255,
+              component.unicodeScalars.last?.value != 0x2E,
+              component.unicodeScalars.last?.value != 0x20,
+              !component.unicodeScalars.contains(where: {
+                  $0.value < 32 || "<>:\"/\\|?*".unicodeScalars.contains($0)
+              }) else { return false }
+
+        let stem = String(component.unicodeScalars.prefix(while: { $0.value != 0x2E }))
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ")).uppercased()
+        switch stem {
+        case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+            return false
+        default:
+            return !(stem.count == 4 && (stem.hasPrefix("COM") || stem.hasPrefix("LPT"))
+                     && "123456789¹²³".contains(stem.suffix(1)))
+        }
+    }
+    #endif
 
     public var description: String { value }
     public var components: [String] { value.split(separator: "/").map(String.init) }

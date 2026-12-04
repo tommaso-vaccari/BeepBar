@@ -1,0 +1,68 @@
+name: Windows stack validation
+
+# Temporary: validates every layer of the Windows stack (#317-#334) at its exact head SHA,
+# because windows-core.yml only runs on PRs based on dev. Deleted once the stack is merged.
+on:
+  push:
+    branches: [ci/windows-stack-validation]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.sha }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ["3f0c00bb1f279b6e22663053865ce367621b01b9", "ba2655e304d746e4402fa9b06e5d3df6da53b0ab", "5f468fc61200265b017983c7296809fd0a115cbd", "9f7866beb7db031ebd534541bb86b70d5336993e", "2d7d38855243fded48b6c835401e6f06c654d0fd", "556f68f33e72944c621ad79cec07aab2e66fc19f", "bbc79721dc1527e3fa8060b7e61f5bae4c999251", "8e174fe64d5ee15fe95480c9157485fb44d9e79b", "b5e14d127ad2f6e560e23ab7c1333fd20b573626", "7442175c7e0b6c7abfedfccbc41482906354432d", "2619f7f7138ed55606ff642bf49cdf12d23ad05e", "909518835a088b42115e4be6a19adc65b8ba0ee6", "13923d1a86b8532a775a6c83df6aa391c6126315", "11c3c649647be8a2090924f1be703e22e8eb828f", "0cc1b6eac0e5f35ecb6cd9a9f4f2dc0137609801", "52d9f06b25d4953afa1ee73321d6a8db6dcedad6", "37bb18a2f994f2dbbbd16be48212011b7c678748", "f2ef05b7d5597bc5bc7cfbc0129b4b321498535a"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+      - name: Configure MSVC x64 and SQLite
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$visualStudio) { throw 'Visual Studio C++ x64 tools not found' }
+          & (Join-Path $visualStudio 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          vcpkg install sqlite3:x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "INCLUDE=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\include;$env:INCLUDE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIB=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\lib;$env:LIB" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBPATH=$env:LIBPATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build and run supported Core tests
+        run: swift test
+      - name: Build the DLL
+        run: swift build --product BeepbarCore
+      - name: Verify C ABI cancellation
+        run: python windows/headless-smoke/run.py
+      - name: Verify the Win32 tray lifecycle and sample idle usage
+        run: python windows/tray-spike/run.py
+
+  linux:
+    name: Linux ${{ matrix.sha }}
+    runs-on: ubuntu-latest
+    container: swift:6.2.1-jammy@sha256:6e33c70a59180c9b518f67728538312975cb3891177d20215cd2e31bdfe70791
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ["3f0c00bb1f279b6e22663053865ce367621b01b9", "ba2655e304d746e4402fa9b06e5d3df6da53b0ab", "5f468fc61200265b017983c7296809fd0a115cbd", "9f7866beb7db031ebd534541bb86b70d5336993e", "2d7d38855243fded48b6c835401e6f06c654d0fd", "556f68f33e72944c621ad79cec07aab2e66fc19f", "bbc79721dc1527e3fa8060b7e61f5bae4c999251", "8e174fe64d5ee15fe95480c9157485fb44d9e79b", "b5e14d127ad2f6e560e23ab7c1333fd20b573626", "7442175c7e0b6c7abfedfccbc41482906354432d", "2619f7f7138ed55606ff642bf49cdf12d23ad05e", "909518835a088b42115e4be6a19adc65b8ba0ee6", "13923d1a86b8532a775a6c83df6aa391c6126315", "11c3c649647be8a2090924f1be703e22e8eb828f", "0cc1b6eac0e5f35ecb6cd9a9f4f2dc0137609801", "52d9f06b25d4953afa1ee73321d6a8db6dcedad6", "37bb18a2f994f2dbbbd16be48212011b7c678748", "f2ef05b7d5597bc5bc7cfbc0129b4b321498535a"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Install SQLite headers
+        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev
+      - name: Core tests on Linux
+        run: bash scripts/linux-core-tests.sh

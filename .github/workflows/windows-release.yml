@@ -138,9 +138,11 @@ jobs:
       # windows-core.yml runs the Core suite on x64 only. On arm64 the STL gate is lifted (see the
       # matrix), so the suite runs here with the same flags: code that compiles against the
       # newer STL but misbehaves must fail before it is packaged.
+      # One test at a time: in parallel, the 4-core arm64 runner starved tests whose 10-second
+      # "never reached" timeout then fired first (BoundedScriptCallTests, every test ~41 s).
       - name: Run the Core tests (arm64)
         if: matrix.arch == 'arm64'
-        run: swift test ${{ matrix.swift_flags }}
+        run: swift test --no-parallel ${{ matrix.swift_flags }}
       - name: Build the release DLL
         run: swift build -c release --product BeepbarCore ${{ matrix.swift_flags }}
       - name: Package

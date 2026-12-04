@@ -7,6 +7,7 @@ on:
       - 'Sources/BeepbarCore/**'
       - 'Sources/CSQLite/**'
       - 'Sources/CWinHTTP/**'
+      - 'Sources/CWinFilesystem/**'
       - 'Sources/BeepbarHeadless/**'
       - 'Sources/BeepbarHeadlessSwift/**'
       - 'Tests/BeepbarCoreTests/**'

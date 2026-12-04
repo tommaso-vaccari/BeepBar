@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: ["3d498afb23cbfd083f8758ac1ae3489055e500e4"]
+        sha: ["cd2884b23281d0e73afa1b8bb4a5f7a511310900"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: ["3d498afb23cbfd083f8758ac1ae3489055e500e4"]
+        sha: ["cd2884b23281d0e73afa1b8bb4a5f7a511310900"]
     steps:
       - uses: actions/checkout@v4
         with:

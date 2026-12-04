@@ -235,6 +235,189 @@ final class WindowsNTFSRoot {
         return result
     }
 
+    static let stageSuffix = ".partial"
+    static let displacedSuffix = ".displaced"
+
+    /// Where `installReplacing` keeps the file it displaced: next to the stage, same UUID.
+    static func displacedPath(for stagePath: RelativePath) throws -> RelativePath {
+        let components = stagePath.components
+        guard components.count == 3, components[0] == ".beepbar", components[1] == "staging",
+              components[2].hasSuffix(stageSuffix) else { throw FileStoreError.invalidStage }
+        let name = components[2].dropLast(stageSuffix.count) + displacedSuffix
+        return try RelativePath(internal: ".beepbar/staging/\(name)")
+    }
+
+    /// Replaces the user's copy at `destination`, which must still hash to `expectedSHA256`,
+    /// with the staged download, keeping the replaced copy recoverable until the caller commits.
+    ///
+    /// NTFS has no exchange rename (macOS uses `RENAME_SWAP`), so this is two exclusive renames
+    /// of verified handles, and no step deletes or overwrites anything:
+    /// 1. the destination is opened without write or delete sharing (an editor holding it is
+    ///    reported as `fileInUse` before anything changes), hashed, and renamed by that handle to
+    ///    `<stage UUID>.displaced` in staging: no other program can write it in between;
+    /// 2. the stage is renamed, exclusively, to the now free destination name.
+    /// If step 2 finds the name taken (another program created a file there in between), the
+    /// displaced copy goes back by the same exclusive rename and the result is `.localChanged`;
+    /// if even that name is taken, the copy stays in staging and the stranger's file is untouched.
+    ///
+    /// Crash states and what `restoreInterruptedReplacement` plus the shared recovery make of them:
+    /// - after step 1: stage present, destination missing, displaced copy present. Recovery
+    ///   renames the copy back first, then sees "stage = download, destination = expected" and
+    ///   installs again, as it does after a crash before the macOS swap;
+    /// - after step 2: stage missing, destination = download. Recovery commits; the displaced
+    ///   copy, the replaced synced version, is swept once its operation is finished.
+    /// The stage path never holds the user's bytes, unlike after `RENAME_SWAP`, so the recovery
+    /// branch that discards a stage equal to the expected copy never runs on Windows.
+    func installReplacing(_ artifact: StagedArtifact, at destination: RelativePath,
+                          expectedSHA256: String) throws -> InstallResult {
+        let stage = StageHandle(name: artifact.name, identity: artifact.identity, relativePath: artifact.stagePath)
+        let displacedPath = try Self.displacedPath(for: artifact.stagePath)
+        return try withStage(stage, mode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { source in
+            let size = beepbar_ntfs_size(source)
+            guard size >= 0 else { throw FileStoreError.ioFailure }
+            guard size == artifact.size else { throw FileStoreError.sizeMismatch }
+            guard beepbar_ntfs_flush(source) == 0 else { throw FileStoreError.ioFailure }
+            let result = try withEntry(at: destination, leafMode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { existing, entry -> InstallResult in
+                guard !entry.isDirectory else { throw FileStoreError.ioFailure }
+                let contents = try Self.hashContents(existing, checksCancellation: false)
+                guard contents.hash == expectedSHA256 else { return .localChanged }
+                do {
+                    guard try renameNew(existing, to: displacedPath) else { throw FileStoreError.ioFailure }
+                } catch {
+                    // A rename that happened but could not be flushed is put back at once; if it
+                    // never happened, renaming to the name the file already has changes nothing.
+                    _ = try? renameNew(existing, to: destination)
+                    throw error
+                }
+                let installed: Bool
+                do {
+                    installed = try renameNew(source, to: destination)
+                } catch {
+                    _ = try? renameNew(existing, to: destination)
+                    throw error
+                }
+                guard installed else {
+                    _ = try? renameNew(existing, to: destination)
+                    return .localChanged
+                }
+                let identity = FileIdentity(device: entry.identity.device, inode: entry.identity.inode)
+                return .installedReplacing(rollback: RecoveryArtifact(
+                    name: displacedPath.components[2], identity: identity,
+                    relativePath: displacedPath, sha256: expectedSHA256))
+            }
+            return result ?? .localChanged
+        }
+    }
+
+    /// Deletes a displaced copy once the replacement is committed, only if it is still the
+    /// file `installReplacing` moved there with the bytes it verified.
+    func discardRecovery(_ recovery: RecoveryArtifact) throws {
+        guard recovery.name.hasSuffix(Self.displacedSuffix),
+              recovery.relativePath.components == [".beepbar", "staging", recovery.name] else {
+            throw FileStoreError.invalidStage
+        }
+        let deleted = try withEntry(at: recovery.relativePath, leafMode: Int32(BEEPBAR_NTFS_DELETE_STAGE)) { handle, entry in
+            guard entry.identity.device == recovery.identity.device, entry.identity.inode == recovery.identity.inode else {
+                throw FileStoreError.invalidStage
+            }
+            let contents = try Self.hashContents(handle, checksCancellation: false)
+            guard contents.hash == recovery.sha256 else { throw FileStoreError.localChanged }
+            guard beepbar_ntfs_delete(handle) == 0 else { throw FileStoreError.ioFailure }
+            return true
+        }
+        guard deleted == true else { throw FileStoreError.invalidStage }
+    }
+
+    /// Undoes step 1 of an `installReplacing` that a crash interrupted: while the stage is still
+    /// in staging (step 2 never ran) and the destination name is free, the displaced copy goes
+    /// back by an exclusive rename. Anything else is left alone: a stage already gone means the
+    /// download was installed, and a destination someone has filled again is never replaced.
+    func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath) throws {
+        guard let displacedPath = try? Self.displacedPath(for: stagePath),
+              try entry(at: stagePath) != nil else { return }
+        _ = try withEntry(at: displacedPath, leafMode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { handle, _ in
+            _ = try renameNew(handle, to: destination)
+        }
+    }
+
+    /// Removes the directories above `path` while they are empty, deepest first, never the
+    /// top-level course folder. Each one is opened by handle from the pinned root, so a reparse
+    /// point on the way stops the walk instead of being followed, and the NTFS delete refuses a
+    /// directory with any entry: nothing a user put there can be removed.
+    func removeEmptyParentDirectories(of path: RelativePath) {
+        let components = path.components
+        guard components.count > 2 else { return }
+        for length in stride(from: components.count - 1, through: 2, by: -1) {
+            guard let parent = try? RelativePath(internal: components.prefix(length).joined(separator: "/")),
+                  let removed = try? withEntry(at: parent, leafMode: Int32(BEEPBAR_NTFS_DELETE_DIRECTORY), { handle, entry in
+                      entry.isDirectory && beepbar_ntfs_delete_now(handle) == 0
+                  }), removed else { return }
+        }
+    }
+
+    /// What sits at a tracked path for opening it from Attività. A reparse point anywhere on the
+    /// way, a directory, or a file where a directory should be is not the file BeepBar wrote.
+    /// Readability is checked by opening for read the way the user's app will (honoring the
+    /// DACL) without reading a byte or recalling an evicted cloud file. Windows has no execute
+    /// bit: `ActivityFilePolicy`'s document allowlist is what keeps programs from opening.
+    func openableState(at path: RelativePath) throws -> OpenableFileState {
+        do {
+            return try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_PROBE_READ), leafReparse: OpenableFileState.notARegularFile,
+                                 nonRegular: .notARegularFile, denied: .unreadable) { _, entry in
+                entry.isDirectory ? .notARegularFile : .regular(executable: false)
+            } ?? .missing
+        } catch FileStoreError.fileInUse {
+            // Another program holds it without read sharing: it exists, and its app can open it.
+            return .regular(executable: false)
+        }
+    }
+
+    /// Sends the file at `path` to the Recycle Bin if it is still the snapshotted one.
+    ///
+    /// The file is opened without write sharing and verified (identity, then full hash) on that
+    /// handle, which stays open until the end, so its bytes cannot change before they reach the
+    /// bin. Delete sharing lets the shell move it. The shell takes a path, not a handle, so the
+    /// path given to `trash` is the handle's own current path, under parent folders this lookup
+    /// keeps pinned. A program could still rename the file and put another one at that name in
+    /// between: then the other file goes to the Recycle Bin (recoverable, never deleted), the
+    /// verified one is still at its path, and that is reported as `localChanged`. Success means
+    /// the verified file has left its path and still exists (it was moved, not deleted).
+    func trash(_ path: RelativePath, expected: FileSnapshot, using trash: (URL) throws -> Void) throws {
+        let trashed = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_TRASH_SOURCE)) { handle, entry -> Bool in
+            guard !entry.isDirectory, entry.identity.device == expected.device, entry.identity.inode == expected.inode else {
+                throw FileStoreError.localChanged
+            }
+            guard try Self.hashContents(handle, checksCancellation: true).hash == expected.sha256 else {
+                throw FileStoreError.localChanged
+            }
+            let original = try Self.finalPath(of: handle)
+            // The shell cannot recycle beyond MAX_PATH; refusing keeps the file where it is.
+            guard !original.hasPrefix(#"\\?\"#) else { throw FileStoreError.unsupported }
+            try Task.checkCancellation()
+            do { try trash(URL(fileURLWithPath: original, isDirectory: false)) }
+            catch let error as FileStoreError { throw error }
+            catch { throw FileStoreError.ioFailure }
+            guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.ioFailure }
+            return try Self.finalPath(of: handle).compare(original, options: .caseInsensitive) != .orderedSame
+        }
+        guard let trashed else { throw FileStoreError.localChanged }
+        guard trashed else { throw FileStoreError.localChanged }
+    }
+
+    private static func finalPath(of handle: UnsafeMutableRawPointer) throws -> String {
+        var buffer = [UInt16](repeating: 0, count: 512)
+        while true {
+            let capacity = UInt32(buffer.count)
+            let count = buffer.withUnsafeMutableBufferPointer {
+                beepbar_ntfs_final_path(handle, $0.baseAddress, capacity)
+            }
+            guard count > 0 else { throw FileStoreError.ioFailure }
+            if count < capacity { return String(decoding: buffer.prefix(Int(count)), as: UTF16.self) }
+            guard count <= 32_768 else { throw FileStoreError.ioFailure }
+            buffer = [UInt16](repeating: 0, count: Int(count) + 1)
+        }
+    }
+
     /// Enumerate a bounded batch at a time. Revalidate each file ID before deleting, and hold
     /// the staging directory during the sweep so a replacement directory is never used.
     func sweepStages(referencedPaths: Set<RelativePath>) throws {
@@ -251,11 +434,14 @@ final class WindowsNTFSRoot {
                 if status == Int32(BEEPBAR_NTFS_MISSING) { return }
                 guard status == Int32(BEEPBAR_NTFS_OK), let spelling else { throw FileStoreError.ioFailure }
                 let name = String(decoding: UnsafeBufferPointer(start: spelling, count: Int(length)), as: UTF16.self)
-                let suffix = ".partial"
-                guard name.hasSuffix(suffix), UUID(uuidString: String(name.dropLast(suffix.count))) != nil,
+                // A displaced copy belongs to the stage with the same UUID: kept while that
+                // stage's operation is pending, so recovery can put it back (see `installReplacing`).
+                guard let suffix = [Self.stageSuffix, Self.displacedSuffix].first(where: { name.hasSuffix($0) }),
+                      UUID(uuidString: String(name.dropLast(suffix.count))) != nil,
                       let path = try? RelativePath(internal: ".beepbar/staging/\(name)"),
+                      let owner = try? RelativePath(internal: ".beepbar/staging/\(name.dropLast(suffix.count))\(Self.stageSuffix)"),
                       path.components.last?.utf16.elementsEqual(name.utf16) == true,
-                      !protectedNames.contains(path.comparisonKey) else { continue }
+                      !protectedNames.contains(owner.comparisonKey) else { continue }
                 do {
                     // A stage another program holds open (backup, antivirus, sync client) or one
                     // replaced by a directory is skipped, not fatal: launch recovery must still run,
@@ -391,6 +577,7 @@ final class WindowsNTFSRoot {
                                    leafReparse: Result? = nil, skipNonRegularPath: Bool = false,
                                    ambiguousMigration: Result? = nil, alias: Result? = nil,
                                    skipBusyLeaf: Bool = false,
+                                   nonRegular: Result? = nil, denied: Result? = nil,
                                    _ body: (UnsafeMutableRawPointer, Entry) throws -> Result) throws -> Result? {
         var opened: [UnsafeMutableRawPointer] = []
         defer { for child in opened.reversed() { beepbar_ntfs_close(child) } }
@@ -421,6 +608,7 @@ final class WindowsNTFSRoot {
             switch status {
             case Int32(BEEPBAR_NTFS_MISSING): return nil
             case Int32(BEEPBAR_NTFS_NOT_DIRECTORY) where skipNonRegularPath: return nil
+            case Int32(BEEPBAR_NTFS_NOT_DIRECTORY) where nonRegular != nil: return nonRegular
             case Int32(BEEPBAR_NTFS_ALIAS):
                 if let ambiguousMigration { return ambiguousMigration }
                 if let alias { return alias }
@@ -429,14 +617,21 @@ final class WindowsNTFSRoot {
             case Int32(BEEPBAR_NTFS_NOT_DIRECTORY):
                 if let ambiguousMigration { return ambiguousMigration }
                 throw FileStoreError.ioFailure
-            case Int32(BEEPBAR_NTFS_BUSY), Int32(BEEPBAR_NTFS_IS_DIRECTORY):
+            case Int32(BEEPBAR_NTFS_BUSY):
                 if skipBusyLeaf && index == components.count - 1 { return nil }
+                // Locked by another program: the caller reports it and the next sync retries.
+                throw FileStoreError.fileInUse
+            case Int32(BEEPBAR_NTFS_IS_DIRECTORY):
+                if skipBusyLeaf && index == components.count - 1 { return nil }
+                if let nonRegular { return nonRegular }
                 throw FileStoreError.ioFailure
             case Int32(BEEPBAR_NTFS_REPARSE):
                 if let ambiguousMigration { return ambiguousMigration }
                 if skipNonRegularPath { return nil }
                 if index == components.count - 1, let leafReparse { return leafReparse }
+                if let nonRegular { return nonRegular }
                 throw FileStoreError.symbolicLink
+            case Int32(BEEPBAR_NTFS_DENIED) where denied != nil: return denied
             case Int32(BEEPBAR_NTFS_OK):
                 guard let child else { throw FileStoreError.ioFailure }
                 opened.append(child)
@@ -444,6 +639,7 @@ final class WindowsNTFSRoot {
             default: throw FileStoreError.ioFailure
             }
             if index < components.count - 1 && info.directory == 0 {
+                if let nonRegular { return nonRegular }
                 throw FileStoreError.ioFailure
             }
         }

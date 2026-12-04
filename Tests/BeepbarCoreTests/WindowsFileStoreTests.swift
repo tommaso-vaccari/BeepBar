@@ -560,7 +560,8 @@ struct WindowsFileStoreTests {
             try #require(Int(bitPattern: writer) != -1)
             defer { _ = CloseHandle(writer) }
 
-            await #expect(throws: FileStoreError.ioFailure) {
+            // Reported as a file in use (#255): recoverable, retried by the next sync.
+            await #expect(throws: FileStoreError.fileInUse) {
                 _ = try await store.snapshotRegularFile(path)
             }
         }
@@ -613,8 +614,8 @@ struct WindowsFileStoreTests {
         try fm.moveItem(at: root, to: moved)
     }
 
-    /// Identity queries reach the real adapter, while trash cannot touch existing contents.
-    @Test func unsupportedTrashPreservesExistingContents() async throws {
+    /// Identity queries reach the real adapter without touching existing contents.
+    @Test func identityQueriesPreserveExistingContents() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -628,7 +629,6 @@ struct WindowsFileStoreTests {
         #expect(try await store.containsRegularFile(path))
         #expect(try await store.regularFileIdentity(path) != nil)
         #expect(try await store.topLevelDirectoryState("edited.txt") == .other)
-        #expect(throws: FileStoreError.unsupported) { try FileStore.defaultTrash(document) }
         #expect(try fm.contentsOfDirectory(atPath: root.path) == ["edited.txt"])
         #expect(try Data(contentsOf: document) == localEdit)
     }

@@ -63,6 +63,9 @@ public actor RecoveryCoordinator {
     private enum Outcome { case recovered, conflict, unresolved }
 
     private func recover(_ operation: PendingOperation) async throws -> Outcome {
+        // A replacement interrupted halfway (Windows only: no atomic exchange there) puts the
+        // user's copy back first, so the row reads as "not installed yet" below.
+        try await fileStore.restoreInterruptedReplacement(stagePath: operation.stagePath, destination: operation.destination)
         let stage = try await fileStore.stagedArtifact(at: operation.stagePath)
         let destination = try await fileStore.inspect(operation.destination, checksCancellation: false)
         let baseline = Baseline(remoteID: operation.remoteID, relativePath: operation.destination, sha256: operation.remoteSHA256, remoteRevision: operation.remoteRevision, courseID: operation.courseID, moduleID: operation.moduleID)

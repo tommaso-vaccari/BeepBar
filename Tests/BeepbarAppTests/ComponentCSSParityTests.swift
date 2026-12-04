@@ -12,6 +12,40 @@ import Testing
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     private static let css = ComponentCSS(try! String(contentsOf: root.appendingPathComponent("docs/new-ui/design/app.css"), encoding: .utf8))
 
+    /// New Lecture frames/timestamps consume these values. A CSS change must update the
+    /// component, rather than letting page-specific literal dimensions drift from the boards.
+    @Test func lectureFramesMatchCSS() throws {
+        let checks: [(String, String, CGFloat, Int)] = [
+            (".lect", "gap", LectureMetrics.gap, 0),
+            (".video", "border-radius", LectureMetrics.videoRadius, 0),
+            (".lmeta h1", "font-size", LectureMetrics.title, 0),
+            (".lmeta small", "font-size", LectureMetrics.meta, 0),
+            (".lmeta small", "gap", LectureMetrics.metaGap, 0),
+            (".vt", "padding", LectureMetrics.timePadding, 1),
+            (".pfull .vctl", "width", LectureMetrics.fullscreenWidth, 0),
+            (".pfull .vctl", "height", LectureMetrics.fullscreenHeight, 0),
+            (".pfull .vctl", "border-radius", LectureMetrics.fullscreenRadius, 0),
+            (".pfull .vctl", "bottom", LectureMetrics.fullscreenBottom, 0),
+            (".ptop", "height", LectureMetrics.fullscreenTop, 0),
+            (".ptop", "padding", LectureMetrics.fullscreenHorizontal, 1),
+            (".pfull .slide", "inset", LectureMetrics.slideTop, 0),
+            (".pfull .slide", "inset", LectureMetrics.slideHorizontal, 1),
+            (".pfull .slide", "inset", LectureMetrics.slideBottom, 2),
+        ]
+        for (selector, property, expected, index) in checks {
+            let raw = try #require(Self.css.value(selector, property))
+            let numbers = try Self.css.numbers(raw)
+            let actual = try #require(numbers.indices.contains(index) ? numbers[index] : nil)
+            #expect(actual == expected)
+        }
+        #expect(Self.css.value(".lect", "grid-template-columns") == "minmax(0,1fr) \(Int(LectureMetrics.sidebar))px")
+        #expect(Self.css.value(".video", "aspect-ratio") == "16/9")
+        #expect(LectureMetrics.videoRatio == CGFloat(16) / 9)
+        #expect(try Self.css.colour(".video", "background", dark: false) == LectureMetrics.videoBackground)
+        #expect(try Self.css.colour(".pfull", "background", dark: true) == LectureMetrics.fullscreenBackground)
+        #expect(try Self.css.colour(".vt", "color", dark: false) == LectureMetrics.timeInk)
+    }
+
     /// CSS flex:none keeps the segment intrinsic even when its parent offers extra space.
     /// Check the policy used by the item frames without depending on system font measurements.
     @MainActor @Test func segmentsUseContentWidthByDefault() {

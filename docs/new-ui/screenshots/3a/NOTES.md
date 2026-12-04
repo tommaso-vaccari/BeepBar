@@ -62,4 +62,6 @@ codesign --force -s - .build/debug/BeepbarGlass
 - «I tuoi corsi» has no «Tutti i corsi ›» link: no board shows one. The course table stays reachable from the sidebar's «Non sincronizzati» rows and the quiet rows above the cards.
 - Cards share the pane height like `.hcards .pcard{flex:1 1 0; max-height:176px; justify-content:space-between}` (`HomeCardLayout`): about 160 pt with four cards, the header, histogram row and next-lesson row spread over it. Parity tests cover `.pcard` padding, gap and radius, `.pca`, `.hist` and `.mk` heights, the 176 cap, the flex and `justify-content`.
 - «3 file da risolvere» has the amber 6 pt dot (`.dot.w`).
-- Remaining: in the captures a pale band covers the bottom ~100 px of the content area to the right of the sidebar, cutting the lists short. It is not Home's: it comes with the merged shell backdrop, and the boards have no such band. The sidebar still lists QP (shared preview data).
+- Recaptured on f7649f3: the pale band is gone (wave 2's backdrop size fix).
+- Course colours in the sample follow the boards (NAML violet, AMSC blue, PC teal, NMPDE magenta) through `HomeSample.boardHues`; the live palette and the colour store are untouched.
+- Remaining: the sidebar's course chips still use the live palette's ID-order colours (blue, violet, magenta, raspberry), so they differ from the cards in the captures; the sidebar and the store belong to slice 3g. QP still appears in the sidebar (shared preview data).

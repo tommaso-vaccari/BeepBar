@@ -103,11 +103,19 @@ import Foundation
         }
     }
 
+    /// Palette indices (`CoursePalette.hues`): violet 1, blue 0, lagoon 8, magenta 2.
+    private static let boardHues: [Int64: Int] = [101: 1, 102: 0, 103: 8, 104: 2]
+
     func courses() -> [HomeCourseInput] {
         let links = ShellSidebarModel.groups(courses: ShellPreview.courses.map { (id: $0.id, name: $0.displayName) },
                                              enabledIDs: Set(ShellPreview.courses.prefix(4).map(\.id))).synced
         return links.map { link in
-            var input = HomeCourseInput(link: link)
+            var shown = link
+            // The prototype's course colours (NAML violet, AMSC blue, PC teal, NMPDE magenta). The
+            // live palette assigns by ID order, so the sample states them to match the boards; the
+            // colour store is untouched.
+            if let hue = Self.boardHues[link.id] { shown = ShellCourseLink(id: link.id, abbreviation: link.abbreviation, name: link.name, hueIndex: hue, newCount: link.newCount) }
+            var input = HomeCourseInput(link: shown)
             if let spec = Self.specs.first(where: { $0.id == link.id }) { input.lessons = lessons(spec) }
             input.newFiles = files(for: link.id)
             return input

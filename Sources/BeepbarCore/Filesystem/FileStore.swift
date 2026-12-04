@@ -5,14 +5,16 @@ import Crypto
 #endif
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 import Foundation
 
-public enum FileStoreError: Error, Sendable, Equatable { case invalidRoot, symbolicLink, invalidStage, localChanged, destinationExists, sizeMismatch, tooLarge, ioFailure, mutationNotDurable, unsupported }
+/// `fileInUse`: another program holds the file open without sharing what BeepBar needs (on
+/// Windows: Office, an antivirus scan, a sync client). Nothing was changed; the next sync retries.
+public enum FileStoreError: Error, Sendable, Equatable { case invalidRoot, symbolicLink, invalidStage, localChanged, destinationExists, sizeMismatch, tooLarge, ioFailure, mutationNotDurable, unsupported, fileInUse }
 
-private struct FileIdentity: Sendable, Equatable {
+struct FileIdentity: Sendable, Equatable {
     let device: Int64
     let inode: UInt64
 }
@@ -27,22 +29,22 @@ private struct ContentStamp: Hashable {
 }
 
 public struct StageHandle: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let relativePath: RelativePath
 }
 
 public struct StagedArtifact: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let stagePath: RelativePath
     public let sha256: String
     public let size: Int64
 }
 
 public struct RecoveryArtifact: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let relativePath: RelativePath
     public let sha256: String
 }
@@ -74,6 +76,7 @@ package struct FileStoreCounters: Sendable, Equatable, Codable {
     }
 }
 
+#if !os(Windows)
 public actor FileStore {
     private let rootFD: Int32
     private let rootURL: URL
@@ -797,6 +800,10 @@ public actor FileStore {
         return result
     }
 
+    /// `RENAME_SWAP` leaves no intermediate state to undo: see the Windows `FileStore`, whose
+    /// replacement takes two renames, for what this hook is for.
+    public func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath) throws {}
+
     public func discard(_ recovery: RecoveryArtifact) throws {
         let staging = try directoryFD(for: [".beepbar", "staging"], create: false)
         defer { close(staging) }
@@ -1127,6 +1134,7 @@ public actor FileStore {
         }
     }
 }
+#endif
 
 /// Formats the SHA-256 bytes without allocating a formatted string for each byte (#251).
 func hexSHA256(_ digest: SHA256.Digest) -> String {
@@ -1140,6 +1148,7 @@ func hexSHA256(_ digest: SHA256.Digest) -> String {
     return String(decoding: result, as: UTF8.self)
 }
 
+#if !os(Windows)
 extension FileStore {
     /// Where a file goes when the user chooses to trash it and no caller supplied its own policy:
     /// the Finder trash. On Linux, where only the Core tests run and there is no trash, it is
@@ -1162,4 +1171,5 @@ extension FileStore {
 let posixWrite = Darwin.write
 #else
 let posixWrite = Glibc.write
+#endif
 #endif

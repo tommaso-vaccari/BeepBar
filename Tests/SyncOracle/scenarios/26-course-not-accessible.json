@@ -1,0 +1,62 @@
+{
+  "behavior": "6. A course Moodle refuses does not block the others and changes nothing",
+  "courses": {
+    "1": "Analisi",
+    "2": "Fisica"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        },
+        {
+          "course": 2,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "mech.pdf",
+          "contents": "mech v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "other.pdf",
+          "contents": "other v1"
+        },
+        {
+          "course": 2,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "mech.pdf",
+          "contents": "mech v2"
+        }
+      ]
+    },
+    {
+      "refuse": [
+        1
+      ],
+      "sync": true
+    }
+  ]
+}

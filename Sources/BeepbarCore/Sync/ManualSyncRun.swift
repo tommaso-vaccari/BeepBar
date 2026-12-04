@@ -306,6 +306,8 @@ public actor ManualSyncRun {
                         default:
                             return .item(item, nil, tr("Download non riuscito.", "Download failed."), nil)
                         }
+                    } catch FileStoreError.fileInUse {
+                        return .item(item, nil, tr("Il file è aperto in un altro programma: chiudilo e sincronizza di nuovo.", "The file is open in another program: close it and sync again."), nil)
                     } catch {
                         return .item(item, nil, tr("Impossibile salvare il file.", "Could not save the file."), nil)
                     }

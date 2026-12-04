@@ -28,7 +28,7 @@ struct WindowsFileStoreTests {
             extended += "\\" + name
             root.appendPathComponent(name)
             let path = Array(extended.utf16) + [0]
-            try #require(path.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) } != 0)
+            try #require(path.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) })
             created.append(path)
         }
 

@@ -425,9 +425,12 @@ public actor FileStore {
     /// read without protecting the final unlink (#185). Check its identity and cancellation
     /// before Trash, then hash the still-open source before unlinking the user's path: an edit
     /// meanwhile leaves that path in place. This final read cannot be cancelled once Trash acts.
-    /// Answers where the Trash put the file, `nil` when that is unknown.
+    /// Answers where the Trash put the file, `nil` when that is unknown. With `restorable`, the
+    /// user's own path goes to the Trash (after the same checks, as `trashWithoutHardLink`), so
+    /// Finder's «Put Back» returns the file to its place (sync rules §2.2): pinning it with a
+    /// hard link would trash the link from a temporary folder instead.
     @discardableResult
-    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws -> URL? {
+    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot, restorable: Bool = false) throws -> URL? {
         try requireMovablePath(path)
         let namedRoot = open(rootURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard namedRoot >= 0 else { throw FileStoreError.localChanged }
@@ -444,6 +447,9 @@ public actor FileStore {
         let verifiedStamp = try Self.contentStamp(of: source)
         guard try Self.identity(of: source) == identity,
               try sha256(of: source, checksCancellation: true) == expected.sha256 else { throw FileStoreError.localChanged }
+        if restorable {
+            return try trashWithoutHardLink(path, parent: parent, name: name, source: source, identity: identity, verifiedStamp: verifiedStamp)
+        }
         #if canImport(Darwin)
         let stagingURL = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: rootURL, create: true)
         #else
@@ -499,22 +505,21 @@ public actor FileStore {
     /// in those cases.
     public func restoreFromTrash(_ location: URL, identity: DirectoryIdentity, to destination: RelativePath) throws {
         try requireMovablePath(destination)
-        let folder = open(location.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard folder >= 0 else { throw FileStoreError.localChanged }
-        defer { close(folder) }
-        let name = location.lastPathComponent
+        // By path, without opening the Trash folder: macOS protects `~/.Trash` from listing, not
+        // from a rename of an item whose path the app was given.
         var current = stat()
-        guard fstatat(folder, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
+        guard lstat(location.path, &current) == 0,
               (current.st_mode & S_IFMT) == S_IFREG,
               Int64(current.st_dev) == identity.device, UInt64(current.st_ino) == identity.inode else { throw FileStoreError.localChanged }
         guard try Self.identity(of: rootFD).device == identity.device else { throw FileStoreError.unsupported }
         let (destinationParent, destinationName) = try parentDirectory(for: destination, create: true)
         defer { close(destinationParent) }
-        guard renameatx_np(folder, name, destinationParent, destinationName, UInt32(RENAME_EXCL)) == 0 else {
+        guard renameatx_np(AT_FDCWD, location.path, destinationParent, destinationName, UInt32(RENAME_EXCL)) == 0 else {
             if errno == EXDEV { throw FileStoreError.unsupported }
+            if errno == ENOENT { throw FileStoreError.localChanged }
             throw fileStoreError()
         }
-        do { try syncDirectory(folder); try syncDirectory(destinationParent) }
+        do { try syncDirectory(destinationParent) }
         catch { throw FileStoreError.mutationNotDurable }
     }
 

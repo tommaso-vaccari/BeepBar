@@ -203,13 +203,13 @@ public actor LocalFileActions {
         if let expectedIdentity, identity != expectedIdentity { throw LocalFileActionError.changed }
 
         let baselines = try await database.baselines(rootID: rootID)
-        let tracked = baselines.values.first { $0.relativePath.comparisonKey == source.comparisonKey }
+        let tracked = Self.trackedFile(at: source, in: baselines)
         // Undo of a tracked file: the file there must still be that tracked file, checked here,
         // inside the lease, so a sync that ran meanwhile cannot make it someone else's file.
         if let restoring, tracked?.remoteID != restoring.remoteID { throw LocalFileActionError.changed }
         if let tracked, try await database.hasPendingChoice(rootID: rootID, remoteID: tracked.remoteID) { throw LocalFileActionError.pendingChoice }
         let conflicts = try await database.conflicts(rootID: rootID)
-        if conflicts.contains(where: { $0.relativePath.comparisonKey == source.comparisonKey }) { throw LocalFileActionError.pendingChoice }
+        if Self.isPartOfAConflict(source, conflicts) { throw LocalFileActionError.pendingChoice }
 
         // Only the letter case changes: the same file, on a disk that may ignore case.
         let caseOnly = source.comparisonKey == destination.comparisonKey
@@ -235,6 +235,18 @@ public actor LocalFileActions {
         }
         try await database.commitLocalMove(rootID: rootID, journal)
         return LocalMoveRecord(remoteID: tracked.remoteID, from: source, to: destination, identity: identity, previousPlacement: tracked.userPlacement)
+    }
+
+    /// The tracked file at `path`: the exact spelling first, so on a case-sensitive disk an
+    /// untracked `Slide.pdf` next to the tracked `slide.pdf` is never taken for it.
+    static func trackedFile(at path: RelativePath, in baselines: [String: Baseline]) -> Baseline? {
+        baselines.values.first { $0.relativePath == path }
+            ?? baselines.values.first { $0.relativePath.comparisonKey == path.comparisonKey }
+    }
+
+    /// Either half of a conflict: the user's copy or Moodle's copy kept beside it.
+    static func isPartOfAConflict(_ path: RelativePath, _ conflicts: [ConflictRecord]) -> Bool {
+        conflicts.contains { $0.relativePath.comparisonKey == path.comparisonKey || $0.incomingPath.comparisonKey == path.comparisonKey }
     }
 
     /// Whether a place is taken: a file or folder on disk, a tracked file (even missing from disk),
@@ -277,9 +289,9 @@ public actor LocalFileActions {
         let identity = DirectoryIdentity(device: snapshot.device, inode: snapshot.inode)
         if let expectedIdentity, identity != expectedIdentity { throw LocalFileActionError.changed }
 
-        let tracked = try await database.baseline(rootID: rootID, at: path)
+        let tracked = Self.trackedFile(at: path, in: try await database.baselines(rootID: rootID))
         let conflicts = try await database.conflicts(rootID: rootID)
-        if conflicts.contains(where: { $0.relativePath.comparisonKey == path.comparisonKey }) { throw LocalFileActionError.pendingChoice }
+        if Self.isPartOfAConflict(path, conflicts) { throw LocalFileActionError.pendingChoice }
         guard let tracked else {
             let location = try await trash(path, expected: snapshot)
             return LocalTrashRecord(remoteID: nil, path: path, identity: identity, location: location, wasLocallyModified: false)
@@ -381,7 +393,7 @@ public actor LocalFileActions {
 
     private func trash(_ path: RelativePath, expected: FileSnapshot) async throws -> URL? {
         do {
-            return try await fileStore.trashRegularFile(path, expected: expected)
+            return try await fileStore.trashRegularFile(path, expected: expected, restorable: true)
         } catch FileStoreError.unsupported {
             throw LocalFileActionError.trashUnavailable
         } catch FileStoreError.localChanged {

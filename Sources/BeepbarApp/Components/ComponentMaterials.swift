@@ -21,6 +21,49 @@ nonisolated enum ComponentMaterialsMetrics {
     static let paperInk = RGBA(hex: 0x1d1d24)
 }
 
+/// Reserve a readable filename before accommodating an optional, non-compressible badge.
+/// In a narrow pane the badge yields width first; its full label remains available as help.
+/// This also gives an inline rename field the whole column when no badge is present (#340).
+struct ComponentMaterialsNameLayout: Layout {
+    nonisolated static func nameWidth(available: CGFloat, badge: CGFloat, gap: CGFloat) -> CGFloat {
+        guard badge > 0 else { return max(0, available) }
+        return max(0, max(available * 0.6, available - badge - gap))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? sizes.reduce(0) { $0 + $1.width }
+        return CGSize(width: width,
+                      height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let name = subviews.first else { return }
+        let badge = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified) : .zero
+        let width = Self.nameWidth(available: bounds.width, badge: badge.width, gap: ComponentMetrics.row.gap)
+        name.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                   proposal: ProposedViewSize(width: width, height: bounds.height))
+        if subviews.count > 1 {
+            subviews[1].place(at: CGPoint(x: bounds.minX + width + ComponentMetrics.row.gap, y: bounds.midY), anchor: .leading,
+                              proposal: ProposedViewSize(width: max(0, bounds.width - width - ComponentMetrics.row.gap), height: badge.height))
+        }
+    }
+}
+
+/// Synchronous tap decisions shared by the independent single/double-tap recognizers (#340).
+nonisolated enum ComponentMaterialsTapPolicy {
+    enum Action: Equatable { case select, preview }
+
+    /// Unknown tap counts have no action; a single tap never waits for a second tap.
+    static func action(for count: Int) -> Action? {
+        switch count {
+        case 1: .select
+        case 2: .preview
+        default: nil
+        }
+    }
+}
+
 /// A tree-table row with a name slot for the wave-5-disabled inline rename field.
 struct ComponentMaterialsRow<Name: View>: View {
     let title: String
@@ -35,6 +78,7 @@ struct ComponentMaterialsRow<Name: View>: View {
     var size = ""
     var hueIndex = 0
     var toggle: () -> Void = {}
+    var select: () -> Void = {}
     var preview: (() -> Void)? = nil
     var menuItems: [ComponentMenu.Item] = []
     var mutationHelp = ""
@@ -48,10 +92,14 @@ struct ComponentMaterialsRow<Name: View>: View {
                 ComponentDisclosure(label: title, expanded: expanded, action: toggle)
             }
             ComponentFileIcon(fileExtension: fileExtension, folder: folder, hueIndex: hueIndex)
-            name.font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, fresh ? .bold : .medium))
-                .foregroundStyle(BeepbarStyle.Tokens.label.color)
-                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            if let badge { Pill(text: badge, style: fresh ? .new : .neutral) }
+            ComponentMaterialsNameLayout {
+                name.font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, fresh ? .bold : .medium))
+                    .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                    .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("materials-name")
+                if let badge { Pill(text: badge, style: fresh ? .new : .neutral, compressible: true).help(badge) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(modified).frame(width: ComponentMaterialsMetrics.dateWidth, alignment: .trailing)
             Text(size).frame(width: ComponentMaterialsMetrics.sizeWidth, alignment: .trailing)
         }
@@ -61,6 +109,10 @@ struct ComponentMaterialsRow<Name: View>: View {
         .frame(height: ComponentMetrics.row.height)
         .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color,
                     in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
+        .contentShape(Rectangle())
+        // Selection is delivered independently of the double-click recognizer's timeout.
+        .simultaneousGesture(TapGesture(count: 1).onEnded { handleTap(count: 1) })
+        .simultaneousGesture(TapGesture(count: 2).onEnded { handleTap(count: 2) })
         .onHover { hovering = $0 }
         .overlay(alignment: .trailing) {
             if !folder, let preview, hovering || selected || menuOpen {
@@ -71,12 +123,21 @@ struct ComponentMaterialsRow<Name: View>: View {
                     IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: {})
                         .disabled(true).help(mutationHelp)
                     IconButton(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), action: { menuOpen.toggle() })
-                        .popover(isPresented: $menuOpen) { ComponentMenu(items: menuItems) }
+                        .popover(isPresented: $menuOpen) { ComponentMenu(items: menuItems, dismiss: { menuOpen = false }) }
                 }
                 .padding(.leading, ComponentMaterialsMetrics.actionLeading)
                 .background(LinearGradient(colors: [ComponentTokens.clear.color, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing))
                 .padding(.trailing, ComponentMaterialsMetrics.actionRight)
             }
+        }
+    }
+
+    /// Dispatch before returning: no timer or asynchronous hop may postpone selection.
+    func handleTap(count: Int) {
+        switch ComponentMaterialsTapPolicy.action(for: count) {
+        case .select: select()
+        case .preview: preview?()
+        case nil: break
         }
     }
 
@@ -177,3 +238,75 @@ struct ComponentMaterialsDocument: View {
     }
 }
 #endif
+
+/// Preferences carry presentation only, never URLs or file operations. SwiftUI transports this
+/// value through layout; the view builder is invoked solely by the main-actor overlay host.
+struct ComponentMaterialsOverlay {
+    enum Kind { case quickLook, context, trash }
+    let kind: Kind
+    var anchor: Anchor<CGRect>? = nil
+    var menuHeight: CGFloat = 0
+    let content: @MainActor (CGSize) -> AnyView
+}
+
+/// A leaf publishes a row anchor or panel; the page consumes it after all pane clipping.
+nonisolated enum ComponentMaterialsOverlayKey: PreferenceKey {
+    static var defaultValue: [ComponentMaterialsOverlay] { [] }
+    static func reduce(value: inout [ComponentMaterialsOverlay], nextValue: () -> [ComponentMaterialsOverlay]) {
+        value += nextValue()
+    }
+}
+
+/// The shell uses page scope for panels/menus and window scope for the centred toast;
+/// standalone previews host both. Never install inside the materials pane: an HSplitView clips oversized descendants even when they use an overlay.
+struct ComponentMaterialsOverlayHost: ViewModifier {
+    enum Scope { case page, window, standalone }
+    var scope: Scope = .standalone
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(ComponentMaterialsOverlayKey.self) { overlays in
+            let presented = overlays.filter {
+                scope == .standalone || (($0.kind == .trash) == (scope == .window))
+            }
+            GeometryReader { proxy in
+                ForEach(presented.indices, id: \.self) { index in
+                    let overlay = presented[index]
+                    switch overlay.kind {
+                    case .quickLook:
+                        overlay.content(proxy.size)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .context:
+                        if let anchor = overlay.anchor {
+                            let origin = Self.menuOrigin(row: proxy[anchor], page: proxy.size, height: overlay.menuHeight)
+                            overlay.content(proxy.size).frame(width: ComponentMetrics.menu.width)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .offset(x: origin.x, y: origin.y)
+                        }
+                    case .trash:
+                        overlay.content(proxy.size)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, ComponentMetrics.header.horizontal)
+                            .padding(.bottom, Self.trashBottomInset)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Keep the full footer and one gap visible, even when the banner wraps on a narrow page.
+    nonisolated static var trashBottomInset: CGFloat { ComponentMetrics.footer.height + ComponentMetrics.toast.gap }
+
+    /// The drawn board menu straddles the clicked row, clamped within page bounds. Anchor
+    /// conversion follows scrolling/resizing, rather than pinning a menu to the pane's top.
+    nonisolated static func menuOrigin(row: CGRect, page: CGSize, height: CGFloat) -> CGPoint {
+        CGPoint(x: max(0, min(row.midX - ComponentMetrics.menu.width / 2, page.width - ComponentMetrics.menu.width)),
+                y: max(0, min(row.midY - height / 2, page.height - height)))
+    }
+
+    static func menuHeight(items: [ComponentMenu.Item]) -> CGFloat {
+        CGFloat(items.count) * ComponentMetrics.menuItem.height
+            + CGFloat(items.filter(\.separatorBefore).count) * (2 * ComponentMetrics.menuSeparatorVertical + 0.5)
+            + 2 * ComponentMetrics.menu.padding
+    }
+}

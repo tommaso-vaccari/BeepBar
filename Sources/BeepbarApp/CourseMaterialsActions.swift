@@ -25,6 +25,14 @@ import BeepbarCore
         generation = UUID(); selection = id; problem = nil; previewURL = nil
     }
 
+    /// Escape belongs to the page only while it can dismiss something. Clearing selection
+    /// also invalidates a suspended resolver, so it cannot reopen a dismissed preview (#340).
+    @discardableResult func escape(panelOpen: Bool) -> Bool {
+        guard selection != nil || previewURL != nil || panelOpen else { return false }
+        select(nil)
+        return true
+    }
+
     /// Invalidates pending work when the source/view disappears or its visible rows change.
     func invalidate() { generation = UUID(); previewURL = nil; problem = nil }
 

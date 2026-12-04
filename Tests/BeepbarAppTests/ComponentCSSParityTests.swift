@@ -24,6 +24,7 @@ import Testing
             (".row .acts", "gap", ComponentMaterialsMetrics.actionGap),
             (".row .acts", "padding-left", ComponentMaterialsMetrics.actionLeading),
             (".row .acts", "right", ComponentMaterialsMetrics.actionRight),
+            (".msep", "margin", ComponentMetrics.menuSeparatorVertical),
         ]
         for (selector, property, expected) in checks {
             let raw = try #require(Self.css.value(selector, property))
@@ -610,4 +611,275 @@ extension ComponentCSSParityTests {
     let object = element as AnyObject
     let children: [Any] = (object.accessibilityChildren?() ?? nil) ?? []
     return [object] + children.flatMap { componentAccessibilityElements($0, depth: depth + 1) }
+}
+
+/// Review regressions exercise real SwiftUI composition and actions with synthetic data only.
+@MainActor @Suite(.serialized) struct CourseMaterialsPresentationTests {
+    /// A fixed-size preview must be centred over the whole page, wider than its split pane.
+    /// Moving the host back into the pane changes both its centre and its visible bounds.
+    @Test func quickLookFloatsAbovePane() async throws {
+        #if DEBUG
+        for size in [CGSize(width: 1020, height: 760), CGSize(width: 720, height: 600)] {
+            let host = NSHostingView(rootView:
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: size.width - 420)
+                    CourseMaterialsSample.content(state: "quicklook").frame(width: 420)
+                }.frame(width: size.width, height: size.height).modifier(ComponentMaterialsOverlayHost()))
+            let window = componentTestWindow(host: host, size: size)
+            AssistiveClient.acquire()
+            defer { window.close(); AssistiveClient.release() }
+            let panel = try await element("materials-quicklook", host: host, window: window)
+            let frame = try #require(panel.accessibilityFrame?())
+            let page = host.convertToScreenBounds()
+            #expect(abs(frame.width - min(780, size.width)) < 1)
+            #expect(abs(frame.height - min(640, size.height)) < 1)
+            #expect(abs(frame.midX - page.midX) < 1)
+            #expect(abs(frame.midY - page.midY) < 1)
+            #expect(page.contains(frame))
+        }
+        #endif
+    }
+
+    /// Drawn menus follow the clicked row rather than the top of the pane. Destinations stay
+    /// visible and disabled; native live contextMenu is independent of this board-only menu.
+    @Test func contextMenuFollowsRow() async throws {
+        #expect(ComponentMenu.opaqueColor.light.alpha == 1)
+        #expect(ComponentMenu.opaqueColor.dark.alpha == 1)
+        #if DEBUG
+        let host = NSHostingView(rootView: CourseMaterialsSample.content(state: "context")
+            .frame(width: 640, height: 760).modifier(ComponentMaterialsOverlayHost()))
+        let window = componentTestWindow(host: host, size: NSSize(width: 640, height: 760))
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        let menu = try await element("materials-context", host: host, window: window)
+        let row = try await element("materials-file-l22", host: host, window: window)
+        let menuFrame = try #require(menu.accessibilityFrame?())
+        let rowFrame = try #require(row.accessibilityFrame?())
+        #expect(abs(menuFrame.midY - rowFrame.midY) < 2)
+        #expect(host.convertToScreenBounds().contains(menuFrame))
+        let labels = componentAccessibilityElements(menu).compactMap { $0.accessibilityLabel?() }
+        for destination in ["Esercitazioni", "Problem set", "Esami", "I tuoi file"] {
+            #expect(labels.contains(destination))
+        }
+        #endif
+    }
+
+    /// A narrow page wraps the whole message above the footer instead of clipping it inside
+    /// the materials pane; no text is elided and Undo remains disabled for this fixture.
+    @Test func trashBannerClearsFooter() async throws {
+        let sentence = tr("«Problem set 8.pdf» nel Cestino · non verrà più scaricato", "“Problem set 8.pdf” in Trash · will no longer be downloaded")
+        let bannerView = UndoBanner(text: sentence, icon: .trash, wraps: true, undo: {})
+        #expect(bannerView.text == sentence)
+        let host = NSHostingView(rootView: HStack(spacing: 0) {
+            Color.clear.frame(width: 80) // Synthetic sidebar: the toast must not centre in the pane.
+            Color.clear
+                .preference(key: ComponentMaterialsOverlayKey.self, value: [.init(kind: .trash, content: { _ in
+                    AnyView(bannerView
+                        .disabled(true).accessibilityIdentifier("materials-trash"))
+                })])
+                .frame(width: 140, height: 300).modifier(ComponentMaterialsOverlayHost(scope: .page))
+        }.frame(width: 220, height: 300).modifier(ComponentMaterialsOverlayHost(scope: .window)))
+        let window = componentTestWindow(host: host, size: NSSize(width: 220, height: 300))
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        let banner = try await element("materials-trash", host: host, window: window)
+        let frame = try #require(banner.accessibilityFrame?())
+        let page = host.convertToScreenBounds()
+        #expect(abs(frame.midX - page.midX) < 1)
+        #expect(frame.minY >= page.minY + ComponentMetrics.footer.height)
+        #expect(frame.width <= page.width)
+        #expect(frame.height > ComponentMetrics.toast.height)
+        // Hosted SwiftUI Text has no AX label; identify the rendered message and check its
+        // supplied model above. Its full wrapped bounds must remain inside the banner.
+        let message = try await element("component-undo-message", host: host, window: window)
+        let messageFrame = try #require(message.accessibilityFrame?())
+        #expect(frame.contains(messageFrame))
+        let undo = try await labelled(tr("Annulla", "Undo"), host: host, window: window)
+        #expect(undo.isAccessibilityEnabled?() == false)
+    }
+
+    /// The compressed name column keeps a readable title; a fixed-size status badge cannot
+    /// consume the last space. With enough room the badge is accommodated alongside it.
+    @Test func badgesPreserveName() async throws {
+        #expect(ComponentMaterialsNameLayout.nameWidth(available: 140, badge: 100, gap: 10) == 84)
+        #expect(ComponentMaterialsNameLayout.nameWidth(available: 300, badge: 100, gap: 10) == 190)
+        #expect(ComponentMaterialsNameLayout.nameWidth(available: 200, badge: 0, gap: 10) == 200)
+        let host = NSHostingView(rootView: ComponentMaterialsRow(title: "Lecture 15 - Gradient descent.pdf",
+            badge: tr("Modificato da te", "Edited by you"), modified: "29 ott", size: "3,1 MB") {
+                Text("Lecture 15 - Gradient descent.pdf")
+            }.frame(width: 420))
+        let window = componentTestWindow(host: host, size: NSSize(width: 420, height: 40))
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        let title = try await element("materials-name", host: host, window: window)
+        let frame = try #require(title.accessibilityFrame?())
+        #expect(frame.width >= 100)
+        #expect(host.fittingSize.width == 420)
+        #expect(host.fittingSize.height == ComponentMetrics.row.height)
+    }
+
+    /// The field's painted/editable bounds, not only an outer wrapper, fill the name column.
+    @Test func renameFillsNameColumn() async throws {
+        let host = NSHostingView(rootView: ComponentMaterialsRow(title: "Lecture 23.pdf", modified: "29 ott", size: "3,1 MB") {
+            ComponentField(label: tr("Nuovo nome", "New name"), text: .constant("Lecture 23.pdf"), renaming: true, fillsWidth: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }.frame(width: 640))
+        let window = componentTestWindow(host: host, size: NSSize(width: 640, height: 40))
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        // The row's materials-name identifier propagates to everything inside the name column,
+        // so find the actual editable element by its role, before the field's horizontal padding.
+        var found: AnyObject?
+        for _ in 0..<100 where found == nil {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            found = componentAccessibilityElements(window).first { $0.accessibilityRole?() == .textField }
+        }
+        let field = try #require(found)
+        let frame = try #require(field.accessibilityFrame?())
+        let expected = 640 - ComponentMaterialsMetrics.fileIndent - ComponentMetrics.file.width
+            - ComponentMetrics.row.horizontal - 3 * ComponentMetrics.row.gap
+            - ComponentMaterialsMetrics.dateWidth - ComponentMaterialsMetrics.sizeWidth
+        #expect(field.accessibilityRole?() == .textField)
+        #expect((field as? NSObject)?.accessibilityAttributeValue(.value) as? String == "Lecture 23.pdf")
+        // The editable bounds span the whole name column, within the field's 8 pt side
+        // padding; a field sized to its text (about 100 pt here) fails this by far.
+        #expect(frame.width <= expected + 8)
+        #expect(frame.width >= expected - 2 * 8 - 1)
+    }
+
+    /// Choosing a menu item dismisses before dispatch; disabled mutations neither dispatch
+    /// nor dismiss. This is the same ComponentMenu callback used by the row's popover.
+    @Test func menuDismissesBeforeDispatch() async throws {
+        var events: [String] = []
+        let host = NSHostingView(rootView: ComponentMenu(items: [
+            .init(id: "open", title: tr("Apri", "Open"), action: { events.append("open") }),
+            .init(id: "rename", title: tr("Rinomina", "Rename"), disabled: true, action: { events.append("rename") })
+        ], dismiss: { events.append("dismiss") }))
+        let window = componentTestWindow(host: host, size: host.fittingSize)
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        let open = try await labelled(tr("Apri", "Open"), host: host, window: window)
+        #expect(open.accessibilityPerformPress?() == true)
+        #expect(events == ["dismiss", "open"])
+        let disabled = try await labelled(tr("Rinomina", "Rename"), host: host, window: window)
+        #expect(disabled.isAccessibilityEnabled?() == false)
+
+        // Exercise the real row binding as well: omitting its dismiss closure must fail.
+        var chosen = 0
+        let rowHost = NSHostingView(rootView: ComponentMaterialsRow(title: "A.pdf", selected: true, preview: {},
+            menuItems: [.init(id: "materials-row-open", title: tr("Apri", "Open"), action: { chosen += 1 })]) {
+                Text("A.pdf")
+            }.frame(width: 420))
+        let rowWindow = componentTestWindow(host: rowHost, size: NSSize(width: 420, height: 40))
+        defer { rowWindow.close() }
+        let more = try await labelled(tr("Altre azioni", "More actions"), host: rowHost, window: rowWindow)
+        #expect(more.accessibilityPerformPress?() == true)
+        var popup: NSWindow?
+        for _ in 0..<50 {
+            popup = NSApplication.shared.windows.first { candidate in
+                candidate !== rowWindow && candidate !== window && candidate.isVisible && componentAccessibilityElements(candidate).contains {
+                    $0.accessibilityIdentifier?() == "component-menu-item-materials-row-open"
+                }
+            }
+            if popup != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let popover = try #require(popup)
+        let item = try #require(componentAccessibilityElements(popover).first {
+            $0.accessibilityIdentifier?() == "component-menu-item-materials-row-open"
+        })
+        #expect(item.accessibilityPerformPress?() == true)
+        for _ in 0..<50 {
+            if !popover.isVisible { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(chosen == 1)
+        #expect(!popover.isVisible)
+    }
+
+    /// Previous/next, Finder and Open use their supplied callbacks; the two mutations remain
+    /// disabled. Separate navigation-model tests cover missing targets and both ends.
+    @Test func quickLookChromeActions() async throws {
+        var events: [String] = []
+        let host = NSHostingView(rootView: ComponentQuickLook(title: "A.pdf", subtitle: "1 / 1", pages: 3,
+            selectedPage: .constant(0), close: { events.append("close") }, open: { events.append("open") },
+            previous: { events.append("previous") }, next: { events.append("next") }, reveal: { events.append("finder") },
+            mutationHelp: CourseMaterialsAction.wave5Help) { Color.clear })
+        let window = componentTestWindow(host: host, size: NSSize(width: 780, height: 640))
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        for id in ["materials-previous", "materials-next", "materials-finder", "component-quicklook-open"] {
+            let button = try await element(id, host: host, window: window)
+            #expect(button.accessibilityPerformPress?() == true)
+        }
+        #expect(events == ["previous", "next", "finder", "open"])
+        for label in [tr("Rinomina", "Rename"), tr("Sposta nel Cestino", "Move to Trash")] {
+            let button = try await labelled(label, host: host, window: window)
+            #expect(button.isAccessibilityEnabled?() == false)
+        }
+        let close = try await labelled(tr("Chiudi", "Close"), host: host, window: window)
+        #expect(close.accessibilityPerformPress?() == true)
+        #expect(events.last == "close")
+    }
+
+    /// Hosted windows do not deliver synthetic mouse events to SwiftUI gestures. Exercise
+    /// their shared decision/dispatch path: selection must finish synchronously, with preview
+    /// reserved for double taps. Gesture recognition itself needs the orchestrator's UI check.
+    @Test func singleClickSelectsImmediately() {
+        var selected = 0
+        var previews = 0
+        let row = ComponentMaterialsRow(title: "A.pdf", select: { selected += 1 }, preview: { previews += 1 }) {
+            Text("A.pdf")
+        }
+        #expect(ComponentMaterialsTapPolicy.action(for: 1) == .select)
+        #expect(ComponentMaterialsTapPolicy.action(for: 2) == .preview)
+        row.handleTap(count: 1)
+        // No suspension or run-loop pumping can conceal delayed selection.
+        #expect(selected == 1)
+        #expect(previews == 0)
+        row.handleTap(count: 2)
+        #expect(selected == 1)
+        #expect(previews == 1)
+        for count in [0, 3] {
+            #expect(ComponentMaterialsTapPolicy.action(for: count) == nil)
+            row.handleTap(count: count)
+        }
+        #expect(selected == 1)
+        #expect(previews == 1)
+        // A folder or otherwise non-previewable row can still be selected safely.
+        let selectionOnly = ComponentMaterialsRow(title: "Folder", select: { selected += 1 }) { Text("Folder") }
+        selectionOnly.handleTap(count: 1)
+        selectionOnly.handleTap(count: 2)
+        #expect(selected == 2)
+        #expect(previews == 1)
+    }
+
+    private func element<Content: View>(_ id: String, host: NSHostingView<Content>, window: NSWindow) async throws -> AnyObject {
+        for _ in 0..<50 {
+            host.layoutSubtreeIfNeeded()
+            if let result = componentAccessibilityElements(window).first(where: { $0.accessibilityIdentifier?() == id }) { return result }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw MissingElement()
+    }
+
+    private func labelled<Content: View>(_ label: String, host: NSHostingView<Content>, window: NSWindow) async throws -> AnyObject {
+        for _ in 0..<50 {
+            host.layoutSubtreeIfNeeded()
+            if let result = componentAccessibilityElements(window).first(where: { $0.accessibilityLabel?() == label && $0.accessibilityRole?() == .button }) { return result }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw MissingElement()
+    }
+
+    private struct MissingElement: Error {}
+}
+
+private extension NSView {
+    /// AX frames use screen coordinates, while the hosting view's bounds are local.
+    @MainActor func convertToScreenBounds() -> NSRect {
+        guard let window else { return .zero }
+        return window.convertToScreen(convert(bounds, to: nil))
+    }
 }

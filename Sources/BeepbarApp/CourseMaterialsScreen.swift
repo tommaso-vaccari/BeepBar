@@ -98,6 +98,7 @@ struct CourseMaterialsContent: View {
     @State private var showsExcluded = false
     @State private var samplePreview: CourseMaterialsFile?
     @State private var samplePage = 0
+    @State private var contextDismissed = false
     @FocusState private var focused: Bool
 
     private var model: CourseMaterialsModel {
@@ -146,35 +147,67 @@ struct CourseMaterialsContent: View {
             guard focused, let file = model.previewTarget(selection: actions.selection) else { return .ignored }
             perform(.preview, file); return .handled
         }
-        .onKeyPress(.escape) { actions.select(nil); samplePreview = nil; return .handled }
+        .onKeyPress(.escape) {
+            guard actions.escape(panelOpen: samplePreview != nil || (contextExampleID != nil && !contextDismissed) || showsExcluded) else { return .ignored }
+            samplePreview = nil; contextDismissed = true; showsExcluded = false
+            return .handled
+        }
         .quickLookPreview($actions.previewURL)
         .onChange(of: filter) { _, _ in invalidateSelection() }
+        .onChange(of: sort) { _, _ in invalidateSelection() }
+        .onChange(of: ascending) { _, _ in invalidateSelection() }
         .onChange(of: collapsed) { _, _ in invalidateSelection() }
         .onDisappear { actions.invalidate() }
         .onAppear {
             filter = initialFilter.rawValue; showsExcluded = initiallyShowsExcluded
             #if DEBUG
-            if quickLookExample { samplePreview = source.files.first { $0.state == .modified } }
+            if quickLookExample { samplePreview = model.rows.compactMap(\.file).first { $0.state == .modified }; focused = true }
             #endif
         }
-        .overlay(alignment: .bottom) {
-            #if DEBUG
-            if trashExample {
-                UndoBanner(text: tr("«Problem set 8.pdf» nel Cestino · non verrà più scaricato", "“Problem set 8.pdf” in Trash · will no longer be downloaded"), icon: .trash, undo: {})
-                    .disabled(true).help(CourseMaterialsAction.wave5Help)
-            }
-            #endif
+        // Publish board presentations upward: the shell hosts them above its entire page,
+        // outside the split view and ScrollView clips. Live files retain system Quick Look.
+        .transformPreference(ComponentMaterialsOverlayKey.self) { $0 += boardOverlays }
+    }
+
+    private var boardOverlays: [ComponentMaterialsOverlay] {
+        #if DEBUG
+        guard source.isPreviewFixture else { return [] }
+        var overlays: [ComponentMaterialsOverlay] = []
+        if trashExample {
+            overlays.append(.init(kind: .trash, content: { _ in
+                AnyView(UndoBanner(text: tr("«Problem set 8.pdf» nel Cestino · non verrà più scaricato", "“Problem set 8.pdf” in Trash · will no longer be downloaded"), icon: .trash, wraps: true, undo: {})
+                    .disabled(true).help(CourseMaterialsAction.wave5Help))
+            }))
         }
-        .overlay {
-            #if DEBUG
-            if let file = samplePreview {
-                ComponentQuickLook(title: file.name, subtitle: tr("NAML · Slide · 3,1 MB · 2 di 14", "NAML · Slides · 3.1 MB · 2 of 14"), pages: 3,
-                                   selectedPage: $samplePage, close: { samplePreview = nil }, open: { perform(.open, file) }) {
-                    ComponentMaterialsDocument()
-                }
-            }
-            #endif
+        if let file = samplePreview {
+            let previous = model.adjacentPreview(selection: file.id, offset: -1)
+            let next = model.adjacentPreview(selection: file.id, offset: 1)
+            overlays.append(.init(kind: .quickLook, content: { available in
+                AnyView(ComponentQuickLook(title: file.name, subtitle: previewSubtitle(file), pages: 3,
+                    selectedPage: $samplePage, close: { samplePreview = nil }, open: { perform(.open, file) },
+                    previous: previous.map { target in { showSamplePreview(target) } },
+                    next: next.map { target in { showSamplePreview(target) } },
+                    reveal: { perform(.reveal, file) }, mutationHelp: CourseMaterialsAction.wave5Help, maximumSize: available) {
+                        ComponentMaterialsDocument()
+                    }.accessibilityIdentifier("materials-quicklook"))
+            }))
         }
+        return overlays
+        #else
+        return []
+        #endif
+    }
+
+    private func previewSubtitle(_ file: CourseMaterialsFile) -> String {
+        let visible = model.rows.compactMap(\.file)
+        let position = (visible.firstIndex { $0.id == file.id } ?? 0) + 1
+        let folder = (file.path as NSString).deletingLastPathComponent
+        return tr("NAML · \(folder) · \(Self.size(file.bytes)) · \(position) di \(visible.count)",
+                  "NAML · \(folder) · \(Self.size(file.bytes)) · \(position) of \(visible.count)")
+    }
+
+    private func showSamplePreview(_ file: CourseMaterialsFile) {
+        actions.select(file.id); samplePage = 0; samplePreview = file
     }
 
     @ViewBuilder private func materialsRow(_ row: CourseMaterialsRow) -> some View {
@@ -182,21 +215,27 @@ struct CourseMaterialsContent: View {
             ComponentMaterialsRow(title: file.name, fileExtension: file.fileExtension, depth: row.depth,
                                   selected: actions.selection == file.id, fresh: file.state == .new, badge: file.badge,
                                   modified: Self.date(file.modified, relativeTo: source.referenceDate), size: Self.size(file.bytes), hueIndex: source.hueIndex,
-                                  preview: { perform(.preview, file) }, menuItems: exampleMenu(file), mutationHelp: CourseMaterialsAction.wave5Help) {
+                                  select: { actions.select(file.id); focused = true },
+                                  preview: { focused = true; perform(.preview, file) }, menuItems: exampleMenu(file), mutationHelp: CourseMaterialsAction.wave5Help) {
                 if renameExampleID == file.id {
-                    ComponentField(label: tr("Nuovo nome", "New name"), text: .constant("L23 Training in practice.pdf"), renaming: true)
+                    ComponentField(label: tr("Nuovo nome", "New name"), text: .constant("L23 Training in practice.pdf"), renaming: true, fillsWidth: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("materials-rename")
                         .disabled(true).help(CourseMaterialsAction.wave5Help)
                 } else { Text(file.name) }
             }
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { actions.select(file.id); focused = true; perform(.preview, file) }
-            .onTapGesture { actions.select(file.id); focused = true }
             .contextMenu { menu(file) }
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("materials-file-\(file.id)")
             .accessibilityAddTraits(actions.selection == file.id ? .isSelected : [])
             .accessibilityAction(named: CourseMaterialsAction.preview.title) { perform(.preview, file) }
-            .overlay(alignment: .trailing) {
-                if contextExampleID == file.id { ComponentMenu(items: exampleMenu(file)) }
+            .anchorPreference(key: ComponentMaterialsOverlayKey.self, value: .bounds) { anchor in
+                guard source.isPreviewFixture, contextExampleID == file.id, !contextDismissed else { return [] }
+                return [.init(kind: .context, anchor: anchor, menuHeight: ComponentMaterialsOverlayHost.menuHeight(items: exampleMenu(file)), content: { _ in
+                    AnyView(ComponentMenu(items: exampleMenu(file), opaque: true, dismiss: { contextDismissed = true })
+                        .help(CourseMaterialsAction.wave5Help).accessibilityIdentifier("materials-context"))
+                })]
             }
         } else {
             let path = String(row.id.dropFirst("folder:".count))
@@ -259,7 +298,7 @@ struct CourseMaterialsContent: View {
         guard action.enabled(for: file) else { return }
         #if DEBUG
         if source.isPreviewFixture {
-            if action == .preview { samplePreview = file }
+            if action == .preview { showSamplePreview(file) }
             return
         }
         #endif

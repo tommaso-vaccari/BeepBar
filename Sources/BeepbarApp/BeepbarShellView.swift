@@ -55,6 +55,7 @@ struct BeepbarShellView: View {
             .environment(\.shellWindowSize, windowSize)
             .environment(\.shellAuraHue, auraHue)
             .environment(\.shellSearchQuery, $router.searchQuery)
+            .modifier(ComponentMaterialsOverlayHost(scope: .window))
             .background { shortcuts }
             .sheet(isPresented: $router.showsShortcuts) { ShortcutsSheet() }
             .sheet(isPresented: $router.addingWebexLesson) { ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings) }
@@ -90,6 +91,7 @@ struct BeepbarShellView: View {
         pageContent
             .id(pageKind)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(ComponentMaterialsOverlayHost(scope: .page))
             .navigationTitle(ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false))
             .modifier(ShellSubtitleModifier(subtitle: subtitle))
             .toolbar { toolbar }

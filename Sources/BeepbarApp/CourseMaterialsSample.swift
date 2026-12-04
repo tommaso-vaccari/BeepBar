@@ -68,11 +68,11 @@ import BeepbarCore
     }
 }
 
-#Preview("AppCourse · materials") { CourseMaterialsSample.content(state: "normal") }
-#Preview("AppCourseRename") { CourseMaterialsSample.content(state: "rename") }
-#Preview("AppCourseCtx") { CourseMaterialsSample.content(state: "context") }
-#Preview("AppCourseTrash") { CourseMaterialsSample.content(state: "trash") }
-#Preview("AppCourseExcluded") { CourseMaterialsSample.content(state: "excluded").preferredColorScheme(.dark) }
-#Preview("AppQuickLook") { CourseMaterialsSample.content(state: "quicklook") }
-#Preview("AppQuickLookDark") { CourseMaterialsSample.content(state: "quicklook").preferredColorScheme(.dark) }
+#Preview("AppCourse · materials") { CourseMaterialsSample.content(state: "normal").modifier(ComponentMaterialsOverlayHost()) }
+#Preview("AppCourseRename") { CourseMaterialsSample.content(state: "rename").modifier(ComponentMaterialsOverlayHost()) }
+#Preview("AppCourseCtx") { CourseMaterialsSample.content(state: "context").modifier(ComponentMaterialsOverlayHost()) }
+#Preview("AppCourseTrash") { CourseMaterialsSample.content(state: "trash").modifier(ComponentMaterialsOverlayHost()) }
+#Preview("AppCourseExcluded") { CourseMaterialsSample.content(state: "excluded").modifier(ComponentMaterialsOverlayHost()).preferredColorScheme(.dark) }
+#Preview("AppQuickLook") { CourseMaterialsSample.content(state: "quicklook").modifier(ComponentMaterialsOverlayHost()) }
+#Preview("AppQuickLookDark") { CourseMaterialsSample.content(state: "quicklook").modifier(ComponentMaterialsOverlayHost()).preferredColorScheme(.dark) }
 #endif

@@ -131,6 +131,15 @@ nonisolated struct CourseMaterialsModel {
         rows.first { $0.file?.id == selection }?.file
     }
 
+    /// Navigation follows the rendered tree, including sorting, filtering and collapsed folders.
+    /// Ends never wrap, and a stale target cannot jump to an unrelated first file.
+    func adjacentPreview(selection: String?, offset: Int) -> CourseMaterialsFile? {
+        let visible = rows.compactMap(\.file)
+        guard let index = visible.firstIndex(where: { $0.id == selection }),
+              visible.indices.contains(index + offset) else { return nil }
+        return visible[index + offset]
+    }
+
     var rows: [CourseMaterialsRow] {
         let visible = matching
         func ordered(_ entries: [CourseMaterialsFile]) -> [CourseMaterialsFile] {

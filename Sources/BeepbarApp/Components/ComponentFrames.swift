@@ -48,15 +48,30 @@ struct ComponentQuickLook<Document: View>: View {
     @Binding var selectedPage: Int
     var close: () -> Void = {}
     var open: () -> Void = {}
+    var previous: (() -> Void)? = nil
+    var next: (() -> Void)? = nil
+    var reveal: () -> Void = {}
+    var mutationHelp = ""
+    var maximumSize: CGSize? = nil
     @ViewBuilder var document: Document
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: ComponentMetrics.quickHeader.gap) {
                 IconButton(systemImage: "xmark", label: tr("Chiudi", "Close"), action: close)
+                IconButton(systemImage: "chevron.left", label: tr("File precedente", "Previous file"), action: { previous?() })
+                    .disabled(previous == nil).accessibilityIdentifier("materials-previous")
+                IconButton(systemImage: "chevron.right", label: tr("File successivo", "Next file"), action: { next?() })
+                    .disabled(next == nil).accessibilityIdentifier("materials-next")
                 VStack(spacing: 0) {
                     Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }.frame(maxWidth: .infinity)
+                IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), action: {})
+                    .disabled(true).help(mutationHelp)
+                IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: {})
+                    .disabled(true).help(mutationHelp)
+                IconButton(systemImage: "folder", label: tr("Mostra nel Finder", "Show in Finder"), action: reveal)
+                    .accessibilityIdentifier("materials-finder")
                 ComponentButton(title: tr("Apri", "Open"), action: open).accessibilityIdentifier("component-quicklook-open")
             }.padding(.horizontal, ComponentMetrics.quickHeader.horizontal).frame(height: ComponentMetrics.quickHeader.height)
                 .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5) }
@@ -67,15 +82,17 @@ struct ComponentQuickLook<Document: View>: View {
                             VStack(spacing: 4) {
                                 RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).fill(.white).frame(height: ComponentMetrics.quickThumb.height)
                                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selectedPage == page ? BeepbarStyle.Tokens.new.color : BeepbarStyle.Tokens.hair.color, lineWidth: selectedPage == page ? 2.5 : 0.5))
-                                Text("\(page + 1)").font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                                Text(tr("\(page + 1)", "\(page + 1)")).font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                             }
                         }.buttonStyle(.plain).componentFocus(6)
                     }
                 }.frame(width: ComponentMetrics.quickThumbs.width)
                 document.frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 8)).hairlineRing(cornerRadius: 8)
             }.padding(ComponentMetrics.quickBody.padding).background(BeepbarStyle.Tokens.fill.color)
-        }.foregroundStyle(BeepbarStyle.Tokens.label.color).frame(width: ComponentMetrics.quickLook.width, height: ComponentMetrics.quickLook.height)
+        }.foregroundStyle(BeepbarStyle.Tokens.label.color).frame(width: min(ComponentMetrics.quickLook.width, maximumSize?.width ?? ComponentMetrics.quickLook.width),
+                      height: min(ComponentMetrics.quickLook.height, maximumSize?.height ?? ComponentMetrics.quickLook.height))
             .componentGlass(ComponentMetrics.quickLook.radius, menu: true)
+            .accessibilityElement(children: .contain)
     }
 }
 

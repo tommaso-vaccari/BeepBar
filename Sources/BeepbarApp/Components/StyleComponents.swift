@@ -671,15 +671,16 @@ struct Pill: View {
     enum Style { case new, neutral, warning }
     let text: String
     var style: Style = .neutral
+    var compressible = false
 
     var body: some View {
-        Text(text)
+        Text(text).lineLimit(1)
             .font(BeepbarStyle.font(ComponentMetrics.pill.font, .semibold))
             .foregroundStyle(ink.color)
             .padding(.horizontal, ComponentMetrics.pill.horizontal)
             .frame(height: ComponentMetrics.pill.height)
             .background(background.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.pill.radius))
-            .fixedSize()
+            .fixedSize(horizontal: !compressible, vertical: true)
     }
 
     private var ink: ColorToken {
@@ -856,6 +857,7 @@ struct UndoBanner: View {
     enum Icon: String { case done = "checkmark", trash = "trash" }
     let text: String
     var icon: Icon = .done
+    var wraps = false
     let undo: () -> Void
 
     var body: some View {
@@ -866,13 +868,15 @@ struct UndoBanner: View {
             Text(text)
                 .font(BeepbarStyle.font(ComponentMetrics.toast.font))
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
-                .lineLimit(1)
+                .lineLimit(wraps ? nil : 1)
+                .accessibilityIdentifier("component-undo-message")
             Button(tr("Annulla", "Undo"), action: undo)
-                .buttonStyle(BeepbarButtonStyle())
+                .buttonStyle(BeepbarButtonStyle()).fixedSize()
                 .help(tr("Annulla (⌘Z)", "Undo (⌘Z)"))
         }
         .padding(ComponentMetrics.toastPadding)
-        .frame(height: ComponentMetrics.toast.height)
+        .frame(height: wraps ? nil : ComponentMetrics.toast.height)
+        .frame(minHeight: ComponentMetrics.toast.height)
         .componentGlass(ComponentMetrics.toast.radius, menu: true)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.updatesFrequently)

@@ -120,6 +120,28 @@ import BeepbarCore
         #expect(CourseMaterialsAction.menu(for: fixtures[5]) == [.restore, .include])
     }
 
+    /// P1 regression: previous/next use visible tree order, never wrap at either end,
+    /// and never include excluded, collapsed or filtered-out files.
+    @Test func quickLookNavigationEnds() {
+        var model = CourseMaterialsModel(files: fixtures)
+        // Nested folders precede their parent's leaves, exactly as drawn in the table.
+        #expect(model.rows.compactMap(\.file).map(\.id) == ["b", "a", "c", "d"])
+        #expect(model.adjacentPreview(selection: "b", offset: -1) == nil)
+        #expect(model.adjacentPreview(selection: "b", offset: 1)?.id == "a")
+        #expect(model.adjacentPreview(selection: "a", offset: -1)?.id == "b")
+        #expect(model.adjacentPreview(selection: "d", offset: 1) == nil)
+        #expect(model.adjacentPreview(selection: "missing", offset: 1) == nil)
+        model.ascending = false
+        #expect(model.adjacentPreview(selection: "b", offset: 1)?.id == "c")
+        model.collapsed = ["Slide"]
+        #expect(model.adjacentPreview(selection: "d", offset: -1) == nil)
+        #expect(model.adjacentPreview(selection: "b", offset: 1) == nil)
+        model.filter = .new
+        #expect(model.adjacentPreview(selection: "b", offset: 1) == nil)
+        #expect(model.adjacentPreview(selection: "b", offset: -1) == nil)
+        #expect(CourseMaterialsModel(files: []).adjacentPreview(selection: nil, offset: 1) == nil)
+    }
+
     /// Space previews the selected visible file, never a folder, a hidden file, an excluded
     /// entry, or a stale selection left over from a filter/listing change.
     @Test func quickLookSelection() {
@@ -149,6 +171,22 @@ import BeepbarCore
         CourseMaterialsFile(id: "a", path: "S/A.pdf", modified: .distantPast, bytes: 10)
     }
     private var url: URL { URL(fileURLWithPath: "/synthetic/A.pdf") }
+
+    /// An idle table must let Escape reach its parent. Selection, native preview and a
+    /// sample/excluded panel each consume it once and clear pending native preview state.
+    @Test func escapeOnlyWhenDismissible() {
+        let actions = CourseMaterialsActions(opener: Opener(), copyPath: { _ in })
+        #expect(!actions.escape(panelOpen: false))
+        actions.select("a")
+        #expect(actions.escape(panelOpen: false))
+        #expect(actions.selection == nil)
+        #expect(!actions.escape(panelOpen: false))
+        actions.previewURL = url
+        #expect(actions.escape(panelOpen: false))
+        #expect(actions.previewURL == nil)
+        #expect(actions.escape(panelOpen: true))
+        #expect(!actions.escape(panelOpen: false))
+    }
 
     /// P1 regression: a resolver that finishes after selection changes must do nothing. Tests
     /// the actual coordinator called by the view, with a suspended lookup rather than a timer.

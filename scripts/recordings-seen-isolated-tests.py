@@ -74,7 +74,9 @@ enum WeBeepAuthenticationController {
     (tests / "RecordingsControllerTests.swift").write_text(text)
     core = fixture / "Tests/BeepbarCoreTests"
     core.mkdir(parents=True)
-    shutil.copy(root / "Tests/BeepbarCoreTests/RecordingsSeenStoreTests.swift", core)
+    # The seen-store tests share the private-access assertions with the other Core stores (#356).
+    for name in ("RecordingsSeenStoreTests.swift", "PrivateAccessAssertions.swift"):
+        shutil.copy(root / "Tests/BeepbarCoreTests" / name, core)
     (fixture / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "SeenValidation", platforms: [.macOS(.v14)], targets: [

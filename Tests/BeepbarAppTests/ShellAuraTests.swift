@@ -71,6 +71,52 @@ import Testing
         }
     }
 
+    /// The reader listens to its window only while the window is open (Codex review of wave 2,
+    /// P2): the four notifications are observed once the view is in a window, and none survives
+    /// the window closing, the view leaving it, or the view being deallocated. Fails if the
+    /// observers are only replaced on the next `viewDidMoveToWindow`, as they were before.
+    @Test func noObserverSurvivesTheWindowOrTheView() async throws {
+        func eventually(_ condition: () -> Bool) async throws -> Bool {
+            for _ in 0..<50 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
+            return condition()
+        }
+        let changes = VisibilityLog()
+        // Closing the window.
+        let reader = WindowVisibilityReader.ReaderView { changes.values.append($0) }
+        let host = Host(Color.clear)
+        host.window.contentView = reader
+        #expect(try await eventually { reader.observerCount == 4 }, "observing while in a window: \(reader.observerCount)")
+        host.close()
+        #expect(try await eventually { reader.observerCount == 0 }, "the window closed: \(reader.observerCount) observers left")
+        #expect(changes.values.last == false, "closing reports not visible")
+
+        // Leaving the window without closing it, and dismantling.
+        let second = WindowVisibilityReader.ReaderView { _ in }
+        let other = Host(Color.clear)
+        other.window.contentView = second
+        #expect(try await eventually { second.observerCount == 4 })
+        other.window.contentView = NSView()
+        #expect(try await eventually { second.observerCount == 0 }, "the view left its window: \(second.observerCount)")
+        other.window.contentView = second
+        #expect(try await eventually { second.observerCount == 4 })
+        WindowVisibilityReader.dismantleNSView(second, coordinator: ())
+        #expect(second.observerCount == 0, "dismantling stops observing")
+        other.close()
+
+        // Deallocation: the tokens go with the bag, not left in the notification centre.
+        let name = Notification.Name("ShellAuraTests.observerBag")
+        let hits = VisibilityLog()
+        var bag: WindowVisibilityReader.ObserverBag? = WindowVisibilityReader.ObserverBag()
+        bag?.replace(with: [NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { hits.values.append(true) }
+        }])
+        NotificationCenter.default.post(name: name, object: nil)
+        #expect(hits.values.count == 1, "the observer is live while the bag is")
+        bag = nil
+        NotificationCenter.default.post(name: name, object: nil)
+        #expect(hits.values.count == 1, "the bag's deinit removed the observer")
+    }
+
     /// Positions are the CSS's, measured from the window's edges: `.b2` hangs 180 pt past the
     /// right edge, `.b3` starts at 28 % of the width, `.b4` 6 % from the right, 160 pt below.
     @Test func blobsArePlacedFromTheWindowEdgesAsInTheCSS() {
@@ -105,6 +151,8 @@ import Testing
 }
 
 /// A small on-screen window hosting one view, as a window of the app would.
+@MainActor private final class VisibilityLog { var values: [Bool] = [] }
+
 @MainActor private final class Host {
     let window: NSWindow
 

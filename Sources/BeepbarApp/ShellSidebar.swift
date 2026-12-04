@@ -81,6 +81,24 @@ struct ShellSidebar: View {
     nonisolated static let panelInset: CGFloat = ShellMetrics.panelInset
 
     private var showsRecordings: Bool { recordings.isEnabled }
+    /// Whether the rows hold the keyboard focus: set by a click on a row and by Tab, so the arrow
+    /// keys move the selection afterwards, as in the system list this panel replaced.
+    @FocusState private var rowsFocused: Bool
+
+    /// The pages the Up and Down arrows step through, in the order the rows are drawn: Home,
+    /// Watchlist (when Recordings is on), Novità, the synced courses, and «Non sincronizzati»
+    /// when there are such courses (all its rows open that one page).
+    nonisolated static func arrowOrder(showsRecordings: Bool, syncedCourseIDs: [Int64], hasUnsynced: Bool) -> [ShellPage] {
+        ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings } + syncedCourseIDs.map(ShellPage.course) + (hasUnsynced ? [.unsynced] : [])
+    }
+
+    /// The page an arrow key moves to from `current`, or `nil` at either end (no wrap, as a list)
+    /// or when `current` is not in the order. `step` is -1 for Up and +1 for Down.
+    nonisolated static func pageAfterArrow(from current: ShellPage, step: Int, in order: [ShellPage]) -> ShellPage? {
+        guard let index = order.firstIndex(of: current) else { return step > 0 ? order.first : order.last }
+        let next = index + step
+        return order.indices.contains(next) ? order[next] : nil
+    }
 
     var body: some View {
 #if DEBUG
@@ -96,6 +114,8 @@ struct ShellSidebar: View {
         // Drawn to app.css rather than as a system List: the mockup's rows, headers and selection
         // (`.it`, `.sh`, `--sel-strong`) differ from the system sidebar's insets, symbol sizes and
         // accent selection (owner, Codex round 3 P2, #337). Every size is `ShellMetrics`.
+        let order = Self.arrowOrder(showsRecordings: showsRecordings, syncedCourseIDs: groups.synced.map(\.id), hasUnsynced: !groups.unsynced.isEmpty)
+        let open: (ShellPage) -> Void = { rowsFocused = true; self.open($0) }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings }, id: \.self) { page in
@@ -134,6 +154,20 @@ struct ShellSidebar: View {
             .padding(.horizontal, ShellMetrics.panelInset + ShellMetrics.panelPadding)
         }
         .scrollIndicators(.never)
+        // Up and Down move the selection and the page follows (`open`, the same path as a click
+        // and the ⌘-digits). The system List this panel replaced did it for free; a ScrollView of
+        // buttons does not (Codex review of wave 2, P1). The rows form one list for VoiceOver,
+        // each a selected-or-not button.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($rowsFocused)
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            guard let next = Self.pageAfterArrow(from: shown, step: press.key == .upArrow ? -1 : 1, in: order) else { return .handled }
+            open(next)
+            return .handled
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(tr("Barra laterale", "Sidebar"))
         // `.side` starts 8 pt from the window's top and the rows below its traffic-light strip
         // (`.lights`), so they begin `ShellMetrics.sidebarContentTop` (44 pt) from the window's
         // top, inside the toolbar band, not below it.
@@ -448,18 +482,45 @@ struct ShellAuraView: View {
 /// Reports whether the hosting window can be seen: on screen, not occluded, not miniaturised,
 /// not closed. AppKit posts the notifications on the main thread; the reader still hops to the
 /// main actor before calling back (hard rule, issue #30) and never changes view state during
-/// an update. Observers are removed when the view leaves its window (the hierarchy torn down
-/// on close), and hold the view weakly, so a closed window leaves nothing running.
-private struct WindowVisibilityReader: NSViewRepresentable {
+/// an update.
+///
+/// The AppKit entry points (`viewDidMoveToWindow`, the notification blocks) are `nonisolated`
+/// and touch no custom state: each only starts a `Task { @MainActor }`, inside which the
+/// observers are added or removed and the visibility is read (Codex review of wave 2, P0). The
+/// observers live in an `ObserverBag` so that nothing outlives the view or the window: they are
+/// removed when the view leaves its window, when SwiftUI dismantles it, when the window closes
+/// (`willClose`, after the last report) and, as a last resort, when the view is deallocated.
+struct WindowVisibilityReader: NSViewRepresentable {
     let onChange: @MainActor (Bool) -> Void
 
     func makeNSView(context: Context) -> ReaderView { ReaderView(onChange: onChange) }
     func updateNSView(_ view: ReaderView, context: Context) { view.onChange = onChange }
+    static func dismantleNSView(_ view: ReaderView, coordinator: ()) { view.stopObserving() }
+
+    /// Owns the notification tokens. `deinit` is nonisolated and the tokens are not `Sendable`,
+    /// so the bag is the one place that removes them without the main actor; a lock guards it.
+    final class ObserverBag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var tokens: [NSObjectProtocol] = []
+
+        var count: Int { lock.withLock { tokens.count } }
+
+        func replace(with new: [NSObjectProtocol]) {
+            let old = lock.withLock { let old = tokens; tokens = new; return old }
+            old.forEach(NotificationCenter.default.removeObserver)
+        }
+
+        deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
+    }
 
     final class ReaderView: NSView {
         var onChange: @MainActor (Bool) -> Void
-        private var observers: [NSObjectProtocol] = []
+        private let bag = ObserverBag()
         private var reported: Bool?
+
+        /// How many window notifications are being observed; 0 once the window has closed or the
+        /// view has left it (`ShellAuraTests` checks it).
+        var observerCount: Int { bag.count }
 
         init(onChange: @escaping @MainActor (Bool) -> Void) {
             self.onChange = onChange
@@ -468,24 +529,37 @@ private struct WindowVisibilityReader: NSViewRepresentable {
 
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            observers.forEach(NotificationCenter.default.removeObserver)
-            observers = []
-            if let window {
-                let names: [Notification.Name] = [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
-                                                  NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification]
-                observers = names.map { name in
-                    NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] note in
-                        let closing = note.name == NSWindow.willCloseNotification
-                        Task { @MainActor in self?.report(closing: closing) }
-                    }
-                }
-            }
-            Task { @MainActor [weak self] in self?.report(closing: false) }
+        /// An AppKit callback: it only hops. Never read `window` or the observers here (#30).
+        nonisolated override func viewDidMoveToWindow() {
+            Task { @MainActor [weak self] in self?.windowChanged() }
         }
 
-        private func report(closing: Bool) {
+        private func windowChanged() {
+            guard let window else {
+                stopObserving()
+                reportVisibility(closing: false)
+                return
+            }
+            let bag = bag
+            let names: [Notification.Name] = [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                                              NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification]
+            bag.replace(with: names.map { name in
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] note in
+                    let closing = note.name == NSWindow.willCloseNotification
+                    Task { @MainActor [weak self] in
+                        self?.reportVisibility(closing: closing)
+                        // The window is going away: nothing more can change, so stop listening.
+                        if closing { self?.stopObserving() }
+                    }
+                }
+            })
+            reportVisibility(closing: false)
+        }
+
+        /// Removes every observer. Idempotent.
+        func stopObserving() { bag.replace(with: []) }
+
+        private func reportVisibility(closing: Bool) {
             let visible = window.map {
                 ShellAura.windowVisible(occlusion: $0.occlusionState, isVisible: $0.isVisible, isMiniaturized: $0.isMiniaturized, closing: closing)
             } ?? false

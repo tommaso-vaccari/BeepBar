@@ -176,10 +176,15 @@ public actor SyncCoordinator {
         }
         let vanished = remaining.values.filter { item in
             guard listed[item.remoteID] == nil, let courseID = item.courseID, let listing = listings[courseID], !listing.remoteIDs.contains(item.remoteID) else { return false }
-            return listing.isComplete && item.moduleID.map { !listing.modulesWithDroppedEntries.contains($0) } == true
+            return listing.isComplete && item.moduleID.map { !listing.modulesWithDroppedEntries.contains($0) } ?? true
         }
+        // Tracked files that vanished count too: one each side, or it is ambiguous (§4.2).
         var vanishedByHash: [Int64: [String: Int]] = [:]
         for item in vanished { vanishedByHash[item.courseID ?? 0, default: [:]][item.latestRemoteRevision, default: 0] += 1 }
+        for baseline in baselines.values where listed[baseline.remoteID] == nil {
+            guard let courseID = baseline.courseID, let listing = listings[courseID], listing.isComplete, !listing.remoteIDs.contains(baseline.remoteID) else { continue }
+            vanishedByHash[courseID, default: [:]][baseline.remoteRevision, default: 0] += 1
+        }
         for item in vanished.sorted(by: { $0.remoteID < $1.remoteID }) {
             let courseID = item.courseID ?? 0
             remaining.removeValue(forKey: item.remoteID)

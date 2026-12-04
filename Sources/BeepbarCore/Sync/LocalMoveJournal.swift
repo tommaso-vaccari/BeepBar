@@ -89,7 +89,11 @@ enum LocalMoveJournal {
                 unreadable = unreadable ?? error
                 continue
             }
-            if atSource != move.identity, atDestination == move.identity {
+            // Only the letter case changed: on a disk that ignores case both names reach the
+            // same file, so the disk cannot tell whether the rename happened; the new spelling is
+            // committed, which changes nothing but the name shown.
+            let caseOnly = move.from.comparisonKey == move.to.comparisonKey
+            if (caseOnly || atSource != move.identity), atDestination == move.identity {
                 // The baseline may already be at `to` if only the row's removal was lost: then
                 // committing fails and the row is simply dropped.
                 do { try await database.commitLocalMove(rootID: rootID, move) }

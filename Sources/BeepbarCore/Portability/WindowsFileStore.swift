@@ -104,7 +104,8 @@ public actor FileStore {
 
     /// Answers where the Recycle Bin put the file: the handle's own path once recycled.
     @discardableResult
-    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws -> URL? {
+    /// The Recycle Bin always records the original place, so `restorable` changes nothing here.
+    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot, restorable: Bool = false) throws -> URL? {
         try requireMovablePath(path)
         return try rootDirectory.trash(path, expected: expected, using: trash)
     }

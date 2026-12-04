@@ -10,6 +10,12 @@ struct CourseScreen: View {
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var router: ShellRouter
     let courseID: Int64
+    var compactLayout = false
+
+    /// A window-width decision shared by the shell toolbar and course cover (#339).
+    nonisolated static func usesCompactLayout(windowWidth: CGFloat) -> Bool {
+        windowWidth < BeepbarStyle.CourseLayout.fullToolbarMinimumWidth
+    }
     /// The harness's sample lessons (DEBUG only; nil in Release and outside the harness).
     private var sampleSource: CourseLessonsSource? {
         #if DEBUG
@@ -27,7 +33,7 @@ struct CourseScreen: View {
 
     var body: some View {
         if recordings.isEnabled {
-            CourseLessonsScreen(authentication: authentication, recordings: recordings, router: router, link: link, courseID: courseID,
+            CourseLessonsScreen(authentication: authentication, recordings: recordings, router: router, link: link, courseID: courseID, compactLayout: compactLayout,
                                 materials: { CourseMaterialsScreen(authentication: authentication, router: router, courseID: courseID) },
                                 sampleSource: sampleSource)
                 // A new course starts with its own selection, filter and pinned rows.

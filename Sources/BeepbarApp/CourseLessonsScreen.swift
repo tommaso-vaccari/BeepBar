@@ -40,6 +40,7 @@ struct CourseLessonsScreen<Materials: View>: View {
     /// The course's colour and the abbreviation the shell uses; nil outside the shell's list.
     let link: ShellCourseLink?
     let courseID: Int64
+    var compactLayout = false
     /// The right-hand pane (slice 3c): the course's materials.
     @ViewBuilder let materials: Materials
     /// The harness's sample (DEBUG), else the live controllers.
@@ -157,7 +158,7 @@ struct CourseLessonsScreen<Materials: View>: View {
         ComponentCourseCover(
             title: fullName, detail: "", hueIndex: hue,
             status: model.countsKnown ? (model.status.word, model.status.dot) : nil,
-            meta: model.coverCounts + (snapshot.folderText.map { [$0] } ?? [])
+            meta: model.coverCounts + (snapshot.folderText.map { [$0] } ?? []), compactLayout: compactLayout
         ) {
             if let title = model.ctaTitle, let target = model.target {
                 if snapshot.access == .ready {
@@ -390,6 +391,7 @@ struct CourseToolbarActions: View {
     let courseID: Int64
     let organize: () -> Void
     let openFolder: () -> Void
+    var compactLayout = false
     @State private var bulkCache = RecordingsPresentation.BulkActionCache()
 
     var body: some View {
@@ -402,8 +404,15 @@ struct CourseToolbarActions: View {
             ?? RecordingsPresentation.BulkAction(allDone: false, enabled: false)
         let loading = listing?.isLoading == true
         HStack(spacing: 4) {
-            Button(action: organize) { Label(tr("Organizza", "Organize"), systemImage: "rectangle.3.group").labelStyle(.titleAndIcon) }
+            Button(action: organize) {
+                if compactLayout {
+                    Label(tr("Organizza", "Organize"), systemImage: "rectangle.3.group").labelStyle(.iconOnly)
+                } else {
+                    Label(tr("Organizza", "Organize"), systemImage: "rectangle.3.group").labelStyle(.titleAndIcon)
+                }
+            }
                 .help(tr("Organizza le cartelle…", "Organize Folders…"))
+                .accessibilityLabel(tr("Organizza", "Organize"))
             Button(action: openFolder) { Image(systemName: "folder") }
                 .help(tr("Apri la cartella del corso", "Open the course folder"))
                 .accessibilityLabel(tr("Apri la cartella del corso", "Open the course folder"))

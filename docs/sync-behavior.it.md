@@ -28,6 +28,7 @@ Valgono in ogni caso descritto sotto.
 | Hai modificato un file e il professore lo aggiorna | Tiene la tua versione e conserva a parte quella nuova: diventa un conflitto (sezione 3) | **[non rilasciato]** Voce sotto Da risolvere in Attività |
 | Su Moodle cambia solo la data o la revisione, non il contenuto | Nulla, e non lo riscarica | Nessuna novità |
 | Un materiale non scaricabile (file esterno, link con credenziali) | Non lo scarica | — |
+| **[non rilasciato]** Su Windows, il file da aggiornare è in sola lettura e non l'hai modificato | Lo sostituisce, come sul Mac; la copia nuova non è in sola lettura. Un file in sola lettura che Moodle sposta viene spostato e resta in sola lettura | "Aggiornati" |
 | **[non rilasciato]** Su Windows, il file da aggiornare è aperto in un programma che ne blocca la modifica (Word, un antivirus, un client di sincronizzazione) | Non lo tocca e riprova al sync successivo | "Non aggiornati", con il motivo: il file è aperto in un altro programma |
 
 ## 2. Cose che fai tu sul Mac

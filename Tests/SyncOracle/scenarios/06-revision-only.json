@@ -1,0 +1,44 @@
+{
+  "behavior": "1. Only the date or revision changes on Moodle, not the contents",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1",
+          "hashed": false,
+          "timemodified": 1
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1",
+          "hashed": false,
+          "timemodified": 500
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

@@ -11,6 +11,7 @@ on:
       - 'Sources/BeepbarHeadless/**'
       - 'Sources/BeepbarHeadlessSwift/**'
       - 'Tests/BeepbarCoreTests/**'
+      - 'Tests/SyncOracle/**'
       - 'windows/**'
       - 'Package.swift'
       - 'Package.resolved'

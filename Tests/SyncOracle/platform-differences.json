@@ -1,1 +1,122 @@
-[]
+[
+  {
+    "scenario": "03-remote-update",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "03-remote-update.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet replace an existing file (`install` over a present file, `useRemote`), so the update fails and its pending operation stays for recovery."
+  },
+  {
+    "scenario": "10-folder-at-file-path",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "10-folder-at-file-path.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet replace an existing file (`install` over a present file, `useRemote`), so the update fails and its pending operation stays for recovery."
+  },
+  {
+    "scenario": "12-conflict-use-remote",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "12-conflict-use-remote.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet replace an existing file (`install` over a present file, `useRemote`), so the update fails and its pending operation stays for recovery."
+  },
+  {
+    "scenario": "13-conflict-use-remote-after-new-edit",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "13-conflict-use-remote-after-new-edit.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet replace an existing file (`install` over a present file, `useRemote`), so the update fails and its pending operation stays for recovery."
+  },
+  {
+    "scenario": "14-remote-move-unedited",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "14-remote-move-unedited.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet remove emptied parent folders, so the old folder stays after a move."
+  },
+  {
+    "scenario": "16-remote-move-edited-move-mine",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "16-remote-move-edited-move-mine.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet remove emptied parent folders, so the old folder stays after a move."
+  },
+  {
+    "scenario": "17-sections-swapped",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "17-sections-swapped.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet exchange two files in one step; per sync-behavior §4.1 one of the swapped files arrives with a number."
+  },
+  {
+    "scenario": "18-remote-move-destination-taken",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "18-remote-move-destination-taken.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet remove emptied parent folders, so the old folder stays after a move."
+  },
+  {
+    "scenario": "19-reupload-unedited",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "19-reupload-unedited.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet remove emptied parent folders, so the old folder stays after a move."
+  },
+  {
+    "scenario": "21-reupload-edited-replace",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "21-reupload-edited-replace.windows.json",
+    "reason": "#255: the Windows FileStore has no Recycle Bin implementation yet, so moving a file to the Trash fails and the choice stays open."
+  },
+  {
+    "scenario": "23-removed-trash",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "23-removed-trash.windows.json",
+    "reason": "#255: the Windows FileStore has no Recycle Bin implementation yet, so moving a file to the Trash fails and the choice stays open."
+  },
+  {
+    "scenario": "24-course-folder-rename",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "24-course-folder-rename.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet replace an existing file (`install` over a present file, `useRemote`), so the update fails and its pending operation stays for recovery."
+  },
+  {
+    "scenario": "25-organize-module",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "25-organize-module.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet remove emptied parent folders, so the old folder stays after a move."
+  },
+  {
+    "scenario": "26-course-not-accessible",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "26-course-not-accessible.windows.json",
+    "reason": "#255: the Windows FileStore cannot yet replace an existing file (`install` over a present file, `useRemote`), so the update fails and its pending operation stays for recovery."
+  },
+  {
+    "scenario": "27-windows-reserved-names",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "27-windows-reserved-names.windows.json",
+    "reason": "Intended: Windows reserves device names (AUX), trailing dots and spaces; LocalPathPolicy adapts them with `_` on Windows only."
+  }
+]

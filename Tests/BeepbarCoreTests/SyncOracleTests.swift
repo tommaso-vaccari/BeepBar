@@ -43,7 +43,14 @@ import Testing
             #expect(Self.scenarioNames.contains(entry.scenario), "difference for an unknown scenario: \(entry.scenario)")
             #expect(entry.platforms.allSatisfy { ["linux", "windows"].contains($0) }, "macOS is the reference platform: \(entry.scenario)")
             #expect(!entry.reason.isEmpty, "a difference needs a reason: \(entry.scenario)")
+            let alternative = try? Data(contentsOf: Self.directory.appendingPathComponent("references/\(entry.reference)"))
+            let shared = try? Data(contentsOf: Self.directory.appendingPathComponent("references/\(entry.scenario).json"))
+            #expect(alternative != nil && alternative != shared, "\(entry.reference) must exist and differ from the shared reference")
         }
+        // Every reference belongs to a scenario or to a difference entry.
+        let references = try FileManager.default.contentsOfDirectory(atPath: Self.directory.appendingPathComponent("references").path)
+        let expected = Set(Self.scenarioNames.map { "\($0).json" } + differences.entries.map(\.reference))
+        #expect(Set(references) == expected, "orphan or missing references")
     }
 
     @Test(arguments: SyncOracleTests.scenarioNames)

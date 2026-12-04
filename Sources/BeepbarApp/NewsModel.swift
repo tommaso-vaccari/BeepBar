@@ -25,6 +25,24 @@ nonisolated struct NewsItem: Identifiable, Equatable {
     let activity: ActivityTableRow?
     var lessonID: String? = nil
     var isLesson: Bool { lessonID != nil }
+    /// New lessons use the existing new-item filter policy, including exclusion from Problems.
+    var filterContent: ActivityRow.Content {
+        activity?.row.content ?? .file(SyncedItem(id: id, name: title, kind: .added))
+    }
+    /// Keep the folder even when the subtitle carries a move explanation or failure reason.
+    var folder: String { activity?.folder ?? "" }
+    var detailText: String {
+        folder.isEmpty || folder == subtitle ? subtitle : "\(folder) · \(subtitle)"
+    }
+    /// Reuse the calendar-day labels and localized clock format; never show just a clock for a lesson.
+    func timeText(now: Date, calendar: Calendar) -> String {
+        let clock = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened,
+            locale: BeepbarStyle.locale, calendar: calendar, timeZone: calendar.timeZone))
+        guard isLesson else { return clock }
+        if calendar.isDate(date, inSameDayAs: now) { return tr("oggi \(clock)", "today \(clock)") }
+        return NewsGroup(id: calendar.startOfDay(for: date), items: []).title(now: now, calendar: calendar)
+            .lowercased(with: BeepbarStyle.locale)
+    }
     var change: ActivityChange { activity.map { ActivityChange.of($0.row.content) } ?? .new }
     var file: ShellSelectedFile? {
         guard let activity, let id = ActivityPage.fileID(of: activity.row.content),
@@ -48,7 +66,7 @@ nonisolated struct NewsGroup: Identifiable, Equatable {
 
 /// Presentation only: it never refreshes, resolves a choice or looks at the filesystem.
 nonisolated enum NewsModel {
-    enum Empty: Equatable { case noSync, upToDate, filtered, none }
+    enum Empty: Equatable { case noSync, upToDate, filtered, noLessons, none }
 
     static func materials(summary: SyncCompletionSummary?, courseNames: [Int64: String], platform: String) -> [NewsItem] {
         guard let summary else { return [] }
@@ -74,7 +92,7 @@ nonisolated enum NewsModel {
             if tab == .resolve { return false }
             if tab == .lessons && !item.isLesson { return false }
             if tab == .files && item.isLesson { return false }
-            return item.activity.map { ActivityFilter.includes(filter, $0.row.content) } ?? true
+            return ActivityFilter.includes(filter, item.filterContent)
         }
         let days = Dictionary(grouping: visible) { calendar.startOfDay(for: $0.date) }
         return days.keys.sorted(by: >).map { NewsGroup(id: $0, items: days[$0] ?? []) }
@@ -85,8 +103,9 @@ nonisolated enum NewsModel {
         items.filter { !$0.isLesson && ($0.change == .new || $0.change == .updated) }.count
     }
 
-    static func empty(hasSync: Bool, items: [NewsItem], visible: [NewsGroup]) -> Empty {
+    static func empty(hasSync: Bool, items: [NewsItem], visible: [NewsGroup], tab: NewsTab = .all) -> Empty {
         if !visible.isEmpty { return .none }
+        if tab == .lessons && !items.contains(where: \.isLesson) { return .noLessons }
         if !items.isEmpty { return .filtered }
         return hasSync ? .upToDate : .noSync
     }
@@ -124,8 +143,13 @@ nonisolated enum NewsChoice: Equatable, Identifiable {
         case .conflict(.useRemote): tr("Sostituisce la copia locale", "Replaces the local copy")
         case .remote(.moveMine): tr("Con le tue modifiche; se il nome è preso, con un numero", "With your edits; numbered if the name is taken")
         case .remote(.leaveHere): tr("Gli aggiornamenti arriveranno qui", "Updates will arrive here")
-        case .remote(.keep): tr("Resta nella cartella, non più sincronizzato", "Stays in the folder, no longer synced")
-        case .remote(.trash): tr("Puoi recuperarlo dal Cestino del Mac", "You can recover it from the Mac's Trash")
+        case .remote(.keep): tr("Resta sul Mac come file tuo", "Stays on your Mac as your own file")
+        case .remote(.trash):
+            if case .remote(let change) = pending, change.kind == .reuploaded {
+                tr("Resta la copia nuova", "The new copy stays")
+            } else {
+                tr("Si può recuperare dal Cestino", "You can recover it from the Trash")
+            }
         case .remote(.replaceNewCopy): tr("La copia nuova va nel Cestino", "The new copy goes to the Trash")
         case .remote(.keepBoth): tr("La tua resta com’è, fuori dalla sincronizzazione", "Yours stays as it is, no longer synced")
         }
@@ -146,6 +170,15 @@ nonisolated enum NewsPending: Equatable, Identifiable {
     var path: RelativePath { switch self { case .conflict(let record): record.relativePath; case .remote(let record): record.relativePath } }
     var name: String { path.components.last ?? path.value }
     var directory: String { path.components.dropLast().joined(separator: "/") }
+    var cardSubtitle: String { path.components.dropLast().joined(separator: " · ") }
+    /// Only conflicts had a detection label in Activity; preserve its existing relative formatter.
+    var detectedText: String? {
+        guard case .conflict(let record) = self else { return nil }
+        return tr("Rilevato \(record.detectedAt.relativeText)", "Detected \(record.detectedAt.relativeText)")
+    }
+    static var footer: String {
+        tr("BeepBar non sposta né cancella un file che hai modificato, e non cancella mai niente da solo: scegli tu.", "BeepBar never moves a file you edited or deletes anything by itself: you choose.")
+    }
     var choices: [NewsChoice] {
         switch self {
         case .conflict: [.conflict(.keepLocal), .conflict(.useRemote)]
@@ -161,7 +194,7 @@ nonisolated enum NewsPending: Equatable, Identifiable {
             case .removed:
                 change.isLocallyModified
                     ? tr("Non è più su \(platform). L’hai modificato.", "It is no longer on \(platform). You edited it.")
-                    : tr("È stato tolto da \(platform). La copia sul Mac c’è ancora.", "It was removed from \(platform). The copy is still on your Mac.")
+                    : tr("Non è più su \(platform).", "It is no longer on \(platform).")
             case .moved:
                 tr("Su \(platform) ora è in “\(targetFolder)”. L’hai modificato, quindi è rimasto qui.", "On \(platform) it is now in “\(targetFolder)”. You edited it, so it stayed here.")
             case .reuploaded:
@@ -170,7 +203,7 @@ nonisolated enum NewsPending: Equatable, Identifiable {
         }
     }
     var targetFolder: String {
-        if case .remote(let change) = self { return change.targetPath?.components.dropLast().joined(separator: "/") ?? "" }
+        if case .remote(let change) = self { return change.targetPath?.components.dropLast().last ?? "" }
         return ""
     }
     static func list(conflicts: [ConflictRecord], changes: [RemoteChange]) -> [NewsPending] {

@@ -61,8 +61,8 @@ normal app or a Release app to capture these boards.
 - Retain the old SyncSummaryLabel inside the materials surface, protection note, refresh control,
   file problems and filters: these are existing features omitted from the board.
 - Actions remain visible (rather than hover-only) for discoverability and keyboard access.
-- Pending card course dot is absent in the existing ComponentResolutionCard; the directory
-  remains visible. Live directories use real stored paths rather than invented module metadata.
+- Pending cards now show the course dot and directory components separated by “ · ”.
+  Live directories still come from stored paths, without inventing module metadata.
 - Live materials have only the last sync's completion date and course folder; the board's
   separate per-file times and yesterday history exist only in the synthetic sample. No new
   persistence was added. Existing loaded new recordings are included without requesting listings;
@@ -93,3 +93,43 @@ fixed an uncapped adaptive grid reserving a fourth empty column at board width; 
 `pendingGridCapsAtThreeAndWrapsNarrowWindows` test covers the cap and narrow layouts.
 
 The same reviewer checked the final grid-cap fix and Open/Finder labels alone: passed, no new P0/P1.
+
+## Independent-review fixes on 1a23a24 (4 December 2026)
+
+Branch `feature/new-ui-news`, starting HEAD `1a23a24f3ef3e6ac5135066ed803af15ebddcbf6`.
+Level 2; #343, with #336/#337 already present. These follow-up changes are uncommitted.
+The issue and its two handoff comments were read through the GitHub connector. No PR was
+created; no build, test, capture, app launch, commit or push was attempted in this follow-up.
+The prior review statements above describe the earlier delivery; the current findings and
+requested corrections are authoritative for this follow-up.
+
+- [ ] Every tab × last-sync filter: new lessons follow Activity's new-item membership. Problems
+      and Updated exclude them; All/New preserve them on All/Lessons. Pending choices stay visible.
+- [ ] Highlighting remains on the first choice. `NewsPendingCard.recommendedIndex: Int?` controls
+      it; `NewsMetrics.recommendedIndex` is the single default (also used by the synthetic conflict).
+      The owner can change that constant to nil in one line.
+- [ ] Exact current choice subtitles, including “Resta la copia nuova” for reuploaded Trash,
+      “Resta sul Mac come file tuo” and “Si può recuperare dal Cestino”. Unedited removal says
+      “Non è più su WeBeep.”, as today's pending list does.
+- [ ] Opening problems remain a separate warn-token line. The move explanation / sync failure
+      reason and original folder remain readable; rows grow rather than clipping extra lines.
+- [ ] Conflict cards retain “Rilevato…” through Date.relativeText. Remote pending entries retain
+      today's exact “BeepBar non sposta né cancella…” footer after the grid.
+- [ ] Empty Lessons uses “Nessuna lezione nuova”, with or without a material sync. A filter hiding
+      existing lessons still shows the filter empty state.
+- [ ] Card metadata: course dot, “NAML · Esami”; destination messages interpolate the final folder
+      name (e.g. Archivio). Lesson times reuse the calendar-day labels and localized clock format:
+      yesterday is “ieri”, today includes the time. No timer is added.
+
+Swift Testing additions/extension (not executed): `lastSyncFiltersMatchActivityExactly`,
+`recommendationRemainsOptionalAndDefaultsToFirst`, `pendingCopyMatchesCurrentChoices`,
+`renderedProblemsKeepDetailsAndFolder`, `renderedPendingKeepsDetectionAndFooter`,
+`lessonsEmptyStateNamesLessons`, `pendingMetadataUsesFolderNames`, `lessonTimesUseRelativeDays`.
+Hosted checks inspect accessibility text only, on synthetic data. Existing action-dispatch tests
+remain unchanged. Each behavior correction has assertions intended to fail when its behavior
+is reverted; no red/green execution evidence is claimed.
+
+Next step, orchestrator: run `swift test --filter 'NewsModelTests|ComponentCSSParityTests'`,
+review the corrected P1s, then compare the existing isolated light/dark board previews. No new
+app files were added, so Xcode registration is unchanged. The owner decision on highlighting
+is still pending; default behavior is preserved. Full gate stays at the authorized final push.

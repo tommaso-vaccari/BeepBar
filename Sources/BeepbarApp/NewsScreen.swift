@@ -175,7 +175,7 @@ private struct NewsContent: View {
                                             .padding(NewsMetrics.scrollInset)
                                     }
                                     if groups.isEmpty {
-                                        empty(NewsModel.empty(hasSync: summary != nil, items: items, visible: groups))
+                                        empty(NewsModel.empty(hasSync: summary != nil, items: items, visible: groups, tab: currentTab))
                                     }
                                     ForEach(groups) { group in
                                         ComponentGroupHeader(title: group.title(now: Date(), calendar: .current), note: "\(group.items.count)")
@@ -183,7 +183,7 @@ private struct NewsContent: View {
                                             NewsMaterialRow(item: item, link: projection.links[item.courseID],
                                                 selected: selection == item.id,
                                                 problem: item.file.flatMap { authentication.activityItemProblems[$0.id]?.message },
-                                                time: item.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(BeepbarStyle.locale)),
+                                                time: item.timeText(now: Date(), calendar: .current),
                                                 open: { open(item, lessons: lessonValues) }, reveal: { open(item, finder: true, lessons: lessonValues) },
                                                 course: { router.go(.course(item.courseID)) })
                                                 .contentShape(Rectangle())
@@ -278,8 +278,14 @@ private struct NewsContent: View {
                         resolveRemote: { record, action in if !sample { authentication.resolve(record, with: action) } },
                         reveal: {
                             if !sample, let root = authentication.rootURL { Finder.reveal(root.appending(path: entry.path.value)) }
-                        })
+                        }, hueIndex: links.first { link in
+                            if case .remote(let record) = entry { return link.id == record.courseID }
+                            return link.abbreviation == entry.path.components.first || link.name == entry.path.components.first
+                        }?.hueIndex ?? 0)
                 }
+            }
+            if pending.contains(where: { if case .remote = $0 { return true }; return false }) {
+                NewsPendingFooter()
             }
         } else {
             if router.openedToResolve || tab == NewsTab.resolve.rawValue {
@@ -297,6 +303,9 @@ private struct NewsContent: View {
         case .upToDate:
             ContentUnavailableView(tr("Nessun corso con nuovi materiali", "No courses with new materials"), systemImage: "checkmark.circle",
                 description: Text(tr("Tutto era già aggiornato.", "Everything was already up to date.")))
+        case .noLessons:
+            ContentUnavailableView(tr("Nessuna lezione nuova", "No new lessons"), systemImage: "play.rectangle",
+                description: Text(tr("Qui troverai le nuove lezioni disponibili.", "New available lessons will show up here.")))
         case .filtered:
             ContentUnavailableView {
                 Label(tr("Niente in “\(filter.title)”", "Nothing under “\(filter.title)”"), systemImage: "line.3.horizontal.decrease.circle")

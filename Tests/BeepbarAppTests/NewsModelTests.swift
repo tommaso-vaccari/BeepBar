@@ -24,10 +24,10 @@ struct NewsModelTests {
         return SyncCompletionSummary(completedAt: today, added: 2, updated: 1, unchanged: 0,
             preservedLocal: 1, conflicts: 0, failures: 2, perCourse: [first, second])
     }
-    private func change(_ kind: RemoteChange.Kind) throws -> RemoteChange {
+    private func change(_ kind: RemoteChange.Kind, edited: Bool = true) throws -> RemoteChange {
         RemoteChange(rootID: UUID(), courseID: 1, remoteID: "synthetic", kind: kind,
                      relativePath: try RelativePath("Course/Notes.pdf"), targetPath: try RelativePath("Course/Archive/Notes.pdf"),
-                     newRemoteID: kind == .reuploaded ? "new" : nil, localSHA256: "local", isLocallyModified: true, detectedAt: today)
+                     newRemoteID: kind == .reuploaded ? "new" : nil, localSHA256: "local", isLocallyModified: edited, detectedAt: today)
     }
     private func conflict() throws -> ConflictRecord {
         ConflictRecord(id: UUID(), rootID: UUID(), remoteID: "conflict", relativePath: try RelativePath("Course/Homework.ipynb"),
@@ -104,12 +104,17 @@ struct NewsModelTests {
     @Test func lastSyncFiltersMatchActivityExactly() throws {
         let value = summary()
         let rows = NewsModel.materials(summary: value, courseNames: [:], platform: "WeBeep")
-        for filter in ActivityFilter.allCases {
-            let groups = NewsModel.groups(items: rows, tab: .files, filter: filter, calendar: calendar)
-            #expect(groups.flatMap(\.items).compactMap(\.activity) == ActivityTableModel.rows(summary: value, filter: filter, courseNames: [:]))
+        let lesson = NewsItem(id: "lesson", courseID: 1, title: "Lesson", subtitle: "", date: today, activity: nil, lessonID: "lesson")
+        for tab in NewsTab.allCases {
+            for filter in ActivityFilter.allCases {
+                let visible = NewsModel.groups(items: rows + [lesson], tab: tab, filter: filter, calendar: calendar).flatMap(\.items)
+                let expected = tab == .lessons || tab == .resolve ? [] : ActivityTableModel.rows(summary: value, filter: filter, courseNames: [:])
+                #expect(visible.compactMap(\.activity) == expected)
+                // New lessons follow the same membership as Activity’s new-file rows.
+                let showsLesson = (tab == .all || tab == .lessons) && (filter == .all || filter == .new)
+                #expect(visible.filter(\.isLesson).map(\.id) == (showsLesson ? [lesson.id] : []))
+            }
         }
-        #expect(NewsModel.groups(items: rows, tab: .lessons, filter: .all, calendar: calendar).isEmpty)
-        #expect(NewsModel.groups(items: rows, tab: .resolve, filter: .all, calendar: calendar).isEmpty)
         #expect(NewsPending.list(conflicts: [try conflict()], changes: [try change(.removed)]).count == 2)
     }
 
@@ -120,6 +125,109 @@ struct NewsModelTests {
         let items = NewsModel.materials(summary: summary(), courseNames: [:], platform: "WeBeep")
         #expect(NewsModel.empty(hasSync: true, items: items, visible: []) == .filtered)
         #expect(NewsModel.empty(hasSync: true, items: items, visible: NewsModel.groups(items: items, tab: .all, filter: .all, calendar: calendar)) == .none)
+    }
+
+    /// All existing help copy survives, including the two different Trash outcomes.
+    @Test func pendingCopyMatchesCurrentChoices() throws {
+        let expected: [(NewsPending, [String])] = [
+            (.conflict(try conflict()), ["La copia sul Mac resta com’è", "Sostituisce la copia locale"]),
+            (.remote(try change(.moved)), ["Con le tue modifiche; se il nome è preso, con un numero", "Gli aggiornamenti arriveranno qui"]),
+            (.remote(try change(.removed)), ["Resta sul Mac come file tuo", "Si può recuperare dal Cestino"]),
+            (.remote(try change(.reuploaded)), ["La copia nuova va nel Cestino", "La tua resta com’è, fuori dalla sincronizzazione", "Resta la copia nuova"])
+        ]
+        for (pending, subtitles) in expected {
+            #expect(pending.choices.map { $0.subtitle(for: pending) } == subtitles)
+        }
+        #expect(NewsPending.remote(try change(.removed, edited: false)).message(platform: "WeBeep") == "Non è più su WeBeep.")
+        #expect(NewsPending.remote(try change(.removed)).message(platform: "WeBeep") == "Non è più su WeBeep. L’hai modificato.")
+    }
+
+    /// Empty Lessons is about lessons, regardless of material rows or last-sync availability.
+    @Test func lessonsEmptyStateNamesLessons() {
+        let items = NewsModel.materials(summary: summary(), courseNames: [:], platform: "WeBeep")
+        for hasSync in [false, true] {
+            #expect(NewsModel.empty(hasSync: hasSync, items: items, visible: [], tab: .lessons) == .noLessons)
+            #expect(NewsModel.empty(hasSync: hasSync, items: [], visible: [], tab: .lessons) == .noLessons)
+        }
+        let lesson = NewsItem(id: "lesson", courseID: 1, title: "Lesson", subtitle: "", date: today, activity: nil, lessonID: "lesson")
+        #expect(NewsModel.empty(hasSync: true, items: [lesson], visible: [], tab: .lessons) == .filtered)
+    }
+
+    /// Destination labels use the folder name; card metadata uses the board's separators.
+    @Test func pendingMetadataUsesFolderNames() throws {
+        let pending = NewsPending.remote(try change(.moved))
+        #expect(pending.cardSubtitle == "Course")
+        #expect(pending.targetFolder == "Archive")
+        #expect(pending.message(platform: "WeBeep") == "Su WeBeep ora è in “Archive”. L’hai modificato, quindi è rimasto qui.")
+        #expect(NewsPending.remote(try change(.reuploaded)).message(platform: "WeBeep") == "Su WeBeep è stato ricaricato in “Archive”. La tua copia è modificata. Prima di spostarla nel Cestino o sostituire quella nuova, BeepBar verifica che il download sia disponibile.")
+        let removed = RemoteChange(rootID: UUID(), courseID: 1, remoteID: "rules", kind: .removed,
+            relativePath: try RelativePath("NAML/Esami/Exam.pdf"), localSHA256: "local", isLocallyModified: false)
+        #expect(NewsPending.remote(removed).cardSubtitle == "NAML · Esami")
+    }
+
+    /// Yesterday has a named day, while today's lesson includes its localized clock time.
+    @Test func lessonTimesUseRelativeDays() throws {
+        let morning = try #require(calendar.date(bySettingHour: 9, minute: 58, second: 0, of: today))
+        let lesson = NewsItem(id: "lesson", courseID: 1, title: "Lesson", subtitle: "", date: morning, activity: nil, lessonID: "lesson")
+        #expect(lesson.timeText(now: morning, calendar: calendar) == "oggi 9:58")
+        #expect(lesson.timeText(now: morning.addingTimeInterval(86400), calendar: calendar) == "ieri")
+        #expect(lesson.timeText(now: morning.addingTimeInterval(172800), calendar: calendar) != "ieri")
+    }
+
+    /// Opening errors cannot replace a move explanation or failure reason, or erase the folder.
+    @MainActor @Test func renderedProblemsKeepDetailsAndFolder() async throws {
+        let items = NewsModel.materials(summary: summary(), courseNames: [:], platform: "WeBeep")
+        let problems: [String?] = [nil, "Synthetic opening problem"]
+        for item in items where item.change == .moved || item.change == .failed || item.change == .keptCopy {
+            for problem in problems {
+                let text = try await newsRenderedText(NewsMaterialRow(item: item, link: nil, selected: false,
+                    problem: problem, time: "", open: {}, reveal: {}, course: {}))
+                #expect(text.contains(item.subtitle))
+                #expect(text.contains(item.activity?.folder ?? "missing folder"))
+                if let problem { #expect(text.contains(problem)) }
+            }
+        }
+        let component = ComponentRow(title: "File", subtitle: "Explanation", problem: "Problem") {} trailing: {}
+        #expect(component.problemToken == BeepbarStyle.Tokens.warn)
+    }
+
+    /// The card is fed the detection note, board metadata and course dot, and renders its choices;
+    /// the footer keeps today's promise. Static SwiftUI text is not published to an in-process
+    /// accessibility walk, so the strings are checked on the exact values the card passes to
+    /// `ComponentResolutionCard`, and the rendered tree proves the choices actually appear.
+    @MainActor @Test func renderedPendingKeepsDetectionAndFooter() async throws {
+        let record = try conflict()
+        let pending = NewsPending.conflict(record)
+        let card = NewsPendingCard(pending: pending, platform: "WeBeep", locked: false, resolving: false,
+            resolveConflict: { _, _ in }, resolveRemote: { _, _ in }, reveal: {}, hueIndex: 1)
+        #expect(pending.detectedText == "Rilevato \(record.detectedAt.relativeText)")
+        #expect(NewsPending.footer == "BeepBar non sposta né cancella un file che hai modificato, e non cancella mai niente da solo: scegli tu.")
+        #expect(pending.cardSubtitle.contains("Course"))
+        let text = try await newsRenderedText(VStack { card; NewsPendingFooter() })
+        #expect(text.contains("Mantieni la mia"))
+        #expect(text.contains("Usa la versione remota"))
+        let removed = RemoteChange(rootID: UUID(), courseID: 1, remoteID: "rules", kind: .removed,
+            relativePath: try RelativePath("NAML/Esami/Exam.pdf"), localSHA256: "local", isLocallyModified: false)
+        #expect(NewsPending.remote(removed).cardSubtitle == "NAML · Esami")
+        #expect(card.subtitleDot.light == CoursePalette.hues[1].light)
+        #expect(card.subtitleDot.dark == CoursePalette.hues[1].dark)
+    }
+
+    /// One parameter controls highlighting without changing option order or resolution actions.
+    /// Proves the owner decision of #343: no pending choice is highlighted by default, so the
+    /// page never presents a file-moving choice (e.g. sending a copy to the Trash) as the default.
+    @MainActor @Test func noChoiceIsHighlightedByDefault() throws {
+        let pending = NewsPending.remote(try change(.removed))
+        let card = NewsPendingCard(pending: pending, platform: "WeBeep", locked: false, resolving: false,
+            resolveConflict: { _, _ in }, resolveRemote: { _, _ in }, reveal: {})
+        #expect(NewsMetrics.recommendedIndex == nil)
+        #expect(card.recommendedIndex == nil)
+        var configurable = card
+        configurable.recommendedIndex = nil
+        #expect(configurable.recommendedIndex == nil)
+        configurable.recommendedIndex = 1
+        #expect(configurable.recommendedIndex == 1)
+        #expect(configurable.pending.choices == [.remote(.keep), .remote(.trash)])
     }
 
     /// The full source snapshot, including root/id/path, must reach exactly its existing callback.
@@ -220,4 +328,39 @@ struct NewsModelTests {
     let object = element as AnyObject
     let children: [Any] = (object.accessibilityChildren?() ?? nil) ?? []
     return [object] + children.flatMap { newsAccessibilityElements($0, depth: depth + 1) }
+}
+
+/// Inspect accessibility text only: no screenshots, file operations or real controller state.
+@MainActor private func newsRenderedText(_ content: some View) async throws -> String {
+    AssistiveClient.acquire()
+    defer { AssistiveClient.release() }
+    let host = NSHostingView(rootView: content.frame(width: 600))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.alphaValue = 0
+    window.orderFront(nil)
+    defer { window.close() }
+    // SwiftUI publishes its accessibility tree asynchronously: poll until it appears instead of
+    // trusting a fixed sleep, which left the text empty on a loaded machine.
+    // The tree fills in over several passes (buttons first, static text later), so wait until
+    // the same non-empty text is read on consecutive polls rather than stopping at the first read.
+    var text = ""
+    var stableReads = 0
+    for _ in 0..<100 {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(20))
+        let current = newsAccessibilityElements(window).flatMap { element -> [String] in
+            // Static text publishes its string as the value attribute; buttons use the label.
+            let object = element as? NSObject
+            let attributes: [NSAccessibility.Attribute] = [.description, .title, .value]
+            let strings = attributes.compactMap { object?.accessibilityAttributeValue($0) as? String }
+            let label: String? = element.accessibilityLabel?() ?? nil
+            return ([label] + strings).compactMap { $0 }
+        }.joined(separator: "\n")
+        stableReads = (!current.isEmpty && current == text) ? stableReads + 1 : 0
+        text = current
+        if stableReads >= 5 { break }
+    }
+    return text
 }

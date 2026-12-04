@@ -9,6 +9,10 @@ nonisolated enum NewsMetrics {
     static let scrollTop: CGFloat = 4
     static let metaFont: CGFloat = 12
     static let recordingRadius: CGFloat = 6
+    /// Owner decision (4 Dec 2026, #343): no «Da risolvere» choice is highlighted, as today.
+    /// The board highlights the first choice, but for a re-uploaded file that choice sends the
+    /// new copy to the Trash, so a highlighted default would nudge users towards moving files.
+    static let recommendedIndex: Int? = nil
     /// Below this width cards wrap, preserving readable choices at the shell's minimum width.
     static let minimumCardWidth: CGFloat = 240
     static func columns(width: CGFloat) -> Int {
@@ -45,13 +49,21 @@ struct NewsPendingCard: View {
     let resolveConflict: (ConflictRecord, ConflictResolution) -> Void
     let resolveRemote: (RemoteChange, RemoteChangeAction) -> Void
     let reveal: () -> Void
+    /// The owner can change the default to nil without changing action order or dispatch.
+    var recommendedIndex: Int? = NewsMetrics.recommendedIndex
+    var hueIndex: Int = 0
+    var subtitleDot: ColorToken {
+        let hue = CoursePalette.hues[hueIndex]
+        return ColorToken(light: hue.light, dark: hue.dark)
+    }
 
     var body: some View {
-        ComponentResolutionCard(title: pending.name, subtitle: pending.directory,
+        ComponentResolutionCard(title: pending.name, subtitle: pending.cardSubtitle,
                                 message: pending.message(platform: platform),
-                                fileExtension: (pending.name as NSString).pathExtension) {
+                                fileExtension: (pending.name as NSString).pathExtension,
+                                subtitleDot: subtitleDot, note: pending.detectedText) {
             ForEach(Array(pending.choices.enumerated()), id: \.element.id) { index, choice in
-                ComponentOption(title: choice.title(for: pending), subtitle: choice.subtitle(for: pending), recommended: index == 0) {
+                ComponentOption(title: choice.title(for: pending), subtitle: choice.subtitle(for: pending), recommended: index == recommendedIndex) {
                     pending.perform(choice, conflict: resolveConflict, remote: resolveRemote)
                 }
                 .accessibilityIdentifier("news-choice-\(choice.id)")
@@ -77,7 +89,7 @@ struct NewsMaterialRow: View {
     let course: () -> Void
 
     var body: some View {
-        ComponentRow(title: item.title, subtitle: problem ?? item.subtitle, selected: selected) {
+        ComponentRow(title: item.title, subtitle: item.detailText, subtitleLineLimit: nil, problem: problem, selected: selected) {
             if item.isLesson {
                 NewsRecordingIcon(hueIndex: link?.hueIndex ?? 0)
             } else {
@@ -95,8 +107,8 @@ struct NewsMaterialRow: View {
             IconButton(systemImage: "arrow.right", label: tr("Mostra nel corso", "Show in course"), action: course)
                 .disabled(link == nil)
         }
-        .help(problem ?? item.subtitle)
-        .accessibilityLabel([link?.name, item.title, problem ?? item.subtitle].compactMap { $0 }.joined(separator: ", "))
+        .help([item.detailText, problem].compactMap { $0 }.joined(separator: " · "))
+        .accessibilityLabel([link?.name, item.title, item.detailText, problem].compactMap { $0 }.joined(separator: ", "))
         .contextMenu {
             if item.isLesson {
                 Button(tr("Riproduci", "Play"), action: open)
@@ -129,5 +141,13 @@ struct NewsRecordingIcon: View {
             }
             .frame(width: ComponentMetrics.file.width, height: ComponentMetrics.file.height)
             .accessibilityHidden(true)
+    }
+}
+
+/// The same standing move/delete guarantee as today's pending-list footer.
+struct NewsPendingFooter: View {
+    var body: some View {
+        Text(NewsPending.footer)
+            .font(.system(size: NewsMetrics.metaFont)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
     }
 }

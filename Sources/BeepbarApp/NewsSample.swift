@@ -67,9 +67,9 @@ import Foundation
     /// without constructing a Core record or making a real resolution available to the harness.
     static var conflictCard: some View {
         ComponentResolutionCard(title: "Homework 3.ipynb", subtitle: tr("NAML · I tuoi file", "NAML · Your files"),
-            message: tr("L’hai modificato sul Mac e su WeBeep è arrivata una nuova versione.", "You edited it on your Mac and a new version arrived on WeBeep."), fileExtension: "ipynb") {
-                ComponentOption(title: tr("Mantieni la mia", "Keep Mine"), subtitle: tr("La copia sul Mac resta com’è", "The copy on your Mac stays as it is"), recommended: true)
-                ComponentOption(title: tr("Usa la versione remota", "Use Remote"), subtitle: tr("Sostituisce la copia locale", "Replaces the local copy"))
+            message: tr("L’hai modificato sul Mac e su WeBeep è arrivata una nuova versione.", "You edited it on your Mac and a new version arrived on WeBeep."), fileExtension: "ipynb", subtitleDot: ColorToken(light: CoursePalette.hues[1].light, dark: CoursePalette.hues[1].dark)) {
+                ComponentOption(title: tr("Mantieni la mia", "Keep Mine"), subtitle: tr("La copia sul Mac resta com’è", "The copy on your Mac stays as it is"), recommended: NewsMetrics.recommendedIndex == 0)
+                ComponentOption(title: tr("Usa la versione remota", "Use Remote"), subtitle: tr("Sostituisce la copia locale", "Replaces the local copy"), recommended: NewsMetrics.recommendedIndex == 1)
         }
     }
     static func board(dark: Bool) -> some View {

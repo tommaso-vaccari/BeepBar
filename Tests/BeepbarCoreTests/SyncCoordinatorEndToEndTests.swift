@@ -2622,6 +2622,41 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await trackedFirst(fixture).relativePath == record.to)
     }
 
+    /// A tracked file deleted next to an untracked file of the user is downloaded again: only
+    /// the same identity adopts a file, never a lone stranger in the course folder.
+    @Test func deletedFileIsNotConfusedWithAnUntrackedOne() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        try FileManager.default.removeItem(at: fixture.root.appending(path: baseline.relativePath.value))
+        try fixture.write("x", to: "Course 1/Mine/stranger.txt")
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 1)
+        #expect(try await trackedFirst(fixture).relativePath == baseline.relativePath)
+        #expect(fixture.contents("Course 1/Mine/stranger.txt") == "x")
+    }
+
+    /// A place held by a tracked file that is missing from disk is taken: a rename there and
+    /// Undo of a move to the Trash there both refuse, so two tracked files never share a place.
+    @Test func placeOfAMissingTrackedFileIsTaken() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let actions = actions(fixture)
+        let first = try await trackedFirst(fixture)
+        let second = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 1)))
+        let third = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 2)))
+        let trashed = try await actions.moveToTrash(first.relativePath, expectedIdentity: nil)
+        _ = try await actions.rename(second.relativePath, to: first.relativePath.components.last!, expectedIdentity: nil)
+        try FileManager.default.removeItem(at: fixture.root.appending(path: first.relativePath.value))
+        await #expect(throws: LocalFileActionError.originTaken) { try await actions.undo(trashed) }
+        await #expect(throws: LocalFileActionError.nameTaken) { try await actions.rename(third.relativePath, to: first.relativePath.components.last!, expectedIdentity: nil) }
+        #expect(try await excluded(fixture).count == 1)
+    }
+
     /// The names the rename field refuses, on each platform's rules.
     @Test func nameRules() {
         #expect(LocalFileActions.nameProblem("", windows: false) == .empty)

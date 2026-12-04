@@ -37,7 +37,8 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 
 - `create` returns `NULL` for any invalid argument: `root` or `database` not absolute, empty `token`, `course_id <= 0`, or a `course_folder` that contains separators or is not a valid relative name. It opens no file and makes no network request.
 - `start` returns `1` only when it started a new run. It returns `0` if this handle is already running or if another run is active in the process (one run per process).
-- `state` returns `-1` for a `NULL` handle. Otherwise it returns one of the states below.
+- `state` returns `-1` for a `NULL` handle. Otherwise it returns one of the states below. `start(NULL)` returns `0`.
+- On macOS and Linux, `beepbar_sync_create` always returns `NULL`: Windows is the product. Those builds exist for the debug-only loopback fixture `beepbar_test_create` used by the C consumer.
 - A `NULL` handle passed to `cancel`, `set_observer` or `destroy` does nothing.
 
 ## States
@@ -62,7 +63,7 @@ A terminal state remains until the next `start`. New values arrive only with a m
 ## Threading
 
 - **Calls on one handle are serialized by the caller.** Two threads must not call into the same handle at the same time. The simplest way is to make every call from the shell's UI thread, as the tray proof does.
-- `state` is cheap and non-blocking. It never waits on a callback in progress.
+- `state` is cheap. It does not wait for the observer, except for the instant in which a run ends while the previous run's callback on the same handle is still running: callbacks are delivered in run order.
 - `start`, `cancel` and `destroy` do not block on network or disk.
 - `set_observer` and `destroy` can wait for a callback that is already running. That is how they guarantee that no callback follows once they return. This is why callbacks must be short (see below).
 - Work runs on Core threads, never on the caller's thread.
@@ -76,10 +77,11 @@ typedef void (*beepbar_observer_t)(void *context, int32_t state);
 void beepbar_sync_set_observer(beepbar_sync_t, beepbar_observer_t, void *context);
 ```
 
-- It is called at most once per run, when the run reaches a terminal state, with that state. When the callback starts, `beepbar_sync_state` already returns that value.
+- It is called at most once per run, when the run reaches a terminal state, with that state. The state was published before the callback starts. Callbacks of one handle arrive in run order.
 - It runs on a Core thread, never inside a `beepbar_*` call made by the shell.
-- **It must not call any `beepbar_*` function.** `set_observer` or `destroy` from inside the callback would deadlock. It must also return promptly. The right pattern is to hand the event over to the shell's thread (`PostMessageW` to the tray window, or the C# `DispatcherQueue`) and read the state from there.
-- `set_observer` replaces the previous observer, and `NULL` removes it. Once it returns, the old observer is not running and will not be called again. `destroy` removes the observer before anything else.
+- **It must not call any `beepbar_*` function.** `set_observer` or `destroy` from inside the callback would deadlock. It must also return promptly. The right pattern is to hand the event over to the shell's thread asynchronously (`PostMessageW` to the tray window, or `DispatcherQueue.TryEnqueue` in C#) and read the state from there.
+- **It must never wait for the shell's thread.** `SendMessageW`, `Dispatcher.Invoke` or any blocking hand-off deadlocks when that thread is inside `set_observer` or `destroy`, which wait for the callback.
+- `set_observer` replaces the previous observer, and `NULL` removes it. Once it returns, the previous observer is not running and will not be called again. `destroy` removes the observer before anything else, so no callback follows it.
 - Without an observer, the shell has no way to learn about the end of a run except by reading the state. The observer exists so that a shell at rest never needs a polling timer (principle 3 in `AGENTS.md`).
 - If the shell starts a new run before handling the notification of the previous one, the value received belongs to the run that ended. The current state is always the one returned by `state`.
 
@@ -102,11 +104,11 @@ static partial class Native {
 // context: GCHandle.ToIntPtr(...) of an object that lives until set_observer(NULL) or destroy.
 ```
 
-The callback must be a static function with `[UnmanagedCallersOnly]`, not a delegate the garbage collector can move or collect. The `context` object stays alive through a `GCHandle`, which is freed only after `set_observer(NULL)` or `destroy` has returned.
+The project needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` for `LibraryImport` and function pointers. The callback must be a static function with `[UnmanagedCallersOnly]`, not a delegate the garbage collector can move or collect. The `context` object stays alive through a `GCHandle`, which is freed only after `set_observer(NULL)` or `destroy` has returned.
 
 ## Verification
 
-`windows/headless-smoke` is a C consumer that runs on the Windows Core CI job against a loopback fixture. It checks the ABI version, invalid arguments, the one-run-per-process rule, cancellation, the observer (it notifies the terminal state once, a replaced observer is no longer called, a removed one is never called), network refusals and the absence of files on disk. `windows/tray-spike` shows the lifecycle from a Win32 message loop.
+`windows/headless-smoke` is a C consumer that runs on the Windows Core CI job against a loopback fixture. It checks the ABI version, invalid arguments, the one-run-per-process rule, cancellation, the observer (it notifies the terminal state once, a replaced observer is no longer called, a removed one is never called, destroying a running handle produces no callback), network refusals and the absence of files on disk. `windows/tray-spike` shows the lifecycle from a Win32 message loop.
 
 ## Not yet covered
 

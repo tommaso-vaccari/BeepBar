@@ -7,8 +7,8 @@ public typealias HeadlessObserverCallback = @convention(c) (UnsafeMutableRawPoin
 /// Owns one run; the task retains this object until cancellation or completion.
 ///
 /// Two locks with distinct roles (contract in docs/windows-c-api.md):
-/// - `lock` guards `state` and `task` and is never held while foreign code runs, so
-///   `beepbar_sync_state` never waits for a shell callback.
+/// - `lock` guards `state` and `task` and is never held while foreign code runs.
+///   Lock order is always `lock` then `observerLock`; nothing takes them the other way.
 /// - `observerLock` is held while the observer runs. Replacing or clearing the observer, and
 ///   destroying the handle, take it too, so once they return no callback is running or can
 ///   start: the shell may free the callback context right after. The callback therefore must
@@ -63,15 +63,18 @@ final class HeadlessSync: @unchecked Sendable {
         if let callback { observer = (callback: callback, context: context) } else { observer = nil }
     }
 
-    /// Publishes the terminal state, then notifies the observer outside `lock`, so a shell that
-    /// reads the state after receiving the callback always sees this result.
+    /// Publishes the terminal state, then notifies the observer outside `lock`.
+    ///
+    /// `observerLock` is taken before `lock` is released: otherwise the shell could start and
+    /// finish a newer run in that gap, and the older result would reach the observer last
+    /// (principle 7). Callbacks of one handle are therefore delivered in run order.
     private func finish(_ result: Int32) {
         lock.lock()
         state = result
         task = nil
         Self.runs.release()
-        lock.unlock()
         observerLock.lock()
+        lock.unlock()
         defer { observerLock.unlock() }
         if let observer { observer.callback(observer.context, result) }
     }

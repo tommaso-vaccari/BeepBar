@@ -231,11 +231,14 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         sharing = FILE_SHARE_READ;
     }
     // Explorer does not hide dot-folders, so the private `.beepbar` folder (staging and
-    // conflict copies) is created hidden, as macOS sets UF_HIDDEN on it.
+    // conflict copies) is kept hidden, as macOS sets UF_HIDDEN on it at every open. A folder
+    // created by an earlier build is hidden on its next open (see below).
     ULONG file_attributes = FILE_ATTRIBUTE_NORMAL;
-    if (mode == BEEPBAR_NTFS_ENSURE_DIRECTORY &&
-        CompareStringOrdinal((LPCWSTR)name, length, L".beepbar", -1, TRUE) == CSTR_EQUAL) {
+    BOOL hide = mode == BEEPBAR_NTFS_ENSURE_DIRECTORY &&
+        CompareStringOrdinal((LPCWSTR)name, length, L".beepbar", -1, TRUE) == CSTR_EQUAL;
+    if (hide) {
         file_attributes = FILE_ATTRIBUTE_HIDDEN;
+        access |= FILE_WRITE_ATTRIBUTES;
     }
     NTSTATUS status = create_file(&entry, access, &attributes, &result, NULL,
                                   file_attributes, sharing, disposition, options, NULL, 0);
@@ -254,6 +257,11 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     }
     if ((uint32_t)status == 0xc00000ba) {
         return BEEPBAR_NTFS_IS_DIRECTORY;
+    }
+    // A file deleted while another program still holds it open stays delete-pending until
+    // that handle closes. It is as unavailable as a locked file, not an I/O failure.
+    if ((uint32_t)status == 0xc0000056) {
+        return BEEPBAR_NTFS_BUSY;
     }
     if (status < 0) {
         return BEEPBAR_NTFS_IO;
@@ -277,6 +285,15 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         if (spelling != BEEPBAR_NTFS_OK) {
             CloseHandle(entry);
             return spelling;
+        }
+        FILE_BASIC_INFO basic;
+        if (hide && identity->exact_spelling &&
+            GetFileInformationByHandleEx(entry, FileBasicInfo, &basic, sizeof(basic)) &&
+            !(basic.FileAttributes & FILE_ATTRIBUTE_HIDDEN)) {
+            // Best effort, like fchflags on macOS: zero times leave them unchanged.
+            FILE_BASIC_INFO update = {0};
+            update.FileAttributes = (basic.FileAttributes & ~FILE_ATTRIBUTE_DIRECTORY) | FILE_ATTRIBUTE_HIDDEN;
+            SetFileInformationByHandle(entry, FileBasicInfo, &update, sizeof(update));
         }
     }
     *child = entry;

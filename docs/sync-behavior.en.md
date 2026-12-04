@@ -28,6 +28,7 @@ These hold in every case described below.
 | You edited a file and the teacher updates it | Keeps your version and stores the new one separately: a conflict (section 3) | **[unreleased]** Entry under To resolve in Activity |
 | Only the date or revision changes on Moodle, not the contents | Nothing, and it does not download it again | Nothing new |
 | Material that cannot be downloaded (external file, link carrying credentials) | Does not download it | — |
+| **[unreleased]** On Windows, the file to update is open in a program that blocks changes to it (Word, an antivirus, a sync client) | Leaves it alone and retries on the next sync | "Not updated", with the reason: the file is open in another program |
 
 ## 2. Things you do on the Mac
 
@@ -101,7 +102,7 @@ BeepBar only recognizes a file uploaded again in the same course, and only when 
 | Edited or not | Never deletes it on its own | **[unreleased]** Entry under To resolve in Activity: **Keep** / **Move to the Trash** (the entry says so if you edited it) |
 
 - **Keep**: the file stays and leaves the sync: it becomes an ordinary file of yours and is not reported again. If it later reappears on Moodle with the same contents, BeepBar tracks it again; with different contents it becomes a conflict.
-- **Move to the Trash**: the file goes to the macOS Trash, where it can be recovered.
+- **Move to the Trash**: the file goes to the macOS Trash, where it can be recovered. **[unreleased]** On Windows it goes to the Windows Recycle Bin, which restores it to its original place; if the Recycle Bin cannot take it (a drive without one, a file over its maximum size, a path longer than 260 characters) the file stays where it is and the choice stays open: it is never deleted for good.
 - A file still visible on Moodle but no longer downloadable is not considered removed.
 - A temporarily hidden module looks removed; if it becomes visible again before you choose, the entry disappears.
 - A file counts as removed only when Moodle showed its course in full: if a section, a module or an entry of that module was omitted or could not be read in that sync, nothing in it is considered removed, and entries already open stay as they are.

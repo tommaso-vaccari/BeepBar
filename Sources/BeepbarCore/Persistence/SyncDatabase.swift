@@ -517,18 +517,20 @@ public actor SyncDatabase {
             }
             // The user's choice of name or place, and the file's identity, belong to the file on
             // disk, which does not change: they go to the new item with the baseline.
-            let carried = try withStatement("SELECT local_device, local_inode, user_placement FROM items WHERE root_id = ? AND remote_id = ?") { statement -> (Int64?, Int64?, String?) in
+            let carried = try withStatement("SELECT local_device, local_inode, user_placement, week_start FROM items WHERE root_id = ? AND remote_id = ?") { statement -> (Int64?, Int64?, String?, String?) in
                 try bind(rootID.uuidString, to: statement, index: 1); try bind(oldRemoteID, to: statement, index: 2)
-                guard try stepRow(statement) else { return (nil, nil, nil) }
-                return (optionalInt64(statement, 0), optionalInt64(statement, 1), text(statement, 2))
+                guard try stepRow(statement) else { return (nil, nil, nil, nil) }
+                return (optionalInt64(statement, 0), optionalInt64(statement, 1), text(statement, 2), text(statement, 3))
             }
             try deleteRows("items", rootID: rootID, remoteID: oldRemoteID)
             try deleteRows("remote_changes", rootID: rootID, remoteID: oldRemoteID)
             try upsertBaseline(rootID: rootID, baseline: baseline)
-            try withStatement("UPDATE items SET placement_section = ?, placement_module = ?, placement_single = ?, local_device = ?, local_inode = ?, user_placement = ? WHERE root_id = ? AND remote_id = ?") { statement in
+            // The week too: a re-upload stays in its copy's week (§3.3).
+            try withStatement("UPDATE items SET placement_section = ?, placement_module = ?, placement_single = ?, local_device = ?, local_inode = ?, user_placement = ?, week_start = ? WHERE root_id = ? AND remote_id = ?") { statement in
                 try bindPlacement(placement, to: statement, from: 1)
                 try bind(carried.0, to: statement, index: 4); try bind(carried.1, to: statement, index: 5); try bind(carried.2, to: statement, index: 6)
-                try bind(rootID.uuidString, to: statement, index: 7); try bind(baseline.remoteID, to: statement, index: 8)
+                try bind(carried.3, to: statement, index: 7)
+                try bind(rootID.uuidString, to: statement, index: 8); try bind(baseline.remoteID, to: statement, index: 9)
                 try stepDone(statement)
             }
             try execute("COMMIT")
@@ -990,6 +992,184 @@ public actor SyncDatabase {
         }
     }
 
+    // MARK: «Per settimana» (wave 5 sync rules §3)
+
+    /// The week of every tracked file that has one, keyed by remote id.
+    public func weekStarts(rootID: UUID) throws -> [String: String] {
+        try withStatement("SELECT remote_id, week_start FROM items WHERE root_id = ? AND week_start IS NOT NULL") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            var values: [String: String] = [:]
+            while try stepRow(statement) { if let id = text(statement, 0), let week = text(statement, 1) { values[id] = week } }
+            return values
+        }
+    }
+
+    /// Fixes the week of tracked files that have none yet, in one transaction; a week already
+    /// stored never changes (§3.1).
+    public func recordWeekStarts(rootID: UUID, _ weeks: [String: String]) throws {
+        guard !weeks.isEmpty else { return }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try withStatement("UPDATE items SET week_start = ? WHERE root_id = ? AND remote_id = ? AND week_start IS NULL") { statement in
+                for (remoteID, week) in weeks.sorted(by: { $0.key < $1.key }) {
+                    try withResetRow(statement) {
+                        try bind(week, to: statement, index: 1); try bind(rootID.uuidString, to: statement, index: 2); try bind(remoteID, to: statement, index: 3)
+                        try stepDone(statement)
+                    }
+                }
+            }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    /// The folder name of each week of a course, keyed by the week's Monday.
+    public func weekFolders(rootID: UUID, courseID: Int64) throws -> [String: String] {
+        try withStatement("SELECT week_start, folder_name FROM week_folders WHERE root_id = ? AND course_id = ?") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            guard sqlite3_bind_int64(statement, 2, courseID) == SQLITE_OK else { throw SyncDatabaseError.execution }
+            var values: [String: String] = [:]
+            while try stepRow(statement) { if let week = text(statement, 0), let name = text(statement, 1) { values[week] = name } }
+            return values
+        }
+    }
+
+    /// Stores the names of weeks that have none yet; a stored name is never replaced, except by
+    /// `renameWeekFolder`. Returns every week's name for the course.
+    public func decideWeekFolders(rootID: UUID, courseID: Int64, _ names: [String: String]) throws -> [String: String] {
+        if !names.isEmpty {
+            try execute("BEGIN IMMEDIATE")
+            do {
+                try withStatement("INSERT OR IGNORE INTO week_folders(root_id, course_id, week_start, folder_name) VALUES (?, ?, ?, ?)") { statement in
+                    for (week, name) in names.sorted(by: { $0.key < $1.key }) {
+                        try withResetRow(statement) {
+                            try bind(rootID.uuidString, to: statement, index: 1)
+                            guard sqlite3_bind_int64(statement, 2, courseID) == SQLITE_OK else { throw SyncDatabaseError.execution }
+                            try bind(week, to: statement, index: 3); try bind(name, to: statement, index: 4)
+                            try stepDone(statement)
+                        }
+                    }
+                }
+                try execute("COMMIT")
+            } catch { try? execute("ROLLBACK"); throw error }
+        }
+        return try weekFolders(rootID: rootID, courseID: courseID)
+    }
+
+    /// A week folder the user renamed in Finder or Explorer: the week is found by its week, so
+    /// its new files go to the new name (§3.1, §1.2).
+    public func renameWeekFolder(rootID: UUID, courseID: Int64, weekStart: String, to name: String) throws {
+        try withStatement("UPDATE week_folders SET folder_name = ? WHERE root_id = ? AND course_id = ? AND week_start = ?") { statement in
+            try bind(name, to: statement, index: 1); try bind(rootID.uuidString, to: statement, index: 2)
+            guard sqlite3_bind_int64(statement, 3, courseID) == SQLITE_OK else { throw SyncDatabaseError.execution }
+            try bind(weekStart, to: statement, index: 4)
+            try stepDone(statement)
+        }
+    }
+
+    /// Journals a change of layout before any file moves (§3.2).
+    public func beginLayoutMove(_ move: PendingLayoutMove) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try withStatement("INSERT INTO pending_layout_moves(id, root_id, course_id, layout) VALUES (?, ?, ?, ?)") { statement in
+                try bind(move.id.uuidString, to: statement, index: 1); try bind(move.rootID.uuidString, to: statement, index: 2)
+                guard sqlite3_bind_int64(statement, 3, move.courseID) == SQLITE_OK else { throw SyncDatabaseError.execution }
+                try bind(move.layout.rawValue, to: statement, index: 4); try stepDone(statement)
+            }
+            try withStatement("INSERT INTO pending_layout_move_files(move_id, remote_id, old_path, new_path, source_kind, source_device, source_inode, source_sha256, week_start) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)") { statement in
+                for file in move.files {
+                    try withResetRow(statement) {
+                        try bind(move.id.uuidString, to: statement, index: 1); try bind(file.remoteID, to: statement, index: 2)
+                        try bind(file.oldPath.value, to: statement, index: 3); try bind(file.newPath.value, to: statement, index: 4)
+                        switch file.source {
+                        case .missing:
+                            try bind("MISSING", to: statement, index: 5); sqlite3_bind_null(statement, 6); sqlite3_bind_null(statement, 7); sqlite3_bind_null(statement, 8)
+                        case .present(let snapshot):
+                            try bind("PRESENT", to: statement, index: 5)
+                            guard sqlite3_bind_int64(statement, 6, snapshot.device) == SQLITE_OK,
+                                  sqlite3_bind_int64(statement, 7, Int64(bitPattern: snapshot.inode)) == SQLITE_OK else { throw SyncDatabaseError.execution }
+                            try bind(snapshot.sha256, to: statement, index: 8)
+                        }
+                        try bind(file.weekStart, to: statement, index: 9)
+                        try stepDone(statement)
+                    }
+                }
+            }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    public func pendingLayoutMoves(rootID: UUID) throws -> [PendingLayoutMove] {
+        let heads = try withStatement("SELECT id, course_id, layout FROM pending_layout_moves WHERE root_id = ? ORDER BY course_id") { statement -> [(UUID, Int64, CourseLayout)] in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            var rows: [(UUID, Int64, CourseLayout)] = []
+            while try stepRow(statement) {
+                guard let id = uuid(statement, 0), let layout = text(statement, 2).flatMap(CourseLayout.init(rawValue:)) else { throw SyncDatabaseError.execution }
+                rows.append((id, sqlite3_column_int64(statement, 1), layout))
+            }
+            return rows
+        }
+        return try heads.map { id, courseID, layout in
+            let files = try withStatement("SELECT remote_id, old_path, new_path, source_kind, source_device, source_inode, source_sha256, week_start FROM pending_layout_move_files WHERE move_id = ? ORDER BY remote_id") { statement in
+                try bind(id.uuidString, to: statement, index: 1)
+                var files: [PendingLayoutMoveFile] = []
+                while try stepRow(statement) {
+                    guard let remoteID = text(statement, 0), let old = text(statement, 1), let new = text(statement, 2), let kind = text(statement, 3) else { throw SyncDatabaseError.execution }
+                    let source: FileSnapshotState
+                    if kind == "PRESENT", let sha = text(statement, 6) {
+                        source = .present(FileSnapshot(device: sqlite3_column_int64(statement, 4), inode: UInt64(bitPattern: sqlite3_column_int64(statement, 5)), sha256: sha))
+                    } else { source = .missing }
+                    files.append(PendingLayoutMoveFile(remoteID: remoteID, oldPath: try RelativePath(old), newPath: try RelativePath(new), source: source, weekStart: text(statement, 7)))
+                }
+                return files
+            }
+            return PendingLayoutMove(id: id, rootID: rootID, courseID: courseID, layout: layout, files: files)
+        }
+    }
+
+    public func hasPendingLayoutMoves(rootID: UUID) throws -> Bool {
+        try withStatement("SELECT 1 FROM pending_layout_moves WHERE root_id = ? LIMIT 1") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            return try stepRow(statement)
+        }
+    }
+
+    /// Every file is at its new place: in one transaction the baselines point there, each keeps
+    /// the week it was given, the course gets its new layout and the journal goes. `actualPaths`,
+    /// for a move given up (`abandon`), names where each file really is (`nil`: at neither end,
+    /// the baseline goes) and leaves the layout as it was.
+    public func commitLayoutMove(_ move: PendingLayoutMove, actualPaths: [String: RelativePath?]? = nil) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            for file in move.files {
+                let target: RelativePath?
+                if let actualPaths { guard let actual = actualPaths[file.remoteID] else { continue }; target = actual } else { target = file.newPath }
+                if let target {
+                    try withStatement("UPDATE items SET relative_path = ?, week_start = coalesce(week_start, ?) WHERE root_id = ? AND remote_id = ? AND relative_path = ?") { statement in
+                        try bind(target.value, to: statement, index: 1); try bind(file.weekStart, to: statement, index: 2)
+                        try bind(move.rootID.uuidString, to: statement, index: 3); try bind(file.remoteID, to: statement, index: 4); try bind(file.oldPath.value, to: statement, index: 5)
+                        try stepDone(statement)
+                    }
+                    if actualPaths == nil, file.oldPath != file.newPath, sqlite3_changes(database) != 1 { throw SyncDatabaseError.execution }
+                } else {
+                    try withStatement("DELETE FROM items WHERE root_id = ? AND remote_id = ? AND relative_path = ?") { statement in
+                        try bind(move.rootID.uuidString, to: statement, index: 1); try bind(file.remoteID, to: statement, index: 2); try bind(file.oldPath.value, to: statement, index: 3)
+                        try stepDone(statement)
+                    }
+                }
+                if file.oldPath != (target ?? file.oldPath) { try deleteRows("remote_changes", rootID: move.rootID, remoteID: file.remoteID) }
+            }
+            if actualPaths == nil {
+                try withStatement("UPDATE sync_scopes SET layout = ? WHERE root_id = ? AND course_id = ?") { statement in
+                    try bind(move.layout.rawValue, to: statement, index: 1); try bind(move.rootID.uuidString, to: statement, index: 2)
+                    guard sqlite3_bind_int64(statement, 3, move.courseID) == SQLITE_OK else { throw SyncDatabaseError.execution }
+                    try stepDone(statement)
+                }
+            }
+            try withStatement("DELETE FROM pending_layout_moves WHERE id = ?") { statement in try bind(move.id.uuidString, to: statement, index: 1); try stepDone(statement) }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
     public func beginModuleMove(_ move: PendingModuleMove) throws {
         try execute("BEGIN IMMEDIATE")
         do {
@@ -1159,7 +1339,7 @@ public actor SyncDatabase {
         } catch { try? execute("ROLLBACK"); throw error }
     }
 
-    private static let scopeColumns = "course_id, display_name, local_folder, enabled, managed_directory, directory_device, directory_inode"
+    private static let scopeColumns = "course_id, display_name, local_folder, enabled, managed_directory, directory_device, directory_inode, layout"
 
     public func scopes(rootID: UUID, enabledOnly: Bool = false) throws -> [SyncScope] {
         let sql = enabledOnly
@@ -1178,7 +1358,7 @@ public actor SyncDatabase {
     private func scope(_ statement: OpaquePointer, rootID: UUID) throws -> SyncScope {
         guard let displayName = text(statement, 1), let localFolder = text(statement, 2) else { throw SyncDatabaseError.execution }
         let identity: DirectoryIdentity? = sqlite3_column_int(statement, 4) != 0 && sqlite3_column_type(statement, 5) != SQLITE_NULL && sqlite3_column_type(statement, 6) != SQLITE_NULL ? DirectoryIdentity(device: sqlite3_column_int64(statement, 5), inode: UInt64(bitPattern: sqlite3_column_int64(statement, 6))) : nil
-        return SyncScope(rootID: rootID, courseID: sqlite3_column_int64(statement, 0), displayName: displayName, localFolder: localFolder, enabled: sqlite3_column_int(statement, 3) != 0, managedDirectory: identity)
+        return SyncScope(rootID: rootID, courseID: sqlite3_column_int64(statement, 0), displayName: displayName, localFolder: localFolder, enabled: sqlite3_column_int(statement, 3) != 0, managedDirectory: identity, layout: text(statement, 7).flatMap(CourseLayout.init(rawValue:)) ?? .webeep)
     }
 
     public func beginScopeMove(_ move: PendingScopeMove) throws {
@@ -1497,6 +1677,15 @@ public actor SyncDatabase {
         // Wave 5 sync rules §2.5: Moodle files the user moved to the Trash from BeepBar. A row
         // with `phase = 'trashing'` is the journal of a move to the Trash in progress
         // (`ExclusionJournal`). An older version ignores the table and downloads those files again.
+        // Wave 5 sync rules §3: the «Per settimana» layout. A course's layout, each file's week
+        // (fixed once), each week's folder name (decided once), and the journal of a change of
+        // layout, recovered like a module move. An older version ignores all of it and keeps
+        // tracking the files at their places (guarantee 4).
+        if try !columnExists(database, table: "sync_scopes", column: "layout") { try execute(database, "ALTER TABLE sync_scopes ADD COLUMN layout TEXT NOT NULL DEFAULT 'webeep' CHECK(layout IN ('webeep', 'module', 'week'))") }
+        if try !columnExists(database, table: "items", column: "week_start") { try execute(database, "ALTER TABLE items ADD COLUMN week_start TEXT") }
+        try execute(database, "CREATE TABLE IF NOT EXISTS week_folders (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, course_id INTEGER NOT NULL, week_start TEXT NOT NULL, folder_name TEXT NOT NULL, PRIMARY KEY(root_id, course_id, week_start))")
+        try execute(database, "CREATE TABLE IF NOT EXISTS pending_layout_moves (id TEXT PRIMARY KEY, root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, course_id INTEGER NOT NULL, layout TEXT NOT NULL CHECK(layout IN ('webeep', 'module', 'week')), UNIQUE(root_id, course_id))")
+        try execute(database, "CREATE TABLE IF NOT EXISTS pending_layout_move_files (move_id TEXT NOT NULL REFERENCES pending_layout_moves(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, old_path TEXT NOT NULL, new_path TEXT NOT NULL, source_kind TEXT NOT NULL CHECK(source_kind IN ('MISSING', 'PRESENT')), source_device INTEGER, source_inode INTEGER, source_sha256 TEXT, week_start TEXT, PRIMARY KEY(move_id, remote_id))")
         try execute(database, "CREATE TABLE IF NOT EXISTS excluded_items (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, course_id INTEGER, module_id INTEGER, relative_path TEXT NOT NULL, base_sha256 TEXT NOT NULL, remote_revision TEXT NOT NULL, placement_section TEXT, placement_module TEXT, placement_single INTEGER, user_placement TEXT, local_sha256 TEXT NOT NULL, locally_modified INTEGER NOT NULL CHECK(locally_modified IN (0, 1)), local_device INTEGER NOT NULL, local_inode INTEGER NOT NULL, trash_location TEXT, latest_remote_revision TEXT NOT NULL, remote_updated_at REAL, notified_revision TEXT, excluded_at REAL NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('trashing', 'excluded')), PRIMARY KEY(root_id, remote_id))")
         // Entries waiting for the user's choice about files Moodle moved or removed (see
         // `RemoteChange`), and moves journaled before their rename (see `PendingRemoteMove`). An
@@ -1536,6 +1725,7 @@ public actor SyncDatabase {
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (7)")
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (8)")
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (9)")
+        try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (10)")
         try execute(database, "COMMIT")
         committed = true
     }

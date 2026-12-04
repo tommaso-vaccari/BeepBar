@@ -5,6 +5,27 @@ import BeepbarCore
 
 /// Fixture-only tests: no controller construction, filesystem validation or global language writes.
 struct OnboardingModelTests {
+    /// SwiftUI resets the local step when its ancestor identity changes. Both EN/IT directions
+    /// must select the same onboarding branch; only the completed shell may change identity.
+    /// No controller, persisted step, or process-global language write is needed for this policy.
+    @Test func languageSwitchPreservesOnboardingIdentity() {
+        let italian = BeepbarShellView.pageIdentity(needsOnboarding: true, language: .italian)
+        let english = BeepbarShellView.pageIdentity(needsOnboarding: true, language: .english)
+        #expect(italian == .onboarding)
+        #expect(english == italian)
+    }
+
+    /// Shell rows receiving resolved strings still rebuild after onboarding, in either language.
+    @Test func languageSwitchRebuildsOnlyCompletedShell() {
+        let italian = BeepbarShellView.pageIdentity(needsOnboarding: false, language: .italian)
+        let english = BeepbarShellView.pageIdentity(needsOnboarding: false, language: .english)
+        #expect(italian == .shell(.italian))
+        #expect(english == .shell(.english))
+        #expect(italian != english)
+        #expect(italian != .onboarding)
+        #expect(english != .onboarding)
+    }
+
     /// Both directions preserve all three existing steps and stop at either end.
     @Test func stepOrderAndNavigation() {
         #expect(OnboardingModel.Step.allCases == [.welcome, .folder, .account])

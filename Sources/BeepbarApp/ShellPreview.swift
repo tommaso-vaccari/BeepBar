@@ -58,6 +58,7 @@ import BeepbarCore
     /// Shows the requested preview; `false` without `--shell-preview`.
     static func start(_ authentication: WeBeepAuthenticationController) -> Bool {
         guard arguments.contains("--shell-preview") else { return false }
+        if OnboardingSample.start(arguments: arguments) { return true }
         let dark = value("gallery-scheme") == "dark"
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         if arguments.contains("--menus") {

@@ -45,10 +45,11 @@ values only. Add each image beside its board below after verification.
 - [ ] Sample account is synthetic (“Studente di esempio”), replacing the board's name.
   Sample folder display is `~/Documents/Polimi`; no actual folder is created or read.
 
-## Open integration decisions (not completed)
+## Open integration decisions
 
-These are outside the brief's strict file allowlist. The user was asked about each;
-no dependent edit is made without a reply. This slice is not ready to mark #346 complete.
+Follow-up at `1a3b1e4ddd02d4213df8170ee8518d74631fe61a`, level 2: the orchestrator
+authorized items 3 and 4 only. Items 1 and 2 remain untouched for the owner to decide.
+This slice is not ready to mark #346 complete.
 
 1. **Production English fallback:** `OnboardingModel.initialLanguage(stored:)` implements
    and tests nil → English, stored `it` → Italian. It has no production caller yet.
@@ -64,18 +65,20 @@ no dependent edit is made without a reply. This slice is not ready to mark #346 
    “Università di Padova · scegli la tua area Moodle” subtitle instead of promising
    URL input. `validatedSite(id:)` rejects unknown site IDs, not arbitrary Moodle URLs.
    Confirm this mapping or supply/authorize the missing feature separately.
-3. **Harness routing:** `OnboardingSample.start(arguments:)` implements isolated
-   `--ui-preview --shell-preview --page=onboarding1|onboarding2|onboarding3|onboardingDark`
-   (`--page=onboarding --gallery-scheme=dark` also selects Dark), but is not called yet.
-   Required integration: at the start of `ShellPreview.start`, after its shell-preview
-   guard, add `if OnboardingSample.start(arguments: arguments) { return true }`.
-   The sample entry point never starts auth, network, or folder work.
-4. **Language-switch navigation reset (review P1):** `BeepbarShellView.body` currently
-   places `.id(authentication.language)` above onboarding. Changing EN/IT on steps 2/3
-   recreates the page at Welcome. Required integration: preserve a stable onboarding
-   identity and apply the language identity only to the non-onboarding branch. Keep
-   `.environment(\.locale, authentication.language.locale)` for both branches and add
-   a hosted language-switch regression check. No persisted step state should be added.
+3. **Harness routing — done:** immediately after its `--shell-preview` guard,
+   `ShellPreview.start` calls `OnboardingSample.start(arguments:)` and returns true
+   when handled. The isolated onboarding sample uses synthetic values and no
+   authentication controller, network, or folder work; it returns before shell setup.
+4. **Language-switch navigation reset (review P1) — fixed, verification pending:**
+   `BeepbarShellView.pageIdentity(needsOnboarding:language:)` is a pure nonisolated
+   decision: onboarding always selects the same branch, while the completed shell
+   carries its language identity. `.id(language)` is scoped to the non-onboarding
+   branch, with `.environment(\.locale, …)` shared by both branches. The existing
+   transient step state is retained; no persisted step state was added.
+   `languageSwitchPreservesOnboardingIdentity` guards EN/IT identity stability;
+   `languageSwitchRebuildsOnlyCompletedShell` preserves the shell's rebuild policy.
+   These are policy tests; hosted switching on steps 2/3 still needs orchestrator
+   verification. Tests never change `AppLanguage.current`.
 
 ## Verification handoff
 
@@ -85,6 +88,8 @@ Suggested focused command (not run):
 swift test --filter 'OnboardingModelTests|OnboardingPresentationTests|OnboardingGatingTests|ComponentCSSParityTests|Language'
 ```
 
+- `languageSwitchPreservesOnboardingIdentity`: onboarding identity stays stable for EN/IT.
+- `languageSwitchRebuildsOnlyCompletedShell`: language identity applies to the completed shell.
 - `stepOrderAndNavigation`: order, endpoints, Back policy.
 - `languageDefaultPreservesStoredChoice`: first-run fallback and stored choices, without
   changing `AppLanguage.current` (production integration remains open above).
@@ -99,6 +104,6 @@ swift test --filter 'OnboardingModelTests|OnboardingPresentationTests|Onboarding
 Every new app file has PBXBuildFile, PBXFileReference, group-child and Sources entries.
 `git diff --check` and `plutil -lint Beepbar.xcodeproj/project.pbxproj` pass.
 Independent read-only review found no P0; its hosted-test API finding was fixed and
-rechecked by the same reviewer. The four integration blockers above remain open
-(P1); the review is not closed. No runtime or screenshot fidelity result is claimed. Full gate remains the orchestrator's
+rechecked by the same reviewer. Only owner decisions 1 and 2 remain open above; integrations 3 and 4 are implemented.
+The follow-up has not been built, tested, or independently reviewed; the review is not closed. No runtime or screenshot fidelity result is claimed. Full gate remains the orchestrator's
 pre-push responsibility on the eventual final commit.

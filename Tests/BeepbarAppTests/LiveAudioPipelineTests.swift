@@ -855,35 +855,67 @@ private enum FFmpegTestError: Error {
     case blockedLaunchExpired
 }
 
-/// A stuck helper must be reaped by the runner even when it ignores SIGTERM.
-@Test(.timeLimit(.minutes(2)), arguments: [false, true]) func ffmpegTimeoutKillsAStubbornChild(cancel: Bool) async throws {
-    let child = FFmpegTestChild()
-    let watchdog = Task {
-        do { try await Task.sleep(for: .seconds(45)) }
-        catch { return false }
-        let pid = child.pid
-        if pid != 0 { kill(pid, SIGKILL) }
-        return true
+/// Polls `condition` until it holds or `limit` of wall time has passed. For the events of the
+/// FFmpeg runner tests, which wait on a process being spawned or reaped: under the full parallel
+/// suite a spawn has taken tens of seconds (gate run 46970178389 on a GitHub macOS runner:
+/// `ffmpegRunnerReportsNormalExits`, two runs of `/usr/bin/true`, took 58 s), more than
+/// `eventually`'s 500 polls of 10 ms.
+private func within(_ limit: Duration, _ what: String, _ condition: () async -> Bool) async throws {
+    let deadline = ContinuousClock.now + limit
+    while ContinuousClock.now < deadline {
+        if await condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
     }
-    defer { watchdog.cancel() }
+    if await condition() { return }
+    Issue.record("never happened within \(limit): \(what)")
+    throw CancellationError()
+}
+
+/// A stuck helper must be reaped by the runner even when it ignores SIGTERM.
+///
+/// The watchdog decides whether the runner did its job, so its clock starts when the runner
+/// becomes responsible for the helper (`arm`): when the runner's 0.5 s deadline starts, or when
+/// the task is cancelled. It used to start with the test, so the spawn and the readiness wait
+/// (the machine's latency, not the runner's) counted against it: on a loaded runner both cases
+/// took ~58 s and failed on a 45 s watchdog that had found nothing to stop (run 46970178389).
+/// It stops the helper, and fails the test, only if the helper is still running a minute after
+/// that point. The helper sleeps far longer than that, so a natural exit cannot hide a runner
+/// that never kills it.
+@Test(.timeLimit(.minutes(3)), arguments: [false, true]) func ffmpegTimeoutKillsAStubbornChild(cancel: Bool) async throws {
+    let child = FFmpegTestChild()
+    let grace = Duration.seconds(60)
+    let watchdog = Task { () -> Bool in
+        while child.armedAt.map({ $0.duration(to: .now) < grace }) ?? true {
+            do { try await Task.sleep(for: .milliseconds(50)) }
+            catch { return false }
+        }
+        return child.killIfRunning()
+    }
+    defer {
+        watchdog.cancel()
+        _ = child.killIfRunning()
+    }
 
     let runner = FFmpegRunner(timeLimit: cancel ? 120 : 0.5, startupLimit: 120, launch: { process in
         let ready = Pipe()
         process.standardOutput = ready
         try process.run()
-        child.set(process.processIdentifier)
+        child.set(process)
         // Start the runner's deadline only after the shell has installed its SIGTERM trap.
         guard try ready.fileHandleForReading.read(upToCount: 1) == Data([0x0A]) else {
             throw FFmpegTestError.helperDidNotSignalReadiness
         }
         child.markStarted()
+        // The runner's deadline starts as soon as this returns.
+        if !cancel { child.arm() }
     })
     let task = Task {
-        try await runner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "trap '' TERM; echo; exec /bin/sleep 120"])
+        try await runner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "trap '' TERM; echo; exec /bin/sleep 600"])
     }
     defer { task.cancel() }
     if cancel {
-        try await eventually("helper ready") { child.isStarted }
+        try await within(.seconds(60), "helper ready") { child.isStarted }
+        child.arm()
         task.cancel()
     }
     do {
@@ -897,7 +929,7 @@ private enum FFmpegTestError: Error {
     let pid = child.pid
     try #require(pid != 0)
     // Cancellation can arrive after the readiness signal but before launch publishes the pid.
-    try await eventually("runner reaped the helper") { kill(pid, 0) == -1 && errno == ESRCH }
+    try await within(grace + .seconds(10), "runner reaped the helper") { kill(pid, 0) == -1 && errno == ESRCH }
     watchdog.cancel()
     #expect(await watchdog.value == false, "the watchdog had to stop the helper")
 }
@@ -911,15 +943,28 @@ private enum FFmpegTestError: Error {
 private final class FFmpegTestChild: @unchecked Sendable {
     private let lock = NSLock()
     private var value: pid_t = 0
+    private var process: Process?
     private var started = false
+    private var armed: ContinuousClock.Instant?
     func markStarted() { lock.withLock { started = true } }
     var isStarted: Bool { lock.withLock { started } }
     func set(_ pid: pid_t) { lock.withLock { value = pid } }
+    func set(_ process: Process) { lock.withLock { self.process = process; value = process.processIdentifier } }
     var pid: pid_t { lock.withLock { value } }
+    /// When the runner became responsible for stopping the helper.
+    func arm() { lock.withLock { armed = .now } }
+    var armedAt: ContinuousClock.Instant? { lock.withLock { armed } }
+    /// SIGKILLs the helper if Foundation has not yet seen it exit; true when it did. Asks the
+    /// `Process` rather than the pid, so a pid reused after the helper was reaped is never hit.
+    func killIfRunning() -> Bool {
+        guard let process = lock.withLock({ process }), process.isRunning else { return false }
+        kill(process.processIdentifier, SIGKILL)
+        return true
+    }
 }
 
 /// The runner must return before the test releases the launch, and reap the late child.
-@Test(.timeLimit(.minutes(2)), arguments: [false, true]) func ffmpegStartupDeadlineReapsLateChild(cancel: Bool) async throws {
+@Test(.timeLimit(.minutes(4)), arguments: [false, true]) func ffmpegStartupDeadlineReapsLateChild(cancel: Bool) async throws {
     let gate = DispatchSemaphore(value: 0)
     let child = FFmpegTestChild()
     defer { gate.signal() }
@@ -933,7 +978,7 @@ private final class FFmpegTestChild: @unchecked Sendable {
     })
     let task = Task { try await runner.run(URL(fileURLWithPath: "/bin/sleep"), ["30"]) }
     defer { task.cancel() }
-    try await eventually("launch entered") { child.isStarted }
+    try await within(.seconds(60), "launch entered") { child.isStarted }
     if cancel { task.cancel() }
     do {
         try await task.value
@@ -944,8 +989,8 @@ private final class FFmpegTestChild: @unchecked Sendable {
         #expect(cancel)
     }
     gate.signal()
-    try await eventually("late helper launched") { child.pid != 0 }
-    try await eventually("late helper reaped") { kill(child.pid, 0) == -1 && errno == ESRCH }
+    try await within(.seconds(60), "late helper launched") { child.pid != 0 }
+    try await within(.seconds(60), "late helper reaped") { kill(child.pid, 0) == -1 && errno == ESRCH }
 }
 
 /// Normal helper exits still reach the caller, including a nonzero status.

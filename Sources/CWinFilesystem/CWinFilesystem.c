@@ -637,3 +637,79 @@ int32_t beepbar_recycle(const uint16_t *path) {
     CloseHandle(thread);
     return request.result;
 }
+
+/* Private files ------------------------------------------------------------------------- */
+
+static int32_t private_status(DWORD error) {
+    return error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS ? BEEPBAR_NTFS_OCCUPIED : BEEPBAR_NTFS_IO;
+}
+
+int32_t beepbar_private_create_file(const uint16_t *path, void **handle) {
+    *handle = NULL;
+    SECURITY_DESCRIPTOR security;
+    user_acl acl;
+    user_sid owner;
+    if (!private_stage_security(&security, &acl, &owner)) {
+        return BEEPBAR_NTFS_IO;
+    }
+    SECURITY_ATTRIBUTES attributes = { sizeof(attributes), &security, FALSE };
+    // CREATE_NEW never opens an existing name, and a reparse point at the name counts as one.
+    HANDLE file = CreateFileW((LPCWSTR)path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, &attributes,
+                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        return private_status(GetLastError());
+    }
+    *handle = file;
+    return BEEPBAR_NTFS_OK;
+}
+
+int32_t beepbar_private_create_directory(const uint16_t *path) {
+    SECURITY_DESCRIPTOR security;
+    user_acl acl;
+    user_sid owner;
+    if (!private_stage_security(&security, &acl, &owner)) {
+        return BEEPBAR_NTFS_IO;
+    }
+    SECURITY_ATTRIBUTES attributes = { sizeof(attributes), &security, FALSE };
+    return CreateDirectoryW((LPCWSTR)path, &attributes) ? BEEPBAR_NTFS_OK : private_status(GetLastError());
+}
+
+int32_t beepbar_private_replace(const uint16_t *source, const uint16_t *destination) {
+    return MoveFileExW((LPCWSTR)source, (LPCWSTR)destination,
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? BEEPBAR_NTFS_OK : BEEPBAR_NTFS_IO;
+}
+
+int32_t beepbar_private_is_user_only(const uint16_t *path) {
+    HANDLE file = CreateFileW((LPCWSTR)path, READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+    DWORD needed = 0;
+    GetKernelObjectSecurity(file, DACL_SECURITY_INFORMATION, NULL, 0, &needed);
+    PSECURITY_DESCRIPTOR descriptor = needed ? LocalAlloc(LMEM_FIXED, needed) : NULL;
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL dacl = NULL;
+    int32_t result = 0;
+    if (descriptor && GetKernelObjectSecurity(file, DACL_SECURITY_INFORMATION, descriptor, needed, &needed) &&
+        GetSecurityDescriptorControl(descriptor, &control, &revision) &&
+        GetSecurityDescriptorDacl(descriptor, &present, &dacl, &defaulted) &&
+        present && dacl && (control & SE_DACL_PROTECTED) && dacl->AceCount == 1) {
+        ACCESS_ALLOWED_ACE *ace = NULL;
+        user_acl expected_acl;
+        user_sid expected;
+        SECURITY_DESCRIPTOR unused;
+        if (GetAce(dacl, 0, (void **)&ace) && ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+            private_stage_security(&unused, &expected_acl, &expected) &&
+            EqualSid((PSID)&ace->SidStart, (PSID)expected.bytes)) {
+            result = 1;
+        }
+    }
+    if (descriptor) {
+        LocalFree(descriptor);
+    }
+    CloseHandle(file);
+    return result;
+}

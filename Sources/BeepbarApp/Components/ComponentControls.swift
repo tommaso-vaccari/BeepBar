@@ -1,0 +1,266 @@
+import BeepbarCore
+import SwiftUI
+
+/// The component-only colours missing from the original token set. Existing tokens stay intact.
+nonisolated enum ComponentTokens {
+    static let clear = ColorToken(light: .black(0), dark: .black(0))
+    static let white = ColorToken(light: .white(1), dark: .white(1))
+    static let checkInk = ColorToken(light: .white(1), dark: RGBA(hex: 0x06210f))
+    static let toggleThumb = ColorToken(light: .white(1), dark: RGBA(hex: 0x1c1c1e))
+    static let viewSelected = ColorToken(light: .white(1), dark: .white(0.2))
+    static let segmentSelected = ColorToken(light: .white(1), dark: .white(0.18))
+    static let glassMenu = ColorToken(light: RGBA(248,248,251,0.82), dark: RGBA(44,44,52,0.86))
+    static let videoMenu = ColorToken(light: RGBA(36,36,44,0.86), dark: RGBA(36,36,44,0.86))
+    static let videoBar = ColorToken(light: RGBA(42,42,52,0.525), dark: RGBA(42,42,52,0.525))
+    static let videoIconHover = ColorToken(light: .white(0.16), dark: .white(0.16))
+    static let videoChip = ColorToken(light: .white(0.12), dark: .white(0.12))
+    static let videoChipHover = ColorToken(light: .white(0.22), dark: .white(0.22))
+    static let videoDone = ColorToken(light: RGBA(hex: 0x30a46c, alpha: 0.34), dark: RGBA(hex: 0x3dd68c, alpha: 0.34))
+    static let coverButton = ColorToken(light: .white(0.94), dark: .white(0.94))
+    static let coverGhost = ColorToken(light: .white(0.16), dark: .white(0.16))
+    static let coverInk = ColorToken(light: RGBA(hex: 0x1d1d1f), dark: RGBA(hex: 0x1d1d1f))
+    static let cta = ColorToken(light: .white(1), dark: .white(0.1))
+    static let markHover = ColorToken(light: RGBA(hex: 0x30a46c, alpha: 0.26), dark: RGBA(hex: 0x3dd68c, alpha: 0.26))
+    static let coverShade = [RGBA(10,8,30,0.86), RGBA(10,8,30,0.55), RGBA(10,8,30,0.1)]
+    static let brand = [RGBA(hex: 0x6b9bf5), RGBA(hex: 0x2b4fc7), RGBA(hex: 0x5a3fd1)]
+    static let avatarTop = RGBA(hex: 0x5b6372)
+    static let avatarBottom = RGBA(hex: 0x2a2f3a)
+}
+
+/// CSS keyboard focus is an outset 3 pt ring, never a change to the control's layout.
+private struct ComponentFocus: ViewModifier {
+    let radius: CGFloat
+    @FocusState private var focused: Bool
+    func body(content: Content) -> some View {
+        content.focused($focused).overlay {
+            if focused {
+                RoundedRectangle(cornerRadius: radius + 2.5)
+                    .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: ComponentInteraction.focusWidth)
+                    .padding(-2.5).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    func componentFocus(_ radius: CGFloat) -> some View { modifier(ComponentFocus(radius: radius)) }
+}
+
+/// Press feedback shared by plain controls, respecting accessibility's Reduce Motion setting.
+struct ComponentPressStyle: ButtonStyle {
+    var scale: CGFloat = ComponentInteraction.buttonScale
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
+    }
+}
+
+/// A labelled .btn with an explicit 6 pt icon gap (Label's system gap is different).
+struct ComponentButton: View {
+    let title: String
+    var systemImage: String? = nil
+    var kind: BeepbarButtonStyle.Kind = .regular
+    var large = false
+    var action: () -> Void = {}
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: ComponentMetrics.button.gap) {
+                if let systemImage { Image(systemName: systemImage).frame(width: 14, height: 14) }
+                Text(title)
+            }
+        }.buttonStyle(BeepbarButtonStyle(kind: kind, large: large))
+    }
+}
+
+/// .seg/.seg.sl: equal-width choices with a moving selected surface, no controller dependency.
+struct ComponentSegment: View {
+    struct Item: Identifiable {
+        let id: String
+        let title: String
+        var count: Int? = nil
+    }
+    let items: [Item]
+    @Binding var selection: String
+    @Environment(\.colorScheme) private var scheme
+    @Namespace private var cursor
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        HStack(spacing: ComponentMetrics.segment.gap) {
+            ForEach(items) { item in
+                Button { selection = item.id } label: {
+                    HStack(spacing: ComponentMetrics.segmentItem.gap) {
+                        Text(item.title)
+                        if let count = item.count {
+                            Text("\(count)").font(.system(size: ComponentMetrics.segBadge.font, weight: .semibold))
+                                .frame(minWidth: ComponentMetrics.segBadge.width, minHeight: ComponentMetrics.segBadge.height)
+                                .background(BeepbarStyle.Tokens.new.color, in: Capsule())
+                                .foregroundStyle(scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white)
+                        }
+                    }
+                    .font(.system(size: ComponentMetrics.segmentItem.font, weight: selection == item.id ? .semibold : .medium))
+                    .foregroundStyle((selection == item.id ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
+                    .padding(.horizontal, ComponentMetrics.segmentItem.horizontal)
+                    .frame(maxWidth: .infinity).frame(height: ComponentMetrics.segmentItem.height)
+                    .background {
+                        if selection == item.id {
+                            RoundedRectangle(cornerRadius: ComponentMetrics.segmentItem.radius)
+                                .fill(ComponentTokens.segmentSelected.color)
+                                .shadow(color: .black.opacity(0.16), radius: 2, y: 0.5)
+                                .matchedGeometryEffect(id: "selection", in: cursor)
+                        }
+                    }
+                }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.segmentItem.radius)
+                    .accessibilityAddTraits(selection == item.id ? .isSelected : [])
+            }
+        }
+        .padding(ComponentMetrics.segment.padding)
+        .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.segment.radius))
+        .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft, value: selection)
+    }
+}
+
+/// .tabs/.tab: settings choices, each with a 20 pt symbol above its label.
+struct ComponentTabs: View {
+    struct Item: Identifiable { let id: String; let title: String; let symbol: String }
+    let items: [Item]
+    @Binding var selection: String
+    var body: some View {
+        HStack(spacing: ComponentMetrics.tabs.gap) {
+            ForEach(items) { item in
+                ComponentTab(item: item, selected: selection == item.id) { selection = item.id }
+            }
+        }.padding(ComponentMetrics.tabs.padding).contentShape(RoundedRectangle(cornerRadius: ComponentMetrics.tabs.radius))
+    }
+}
+
+private struct ComponentTab: View {
+    let item: ComponentTabs.Item
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: ComponentMetrics.tab.gap) {
+                Image(systemName: item.symbol).font(.system(size: 20)).frame(width: 20, height: 20)
+                Text(item.title).font(.system(size: ComponentMetrics.tab.font, weight: selected ? .semibold : .regular))
+            }.frame(width: ComponentMetrics.tab.width, height: ComponentMetrics.tab.height)
+                .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
+                .background((selected ? BeepbarStyle.Tokens.selectionStrong : hovering ? BeepbarStyle.Tokens.fill : ComponentTokens.clear).color,
+                            in: RoundedRectangle(cornerRadius: ComponentMetrics.tab.radius))
+        }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }
+            .componentFocus(ComponentMetrics.tab.radius).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// .tg: the graphite switch; the action is a binding write supplied by its caller.
+struct ComponentToggle: View {
+    let label: String
+    @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var pressing = false
+    var body: some View {
+        Button { isOn.toggle() } label: {
+            Capsule().fill((isOn ? BeepbarStyle.Tokens.accent : BeepbarStyle.Tokens.fill2).color)
+                .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
+                .overlay(alignment: .topLeading) {
+                    Capsule().fill(isOn ? ComponentTokens.toggleThumb.color : .white)
+                        .frame(width: pressing && enabled ? 22 : ComponentMetrics.thumb.width, height: ComponentMetrics.thumb.height)
+                        .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                        .offset(x: ComponentMetrics.thumb.left + (isOn ? (pressing ? 12 : 16) : 0), y: ComponentMetrics.thumb.top)
+                }.frame(width: ComponentMetrics.toggle.width, height: ComponentMetrics.toggle.height)
+        }.buttonStyle(.plain).componentFocus(ComponentMetrics.toggle.radius)
+            .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressing) { _, state, _ in state = true })
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft, value: isOn)
+            .accessibilityLabel(label).accessibilityValue(isOn ? tr("Attivo", "On") : tr("Spento", "Off"))
+    }
+}
+
+/// .radio is a display primitive inside a .choice; the parent owns the focus and action.
+struct ComponentRadio: View {
+    var selected: Bool
+    var body: some View {
+        Circle().strokeBorder((selected ? BeepbarStyle.Tokens.accent : BeepbarStyle.Tokens.tertiary).color, lineWidth: selected ? 5 : 1.5)
+            .frame(width: ComponentMetrics.radio.width, height: ComponentMetrics.radio.height).accessibilityHidden(true)
+    }
+}
+
+/// .pop is a compact popup trigger, distinct from the glass .dd menu it may present.
+struct ComponentPopup: View {
+    let title: String
+    var action: () -> Void = {}
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: ComponentMetrics.popup.gap) {
+                Text(title)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10)).frame(width: 12, height: 12)
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            }.font(.system(size: ComponentMetrics.popup.font)).foregroundStyle(BeepbarStyle.Tokens.label.color)
+                .padding(.leading, 10).padding(.trailing, 6).frame(height: ComponentMetrics.popup.height)
+                .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.popup.radius))
+                .hairlineRing(cornerRadius: ComponentMetrics.popup.radius)
+                .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+        }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.popup.radius)
+    }
+}
+
+/// .fld and .ren: editable values; focus is local and never changes global app language.
+struct ComponentField: View {
+    let label: String
+    @Binding var text: String
+    var renaming = false
+    @FocusState private var focused: Bool
+    var body: some View {
+        TextField(label, text: $text).textFieldStyle(.plain)
+            .font(.system(size: 13)).foregroundStyle(BeepbarStyle.Tokens.label.color)
+            .padding(.horizontal, renaming ? 8 : ComponentMetrics.field.horizontal)
+            .frame(height: renaming ? 24 : ComponentMetrics.field.height)
+            .background((renaming ? BeepbarStyle.Tokens.surface2 : BeepbarStyle.Tokens.field).color,
+                        in: RoundedRectangle(cornerRadius: renaming ? 6 : ComponentMetrics.field.radius))
+            .hairlineRing(cornerRadius: renaming ? 6 : ComponentMetrics.field.radius)
+            .focused($focused)
+            .overlay(RoundedRectangle(cornerRadius: renaming ? 6 : ComponentMetrics.field.radius)
+                .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: focused || renaming ? 3 : 0).padding(-1.5))
+    }
+}
+
+/// Page-level .srch.cap: its 200 pt capsule is independent of the shell toolbar implementation.
+struct ComponentSearch: View {
+    @Binding var text: String
+    var body: some View {
+        HStack(spacing: ComponentMetrics.search.gap) {
+            Image(systemName: "magnifyingglass").frame(width: 16, height: 16)
+            TextField(tr("Cerca", "Search"), text: $text).textFieldStyle(.plain)
+        }.font(.system(size: 13)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            .padding(.horizontal, ComponentMetrics.search.horizontal)
+            .frame(width: ComponentMetrics.search.width, height: ComponentMetrics.capsule.height)
+            .componentGlass(ComponentMetrics.capsule.radius).componentFocus(ComponentMetrics.capsule.radius)
+    }
+}
+
+/// .lnk: an inline action that underlines only while hovered.
+struct ComponentLink: View {
+    let title: String
+    var action: () -> Void = {}
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) { Text(title).underline(hovering).font(.system(size: 13, weight: .medium)) }
+            .buttonStyle(.plain).foregroundStyle(BeepbarStyle.Tokens.newInk.color)
+            .onHover { hovering = $0 }.componentFocus(2)
+    }
+}
+
+/// Dialog and video overrides are scoped to component containers, never app-global state.
+private struct ComponentFullWidthKey: EnvironmentKey { static let defaultValue = false }
+private struct ComponentVideoKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var componentFullWidthButtons: Bool {
+        get { self[ComponentFullWidthKey.self] }
+        set { self[ComponentFullWidthKey.self] = newValue }
+    }
+    var componentVideoControls: Bool {
+        get { self[ComponentVideoKey.self] }
+        set { self[ComponentVideoKey.self] = newValue }
+    }
+}

@@ -72,6 +72,13 @@
 		C1A0000000000000000004A1 /* ProgressStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000004A2 /* ProgressStatus.swift */; };
 		C1A0000000000000000005A1 /* StyleComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000005A2 /* StyleComponents.swift */; };
 		C1A0000000000000000006A1 /* StyleGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000006A2 /* StyleGallery.swift */; };
+		C3361B0000000000000000B1 /* ComponentMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000000F1 /* ComponentMetrics.swift */; };
+		C3361B0000000000000001B1 /* ComponentControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000001F1 /* ComponentControls.swift */; };
+		C3361B0000000000000002B1 /* ComponentSurfaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000002F1 /* ComponentSurfaces.swift */; };
+		C3361B0000000000000003B1 /* ComponentCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000003F1 /* ComponentCards.swift */; };
+		C3361B0000000000000004B1 /* ComponentMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000004F1 /* ComponentMedia.swift */; };
+		C3361B0000000000000005B1 /* ComponentPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000005F1 /* ComponentPreviews.swift */; };
+		C3361B0000000000000006B1 /* ComponentFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000006F1 /* ComponentFrames.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -139,8 +146,15 @@
 		C1A0000000000000000002A2 /* CoursePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoursePalette.swift; sourceTree = "<group>"; };
 		C1A0000000000000000003A2 /* CourseColorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseColorStore.swift; sourceTree = "<group>"; };
 		C1A0000000000000000004A2 /* ProgressStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressStatus.swift; sourceTree = "<group>"; };
-		C1A0000000000000000005A2 /* StyleComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleComponents.swift; sourceTree = "<group>"; };
+		C1A0000000000000000005A2 /* StyleComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/StyleComponents.swift; sourceTree = "<group>"; };
 		C1A0000000000000000006A2 /* StyleGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleGallery.swift; sourceTree = "<group>"; };
+		C3361B0000000000000000F1 /* ComponentMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentMetrics.swift; sourceTree = "<group>"; };
+		C3361B0000000000000001F1 /* ComponentControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentControls.swift; sourceTree = "<group>"; };
+		C3361B0000000000000002F1 /* ComponentSurfaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentSurfaces.swift; sourceTree = "<group>"; };
+		C3361B0000000000000003F1 /* ComponentCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentCards.swift; sourceTree = "<group>"; };
+		C3361B0000000000000004F1 /* ComponentMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentMedia.swift; sourceTree = "<group>"; };
+		C3361B0000000000000005F1 /* ComponentPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentPreviews.swift; sourceTree = "<group>"; };
+		C3361B0000000000000006F1 /* ComponentFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentFrames.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -201,6 +215,13 @@
 				A100000000000000000000A3 /* HomePage.swift */,
 				A1000000000000000000F302 /* PagesModel.swift */,
 				C1A0000000000000000006A2 /* StyleGallery.swift */,
+				C3361B0000000000000006F1 /* ComponentFrames.swift */,
+				C3361B0000000000000005F1 /* ComponentPreviews.swift */,
+				C3361B0000000000000004F1 /* ComponentMedia.swift */,
+				C3361B0000000000000003F1 /* ComponentCards.swift */,
+				C3361B0000000000000002F1 /* ComponentSurfaces.swift */,
+				C3361B0000000000000001F1 /* ComponentControls.swift */,
+				C3361B0000000000000000F1 /* ComponentMetrics.swift */,
 				C1A0000000000000000005A2 /* StyleComponents.swift */,
 				C1A0000000000000000004A2 /* ProgressStatus.swift */,
 				C1A0000000000000000003A2 /* CourseColorStore.swift */,
@@ -351,6 +372,13 @@
 				A100000000000000000000A2 /* HomePage.swift in Sources */,
 				A1000000000000000000F301 /* PagesModel.swift in Sources */,
 				C1A0000000000000000006A1 /* StyleGallery.swift in Sources */,
+				C3361B0000000000000006B1 /* ComponentFrames.swift in Sources */,
+				C3361B0000000000000005B1 /* ComponentPreviews.swift in Sources */,
+				C3361B0000000000000004B1 /* ComponentMedia.swift in Sources */,
+				C3361B0000000000000003B1 /* ComponentCards.swift in Sources */,
+				C3361B0000000000000002B1 /* ComponentSurfaces.swift in Sources */,
+				C3361B0000000000000001B1 /* ComponentControls.swift in Sources */,
+				C3361B0000000000000000B1 /* ComponentMetrics.swift in Sources */,
 				C1A0000000000000000005A1 /* StyleComponents.swift in Sources */,
 				C1A0000000000000000004A1 /* ProgressStatus.swift in Sources */,
 				C1A0000000000000000003A1 /* CourseColorStore.swift in Sources */,

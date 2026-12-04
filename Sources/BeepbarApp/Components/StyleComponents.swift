@@ -22,7 +22,7 @@ extension View {
 struct StatusDot: View {
     let token: ColorToken
     var body: some View {
-        Circle().fill(token.color).frame(width: ShellMetrics.dotSize, height: ShellMetrics.dotSize).accessibilityHidden(true)
+        Circle().fill(token.color).frame(width: ComponentMetrics.dot.width, height: ComponentMetrics.dot.height).accessibilityHidden(true)
     }
 }
 
@@ -51,9 +51,9 @@ struct StatusIndicator: View {
 struct ProgressHistogram: View {
     let lessons: [LessonProgress]
     let hueIndex: Int
-    var height: CGFloat = 18
-    var barSpacing: CGFloat = 2
-    var barRadius: CGFloat = 2
+    var height: CGFloat = ComponentMetrics.histogram.height
+    var barSpacing: CGFloat = ComponentMetrics.histogram.gap
+    var barRadius: CGFloat = ComponentMetrics.histogramBar.radius
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -108,7 +108,7 @@ struct PieSlice: Shape {
 struct ProgressPie: View {
     let fraction: Double
     let hueIndex: Int
-    var size: CGFloat = 18
+    var size: CGFloat = ComponentMetrics.pie.width
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -116,7 +116,7 @@ struct ProgressPie: View {
             Circle().fill(BeepbarStyle.Tokens.fill2.color)
             PieSlice(fraction: fraction).fill(CoursePalette.hues[hueIndex].solid(for: scheme).color)
         }
-        .frame(width: size, height: size)
+        .frame(width: size, height: size * ComponentMetrics.pie.height / ComponentMetrics.pie.width)
         .overlay(Circle().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: BeepbarStyle.hairline))
         .animation(BeepbarStyle.Motion.ease, value: fraction)
         .accessibilityElement(children: .ignore)
@@ -131,12 +131,12 @@ struct LessonProgressBar: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Capsule()
+        RoundedRectangle(cornerRadius: ComponentMetrics.progress.radius)
             .fill(BeepbarStyle.Tokens.fill2.color)
-            .frame(width: 44, height: 4)
+            .frame(width: ComponentMetrics.progress.width, height: ComponentMetrics.progress.height)
             .overlay(alignment: .leading) {
-                Capsule().fill(CoursePalette.hues[hueIndex].solid(for: scheme).color)
-                    .frame(width: 44 * min(1, max(0, fraction)), height: 4)
+                RoundedRectangle(cornerRadius: ComponentMetrics.progress.radius).fill(CoursePalette.hues[hueIndex].solid(for: scheme).color)
+                    .frame(width: ComponentMetrics.progress.width * min(1, max(0, fraction)), height: ComponentMetrics.progress.height)
             }
             .clipShape(Capsule())
             .accessibilityHidden(true)
@@ -300,7 +300,7 @@ struct CourseTile: View {
     nonisolated static func metrics(for variant: Variant) -> (radius: CGFloat, icon: CGFloat, iconRadius: CGFloat) {
         switch variant {
         case .list: (BeepbarStyle.Radius.course, 40, 10)
-        case .grid: (BeepbarStyle.Radius.pill, 34, 9)
+        case .grid: (ComponentMetrics.card.radius, 34, 9)
         }
     }
 
@@ -331,7 +331,7 @@ struct CourseTile: View {
                 .padding(.horizontal, BeepbarStyle.space(3))
                 .frame(height: 64)
             case .grid:
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: ComponentMetrics.card.gap) {
                     HStack(spacing: 10) {
                         CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, image: image, size: Self.metrics(for: .grid).icon, cornerRadius: Self.metrics(for: .grid).iconRadius, cornerCount: model.newCount)
                         titleBlock(status: status, showsStatus: false, spacing: 1)
@@ -352,7 +352,7 @@ struct CourseTile: View {
                         StatusIndicator(status: status)
                     }
                 }
-                .padding(12)
+                .padding(ComponentMetrics.card.padding)
             }
         }
         .background {
@@ -394,17 +394,19 @@ struct IconButton: View {
     var role: Role = .normal
     let action: () -> Void
     enum Role { case normal, destructive }
+    @Environment(\.componentVideoControls) private var video
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
-                .frame(width: 28, height: 28)
+                .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .foregroundStyle(foreground)
                 .background(background, in: Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ComponentPressStyle(scale: ComponentInteraction.iconScale))
+        .componentFocus(ComponentMetrics.icon.radius)
         .onHover { hovering = $0 }
         .animation(BeepbarStyle.Motion.hover, value: hovering)
         .help(label)
@@ -412,12 +414,14 @@ struct IconButton: View {
     }
 
     private var foreground: Color {
+        if video { return ComponentTokens.white.color }
         if role == .destructive, hovering { return BeepbarStyle.Tokens.badInk.color }
         return (hovering || isOn ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color
     }
 
     private var background: Color {
         guard hovering else { return .clear }
+        if video { return ComponentTokens.videoIconHover.color }
         return (role == .destructive ? BeepbarStyle.Tokens.badBackground : BeepbarStyle.Tokens.fill2).color
     }
 }
@@ -432,11 +436,11 @@ struct DoneCheckbox: View {
 
     var body: some View {
         Button(action: toggle) {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
+            RoundedRectangle(cornerRadius: ComponentMetrics.checkmark.radius, style: .continuous)
                 .fill(isDone ? BeepbarStyle.Tokens.ok.color : .clear)
                 .overlay {
                     if !isDone {
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        RoundedRectangle(cornerRadius: ComponentMetrics.checkmark.radius, style: .continuous)
                             .strokeBorder((hovering ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.tertiary).color, lineWidth: 1.5)
                     }
                 }
@@ -444,14 +448,15 @@ struct DoneCheckbox: View {
                     if isDone {
                         Image(systemName: "checkmark")
                             .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(scheme == .dark ? RGBA(hex: 0x06210F).color : .white)
+                            .foregroundStyle(ComponentTokens.checkInk.color)
                     }
                 }
-                .frame(width: 18, height: 18)
-                .frame(width: 24, height: 24)
+                .frame(width: ComponentMetrics.checkmark.width, height: ComponentMetrics.checkmark.height)
+                .frame(width: ComponentMetrics.checkbox.width, height: ComponentMetrics.checkbox.height)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ComponentPressStyle(scale: ComponentInteraction.checkboxScale))
+        .componentFocus(ComponentMetrics.checkbox.radius)
         .onHover { hovering = $0 }
         .animation(BeepbarStyle.Motion.control, value: isDone)
         .accessibilityLabel(label)
@@ -469,16 +474,16 @@ struct CourseAbbreviationBadge: View {
     var body: some View {
         let hue = CoursePalette.hues[hueIndex]
         Text(text)
-            .font(BeepbarStyle.font(ShellMetrics.courseBadgeTextSize, .bold))
-            .tracking(0.2)
+            .font(BeepbarStyle.font(ComponentMetrics.badge.font, .bold))
+            .tracking(ComponentMetrics.badge.font * 0.02)
             .foregroundStyle(hue.badgeInk(for: scheme).color)
             // Whole, never «N…» in a narrow column: the chip grows past its 50 pt minimum
             // instead (`.cab` has no truncation; wave 1 fix, #337).
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 6)
-            .frame(minWidth: ShellMetrics.courseBadgeMinWidth, minHeight: ShellMetrics.courseBadgeHeight)
-            .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: ShellMetrics.courseBadgeRadius, style: .continuous))
+            .padding(.horizontal, ComponentMetrics.badge.horizontal)
+            .frame(minWidth: ComponentMetrics.badge.width, minHeight: ComponentMetrics.badge.height)
+            .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: ComponentMetrics.badge.radius, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -523,7 +528,7 @@ struct LessonRow: View {
 
     var body: some View {
         let showsActions = Self.actionsVisible(hovering: hovering, selected: isSelected, focusWithin: focused != nil)
-        HStack(spacing: 10) {
+        HStack(spacing: ComponentMetrics.row.gap) {
             DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone)
                 .focused($focused, equals: .done)
             CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex)
@@ -544,8 +549,8 @@ struct LessonRow: View {
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 8)
-        .frame(height: 40)
+        .padding(.horizontal, ComponentMetrics.row.horizontal)
+        .frame(height: ComponentMetrics.row.height)
         .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .overlay(alignment: .trailing) {
             HStack(spacing: 2) {
@@ -579,7 +584,7 @@ struct LessonRow: View {
 
     private var rowBackground: Color {
         if isSelected { return BeepbarStyle.Tokens.rowSelected.color }
-        return hovering ? BeepbarStyle.Tokens.rowHover.color : .clear
+        return hovering || focused != nil ? BeepbarStyle.Tokens.rowHover.color : .clear
     }
 }
 
@@ -620,8 +625,8 @@ struct FileRow: View {
         }
         .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
         .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-        .padding(.horizontal, 8)
-        .frame(height: 40)
+        .padding(.horizontal, ComponentMetrics.row.horizontal)
+        .frame(height: ComponentMetrics.row.height)
         .background(isSelected ? BeepbarStyle.Tokens.rowSelected.color : (hovering ? BeepbarStyle.Tokens.rowHover.color : .clear),
                     in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .onHover { hovering = $0 }
@@ -629,33 +634,8 @@ struct FileRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var glyph: some View {
-        if model.isFolder {
-            // `.fold`: the course colour mixed 70% with white (75% with black in dark mode).
-            let base = CoursePalette.hues[model.hueIndex].solid(for: scheme)
-            let tint = base.mixed(scheme == .dark ? 0.75 : 0.7, with: scheme == .dark ? .black(1) : .white(1))
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(tint.color).frame(width: 9, height: 5).offset(y: -3)
-                UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 4, bottomTrailingRadius: 4, topTrailingRadius: 3, style: .continuous)
-                    .fill(tint.color).frame(width: 22, height: 18)
-            }
-            .frame(width: 22, height: 26)
-        } else {
-            UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 3, topTrailingRadius: 7, style: .continuous)
-                .fill(BeepbarStyle.Tokens.surface2.color)
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 3, topTrailingRadius: 7, style: .continuous).strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: BeepbarStyle.hairline))
-                .overlay(alignment: .bottom) {
-                    Text(model.fileExtension.uppercased())
-                        .font(.system(size: 8, weight: .heavy))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 2)
-                        .background(FileKindColor.color(for: model.fileExtension), in: RoundedRectangle(cornerRadius: 2, style: .continuous))
-                        .padding(.bottom, 3)
-                }
-                .frame(width: 22, height: 26)
-        }
+    private var glyph: some View {
+        ComponentFileIcon(fileExtension: model.fileExtension, folder: model.isFolder, hueIndex: model.hueIndex)
     }
 }
 
@@ -664,12 +644,21 @@ struct FileRow: View {
 nonisolated enum FileKindColor {
     static func rgba(for fileExtension: String) -> RGBA {
         switch fileExtension.lowercased() {
-        case "pdf": RGBA(hex: 0xE5484D)
-        case "zip", "rar", "7z": RGBA(hex: 0x8E6BBF)
-        case "doc", "docx", "txt": RGBA(hex: 0x2E6DD6)
-        case "xls", "xlsx", "csv": RGBA(hex: 0x30A46C)
-        case "ppt", "pptx", "key": RGBA(hex: 0xE5762D)
-        default: RGBA(hex: 0x8A8A92)
+        case "pdf": RGBA(hex: 0xc4262e)
+        case "ipynb": RGBA(hex: 0xa35200)
+        case "zip": RGBA(hex: 0x6b55c0)
+        default: RGBA(hex: 0x5b5b66)
+        }
+    }
+
+    /// The prototype has four extension labels; unsupported document kinds use DOC.
+    static func label(for fileExtension: String) -> String {
+        switch fileExtension.lowercased() {
+        case "pdf": "PDF"
+        case "ipynb": "NB"
+        case "zip": "ZIP"
+        case "md": "MD"
+        default: "DOC"
         }
     }
 
@@ -684,11 +673,11 @@ struct Pill: View {
 
     var body: some View {
         Text(text)
-            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .semibold))
+            .font(BeepbarStyle.font(ComponentMetrics.pill.font, .semibold))
             .foregroundStyle(ink.color)
-            .padding(.horizontal, 7)
-            .frame(height: 18)
-            .background(background.color, in: Capsule())
+            .padding(.horizontal, ComponentMetrics.pill.horizontal)
+            .frame(height: ComponentMetrics.pill.height)
+            .background(background.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.pill.radius))
             .fixedSize()
     }
 
@@ -730,17 +719,22 @@ private struct BeepbarButtonBody: View {
     let large: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.componentFullWidthButtons) private var fullWidth
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let hue: CourseHue? = if case .course(let index) = kind { CoursePalette.hues[index] } else { nil }
         configuration.label
-            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, weight))
+            .font(BeepbarStyle.font(ComponentMetrics.button.font, weight))
+            .frame(maxWidth: fullWidth ? .infinity : nil)
             .foregroundStyle(foreground(hue))
-            .padding(.horizontal, large ? 14 : 12)
-            .frame(height: large ? 32 : 28)
+            .padding(.horizontal, large ? ComponentMetrics.largeButton.horizontal : ComponentMetrics.button.horizontal)
+            .frame(height: large ? ComponentMetrics.largeButton.height : ComponentMetrics.button.height)
             .background(background(hue, pressed: configuration.isPressed), in: Capsule())
-            .opacity(isEnabled ? 1 : 0.45)
+            .opacity(!isEnabled ? ComponentInteraction.disabledOpacity : kind == .primary && hovering ? ComponentInteraction.primaryHoverOpacity : 1)
+            .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: isEnabled, reduceMotion: reduceMotion, amount: ComponentInteraction.buttonScale))
+            .componentFocus(large ? ComponentMetrics.largeButton.radius : ComponentMetrics.button.radius)
             .contentShape(Capsule())
             .onHover { hovering = $0 }
             .animation(BeepbarStyle.Motion.control, value: hovering)
@@ -756,7 +750,7 @@ private struct BeepbarButtonBody: View {
     private func foreground(_ hue: CourseHue?) -> Color {
         switch kind {
         case .primary: BeepbarStyle.Tokens.onAccent.color
-        case .course: hue!.onSolid(for: scheme).color
+        case .course: hue!.onSolid(for: scheme).shaded(hovering ? -0.06 : 0).color
         case .destructive: BeepbarStyle.Tokens.badInk.color
         default: BeepbarStyle.Tokens.label.color
         }
@@ -764,8 +758,8 @@ private struct BeepbarButtonBody: View {
 
     private func background(_ hue: CourseHue?, pressed: Bool) -> Color {
         switch kind {
-        case .primary: BeepbarStyle.Tokens.accent.color.opacity(hovering || pressed ? 0.9 : 1)
-        case .course: hue!.solid(for: scheme).color.opacity(pressed ? 0.85 : 1)
+        case .primary: BeepbarStyle.Tokens.accent.color
+        case .course: hue!.solid(for: scheme).shaded(hovering ? -0.06 : 0).color
         case .ghost: hovering ? BeepbarStyle.Tokens.fill.color : .clear
         default: (hovering || pressed ? BeepbarStyle.Tokens.selectionStrong : BeepbarStyle.Tokens.fill2).color
         }
@@ -822,7 +816,7 @@ struct SheetBase<Content: View, Actions: View>: View {
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: ComponentMetrics.sheet.gap) {
             Text(title)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.headline, .bold))
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
@@ -840,9 +834,9 @@ struct SheetBase<Content: View, Actions: View>: View {
             }
             .padding(.top, 4)
         }
-        .padding(20)
+        .padding(ComponentMetrics.sheet.padding)
         .frame(width: width, alignment: .leading)
-        .beepbarGlass(.radius(BeepbarStyle.Radius.sheet), kind: .menu)
+        .componentGlass(ComponentMetrics.sheet.radius, menu: true)
         .accessibilityElement(children: .contain)
     }
 }
@@ -856,12 +850,12 @@ struct UndoBanner: View {
     let undo: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: ComponentMetrics.toast.gap) {
             Image(systemName: icon.rawValue)
                 .font(.system(size: 12, weight: icon == .done ? .heavy : .regular))
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
             Text(text)
-                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small))
+                .font(BeepbarStyle.font(ComponentMetrics.toast.font))
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
                 .lineLimit(1)
             Button(tr("Annulla", "Undo"), action: undo)
@@ -870,8 +864,8 @@ struct UndoBanner: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
-        .frame(height: 40)
-        .beepbarGlass(.capsule, kind: .menu)
+        .frame(height: ComponentMetrics.toast.height)
+        .componentGlass(ComponentMetrics.toast.radius, menu: true)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.updatesFrequently)
     }

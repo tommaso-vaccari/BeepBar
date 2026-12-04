@@ -100,7 +100,8 @@ public actor FileStore {
     }
 
     public func renameTopLevelDirectory(from old: String, to new: String, expectedIdentity: DirectoryIdentity? = nil) throws {
-        throw FileStoreError.unsupported
+        try rootDirectory.renameDirectory(from: topLevelPath(old), to: topLevelPath(new),
+                                          expectedIdentity: expectedIdentity)
     }
 
     public func topLevelDirectoryIdentity(_ name: String) throws -> DirectoryIdentity? {

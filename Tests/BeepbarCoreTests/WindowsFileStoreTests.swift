@@ -6,6 +6,32 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// Folder migration checks identity and keeps both directories when a target already exists.
+    @Test func renamesOnlyTheRecordedWindowsCourseDirectory() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        let course = try await store.ensureTopLevelDirectory("Old")
+        let occupied = try await store.ensureTopLevelDirectory("Occupied")
+        let notes = Data("local notes".utf8)
+        try notes.write(to: root.appendingPathComponent("Old").appendingPathComponent("notes.txt"))
+
+        await #expect(throws: FileStoreError.invalidStage) {
+            try await store.renameTopLevelDirectory(from: "Old", to: "New", expectedIdentity: occupied.identity)
+        }
+        await #expect(throws: FileStoreError.destinationExists) {
+            try await store.renameTopLevelDirectory(from: "Old", to: "Occupied", expectedIdentity: course.identity)
+        }
+        #expect(try await store.topLevelDirectoryIdentity("Occupied") == occupied.identity)
+        try await store.renameTopLevelDirectory(from: "Old", to: "New", expectedIdentity: course.identity)
+        #expect(try await store.topLevelDirectoryState("Old") == .missing)
+        #expect(try await store.topLevelDirectoryIdentity("New") == course.identity)
+        #expect(try Data(contentsOf: root.appendingPathComponent("New").appendingPathComponent("notes.txt")) == notes)
+    }
+
     /// NTFS distinguishes composed and decomposed names, while the shared migration key does not.
     @Test func detectsWindowsMigrationNormalizationCollisions() async throws {
         let fm = FileManager.default

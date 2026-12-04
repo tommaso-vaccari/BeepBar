@@ -1,7 +1,7 @@
 # Brief — 3a · Home
 
 - **Issue:** #338 (epic #335). **Level:** 2. **Depends on:** wave 2 (#337), wave 1b components (#336).
-- **Base:** branch `feature/new-ui-home` at `686dd74`, which is wave 2 at `0f18b55` with the wave 1b components merged in. Worktree: `/Users/tommasozanatta/Developer/Beepbar/.claude/worktrees/new-ui-home`. Commit locally; **do not push**.
+- **Base:** branch `feature/new-ui-home` at `686dd74`, which is wave 2 at `0f18b55` with the wave 1b components merged in. Worktree: `<repo>/.claude/worktrees/new-ui-home`. Commit locally; **do not push**.
 
 ## Read first (only these, with line ranges)
 

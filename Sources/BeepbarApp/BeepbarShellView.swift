@@ -21,7 +21,7 @@ struct BeepbarShellView: View {
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
-    nonisolated enum PageIdentity: Equatable {
+    nonisolated enum PageIdentity: Hashable {
         case onboarding
         case shell(AppLanguage)
     }
@@ -34,6 +34,7 @@ struct BeepbarShellView: View {
     var body: some View {
         page
             .environment(\.locale, authentication.language.locale)
+            .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language))
     }
 
     @ViewBuilder private var page: some View {
@@ -42,7 +43,7 @@ struct BeepbarShellView: View {
             OnboardingScreen(authentication: authentication)
                 .frame(minWidth: 680, minHeight: 500)
                 .navigationTitle(ShellRouter.windowTitle(page: router.page, courseName: nil, needsOnboarding: true))
-        case .shell(let language):
+        case .shell:
             NavigationSplitView(columnVisibility: $router.columnVisibility) {
                 ShellSidebar(authentication: authentication, recordings: recordings, router: router,
                              open: { router.go($0) }, openSettings: openSettings,
@@ -71,9 +72,6 @@ struct BeepbarShellView: View {
                 CourseOrganizeSheet(authentication: authentication, courseID: $0.id)
             }
             .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
-            // Plain-value shell rows need rebuilding; the router retains their current page.
-            // Keep this identity inside this branch so onboarding's @State is never recreated.
-            .id(language)
         }
     }
 

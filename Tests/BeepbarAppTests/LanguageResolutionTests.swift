@@ -4,30 +4,28 @@ import BeepbarCore
 @testable import BeepbarApp
 
 struct LanguageResolutionTests {
-    /// Both saved choices survive on either launch path, even against the system preference.
+    /// Both saved choices survive on either launch path; system preferences are not an input.
     @Test(arguments: [false, true]) func storedChoiceAlwaysWins(needsOnboarding: Bool) {
-        #expect(WeBeepAuthenticationController.resolveLanguage(stored: "en", needsOnboarding: needsOnboarding, preferredLanguages: ["it-IT"]) == .english)
-        #expect(WeBeepAuthenticationController.resolveLanguage(stored: "it", needsOnboarding: needsOnboarding, preferredLanguages: ["en-US"]) == .italian)
+        #expect(WeBeepAuthenticationController.resolveLanguage(stored: "en", needsOnboarding: needsOnboarding) == .english)
+        #expect(WeBeepAuthenticationController.resolveLanguage(stored: "it", needsOnboarding: needsOnboarding) == .italian)
     }
 
     @Test func existingInstallWithoutAChoiceStaysItalian() {
         // Every install set up before the setting existed only ever had Italian copy.
-        #expect(WeBeepAuthenticationController.resolveLanguage(stored: nil, needsOnboarding: false, preferredLanguages: ["en-US"]) == .italian)
+        #expect(WeBeepAuthenticationController.resolveLanguage(stored: nil, needsOnboarding: false) == .italian)
     }
 
-    /// First launch uses the board's English default even on an Italian Mac or with no locale.
+    /// First launch uses the board's English default independently of system preferences.
     /// Resolving values never changes the process-global AppLanguage.current.
     @Test func freshInstallWithoutAChoiceStartsInEnglish() {
-        #expect(WeBeepAuthenticationController.resolveLanguage(stored: nil, needsOnboarding: true, preferredLanguages: ["it-IT", "en-US"]) == .english)
-        #expect(WeBeepAuthenticationController.resolveLanguage(stored: nil, needsOnboarding: true, preferredLanguages: ["de-DE", "it-IT"]) == .english)
-        #expect(WeBeepAuthenticationController.resolveLanguage(stored: nil, needsOnboarding: true, preferredLanguages: []) == .english)
+        #expect(WeBeepAuthenticationController.resolveLanguage(stored: nil, needsOnboarding: true) == .english)
     }
 
     /// An unrecognized stored value follows the nil fallback on each launch path.
     @Test(arguments: [(false, AppLanguage.italian), (true, .english)])
     func unknownStoredValueFallsBackLikeNoChoice(needsOnboarding: Bool, expected: AppLanguage) {
-        #expect(WeBeepAuthenticationController.resolveLanguage(stored: "fr", needsOnboarding: needsOnboarding, preferredLanguages: ["it-IT"]) == expected)
-        #expect(WeBeepAuthenticationController.resolveLanguage(stored: nil, needsOnboarding: needsOnboarding, preferredLanguages: ["it-IT"]) == expected)
+        #expect(WeBeepAuthenticationController.resolveLanguage(stored: "fr", needsOnboarding: needsOnboarding) == expected)
+        #expect(WeBeepAuthenticationController.resolveLanguage(stored: nil, needsOnboarding: needsOnboarding) == expected)
     }
 
     @Test func systemPreferenceWithNoLanguagesDefaultsToItalian() {

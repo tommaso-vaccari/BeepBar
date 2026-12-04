@@ -521,13 +521,15 @@ enum PrivacyNotice {
 }
 
 struct PrivacyNoticeView: View {
+    /// Onboarding keeps its identity across language changes; this input refreshes the sheet.
+    var language: AppLanguage = .current
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(tr("Informativa privacy", "Privacy notice")).font(.title2)
             ScrollView {
-                Text((try? PrivacyNotice.text(language: .current)) ?? tr(
+                Text((try? PrivacyNotice.text(language: language)) ?? tr(
                     "Informativa non disponibile. Contatta tommaso.vaccari@mail.polimi.it.",
                     "Privacy notice unavailable. Contact tommaso.vaccari@mail.polimi.it."))
                     .textSelection(.enabled)

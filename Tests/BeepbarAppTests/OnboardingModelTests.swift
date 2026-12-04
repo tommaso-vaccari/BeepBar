@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import BeepbarCore
+import SwiftUI
 @testable import BeepbarApp
 
 /// Fixture-only tests: no controller construction, filesystem validation or global language writes.
@@ -24,6 +25,19 @@ struct OnboardingModelTests {
         #expect(italian != english)
         #expect(italian != .onboarding)
         #expect(english != .onboarding)
+    }
+
+    /// The pure policy must drive the actual ancestor identity, not just branch selection.
+    /// This structural guard fails if a language-only .id is restored above onboarding,
+    /// including when the pure pageIdentity tests would still pass.
+    @Test func shellUsesPageIdentityAboveOnboarding() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/BeepbarShellView.swift"), encoding: .utf8)
+        let start = try #require(source.range(of: "    var body: some View {"))
+        let end = try #require(source.range(of: "    @ViewBuilder private var page: some View {"))
+        let body = source[start.upperBound..<end.lowerBound].filter { !$0.isWhitespace }
+        #expect(body == "page.environment(\\.locale,authentication.language.locale).id(Self.pageIdentity(needsOnboarding:authentication.needsOnboarding,language:authentication.language))}")
     }
 
     /// Both directions preserve all three existing steps and stop at either end.
@@ -90,12 +104,53 @@ struct OnboardingModelTests {
     @Test func busyFlowLocksSiteChoice() {
         var model = fixture(.welcome)
         #expect(model.canChooseSite)
-        model.busy = true
-        #expect(!model.canChooseSite)
+        for authenticating in [false, true] {
+            for verifying in [false, true] {
+                for stored in [false, true] {
+                    model.busy = OnboardingModel.isBusy(authenticating: authenticating, verifying: verifying,
+                                                       hasStoredCredential: stored)
+                    #expect(model.canChooseSite == (!authenticating && !verifying && !stored))
+                }
+            }
+        }
     }
 
     private var root: URL { URL(fileURLWithPath: "/synthetic/Materials") }
     private func fixture(_ step: OnboardingModel.Step, root: URL? = nil) -> OnboardingModel {
         OnboardingModel(step: step, site: .polimi, rootURL: root)
+    }
+}
+
+/// Checks the production child values directly; no hosting, static Text accessibility walk,
+/// controller language mutation or process-global language write is involved.
+@MainActor struct OnboardingChildInputTests {
+    /// The account row must retain today's sign-in wording and the selected Padova area's name.
+    @Test func accountRowNamesEveryMoodleArea() {
+        for site in MoodleSite.all {
+            let presentation = OnboardingPresentation(
+                model: OnboardingModel(step: .account, site: site, rootURL: nil), language: .italian
+            ) { EmptyView() }
+            #expect(presentation.accountTitle == tr("Accedi a \(site.displayName)", "Sign in to \(site.displayName)"))
+        }
+    }
+
+    /// A stable Recordings reference must still produce different child inputs in EN and IT.
+    /// Privacy also resolves its own strings; all other onboarding rows receive resolved text
+    /// from the language-bearing presentation (the brand's label is identical in EN and IT).
+    @Test func languageSwitchUpdatesLocalizedChildInputs() {
+        let authentication = WeBeepAuthenticationController(
+            testRootURL: URL(fileURLWithPath: "/synthetic/Materials"), defaults: MemoryCountingDefaults.isolated())
+        let view = OnboardingView(authentication: authentication)
+        let italian = view.presentation(language: .italian)
+        let english = view.presentation(language: .english)
+        #expect(italian.language == .italian)
+        #expect(english.language == .english)
+        #expect(italian.recordings.recordings === english.recordings.recordings)
+        #expect(italian.recordings.language == .italian)
+        #expect(english.recordings.language == .english)
+        #expect(italian.recordings.language != english.recordings.language)
+        #expect(italian.privacyNotice.language == .italian)
+        #expect(english.privacyNotice.language == .english)
+        #expect(italian.privacyNotice.language != english.privacyNotice.language)
     }
 }

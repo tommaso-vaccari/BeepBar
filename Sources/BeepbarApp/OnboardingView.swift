@@ -8,11 +8,19 @@ struct OnboardingView: View {
     @State private var step: OnboardingModel.Step = .welcome
 
     var body: some View {
+        presentation(language: authentication.language)
+    }
+
+    /// Builds the actual child values without changing global language or controller state.
+    /// Every child resolving its own text needs this input now that onboarding keeps its identity.
+    func presentation(language: AppLanguage) -> OnboardingPresentation<OnboardingRecordingsRow> {
         OnboardingPresentation(
             model: OnboardingModel(step: step, site: authentication.selectedSite,
                                    rootURL: authentication.rootURL,
-                                   busy: authentication.isAuthenticating || authentication.isVerifying || authentication.hasStoredCredential),
-            language: authentication.language,
+                                   busy: OnboardingModel.isBusy(authenticating: authentication.isAuthenticating,
+                                                                verifying: authentication.isVerifying,
+                                                                hasStoredCredential: authentication.hasStoredCredential)),
+            language: language,
             connected: authentication.hasStoredCredential,
             accountName: authentication.accountFullName,
             signingIn: authentication.isAuthenticating || authentication.isVerifying,
@@ -30,7 +38,7 @@ struct OnboardingView: View {
             complete: { authentication.completeOnboarding() },
             setLanguage: { authentication.setLanguage($0) }
         ) {
-            OnboardingRecordingsRow(recordings: authentication.recordings)
+            OnboardingRecordingsRow(recordings: authentication.recordings, language: language)
         }
     }
 
@@ -119,9 +127,12 @@ struct OnboardingPresentation<Recordings: View>: View {
                 }
             }
         }
-        .sheet(isPresented: $showPrivacy) { PrivacyNoticeView() }
+        .sheet(isPresented: $showPrivacy) { privacyNotice }
         .sheet(isPresented: $showGuide) { guide }
     }
+
+    /// The privacy sheet resolves its own strings, so it must also receive language changes.
+    var privacyNotice: PrivacyNoticeView { PrivacyNoticeView(language: language) }
 
     private var title: String {
         switch model.step {
@@ -175,7 +186,7 @@ struct OnboardingPresentation<Recordings: View>: View {
 
     private var accountChoices: some View {
         Group {
-            ComponentOnboardingRow(title: model.site.platformName, subtitle: accountSubtitle, selected: connected) {
+            ComponentOnboardingRow(title: accountTitle, subtitle: accountSubtitle, selected: connected) {
                 Image(systemName: connected ? "checkmark.circle.fill" : "person.crop.circle")
                     .foregroundStyle((connected ? BeepbarStyle.Tokens.ok : BeepbarStyle.Tokens.secondary).color)
                     .font(.system(size: OnboardingMetrics.statusSize))
@@ -190,6 +201,9 @@ struct OnboardingPresentation<Recordings: View>: View {
             if model.site.university == .polimi { recordings }
         }
     }
+
+    /// Keep the selected Padova area visible, rather than reducing every account to “Moodle”.
+    var accountTitle: String { tr("Accedi a \(model.site.displayName)", "Sign in to \(model.site.displayName)") }
 
     private var accountSubtitle: String {
         if connected {
@@ -221,9 +235,11 @@ struct OnboardingPresentation<Recordings: View>: View {
     }
 }
 
-/// Observes the existing optional Recordings flow independently of the onboarding controller.
-private struct OnboardingRecordingsRow: View {
+/// Observes the optional Recordings flow; language is a separate input because switching it
+/// does not publish a Recordings change. Keep it explicit to invalidate this row's tr() text.
+struct OnboardingRecordingsRow: View {
     @ObservedObject var recordings: RecordingsController
+    let language: AppLanguage
     private var ready: Bool { recordings.isEnabled && recordings.access == .ready }
     private var signingIn: Bool { recordings.access == .signingIn }
     private var subtitle: String {

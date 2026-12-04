@@ -29,6 +29,11 @@ nonisolated struct OnboardingModel: Equatable {
     var canChooseSite: Bool { !busy }
     var stepText: String { tr("Passo \(step.rawValue + 1) di 3", "Step \(step.rawValue + 1) of 3") }
 
+    /// A linked account locks its site even when no sign-in request is running.
+    static func isBusy(authenticating: Bool, verifying: Bool, hasStoredCredential: Bool) -> Bool {
+        authenticating || verifying || hasStoredCredential
+    }
+
     /// Owner decision #346: only the absence of a stored choice defaults to English.
     /// Kept separate from AppLanguage.preferred so other language callers retain their policy.
     static func initialLanguage(stored: String?) -> AppLanguage {

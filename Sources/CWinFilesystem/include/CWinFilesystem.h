@@ -8,6 +8,7 @@ typedef struct {
     uint64_t index;
     int32_t directory;
     int32_t created;
+    int32_t exact_spelling;
 } beepbar_ntfs_identity;
 
 enum {
@@ -16,6 +17,7 @@ enum {
     BEEPBAR_NTFS_REPARSE,
     BEEPBAR_NTFS_NOT_DIRECTORY,
     BEEPBAR_NTFS_OCCUPIED,
+    BEEPBAR_NTFS_ALIAS,
     BEEPBAR_NTFS_IO
 };
 
@@ -51,7 +53,7 @@ int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name
 typedef struct beepbar_ntfs_cursor beepbar_ntfs_cursor;
 beepbar_ntfs_cursor *beepbar_ntfs_cursor_create(void);
 void beepbar_ntfs_cursor_destroy(beepbar_ntfs_cursor *cursor);
-int32_t beepbar_ntfs_next_file(beepbar_ntfs_cursor *cursor, void *directory,
+int32_t beepbar_ntfs_next_entry(beepbar_ntfs_cursor *cursor, void *directory, int32_t files_only,
                                const uint16_t **name, uint16_t *length, uint64_t *id);
 
 #endif

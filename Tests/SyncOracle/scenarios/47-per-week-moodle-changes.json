@@ -1,0 +1,90 @@
+{
+  "behavior": "3.3 Under per week: a section move moves nothing, a renamed single-file resource follows, a re-upload stays where your copy is",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "a.pdf",
+          "contents": "a",
+          "created": "2025-10-08"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "b.pdf",
+          "contents": "b",
+          "created": "2025-10-15"
+        },
+        {
+          "course": 1,
+          "file": 3,
+          "section": "Lezioni",
+          "module": 163,
+          "moduleName": "Lezione 1",
+          "filename": "lezione 1.pdf",
+          "contents": "slides",
+          "modname": "resource",
+          "created": "2025-10-08"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "organizeLayout": {
+        "course": 1,
+        "layout": "week"
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 9",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "a.pdf",
+          "contents": "a",
+          "created": "2025-10-08"
+        },
+        {
+          "course": 1,
+          "file": 5,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "b2.pdf",
+          "contents": "b",
+          "created": "2025-10-08"
+        },
+        {
+          "course": 1,
+          "file": 3,
+          "section": "Lezioni",
+          "module": 163,
+          "moduleName": "Lezione 1 bis",
+          "filename": "lezione 1 bis.pdf",
+          "contents": "slides",
+          "modname": "resource",
+          "created": "2025-10-08"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

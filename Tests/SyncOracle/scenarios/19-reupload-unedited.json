@@ -1,0 +1,40 @@
+{
+  "behavior": "4.2 Deleted and uploaded again elsewhere with the same contents, not edited",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Archivio",
+          "module": 170,
+          "moduleName": "Vecchio",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

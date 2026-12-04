@@ -1,3 +1,6 @@
+#if os(Windows)
+import Foundation
+#endif
 import Testing
 @testable import BeepbarCore
 
@@ -32,4 +35,35 @@ struct RelativePathTests {
         #expect(ReservedNamespace.isReservedTopLevelName(".BeepBar-old"))
         #expect(!ReservedNamespace.isReservedComponent("beepbar"))
     }
+    #if os(Windows)
+    /// Names that Win32 reinterprets must never reach filesystem operations.
+    @Test(arguments: [
+        "Course/notes.pdf:stream", #"Course\notes.pdf"#, "Course/notes. ", "Course./notes",
+        "Course/NuL.txt", "Course/COM¹.txt", "Course/LPT9 .txt", "Course/CONOUT$",
+        "Course/NUL.\u{FE0F}txt", "Course/question?.txt", "Course/line\nfeed.txt",
+    ])
+    func rejectsWindowsAliasesAndInvalidCharacters(_ value: String) {
+        #expect(throws: RelativePathError.invalid) { try RelativePath(value) }
+    }
+
+    /// Drive-independent relative paths may exceed MAX_PATH if their components fit NTFS.
+    @Test func acceptsLongWindowsPathsWithValidComponents() throws {
+        let directory = String(repeating: "a", count: 255)
+        let path = "\(directory)/\(directory)/COM10.pdf"
+        #expect(try RelativePath(path).value == path)
+        #expect(throws: RelativePathError.invalid) { try RelativePath(directory + "a") }
+    }
+
+    /// Decoding cannot bypass validation, and valid internal paths keep their persisted format.
+    @Test func validatesDecodedWindowsPaths() throws {
+        let decoder = JSONDecoder()
+        let invalid = Data(#"{"value":"Course/notes.pdf:stream"}"#.utf8)
+        #expect(throws: RelativePathError.invalid) { try decoder.decode(RelativePath.self, from: invalid) }
+
+        let staging = try RelativePath(internal: ".beepbar/staging/item.partial")
+        let data = try JSONEncoder().encode(staging)
+        #expect(try decoder.decode(RelativePath.self, from: data) == staging)
+    }
+    #endif
+
 }

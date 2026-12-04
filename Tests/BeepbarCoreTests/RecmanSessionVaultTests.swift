@@ -63,7 +63,7 @@ private final class MemoryDisk: Sendable {
                 Issue.record("a held disk operation was never released")
                 break
             }
-            usleep(500)
+            Thread.sleep(forTimeInterval: 0.0005)
         }
         if fails { throw CocoaError(.fileReadUnknown) }
     }

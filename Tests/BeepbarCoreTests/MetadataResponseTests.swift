@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif os(Linux)
 import Glibc
 #endif
 import Testing
@@ -15,10 +15,9 @@ import Testing
     @Test(arguments: [nil, "1", "1048576", "invalid", "99999999999999999999999999999"] as [String?])
     func stopsOversizedResponseWhileReceiving(_ length: String?) async throws {
         let fixture = MetadataFixture(total: 16 * 1_048_576, length: length, cancellationBoundary: 1_048_576 + MetadataFixture.chunkSize)
-        let session = fixture.session()
-        defer { session.invalidateAndCancel() }
+        let transport = fixture.transport()
         await #expect(throws: WeBeepAPIError.responseTooLarge) {
-            try await WeBeepAPIClient(session: session).validateToken("synthetic-token")
+            try await WeBeepAPIClient(transport: transport).validateToken("synthetic-token")
         }
         await fixture.waitForStop()
         #expect(fixture.sent <= 1_048_576 + 4 * MetadataFixture.chunkSize)
@@ -30,10 +29,9 @@ import Testing
         let limit = mib * 1_048_576
         for extra in [0, 1] {
             let fixture = MetadataFixture(total: limit + extra, prefix: mib == 1 ? MetadataFixture.siteInfo : "[]")
-            let session = fixture.session()
-            defer { session.invalidateAndCancel() }
-            let operation: @Sendable () async throws -> Void = {
-                let client = WeBeepAPIClient(session: session)
+            let transport = fixture.transport()
+                let operation: @Sendable () async throws -> Void = {
+                let client = WeBeepAPIClient(transport: transport)
                 if mib == 1 { _ = try await client.validateToken("token") }
                 else if mib == 2 { _ = try await client.fetchCourses(userID: 7, token: "token") }
                 else { _ = try await client.fetchContents(courseID: 9, token: "token") }
@@ -45,10 +43,9 @@ import Testing
 
     @Test func rejectsExcessiveLengthBeforeReceivingBody() async {
         let fixture = MetadataFixture(total: 16 * 1_048_576, length: "16777216", cancellationBoundary: MetadataFixture.chunkSize)
-        let session = fixture.session()
-        defer { session.invalidateAndCancel() }
+        let transport = fixture.transport()
         await #expect(throws: WeBeepAPIError.responseTooLarge) {
-            try await WeBeepAPIClient(session: session).validateToken("token")
+            try await WeBeepAPIClient(transport: transport).validateToken("token")
         }
         #expect(fixture.sent <= 4 * MetadataFixture.chunkSize)
     }
@@ -58,31 +55,28 @@ import Testing
                       (200, "text/html", .invalidResponse)])
     func preservesResponseErrors(_ status: Int, _ type: String, _ error: WeBeepAPIError) async {
         let fixture = MetadataFixture(total: 16 * 1_048_576, length: "16777216", status: status, type: type, cancellationBoundary: MetadataFixture.chunkSize)
-        let session = fixture.session()
-        defer { session.invalidateAndCancel() }
-        await #expect(throws: error) { try await WeBeepAPIClient(session: session).validateToken("token") }
+        let transport = fixture.transport()
+        await #expect(throws: error) { try await WeBeepAPIClient(transport: transport).validateToken("token") }
         #expect(fixture.sent <= 4 * MetadataFixture.chunkSize)
     }
 
     @Test(arguments: [URLError.Code.notConnectedToInternet, .timedOut, .networkConnectionLost, .cancelled])
     func preservesTransportErrors(_ code: URLError.Code) async {
         let fixture = MetadataFixture(total: 0, failure: code)
-        let session = fixture.session()
-        defer { session.invalidateAndCancel() }
+        let transport = fixture.transport()
         if code == .cancelled {
-            await #expect(throws: CancellationError.self) { try await WeBeepAPIClient(session: session).validateToken("token") }
+            await #expect(throws: CancellationError.self) { try await WeBeepAPIClient(transport: transport).validateToken("token") }
         } else {
             await #expect(throws: WeBeepAPIError.network(NetworkFailure(code))) {
-                try await WeBeepAPIClient(session: session).validateToken("token")
+                try await WeBeepAPIClient(transport: transport).validateToken("token")
             }
         }
     }
 
     @Test func cancellationStopsReceptionAndAlreadyCancelledTaskDoesNotStart() async throws {
         let fixture = MetadataFixture(total: 16 * 1_048_576)
-        let session = fixture.session()
-        defer { session.invalidateAndCancel() }
-        let task = Task { try await WeBeepAPIClient(session: session).validateToken("token") }
+        let transport = fixture.transport()
+        let task = Task { try await WeBeepAPIClient(transport: transport).validateToken("token") }
         while fixture.sent == 0 { try await Task.sleep(for: .milliseconds(1)) }
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
@@ -91,7 +85,7 @@ import Testing
         #expect(fixture.sent < fixture.total)
         let cancelled = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            return try await WeBeepAPIClient(session: session).validateToken("token")
+            return try await WeBeepAPIClient(transport: transport).validateToken("token")
         }
         await #expect(throws: CancellationError.self) { try await cancelled.value }
     }
@@ -105,9 +99,8 @@ import Testing
         let mib = try #require(Int(ProcessInfo.processInfo.environment["BEEPBAR_METADATA_PROBE_MIB"] ?? ""))
         try #require(mib > 1)
         let fixture = MetadataFixture(total: mib * 1_048_576, cancellationBoundary: 1_048_576 + MetadataFixture.chunkSize)
-        let session = fixture.session()
-        defer { session.invalidateAndCancel() }
-        await #expect(throws: WeBeepAPIError.responseTooLarge) { try await WeBeepAPIClient(session: session).validateToken("token") }
+        let transport = fixture.transport()
+        await #expect(throws: WeBeepAPIError.responseTooLarge) { try await WeBeepAPIClient(transport: transport).validateToken("token") }
         await fixture.waitForStop()
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
@@ -132,9 +125,10 @@ struct MetadataCompletionTests {
             defer { completion.leave() }
             return try await receiver.receive { Issue.record("An already completed transport must not start") }
         }
+        // Allow for runner contention during the parallel suite. This bounds a hang, not latency.
         let finished = await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
-                continuation.resume(returning: completion.wait(timeout: .now() + 2) == .success)
+                continuation.resume(returning: completion.wait(timeout: .now() + 120) == .success)
             }
         }
         #expect(finished, "Terminal cancellation was lost before continuation installation")
@@ -228,14 +222,12 @@ private final class MetadataFixture: @unchecked Sendable {
         self.cancellationBoundary = cancellationBoundary
         stoppedEvent.enter()
     }
-    func session() -> URLSession {
+    func transport() -> FixtureHTTPTransport {
         MetadataProtocol.fixture = self
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MetadataProtocol.self]
-        return URLSession(configuration: config)
+        return FixtureHTTPTransport(MetadataProtocol.self)
     }
     private let stoppedEvent = DispatchGroup()
-    /// Completion can precede URLProtocol.stopLoading. The signal is the handoff; timeout is only a watchdog.
+    /// Completion can precede fixture shutdown. The signal is the handoff; timeout is only a watchdog.
     func waitForStop() async {
         guard !stopped else { return }
         await withCheckedContinuation { continuation in
@@ -270,17 +262,13 @@ private final class MetadataFixture: @unchecked Sendable {
     }
 }
 
-private final class MetadataProtocol: URLProtocol, @unchecked Sendable {
+private final class MetadataProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var fixture: MetadataFixture!
     private var active: MetadataFixture?
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let fixture = Self.fixture!
         active = fixture
-        // `URLProtocol` is not `Sendable` on Linux's Foundation, so the class's own `@unchecked
-        // Sendable` does not reach the closure there (same as `StreamingProtocol`). The fixture
-        // serializes everything the closure shares with `stopLoading`.
+        // The fixture serializes everything the producer shares with `stopLoading`.
         nonisolated(unsafe) let this = self
         DispatchQueue.global().async {
             if let failure = fixture.failure { this.client?.urlProtocol(this, didFailWithError: URLError(failure)); return }

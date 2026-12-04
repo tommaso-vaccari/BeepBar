@@ -332,7 +332,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private static let frameAutosaveName = "BeepbarConfigurationWindow"
     /// The mockup's window (`.win` in `docs/new-ui/design/app.css`: 1280 × 820 pt), used on the
     /// first launch and whenever no frame is saved (`initialFrame`).
-    nonisolated static let defaultContentSize = NSSize(width: 1280, height: 820)
+    nonisolated static let defaultContentSize = NSSize(width: ShellMetrics.windowWidth, height: ShellMetrics.windowHeight)
     /// The smallest window in which the mockup's whole chrome fits with nothing dropped (owner
     /// decision of 3 Dec 2026, issue #337): the sidebar (`.side`, 232 pt plus 8 pt on each side,
     /// 248 pt) and, in the toolbar (`.tbar`, 12 + 16 pt padding, 8 pt gaps), «Indietro», the
@@ -346,7 +346,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// height keeps the toolbar, a page's action bar and a few rows of its list (the mockup
     /// sets no minimum).
     /// `docs/new-ui/screenshots/wave2/NOTES.md` records the same reasoning and the screenshots.
+    ///
+    /// Both sizes are the whole window: with `.fullSizeContentView` the content view fills the
+    /// frame, title bar included (Codex round 2 P2). `BeepbarShellView` gives SwiftUI the height
+    /// below the toolbar (`toolbarHeight`), so the hosting controller's minimum lands on 600.
     nonisolated static let contentMinSize = NSSize(width: 960, height: 600)
+    /// The unified title bar with its toolbar, which the hosting controller adds as a top safe
+    /// area (52 pt on macOS 14 to 27, measured as `safeAreaInsets.top`).
+    /// `ShellGeometryTests` checks that the window's real minimum is `contentMinSize`.
+    nonisolated static let toolbarHeight: CGFloat = 52
 
     /// Where the window opens. Pure, so every case is tested (`WindowFrameTests`):
     /// - nothing saved (first launch, or a reset): the default size, centred on `mainVisible`
@@ -496,7 +504,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .visible
         window.setContentSize(Self.defaultContentSize)
-        // Content, not frame, size: the frame adds the title bar.
+        // With `.fullSizeContentView` content and frame are the same size, title bar included.
         window.contentMinSize = Self.contentMinSize
         window.isReleasedWhenClosed = false
         // With no initial first responder, AppKit picks the first key view when the window is

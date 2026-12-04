@@ -1026,13 +1026,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
             needsOnboarding = false
             // The new shell's harness (issue #337): the prototype's five courses plus two not synced.
             if ProcessInfo.processInfo.arguments.contains("--shell-preview") {
-                courses = ShellPreview.courses
-                enabledCourseIDs = Set(ShellPreview.courses.prefix(5).map(\.id))
-                courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, $0.displayName) })
-                hasStoredCredential = true
-                accountState = .connected
                 rootURL = FileManager.default.temporaryDirectory
-                setSyncState(.synced(ShellPreview.lastSync))
+                loadShellPreviewSample()
                 return
             }
             // Real Polimi course names ("058167 - NAME [2026-27]", one per line) can be passed in
@@ -1171,6 +1166,18 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func setOperationForTesting(_ operationID: UUID?, task: Task<Void, Never>? = nil) {
         activeOperationID = operationID
         syncTask = task
+    }
+
+    /// The prototype's sample (NAML, AMSC, PC, NMPDE, QP synced; two not; last sync at 10:42), for
+    /// the `--shell-preview` harness and the Xcode `#Preview`s of the boards (#337). Call it only on
+    /// an isolated controller (`--ui-preview` or `init(testRootURL:)`): it sets state, saves nothing.
+    func loadShellPreviewSample() {
+        courses = ShellPreview.courses
+        enabledCourseIDs = Set(ShellPreview.courses.prefix(5).map(\.id))
+        courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, $0.displayName) })
+        hasStoredCredential = true
+        accountState = .connected
+        setSyncState(.synced(ShellPreview.lastSync))
     }
 
     func setSyncStateForTesting(_ state: AppSyncState) {

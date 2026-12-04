@@ -116,6 +116,9 @@ extension BeepbarStyle {
         static let badBackground = ColorToken(light: RGBA(229, 72, 77, 0.11), dark: RGBA(255, 99, 105, 0.16))
         // Window and content surfaces
         static let window = ColorToken(light: RGBA(246, 246, 250, 0.72), dark: RGBA(22, 22, 30, 0.74))
+        /// `.lg`'s glass fill (a gradient in the mockup, white .66 to .44 in light, (86,86,104,.5)
+        /// to (44,44,56,.44) in dark), as one tint: the system glass draws its own light.
+        static let panel = ColorToken(light: .white(0.55), dark: RGBA(65, 65, 80, 0.47))
         static let surface = ColorToken(light: .white(0.62), dark: .white(0.05))
         static let surface2 = ColorToken(light: .white(1), dark: .white(0.08))
         static let field = ColorToken(light: .white(0.9), dark: .white(0.08))

@@ -207,6 +207,20 @@ struct PagesModelTests {
         #expect(ShellSubtitle.activity(changes: 0, pending: 2) == "2 da risolvere")
     }
 
+    /// Home's toolbar subtitle is the mockup's «date · lessons to watch · new files», each count
+    /// only when known and above zero, singular at one. Fails if a part is dropped or reordered,
+    /// if an unknown lesson count reads «0», or if the date loses its weekday.
+    @Test func homeSubtitleSaysTheDateTheLessonsAndTheNewFiles() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let locale = Locale(identifier: "it_IT")
+        let date = Date(timeIntervalSince1970: 1_796_212_800) // Wednesday 2 December 2026, 12:00 UTC
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 27, newFiles: 5, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 27 lezioni da guardare · 5 file nuovi")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 1, newFiles: 1, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 1 lezione da guardare · 1 file nuovo")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: nil, newFiles: 0, locale: locale, calendar: calendar) == "mercoledì 2 dicembre")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 0, newFiles: 2, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 2 file nuovi")
+    }
+
     // MARK: Singular and plural
 
     @Test func oneFileNotUpdatedIsSingularInItalian() {

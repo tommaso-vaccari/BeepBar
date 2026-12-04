@@ -1,0 +1,199 @@
+import Foundation
+import Testing
+@testable import BeepbarApp
+
+/// Proves that the app's design values are the Claude Design source's, not retyped copies
+/// (owner request, #337). It parses `docs/new-ui/design/app.css` (the `.mac` / `.mac.dark`
+/// custom properties and the shell's rules) and the palette in `Prototipo.dc.html`, and compares
+/// them with `BeepbarStyle.Tokens`, `CoursePalette` and `ShellMetrics`. Any drift on either side
+/// fails here: change the CSS first, then the Swift value.
+@Suite struct DesignCSSParityTests {
+    private static let design = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("docs/new-ui/design")
+    private static let css = DesignCSS(try! String(contentsOf: design.appendingPathComponent("app.css"), encoding: .utf8))
+
+    /// Every semantic colour in `.mac` and `.mac.dark`, light and dark. Guards against a token
+    /// edited in Swift (or in the design) without the other.
+    @Test func colourTokensEqualTheMacCustomProperties() throws {
+        let tokens: [(String, ColorToken)] = [
+            ("label", BeepbarStyle.Tokens.label), ("sec", BeepbarStyle.Tokens.secondary), ("ter", BeepbarStyle.Tokens.tertiary),
+            ("hair", BeepbarStyle.Tokens.hair), ("fill", BeepbarStyle.Tokens.fill), ("fill-2", BeepbarStyle.Tokens.fill2),
+            ("sel", BeepbarStyle.Tokens.selection), ("sel-strong", BeepbarStyle.Tokens.selectionStrong),
+            ("accent", BeepbarStyle.Tokens.accent), ("on-accent", BeepbarStyle.Tokens.onAccent), ("focus", BeepbarStyle.Tokens.focus),
+            ("new", BeepbarStyle.Tokens.new), ("new-ink", BeepbarStyle.Tokens.newInk), ("new-bg", BeepbarStyle.Tokens.newBackground),
+            ("ok", BeepbarStyle.Tokens.ok), ("ok-ink", BeepbarStyle.Tokens.okInk), ("ok-bg", BeepbarStyle.Tokens.okBackground),
+            ("warn", BeepbarStyle.Tokens.warn), ("warn-ink", BeepbarStyle.Tokens.warnInk), ("warn-bg", BeepbarStyle.Tokens.warnBackground),
+            ("bad", BeepbarStyle.Tokens.bad), ("bad-ink", BeepbarStyle.Tokens.badInk), ("bad-bg", BeepbarStyle.Tokens.badBackground),
+            ("win", BeepbarStyle.Tokens.window), ("surface", BeepbarStyle.Tokens.surface), ("surface-2", BeepbarStyle.Tokens.surface2),
+            ("field", BeepbarStyle.Tokens.field), ("rim", BeepbarStyle.Tokens.rim), ("scrim", BeepbarStyle.Tokens.scrim),
+            ("row-h", BeepbarStyle.Tokens.rowHover), ("row-s", BeepbarStyle.Tokens.rowSelected),
+        ]
+        for (name, token) in tokens {
+            let light = try #require(Self.css.colour(Self.css.property(name, dark: false)), "--\(name) light")
+            let dark = try #require(Self.css.colour(Self.css.property(name, dark: true)), "--\(name) dark")
+            #expect(Self.same(token.light, light), "--\(name) light: \(token.light) vs \(light)")
+            #expect(Self.same(token.dark, dark), "--\(name) dark: \(token.dark) vs \(dark)")
+        }
+    }
+
+    /// `--glass` is a two-stop gradient; the panel tint is its midpoint. `--drop`'s colour is
+    /// the shadow colour token.
+    @Test func panelTintAndDropComeFromGlassAndDrop() throws {
+        for dark in [false, true] {
+            let stops = Self.css.colours(in: Self.css.property("glass", dark: dark))
+            try #require(stops.count == 2)
+            let mid = stops[0].mixed(0.5, with: stops[1])
+            #expect(Self.same(BeepbarStyle.Tokens.panel.value(for: dark ? .dark : .light), mid), "--glass midpoint, dark \(dark)")
+            let drop = try #require(Self.css.colours(in: Self.css.property("drop", dark: dark)).first)
+            #expect(Self.same(BeepbarStyle.Tokens.drop.value(for: dark ? .dark : .light), drop), "--drop, dark \(dark)")
+        }
+    }
+
+    /// The ten course hues, A (light) and B (dark), in order, from the prototype's `PAL`.
+    @Test func coursePaletteEqualsThePrototype() throws {
+        let html = try String(contentsOf: Self.design.appendingPathComponent("Prototipo.dc.html"), encoding: .utf8)
+        let regex = try NSRegularExpression(pattern: #"\['([^']+)', '(#[0-9A-Fa-f]{6})', '(#[0-9A-Fa-f]{6})'\]"#)
+        let matches = regex.matches(in: html, range: NSRange(html.startIndex..., in: html))
+        let pal = matches.map { m in (1...3).map { String(html[Range(m.range(at: $0), in: html)!]) } }
+        #expect(pal.count == CoursePalette.hues.count)
+        for (hue, entry) in zip(CoursePalette.hues, pal) {
+            #expect(hue.italianName == entry[0])
+            #expect(Self.same(hue.light, try #require(Self.css.colour(entry[1]))), "\(entry[0]) A")
+            #expect(Self.same(hue.dark, try #require(Self.css.colour(entry[2]))), "\(entry[0]) B")
+        }
+    }
+
+    /// The window, the sidebar panel and its rows, badges, tiles, footer, toolbar buttons and the
+    /// course badge. Each line names the rule and property the Swift value must equal.
+    @Test func shellMetricsEqualTheShellRules() throws {
+        let checks: [(String, String, CGFloat)] = [
+            (".win", "width", ShellMetrics.windowWidth), (".win", "height", ShellMetrics.windowHeight),
+            (".side", "left", ShellMetrics.panelInset), (".side", "top", ShellMetrics.panelInset), (".side", "bottom", ShellMetrics.panelInset),
+            (".side", "width", ShellMetrics.panelWidth), (".side", "border-radius", ShellMetrics.panelRadius),
+            (".main", "left", ShellMetrics.columnWidth),
+            (".it", "gap", ShellMetrics.rowGap), (".it .n", "font-size", ShellMetrics.rowCountSize),
+            (".sh", "font-size", ShellMetrics.sectionHeaderSize),
+            (".bdg", "height", ShellMetrics.badgeSize), (".bdg", "min-width", ShellMetrics.badgeSize),
+            (".bdg", "font-size", ShellMetrics.badgeTextSize),
+            (".th", "width", ShellMetrics.tileSize), (".th", "border-radius", ShellMetrics.tileRadius),
+            (".acct", "gap", ShellMetrics.footerGap),
+            (".av", "width", ShellMetrics.avatarSize), (".av", "font-size", ShellMetrics.avatarTextSize),
+            (".who b", "font-size", ShellMetrics.accountNameSize), (".who small", "font-size", ShellMetrics.accountLineSize),
+            (".dot", "width", ShellMetrics.dotSize),
+            (".tbb", "height", ShellMetrics.toolbarButtonSize), (".stt", "font-size", ShellMetrics.syncLineSize),
+            (".cab", "height", ShellMetrics.courseBadgeHeight), (".cab", "min-width", ShellMetrics.courseBadgeMinWidth),
+            (".cab", "border-radius", ShellMetrics.courseBadgeRadius), (".cab", "font-size", ShellMetrics.courseBadgeTextSize),
+        ]
+        for (rule, property, value) in checks {
+            let css = try #require(Self.css.length(Self.css.declaration(rule, property)), "\(rule) { \(property) }")
+            #expect(css == value, "\(rule) { \(property) }: CSS \(css), Swift \(value)")
+        }
+        // Shorthands: `.bdg { padding: 0 5px }`, `.acct { padding: 8px 4px 0 }`.
+        #expect(Self.css.lengths(Self.css.declaration(".bdg", "padding")) == [0, ShellMetrics.badgePadding])
+        #expect(Self.css.lengths(Self.css.declaration(".acct", "padding")) == [ShellMetrics.footerTopPadding, ShellMetrics.footerSidePadding, 0])
+        // The window size the controller opens with is the same `.win` size.
+        #expect(ConfigurationWindowController.defaultContentSize == NSSize(width: ShellMetrics.windowWidth, height: ShellMetrics.windowHeight))
+        #expect(ShellSidebar.columnWidth == ShellMetrics.columnWidth)
+    }
+
+    /// The fixed colours of the shell: badge inks and the avatar gradient.
+    @Test func shellColoursEqualTheShellRules() throws {
+        #expect(Self.same(ShellMetrics.badgeWarningInk, try #require(Self.css.colour(Self.css.declaration(".bdg.w", "color")))))
+        #expect(Self.same(ShellMetrics.badgeNewInkDark, try #require(Self.css.colour(Self.css.declaration(".mac.dark .bdg.n", "color")))))
+        let avatar = Self.css.colours(in: Self.css.declaration(".av", "background"))
+        #expect(avatar.count == 2)
+        #expect(Self.same(ShellMetrics.avatarTop, avatar.first ?? RGBA(0, 0, 0, 0)))
+        #expect(Self.same(ShellMetrics.avatarBottom, avatar.last ?? RGBA(0, 0, 0, 0)))
+    }
+
+    /// The parser itself: a value it cannot read must fail, not pass as "equal to nothing".
+    @Test func theParserReadsWhatItClaims() {
+        let css = DesignCSS(".a{width:12px;background:linear-gradient(1deg,#fff,rgba(1,2,3,.5))}\n.mac{--x:#0a7aff}\n.mac.dark{--x:rgba(59,155,255,.2)}")
+        #expect(css.length(css.declaration(".a", "width")) == 12)
+        #expect(css.colours(in: css.declaration(".a", "background")) == [RGBA(255, 255, 255), RGBA(1, 2, 3, 0.5)])
+        #expect(css.colour(css.property("x", dark: false)) == RGBA(hex: 0x0a7aff))
+        #expect(css.colour(css.property("x", dark: true)) == RGBA(59, 155, 255, 0.2))
+        #expect(css.declaration(".missing", "width") == nil)
+        #expect(css.colour("nonsense") == nil)
+    }
+
+    private static func same(_ a: RGBA, _ b: RGBA) -> Bool {
+        abs(a.red - b.red) < 0.002 && abs(a.green - b.green) < 0.002 && abs(a.blue - b.blue) < 0.002 && abs(a.alpha - b.alpha) < 0.002
+    }
+}
+
+/// A minimal reader for the design's flat CSS: rules are `selector{decl;decl}` at the start of a
+/// line, values are `px` lengths, `#rrggbb` or `rgba(...)`. Enough for app.css; not a general parser.
+private struct DesignCSS {
+    /// Selector to declarations; repeated rules (`.mac` appears twice) are merged in order.
+    private var rules: [String: [String: String]] = [:]
+
+    init(_ source: String) {
+        var text = source
+        while let open = text.range(of: "/*"), let close = text.range(of: "*/", range: open.upperBound..<text.endIndex) {
+            text.removeSubrange(open.lowerBound..<close.upperBound)
+        }
+        var rest = Substring(text)
+        while let brace = rest.firstIndex(of: "{"), let end = rest[brace...].firstIndex(of: "}") {
+            let selectors = rest[..<brace].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(["}"]))
+            let body = rest[rest.index(after: brace)..<end]
+            var declarations: [String: String] = [:]
+            for part in Self.split(String(body)) {
+                guard let colon = part.firstIndex(of: ":") else { continue }
+                declarations[part[..<colon].trimmingCharacters(in: .whitespacesAndNewlines)] =
+                    part[part.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            // `@keyframes` and `@media` nest braces: their first inner rule is misread and their closing
+            // brace is trimmed off the next selector. The shell rules read here are all top level.
+            for selector in selectors.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !selector.hasPrefix("@") {
+                rules[selector, default: [:]].merge(declarations) { _, new in new }
+            }
+            rest = rest[rest.index(after: end)...]
+        }
+    }
+
+    /// Splits on `;` outside parentheses (gradients contain commas and parentheses).
+    private static func split(_ body: String) -> [String] {
+        var parts: [String] = [], current = "", depth = 0
+        for character in body {
+            if character == "(" { depth += 1 } else if character == ")" { depth -= 1 }
+            if character == ";" && depth == 0 { parts.append(current); current = "" } else { current.append(character) }
+        }
+        parts.append(current)
+        return parts
+    }
+
+    func declaration(_ selector: String, _ property: String) -> String? { rules[selector]?[property] }
+    func property(_ name: String, dark: Bool) -> String? { declaration(dark ? ".mac.dark" : ".mac", "--\(name)") }
+
+    func length(_ value: String?) -> CGFloat? {
+        guard let value, value.hasSuffix("px"), let number = Double(value.dropLast(2)) else { return nil }
+        return CGFloat(number)
+    }
+
+    func lengths(_ value: String?) -> [CGFloat] {
+        (value ?? "").split(separator: " ").compactMap { $0 == "0" ? 0 : length(String($0)) }
+    }
+
+    func colour(_ value: String?) -> RGBA? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("#"), trimmed.count == 4 { return colour("#" + trimmed.dropFirst().map { "\($0)\($0)" }.joined()) }
+        if trimmed.hasPrefix("#"), trimmed.count == 7, let hex = UInt32(trimmed.dropFirst(), radix: 16) { return RGBA(hex: hex) }
+        if trimmed.hasPrefix("rgba("), trimmed.hasSuffix(")") {
+            let numbers = trimmed.dropFirst(5).dropLast().split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            return numbers.count == 4 ? RGBA(numbers[0], numbers[1], numbers[2], numbers[3]) : nil
+        }
+        return nil
+    }
+
+    /// Every `#rrggbb` and `rgba(...)` in a value, in order (gradient stops, shadow colours).
+    func colours(in value: String?) -> [RGBA] {
+        guard let value else { return [] }
+        let regex = try! NSRegularExpression(pattern: #"#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})\b|rgba\([^)]*\)"#)
+        return regex.matches(in: value, range: NSRange(value.startIndex..., in: value)).compactMap { match in
+            colour(String(value[Range(match.range, in: value)!]))
+        }
+    }
+}

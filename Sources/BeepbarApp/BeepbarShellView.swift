@@ -37,7 +37,13 @@ struct BeepbarShellView: View {
             } detail: {
                 detail
             }
-            .frame(minWidth: ConfigurationWindowController.contentMinSize.width, minHeight: ConfigurationWindowController.contentMinSize.height)
+            // The SwiftUI minimum is the window's below the toolbar: the hosting controller adds
+            // the title bar's safe area to it (`sizingOptions = [.minSize]`), so the whole
+            // window's minimum is `contentMinSize` (Codex round 2 P2: it measured 960 × 652).
+            .frame(minWidth: ConfigurationWindowController.contentMinSize.width,
+                   minHeight: ConfigurationWindowController.contentMinSize.height - ConfigurationWindowController.toolbarHeight)
+            // The window's own translucent background (`--win`); the sidebar panel floats on it.
+            .background { ShellWindowBackground() }
             .searchable(text: $router.searchQuery, placement: .toolbar, prompt: ShellRouter.searchPrompt(for: shownPage, showsRecordings: showsRecordings, recordingsDestination: recordings.study.destination))
             .environment(\.shellSearchQuery, $router.searchQuery)
             .background { shortcuts }
@@ -101,8 +107,8 @@ struct BeepbarShellView: View {
         case .watchlist: return nil
         case .course where showsRecordings: return nil
         case .home:
-            let enabled = authentication.courses.reduce(0) { $0 + (authentication.isCourseEnabled($1) ? 1 : 0) }
-            return CoursesTableModel.subtitle(enabled: enabled, total: authentication.courses.count, root: authentication.rootURL.map(CoursesTableModel.displayPath(of:)))
+            return ShellSubtitle.home(date: Date(), lessonsToWatch: lessonsToWatch, newFiles: authentication.lastSyncSummary?.added ?? 0,
+                                      locale: BeepbarStyle.locale, calendar: .current)
         case .news:
             return ShellSubtitle.activity(changes: ActivityTableModel.changeCount(authentication.lastSyncSummary),
                                           pending: ShellLiveState.pendingChoices(authentication))
@@ -110,6 +116,16 @@ struct BeepbarShellView: View {
             return CourseAbbreviation.make(authentication.courses.first { $0.id == id }?.displayName ?? "")
         default: return ""
         }
+    }
+
+    /// The lessons left in the synced courses, from the stored watch summaries; `nil` while
+    /// Recordings is off or no summary has been read yet, so Home never claims «0 da guardare».
+    private var lessonsToWatch: Int? {
+        guard showsRecordings else { return nil }
+        let keys = authentication.courses.filter { syncedIDs.contains($0.id) }.compactMap(RecmanCourseKey.init(course:))
+        let summaries = keys.compactMap { authentication.watchSummaries[$0] }
+        guard !summaries.isEmpty else { return nil }
+        return summaries.reduce(0) { $0 + max(0, $1.total - $1.done) }
     }
 
     // MARK: Toolbar
@@ -142,7 +158,7 @@ struct BeepbarShellView: View {
         ToolbarItem(placement: .primaryAction) {
             let presentation = presentation
             HStack(spacing: 7) {
-                ShellSyncLine(presentation: presentation, fontSize: 12)
+                ShellSyncLine(presentation: presentation, fontSize: ShellMetrics.syncLineSize)
                     .fixedSize()
                 if presentation.showsStop {
                     Button { perform(.stopSync) } label: { Image(systemName: "stop.fill") }
@@ -158,6 +174,11 @@ struct BeepbarShellView: View {
             .buttonStyle(.borderless)
             .padding(.leading, 10)
             .padding(.trailing, 4)
+        }
+        // Its own glass circle, as the mockup's: without the spacer macOS 26 groups it into the
+        // sync state's capsule.
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
         }
         ToolbarItem(placement: .primaryAction) {
             Button { perform(.shortcuts) } label: { Image(systemName: "keyboard") }

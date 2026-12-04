@@ -75,6 +75,9 @@ import BeepbarCore
                     try? await Task.sleep(for: .milliseconds(1500))
                 }
                 try? await Task.sleep(for: .milliseconds(300))
+                // The window's real minimum (what a user's drag stops at), to check it against
+                // `contentMinSize` in the screenshots' notes.
+                fputs("shell-preview-minimum \(Int(window.contentMinSize.width))x\(Int(window.contentMinSize.height)) frame \(Int(window.frame.width))x\(Int(window.frame.height))\n", stderr)
                 fputs("shell-preview-window \(window.windowNumber)\n", stderr)
             }
         }
@@ -84,9 +87,7 @@ import BeepbarCore
     /// The app menus as `ShellMenuCatalog` lists them, on a course page with the player open, so
     /// every menu shows its items and their enabled state side by side.
     private static func showMenus(_ authentication: WeBeepAuthenticationController) {
-        let synced = ShellLiveState.groups(authentication).synced
-        let context = MenuCommandContext(hasWindow: true, page: .course(101), courses: synced, canSynchronize: true, hasRoot: true,
-                                         showsRecordings: true, canAddWebexLesson: true, isPlayerOpen: true, canGoBack: true)
+        let context = menuContext(authentication)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1260, height: 760), styleMask: [.titled, .closable],
                               backing: .buffered, defer: false)
         window.title = tr("Menu dell'app", "App menus")
@@ -100,15 +101,66 @@ import BeepbarCore
     }
 
     private static var menusWindow: NSWindow?
+
+    /// A course page with the player open, so every menu shows its items and their enabled state.
+    static func menuContext(_ authentication: WeBeepAuthenticationController) -> MenuCommandContext {
+        MenuCommandContext(hasWindow: true, page: .course(101), courses: ShellLiveState.groups(authentication).synced, canSynchronize: true,
+                           hasRoot: true, showsRecordings: true, canAddWebexLesson: true, isPlayerOpen: true, canGoBack: true)
+    }
+
+    /// An isolated controller with the prototype's sample, for the Xcode `#Preview`s: a throwaway
+    /// root, defaults and Recordings folder (`init(testRootURL:)`), and a credential vault that
+    /// reads and writes nothing, so a canvas render never sees the installed app's token or data.
+    static func sampleController() -> WeBeepAuthenticationController {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-preview-\(UUID().uuidString)", isDirectory: true)
+        let controller = WeBeepAuthenticationController(
+            testRootURL: root,
+            credentialVault: CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in }))
+        controller.loadShellPreviewSample()
+        return controller
+    }
+
+    /// The window's content as a board shows it: the shell on `page` at the `.win` size.
+    static func board(_ page: ShellPage, shortcuts: Bool = false) -> some View {
+        let controller = sampleController()
+        let router = ShellRouter()
+        router.go(page)
+        router.showsShortcuts = shortcuts
+        return BeepbarShellView(authentication: controller, recordings: controller.recordings, router: router)
+            .frame(width: ShellMetrics.windowWidth, height: ShellMetrics.windowHeight)
+    }
+
+    /// One app menu as the board draws it.
+    static func menuBoard(_ menu: ShellMenuID) -> some View {
+        MenusPreview(context: menuContext(sampleController()), menus: [menu]).frame(width: 220)
+    }
 }
+
+// One preview per board of the shell slice (#337), light and dark, with the prototype's sample.
+// Compare each with `docs/new-ui/design/boards/<Board>.webp` in the Xcode canvas. DEBUG only, so
+// the Release build has none of this. The harness (`--shell-preview`) stays the screenshot source.
+#Preview("AppHome") { ShellPreview.board(.home).preferredColorScheme(.light) }
+#Preview("AppHomeDark") { ShellPreview.board(.home).preferredColorScheme(.dark) }
+#Preview("AppCourse") { ShellPreview.board(.course(101)).preferredColorScheme(.light) }
+#Preview("AppCourseDark") { ShellPreview.board(.course(101)).preferredColorScheme(.dark) }
+#Preview("AppMenuLesson") { ShellPreview.menuBoard(.lesson).preferredColorScheme(.light) }
+#Preview("AppMenuLesson dark") { ShellPreview.menuBoard(.lesson).preferredColorScheme(.dark) }
+#Preview("AppMenuView") { ShellPreview.menuBoard(.view).preferredColorScheme(.light) }
+#Preview("AppMenuView dark") { ShellPreview.menuBoard(.view).preferredColorScheme(.dark) }
+#Preview("AppMenuFile") { ShellPreview.menuBoard(.file).preferredColorScheme(.light) }
+#Preview("AppMenuFile dark") { ShellPreview.menuBoard(.file).preferredColorScheme(.dark) }
+#Preview("AppShortcuts") { ShortcutsSheet().preferredColorScheme(.light) }
+#Preview("AppShortcutsDark") { ShortcutsSheet().preferredColorScheme(.dark) }
 
 /// Every app menu as a column: titles, shortcuts, checkmarks, headers, disabled items greyed.
 private struct MenusPreview: View {
     let context: MenuCommandContext
+    /// All menus side by side (the harness), or the one a board shows (the `#Preview`s).
+    var menus: [ShellMenuID] = ShellMenuID.allCases
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            ForEach(ShellMenuID.allCases) { menu in
+            ForEach(menus) { menu in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(menu.title).font(.system(size: 13, weight: .bold)).padding(.bottom, 4)
                     ForEach(ShellMenuCatalog.entries(menu, context: context)) { entry in

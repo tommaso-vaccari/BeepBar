@@ -362,7 +362,9 @@ struct ShellNavigationTests {
         let (window, router, _, root) = try open()
         defer { window.close(); try? FileManager.default.removeItem(at: root) }
         #expect(window.title == "Home")
-        #expect(window.subtitle.hasPrefix("1 su 12 corsi sincronizzati"), "the subtitle counts the syncing courses: \(window.subtitle)")
+        // The mockup's Home subtitle: today's date (nothing synced or watched to count here).
+        let today = ShellSubtitle.home(date: Date(), lessonsToWatch: nil, newFiles: 0, locale: BeepbarStyle.locale, calendar: .current)
+        #expect(window.subtitle == today, "the subtitle says today's date: \(window.subtitle)")
         #expect(window.toolbar != nil, "the hosted window needs a real toolbar for the title, items and search")
         #expect(window.toolbarStyle == .unified)
         router.go(.news)
@@ -374,7 +376,7 @@ struct ShellNavigationTests {
     /// the glass and the SF Symbols of that footer are not captured by `cacheDisplay`, so the
     /// screenshot cannot show the gear and the chevron; this proves the controls through the
     /// sidebar column's key-view proxies SwiftUI creates for each control (an account menu wider
-    /// than 100 pt and the 30 pt gear, same row; the proxies' own y is not the drawn position, so
+    /// than 100 pt and the 28 pt gear, same row; the proxies' own y is not the drawn position, so
     /// "at the bottom" is not asserted). The chevron is an image
     /// inside the account control's label and is NOT separately provable offscreen (stated in the
     /// report). Matching on `KeyViewProxy` is deliberate and fragile to a SwiftUI rename: the
@@ -393,7 +395,7 @@ struct ShellNavigationTests {
         let proxies = views(column) { String(describing: type(of: $0)) == "KeyViewProxy" }
         let menu = try #require(proxies.first { $0.frame.width > 100 && abs($0.frame.height - 30) < 2 },
                                 "the account menu control is missing from the footer")
-        let gear = try #require(proxies.first { abs($0.frame.width - 30) < 2 && abs($0.frame.height - 30) < 2 },
+        let gear = try #require(proxies.first { abs($0.frame.width - 28) < 2 && abs($0.frame.height - 28) < 2 },
                                 "the settings gear is missing from the footer")
         #expect(abs(menu.frame.midY - gear.frame.midY) < 2, "menu and gear share a row")
         #expect(gear.frame.minX > menu.frame.maxX, "the gear sits after the account menu")

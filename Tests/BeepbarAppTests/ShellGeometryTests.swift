@@ -200,7 +200,11 @@ extension ProbeHostedUI {
                 let splitFrame = split.splitView.convert(split.splitView.bounds, to: host)
                 #expect(splitFrame == host.bounds, "\(title): split frame \(splitFrame), host bounds \(host.bounds)")
                 #expect(shell.window.contentMinSize.width == ConfigurationWindowController.contentMinSize.width)
-                #expect(shell.window.contentMinSize.height - host.safeAreaInsets.top == ConfigurationWindowController.contentMinSize.height)
+                // The whole window's minimum is `contentMinSize` (frame and content are the same
+                // size with `.fullSizeContentView`), not 600 below a 52 pt toolbar (Codex round 2 P2).
+                #expect(shell.window.contentMinSize.height == ConfigurationWindowController.contentMinSize.height, "\(title): minimum \(shell.window.contentMinSize)")
+                #expect(host.safeAreaInsets.top == ConfigurationWindowController.toolbarHeight, "\(title): toolbar \(host.safeAreaInsets.top)")
+                #expect(shell.window.frameRect(forContentRect: NSRect(origin: .zero, size: ConfigurationWindowController.contentMinSize)).size == ConfigurationWindowController.contentMinSize)
                 #expect(abs(host.frame.width - shell.window.frame.width) <= 1)
                 if let prompt {
                     let search = try #require(shell.search, "\(title) should show \(prompt) at \(shell.window.frame.width) pt")
@@ -281,11 +285,33 @@ extension ProbeHostedUI {
             #expect(narrowTotal <= narrowPane + 0.5, "columns \(narrow) + spacing = \(narrowTotal) pt in a \(narrowPane) pt pane")
         }
 
+        /// «Non sincronizzati» is listed open, as in the mockup: its courses are drawn without
+        /// any click (owner fidelity pass, #337). Fails if the section goes back to folded
+        /// («Non sincronizzati 2») or stops listing its courses.
+        @Test(.timeLimit(.minutes(1))) func unsyncedCoursesAreListedOpen() async throws {
+            var drawn: [String] = []
+            RecordingsPageProbes.sidebarRow = { name, _ in drawn.append(name) }
+            defer { RecordingsPageProbes.sidebarRow = nil }
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let unsynced = ShellLiveState.groups(shell.authentication).unsynced
+            let first = try #require(unsynced.first, "the fixture has courses that are not synced")
+            try await shell.settle { drawn.contains(first.abbreviation) }
+            #expect(drawn.contains(first.abbreviation), "drew \(Set(drawn).sorted().prefix(8))")
+        }
+
         /// The Watchlist is the same table: a Course column instead of Type, lesson rows of 32 pt,
         /// and the toolbar search of layer 1 still present.
+        ///
+        /// The Course column only exists in a roomy pane (≥ `RecordingsTableMetrics.roomyPaneWidth`):
+        /// a narrow pane builds the five-column table by design. The test used to inherit whatever
+        /// width the window came up with, so a run whose pane was narrow failed on «Corso» at both
+        /// the wave 1 tip and wave 2 (reproduced at 980 pt on 4b197f4 and 8d22c2d, #337). It now
+        /// sets the default size itself and checks the narrow table too.
         @Test(.timeLimit(.minutes(2))) func watchlistTableUsesTheSameRowsWithACourseColumn() async throws {
             let shell = try await MeasuredShell()
             defer { shell.close() }
+            shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             let authentication = shell.authentication
             let course = try #require(authentication.courses.first)
             let key = try #require(RecmanCourseKey(course: course))
@@ -295,7 +321,7 @@ extension ProbeHostedUI {
             let lesson = try #require(authentication.recordings.listing(for: key)?.recordings?.first)
             authentication.recordings.toggleWatchlist(lesson, courseName: RecordingsPresentation.courseName(course))
             authentication.recordings.selectDestination(.watchlist)
-            try await shell.settle { shell.window.title == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 2 }
+            try await shell.settle { shell.window.title == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 2 && shell.detailTable()?.tableColumns.count == 7 }
             try await Task.sleep(for: .milliseconds(150))
             let table = try #require(shell.detailTable())
             #expect(table.tableColumns.map { $0.title } .contains("Corso"), "titles \(table.tableColumns.map(\.title))")
@@ -306,6 +332,11 @@ extension ProbeHostedUI {
             // settle on it too, or a slow run reads the field before the Watchlist's prompt lands.
             try await shell.settle { shell.search?.placeholderString == "Cerca lezioni o corsi" }
             #expect(shell.search?.placeholderString == "Cerca lezioni o corsi")
+            // At the minimum the pane is narrow: the five-column table, without Course or Type.
+            shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
+            try await shell.settle { shell.detailTable()?.tableColumns.count == 5 }
+            let narrow = try #require(shell.detailTable()).tableColumns.map(\.title)
+            #expect(narrow.count == 5 && !narrow.contains("Corso") && !narrow.contains("Tipo"), "titles \(narrow)")
         }
 
         /// A search with no match shows the system empty state in the detail, not an empty table,

@@ -22,7 +22,7 @@ extension View {
 struct StatusDot: View {
     let token: ColorToken
     var body: some View {
-        Circle().fill(token.color).frame(width: 6, height: 6).accessibilityHidden(true)
+        Circle().fill(token.color).frame(width: ShellMetrics.dotSize, height: ShellMetrics.dotSize).accessibilityHidden(true)
     }
 }
 
@@ -252,13 +252,13 @@ struct CountBadge: View {
     var body: some View {
         let background = (style == .new ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.warn).color
         // `.bdg.w` is dark brown on amber, `.bdg.n` white on blue (near-black on the lighter dark blue).
-        let ink: Color = style == .new ? (scheme == .dark ? RGBA(hex: 0x06162B).color : .white) : RGBA(hex: 0x2A1A00).color
+        let ink: Color = style == .new ? (scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white) : ShellMetrics.badgeWarningInk.color
         Text("\(count)")
-            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .semibold))
+            .font(BeepbarStyle.font(ShellMetrics.badgeTextSize, .semibold))
             .monospacedDigit()
             .foregroundStyle(ink)
-            .padding(.horizontal, 5)
-            .frame(minWidth: 18, minHeight: 18)
+            .padding(.horizontal, ShellMetrics.badgePadding)
+            .frame(minWidth: ShellMetrics.badgeSize, minHeight: ShellMetrics.badgeSize)
             .background(background, in: Capsule())
     }
 }
@@ -469,7 +469,7 @@ struct CourseAbbreviationBadge: View {
     var body: some View {
         let hue = CoursePalette.hues[hueIndex]
         Text(text)
-            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.badge, .bold))
+            .font(BeepbarStyle.font(ShellMetrics.courseBadgeTextSize, .bold))
             .tracking(0.2)
             .foregroundStyle(hue.badgeInk(for: scheme).color)
             // Whole, never «N…» in a narrow column: the chip grows past its 50 pt minimum
@@ -477,8 +477,8 @@ struct CourseAbbreviationBadge: View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
-            .frame(minWidth: 50, minHeight: 18)
-            .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.tiny, style: .continuous))
+            .frame(minWidth: ShellMetrics.courseBadgeMinWidth, minHeight: ShellMetrics.courseBadgeHeight)
+            .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: ShellMetrics.courseBadgeRadius, style: .continuous))
             .accessibilityHidden(true)
     }
 }

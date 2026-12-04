@@ -56,9 +56,15 @@ import BeepbarCore
     }
 }
 
-/// The window's sidebar (spec §3, mockup `.sb`): Home, Watchlist and Novità, the synced courses
-/// with their colour and short name, «Non sincronizzati», and a footer with the sync state, the
-/// account and the gear that opens Settings (its own window, ⌘,).
+/// The window's sidebar (spec §3, mockup `.side`): Home, Watchlist and Novità, the synced courses
+/// with their tile and short name, «Non sincronizzati» listed open, and the account footer with
+/// the sync state and the gear that opens Settings (its own window, ⌘,).
+///
+/// It is drawn as the mockup's floating panel: a 232 pt glass panel inset 8 pt from the window's
+/// edges (`.side`: left/top/bottom 8, radius 16, padding 10 8 8), over the window's own
+/// background (`ShellWindowBackground`). The system sidebar of macOS 26-27 is flush with the
+/// window edge, so the panel is ours: the column's background is replaced by the window
+/// background plus the panel (`ShellSidebarPanel`), and the list draws no background of its own.
 ///
 /// A click goes through `open`, the same path as the ⌘-digit keys and the Vista menu.
 struct ShellSidebar: View {
@@ -68,8 +74,11 @@ struct ShellSidebar: View {
     let open: (ShellPage) -> Void
     let openSettings: () -> Void
     let requestSignOut: () -> Void
-    /// Shown or hidden by its header; closed by default, as in the mockup.
-    @State private var showsUnsynced = false
+
+    /// The column: the panel's 232 pt plus 8 pt of window on each side (`.main` starts at 248).
+    nonisolated static let columnWidth: CGFloat = ShellMetrics.columnWidth
+    /// The window margin around the panel (`.side` left/top/bottom).
+    nonisolated static let panelInset: CGFloat = ShellMetrics.panelInset
 
     private var showsRecordings: Bool { recordings.isEnabled }
 
@@ -87,20 +96,24 @@ struct ShellSidebar: View {
         List(selection: Binding<ShellPage?>(get: { shown }, set: { if let page = $0 { open(page) } })) {
             Section {
                 ForEach(ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings }, id: \.self) { page in
-                    SidebarPageRow(page: page, badge: badge(for: page))
+                    SidebarPageRow(page: page, counts: counts(for: page))
                         .tag(page)
                 }
             }
-            Section(tr("Corsi", "Courses")) {
+            Section {
                 ForEach(groups.synced) { course in
                     SidebarCourseRow(course: course, shortcut: shortcuts[course.id])
                         .equatable()
                         .tag(ShellPage.course(course.id))
                         .contextMenu { CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router) }
                 }
+            } header: {
+                SidebarSectionHeader(title: tr("Corsi", "Courses"))
             }
+            // Listed open, as in the mockup: two or three courses the user can turn on, not a
+            // folded «Non sincronizzati 2» line they have to discover (owner fidelity pass, #337).
             if !groups.unsynced.isEmpty {
-                Section(isExpanded: $showsUnsynced) {
+                Section {
                     ForEach(groups.unsynced) { course in
                         SidebarCourseRow(course: course, shortcut: nil, dimmed: true)
                             .equatable()
@@ -108,40 +121,110 @@ struct ShellSidebar: View {
                             .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
                     }
                 } header: {
-                    Text(tr("Non sincronizzati", "Not synced")) + Text(" \(groups.unsynced.count)").foregroundStyle(.tertiary)
+                    SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
                 }
             }
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
+        .scrollContentBackground(.hidden)
+        // The rows sit inside the panel: its 8 pt from the window plus its own 8 pt padding,
+        // less the list's own row inset.
+        .padding(.horizontal, ShellSidebar.panelInset - 2)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             AccountFooter(authentication: authentication, recordings: recordings, router: router, openSettings: openSettings, requestSignOut: requestSignOut)
+                .padding(EdgeInsets(top: 0, leading: ShellSidebar.panelInset * 2, bottom: ShellSidebar.panelInset * 2, trailing: ShellSidebar.panelInset * 2))
         }
+        .background { ShellSidebarPanel() }
+        .navigationSplitViewColumnWidth(min: Self.columnWidth, ideal: Self.columnWidth, max: 320)
         .onAppear { if showsRecordings { authentication.seedWatchSummariesIfNeeded() } }
         .onChange(of: showsRecordings) { _, on in if on { authentication.seedWatchSummariesIfNeeded() } }
     }
 
-    private func badge(for page: ShellPage) -> Int {
+    /// The counts beside a fixed page: the Watchlist's lessons; Novità's choices to resolve
+    /// (amber, `.bdg.w`) and its changes of the last sync (plain count), as the mockup's «3 9».
+    private func counts(for page: ShellPage) -> SidebarPageRow.Counts {
         switch page {
         case .watchlist:
-            return recordings.watchlistCount(visibleCourseIDs: authentication.enabledCourseIDs)
+            return .init(plain: recordings.watchlistCount(visibleCourseIDs: authentication.enabledCourseIDs))
         case .news:
-            return ActivityTableModel.changeCount(authentication.lastSyncSummary) + ShellLiveState.pendingChoices(authentication)
-        default: return 0
+            return .init(plain: ActivityTableModel.changeCount(authentication.lastSyncSummary),
+                         warning: ShellLiveState.pendingChoices(authentication))
+        default: return .init()
         }
     }
 }
 
-/// Home, Watchlist or Novità, with its symbol and count.
+/// The window's background (`--win` over a behind-window blur, `.win` in app.css): the panel
+/// floats over it and it shows around the panel and under the toolbar. One recipe on every
+/// macOS: the system's behind-window material, tinted with `--win` (translucent white or ink).
+/// macOS has no public way to give a window the mockup's backdrop-filter, and this is the
+/// closest the system draws on 14-15 and on 26-27 alike.
+struct ShellWindowBackground: View {
+    var body: some View {
+        ZStack {
+            BehindWindowMaterial()
+            BeepbarStyle.Tokens.window.color
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+/// `NSVisualEffectView` blending behind the window: what makes the window translucent.
+private struct BehindWindowMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .underWindowBackground
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+/// The sidebar column's background: the window background (covering the system sidebar
+/// material) and the floating glass panel inset 8 pt from the window edges, radius 16.
+/// Liquid Glass tinted with `.lg`'s fill on macOS 26 and later; on 14-15 the same fill over
+/// the thin material, with the rim and shadow (`GlassChrome`, `.panel`).
+private struct ShellSidebarPanel: View {
+    var body: some View {
+        ZStack {
+            ShellWindowBackground()
+            Color.clear
+                .beepbarGlass(.radius(ShellMetrics.panelRadius), kind: .panel)
+                .padding(ShellSidebar.panelInset)
+                .ignoresSafeArea()
+        }
+    }
+}
+
+/// A section title (`.sh`): 11 pt semibold, secondary.
+private struct SidebarSectionHeader: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.system(size: ShellMetrics.sectionHeaderSize, weight: .semibold))
+            .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+    }
+}
+
+/// Home, Watchlist or Novità (`.it`): its symbol, its name and its counts.
 private struct SidebarPageRow: View {
+    /// A plain count (`.n`, 11 pt secondary) and an amber badge for what needs a choice (`.bdg.w`).
+    struct Counts: Equatable {
+        var plain = 0
+        var warning = 0
+    }
+
     let page: ShellPage
-    let badge: Int
+    let counts: Counts
 
     private var symbol: String {
         switch page {
         case .home: "house"
         case .watchlist: "bookmark"
-        case .news: "sparkles"
+        case .news: "tray"
         default: "folder"
         }
     }
@@ -155,14 +238,88 @@ private struct SidebarPageRow: View {
     }
 
     var body: some View {
-        Label(page.title, systemImage: symbol)
-            .badge(badge)
-            .help("\(page.title) (⌘\(digit))")
+        HStack(spacing: ShellMetrics.rowGap) {
+            // Monochrome, as the mockup's `.it .ic`: the sidebar would otherwise tint it with the
+            // accent colour.
+            Label {
+                Text(page.title)
+            } icon: {
+                Image(systemName: symbol).foregroundStyle(BeepbarStyle.Tokens.label.color)
+            }
+            Spacer(minLength: 4)
+            if counts.warning > 0 { CountBadge(count: counts.warning, style: .warning) }
+            if counts.plain > 0 {
+                Text("\(counts.plain)")
+                    .font(.system(size: ShellMetrics.rowCountSize))
+                    .monospacedDigit()
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            }
+        }
+        .frame(minHeight: SidebarMetrics.rowContentHeight)
+        .help("\(page.title) (⌘\(digit))")
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// A course: its coloured tile with the short name, the full name in the tooltip, and the new
-/// files of the last sync as its badge (hidden at 0).
+/// The row height of the mockup's `.it` (32 pt), as content height inside the sidebar list's
+/// own row padding (measured: 24 pt of content gives 32 pt rows on macOS 26-27).
+enum SidebarMetrics {
+    static let rowContentHeight: CGFloat = 24
+}
+
+/// The shell's sizes, each named after the app.css rule it comes from. Views read these instead of
+/// writing literals, and `DesignCSSParityTests` parses `docs/new-ui/design/app.css` and fails when
+/// any of them drifts from the design (owner request, #337). Change the CSS first, then here.
+nonisolated enum ShellMetrics {
+    // `.win`
+    static let windowWidth: CGFloat = 1280
+    static let windowHeight: CGFloat = 820
+    // `.side`
+    static let panelInset: CGFloat = 8
+    static let panelWidth: CGFloat = 232
+    static let panelRadius: CGFloat = 16
+    /// `.main { left }`: the panel plus the window margin on both sides.
+    static let columnWidth: CGFloat = panelWidth + 2 * panelInset
+    // `.it` (32 pt rows come from `SidebarMetrics.rowContentHeight` plus the list's own padding)
+    static let rowGap: CGFloat = 8
+    static let rowCountSize: CGFloat = 11
+    // `.sh`
+    static let sectionHeaderSize: CGFloat = 11
+    // `.bdg`
+    static let badgeSize: CGFloat = 18
+    static let badgePadding: CGFloat = 5
+    static let badgeTextSize: CGFloat = 11
+    static let badgeWarningInk = RGBA(hex: 0x2a1a00)
+    static let badgeNewInkDark = RGBA(hex: 0x06162b)
+    // `.th`
+    static let tileSize: CGFloat = 20
+    static let tileRadius: CGFloat = 6
+    // `.acct`, `.av`, `.who`, `.dot`
+    static let footerGap: CGFloat = 8
+    static let footerTopPadding: CGFloat = 8
+    static let footerSidePadding: CGFloat = 4
+    static let avatarSize: CGFloat = 30
+    static let avatarTextSize: CGFloat = 11
+    static let avatarTop = RGBA(hex: 0x5b6372)
+    static let avatarBottom = RGBA(hex: 0x2a2f3a)
+    static let accountNameSize: CGFloat = 12
+    static let accountLineSize: CGFloat = 11
+    static let dotSize: CGFloat = 6
+    // `.tbb`, `.stt`. The capsules, search field and title are NSToolbar's own (52 pt
+    // toolbar, system title font), so `.cap`, `.srch` and `.ttl` have no value here; see NOTES.
+    static let toolbarButtonSize: CGFloat = 28
+    static let syncLineSize: CGFloat = 12
+    // `.cab` (the course abbreviation badge)
+    static let courseBadgeHeight: CGFloat = 18
+    static let courseBadgeMinWidth: CGFloat = 50
+    static let courseBadgeRadius: CGFloat = 5
+    static let courseBadgeTextSize: CGFloat = 10.5
+}
+
+/// A course: its 20 pt tile (colour and the abbreviation's initial), the short name, the full
+/// name in the tooltip, and the new files of the last sync as a blue badge (hidden at 0). An
+/// unsynced course shows the mockup's `.th.off` tile (a crossed cloud on a grey fill) and its
+/// full name, dimmed.
 ///
 /// `Equatable` on plain values on purpose: the sidebar sits in a view that reruns on every
 /// controller publication, and a playback tick must not rerun any row body (principle 6).
@@ -175,18 +332,32 @@ private struct SidebarCourseRow: View, Equatable {
 #if DEBUG
         let _ = RecordingsPageProbes.sidebarRow?(course.abbreviation, "\(course.newCount)")
 #endif
-        Label {
-            Text(course.abbreviation).lineLimit(1)
-        } icon: {
-            // The mockup's 20 pt `.th`: colour only, since the abbreviation is the row's text
-            // (a label in the old 18 pt tile was cut to «N…», issue #337).
-            CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, size: 20, cornerRadius: 6, showsLabel: false)
-                .opacity(dimmed ? 0.55 : 1)
+        HStack(spacing: 8) {
+            Label {
+                Text(dimmed ? course.name : course.abbreviation).lineLimit(1).truncationMode(.tail)
+            } icon: {
+                if dimmed {
+                    Image(systemName: "icloud.slash")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                        .frame(width: ShellMetrics.tileSize, height: ShellMetrics.tileSize)
+                        .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: ShellMetrics.tileRadius, style: .continuous))
+                } else {
+                    // The mockup's 20 pt `.th` holds the course picture; without one the tile
+                    // shows its colour and the abbreviation's initial (the whole abbreviation
+                    // was cut to «N…» at this size, issue #337; it is written beside the tile).
+                    CourseTileIcon(abbreviation: String(course.abbreviation.prefix(1)), hueIndex: course.hueIndex, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius)
+                }
+            }
+            .foregroundStyle(dimmed ? BeepbarStyle.Tokens.secondary.color : BeepbarStyle.Tokens.label.color)
+            Spacer(minLength: 4)
+            if course.newCount > 0 { CountBadge(count: course.newCount) }
         }
-        .foregroundStyle(dimmed ? .secondary : .primary)
-        .badge(course.newCount)
+        .frame(minHeight: SidebarMetrics.rowContentHeight)
         .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(course.name)
+        .accessibilityValue(course.newCount > 0 ? tr("\(course.newCount) nuovi", "\(course.newCount) new") : "")
     }
 }
 
@@ -194,7 +365,7 @@ private struct SidebarCourseRow: View, Equatable {
 struct ShellSyncLine: View {
     let presentation: ShellSyncPresentation
     /// 11 pt in the sidebar footer (`.who small`), 12 pt in the toolbar (`.stt`).
-    var fontSize: CGFloat = 11
+    var fontSize: CGFloat = ShellMetrics.accountLineSize
     var body: some View {
         HStack(spacing: 5) {
             switch presentation.tone {
@@ -230,6 +401,9 @@ enum GlassChromeKind: Equatable {
     case floating
     /// Menus and popovers (`.lgm`): more opaque, so text stays readable over any content.
     case menu
+    /// The sidebar panel (`.side.lg`): floating glass tinted with the mockup's `.lg` fill
+    /// (`BeepbarStyle.Tokens.panel`), so it reads lighter than the window behind it.
+    case panel
 }
 
 /// The one glass mechanism of the app (the sidebar's controls and the new style's bars, toast and
@@ -253,7 +427,11 @@ struct GlassChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 26, *) {
-            let glass: Glass = kind == .control ? .regular.interactive() : .regular
+            let glass: Glass = switch kind {
+            case .control: .regular.interactive()
+            case .panel: .regular.tint(BeepbarStyle.Tokens.panel.color)
+            case .floating, .menu: .regular
+            }
             switch shape {
             case .capsule: content.padding(padding).glassEffect(glass, in: .capsule)
             case .circle: content.padding(padding).glassEffect(glass, in: .circle)
@@ -268,6 +446,11 @@ struct GlassChrome: ViewModifier {
                 case .circle: content.padding(padding).background(.quaternary.opacity(0.5), in: Circle())
                 case .rounded: content.padding(padding).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 case .radius(let radius): content.padding(padding).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                }
+            case .panel:
+                switch shape {
+                case .radius(let radius): content.padding(padding).background(BeepbarStyle.Tokens.panel.color, in: RoundedRectangle(cornerRadius: radius, style: .continuous)).modifier(FallbackGlassRect(radius: radius, material: .thinMaterial))
+                default: content.padding(padding).modifier(FallbackGlassRect(radius: 12, material: .thinMaterial))
                 }
             case .floating, .menu:
                 let material: Material = kind == .menu ? .thickMaterial : .regularMaterial
@@ -305,8 +488,8 @@ extension View {
 
 // MARK: Account row
 
-/// The pinned footer: the account button (an account menu, with the sync state as its second
-/// line) and the gear that opens the Settings window.
+/// The pinned footer (`.acct`): the account (avatar, name and the sync state as its second
+/// line; a click opens the account menu) and the gear that opens the Settings window.
 struct AccountFooter: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
@@ -331,43 +514,41 @@ struct AccountFooter: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: ShellMetrics.footerGap) {
             Menu { accountMenu } label: { accountLabel }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
-                .modifier(GlassChrome(shape: .rounded, padding: 6))
+                .help(tr("Account", "Account"))
             Button(action: openSettings) {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14))
-                    .foregroundStyle(Color.secondary)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .frame(width: ShellMetrics.toolbarButtonSize, height: ShellMetrics.toolbarButtonSize) // `.tbb`
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .modifier(GlassChrome(shape: .circle))
             .help(tr("Impostazioni (⌘,)", "Settings (⌘,)"))
             .accessibilityLabel(tr("Impostazioni", "Settings"))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .modifier(FooterSeparator())
+        // `.acct`: padding 8 4 0 under a hairline across the panel.
+        .padding(EdgeInsets(top: ShellMetrics.footerTopPadding, leading: ShellMetrics.footerSidePadding, bottom: 0, trailing: ShellMetrics.footerSidePadding))
+        .overlay(alignment: .top) {
+            Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: BeepbarStyle.hairline)
+        }
     }
 
     private var accountLabel: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: ShellMetrics.footerGap) {
             Avatar(initials: signedIn ? AccountPresentation.initials(name) : nil)
             VStack(alignment: .leading, spacing: 1) {
                 Text(signedIn ? name : tr("Non connesso", "Not signed in"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: ShellMetrics.accountNameSize, weight: .semibold))
                     .lineLimit(1)
                 if signedIn { ShellSyncLine(presentation: presentation) }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
     }
@@ -411,32 +592,21 @@ struct AccountFooter: View {
     }
 }
 
-/// A line above the footer on macOS 14–15; on 26 and later the glass elements stand on their own
-/// over the floating sidebar and a separator would cut across it.
-private struct FooterSeparator: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content
-        } else {
-            content.overlay(alignment: .top) { Divider() }
-        }
-    }
-}
-
-/// A 28 pt circle with initials on a neutral gray gradient, or a person symbol when signed out.
+/// The account's 30 pt circle (`.av`): initials, 11 pt bold white, on the mockup's graphite
+/// gradient (#5b6372 to #2a2f3a), or a person symbol when signed out.
 private struct Avatar: View {
     let initials: String?
 
     var body: some View {
         ZStack {
-            Circle().fill(LinearGradient(colors: [Color(nsColor: .systemGray), Color(nsColor: .systemGray).opacity(0.7)], startPoint: .top, endPoint: .bottom))
+            Circle().fill(LinearGradient(colors: [ShellMetrics.avatarTop.color, ShellMetrics.avatarBottom.color], startPoint: .top, endPoint: .bottom))
             if let initials {
-                Text(initials).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                Text(initials).font(.system(size: ShellMetrics.avatarTextSize, weight: .bold)).foregroundStyle(.white)
             } else {
                 Image(systemName: "person.fill").font(.system(size: 13)).foregroundStyle(.white)
             }
         }
-        .frame(width: 28, height: 28)
+        .frame(width: ShellMetrics.avatarSize, height: ShellMetrics.avatarSize)
         .accessibilityHidden(true)
     }
 }

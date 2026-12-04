@@ -610,7 +610,17 @@ enum ShellMenuCatalog {
     /// comes through here, so a key can never do what its disabled menu item would not.
     func perform(_ command: ShellCommand) {
         refreshContext()
-        guard MenuCommandPolicy.isEnabled(command, in: context), let authentication else { return }
+        guard let authentication else { return }
+        run(command, in: context, authentication: authentication)
+    }
+
+    /// The dispatch behind `perform`, given the context it decides with. Separate so a test can
+    /// drive the real path with its own window's context and controller (Codex round 2 P1: the
+    /// Novità file commands must reach `openActivityItem`). Returns the task a file command
+    /// starts, so that test can await the open; `nil` for every other command.
+    @discardableResult
+    func run(_ command: ShellCommand, in context: MenuCommandContext, authentication: WeBeepAuthenticationController) -> Task<Void, Never>? {
+        guard MenuCommandPolicy.isEnabled(command, in: context) else { return nil }
         let window = ConfigurationWindowController.shared
         switch command {
         case .about:
@@ -627,8 +637,8 @@ enum ShellMenuCatalog {
             window.show(authentication, route: .page(.watchlist))
             window.router.addingWebexLesson = true
         case .openWithDefaultApp, .showInFinder:
-            guard let file = context.selectedFile, let request = Self.fileRequest(command, file: file) else { return }
-            Task { await authentication.openActivityItem(id: request.id, name: request.name, showInFinder: request.showInFinder) }
+            guard let file = context.selectedFile, let request = Self.fileRequest(command, file: file) else { return nil }
+            return Task { await authentication.openActivityItem(id: request.id, name: request.name, showInFinder: request.showInFinder) }
         case .openFolder: Self.revealFolder(authentication: authentication, course: context.currentCourse?.id)
         case .organizeFolders:
             if case .course(let id)? = context.page { window.router.organizingCourseID = id }
@@ -656,6 +666,7 @@ enum ShellMenuCatalog {
         case .back: window.goBack(authentication)
         default: pendingSliceAction(command)
         }
+        return nil
     }
 
     /// The call «Apri con l'app predefinita» and «Mostra nel Finder» make for the selected file:

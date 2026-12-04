@@ -12,6 +12,15 @@ import Testing
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     fileprivate static let css = ComponentCSS(try! String(contentsOf: root.appendingPathComponent("docs/new-ui/design/app.css"), encoding: .utf8))
 
+    /// CSS flex:none keeps the segment intrinsic even when its parent offers extra space.
+    /// Check the policy used by the item frames without depending on system font measurements.
+    @MainActor @Test func segmentsUseContentWidthByDefault() {
+        let segment = ComponentSegment(items: [], selection: .constant(""))
+        #expect(Self.css.value(".seg", "flex") == "none")
+        #expect(segment.sizing.maxWidth == nil)
+        #expect(ComponentSegment.Sizing.fill.maxWidth == .infinity)
+    }
+
     /// Every size/padding/font consumed by the component recipes must follow the actual CSS.
     /// A CSS edit or a Swift metric edit fails this test, including inherited body type.
     @Test func componentDimensionsFollowCSS() throws {
@@ -37,6 +46,7 @@ import Testing
             (".seg button", "border-radius", ComponentMetrics.segmentItem.radius, -1),
             (".seg button", "font-size", ComponentMetrics.segmentItem.font, -1),
             (".seg button", "gap", ComponentMetrics.segmentItem.gap, -1),
+            (".bdg", "padding", ComponentMetrics.segBadge.horizontal, 1),
             (".seg .bdg", "height", ComponentMetrics.segBadge.height, -1),
             (".seg .bdg", "min-width", ComponentMetrics.segBadge.width, -1),
             (".seg .bdg", "font-size", ComponentMetrics.segBadge.font, -1),
@@ -278,6 +288,37 @@ import Testing
         }
     }
 
+    /// Expand CSS's one-to-four padding shorthand so every asymmetric edge is checked.
+    /// A change to either the prototype or the metric fails, including inherited zero edges.
+    @Test func asymmetricPaddingAndToggleMotionFollowCSS() throws {
+        let checks: [(String, EdgeInsets)] = [
+            (".pop", ComponentMetrics.popupPadding), (".ph", ComponentMetrics.paneHeaderPadding),
+            (".cta", ComponentMetrics.ctaPadding), (".cbtn", ComponentMetrics.coverButtonPadding),
+            (".cbtn.gl", ComponentMetrics.coverGhostPadding), (".mk", ComponentMetrics.markPadding),
+            (".mk.undo", ComponentMetrics.undoPadding), (".toast", ComponentMetrics.toastPadding),
+            (".alert", ComponentMetrics.alertPadding), (".kbs", ComponentMetrics.keySheetPadding),
+            (".mi", ComponentMetrics.menuItemPadding)
+        ]
+        for (selector, actual) in checks {
+            let raw = try #require(Self.css.value(selector, "padding"))
+            let values = try Self.css.numbers(raw)
+            try #require((1...4).contains(values.count))
+            let top = values[0]
+            let right = values.count > 1 ? values[1] : top
+            let bottom = values.count > 2 ? values[2] : top
+            let left = values.count > 3 ? values[3] : right
+            #expect(actual.top == top && actual.trailing == right && actual.bottom == bottom && actual.leading == left,
+                    "\(selector) padding differs from \(raw)")
+        }
+        let width = try #require(Self.css.value(".tg:active::after", "width"))
+        #expect(ComponentMetrics.togglePressedWidth == (try Self.css.numbers(width))[0])
+        for (selector, travel) in [(".tg.on::after", ComponentMetrics.toggleTravel), (".tg.on:active::after", ComponentMetrics.togglePressedTravel)] {
+            let transform = try #require(Self.css.value(selector, "transform"))
+            try #require(transform.hasPrefix("translateX(") && transform.hasSuffix(")"))
+            #expect(travel == (try Self.css.numbers(String(transform.dropFirst(11).dropLast())))[0])
+        }
+    }
+
     /// Component-specific literal paints and semantic references, including dark overrides.
     /// Guards against accidentally using the light switch thumb or an opaque video chip.
     @Test func componentColoursAndStatesFollowCSS() throws {
@@ -323,7 +364,8 @@ import Testing
             (".cbtn", "color", ComponentTokens.coverInk),
             (".cbtn.gl", "background", ComponentTokens.coverGhost),
             (".cta", "background", ComponentTokens.cta),
-            (".cta:hover", "background", BeepbarStyle.Tokens.field),
+            (".mi .ic", "color", BeepbarStyle.Tokens.secondary),
+            (".mi:hover .ic", "color", ComponentTokens.white),
             (".mk", "background", BeepbarStyle.Tokens.okBackground),
             (".mk", "color", BeepbarStyle.Tokens.okInk),
             (".mk.undo", "background", BeepbarStyle.Tokens.fill2),
@@ -352,6 +394,10 @@ import Testing
                 #expect(actual == expected, "\(selector) \(property), dark \(dark): \(actual) vs \(expected)")
             }
         }
+        // The helper resolves exact selectors, not arbitrary CSS specificity. Assert dark
+        // hover against the higher-specificity .mac.dark .cta rule explicitly (#336).
+        #expect(try Self.css.colour(".cta:hover", "background", dark: false) == ComponentTokens.ctaHover.light)
+        #expect(try Self.css.colour(".mac.dark .cta", "background", dark: true) == ComponentTokens.ctaHover.dark)
         #expect(try Self.css.colour(".mac.dark .tg.on::after", "background", dark: true) == ComponentTokens.toggleThumb.dark)
         #expect(try Self.css.colour(".mac.dark .seg button.on", "background", dark: true) == ComponentTokens.segmentSelected.dark)
         #expect(try Self.css.colour(".seg button.on", "background", dark: false) == ComponentTokens.segmentSelected.light)
@@ -359,8 +405,12 @@ import Testing
         #expect(Self.css.value(".choice:disabled", "opacity") == String(ComponentInteraction.choiceDisabledOpacity).replacingOccurrences(of: "0.", with: "."))
         #expect(Self.css.value(".btn:active:not(:disabled)", "scale") == String(Double(ComponentInteraction.buttonScale)).replacingOccurrences(of: "0.", with: "."))
         #expect(Self.css.value(".chk:active i", "scale") == String(Double(ComponentInteraction.checkboxScale)).replacingOccurrences(of: "0.", with: "."))
-        #expect(Self.css.value(":where(.mac) button:focus-visible", "outline") == "3px solid var(--focus)")
-        #expect(Self.css.value(":where(.mac) button:focus-visible", "outline-offset") == "1px")
+        let outline = try #require(Self.css.value(":where(.mac) button:focus-visible", "outline"))
+        let width = try #require(outline.split(separator: " ").first)
+        #expect(ComponentMetrics.focusWidth == (try Self.css.numbers(String(width)))[0])
+        let offset = try #require(Self.css.value(":where(.mac) button:focus-visible", "outline-offset"))
+        #expect(ComponentMetrics.focusOffset == (try Self.css.numbers(offset))[0])
+        #expect(ComponentMetrics.focusInset == (try Self.css.numbers(offset))[0] + (try Self.css.numbers(String(width)))[0] / 2)
     }
 
     /// Presses cannot alter disabled controls or override the user's Reduce Motion preference.
@@ -373,14 +423,30 @@ import Testing
 
     /// The prototype ext() helper uses document colours, not the semantic red/green palette.
     /// A PDF using --bad, a violet ZIP using the old hue, or a missing notebook label fails here.
-    @Test func documentColoursMatchPrototypeExamples() {
-        #expect(FileKindColor.label(for: "ipynb") == "NB")
-        #expect(FileKindColor.label(for: "unknown") == "DOC")
-        #expect(FileKindColor.rgba(for: "pdf") == RGBA(hex: 0xc4262e))
-        #expect(FileKindColor.rgba(for: "ZIP") == RGBA(hex: 0x6b55c0))
-        #expect(FileKindColor.rgba(for: "ipynb") == RGBA(hex: 0xa35200))
-        #expect(FileKindColor.rgba(for: "md") == RGBA(hex: 0x5b5b66))
-        #expect(FileKindColor.rgba(for: "unknown") == RGBA(hex: 0x5b5b66))
+    @Test func documentColoursMatchPrototypeExamples() throws {
+        let source = try String(contentsOf: Self.root.appendingPathComponent("docs/new-ui/design/Prototipo.dc.html"), encoding: .utf8)
+        // Extract just ext(name), so unrelated prototype code cannot satisfy these assertions.
+        let helper = try #require(source.range(of: #"ext\(name\)\s*\{[^\n]+"#, options: .regularExpression))
+        let mapping = String(source[helper])
+        let entries = try NSRegularExpression(pattern: #"(\w+):\s*\['([^']+)',\s*'#([0-9a-fA-F]{6})'\]"#)
+        let matches = entries.matches(in: mapping, range: NSRange(mapping.startIndex..., in: mapping))
+        try #require(matches.count == 4)
+        for match in matches {
+            let ext = String(mapping[try #require(Range(match.range(at: 1), in: mapping))])
+            let label = String(mapping[try #require(Range(match.range(at: 2), in: mapping))])
+            let hex = String(mapping[try #require(Range(match.range(at: 3), in: mapping))])
+            let colour = RGBA(hex: try #require(UInt32(hex, radix: 16)))
+            for spelling in [ext, ext.uppercased()] {
+                #expect(FileKindColor.label(for: spelling) == label)
+                #expect(FileKindColor.rgba(for: spelling) == colour)
+            }
+        }
+        let fallbackPattern = try NSRegularExpression(pattern: #"\|\|\s*\['([^']+)',\s*'#([0-9a-fA-F]{6})'\]"#)
+        let fallback = try #require(fallbackPattern.firstMatch(in: mapping, range: NSRange(mapping.startIndex..., in: mapping)))
+        let label = String(mapping[try #require(Range(fallback.range(at: 1), in: mapping))])
+        let hex = String(mapping[try #require(Range(fallback.range(at: 2), in: mapping))])
+        #expect(FileKindColor.label(for: "unknown") == label)
+        #expect(FileKindColor.rgba(for: "unknown") == RGBA(hex: try #require(UInt32(hex, radix: 16))))
     }
 
     /// Repeated declarations, comma lists, and dark inheritance are real CSS behaviours.

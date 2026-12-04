@@ -29,9 +29,9 @@ struct ComponentPlayButton: View {
                 if !cover { Spacer(minLength: 0) }
                 if !detail.isEmpty { Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
             }.foregroundStyle(ghost ? .white : cover ? ComponentTokens.coverInk.color : BeepbarStyle.Tokens.label.color)
-                .padding(.leading, ghost ? 14 : cover ? 6 : 5).padding(.trailing, cover ? 14 : 12)
+                .padding(ghost ? ComponentMetrics.coverGhostPadding : cover ? ComponentMetrics.coverButtonPadding : ComponentMetrics.ctaPadding)
                 .frame(height: cover ? ComponentMetrics.coverButton.height : ComponentMetrics.cta.height)
-                .background((ghost ? ComponentTokens.coverGhost : cover ? ComponentTokens.coverButton : hovering ? BeepbarStyle.Tokens.field : ComponentTokens.cta).color, in: RoundedRectangle(cornerRadius: cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius))
+                .background((ghost ? ComponentTokens.coverGhost : cover ? ComponentTokens.coverButton : hovering ? ComponentTokens.ctaHover : ComponentTokens.cta).color, in: RoundedRectangle(cornerRadius: cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius))
                 .overlay(Capsule().strokeBorder(ghost ? .white.opacity(0.3) : cover ? .clear : BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
         }.buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
     }
@@ -69,7 +69,7 @@ struct ComponentMarkButton: View {
                 Text(undo ? tr("Annulla", "Undo") : tr("In aula", "In class"))
             }.font(.system(size: ComponentMetrics.mark.font, weight: .semibold))
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
-                .padding(.leading, undo ? 11 : 9).padding(.trailing, undo ? 11 : 12).frame(height: ComponentMetrics.mark.height)
+                .padding(undo ? ComponentMetrics.undoPadding : ComponentMetrics.markPadding).frame(height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
         }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.mark.radius)
     }

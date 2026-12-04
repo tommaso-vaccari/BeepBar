@@ -589,9 +589,10 @@ struct LessonRow: View {
         isInWatchlist ? tr("Togli dalla watchlist", "Remove from Watchlist") : tr("Aggiungi alla watchlist", "Add to Watchlist")
     }
 
+    /// CSS focus-within reveals actions only; the row fill still depends on hover/selection.
     private var rowBackground: Color {
         if isSelected { return BeepbarStyle.Tokens.rowSelected.color }
-        return hovering || focused != nil ? BeepbarStyle.Tokens.rowHover.color : .clear
+        return hovering ? BeepbarStyle.Tokens.rowHover.color : .clear
     }
 }
 
@@ -727,6 +728,8 @@ private struct BeepbarButtonBody: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.componentFullWidthButtons) private var fullWidth
+    /// Observe the Button's focus, not its non-focusable label, so keyboard focus draws a ring (#336).
+    @Environment(\.isFocused) private var buttonFocused
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -741,7 +744,13 @@ private struct BeepbarButtonBody: View {
             .background(background(hue, pressed: configuration.isPressed), in: Capsule())
             .opacity(!isEnabled ? ComponentInteraction.disabledOpacity : kind == .primary && hovering ? ComponentInteraction.primaryHoverOpacity : 1)
             .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: isEnabled, reduceMotion: reduceMotion, amount: ComponentInteraction.buttonScale))
-            .componentFocus(large ? ComponentMetrics.largeButton.radius : ComponentMetrics.button.radius)
+            .overlay {
+                if buttonFocused {
+                    RoundedRectangle(cornerRadius: (large ? ComponentMetrics.largeButton.radius : ComponentMetrics.button.radius) + ComponentMetrics.focusInset)
+                        .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: ComponentMetrics.focusWidth)
+                        .padding(-ComponentMetrics.focusInset).allowsHitTesting(false)
+                }
+            }
             .contentShape(Capsule())
             .onHover { hovering = $0 }
             .animation(BeepbarStyle.Motion.control, value: hovering)
@@ -869,8 +878,7 @@ struct UndoBanner: View {
                 .buttonStyle(BeepbarButtonStyle())
                 .help(tr("Annulla (⌘Z)", "Undo (⌘Z)"))
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
+        .padding(ComponentMetrics.toastPadding)
         .frame(height: ComponentMetrics.toast.height)
         .componentGlass(ComponentMetrics.toast.radius, menu: true)
         .accessibilityElement(children: .contain)

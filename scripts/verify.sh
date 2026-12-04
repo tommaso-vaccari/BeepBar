@@ -23,11 +23,11 @@ bash scripts/test-check-test-run-complete.sh
 test_log=$(mktemp)
 trap 'rm -f "$test_log"' EXIT
 test_targets=$(find Tests -mindepth 2 -name '*.swift' | cut -d/ -f2 | sort -u | wc -l | tr -d ' ')
-# The tests are run in two passes (#267). Suites that drive a real WKWebView load the main thread
+# Suites that drive a real WKWebView load the main thread
 # so heavily that, in one parallel queue of ~1000 tests, time-sensitive tests (theirs and other
 # suites') failed now and then; `.serialized` only orders tests inside one suite, so it cannot
-# isolate them. They run alone, one at a time, in the second pass; everything else stays parallel.
-# ONE regex feeds both passes (`--skip` in the first, `--filter` in the second), so no test can
+# isolate them. They run alone, one at a time, in the second pass.
+# Each regex feeds the parallel pass's `--skip` and its own serial pass's `--filter`, so no test can
 # fall between them. It matches the Swift Testing id, "Target.Suite/test()" followed on this
 # toolchain by "/File.swift:line:column": name a suite whose tests are only web-view tests as
 # "Suite/", or single tests as "Suite/(testA|testB)\(\)(/|$)" (a bare "\(\)$" never matches,
@@ -40,8 +40,13 @@ test_targets=$(find Tests -mindepth 2 -name '*.swift' | cut -d/ -f2 | sort -u | 
 # number that runs today, so losing even one test fails. New tests pass it; lower it deliberately
 # when a web-view test is removed.
 webview_tests='^BeepbarAppTests\.(RecmanScriptsTests|RecmanWebSessionTests|RecmanWebSessionScriptTests|WebexSignInWebViewTests)/|^BeepbarAppTests\.WebexStreamResolverTests/(sessionRecoversFromThePlayerWithoutLoadingRecman|rejectedPlayerFindsAReplacementInTheArchive|rejectedPlayerRemainsAvailableWhenArchiveFails)\(\)(/|$)|^BeepbarAppTests\.WebBeepLoginSessionHandoverTests/(theLoginWindowUsesTheWebViewWithEditingShortcuts|aWindowClosedWhileTheCookiesAreReadCompletesTheLogin)\(\)(/|$)'
-swift test --skip "$webview_tests" 2>&1 | tee "$test_log"
+# The macOS loopback metadata suite must measure CFNetwork's behavior without test-runner load.
+# The gzip size-cap test times out in the parallel run and passes when run on its own.
+metadata_socket_tests='^BeepbarCoreTests\.MetadataHTTPTests/'
+swift test --skip "$webview_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
 bash scripts/check-test-run-complete.sh "$test_log" "$test_targets"
+swift test --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
+bash scripts/check-test-run-complete.sh "$test_log" 1 3
 swift test --no-parallel --filter "$webview_tests" 2>&1 | tee "$test_log"
 bash scripts/check-test-run-complete.sh "$test_log" 1 70
 python3 scripts/recordings-seen-isolated-tests.py

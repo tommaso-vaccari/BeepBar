@@ -63,18 +63,20 @@ public actor RecoveryCoordinator {
     private enum Outcome { case recovered, conflict, unresolved }
 
     private func recover(_ operation: PendingOperation) async throws -> Outcome {
-        // A replacement interrupted halfway (Windows only: no atomic exchange there) puts the
-        // user's copy back first, so the row reads as "not installed yet" below.
-        try await fileStore.restoreInterruptedReplacement(stagePath: operation.stagePath, destination: operation.destination)
-        let stage = try await fileStore.stagedArtifact(at: operation.stagePath)
-        let destination = try await fileStore.inspect(operation.destination, checksCancellation: false)
-        let baseline = Baseline(remoteID: operation.remoteID, relativePath: operation.destination, sha256: operation.remoteSHA256, remoteRevision: operation.remoteRevision, courseID: operation.courseID, moduleID: operation.moduleID)
-
         switch operation.phase {
         case .prepared:
+            if case .present(let expectedHash) = operation.expectedLocal {
+                try await fileStore.restoreInterruptedReplacement(
+                    stagePath: operation.stagePath, destination: operation.destination,
+                    expectedSHA256: expectedHash, completedSHA256: operation.remoteSHA256)
+            }
+            let stage = try await fileStore.stagedArtifact(at: operation.stagePath)
+            let destination = try await fileStore.inspect(operation.destination, checksCancellation: false)
+            let baseline = Baseline(remoteID: operation.remoteID, relativePath: operation.destination, sha256: operation.remoteSHA256, remoteRevision: operation.remoteRevision, courseID: operation.courseID, moduleID: operation.moduleID)
             return try await recoverPrepared(operation, stage: stage, destination: destination, baseline: baseline)
         case .committed:
-            guard let stage else {
+            // A committed row only needs cleanup. The user may have changed the path since.
+            guard let stage = try await fileStore.stagedArtifact(at: operation.stagePath) else {
                 try await database.finishOperation(id: operation.id)
                 return .recovered
             }

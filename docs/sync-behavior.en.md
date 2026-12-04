@@ -31,6 +31,8 @@ These hold in every case described below.
 | **[unreleased]** On Windows, the file to update is marked read-only and you have not edited it | Replaces it, as on the Mac; the new copy is not read-only. A read-only file Moodle moves is moved with the attribute kept | "Updated" |
 | **[unreleased]** On Windows, the file to update is open in a program that blocks changes to it (Word, an antivirus, a sync client) | Leaves it alone and retries on the next sync | "Not updated", with the reason: the file is open in another program |
 
+**[unreleased]** On Windows, if a replacement is interrupted after the old copy is moved aside, recovery puts it back when its original path is free. If another file occupies the path and recovery cannot confirm the replacement finished, BeepBar keeps both copies and leaves recovery pending. After the replacement is committed, recovery leaves later deletions or changes at the original path alone.
+
 ## 2. Things you do on the Mac
 
 | Situation | What BeepBar does | What you see |

@@ -162,6 +162,104 @@ struct WindowsReplacementTrashTests {
         #expect(!fixture.exists(rollback.relativePath))
     }
 
+    @Test(arguments: [false, true]) func recoveryLeavesTheDestinationAloneAfterCommit(replacedWithDirectory: Bool) async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        try fixture.write("synced", at: path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let operation = PendingOperation(rootID: rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath, expectedLocal: .present(sha256: digest("synced")), remoteSHA256: artifact.sha256, remoteRevision: "2")
+        try await database.beginOperation(operation)
+        guard case .installedReplacing = try await store.install(artifact, at: path, expectedLocal: operation.expectedLocal) else {
+            Issue.record("Expected a replacement")
+            return
+        }
+        try await database.markCommitted(id: operation.id, baseline: Baseline(remoteID: "file", relativePath: path, sha256: artifact.sha256, remoteRevision: "2"))
+        try FileManager.default.removeItem(at: fixture.url(path))
+        if replacedWithDirectory {
+            try FileManager.default.createDirectory(at: fixture.url(path), withIntermediateDirectories: false)
+        }
+
+        let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: store).recover()
+
+        #expect(report.recovered == [operation.id])
+        var isDirectory: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: fixture.url(path).path, isDirectory: &isDirectory) == replacedWithDirectory)
+        #expect(isDirectory.boolValue == replacedWithDirectory)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file")?.sha256 == artifact.sha256)
+    }
+
+    @Test func recoveryRestoresTheLocalCopyBeforeReadingALockedStage() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let displaced = try WindowsNTFSRoot.displacedPath(for: artifact.stagePath)
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let operation = PendingOperation(rootID: rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath, expectedLocal: .present(sha256: digest("annotated")), remoteSHA256: artifact.sha256, remoteRevision: "2")
+        try await database.beginOperation(operation)
+        try fixture.write("annotated", at: displaced)
+        let writer = try fixture.openForWriting(artifact.stagePath)
+        defer { _ = CloseHandle(writer) }
+
+        let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: store).recover()
+
+        #expect(report.unresolved == [operation.id])
+        #expect(try fixture.read(path) == "annotated")
+        #expect(!fixture.exists(displaced))
+    }
+
+    @Test func recoveryRetainsTheDisplacedCopyWhileTheDestinationIsOccupied() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let displaced = try WindowsNTFSRoot.displacedPath(for: artifact.stagePath)
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let operation = PendingOperation(rootID: rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath, expectedLocal: .present(sha256: digest("annotated")), remoteSHA256: artifact.sha256, remoteRevision: "2")
+        try await database.beginOperation(operation)
+        try fixture.write("annotated", at: displaced)
+        try fixture.write("another file", at: path)
+
+        let recovery = RecoveryCoordinator(rootID: rootID, database: database, fileStore: store)
+        for _ in 0..<2 {
+            let report = try await recovery.recover()
+            #expect(report.unresolved == [operation.id])
+            #expect(try fixture.read(path) == "another file")
+            #expect(try fixture.read(displaced) == "annotated")
+        }
+    }
+
+    @Test func destinationTakenDuringReplacementKeepsBothLocalCopies() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        try fixture.write("annotated", at: path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let ntfs = try WindowsNTFSRoot(fixture.root)
+
+        #expect(throws: FileStoreError.mutationNotDurable) {
+            try ntfs.installReplacing(artifact, at: path, expectedSHA256: digest("annotated")) {
+                try fixture.write("another file", at: path)
+            }
+        }
+
+        #expect(try fixture.read(path) == "another file")
+        #expect(try fixture.read(WindowsNTFSRoot.displacedPath(for: artifact.stagePath)) == "annotated")
+        #expect(try await store.stagedArtifact(at: artifact.stagePath) == artifact)
+    }
+
     /// Restoring never replaces a file that appeared at the destination meanwhile.
     @Test func restoreLeavesAnOccupiedDestinationAlone() async throws {
         let fixture = try Fixture()
@@ -173,7 +271,10 @@ struct WindowsReplacementTrashTests {
         try fixture.write("synced", at: displaced)
         try fixture.write("new file by the user", at: path)
 
-        try await store.restoreInterruptedReplacement(stagePath: artifact.stagePath, destination: path)
+        await #expect(throws: FileStoreError.localChanged) {
+            try await store.restoreInterruptedReplacement(stagePath: artifact.stagePath, destination: path,
+                                                           expectedSHA256: digest("synced"), completedSHA256: nil)
+        }
         #expect(try fixture.read(path) == "new file by the user")
         #expect(try fixture.read(displaced) == "synced")
     }
@@ -275,7 +376,8 @@ struct WindowsReplacementTrashTests {
         try fixture.write("synced", at: restored)
         try fixture.setReadOnly(restored)
 
-        try await store.restoreInterruptedReplacement(stagePath: interrupted.stagePath, destination: path)
+        try await store.restoreInterruptedReplacement(stagePath: interrupted.stagePath, destination: path,
+                                                       expectedSHA256: digest("synced"), completedSHA256: nil)
         #expect(!fixture.exists(restored))
         #expect(try fixture.read(path) == "synced")
         #expect(try fixture.isReadOnly(path))
@@ -388,7 +490,8 @@ struct WindowsReplacementTrashTests {
         try FileManager.default.moveItem(at: fixture.url(path), to: fixture.url(displaced))
         try await store.discard(artifact)
 
-        try await store.restoreInterruptedReplacement(stagePath: artifact.stagePath, destination: path)
+        try await store.restoreInterruptedReplacement(stagePath: artifact.stagePath, destination: path,
+                                                       expectedSHA256: digest("synced"), completedSHA256: nil)
         #expect(try fixture.read(path) == "synced")
         #expect(!fixture.exists(displaced))
     }

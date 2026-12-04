@@ -31,6 +31,8 @@ Valgono in ogni caso descritto sotto.
 | **[non rilasciato]** Su Windows, il file da aggiornare è in sola lettura e non l'hai modificato | Lo sostituisce, come sul Mac; la copia nuova non è in sola lettura. Un file in sola lettura che Moodle sposta viene spostato e resta in sola lettura | "Aggiornati" |
 | **[non rilasciato]** Su Windows, il file da aggiornare è aperto in un programma che ne blocca la modifica (Word, un antivirus, un client di sincronizzazione) | Non lo tocca e riprova al sync successivo | "Non aggiornati", con il motivo: il file è aperto in un altro programma |
 
+**[non rilasciato]** Su Windows, se una sostituzione si interrompe dopo che la vecchia copia è stata spostata, il recupero la rimette al suo posto quando il percorso originale è libero. Se il percorso è occupato da un altro file e non si può confermare che la sostituzione sia riuscita, BeepBar conserva entrambe le copie e lascia il recupero in sospeso. Dopo la conferma della sostituzione, il recupero lascia intatte le modifiche o le cancellazioni successive al percorso originale.
+
 ## 2. Cose che fai tu sul Mac
 
 | Situazione | Cosa fa BeepBar | Cosa vedi |

@@ -111,10 +111,16 @@ private final class FakeFFmpeg: LiveAudioProcessRunning, @unchecked Sendable {
     private var finished: [String] = []
     private var encoded: [String: Encode] = [:]
     private let originalTone: Float?
+    private let probeSeconds: [Int: Int]
     /// With `decodeLimit` a decode writes at most that many samples: a WAV shorter than the
     /// span the isolated piece covers, as the last fragment's can be.
     private let decodeLimit: Int?
-    init(failOnce: Set<String> = [], originalTone: Float? = nil, decodeLimit: Int? = nil) { failing = failOnce; self.originalTone = originalTone; self.decodeLimit = decodeLimit }
+    init(failOnce: Set<String> = [], originalTone: Float? = nil, decodeLimit: Int? = nil, probeSeconds: [Int: Int] = [:]) {
+        failing = failOnce
+        self.originalTone = originalTone
+        self.decodeLimit = decodeLimit
+        self.probeSeconds = probeSeconds
+    }
     /// One encode: its arguments, the bytes of the raw float input it read and the sample
     /// position the filter puts that input at.
     struct Encode { let arguments: [String]; let levelled: Data?; let firstSample: Int }
@@ -144,7 +150,7 @@ private final class FakeFFmpeg: LiveAudioProcessRunning, @unchecked Sendable {
         if lock.withLock({ failing.remove(name) != nil }) { throw FFmpegExitError() }
         if arguments.contains("framecrc") {
             let fragment = files.last.flatMap { Int(URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent.dropFirst("frag".count)) } ?? 0
-            let pts = fragment * 30 * 48000
+            let pts = (probeSeconds[fragment] ?? fragment * 30) * 48000
             try "#tb 0: 1/48000\n0, \(pts), \(pts), 1024, 10, 0x00000000\n".write(to: output, atomically: true, encoding: .utf8)
         } else if arguments.contains("mpegts") {
             let raw = zip(arguments, arguments.dropFirst()).first { $0.0 == "-i" && $0.1.hasSuffix(".raw") }?.1
@@ -290,6 +296,20 @@ struct LiveAudioPipelineTests {
 
     private var pieceFiles: Set<String> {
         Set(((try? FileManager.default.contentsOfDirectory(atPath: parent.appendingPathComponent("session").path)) ?? []).filter { $0.hasSuffix(".raw") && $0.hasPrefix("piece") }.map(stem))
+    }
+
+    @Test func aRepeatedPacketTimestampReportsEnhancedAudioUnavailable() async {
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let ffmpeg = FakeFFmpeg(probeSeconds: [1: 0])
+        let isolator = FakeIsolator()
+        let reports = Reports()
+        let pipeline = pipeline(SyntheticWebex(fragments: 2), ffmpeg, isolator, reports: reports)
+
+        await #expect(throws: FFmpegExitError.self) { try await pipeline.segment(0) }
+
+        #expect(reports.all == [.unavailable])
+        #expect(ffmpeg.encode("out0.ts") == nil)
+        await pipeline.stop()
     }
 
     /// A seek forward, then a step back into the segment before: every segment is served, the

@@ -72,6 +72,8 @@ final class WindowsNTFSRoot {
     /// The batch presence query ignores names that cannot designate a directly reached file.
     /// Permission and other I/O failures still propagate to its caller.
     func isExistingRegularFile(_ path: RelativePath) throws -> Bool {
+        // A component that only matches another entry's DOS short alias does not name a file
+        // here (skipNonRegularPath returns nil for it), so one alias never fails the whole batch.
         try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), skipNonRegularPath: true) {
             _, entry in !entry.isDirectory
         } ?? false
@@ -79,8 +81,11 @@ final class WindowsNTFSRoot {
 
     /// A reparse point at the destination occupies its name. An intermediate reparse point
     /// makes traversal unsafe, so the caller must stop rather than consider the destination free.
+    /// A component that resolves only through another entry's DOS short alias occupies the name:
+    /// NTFS would refuse to create it, so the answer is "occupied" rather than an I/O failure.
     func destinationIsOccupied(_ path: RelativePath) throws -> Bool {
-        try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), leafReparse: true) { _, _ in true } ?? false
+        try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), leafReparse: true,
+                      alias: true) { _, _ in true } ?? false
     }
 
     /// Migration must not assume a differently named parent is the chosen directory.
@@ -188,14 +193,15 @@ final class WindowsNTFSRoot {
         guard source.comparisonKey != destination.comparisonKey else { throw FileStoreError.destinationExists }
         let moved = try withEntry(at: source, leafMode: Int32(BEEPBAR_NTFS_MOVE_DIRECTORY)) { handle, entry in
             if let expectedIdentity, entry.identity != expectedIdentity { throw FileStoreError.invalidStage }
-            return try renameNew(handle, to: destination, flushFileAfterRename: false)
+            // Flush the moved directory as POSIX fsyncs the parent: the coordinator commits its
+            // journal right after, so the rename must be durable first (#334 review).
+            return try renameNew(handle, to: destination)
         }
         guard let moved else { throw FileStoreError.ioFailure }
         guard moved else { throw FileStoreError.destinationExists }
     }
 
-    private func renameNew(_ source: UnsafeMutableRawPointer, to destination: RelativePath,
-                           flushFileAfterRename: Bool = true) throws -> Bool {
+    private func renameNew(_ source: UnsafeMutableRawPointer, to destination: RelativePath) throws -> Bool {
         let components = destination.components
         guard let leaf = components.last else { throw FileStoreError.invalidStage }
         let name = Array(leaf.utf16)
@@ -210,9 +216,9 @@ final class WindowsNTFSRoot {
             switch status {
             case Int32(BEEPBAR_NTFS_OCCUPIED): return false
             case Int32(BEEPBAR_NTFS_OK):
-                // NTFS flushes rename metadata through the write-through handle. For regular
-                // files also flush data before the coordinator commits its journal entry.
-                if flushFileAfterRename, beepbar_ntfs_flush(source) != 0 {
+                // The handle was opened write-through; flushing it as well commits the rename
+                // (and, for a file, its data) before the coordinator commits its journal entry.
+                if beepbar_ntfs_flush(source) != 0 {
                     throw FileStoreError.mutationNotDurable
                 }
                 return true
@@ -251,7 +257,11 @@ final class WindowsNTFSRoot {
                       path.components.last?.utf16.elementsEqual(name.utf16) == true,
                       !protectedNames.contains(path.comparisonKey) else { continue }
                 do {
-                    _ = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_DELETE_STAGE)) { file, entry in
+                    // A stage another program holds open (backup, antivirus, sync client) or one
+                    // replaced by a directory is skipped, not fatal: launch recovery must still run,
+                    // and the next sweep retries it, as POSIX unlink never blocks on it.
+                    _ = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_DELETE_STAGE),
+                                      skipBusyLeaf: true) { file, entry in
                         guard entry.identity.inode == id else { return }
                         guard beepbar_ntfs_delete(file) == 0 else { throw FileStoreError.ioFailure }
                     }
@@ -379,7 +389,8 @@ final class WindowsNTFSRoot {
     private func withEntry<Result>(at path: RelativePath, leafMode: Int32, createParents: Bool = false,
                                    keepParents: (([UnsafeMutableRawPointer]) -> Void)? = nil,
                                    leafReparse: Result? = nil, skipNonRegularPath: Bool = false,
-                                   ambiguousMigration: Result? = nil,
+                                   ambiguousMigration: Result? = nil, alias: Result? = nil,
+                                   skipBusyLeaf: Bool = false,
                                    _ body: (UnsafeMutableRawPointer, Entry) throws -> Result) throws -> Result? {
         var opened: [UnsafeMutableRawPointer] = []
         defer { for child in opened.reversed() { beepbar_ntfs_close(child) } }
@@ -410,8 +421,16 @@ final class WindowsNTFSRoot {
             switch status {
             case Int32(BEEPBAR_NTFS_MISSING): return nil
             case Int32(BEEPBAR_NTFS_NOT_DIRECTORY) where skipNonRegularPath: return nil
-            case Int32(BEEPBAR_NTFS_ALIAS), Int32(BEEPBAR_NTFS_NOT_DIRECTORY):
+            case Int32(BEEPBAR_NTFS_ALIAS):
                 if let ambiguousMigration { return ambiguousMigration }
+                if let alias { return alias }
+                if skipNonRegularPath { return nil }
+                throw FileStoreError.ioFailure
+            case Int32(BEEPBAR_NTFS_NOT_DIRECTORY):
+                if let ambiguousMigration { return ambiguousMigration }
+                throw FileStoreError.ioFailure
+            case Int32(BEEPBAR_NTFS_BUSY), Int32(BEEPBAR_NTFS_IS_DIRECTORY):
+                if skipBusyLeaf && index == components.count - 1 { return nil }
                 throw FileStoreError.ioFailure
             case Int32(BEEPBAR_NTFS_REPARSE):
                 if let ambiguousMigration { return ambiguousMigration }

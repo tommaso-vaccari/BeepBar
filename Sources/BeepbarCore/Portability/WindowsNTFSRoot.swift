@@ -180,7 +180,14 @@ final class WindowsNTFSRoot {
                 let contents = try Self.hashContents(handle, checksCancellation: false)
                 guard contents.hash == expected.sha256 else { throw FileStoreError.localChanged }
             }
-            return try renameNew(handle, to: destination)
+            do {
+                return try renameNew(handle, to: destination)
+            } catch {
+                // A rename that happened but could not be flushed goes back at once, so the
+                // journal and the disk agree; if it never happened, this changes nothing.
+                _ = try? renameNew(handle, to: source)
+                throw error
+            }
         }
         guard let moved else { throw FileStoreError.localChanged }
         guard moved else { throw FileStoreError.destinationExists }
@@ -218,7 +225,9 @@ final class WindowsNTFSRoot {
             case Int32(BEEPBAR_NTFS_OK):
                 // The handle was opened write-through; flushing it as well commits the rename
                 // (and, for a file, its data) before the coordinator commits its journal entry.
-                if beepbar_ntfs_flush(source) != 0 {
+                // A read-only file's handle has no write access to flush (#330); flushing the
+                // destination folder commits the rename instead. Its bytes were never changed.
+                if beepbar_ntfs_flush(source) != 0, beepbar_ntfs_flush_directory(parent) != 0 {
                     throw FileStoreError.mutationNotDurable
                 }
                 return true

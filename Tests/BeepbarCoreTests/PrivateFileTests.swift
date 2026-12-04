@@ -1,8 +1,5 @@
 import Foundation
 import Testing
-#if os(Windows)
-import CWinFilesystem
-#endif
 @testable import BeepbarCore
 
 /// `PrivateFile` (#255): private from creation, exclusive, atomic, on every platform. Each test
@@ -25,7 +22,7 @@ struct PrivateFileTests {
         try PrivateFile.replace(destination, with: Data("new token".utf8), temporaryName: ".credential-1.tmp")
         #expect(try String(contentsOf: destination, encoding: .utf8) == "new token")
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["credential.token"])
-        try expectPrivate(destination)
+        try expectOnlyUserCanAccess(destination)
     }
 
     /// A name that already exists is never opened: the existing file keeps its bytes.
@@ -69,8 +66,8 @@ struct PrivateFileTests {
         try PrivateFile.createEmpty(at: file)
 
         #expect(try Data(contentsOf: file).isEmpty)
-        try expectPrivate(nested)
-        try expectPrivate(file)
+        try expectOnlyUserCanAccess(nested)
+        try expectOnlyUserCanAccess(file)
     }
 
 #if !os(Windows)
@@ -89,6 +86,35 @@ struct PrivateFileTests {
 #endif
 
 #if os(Windows)
+    /// A file another library creates in a private folder (SQLite's journal next to the seen
+    /// history) inherits the folder's single user-only entry.
+    @Test func filesCreatedInAPrivateFolderAreUserOnly() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let nested = folder.appendingPathComponent("Beepbar")
+        try PrivateFile.ensureDirectory(nested)
+        let journal = nested.appendingPathComponent("history.sqlite-journal")
+        try Data("x".utf8).write(to: journal)
+        try expectOnlyUserCanAccess(journal)
+    }
+
+    /// The path SQLite opens is created private, and a folder at the name is refused.
+    @Test func ensureFileCreatesPrivatelyAndRefusesAFolder() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = folder.appendingPathComponent("history.sqlite")
+        _ = try PrivateFile.ensureFile(at: database)
+        _ = try PrivateFile.ensureFile(at: database)
+        try expectOnlyUserCanAccess(database)
+        let collision = folder.appendingPathComponent("other.sqlite")
+        try FileManager.default.createDirectory(at: collision, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try PrivateFile.ensureFile(at: collision) }
+        #expect(throws: (any Error).self) { try PrivateFile.removeFile(at: collision) }
+        try PrivateFile.removeFile(at: database)
+        try PrivateFile.removeFile(at: database)
+        #expect(!FileManager.default.fileExists(atPath: database.path))
+    }
+
     /// Windows has no app sandbox around these files: the saved course list must be written
     /// (it used to throw there) and read back, privately.
     @Test func savesTheCourseListOnWindows() async throws {
@@ -105,20 +131,8 @@ struct PrivateFileTests {
             return
         }
         #expect(snapshot.courses.map(\.id) == [1])
-        try expectPrivate(support)
-        try expectPrivate(support.appendingPathComponent(CourseListSnapshotStore.fileName))
+        try expectOnlyUserCanAccess(support)
+        try expectOnlyUserCanAccess(support.appendingPathComponent(CourseListSnapshotStore.fileName))
     }
 #endif
-
-    private func expectPrivate(_ url: URL) throws {
-#if os(Windows)
-        let native = try #require(url.withUnsafeFileSystemRepresentation { $0.flatMap { String(validatingCString: $0) } })
-        let wide = Array(native.utf16) + [0]
-        #expect(wide.withUnsafeBufferPointer { beepbar_private_is_user_only($0.baseAddress) } == 1, "\(url.lastPathComponent) is not user-only")
-#else
-        let mode = try #require(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int)
-        let expected = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? 0o700 : 0o600
-        #expect(mode & 0o777 == expected, "\(url.lastPathComponent) has mode \(String(mode, radix: 8))")
-#endif
-    }
 }

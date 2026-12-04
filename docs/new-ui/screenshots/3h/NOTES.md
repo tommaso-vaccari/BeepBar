@@ -14,7 +14,7 @@ screencapture -o -l<windowid> app.png   # id printed as shell-preview-window <n>
 Files: AppSettings (Generali, light), AppSettingsDark (Generali), AppSettingsSync, AppSettingsLessons
 (dark), AppSettingsAccount (with the «Dimenticare i dati di studio?» alert), AppSettingsAdvanced. The
 harness window is not key, so its traffic lights and title look inactive, and the title sits left in
-this macOS. The Advanced image shows the terminal command with the build's own path. The offscreen
+this macOS. The Advanced image shows a fixed sample path (`/Applications/BeepBar.app`) set by the preview harness only. The offscreen
 `--snapshot` path stays in the harness but is no longer used as proof.
 
 ## Where today's settings live (no setting removed, no new persisted format)

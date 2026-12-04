@@ -445,7 +445,7 @@ struct SettingsScreen: View {
     }
 
     @ViewBuilder private var terminalRows: some View {
-        if let command = TerminalSettingsSection.offeredCommand(bundlePath: Bundle.main.bundlePath,
+        if let command = TerminalSettingsSection.offeredCommand(bundlePath: TerminalSettingsSection.effectiveBundlePath,
                                                                 isOnReadOnlyVolume: TerminalSettingsSection.runningFromReadOnlyVolume()) {
             ComponentFormRow(title: tr("Comando «beepbar»", "“beepbar” command"),
                              subtitle: tr("BeepBar include un'API da terminale per script e agenti AI. Esegui questo comando una volta per averla come «beepbar».",

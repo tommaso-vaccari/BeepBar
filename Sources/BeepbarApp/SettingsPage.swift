@@ -76,6 +76,10 @@ enum TerminalSettingsSection {
         let quoted = "'" + executable.replacingOccurrences(of: "'", with: "'\\''") + "'"
         return "mkdir -p ~/.local/bin && ln -sf \(quoted) ~/.local/bin/beepbar"
     }
+    /// `--ui-preview` only (set by `ShellPreview`): a fixed sample path, so screenshots never show
+    /// the developer's build folder. Production never sets it and keeps `Bundle.main.bundlePath`.
+    nonisolated(unsafe) static var previewBundlePath: String?
+    static var effectiveBundlePath: String { previewBundlePath ?? Bundle.main.bundlePath }
     static let documentation = URL(string: "https://github.com/tommaso-vaccari/BeepBar/blob/main/docs/cli.md")!
 
     /// Whether the running copy sits somewhere temporary, where a symlink to it would break: App

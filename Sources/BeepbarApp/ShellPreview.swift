@@ -112,6 +112,7 @@ import BeepbarCore
         case .account: .account
         case .advanced: .privacy
         }
+        TerminalSettingsSection.previewBundlePath = "/Applications/BeepBar.app"
         SettingsWindowController.shared.show(authentication, section: section, previewForget: arguments.contains("--forget"))
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))

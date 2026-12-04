@@ -68,8 +68,10 @@ import BeepbarCore
         window.isReleasedWhenClosed = false
         window.title = tr("Impostazioni", "Settings")
         window.delegate = self
-        if !window.setFrameUsingName("BeepbarSettingsWindow.v2") { window.center() }
-        window.setFrameAutosaveName("BeepbarSettingsWindow.v2")
+        // The old frame name is kept so the window reopens where the user left it; only its size
+        // changes, and `fit` corrects that (keeping the top-left corner) on the first layout.
+        if !window.setFrameUsingName("BeepbarSettingsWindow") { window.center() }
+        window.setFrameAutosaveName("BeepbarSettingsWindow")
         self.window = window
         window.makeKeyAndOrderFront(nil)
     }
@@ -426,15 +428,15 @@ struct SettingsScreen: View {
             terminalRows
         }
         ComponentSettingsGroup(title: tr("Privacy", "Privacy")) {
-            ComponentFormRow(title: tr("Le credenziali restano nel Portachiavi", "Credentials stay in the Keychain"),
-                             subtitle: tr("BeepBar parla solo con WeBeep e Polimi. Nessuna statistica d'uso.", "BeepBar only talks to WeBeep and Polimi. No usage statistics."),
-                             first: true) {
-                ComponentLink(title: tr("Informativa sulla privacy", "Privacy notice")) { showPrivacy = true }
+            // Only today's wording (`SettingsPrivacyCopy`): no new claim about storage or connections;
+            // the bundled notice is the source of truth and stays one click away.
+            ComponentFormRow(title: SettingsPrivacyCopy.noticeTitle, subtitle: nil, first: true) {
+                ComponentLink(title: SettingsPrivacyCopy.openNotice) { showPrivacy = true }
             }.accessibilityIdentifier(SettingsFeature.privacyNotice.rawValue)
-            ComponentFormRow(title: tr("Dati salvati e collegamenti esterni", "Saved data and external connections")) {
+            ComponentFormRow(title: SettingsPrivacyCopy.savedData) {
                 ComponentLink(title: tr("Mostra…", "Show…")) { showPrivacy = true }
             }.accessibilityIdentifier(SettingsFeature.savedDataAndConnections.rawValue)
-            ComponentFormRow(title: tr("Contatta per la privacy", "Privacy contact")) {
+            ComponentFormRow(title: SettingsPrivacyCopy.contact) {
                 ComponentLink(title: "tommaso.vaccari@mail.polimi.it") {
                     NSWorkspace.shared.open(URL(string: "mailto:tommaso.vaccari@mail.polimi.it")!)
                 }
@@ -485,15 +487,17 @@ private struct LessonsSettings: View {
     @ObservedObject var recordings: RecordingsController
     /// Looked up when the tab opens: a few `stat` calls, never per render.
     @State private var ffmpegFound = LessonsSettingsModel.ffmpegFound()
-    @State private var speed = DefaultSpeedModel.current(.standard)
-    @State private var audio: LessonsSettingsModel.AudioChoice
-
-    init(recordings: RecordingsController) {
-        self.recordings = recordings
-        _audio = State(initialValue: .init(preference: recordings.audioPreference))
-    }
+    /// Bumped when any preference changes, so the popups below are re-read from the stores: a
+    /// speed or audio choice made in the player shows here while Settings is open. The value shown
+    /// is never a copy kept in `@State`.
+    @State private var preferencesChanged = 0
 
     var body: some View {
+        lessonGroups
+            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in preferencesChanged &+= 1 }
+    }
+
+    @ViewBuilder private var lessonGroups: some View {
         ComponentSettingsGroup(title: tr("Registrazioni", "Recordings")) {
             ComponentFormRow(title: tr("Mostra le lezioni registrate", "Show recorded lectures"),
                              subtitle: !recordings.isEnabled && !recordings.canTurnOn
@@ -516,12 +520,14 @@ private struct LessonsSettings: View {
             ComponentFormRow(title: tr("Velocità predefinita", "Default speed"), first: true) {
                 ComponentPopupMenu(label: tr("Velocità predefinita", "Default speed"),
                                    options: RecordingPlayerPolicy.speeds.map { .init(value: $0, title: RecordingPlayerPolicy.speedLabel($0)) },
-                                   selection: Binding(get: { speed }, set: { speed = $0; DefaultSpeedModel.set($0, .standard) }))
+                                   selection: Binding(get: { _ = preferencesChanged; return DefaultSpeedModel.current(.standard) },
+                                                      set: { DefaultSpeedModel.set($0, .standard) }))
             }
             ComponentFormRow(title: tr("Audio migliorato", "Enhanced audio"), subtitle: LessonsSettingsModel.audioDetail(ffmpegFound: ffmpegFound)) {
                 ComponentPopupMenu(label: tr("Audio migliorato", "Enhanced audio"),
                                    options: LessonsSettingsModel.AudioChoice.allCases.map { .init(value: $0, title: $0.title) },
-                                   selection: Binding(get: { audio }, set: { audio = $0; recordings.setAudioPreference($0.preference) }))
+                                   selection: Binding(get: { _ = preferencesChanged; return .init(preference: recordings.audioPreference) },
+                                                      set: { recordings.setAudioPreference($0.preference) }))
                     .disabled(!ffmpegFound)
             }.accessibilityIdentifier(SettingsFeature.audioEnhancement.rawValue)
             // Today's skip, a fixed value.

@@ -155,7 +155,10 @@ private struct ComponentTab: View {
         Button(action: action) {
             VStack(spacing: ComponentMetrics.tab.gap) {
                 Image(systemName: item.symbol).font(.system(size: 20)).frame(width: 20, height: 20)
+                // The 3h Settings tab «Sincronizzazione» is wider than the fixed tab in semibold
+                // (it was cut to «Sincronizzazio…»): shrink a little rather than truncate.
                 Text(item.title).font(.system(size: ComponentMetrics.tab.font, weight: selected ? .semibold : .regular))
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }.frame(width: ComponentMetrics.tab.width, height: ComponentMetrics.tab.height)
                 .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
                 .background((selected ? BeepbarStyle.Tokens.selectionStrong : hovering ? BeepbarStyle.Tokens.fill : ComponentTokens.clear).color,

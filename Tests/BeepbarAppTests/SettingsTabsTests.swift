@@ -119,4 +119,51 @@ import Testing
             }
         }
     }
+
+    private func settingsSource(_ name: String = "SettingsScreen.swift") throws -> String {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/BeepbarApp")
+        return try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
+    }
+
+    /// The Lessons popups must read the stores at render time. A `@State` copy of the speed or
+    /// audio (the first version) goes stale when the player changes them while Settings is open.
+    @Test func lessonsPopupsAreNotStateSnapshots() throws {
+        let text = try settingsSource()
+        #expect(!text.contains("@State private var speed") && !text.contains("@State private var audio"))
+        #expect(text.contains("DefaultSpeedModel.current(.standard)") && text.contains("recordings.audioPreference"))
+        #expect(text.contains("UserDefaults.didChangeNotification"), "nothing re-reads the preferences when the player writes them")
+    }
+
+    /// The speed the player stored is what the Settings model reports immediately (same key).
+    @Test func speedChosenInThePlayerIsSeenWithoutReopening() {
+        let defaults = isolatedDefaults()
+        #expect(DefaultSpeedModel.current(defaults) == 1)
+        defaults.set(Float(2), forKey: RecordingPlayerPolicy.speedDefaultsKey)
+        #expect(DefaultSpeedModel.current(defaults) == 2)
+    }
+
+    /// Privacy group: only today's wording. The mockup's claims about the Keychain and about
+    /// talking only to WeBeep and Polimi are false and must not return (credentials are in the
+    /// token file, recordings reach Webex, updates reach GitHub).
+    @Test func privacyTextIsTodaysAndMakesNoNewClaims() throws {
+        #expect(SettingsPrivacyCopy.savedData == tr("Dati salvati e collegamenti esterni", "Saved data and external connections"))
+        #expect(SettingsPrivacyCopy.contact == tr("Contatta per la privacy", "Privacy contact"))
+        #expect(SettingsPrivacyCopy.noticeTitle == tr("Informativa privacy", "Privacy notice"))
+        let text = try settingsSource()
+        for banned in ["Portachiavi", "Keychain", "parla solo con", "only talks to", "Nessuna statistica", "No usage statistics"] {
+            #expect(!text.contains(banned), "the Advanced tab claims: \(banned)")
+        }
+        #expect(text.contains("SettingsPrivacyCopy.noticeTitle") && text.contains("showPrivacy = true"))
+    }
+
+    /// Connects the view to the model: every feature the model assigns to a tab is tagged in the
+    /// view source, so a control dropped from the view (not only from the enum) fails here.
+    @Test func everyFeatureIsInItsTabsView() throws {
+        let text = try settingsSource()
+        for feature in SettingsFeature.allCases {
+            #expect(text.contains("SettingsFeature.\(feature.rawValue)") || text.contains("(.\(feature.rawValue),"),
+                    "\(feature.rawValue) is no longer in the Settings view")
+        }
+    }
 }

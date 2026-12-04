@@ -15,6 +15,8 @@ struct BeepbarShellView: View {
     @ObservedObject var router: ShellRouter
     /// Owned here so the account menu shares one dialog with Settings' Account section.
     @State private var showSignOutConfirmation = false
+    /// The window's size, for the aura behind the sidebar column (`ShellAuraLayer`).
+    @State private var windowSize: CGSize = .zero
 
     // Strings are resolved when a body runs, and rows that take plain values wouldn't rerun on
     // their own, so a language change rebuilds the whole tree. The page lives in the router, so it
@@ -44,7 +46,14 @@ struct BeepbarShellView: View {
             .frame(minWidth: ConfigurationWindowController.contentMinSize.width,
                    minHeight: ConfigurationWindowController.contentMinSize.height - ConfigurationWindowController.toolbarHeight)
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
-            .background { ShellWindowBackground() }
+            .background {
+                ShellWindowBackground()
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
+            }
+            // The aura's blobs are placed in window coordinates in both layers, and take the
+            // course's colour on a course page (`ShellAura.colours`).
+            .environment(\.shellWindowSize, windowSize)
+            .environment(\.shellAuraHue, auraHue)
             .environment(\.shellSearchQuery, $router.searchQuery)
             .background { shortcuts }
             .sheet(isPresented: $router.showsShortcuts) { ShortcutsSheet() }
@@ -59,6 +68,13 @@ struct BeepbarShellView: View {
     private var showsRecordings: Bool { recordings.isEnabled }
     private var syncedIDs: Set<Int64> { authentication.enabledCourseIDs }
     private var shownPage: ShellPage { ShellPage.shown(router.page, syncedCourseIDs: syncedIDs, showsRecordings: showsRecordings) }
+
+    private var auraHue: CourseHue? {
+        guard case .course(let id) = shownPage,
+              let index = ShellLiveState.groups(authentication).synced.first(where: { $0.id == id })?.hueIndex,
+              CoursePalette.hues.indices.contains(index) else { return nil }
+        return CoursePalette.hues[index]
+    }
 
     private var courseName: String? {
         guard case .course(let id) = shownPage else { return nil }

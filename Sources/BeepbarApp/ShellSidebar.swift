@@ -176,9 +176,274 @@ struct ShellWindowBackground: View {
         ZStack {
             BehindWindowMaterial()
             BeepbarStyle.Tokens.window.color
+            // `.aura` is inside `.win`, above its background and below `.side` and `.main`.
+            ShellAuraLayer()
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: Aura
+
+/// The window's coloured atmosphere (`.aura` in app.css): four blurred blobs (`.b1`…`.b4`) that
+/// drift slowly behind the sidebar and the page. Values are app.css's; `DesignCSSParityTests`
+/// compares them. On a course page `--a1`/`--a2` take the course colour, as the prototype's
+/// `aura` binding does (`hexA(color2, .7 | .55)`, `hexA(color, .38 | .5)`).
+nonisolated enum ShellAura {
+    /// One blob: its size, and its position as the CSS writes it (a left or right edge, a top or
+    /// bottom edge; a fraction is a percentage of the window's width).
+    struct Blob: Equatable, Sendable {
+        enum Horizontal: Equatable, Sendable { case left(CGFloat), leftFraction(CGFloat), right(CGFloat), rightFraction(CGFloat) }
+        enum Vertical: Equatable, Sendable { case top(CGFloat), bottom(CGFloat) }
+        let size: CGSize
+        let horizontal: Horizontal
+        let vertical: Vertical
+        /// `animation-duration` and `animation-delay` (negative: the blob starts mid-way).
+        let duration: Double
+        let delay: Double
+
+        /// The blob's rectangle in a window of `window` size, top-left origin, before the drift.
+        func frame(in window: CGSize) -> CGRect {
+            let x: CGFloat = switch horizontal {
+            case .left(let v): v
+            case .leftFraction(let f): window.width * f
+            case .right(let v): window.width - v - size.width
+            case .rightFraction(let f): window.width - window.width * f - size.width
+            }
+            let y: CGFloat = switch vertical {
+            case .top(let v): v
+            case .bottom(let v): window.height - v - size.height
+            }
+            return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        }
+    }
+
+    static let blobs: [Blob] = [
+        Blob(size: CGSize(width: 640, height: 520), horizontal: .left(-160), vertical: .top(-200), duration: 42, delay: 0),
+        Blob(size: CGSize(width: 580, height: 560), horizontal: .right(-180), vertical: .top(-140), duration: 51, delay: -14),
+        Blob(size: CGSize(width: 760, height: 520), horizontal: .leftFraction(0.28), vertical: .bottom(-300), duration: 47, delay: -7),
+        Blob(size: CGSize(width: 440, height: 440), horizontal: .rightFraction(0.06), vertical: .bottom(-160), duration: 58, delay: -21),
+    ]
+
+    /// `filter: blur(70px)`.
+    static let blurRadius: CGFloat = 70
+    /// `.aura i { opacity }`: app.css sets .6 and later overrides it with .78; `.mac.dark .aura i`
+    /// (more specific) keeps .55 in dark.
+    static let opacity = (light: 0.78, dark: 0.55)
+    /// `.aura { transition: --a1 .6s, --a2 .6s }`.
+    static let colourTransition: Double = 0.6
+
+    /// `--a1`…`--a4` of `.mac` / `.mac.dark`.
+    static let defaultColours: [ColorToken] = [
+        ColorToken(light: RGBA(hex: 0xffcdb2), dark: RGBA(hex: 0x6a2c70)),
+        ColorToken(light: RGBA(hex: 0xc8b6ff), dark: RGBA(hex: 0x28407f)),
+        ColorToken(light: RGBA(hex: 0xa8d1ff), dark: RGBA(hex: 0x3b2468)),
+        ColorToken(light: RGBA(hex: 0xb5ead7), dark: RGBA(hex: 0x0f5552)),
+    ]
+
+    /// The four colours for a page: the defaults, or on a course page the course's hue in
+    /// `--a1` (its B value) and `--a2` (its A value), as the prototype's `aura` binding.
+    static func colours(courseHue: CourseHue?) -> [ColorToken] {
+        guard let hue = courseHue else { return defaultColours }
+        return [ColorToken(light: hue.dark.with(alpha: 0.7), dark: hue.dark.with(alpha: 0.55)),
+                ColorToken(light: hue.light.with(alpha: 0.38), dark: hue.light.with(alpha: 0.5)),
+                defaultColours[2], defaultColours[3]]
+    }
+
+    /// `@keyframes drift`: 0% at rest, 50% moved (48, 34) and 1.08×, 100% moved (-36, 22) and
+    /// .95×, `ease-in-out` per segment, `infinite alternate`. `time` is seconds since the start.
+    static func drift(_ blob: Blob, at time: Double) -> (offset: CGSize, scale: CGFloat) {
+        let elapsed = max(0, time - blob.delay)
+        let cycle = Int(elapsed / blob.duration)
+        var progress = (elapsed / blob.duration) - Double(cycle)
+        if cycle % 2 == 1 { progress = 1 - progress }
+        typealias Key = (x: Double, y: Double, scale: Double)
+        let keys: [Key] = [(0, 0, 1), (48, 34, 1.08), (-36, 22, 0.95)]
+        let (from, to, local) = progress < 0.5 ? (keys[0], keys[1], progress * 2) : (keys[1], keys[2], (progress - 0.5) * 2)
+        let eased = easeInOut(local)
+        func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * eased }
+        return (CGSize(width: mix(from.x, to.x), height: mix(from.y, to.y)), mix(from.scale, to.scale))
+    }
+
+    /// CSS `ease-in-out`, `cubic-bezier(.42, 0, .58, 1)`, solved for x by bisection.
+    static func easeInOut(_ x: Double) -> Double {
+        func bezier(_ t: Double, _ p1: Double, _ p2: Double) -> Double {
+            let u = 1 - t
+            return 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t
+        }
+        var low = 0.0, high = 1.0, t = x
+        for _ in 0..<24 {
+            t = (low + high) / 2
+            if bezier(t, 0.42, 0.58) < x { low = t } else { high = t }
+        }
+        return bezier(t, 0, 1)
+    }
+
+    /// Whether the blobs drift. «Quiet at rest» (AGENTS.md): never while the window is closed,
+    /// hidden, occluded or miniaturised, and never with Reduce Motion, where they stay at their
+    /// first pose. When this is false no timeline runs, so no display link is left behind.
+    static func animates(windowVisible: Bool, reduceMotion: Bool) -> Bool {
+        windowVisible && !reduceMotion
+    }
+
+    /// Whether a window can be seen: ordered in, not occluded (macOS clears `.visible` when the
+    /// window is covered, on another Space, or the display sleeps), not miniaturised, not closing.
+    static func windowVisible(occlusion: NSWindow.OcclusionState, isVisible: Bool, isMiniaturized: Bool, closing: Bool) -> Bool {
+        !closing && isVisible && !isMiniaturized && occlusion.contains(.visible)
+    }
+
+    /// The common start of every blob's clock, so the window's two aura layers (behind the
+    /// sidebar column and behind the page) stay aligned.
+    static let epoch = Date()
+}
+
+/// The window's size, from the shell, so the aura layer behind the sidebar column places its
+/// blobs in window coordinates like the one behind the page (`.zero`: use the layer's own size).
+private struct ShellWindowSizeKey: EnvironmentKey {
+    static let defaultValue: CGSize = .zero
+}
+
+/// The course hue the aura takes on a course page (`nil` elsewhere).
+private struct ShellAuraHueKey: EnvironmentKey {
+    static let defaultValue: CourseHue? = nil
+}
+
+extension EnvironmentValues {
+    var shellWindowSize: CGSize {
+        get { self[ShellWindowSizeKey.self] }
+        set { self[ShellWindowSizeKey.self] = newValue }
+    }
+
+    var shellAuraHue: CourseHue? {
+        get { self[ShellAuraHueKey.self] }
+        set { self[ShellAuraHueKey.self] = newValue }
+    }
+}
+
+/// Counts one aura's timeline renders, for `ShellAuraTests`: a timeline that keeps ticking while
+/// nobody can see it is what «quiet at rest» forbids. Per instance, so shells other tests open
+/// in parallel don't add to it; the window's own aura passes none.
+@MainActor final class ShellAuraRenderCounter {
+    var renders = 0
+}
+
+/// The aura in the window: reads the window's visibility and Reduce Motion, and runs the drift
+/// timeline only while `ShellAura.animates` allows it.
+struct ShellAuraLayer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.shellWindowSize) private var windowSize
+    @Environment(\.shellAuraHue) private var hue
+    @State private var windowVisible = false
+    var counter: ShellAuraRenderCounter?
+
+    var body: some View {
+        ShellAuraView(windowVisible: windowVisible, reduceMotion: reduceMotion, windowSize: windowSize, hue: hue, counter: counter)
+            .background { WindowVisibilityReader { windowVisible = $0 } }
+    }
+}
+
+/// The blobs themselves, with every input explicit so a test can host them with Reduce Motion
+/// or a hidden window. The 30 fps cap is plenty for a drift of a few points a second.
+struct ShellAuraView: View {
+    let windowVisible: Bool
+    let reduceMotion: Bool
+    var windowSize: CGSize = .zero
+    var hue: CourseHue?
+    var counter: ShellAuraRenderCounter?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let animates = ShellAura.animates(windowVisible: windowVisible, reduceMotion: reduceMotion)
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            let window = windowSize == .zero ? proxy.size : windowSize
+            // No timeline at all when still: a paused schedule did not resume reliably once the
+            // window came back, and without one nothing can keep a display link alive.
+            if animates {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    let _ = counter?.renders += 1
+                    blobs(at: context.date.timeIntervalSince(ShellAura.epoch), origin: origin, window: window)
+                }
+            } else {
+                // Reduce Motion holds the first pose; a hidden window keeps the current one.
+                blobs(at: reduceMotion ? 0 : Date().timeIntervalSince(ShellAura.epoch), origin: origin, window: window)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .animation(.easeInOut(duration: ShellAura.colourTransition), value: hue)
+    }
+
+    private func blobs(at time: Double, origin: CGPoint, window: CGSize) -> some View {
+        let colours = ShellAura.colours(courseHue: hue)
+        let opacity = scheme == .dark ? ShellAura.opacity.dark : ShellAura.opacity.light
+        return ZStack(alignment: .topLeading) {
+            ForEach(ShellAura.blobs.indices, id: \.self) { index in
+                let blob = ShellAura.blobs[index]
+                let frame = blob.frame(in: window)
+                let drift = ShellAura.drift(blob, at: time)
+                Ellipse()
+                    .fill(colours[index].value(for: scheme).color)
+                    .frame(width: frame.width, height: frame.height)
+                    .blur(radius: ShellAura.blurRadius)
+                    .opacity(opacity)
+                    .scaleEffect(drift.scale)
+                    .offset(x: frame.minX - origin.x + drift.offset.width, y: frame.minY - origin.y + drift.offset.height)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Reports whether the hosting window can be seen: on screen, not occluded, not miniaturised,
+/// not closed. AppKit posts the notifications on the main thread; the reader still hops to the
+/// main actor before calling back (hard rule, issue #30) and never changes view state during
+/// an update. Observers are removed when the view leaves its window (the hierarchy torn down
+/// on close), and hold the view weakly, so a closed window leaves nothing running.
+private struct WindowVisibilityReader: NSViewRepresentable {
+    let onChange: @MainActor (Bool) -> Void
+
+    func makeNSView(context: Context) -> ReaderView { ReaderView(onChange: onChange) }
+    func updateNSView(_ view: ReaderView, context: Context) { view.onChange = onChange }
+
+    final class ReaderView: NSView {
+        var onChange: @MainActor (Bool) -> Void
+        private var observers: [NSObjectProtocol] = []
+        private var reported: Bool?
+
+        init(onChange: @escaping @MainActor (Bool) -> Void) {
+            self.onChange = onChange
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            if let window {
+                let names: [Notification.Name] = [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                                                  NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification]
+                observers = names.map { name in
+                    NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] note in
+                        let closing = note.name == NSWindow.willCloseNotification
+                        Task { @MainActor in self?.report(closing: closing) }
+                    }
+                }
+            }
+            Task { @MainActor [weak self] in self?.report(closing: false) }
+        }
+
+        private func report(closing: Bool) {
+            let visible = window.map {
+                ShellAura.windowVisible(occlusion: $0.occlusionState, isVisible: $0.isVisible, isMiniaturized: $0.isMiniaturized, closing: closing)
+            } ?? false
+            guard visible != reported else { return }
+            reported = visible
+            onChange(visible)
+        }
     }
 }
 

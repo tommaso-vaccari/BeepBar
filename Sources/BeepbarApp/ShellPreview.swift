@@ -35,6 +35,20 @@ import BeepbarCore
                                      perCourse: [count(101, 3, 1), count(103, 2, 0), count(105, 1, 0)])
     }
 
+    /// The board's three files to resolve (Novità's amber «3»): files Moodle no longer lists, which
+    /// the user had edited. Shown only; nothing in the harness acts on them by itself.
+    static var pendingChanges: [RemoteChange] {
+        let root = UUID()
+        return [(101, "Numerical Analysis for Machine Learning/Problem set 8.pdf"),
+                (103, "Parallel Computing/Lab 06 - OpenMP.pdf"),
+                (104, "Numerical Methods for Partial Differential Equations/Notes week 9.pdf")].compactMap { course, path in
+            (try? RelativePath(path)).map {
+                RemoteChange(rootID: root, courseID: Int64(course), remoteID: "pending-\(course)", kind: .removed, relativePath: $0,
+                             localSHA256: "preview", isLocallyModified: true)
+            }
+        }
+    }
+
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
     private static func value(_ name: String) -> String? {

@@ -119,6 +119,52 @@ import Testing
         #expect(Self.same(ShellMetrics.avatarBottom, avatar.last ?? RGBA(0, 0, 0, 0)))
     }
 
+    /// The window's aura (`.aura`, `.aura i`, `.b1`…`.b4`, `@keyframes drift`, `--a1`…`--a4`):
+    /// sizes, edges, blur, opacity (app.css overrides .6 with .78; dark keeps .55), durations,
+    /// delays, keyframes and colours. Fails when `ShellAura` drifts from the design.
+    @Test func auraMatchesTheDesign() throws {
+        let blob = Self.css.declaration(".aura i", "filter")
+        #expect(blob == "blur(\(Int(ShellAura.blurRadius))px)")
+        #expect(Double(try #require(Self.css.declaration(".aura i", "opacity"))) == ShellAura.opacity.light)
+        #expect(Double(try #require(Self.css.declaration(".mac.dark .aura i", "opacity"))) == ShellAura.opacity.dark)
+        #expect(Self.css.declaration(".aura i", "animation") == "drift \(Int(ShellAura.blobs[0].duration))s ease-in-out infinite alternate")
+        #expect(Self.css.declaration(".aura", "transition") == "--a1 .6s,--a2 .6s" && ShellAura.colourTransition == 0.6)
+        func seconds(_ value: String?) -> Double? { value.flatMap { $0.hasSuffix("s") ? Double($0.dropLast()) : nil } }
+        for (index, blob) in ShellAura.blobs.enumerated() {
+            let rule = ".aura .b\(index + 1)"
+            #expect(Self.css.length(Self.css.declaration(rule, "width")) == blob.size.width, "\(rule) width")
+            #expect(Self.css.length(Self.css.declaration(rule, "height")) == blob.size.height, "\(rule) height")
+            func edge(_ name: String) -> (px: CGFloat?, fraction: CGFloat?) {
+                let value = Self.css.declaration(rule, name)
+                return (Self.css.length(value), value.flatMap { $0.hasSuffix("%") ? Double($0.dropLast()).map { CGFloat($0 / 100) } : nil })
+            }
+            switch blob.horizontal {
+            case .left(let v): #expect(edge("left").px == v, "\(rule) left")
+            case .leftFraction(let f): #expect(edge("left").fraction == f, "\(rule) left %")
+            case .right(let v): #expect(edge("right").px == v, "\(rule) right")
+            case .rightFraction(let f): #expect(edge("right").fraction == f, "\(rule) right %")
+            }
+            switch blob.vertical {
+            case .top(let v): #expect(edge("top").px == v, "\(rule) top")
+            case .bottom(let v): #expect(edge("bottom").px == v, "\(rule) bottom")
+            }
+            #expect(seconds(Self.css.declaration(rule, "animation-duration")) ?? ShellAura.blobs[0].duration == blob.duration, "\(rule) duration")
+            #expect(seconds(Self.css.declaration(rule, "animation-delay")) ?? 0 == blob.delay, "\(rule) delay")
+            let colour = ShellAura.defaultColours[index]
+            #expect(Self.css.colour(Self.css.property("a\(index + 1)", dark: false)) == colour.light, "--a\(index + 1)")
+            #expect(Self.css.colour(Self.css.property("a\(index + 1)", dark: true)) == colour.dark, "--a\(index + 1) dark")
+            #expect(Self.css.declaration(rule, "background") == "var(--a\(index + 1))")
+        }
+        // `@keyframes` nests braces, which the rule reader skips: read the one line as written.
+        let source = try String(contentsOf: Self.design.appendingPathComponent("app.css"), encoding: .utf8)
+        let line = try #require(source.split(separator: "\n").first { $0.hasPrefix("@keyframes drift") })
+        #expect(line == "@keyframes drift{0%{translate:0 0;scale:1}50%{translate:48px 34px;scale:1.08}100%{translate:-36px 22px;scale:.95}}")
+        let blob0 = ShellAura.blobs[0]
+        let middle = ShellAura.drift(blob0, at: blob0.duration / 2), end = ShellAura.drift(blob0, at: blob0.duration)
+        #expect(abs(middle.offset.width - 48) < 0.01 && abs(middle.offset.height - 34) < 0.01 && abs(middle.scale - 1.08) < 0.0001)
+        #expect(abs(end.offset.width + 36) < 0.01 && abs(end.offset.height - 22) < 0.01 && abs(end.scale - 0.95) < 0.0001)
+    }
+
     /// The sidebar's selection and hover are the mockup's (`.it.on`, `.it:hover`, `.it .ic`,
     /// `.it.on .ic`), not the system accent (owner, #337): each rule names the custom property
     /// whose token the shell uses.

@@ -98,7 +98,7 @@ The harness's sample data differs from the boards':
 - QP is a fifth synced course.
 - Recordings are off, so there is no Watchlist count and no lessons in the subtitle.
 - The account is «WeBeep», since there is no full name offline.
-- Nothing is waiting for a choice, so Novità has no amber badge.
+- Three files wait for a choice, as on the board, so Novità shows the amber «3». With choices waiting the sync state is «pending» (amber dot in the toolbar and the footer, the «3 file … aspettano una tua scelta» banner on Home); the board draws them with the «ok» green dot.
 
 ### Checklist
 
@@ -108,7 +108,9 @@ Each line below names a shell element. ✓ means it matches the board; Δ is a r
 - ✓ **Default size:** 1280 × 820 pt, the `.win` size.
 - ✓ **Background:** translucent `--win` (rgba 246,246,250,.72 light; 22,22,30,.74 dark) over the behind-window blur. This is `ShellWindowBackground`, an `NSVisualEffectView` blending behind the window, tinted with `BeepbarStyle.Tokens.window`. macOS 14–15 draw the same recipe: the material is a system one there too, so no separate fallback is needed.
 - ✓ **Corner radius:** 18 pt. macOS draws it and AppKit has no public API to set it, so it is measured instead: the first opaque pixel on the top row of `home-light` is 35 px from the corner at 2×, about 17.5 pt, the mockup's `.win` radius of 18 pt.
-- Δ **Coloured aura.** The board's coloured blobs behind the window (`.aura`) belong to the board's desktop backdrop, not to the app. The app shows the user's real desktop through the blur.
+- ✓ **Aura** (`.aura`): four blurred blobs (`.b1`–`.b4`, blur 70, opacity .78 light and .55 dark: app.css overrides its first .6 with .78) inside the window, above `--win` and below the sidebar panel and the page. They drift with `@keyframes drift` (42/51/47/58 s, delays 0/−14/−7/−21 s, alternate). On a course page `--a1` and `--a2` take the course colour, as the prototype's `aura` binding does, with a 0.6 s transition. `ShellAura` holds the values and `DesignCSSParityTests.auraMatchesTheDesign` compares them.
+  - Quiet at rest: the drift runs only while macOS reports the window visible (not occluded, miniaturised, ordered out or closed) and Reduce Motion is off; otherwise no timeline exists, so nothing ticks. `ShellAuraTests` counts the timeline's renders in each case. The harness window is reported occluded, so the captures show the still pose.
+  - Settings and onboarding have their own smaller aura on the boards (`.setw`, `.obw`); they are not part of this shell slice.
 - Δ **Page area.** It is still today's pages, opaque (wave 3). The boards' translucent cards arrive with slices 3a–3c.
 
 **Sidebar**

@@ -1178,6 +1178,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         hasStoredCredential = true
         accountState = .connected
         setSyncState(.synced(ShellPreview.lastSync))
+        remoteChanges = ShellPreview.pendingChanges
     }
 
     func setSyncStateForTesting(_ state: AppSyncState) {

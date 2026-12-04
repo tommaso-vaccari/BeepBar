@@ -2295,6 +2295,17 @@ struct RecordingsListing: Equatable {
     }
 
     var isPlayerOpen: Bool { player?.isOpen ?? false }
+    /// Whether the player's window is the key window: the «Lezione» menu's commands act only then
+    /// (issue #337), as the player's own keys do.
+    var isPlayerWindowKey: Bool { (player as? RecordingPlayerController)?.window?.isKeyWindow == true }
+
+    /// A «Lezione» menu command for the open player (issue #337): the same entry point as the
+    /// player window's own keys (`RecordingPlayerController.performShortcut`). Nothing without an
+    /// open player, or with a test double.
+    func performPlayerShortcut(_ shortcut: PlayerShortcut) {
+        guard isPlayerOpen, let player = player as? RecordingPlayerController else { return }
+        player.performShortcut(shortcut)
+    }
 
     /// For code that raised BeepBar to a regular app and finds a lecture open when it is done
     /// (`WeBeepAuthenticationController.chooseRoot`): the player restores `policy` when it closes.

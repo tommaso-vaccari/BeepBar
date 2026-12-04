@@ -76,6 +76,9 @@ struct ActivityPage: View {
     let scrollRequest: ActivityScrollRequest?
     let openedToResolve: Bool
     let consumeRequest: (ActivityScrollRequest) -> Bool
+    /// Told the file the selection stands for (one row with a file, else `nil`), so the app's
+    /// File menu can open it or show it in Finder as the row's context menu does (issue #337).
+    let selectionChanged: (ShellSelectedFile?) -> Void
     @State private var filter = ActivityFilter.all
     @State private var selection: String?
     @State private var rowsCache = DerivedValueCache<RowsInputs, [ActivityTableRow]>()
@@ -84,11 +87,13 @@ struct ActivityPage: View {
     /// the only other way to change it); the shell always opens on All.
     init(authentication: WeBeepAuthenticationController, initialFilter: ActivityFilter = .all,
          scrollRequest: ActivityScrollRequest? = nil, openedToResolve: Bool = false,
-         consumeRequest: @escaping (ActivityScrollRequest) -> Bool = { _ in false }) {
+         consumeRequest: @escaping (ActivityScrollRequest) -> Bool = { _ in false },
+         selectionChanged: @escaping (ShellSelectedFile?) -> Void = { _ in }) {
         self.authentication = authentication
         self.scrollRequest = scrollRequest
         self.openedToResolve = openedToResolve
         self.consumeRequest = consumeRequest
+        self.selectionChanged = selectionChanged
         _filter = State(initialValue: initialFilter)
     }
 
@@ -110,22 +115,22 @@ struct ActivityPage: View {
                     authentication.refreshConflicts()
                 }
         }
-        .toolbar {
+        // Once in the window toolbar; in the page since the shell's toolbar became the window's
+        // only one (`PageActionBar`, issue #337).
+        .pageActions {
             if authentication.lastSyncSummary?.hasDetail == true {
-                ToolbarItem(placement: .primaryAction) {
-                    Picker(tr("Filtro", "Filter"), selection: $filter) {
-                        ForEach(ActivityFilter.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                Picker(tr("Filtro", "Filter"), selection: $filter) {
+                    ForEach(ActivityFilter.allCases) { Text($0.title).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button { authentication.refreshConflicts() } label: {
-                    Label(tr("Aggiorna file da risolvere", "Refresh files to resolve"), systemImage: "arrow.clockwise")
-                }
-                .help(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
+            Button { authentication.refreshConflicts() } label: {
+                Label(tr("Aggiorna file da risolvere", "Refresh files to resolve"), systemImage: "arrow.clockwise")
+                    .labelStyle(.iconOnly)
             }
+            .help(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
         }
     }
 
@@ -245,6 +250,14 @@ struct ActivityPage: View {
             }
         }
         .alternatingRowBackgrounds(.disabled)
+        // The selection still only highlights; it is reported so the File menu can act on it.
+        // On the rows too, so a filter that hides the selected row reports nothing selected.
+        // Keyed by what the rows derive from (not the rows themselves), so a redraw costs one
+        // comparison rather than a pass over every row.
+        .onChange(of: SelectionReport(selection: selection, filter: filter, summary: SyncSummaryIdentity(summary)), initial: true) { _, report in
+            selectionChanged(Self.selectedFile(report.selection, in: rows))
+        }
+        .onDisappear { selectionChanged(nil) }
         // The selection only highlights. Opening is the File cell's button, and the table's
         // primary action (Return, double click) for the keyboard.
         .contextMenu(forSelectionType: String.self) { ids in
@@ -257,6 +270,20 @@ struct ActivityPage: View {
         } primaryAction: { ids in
             if ids.count == 1, let id = ids.first, let row = rows.first(where: { $0.id == id }) { open(row, showInFinder: false) }
         }
+    }
+
+    /// What the selection report depends on: the selected id and what decides the rows on screen.
+    private struct SelectionReport: Equatable {
+        let selection: String?
+        let filter: ActivityFilter
+        let summary: SyncSummaryIdentity
+    }
+
+    /// The file the selection stands for: the selected row, if it is on screen and has a file.
+    nonisolated static func selectedFile(_ selection: String?, in rows: [ActivityTableRow]) -> ShellSelectedFile? {
+        guard let selection, let row = rows.first(where: { $0.id == selection }),
+              let id = fileID(of: row.row.content), let name = fileName(of: row.row.content) else { return nil }
+        return ShellSelectedFile(id: id, name: name)
     }
 
     /// The remote id of the file a row stands for; nil for failures, which have nothing to open.

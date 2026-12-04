@@ -207,6 +207,20 @@ struct PagesModelTests {
         #expect(ShellSubtitle.activity(changes: 0, pending: 2) == "2 da risolvere")
     }
 
+    /// Home's toolbar subtitle is the mockup's «date · lessons to watch · new files», each count
+    /// only when known and above zero, singular at one. Fails if a part is dropped or reordered,
+    /// if an unknown lesson count reads «0», or if the date loses its weekday.
+    @Test func homeSubtitleSaysTheDateTheLessonsAndTheNewFiles() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let locale = Locale(identifier: "it_IT")
+        let date = Date(timeIntervalSince1970: 1_796_212_800) // Wednesday 2 December 2026, 12:00 UTC
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 27, newFiles: 5, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 27 lezioni da guardare · 5 file nuovi")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 1, newFiles: 1, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 1 lezione da guardare · 1 file nuovo")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: nil, newFiles: 0, locale: locale, calendar: calendar) == "mercoledì 2 dicembre")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 0, newFiles: 2, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 2 file nuovi")
+    }
+
     // MARK: Singular and plural
 
     @Test func oneFileNotUpdatedIsSingularInItalian() {
@@ -300,5 +314,25 @@ struct PagesModelTests {
         let later = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 200), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [count(1, added: 1)])
         #expect(SyncSummaryIdentity(one) == SyncSummaryIdentity(one))
         #expect(SyncSummaryIdentity(one) != SyncSummaryIdentity(later))
+    }
+}
+
+extension PagesModelTests {
+    /// Codex review P1-3 (#337): the Novità row selected in the table becomes the file «Apri»
+    /// (⌘↓) and «Mostra nel Finder» (⌥⌘R) act on: a file row gives its remote id and name, a
+    /// failure row and an unknown or empty selection give nothing. Fails if the menu's selection
+    /// stops following the table, or a row without a file enables the commands.
+    @Test func activitySelectionNamesTheFileForTheMenus() {
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1,
+                                            perCourse: [count(1, added: 1, failed: [failedItem], moved: [movedItem])])
+        let rows = ActivityTableModel.rows(summary: summary, filter: .all, courseNames: [1: "Analisi"])
+        let file = try? #require(rows.first { if case .file = $0.row.content { true } else { false } })
+        let failure = try? #require(rows.first { if case .failed = $0.row.content { true } else { false } })
+        let moved = try? #require(rows.first { if case .moved = $0.row.content { true } else { false } })
+        #expect(ActivityPage.selectedFile(file?.id, in: rows) == ShellSelectedFile(id: "a0", name: "new0.pdf"))
+        #expect(ActivityPage.selectedFile(moved?.id, in: rows) == ShellSelectedFile(id: "m", name: "m.pdf"))
+        #expect(ActivityPage.selectedFile(failure?.id, in: rows) == nil)
+        #expect(ActivityPage.selectedFile(nil, in: rows) == nil)
+        #expect(ActivityPage.selectedFile("gone", in: rows) == nil, "a selection the filter hid selects nothing")
     }
 }

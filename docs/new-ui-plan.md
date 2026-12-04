@@ -85,6 +85,7 @@ Consequences:
 5. **Out of scope:** the AI board (an idea map, not a screen: separate epic) and the «Archive» group (superseded first proposal: `Main`, `Courses`, `Activity`, `Settings`, `MenuBar`, `Account`). Archived boards are not exported to the repo and no agent uses them.
 6. **Today's features missing from the mockup** (decided 3 Dec 2026): they all stay available, where they are today or in the closest place in the new UI, and are settled at the end (wave 6) once everything is ready. See [`parity.md`](new-ui/parity.md).
 7. **Integration:** `feature/new-ui` is the integration branch; each slice is a PR into `feature/new-ui`; `dev` is merged into `feature/new-ui` at every wave; one final PR `feature/new-ui` → `dev`.
+8. **Course image on tiles** (decided 3 Dec 2026): course tiles (Home, panel, grid) show the course's own image from WeBeep in place of the abbreviation (NAML, AMSC, …); the course colour and abbreviation remain the fallback while the image is not yet cached, when the course has none, or offline. Wave 1 gives `CourseTile` an optional image slot; fetching the image is a separate task (proposed with 3a Home): read from the Moodle course data, cached on disk scoped to account and site, cleared on logout, fetched only when the image changes, never blocking the tile (known content first). It adds network and disk work, so it follows the performance budgets and the privacy review.
 
 ### Mockup fidelity check
 - Wave 0 exported one image per board (light and dark) to `docs/new-ui/design/boards/`: the reference every agent compares against.

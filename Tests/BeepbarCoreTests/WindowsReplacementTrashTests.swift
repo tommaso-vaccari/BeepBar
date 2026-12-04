@@ -118,7 +118,7 @@ struct WindowsReplacementTrashTests {
         try fixture.write("synced", at: path)
         let store = try FileStore(root: fixture.root)
         let artifact = try await fixture.stage("update", in: store)
-        let rootID = UUID()
+        let rootID = Foundation.UUID()
         let database = try SyncDatabase(url: fixture.database)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
         try await database.upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: "file", relativePath: path, sha256: digest("synced"), remoteRevision: "1"))
@@ -143,7 +143,7 @@ struct WindowsReplacementTrashTests {
         try fixture.write("synced", at: path)
         let store = try FileStore(root: fixture.root)
         let artifact = try await fixture.stage("update", in: store)
-        let rootID = UUID()
+        let rootID = Foundation.UUID()
         let database = try SyncDatabase(url: fixture.database)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
         let operation = PendingOperation(rootID: rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath, expectedLocal: .present(sha256: digest("synced")), remoteSHA256: artifact.sha256, remoteRevision: "2")
@@ -186,7 +186,7 @@ struct WindowsReplacementTrashTests {
         try fixture.write("synced", at: path)
         let store = try FileStore(root: fixture.root)
         let artifact = try await fixture.stage("update", in: store)
-        let rootID = UUID()
+        let rootID = Foundation.UUID()
         let database = try SyncDatabase(url: fixture.database)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
 
@@ -418,7 +418,7 @@ private struct Fixture {
         let native = try #require(url(path).withUnsafeFileSystemRepresentation { $0.flatMap { String(validatingCString: $0) } })
         let wide = Array(native.utf16) + [0]
         let handle = try #require(wide.withUnsafeBufferPointer {
-            CreateFileW($0.baseAddress, DWORD(GENERIC_READ | GENERIC_WRITE), DWORD(FILE_SHARE_READ), nil,
+            CreateFileW($0.baseAddress, DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE), DWORD(FILE_SHARE_READ), nil,
                         DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
         })
         try #require(Int(bitPattern: handle) != -1)

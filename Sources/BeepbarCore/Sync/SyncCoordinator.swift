@@ -66,6 +66,8 @@ public actor SyncCoordinator {
         try await RemoteMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
         try await LocalMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
         try await ExclusionJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
+        // A change of layout interrupted by a crash is completed (or given up) before planning.
+        try await LayoutMoveRecovery.recoverAll(rootID: rootID, database: database, fileStore: fileStore)
         try await ensureManagedDirectories(targets)
         let prepared: PreparedRun
         do {
@@ -98,6 +100,8 @@ public actor SyncCoordinator {
             // anything, by the next run.
             let placements = Dictionary(work.map { ($0.remote.id, RemotePlacement($0.remote)) }, uniquingKeysWith: { first, _ in first })
             try? await database.recordRemotePlacements(rootID: rootID, placements, onlyIfMissing: true)
+            // The same for the week of files in a course organized «Per settimana»: fixed once.
+            try? await database.recordWeekStarts(rootID: rootID, prepared.newWeekStarts)
             let moved = try await recordRemoteChanges(prepared)
             return await result
                 .addingCourseFailures(prepared.failedCourses)
@@ -129,6 +133,34 @@ public actor SyncCoordinator {
         let checkedPaths: [RelativePath: Bool]
         /// Excluded files Moodle updated, not yet notified (sync rules §2.2).
         let excludedUpdates: [ExcludedUpdate]
+        /// Weeks given this run to files of courses organized «Per settimana» (§3.1).
+        let newWeekStarts: [String: String]
+    }
+
+    /// The week folder of every listed file of the courses organized «Per settimana»: the week
+    /// stored for the file, or the one its date gives now; each week's folder name decided once
+    /// (§3.1). Returns the folders by remote id, and the weeks not stored yet.
+    private func weekFolders(fetched: [(Int, [RemoteFileCandidate])], targets: [SyncTarget]) async throws -> (byID: [String: String], newWeeks: [String: String]) {
+        let weekCourses = Set(try await database.scopes(rootID: rootID).filter { $0.layout == .week }.map(\.courseID))
+        guard !weekCourses.isEmpty else { return ([:], [:]) }
+        let stored = try await database.weekStarts(rootID: rootID)
+        let now = Date()
+        var byID: [String: String] = [:]
+        var newWeeks: [String: String] = [:]
+        for courseID in weekCourses.sorted() {
+            var weekOf: [String: String] = [:]
+            for (_, files) in fetched { for file in files where file.courseID == courseID {
+                let week = stored[file.id] ?? WeekLayout.weekStart(of: WeekLayout.date(of: file, firstSeen: now))
+                weekOf[file.id] = week
+                if stored[file.id] == nil { newWeeks[file.id] = week }
+            } }
+            guard !weekOf.isEmpty else { continue }
+            var folders = try await database.weekFolders(rootID: rootID, courseID: courseID)
+            let missing = Dictionary(Set(weekOf.values).filter { folders[$0] == nil }.map { ($0, WeekLayout.folderName(weekStart: $0)) }, uniquingKeysWith: { first, _ in first })
+            if !missing.isEmpty { folders = try await database.decideWeekFolders(rootID: rootID, courseID: courseID, missing) }
+            for (id, week) in weekOf { byID[id] = folders[week] }
+        }
+        return (byID, newWeeks)
     }
 
     /// Records the revisions reported in this run as notified, once the run has succeeded, and
@@ -365,6 +397,7 @@ public actor SyncCoordinator {
                 }
             }
             let excludedUpdates = try await applyExclusions(fetched: &fetched, listings: listings, baselines: &currentBaselines, deferredIDs: deferredIDs)
+            let weeks = try await weekFolders(fetched: fetched, targets: targets)
             let openChanges = Dictionary(try await database.remoteChanges(rootID: rootID).map { ($0.remoteID, $0) }, uniquingKeysWith: { first, _ in first })
             let openConflicts = try await database.conflicts(rootID: rootID)
             let pendingOperations = try await database.pendingOperations(rootID: rootID)
@@ -383,7 +416,7 @@ public actor SyncCoordinator {
             }
             // Before any destination is chosen: a file that follows Moodle keeps its new path as its
             // destination for the rest of the run, and the paths reserved below are the new ones.
-            let followed = try await followRemoteMoves(fetched: fetched, targets: targets, baselines: currentBaselines, overrides: overridesByCourse, skipping: deferredIDs, unsettled: unsettled, openChanges: openChanges)
+            let followed = try await followRemoteMoves(fetched: fetched, targets: targets, baselines: currentBaselines, overrides: overridesByCourse, weekFolders: weeks.byID, skipping: deferredIDs, unsettled: unsettled, openChanges: openChanges)
             currentBaselines = followed.baselines
             var moved = followed.moved
             var changes = followed.changes
@@ -415,9 +448,12 @@ public actor SyncCoordinator {
                         destination = baseline.relativePath
                     } else {
                         let override = overridesByCourse[file.courseID]?[file.moduleID]?.localFolder
-                        let preferred = try LocalPathPolicy.destination(courseFolder: targets[index].localFolder, file: file, moduleFolderOverride: override)
+                        let weekFolder = weeks.byID[file.id]
+                        let preferred = try LocalPathPolicy.destination(courseFolder: targets[index].localFolder, file: file, moduleFolderOverride: override, weekFolder: weekFolder)
                         let reupload = vanished.reuploads[file.id]
-                        if let reupload, preferred.comparisonKey == reupload.ghost.relativePath.comparisonKey || reupload.ghost.userPlacement != nil {
+                        // In «Per settimana» a re-upload stays where the user's copy is, even if
+                        // the new copy's date falls in another week (§3.3).
+                        if let reupload, preferred.comparisonKey == reupload.ghost.relativePath.comparisonKey || reupload.ghost.userPlacement != nil || weekFolder != nil {
                             // Uploaded again in the very same place: the file already there is it,
                             // edited or not, so it just changes identity. Downloading the new copy
                             // onto an edited one would open a conflict about contents that did not
@@ -456,7 +492,7 @@ public actor SyncCoordinator {
                 }
             }
             try validateNoDestinationCollisions(items)
-            return PreparedRun(items: items, baselines: currentBaselines, failedCourses: failedCourses, moved: moved, readCourseIDs: Set(listings.keys), changes: changes, checkedPaths: local.checkedPaths, excludedUpdates: excludedUpdates)
+            return PreparedRun(items: items, baselines: currentBaselines, failedCourses: failedCourses, moved: moved, readCourseIDs: Set(listings.keys), changes: changes, checkedPaths: local.checkedPaths, excludedUpdates: excludedUpdates, newWeekStarts: weeks.newWeeks)
         }
     }
 
@@ -530,13 +566,28 @@ public actor SyncCoordinator {
             }
         }
         guard !found.isEmpty else { return (baselines, overrides, checked) }
+        // In «Per settimana» module folders do not apply (D13); a renamed week folder does (§3.1).
+        let weekCourses = Set(try await database.scopes(rootID: rootID).filter { $0.layout == .week }.map(\.courseID))
         var moduleBaselines: [Int64: [Int64: Set<String>]] = [:]
         for baseline in baselines.values {
-            guard let course = baseline.courseID, let module = baseline.moduleID else { continue }
+            guard let course = baseline.courseID, let module = baseline.moduleID, !weekCourses.contains(course) else { continue }
             moduleBaselines[course, default: [:]][module, default: []].insert(baseline.remoteID)
         }
-        let decided = LocalMoveDetector.classify(found, moduleBaselines: moduleBaselines, goneFolders: goneFolders)
+        var decided = LocalMoveDetector.classify(found, moduleBaselines: moduleBaselines, goneFolders: goneFolders)
+        var weekRenames: [(courseID: Int64, weekStart: String, name: String)] = []
+        for courseID in weekCourses.sorted() {
+            let folders = try await database.weekFolders(rootID: rootID, courseID: courseID)
+            for rename in LocalMoveDetector.weekFolderRenames(found, courseID: courseID, weekFolders: folders, baselines: baselines) {
+                weekRenames.append((courseID, rename.weekStart, rename.name))
+                // The files are where the rules put them under the week's new name.
+                decided.moves = decided.moves.map { move in
+                    guard rename.remoteIDs.contains(move.remoteID), let baseline = baselines[move.remoteID] else { return move }
+                    return DetectedLocalMove(remoteID: move.remoteID, from: move.from, to: move.to, identity: move.identity, userPlacement: baseline.userPlacement)
+                }
+            }
+        }
         try await database.commitDetectedMoves(rootID: rootID, decided.moves, moduleFolders: decided.moduleFolders)
+        for rename in weekRenames { try await database.renameWeekFolder(rootID: rootID, courseID: rename.courseID, weekStart: rename.weekStart, to: rename.name) }
         var updated = baselines
         for move in decided.moves {
             guard let baseline = updated[move.remoteID], baseline.relativePath == move.from else { continue }
@@ -575,7 +626,7 @@ public actor SyncCoordinator {
     ///
     /// Every rename is journaled first (`PendingRemoteMove`), so a crash between the rename and the
     /// baseline update is completed by `RemoteMoveJournal.recover` at the next run.
-    private func followRemoteMoves(fetched: [(Int, [RemoteFileCandidate])], targets: [SyncTarget], baselines: [String: Baseline], overrides: [Int64: [Int64: ModulePathOverride]], skipping: Set<String>, unsettled: Set<String>, openChanges: [String: RemoteChange]) async throws -> (baselines: [String: Baseline], moved: [Int64: [MovedSyncItem]], changes: [RemoteChange]) {
+    private func followRemoteMoves(fetched: [(Int, [RemoteFileCandidate])], targets: [SyncTarget], baselines: [String: Baseline], overrides: [Int64: [Int64: ModulePathOverride]], weekFolders: [String: String], skipping: Set<String>, unsettled: Set<String>, openChanges: [String: RemoteChange]) async throws -> (baselines: [String: Baseline], moved: [Int64: [MovedSyncItem]], changes: [RemoteChange]) {
         let placements = try await database.remotePlacements(rootID: rootID)
         var firstPlacements: [String: RemotePlacement] = [:]
         var changedPlacements: [String: RemotePlacement] = [:]
@@ -586,7 +637,7 @@ public actor SyncCoordinator {
                 guard let baseline = baselines[file.id] else { continue }
                 let override = overrides[file.courseID]?[file.moduleID]?.localFolder
                 // A name the path rules reject stays where it is; the download step reports it.
-                guard let decision = try? RemoteMovePolicy.decide(baselinePath: baseline.relativePath, recorded: placements[file.id], file: file, courseFolder: courseFolder, moduleFolderOverride: override, userPlacement: baseline.userPlacement) else { continue }
+                guard let decision = try? RemoteMovePolicy.decide(baselinePath: baseline.relativePath, recorded: placements[file.id], file: file, courseFolder: courseFolder, moduleFolderOverride: override, userPlacement: baseline.userPlacement, weekFolder: weekFolders[file.id]) else { continue }
                 switch decision {
                 case .unchanged:
                     break

@@ -392,6 +392,14 @@ public actor SyncDatabase {
         }
     }
 
+    /// The Moodle placement recorded for one tracked file.
+    public func remotePlacement(rootID: UUID, remoteID: String) throws -> RemotePlacement? {
+        try withStatement("SELECT placement_section, placement_module, placement_single FROM items WHERE root_id = ? AND remote_id = ?") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1); try bind(remoteID, to: statement, index: 2)
+            return try stepRow(statement) ? placement(statement, from: 0) : nil
+        }
+    }
+
     /// Stores the Moodle placement of tracked files in one transaction. With `onlyIfMissing`, a
     /// placement already recorded is kept: that is how files downloaded by this run, and every
     /// baseline from an older version, get their first placement without hiding a move.
@@ -839,6 +847,145 @@ public actor SyncDatabase {
     /// The rename did not happen: only the journal row goes.
     public func discardLocalMove(rootID: UUID, remoteID: String) throws {
         try deleteRows("pending_local_moves", rootID: rootID, remoteID: remoteID)
+    }
+
+    // MARK: Files moved to the Trash from BeepBar (wave 5 sync rules §2)
+
+    private static let excludedColumns = "remote_id, course_id, module_id, relative_path, base_sha256, remote_revision, placement_section, placement_module, placement_single, user_placement, local_sha256, locally_modified, local_device, local_inode, trash_location, latest_remote_revision, remote_updated_at, notified_revision, excluded_at, phase"
+
+    private func excludedItem(_ statement: OpaquePointer) throws -> ExcludedItem {
+        guard let remoteID = text(statement, 0), let path = text(statement, 3), let base = text(statement, 4), let revision = text(statement, 5),
+              let local = text(statement, 10), let latest = text(statement, 15), let phase = text(statement, 19).flatMap(ExcludedItem.Phase.init(rawValue:)) else { throw SyncDatabaseError.execution }
+        return ExcludedItem(
+            remoteID: remoteID, courseID: optionalInt64(statement, 1), moduleID: optionalInt64(statement, 2),
+            relativePath: try RelativePath(path), baseSHA256: base, remoteRevision: revision,
+            placement: placement(statement, from: 6), userPlacement: text(statement, 9).flatMap(UserPlacement.init(rawValue:)),
+            localSHA256: local, isLocallyModified: sqlite3_column_int64(statement, 11) != 0,
+            identity: DirectoryIdentity(device: sqlite3_column_int64(statement, 12), inode: UInt64(bitPattern: sqlite3_column_int64(statement, 13))),
+            trashLocation: text(statement, 14).map { URL(fileURLWithPath: $0, isDirectory: false) },
+            latestRemoteRevision: latest, remoteUpdatedAt: sqlite3_column_type(statement, 16) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(statement, 16)),
+            notifiedRevision: text(statement, 17), excludedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 18)), phase: phase)
+    }
+
+    /// Every exclusion of the root, the ones being moved to the Trash included.
+    public func excludedItems(rootID: UUID) throws -> [ExcludedItem] {
+        try withStatement("SELECT \(Self.excludedColumns) FROM excluded_items WHERE root_id = ? ORDER BY excluded_at DESC, remote_id") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            var items: [ExcludedItem] = []
+            while try stepRow(statement) { items.append(try excludedItem(statement)) }
+            return items
+        }
+    }
+
+    /// Step 1 of «Sposta nel Cestino»: journals the exclusion before the file moves (§2.5).
+    public func beginExclusion(rootID: UUID, _ item: ExcludedItem) throws {
+        try withStatement("INSERT INTO excluded_items(root_id, \(Self.excludedColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'trashing')") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1); try bind(item.remoteID, to: statement, index: 2)
+            try bind(item.courseID, to: statement, index: 3); try bind(item.moduleID, to: statement, index: 4)
+            try bind(item.relativePath.value, to: statement, index: 5); try bind(item.baseSHA256, to: statement, index: 6)
+            try bind(item.remoteRevision, to: statement, index: 7); try bindPlacement(item.placement, to: statement, from: 8)
+            try bind(item.userPlacement?.rawValue, to: statement, index: 11); try bind(item.localSHA256, to: statement, index: 12)
+            try bind(item.isLocallyModified ? 1 : 0, to: statement, index: 13)
+            try bind(item.identity.device, to: statement, index: 14); try bind(Int64(bitPattern: item.identity.inode), to: statement, index: 15)
+            try bind(item.trashLocation?.path, to: statement, index: 16); try bind(item.latestRemoteRevision, to: statement, index: 17)
+            if let date = item.remoteUpdatedAt { sqlite3_bind_double(statement, 18, date.timeIntervalSince1970) } else { sqlite3_bind_null(statement, 18) }
+            try bind(item.notifiedRevision, to: statement, index: 19)
+            sqlite3_bind_double(statement, 20, item.excludedAt.timeIntervalSince1970)
+            try stepDone(statement)
+        }
+    }
+
+    /// Step 3: the file is in the Trash. In one transaction the baseline goes and the exclusion
+    /// takes effect. Throws, changing nothing, when the baseline is no longer at the trashed path.
+    /// `path` is `nil` only in recovery, for a file that no longer has a baseline.
+    public func completeExclusion(rootID: UUID, remoteID: String, at path: RelativePath?, trashLocation: URL?) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            if let path {
+                try withStatement("DELETE FROM items WHERE root_id = ? AND remote_id = ? AND relative_path = ?") { statement in
+                    try bind(rootID.uuidString, to: statement, index: 1); try bind(remoteID, to: statement, index: 2); try bind(path.value, to: statement, index: 3)
+                    try stepDone(statement)
+                }
+                guard sqlite3_changes(database) == 1 else { throw SyncDatabaseError.execution }
+            }
+            try withStatement("UPDATE excluded_items SET phase = 'excluded', trash_location = ? WHERE root_id = ? AND remote_id = ? AND phase = 'trashing'") { statement in
+                try bind(trashLocation?.path, to: statement, index: 1)
+                try bind(rootID.uuidString, to: statement, index: 2); try bind(remoteID, to: statement, index: 3)
+                try stepDone(statement)
+            }
+            guard sqlite3_changes(database) == 1 else { throw SyncDatabaseError.execution }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    /// Removes an exclusion: the move to the Trash did not happen, «Scarica di nuovo», Moodle
+    /// removed the file, or a baseline for it exists again.
+    public func deleteExclusion(rootID: UUID, remoteID: String) throws {
+        try deleteRows("excluded_items", rootID: rootID, remoteID: remoteID)
+    }
+
+    /// The file is back at `path` (Undo, put back by hand, or the user's copy found by
+    /// «Scarica di nuovo»): it is tracked again with the baseline it had, and the exclusion goes,
+    /// in one transaction. A Moodle update made meanwhile is then applied by the next sync with
+    /// the usual rules, since the baseline is the one from before.
+    public func restoreExcluded(rootID: UUID, _ item: ExcludedItem, at path: RelativePath, identity: DirectoryIdentity) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            guard try baseline(rootID: rootID, remoteID: item.remoteID) == nil else { throw SyncDatabaseError.execution }
+            try upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: item.remoteID, relativePath: path, sha256: item.baseSHA256, remoteRevision: item.remoteRevision, courseID: item.courseID, moduleID: item.moduleID))
+            try withStatement("UPDATE items SET placement_section = ?, placement_module = ?, placement_single = ?, local_device = ?, local_inode = ?, user_placement = ? WHERE root_id = ? AND remote_id = ?") { statement in
+                try bindPlacement(item.placement, to: statement, from: 1)
+                try bind(identity.device, to: statement, index: 4); try bind(Int64(bitPattern: identity.inode), to: statement, index: 5)
+                try bind(item.userPlacement?.rawValue, to: statement, index: 6)
+                try bind(rootID.uuidString, to: statement, index: 7); try bind(item.remoteID, to: statement, index: 8)
+                try stepDone(statement)
+            }
+            try deleteRows("excluded_items", rootID: rootID, remoteID: item.remoteID)
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    /// What a sync learned about excluded files, in one transaction: newer revisions on Moodle
+    /// (`updated`, with when they were seen), revisions reported to the user (`notified`),
+    /// exclusions handed to a re-upload with the same contents (`transferred`, old → new id),
+    /// and exclusions to forget (`forgotten`). Writes nothing when there is nothing.
+    public func recordExcludedChanges(rootID: UUID, updated: [String: String], notified: [String: String], transferred: [String: String], forgotten: Set<String>, at date: Date = Date()) throws {
+        guard !updated.isEmpty || !notified.isEmpty || !transferred.isEmpty || !forgotten.isEmpty else { return }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            for (remoteID, revision) in updated.sorted(by: { $0.key < $1.key }) {
+                try withStatement("UPDATE excluded_items SET latest_remote_revision = ?, remote_updated_at = ? WHERE root_id = ? AND remote_id = ?") { statement in
+                    try bind(revision, to: statement, index: 1); sqlite3_bind_double(statement, 2, date.timeIntervalSince1970)
+                    try bind(rootID.uuidString, to: statement, index: 3); try bind(remoteID, to: statement, index: 4)
+                    try stepDone(statement)
+                }
+            }
+            for (remoteID, revision) in notified.sorted(by: { $0.key < $1.key }) {
+                try withStatement("UPDATE excluded_items SET notified_revision = ? WHERE root_id = ? AND remote_id = ?") { statement in
+                    try bind(revision, to: statement, index: 1)
+                    try bind(rootID.uuidString, to: statement, index: 2); try bind(remoteID, to: statement, index: 3)
+                    try stepDone(statement)
+                }
+            }
+            for (old, new) in transferred.sorted(by: { $0.key < $1.key }) {
+                try withStatement("UPDATE excluded_items SET remote_id = ? WHERE root_id = ? AND remote_id = ?") { statement in
+                    try bind(new, to: statement, index: 1)
+                    try bind(rootID.uuidString, to: statement, index: 2); try bind(old, to: statement, index: 3)
+                    try stepDone(statement)
+                }
+            }
+            for remoteID in forgotten.sorted() { try deleteRows("excluded_items", rootID: rootID, remoteID: remoteID) }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    /// Sign-out, university or account change: the exclusions go with the rest of that
+    /// account's data (§2.2).
+    public func forgetExclusions(rootID: UUID) throws {
+        try withStatement("DELETE FROM excluded_items WHERE root_id = ?") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            try stepDone(statement)
+        }
     }
 
     public func beginModuleMove(_ move: PendingModuleMove) throws {
@@ -1338,6 +1485,10 @@ public actor SyncDatabase {
         // Renames and moves made from BeepBar, journaled before the file is renamed (see
         // `LocalMoveJournal`).
         try execute(database, "CREATE TABLE IF NOT EXISTS pending_local_moves (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, from_path TEXT NOT NULL, to_path TEXT NOT NULL, local_device INTEGER NOT NULL, local_inode INTEGER NOT NULL, user_placement TEXT CHECK(user_placement IS NULL OR user_placement IN ('renamed', 'placed')), origin TEXT NOT NULL CHECK(origin IN ('app', 'undo')), PRIMARY KEY(root_id, remote_id))")
+        // Wave 5 sync rules §2.5: Moodle files the user moved to the Trash from BeepBar. A row
+        // with `phase = 'trashing'` is the journal of a move to the Trash in progress
+        // (`ExclusionJournal`). An older version ignores the table and downloads those files again.
+        try execute(database, "CREATE TABLE IF NOT EXISTS excluded_items (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, course_id INTEGER, module_id INTEGER, relative_path TEXT NOT NULL, base_sha256 TEXT NOT NULL, remote_revision TEXT NOT NULL, placement_section TEXT, placement_module TEXT, placement_single INTEGER, user_placement TEXT, local_sha256 TEXT NOT NULL, locally_modified INTEGER NOT NULL CHECK(locally_modified IN (0, 1)), local_device INTEGER NOT NULL, local_inode INTEGER NOT NULL, trash_location TEXT, latest_remote_revision TEXT NOT NULL, remote_updated_at REAL, notified_revision TEXT, excluded_at REAL NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('trashing', 'excluded')), PRIMARY KEY(root_id, remote_id))")
         // Entries waiting for the user's choice about files Moodle moved or removed (see
         // `RemoteChange`), and moves journaled before their rename (see `PendingRemoteMove`). An
         // older version ignores both tables.
@@ -1375,6 +1526,7 @@ public actor SyncDatabase {
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (6)")
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (7)")
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (8)")
+        try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (9)")
         try execute(database, "COMMIT")
         committed = true
     }

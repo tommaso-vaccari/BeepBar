@@ -80,7 +80,8 @@ package struct FileStoreCounters: Sendable, Equatable, Codable {
 public actor FileStore {
     private let rootFD: Int32
     private let rootURL: URL
-    private let trash: @Sendable (URL) throws -> Void
+    /// Moves a file to the Trash and answers where it went, `nil` when that is unknown.
+    private let trash: @Sendable (URL) throws -> URL?
     private let beforeMove: (@Sendable (RelativePath, RelativePath) throws -> Void)?
     /// Tests change the destination after `install`'s pre-swap check and before the swap, the
     /// window only the post-swap check of the displaced copy guards.
@@ -125,19 +126,24 @@ public actor FileStore {
     }
 
     /// `trash` moves a file to the Trash; tests replace it so they never touch the user's Trash.
-    public init(root: URL, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash) throws {
+    /// Without it, the system Trash is used and the place it put the file is known (Undo of
+    /// «Sposta nel Cestino», sync rules §2.3); a replaced one leaves that place unknown.
+    public init(root: URL, trash: (@Sendable (URL) throws -> Void)? = nil) throws {
         try self.init(root: root, beforeMove: nil, trash: trash)
     }
 
     /// Tests inject a filesystem change after destination selection, before move validation.
     /// `beforeSwap` comes last so that existing trailing closures keep binding to `trash`.
-    init(root: URL, beforeMove: (@Sendable (RelativePath, RelativePath) throws -> Void)?, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash, beforeSwap: (@Sendable (RelativePath) throws -> Void)? = nil, beforeReadChunk: (@Sendable (Bool, Int64) -> Void)? = nil, syncDirectory: @escaping @Sendable (Int32) throws -> Void = { guard fsync($0) == 0 else { throw FileStoreError.ioFailure } }, hardLink: @escaping @Sendable (Int32, String, Int32, String) -> Int32 = { linkat($0, $1, $2, $3, 0) == 0 ? 0 : errno }) throws {
+    /// `locatingTrash`, a Trash that answers where it put the file, wins over `trash`.
+    init(root: URL, beforeMove: (@Sendable (RelativePath, RelativePath) throws -> Void)?, trash: (@Sendable (URL) throws -> Void)? = nil, locatingTrash: (@Sendable (URL) throws -> URL?)? = nil, beforeSwap: (@Sendable (RelativePath) throws -> Void)? = nil, beforeReadChunk: (@Sendable (Bool, Int64) -> Void)? = nil, syncDirectory: @escaping @Sendable (Int32) throws -> Void = { guard fsync($0) == 0 else { throw FileStoreError.ioFailure } }, hardLink: @escaping @Sendable (Int32, String, Int32, String) -> Int32 = { linkat($0, $1, $2, $3, 0) == 0 ? 0 : errno }) throws {
         let fd = open(root.standardizedFileURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard fd >= 0 else { throw FileStoreError.invalidRoot }
         guard (try? Self.identity(of: fd)) != nil else { close(fd); throw FileStoreError.invalidRoot }
         rootFD = fd
         rootURL = root.standardizedFileURL
-        self.trash = trash
+        if let locatingTrash { self.trash = locatingTrash }
+        else if let trash { self.trash = { try trash($0); return nil } }
+        else { self.trash = FileStore.defaultLocatingTrash }
         self.beforeMove = beforeMove
         self.beforeSwap = beforeSwap
         self.beforeReadChunk = beforeReadChunk
@@ -419,7 +425,9 @@ public actor FileStore {
     /// read without protecting the final unlink (#185). Check its identity and cancellation
     /// before Trash, then hash the still-open source before unlinking the user's path: an edit
     /// meanwhile leaves that path in place. This final read cannot be cancelled once Trash acts.
-    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws {
+    /// Answers where the Trash put the file, `nil` when that is unknown.
+    @discardableResult
+    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws -> URL? {
         try requireMovablePath(path)
         let namedRoot = open(rootURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard namedRoot >= 0 else { throw FileStoreError.localChanged }
@@ -470,7 +478,8 @@ public actor FileStore {
         guard namedStaging >= 0 else { throw FileStoreError.localChanged }
         defer { close(namedStaging) }
         guard try Self.identity(of: namedStaging) == Self.identity(of: staging) else { throw FileStoreError.localChanged }
-        do { try trash(stagingURL.appending(path: name, directoryHint: .notDirectory)) }
+        let location: URL?
+        do { location = try trash(stagingURL.appending(path: name, directoryHint: .notDirectory)) }
         catch { throw FileStoreError.ioFailure }
         var current = stat()
         guard try sha256(of: source, checksCancellation: false) == expected.sha256,
@@ -478,6 +487,34 @@ public actor FileStore {
               (current.st_mode & S_IFMT) == S_IFREG,
               Int64(current.st_dev) == identity.device, UInt64(current.st_ino) == identity.inode else { throw FileStoreError.localChanged }
         guard unlinkat(parent, name, 0) == 0 else { throw fileStoreError() }
+        return location
+    }
+
+    /// Puts a file this store moved to the Trash back at `destination` (Undo of «Sposta nel
+    /// Cestino», sync rules §2.3), creating missing parent folders. Only the item still at
+    /// `location` with `identity` moves, with an exclusive rename: something else there, or
+    /// nothing, throws `localChanged`; a file at `destination` throws `destinationExists`; a
+    /// Trash on another volume (a rename cannot cross it) throws `unsupported`. Nothing changes
+    /// in those cases.
+    public func restoreFromTrash(_ location: URL, identity: DirectoryIdentity, to destination: RelativePath) throws {
+        try requireMovablePath(destination)
+        let folder = open(location.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard folder >= 0 else { throw FileStoreError.localChanged }
+        defer { close(folder) }
+        let name = location.lastPathComponent
+        var current = stat()
+        guard fstatat(folder, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
+              (current.st_mode & S_IFMT) == S_IFREG,
+              Int64(current.st_dev) == identity.device, UInt64(current.st_ino) == identity.inode else { throw FileStoreError.localChanged }
+        guard try Self.identity(of: rootFD).device == identity.device else { throw FileStoreError.unsupported }
+        let (destinationParent, destinationName) = try parentDirectory(for: destination, create: true)
+        defer { close(destinationParent) }
+        guard renameatx_np(folder, name, destinationParent, destinationName, UInt32(RENAME_EXCL)) == 0 else {
+            if errno == EXDEV { throw FileStoreError.unsupported }
+            throw fileStoreError()
+        }
+        do { try syncDirectory(folder); try syncDirectory(destinationParent) }
+        catch { throw FileStoreError.mutationNotDurable }
     }
 
     /// `linkat` errors that mean "this volume (or this pair of folders) cannot hard-link", as
@@ -515,7 +552,7 @@ public actor FileStore {
     /// same-size in-place write during the verified read can also go unnoticed there. No hash is
     /// repeated after the Trash call: unlike the hard-link path there is nothing left to guard,
     /// since the file is already in the Trash whatever the result.
-    private func trashWithoutHardLink(_ path: RelativePath, parent: Int32, name: String, source: Int32, identity: FileIdentity, verifiedStamp: ContentStamp) throws {
+    private func trashWithoutHardLink(_ path: RelativePath, parent: Int32, name: String, source: Int32, identity: FileIdentity, verifiedStamp: ContentStamp) throws -> URL? {
         try Task.checkCancellation()
         guard try Self.contentStamp(of: source) == verifiedStamp else { throw FileStoreError.localChanged }
         let url = rootURL.appending(path: path.value, directoryHint: .notDirectory)
@@ -527,11 +564,13 @@ public actor FileStore {
               fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
               (current.st_mode & S_IFMT) == S_IFREG,
               Int64(current.st_dev) == identity.device, UInt64(current.st_ino) == identity.inode else { throw FileStoreError.localChanged }
-        do { try trash(url) }
+        let location: URL?
+        do { location = try trash(url) }
         catch { throw FileStoreError.ioFailure }
         var after = stat()
         if fstatat(parent, name, &after, AT_SYMLINK_NOFOLLOW) == 0,
            Int64(after.st_dev) == identity.device, UInt64(after.st_ino) == identity.inode { throw FileStoreError.localChanged }
+        return location
     }
 
     /// Removes the directories that held `path` while they are empty, deepest first, stopping at the
@@ -1243,13 +1282,20 @@ extension FileStore {
     /// the Finder trash. On Linux, where only the Core tests run and there is no trash, it is
     /// moved under a per-process folder in the temporary directory, so a test can still prove
     /// that nothing was deleted outright.
-    public static let defaultTrash: @Sendable (URL) throws -> Void = {
+    public static let defaultTrash: @Sendable (URL) throws -> Void = { _ = try defaultLocatingTrash($0) }
+
+    /// The system Trash, answering where it put the item.
+    public static let defaultLocatingTrash: @Sendable (URL) throws -> URL? = {
 #if canImport(Darwin)
-        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        var resulting: NSURL?
+        try FileManager.default.trashItem(at: $0, resultingItemURL: &resulting)
+        return resulting as URL?
 #else
         let trash = FileManager.default.temporaryDirectory.appending(path: "beepbar-trash-\(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-        try FileManager.default.moveItem(at: $0, to: trash.appending(path: "\(UUID().uuidString)-\($0.lastPathComponent)", directoryHint: .notDirectory))
+        let destination = trash.appending(path: "\(UUID().uuidString)-\($0.lastPathComponent)", directoryHint: .notDirectory)
+        try FileManager.default.moveItem(at: $0, to: destination)
+        return destination
 #endif
     }
 }

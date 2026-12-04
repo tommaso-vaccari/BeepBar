@@ -103,7 +103,7 @@ enum LocalMoveJournal {
 
     /// The identity of the regular file at `path`, `nil` when there is none. Something else
     /// there (a folder) is not the journaled file either, and must not block recovery forever.
-    private static func identity(at path: RelativePath, fileStore: FileStore) async throws -> DirectoryIdentity? {
+    static func identity(at path: RelativePath, fileStore: FileStore) async throws -> DirectoryIdentity? {
         do { return try await fileStore.regularFileIdentity(path) }
         catch FileStoreError.ioFailure {
             if try await fileStore.existingRegularFiles([path]).isEmpty, try await fileStore.destinationIsOccupied(path) { return nil }

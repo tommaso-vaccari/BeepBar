@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import BeepbarApp
 
-/// Width policy shared by the course hero and toolbar (#339); no window or account is needed.
+/// Width policy shared by the course hero, toolbar and lesson header (#339); no window or account is needed.
 struct CourseLayoutTests {
     /// The minimum window must drop Organizza's title and narrow search instead of overflowing.
     @Test func minimumWindowUsesCompactLayout() {
@@ -14,6 +14,19 @@ struct CourseLayoutTests {
     @Test func boardWindowUsesFullLayout() {
         #expect(!CourseScreen.usesCompactLayout(windowWidth: 1280))
         #expect(BeepbarStyle.CourseLayout.searchWidth == 200)
+    }
+
+    /// At minimum width, the optional count yields room before the lesson filter labels shrink.
+    @Test func minimumWindowHidesLessonHeaderCount() {
+        #expect(CourseScreen.lessonHeaderNote("24 lezioni · 14 fatte",
+            compactLayout: CourseScreen.usesCompactLayout(windowWidth: 960)) == nil)
+    }
+
+    /// At board width, the complete count stays available beside the lesson filters.
+    @Test func boardWindowKeepsLessonHeaderCount() {
+        let count = "24 lezioni · 14 fatte"
+        #expect(CourseScreen.lessonHeaderNote(count,
+            compactLayout: CourseScreen.usesCompactLayout(windowWidth: 1280)) == count)
     }
 
     /// Exact equality belongs to the full layout; the immediately smaller width is compact.

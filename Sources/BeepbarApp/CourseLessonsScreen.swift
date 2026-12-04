@@ -181,10 +181,13 @@ struct CourseLessonsScreen<Materials: View>: View {
 
     private func lessonsPane(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
         VStack(spacing: 0) {
-            ComponentPaneHeader(title: tr("Lezioni", "Lessons"), note: model.lessonCountText) {
+            ComponentPaneHeader(title: tr("Lezioni", "Lessons"),
+                                note: CourseScreen.lessonHeaderNote(model.lessonCountText, compactLayout: compactLayout)) {
                 ComponentSegment(items: [.init(id: CourseLessonFilter.todo.rawValue, title: tr("Da fare", "To do")),
                                          .init(id: CourseLessonFilter.all.rawValue, title: tr("Tutte", "All"))],
                                  selection: Binding(get: { filter.rawValue }, set: { filter = CourseLessonFilter(rawValue: $0) ?? .todo; selection = [] }))
+                    // Keep both labels readable; the optional count yields first (#339).
+                    .fixedSize(horizontal: true, vertical: false)
                 IconButton(systemImage: "plus", label: tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"), action: beginManualLesson)
                     .help(tr("Aggiungi una lezione con un link Webex (⌘N)", "Add a lesson with a Webex link (⌘N)"))
                     .disabled(!snapshot.canAddLesson)

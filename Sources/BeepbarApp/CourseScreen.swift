@@ -12,10 +12,16 @@ struct CourseScreen: View {
     let courseID: Int64
     var compactLayout = false
 
-    /// A window-width decision shared by the shell toolbar and course cover (#339).
+    /// A window-width decision shared by the shell toolbar, course cover and lesson header (#339).
     nonisolated static func usesCompactLayout(windowWidth: CGFloat) -> Bool {
         windowWidth < BeepbarStyle.CourseLayout.fullToolbarMinimumWidth
     }
+
+    /// The count yields to the primary pane's filter controls at compact widths (#339).
+    nonisolated static func lessonHeaderNote(_ countText: String, compactLayout: Bool) -> String? {
+        compactLayout ? nil : countText
+    }
+
     /// The harness's sample lessons (DEBUG only; nil in Release and outside the harness).
     private var sampleSource: CourseLessonsSource? {
         #if DEBUG

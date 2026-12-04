@@ -2467,3 +2467,168 @@ private final class DirectorySyncFailure: @unchecked Sendable {
         guard fsync(descriptor) == 0 else { throw FileStoreError.ioFailure }
     }
 }
+
+/// Wave 5 sync rules §1: tracked files the user renames or moves stay the same tracked file.
+/// The oracle scenarios 08 and 30–39 cover what the user sees; these prove the costs and the
+/// edge cases the oracle cannot express (download counts, writes, older baselines, journal states).
+extension SyncCoordinatorEndToEndTests {
+    private func trackedFirst(_ fixture: Fixture, course: Int64 = 1) async throws -> Baseline {
+        try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: course, file: 0)))
+    }
+
+    private func finderMove(_ fixture: Fixture, _ from: RelativePath, to: String) throws {
+        let destination = fixture.root.appending(path: to)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: fixture.root.appending(path: from.value), to: destination)
+    }
+
+    /// A file renamed in Finder is found by identity at the next sync: nothing is downloaded and
+    /// the baseline points at the new name. Guards against recognition silently failing, which
+    /// would bring back a second copy of every renamed file.
+    @Test func finderRenameIsFollowedWithoutDownloading() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        let renamed = baseline.relativePath.components.dropLast().joined(separator: "/") + "/mine.txt"
+        try finderMove(fixture, baseline.relativePath, to: renamed)
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 0)
+        let after = try await trackedFirst(fixture)
+        #expect(after.relativePath.value == renamed)
+        #expect(after.userPlacement == .renamed)
+        #expect(fixture.contents(baseline.relativePath.value) == nil)
+    }
+
+    /// The first sync after updating records identities once; a later run with nothing new writes
+    /// nothing and lists no folder (principle 3: quiet at rest).
+    @Test func identitiesAreWrittenOnceThenNeverAgain() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let raw = try RawSQLite(url: fixture.supportDirectory.appending(path: "state.sqlite"))
+        #expect(try raw.query("SELECT count(*) FROM items WHERE local_inode IS NOT NULL") == ["100"])
+        let before = await fixture.database.writeCounters()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(await fixture.database.writeCounters().since(before).rowChanges == 0)
+    }
+
+    /// A baseline from an older version has no identity: it is recognized only by contents, and
+    /// only when exactly one untracked file has them. Here 100 files share the same contents, so
+    /// a moved one is ambiguous and is downloaded again instead of being guessed.
+    @Test func olderBaselineIsRecognizedByContentsOnlyWhenUnambiguous() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let raw = try RawSQLite(url: fixture.supportDirectory.appending(path: "state.sqlite"))
+        try raw.execute("UPDATE items SET local_device = NULL, local_inode = NULL")
+        let first = try await trackedFirst(fixture)
+        // Two files moved out of their place: both have the same contents ("x"), so neither can be told apart.
+        let second = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 1)))
+        try finderMove(fixture, first.relativePath, to: "Course 1/Mine/a.txt")
+        try finderMove(fixture, second.relativePath, to: "Course 1/Mine/b.txt")
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 2)
+        #expect(try await trackedFirst(fixture).relativePath == first.relativePath)
+
+        // Now one file with unique contents: recognized by contents, nothing downloaded.
+        let other = try RelativePath("Course 2/Mine/unique.txt")
+        _ = try await fixture.synchronize(targets: [fixture.targets[1]])
+        try raw.execute("UPDATE items SET local_device = NULL, local_inode = NULL")
+        let course2 = try await trackedFirst(fixture, course: 2)
+        try fixture.write("edited elsewhere", to: try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 2, file: 1))).relativePath.value)
+        // Every other file of course 2 has "x" too; make this one's contents unique on Moodle and on disk.
+        fixture.upstream.setFile(course: 2, file: 0, value: "only me", revision: "2")
+        _ = try await fixture.synchronize(targets: [fixture.targets[1]])
+        try raw.execute("UPDATE items SET local_device = NULL, local_inode = NULL")
+        try finderMove(fixture, course2.relativePath, to: other.value)
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [fixture.targets[1]])
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await trackedFirst(fixture, course: 2).relativePath == other)
+    }
+
+    /// One file moved out of a folder that still exists is the user's choice about that file
+    /// (*your place*), never a new folder for its whole module (D3 applies to renamed folders).
+    @Test func singleFileMovedOutOfAFolderIsPlacedNotAModuleFolder() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        fixture.upstream.addModule(course: 1, id: 150, section: "Lab 1", name: "Esercizi")
+        fixture.upstream.addFile(course: 1, file: 600, filename: "a.txt", value: "aaa", revision: "1", module: 150)
+        _ = try await fixture.synchronize(targets: [target])
+        let id = fixture.remoteID(course: 1, file: 600, module: 150, filename: "a.txt")
+        let baseline = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id))
+        try FileManager.default.createDirectory(at: fixture.root.appending(path: baseline.relativePath.value + ".keep"), withIntermediateDirectories: true)
+        try finderMove(fixture, baseline.relativePath, to: "Course 1/Mie/a.txt")
+        _ = try await fixture.synchronize(targets: [target])
+        let after = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id))
+        #expect(after.relativePath.value == "Course 1/Mie/a.txt")
+        #expect(after.userPlacement == .placed)
+        #expect(try await fixture.database.modulePathOverrides(rootID: fixture.rootID).isEmpty)
+    }
+
+    /// Interrupted renames from BeepBar are settled from the disk (§1.5): at the old place the
+    /// rename did not happen, at the new place the baseline follows, nowhere the baseline stays.
+    @Test(arguments: ["atSource", "atDestination", "nowhere"])
+    func interruptedRenameIsSettledFromTheDisk(_ state: String) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let destination = try RelativePath("Course 1/Renamed.txt")
+        let identity = try #require(try await fixture.fileStore.regularFileIdentity(baseline.relativePath))
+        try await fixture.database.beginLocalMove(rootID: fixture.rootID, PendingLocalMove(remoteID: baseline.remoteID, from: baseline.relativePath, to: destination, identity: identity, userPlacement: .placed, origin: .app))
+        switch state {
+        case "atDestination": try finderMove(fixture, baseline.relativePath, to: destination.value)
+        case "nowhere": try FileManager.default.removeItem(at: fixture.root.appending(path: baseline.relativePath.value))
+        default: break
+        }
+        try await LocalMoveJournal.recover(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore)
+        #expect(try await fixture.database.pendingLocalMoves(rootID: fixture.rootID).isEmpty)
+        let after = try await trackedFirst(fixture)
+        #expect(after.relativePath == (state == "atDestination" ? destination : baseline.relativePath))
+        #expect(after.userPlacement == (state == "atDestination" ? .placed : nil))
+    }
+
+    /// A rename asked while a sync holds the root waits for it, then runs: it never renames a
+    /// file the sync is working on.
+    @Test func renameWaitsForTheRunningSync() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let lease = try await fixture.gate.acquire(.syncing(UUID()))
+        let actions = LocalFileActions(rootID: fixture.rootID, rootURL: fixture.root, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        let rename = Task { try await actions.rename(baseline.relativePath, to: "Later.txt", expectedIdentity: nil) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(try await trackedFirst(fixture).relativePath == baseline.relativePath)
+        await lease.release()
+        let record = try await rename.value
+        #expect(record.to.components.last == "Later.txt")
+        #expect(try await trackedFirst(fixture).relativePath == record.to)
+    }
+
+    /// The names the rename field refuses, on each platform's rules.
+    @Test func nameRules() {
+        #expect(LocalFileActions.nameProblem("", windows: false) == .empty)
+        #expect(LocalFileActions.nameProblem("  ", windows: false) == .empty)
+        #expect(LocalFileActions.nameProblem("a/b.pdf", windows: false) == .forbiddenCharacter("/"))
+        #expect(LocalFileActions.nameProblem("a:b.pdf", windows: false) == .forbiddenCharacter(":"))
+        #expect(LocalFileActions.nameProblem("a?b.pdf", windows: false) == nil)
+        #expect(LocalFileActions.nameProblem("a?b.pdf", windows: true) == .forbiddenCharacter("?"))
+        #expect(LocalFileActions.nameProblem("CON.txt", windows: true) == .reservedName)
+        #expect(LocalFileActions.nameProblem("com1", windows: true) == .reservedName)
+        #expect(LocalFileActions.nameProblem("note.", windows: true) == .trailingDotOrSpace)
+        #expect(LocalFileActions.nameProblem(".beepbar", windows: false) == .reservedName)
+        #expect(LocalFileActions.nameProblem(String(repeating: "è", count: 200), windows: false) == .tooLong)
+        #expect(LocalFileActions.nameProblem("Slide 1.pdf", windows: true) == nil)
+        #expect(LocalFileActions.changesExtension(from: "a.pdf", to: "a.PDF") == false)
+        #expect(LocalFileActions.changesExtension(from: "a.pdf", to: "a.txt"))
+    }
+}

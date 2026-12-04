@@ -140,11 +140,15 @@ public actor LocalFileActions {
     }
 
     /// Undo (⌘Z): puts the file back where `record` took it from, if it is still the same file
-    /// (identity) at the place it was moved to and its old place is free; otherwise changes
-    /// nothing. Contents stay what they are, updates from Moodle included.
+    /// at the place it was moved to and its old place is free; otherwise changes nothing.
+    /// Contents stay what they are, updates from Moodle included.
+    ///
+    /// "The same file" is the same tracked file for a file BeepBar tracks: an update from Moodle
+    /// installs a new copy (a new identity) at the same place, and Undo must still work after it
+    /// (§1.3). For a file BeepBar does not track, only its identity can tell.
     public func undo(_ record: LocalMoveRecord) async throws -> LocalMoveRecord {
         do {
-            return try await move(from: record.to, to: record.from, expectedIdentity: record.identity, origin: .undo, restoring: record)
+            return try await move(from: record.to, to: record.from, expectedIdentity: record.remoteID == nil ? record.identity : nil, origin: .undo, restoring: record)
         } catch LocalFileActionError.nameTaken {
             throw LocalFileActionError.originTaken
         }
@@ -177,6 +181,9 @@ public actor LocalFileActions {
 
         let baselines = try await database.baselines(rootID: rootID)
         let tracked = baselines.values.first { $0.relativePath.comparisonKey == source.comparisonKey }
+        // Undo of a tracked file: the file there must still be that tracked file, checked here,
+        // inside the lease, so a sync that ran meanwhile cannot make it someone else's file.
+        if let restoring, tracked?.remoteID != restoring.remoteID { throw LocalFileActionError.changed }
         if let tracked, try await database.hasPendingChoice(rootID: rootID, remoteID: tracked.remoteID) { throw LocalFileActionError.pendingChoice }
         let conflicts = try await database.conflicts(rootID: rootID)
         if conflicts.contains(where: { $0.relativePath.comparisonKey == source.comparisonKey }) { throw LocalFileActionError.pendingChoice }

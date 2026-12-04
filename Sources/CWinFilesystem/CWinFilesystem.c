@@ -55,7 +55,9 @@ static int32_t identity_of(HANDLE handle, beepbar_ntfs_identity *identity) {
 }
 
 void *beepbar_ntfs_open_root(const uint16_t *path) {
-    HANDLE root = CreateFileW((LPCWSTR)path, FILE_READ_ATTRIBUTES | FILE_TRAVERSE,
+    // FILE_LIST_DIRECTORY lets migration lookups list the root's real names through this
+    // pinned handle. Reopening it for listing (ReOpenFile) is refused with ACCESS_DENIED.
+    HANDLE root = CreateFileW((LPCWSTR)path, FILE_READ_ATTRIBUTES | FILE_TRAVERSE | FILE_LIST_DIRECTORY,
                               FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
     if (root == INVALID_HANDLE_VALUE) {
@@ -337,6 +339,7 @@ struct beepbar_ntfs_cursor {
         BYTE bytes[65536];
     } buffer;
     FILE_ID_BOTH_DIR_INFO *next;
+    BOOL started;
 };
 
 beepbar_ntfs_cursor *beepbar_ntfs_cursor_create(void) {
@@ -347,17 +350,16 @@ void beepbar_ntfs_cursor_destroy(beepbar_ntfs_cursor *cursor) {
     LocalFree(cursor);
 }
 
-void *beepbar_ntfs_reopen_for_listing(void *directory) {
-    HANDLE listing = ReOpenFile(directory, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
-    return listing == INVALID_HANDLE_VALUE ? NULL : listing;
-}
-
 int32_t beepbar_ntfs_next_entry(beepbar_ntfs_cursor *cursor, void *directory, int32_t files_only,
                                const uint16_t **name, uint16_t *length, uint64_t *id) {
     for (;;) {
         if (!cursor->next) {
-            if (!GetFileInformationByHandleEx(directory, FileIdBothDirectoryInfo,
+            // A directory handle keeps its enumeration position. Pinned handles (the root in
+            // particular) are listed more than once, so a new cursor always restarts the scan.
+            FILE_INFO_BY_HANDLE_CLASS kind = cursor->started ? FileIdBothDirectoryInfo
+                                                             : FileIdBothDirectoryRestartInfo;
+            cursor->started = TRUE;
+            if (!GetFileInformationByHandleEx(directory, kind,
                                                cursor->buffer.bytes, sizeof(cursor->buffer.bytes))) {
                 return GetLastError() == ERROR_NO_MORE_FILES ? BEEPBAR_NTFS_MISSING : BEEPBAR_NTFS_IO;
             }

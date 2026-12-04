@@ -1,0 +1,94 @@
+{
+  "behavior": "4.1 The new place holds a different file: moved file gets a number",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 1,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "one",
+            "path": "Analisi/Lab 1/Esercizi/testo.txt",
+            "remoteID": "1:150:/:testo.txt",
+            "revision": "hash(one)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/testo.txt": "one"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 1,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "one",
+            "path": "Analisi/Lab 2/Esercizi/testo (1).txt",
+            "remoteID": "1:150:/:testo.txt",
+            "revision": "hash(one)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 2/": "",
+          "Analisi/Lab 2/Esercizi/": "",
+          "Analisi/Lab 2/Esercizi/testo (1).txt": "one",
+          "Analisi/Lab 2/Esercizi/testo.txt": "my own file"
+        }
+      },
+      "step": 4
+    }
+  ]
+}

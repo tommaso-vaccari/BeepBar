@@ -1,0 +1,252 @@
+{
+  "behavior": "5. Organizza cartelle and Ripristina layout Moodle",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 2,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "slides v1",
+            "path": "Analisi/Lezioni/Slide/slides.pdf",
+            "remoteID": "1:101:/:slides.pdf",
+            "revision": "hash(slides v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes.pdf": "notes v1",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Slide/": "",
+          "Analisi/Lezioni/Slide/slides.pdf": "slides v1"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "organizeModule 1 100 Teoria",
+      "outcome": {
+        "files": 1,
+        "result": "applied"
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Teoria/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "slides v1",
+            "path": "Analisi/Lezioni/Slide/slides.pdf",
+            "remoteID": "1:101:/:slides.pdf",
+            "revision": "hash(slides v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [
+          "1/100 -> Teoria"
+        ],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Slide/": "",
+          "Analisi/Lezioni/Slide/slides.pdf": "slides v1",
+          "Analisi/Teoria/": "",
+          "Analisi/Teoria/notes.pdf": "my annotations"
+        }
+      },
+      "step": 3
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Teoria/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "slides v1",
+            "path": "Analisi/Lezioni/Slide/slides.pdf",
+            "remoteID": "1:101:/:slides.pdf",
+            "revision": "hash(slides v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [
+          "1/100 -> Teoria"
+        ],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Slide/": "",
+          "Analisi/Lezioni/Slide/slides.pdf": "slides v1",
+          "Analisi/Teoria/": "",
+          "Analisi/Teoria/notes.pdf": "my annotations"
+        }
+      },
+      "step": 4
+    },
+    {
+      "action": "organizeModule 1 100 -",
+      "outcome": {
+        "files": 1,
+        "result": "applied"
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "slides v1",
+            "path": "Analisi/Lezioni/Slide/slides.pdf",
+            "remoteID": "1:101:/:slides.pdf",
+            "revision": "hash(slides v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes.pdf": "my annotations",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Slide/": "",
+          "Analisi/Lezioni/Slide/slides.pdf": "slides v1"
+        }
+      },
+      "step": 5
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "slides v1",
+            "path": "Analisi/Lezioni/Slide/slides.pdf",
+            "remoteID": "1:101:/:slides.pdf",
+            "revision": "hash(slides v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes.pdf": "my annotations",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Slide/": "",
+          "Analisi/Lezioni/Slide/slides.pdf": "slides v1"
+        }
+      },
+      "step": 6
+    }
+  ]
+}

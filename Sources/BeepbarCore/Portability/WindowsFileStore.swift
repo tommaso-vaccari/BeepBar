@@ -2,8 +2,8 @@
 import Foundation
 import ucrt
 
-/// NTFS lookups, private stages and exclusive installs use anchored handles. Replacing and
-/// moving existing user files still require the Windows recovery implementation.
+/// NTFS lookups, private stages and exclusive renames use anchored handles. Replacing
+/// existing user files still requires the Windows recovery implementation.
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
     private var activeDownloads: [RelativePath: WindowsNTFSRoot.DownloadPins] = [:]
@@ -66,11 +66,15 @@ public actor FileStore {
     }
 
     public func moveRegularFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {
-        throw FileStoreError.unsupported
+        try requireMovablePath(source)
+        try requireMovablePath(destination)
+        try rootDirectory.moveFile(from: source, to: destination, expected: expected, preservingCurrentContents: false)
     }
 
     public func moveRegularFilePreservingCurrentContents(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {
-        throw FileStoreError.unsupported
+        try requireMovablePath(source)
+        try requireMovablePath(destination)
+        try rootDirectory.moveFile(from: source, to: destination, expected: expected, preservingCurrentContents: true)
     }
 
     public func swapRegularFiles(_ first: RelativePath, expected firstSnapshot: FileSnapshot, with second: RelativePath, expected secondSnapshot: FileSnapshot) throws {

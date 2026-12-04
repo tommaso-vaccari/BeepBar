@@ -27,7 +27,7 @@ enum {
     BEEPBAR_NTFS_CREATE_STAGE,
     BEEPBAR_NTFS_UPDATE_STAGE,
     BEEPBAR_NTFS_DELETE_STAGE,
-    BEEPBAR_NTFS_INSTALL_STAGE
+    BEEPBAR_NTFS_MOVE_FILE
 };
 
 /* The root and each opened ancestor deny delete sharing while borrowed. */

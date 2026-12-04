@@ -6,6 +6,44 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// The strict move refuses post-snapshot edits. The explicit preserving move keeps them.
+    @Test func movesOnlyTheVerifiedWindowsFileWithoutReplacingItsDestination() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let source = try RelativePath("notes.txt")
+        let occupied = try RelativePath("occupied.txt")
+        let free = try RelativePath("Moved/notes.txt")
+        let sourceURL = root.appendingPathComponent(source.value)
+        let occupiedURL = root.appendingPathComponent(occupied.value)
+        try Data("original".utf8).write(to: sourceURL)
+        let other = Data("other local file".utf8)
+        try other.write(to: occupiedURL)
+        let store = try FileStore(root: root)
+        guard case .present(let snapshot) = try await store.snapshotRegularFile(source) else {
+            Issue.record("Expected a snapshot before editing the source")
+            return
+        }
+
+        let edit = Data("local edit".utf8)
+        try edit.write(to: sourceURL)
+        await #expect(throws: FileStoreError.localChanged) {
+            try await store.moveRegularFile(from: source, to: free, expected: snapshot)
+        }
+        await #expect(throws: FileStoreError.destinationExists) {
+            try await store.moveRegularFilePreservingCurrentContents(from: source, to: occupied, expected: snapshot)
+        }
+        #expect(try Data(contentsOf: sourceURL) == edit)
+        #expect(try Data(contentsOf: occupiedURL) == other)
+
+        try await store.moveRegularFilePreservingCurrentContents(from: source, to: free, expected: snapshot)
+        #expect(try await store.inspect(source) == .missing)
+        let moved = root.appendingPathComponent("Moved").appendingPathComponent("notes.txt")
+        #expect(try Data(contentsOf: moved) == edit)
+    }
+
     /// If this volume generates DOS aliases, a short alias cannot adopt a different directory.
     @Test func rejectsAnAlternateShortDirectoryName() async throws {
         let fm = FileManager.default

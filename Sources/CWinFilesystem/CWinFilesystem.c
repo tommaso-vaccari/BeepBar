@@ -199,8 +199,8 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
             attributes.SecurityDescriptor = &security;
             disposition = nt_create;
         }
-    } else if (mode == BEEPBAR_NTFS_INSTALL_STAGE) {
-        access |= FILE_GENERIC_WRITE | DELETE;
+    } else if (mode == BEEPBAR_NTFS_MOVE_FILE) {
+        access |= FILE_READ_DATA | FILE_GENERIC_WRITE | DELETE;
         options |= nt_non_directory_file | nt_write_through;
         sharing = FILE_SHARE_READ;
     } else if (mode == BEEPBAR_NTFS_DELETE_STAGE) {

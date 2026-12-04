@@ -345,12 +345,16 @@ public enum AudioEnhancement {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("#tb 0:") {
                 let fraction = line.dropFirst("#tb 0:".count).trimmingCharacters(in: .whitespaces).split(separator: "/")
-                guard fraction.count == 2, let num = Double(fraction[0]), let den = Double(fraction[1]), num > 0, den > 0 else { return nil }
+                guard fraction.count == 2, let num = Double(fraction[0]), let den = Double(fraction[1]),
+                      num.isFinite, den.isFinite, num > 0, den > 0 else { return nil }
                 timebase = (num, den)
             } else if !line.hasPrefix("#") {
                 let fields = line.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
                 guard fields.count >= 3, fields[0] == "0", let (num, den) = timebase, let pts = Double(fields[1]) else { return nil }
-                return pts * num / den
+                let seconds = pts * num / den
+                // Leave room for sample offsets, differences between timestamps, and filter padding.
+                let timestampLimit = Double(Int.max / 4) / Double(isolationSampleRate)
+                return abs(seconds) <= timestampLimit ? seconds : nil
             }
         }
         return nil

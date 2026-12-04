@@ -25,6 +25,11 @@ nonisolated enum ComponentTokens {
     static let brand = [RGBA(hex: 0x6b9bf5), RGBA(hex: 0x2b4fc7), RGBA(hex: 0x5a3fd1)]
     static let avatarTop = RGBA(hex: 0x5b6372)
     static let avatarBottom = RGBA(hex: 0x2a2f3a)
+    static let brandShadow = ColorToken(light: RGBA(43,79,199,0.7), dark: RGBA(43,79,199,0.7))
+    static let nextCardTop = ColorToken(light: RGBA(60,60,72,0.55), dark: RGBA(60,60,72,0.55))
+    static let nextCardBottom = ColorToken(light: RGBA(24,24,32,0.5), dark: RGBA(24,24,32,0.5))
+    /// .mac.dark .cta has greater specificity than .cta:hover, so dark hover keeps its fill.
+    static let ctaHover = ColorToken(light: BeepbarStyle.Tokens.field.light, dark: cta.dark)
 }
 
 /// CSS keyboard focus is an outset 3 pt ring, never a change to the control's layout.
@@ -34,9 +39,9 @@ private struct ComponentFocus: ViewModifier {
     func body(content: Content) -> some View {
         content.focused($focused).overlay {
             if focused {
-                RoundedRectangle(cornerRadius: radius + 2.5)
-                    .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: ComponentInteraction.focusWidth)
-                    .padding(-2.5).allowsHitTesting(false)
+                RoundedRectangle(cornerRadius: radius + ComponentMetrics.focusInset)
+                    .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: ComponentMetrics.focusWidth)
+                    .padding(-ComponentMetrics.focusInset).allowsHitTesting(false)
             }
         }
     }
@@ -73,8 +78,14 @@ struct ComponentButton: View {
     }
 }
 
-/// .seg/.seg.sl: equal-width choices with a moving selected surface, no controller dependency.
+/// .seg/.seg.sl: content-sized choices; pages must explicitly opt in to stretching.
 struct ComponentSegment: View {
+    /// The default follows flex:none; sharing the policy with frame prevents gallery-only fixes.
+    enum Sizing {
+        case content, fill
+        var maxWidth: CGFloat? { self == .fill ? .infinity : nil }
+    }
+    var sizing: Sizing = .content
     struct Item: Identifiable {
         let id: String
         let title: String
@@ -93,6 +104,7 @@ struct ComponentSegment: View {
                         Text(item.title)
                         if let count = item.count {
                             Text("\(count)").font(.system(size: ComponentMetrics.segBadge.font, weight: .semibold))
+                                .padding(.horizontal, ComponentMetrics.segBadge.horizontal)
                                 .frame(minWidth: ComponentMetrics.segBadge.width, minHeight: ComponentMetrics.segBadge.height)
                                 .background(BeepbarStyle.Tokens.new.color, in: Capsule())
                                 .foregroundStyle(scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white)
@@ -101,7 +113,7 @@ struct ComponentSegment: View {
                     .font(.system(size: ComponentMetrics.segmentItem.font, weight: selection == item.id ? .semibold : .medium))
                     .foregroundStyle((selection == item.id ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
                     .padding(.horizontal, ComponentMetrics.segmentItem.horizontal)
-                    .frame(maxWidth: .infinity).frame(height: ComponentMetrics.segmentItem.height)
+                    .frame(maxWidth: sizing.maxWidth).frame(height: ComponentMetrics.segmentItem.height)
                     .background {
                         if selection == item.id {
                             RoundedRectangle(cornerRadius: ComponentMetrics.segmentItem.radius)
@@ -166,13 +178,14 @@ struct ComponentToggle: View {
                 .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
                 .overlay(alignment: .topLeading) {
                     Capsule().fill(isOn ? ComponentTokens.toggleThumb.color : .white)
-                        .frame(width: pressing && enabled ? 22 : ComponentMetrics.thumb.width, height: ComponentMetrics.thumb.height)
+                        .frame(width: pressing && enabled ? ComponentMetrics.togglePressedWidth : ComponentMetrics.thumb.width, height: ComponentMetrics.thumb.height)
                         .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                        .offset(x: ComponentMetrics.thumb.left + (isOn ? (pressing ? 12 : 16) : 0), y: ComponentMetrics.thumb.top)
+                        .offset(x: ComponentMetrics.thumb.left + (isOn ? (pressing && enabled ? ComponentMetrics.togglePressedTravel : ComponentMetrics.toggleTravel) : 0), y: ComponentMetrics.thumb.top)
                 }.frame(width: ComponentMetrics.toggle.width, height: ComponentMetrics.toggle.height)
         }.buttonStyle(.plain).componentFocus(ComponentMetrics.toggle.radius)
             .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressing) { _, state, _ in state = true })
             .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft, value: isOn)
+            .accessibilityAddTraits(.isToggle)
             .accessibilityLabel(label).accessibilityValue(isOn ? tr("Attivo", "On") : tr("Spento", "Off"))
     }
 }
@@ -197,7 +210,7 @@ struct ComponentPopup: View {
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10)).frame(width: 12, height: 12)
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
             }.font(.system(size: ComponentMetrics.popup.font)).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                .padding(.leading, 10).padding(.trailing, 6).frame(height: ComponentMetrics.popup.height)
+                .padding(ComponentMetrics.popupPadding).frame(height: ComponentMetrics.popup.height)
                 .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.popup.radius))
                 .hairlineRing(cornerRadius: ComponentMetrics.popup.radius)
                 .shadow(color: .black.opacity(0.08), radius: 2, y: 1)

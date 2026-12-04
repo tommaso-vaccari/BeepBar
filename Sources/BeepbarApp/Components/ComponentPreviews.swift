@@ -98,7 +98,7 @@ struct ComponentSampleView: View {
             IconButton(systemImage: "trash", label: tr("Elimina", "Delete"), role: .destructive) {}
         }
         case .tileButton: ComponentTileButton(symbol: "gearshape", label: tr("Impostazioni", "Settings"))
-        case .segment: ComponentSegment(items: [.init(id: "todo", title: tr("Da fare", "To do")), .init(id: "all", title: tr("Tutte", "All"), count: 24)], selection: $selection).fixedSize()
+        case .segment: ComponentSegment(items: [.init(id: "todo", title: tr("Da fare", "To do")), .init(id: "all", title: tr("Tutte", "All"), count: 24)], selection: $selection)
         case .tabs: ComponentTabs(items: [.init(id: "general", title: tr("Generali", "General"), symbol: "gearshape"), .init(id: "sync", title: tr("Sincronizzazione", "Sync"), symbol: "arrow.triangle.2.circlepath"), .init(id: "lessons", title: tr("Lezioni", "Lessons"), symbol: "play.rectangle")], selection: $tab)
         case .checkbox: HStack { DoneCheckbox(isDone: on, label: tr("Segna come fatta", "Mark as done")) { on.toggle() }; DoneCheckbox(isDone: false, label: tr("Da fare", "To do")) {} }
         case .radio: HStack { ComponentRadio(selected: true); ComponentRadio(selected: false) }

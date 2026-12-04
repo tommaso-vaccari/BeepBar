@@ -18,13 +18,33 @@ nonisolated struct ComponentDimensions: Sendable {
 
 /// Page-content metrics from app.css (#336). Shell metrics remain owned by wave 2.
 nonisolated enum ComponentMetrics {
+    static let popupPadding = EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 6)
+    static let paneHeaderPadding = EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 12)
+    static let ctaPadding = EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 12)
+    static let coverButtonPadding = EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 14)
+    static let coverGhostPadding = EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)
+    static let markPadding = EdgeInsets(top: 0, leading: 9, bottom: 0, trailing: 12)
+    static let undoPadding = EdgeInsets(top: 0, leading: 11, bottom: 0, trailing: 11)
+    static let toastPadding = EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 6)
+    static let alertPadding = EdgeInsets(top: 20, leading: 16, bottom: 16, trailing: 16)
+    static let keySheetPadding = EdgeInsets(top: 20, leading: 24, bottom: 24, trailing: 24)
+    static let menuItemPadding = EdgeInsets(top: 2, leading: 9, bottom: 2, trailing: 9)
+    static let menuSubtitlePadding: CGFloat = 5
+    static let toggleTravel: CGFloat = 16
+    static let togglePressedTravel: CGFloat = 12
+    static let togglePressedWidth: CGFloat = 22
+    static let focusWidth: CGFloat = 3
+    static let focusOffset: CGFloat = 1
+    /// SwiftUI centres strokes; CSS outlines start beyond the edge by outline-offset.
+    static let focusInset = focusOffset + focusWidth / 2
+
     static let button = ComponentDimensions(height: 28, radius: 14, horizontal: 12, gap: 6, font: 13)
     static let largeButton = ComponentDimensions(height: 32, radius: 16, horizontal: 14)
     static let icon = ComponentDimensions(width: 28, height: 28, radius: 14)
     static let footerIcon = ComponentDimensions(width: 32, height: 32)
     static let segment = ComponentDimensions(radius: 9, padding: 2, gap: 2)
     static let segmentItem = ComponentDimensions(height: 24, radius: 7, horizontal: 10, gap: 6, font: 12)
-    static let segBadge = ComponentDimensions(width: 16, height: 16, font: 10.5)
+    static let segBadge = ComponentDimensions(width: 16, height: 16, horizontal: 5, font: 10.5)
     static let tabs = ComponentDimensions(radius: 14, padding: 3, gap: 2)
     static let tab = ComponentDimensions(width: 92, height: 50, radius: 11, gap: 3, font: 11)
     static let checkbox = ComponentDimensions(width: 24, height: 24, radius: 6)
@@ -114,8 +134,6 @@ nonisolated enum ComponentInteraction {
     static let disabledOpacity: Double = 0.45
     static let primaryHoverOpacity: Double = 0.9
     static let choiceDisabledOpacity: Double = 0.5
-    static let focusWidth: CGFloat = 3
-    static let focusOffset: CGFloat = 1
 
     /// Disabled controls never shrink; Reduce Motion suppresses geometric feedback.
     static func scale(pressed: Bool, enabled: Bool, reduceMotion: Bool, amount: CGFloat) -> CGFloat {

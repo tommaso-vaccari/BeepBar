@@ -6,6 +6,8 @@ public enum RootOperation: Sendable, Equatable {
     case resolving(UUID)
     case renaming(Int64)
     case movingModule(Int64, Int64)
+    /// Rinomina, Sposta in, Sposta nel Cestino and their Undo (wave 5 sync rules).
+    case movingLocalFile(UUID)
 }
 
 public enum RootOperationGateError: Error, Sendable, Equatable {
@@ -28,6 +30,26 @@ public actor RootOperationGate {
     fileprivate func release(_ operation: RootOperation) {
         guard active == operation else { return }
         active = nil
+    }
+
+    /// Like `withLease`, but waits for the operation in progress to end instead of failing with
+    /// `busy`: a user's action on a file waits for the sync, then runs. Checks again every
+    /// 100 ms while waiting, and never otherwise, so nothing runs at rest; cancelling the
+    /// calling task stops the wait.
+    public func withLeaseWhenFree<T: Sendable>(_ operation: RootOperation, _ body: @Sendable () async throws -> T) async throws -> T {
+        let lease: Lease
+        while true {
+            do { lease = try acquire(operation); break }
+            catch RootOperationGateError.busy { try await Task.sleep(nanoseconds: 100_000_000) }
+        }
+        do {
+            let result = try await body()
+            await lease.release()
+            return result
+        } catch {
+            await lease.release()
+            throw error
+        }
     }
 
     public func withLease<T: Sendable>(_ operation: RootOperation, _ body: @Sendable () async throws -> T) async throws -> T {

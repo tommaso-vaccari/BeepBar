@@ -849,10 +849,10 @@ struct CourseRecordings: View {
         let plan = RecordingsPresentation.coursePlan(hasManual: !manual.isEmpty, manualShownCount: manualShown, isSearching: !query.isEmpty, archive: part)
         return Group {
             if let full = plan.fullState {
-                fullState(full)
+                CourseArchiveState(part: full, name: name, query: query, recordings: recordings)
             } else {
                 VStack(spacing: 0) {
-                    if let note = plan.inlineNote { archiveBanner(note) }
+                    if let note = plan.inlineNote { CourseArchiveBanner(part: note, recordings: recordings) }
                     if plan.noMatches {
                         RecordingsNoMatches(query: query)
                     } else {
@@ -863,88 +863,6 @@ struct CourseRecordings: View {
             }
         }
         .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }
-    }
-
-    /// The archive's state filling the pane: what a course without linked lessons shows.
-    @ViewBuilder private func fullState(_ part: RecordingsPresentation.ArchivePart) -> some View {
-        switch part {
-        case .rows:
-            EmptyView()
-        case .noKey:
-            ContentUnavailableView {
-                Label(name, systemImage: "questionmark.folder")
-            } description: {
-                Text(tr("Il nome del corso su WeBeep non riporta codice e anno accademico, quindi BeepBar non sa quali registrazioni cercare.",
-                        "The course's name on WeBeep doesn't carry its code and academic year, so BeepBar can't tell which recordings to look for."))
-            }
-        case .emptyArchive:
-            ContentUnavailableView {
-                Label(tr("Ancora nessuna registrazione", "No recordings yet"), systemImage: "video.slash")
-            } description: {
-                Text(tr("Quando ne viene pubblicata una, la trovi qui.", "When one is published, you'll find it here."))
-            }
-        case .noSearchResults:
-            RecordingsNoMatches(query: query)
-        case .loading:
-            ContentUnavailableView {
-                ProgressView().controlSize(.large)
-                    .accessibilityLabel(tr("Caricamento", "Loading"))
-            } description: {
-                Text(tr("Cerco le registrazioni nell'archivio del Politecnico…", "Looking for recordings in Polimi's archive…"))
-            }
-        case .signIn, .signingIn:
-            ContentUnavailableView {
-                Label(tr("Accedi con Polimi per vedere le lezioni", "Sign in with Polimi to see the lessons"), systemImage: "person.badge.key")
-            } description: {
-                Text(tr("BeepBar non ha ancora un elenco di questo corso.", "BeepBar doesn't have this course's list yet."))
-            } actions: {
-                if recordings.access == .signingIn {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() }
-                        .buttonStyle(.borderedProminent)
-                }
-            }
-        case .unavailable:
-            ContentUnavailableView {
-                Label(tr("Elenco non disponibile", "List unavailable"), systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(tr("Riprova con il pulsante di aggiornamento.", "Try again with the refresh button."))
-            }
-        }
-    }
-
-    /// The archive's state as a slim banner above the linked lessons, which keep the pane. The
-    /// sign-in stays reachable here as in the full-size state.
-    @ViewBuilder private func archiveBanner(_ part: RecordingsPresentation.ArchivePart) -> some View {
-        switch part {
-        case .rows:
-            EmptyView()
-        case .emptyArchive:
-            RecordingsBanner(text: tr("Nessuna registrazione in archivio", "No archived recordings"), systemImage: "video.slash", tint: .secondary)
-        case .noSearchResults:
-            RecordingsBanner(text: tr("Nessun risultato in archivio", "No archive results"), systemImage: "magnifyingglass", tint: .secondary)
-        case .noKey:
-            RecordingsBanner(text: tr("Il nome del corso su WeBeep non riporta codice e anno accademico: BeepBar non può cercare registrazioni in archivio.",
-                                      "The course's name on WeBeep doesn't carry its code and academic year, so BeepBar can't look for archived recordings."),
-                             systemImage: "questionmark.folder", tint: .secondary)
-        case .loading:
-            RecordingsBanner(text: tr("Cerco le registrazioni nell'archivio del Politecnico…", "Looking for recordings in Polimi's archive…"),
-                             systemImage: "film", tint: .secondary) { ProgressView().controlSize(.small) }
-        case .signIn, .signingIn:
-            RecordingsBanner(text: tr("Accedi con Polimi per vedere le lezioni in archivio.", "Sign in with Polimi to see the archived lessons."),
-                             systemImage: "person.badge.key", tint: .secondary) {
-                if recordings.access == .signingIn {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() }
-                }
-            }
-        case .unavailable:
-            RecordingsBanner(text: tr("Elenco dell'archivio non disponibile. Riprova con il pulsante di aggiornamento.",
-                                      "The archive's list is unavailable. Try again with the refresh button."),
-                             systemImage: "wifi.exclamationmark", tint: .secondary)
-        }
     }
 
     /// The one handler behind the row's right-click menu (`RecordingsPresentation.menuEntries`). Deleting only asks: `deleteLessonConfirmation` runs it.
@@ -1413,7 +1331,7 @@ struct RecordingMenuItems: View {
 
 /// Asks before a linked lesson is deleted (with its progress, from the course and the Watchlist).
 /// `lesson` is set by the menu's "Delete lesson…"; `confirm` runs only on the destructive button.
-private struct DeleteLessonConfirmation: ViewModifier {
+struct DeleteLessonConfirmation: ViewModifier {
     @Binding var lesson: RecmanRecording?
     let confirm: (RecmanRecording) -> Void
     /// The title of the last lesson asked about: while the dialog dismisses, `lesson` is already
@@ -1443,7 +1361,7 @@ private struct DeleteLessonConfirmation: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func deleteLessonConfirmation(_ lesson: Binding<RecmanRecording?>, confirm: @escaping (RecmanRecording) -> Void) -> some View {
         modifier(DeleteLessonConfirmation(lesson: lesson, confirm: confirm))
     }

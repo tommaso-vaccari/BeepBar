@@ -110,6 +110,10 @@ nonisolated enum ComponentMetrics {
     static let step = ComponentDimensions(width: 18, height: 18, font: 10)
     static let tree = ComponentDimensions(radius: 10, horizontal: 10, vertical: 8, gap: 3, font: 12)
     static let cover = ComponentDimensions(height: 124, radius: 14, padding: 16, gap: 12)
+    /// `.course` page (`.split`): the cover, then two equal panes, all 12 pt apart (issue #339).
+    static let courseGap: CGFloat = 12
+    /// `.cover .cm`: the status, counts and folder path sit 12 pt apart on one line.
+    static let coverMetaGap: CGFloat = 12
     static let brand = ComponentDimensions(width: 72, height: 72, radius: 18)
     static let brandSmall = ComponentDimensions(width: 24, height: 24, radius: 7)
     static let quickLook = ComponentDimensions(width: 780, height: 640, radius: 16)

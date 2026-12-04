@@ -7,12 +7,29 @@ struct ComponentCourseCover<Actions: View>: View {
     let detail: String
     var image: Image? = nil
     var hueIndex = 1
+    /// `.cm`'s first item (`.sw`): a status dot with its word, in white on the shade. Optional.
+    var status: (word: String, dot: ColorToken)? = nil
+    /// `.cm`'s items after the status, 12 pt apart (counts, folder path). When empty `detail` is
+    /// shown instead, as before this parameter existed.
+    var meta: [String] = []
     @ViewBuilder var actions: Actions
     var body: some View {
         HStack(alignment: .bottom, spacing: ComponentMetrics.cover.gap) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 22, weight: .bold)).tracking(-0.22).lineLimit(1)
-                Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+                if status == nil && meta.isEmpty {
+                    Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+                } else {
+                    HStack(spacing: ComponentMetrics.coverMetaGap) {
+                        if let status {
+                            HStack(spacing: 5) {
+                                StatusDot(token: status.dot)
+                                Text(status.word).fontWeight(.semibold)
+                            }.foregroundStyle(.white).fixedSize()
+                        }
+                        ForEach(Array(meta.enumerated()), id: \.offset) { _, item in Text(item).lineLimit(1) }
+                    }.font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             actions
         }.foregroundStyle(.white).padding(ComponentMetrics.cover.padding).frame(height: ComponentMetrics.cover.height, alignment: .bottom)

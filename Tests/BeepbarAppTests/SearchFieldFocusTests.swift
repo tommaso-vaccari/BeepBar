@@ -97,16 +97,34 @@ import BeepbarCore
     /// press. That is the system field's behavior when the window isn't key, which is how tests
     /// run it (a key window may differ: not verifiable here); the old page field kept the cursor
     /// after the first press.
-    @Test func escapeClearsTheQueryThenLetsGo() throws {
+    @Test func escapeClearsTheQueryThenLetsGo() async throws {
         let page = try OpenPage()
         defer { page.close() }
         page.clickSearchField()
         page.press("c", keyCode: 8)
         #expect(page.eventually { page.searchField.stringValue == "c" }, "precondition: typing reaches the field")
+        #expect(await page.queryBecomes("c"), "precondition: the typed text reaches the router's query")
         page.press("\u{1b}", keyCode: 53)
         #expect(page.eventually { page.searchField.stringValue.isEmpty })
+        // The query the pages filter by, not only the field's text (Codex review of wave 2, P2):
+        // a cleared field with a stale query would leave the sidebar and tables filtered.
+        #expect(await page.queryBecomes(""), "Esc must clear the router's query, it is \"\(page.router.searchQuery)\"")
         // Pinned as observed: one Esc does both (clears and lets go). A second press is not needed.
         #expect(page.eventually { !page.searchIsFocused }, "one Esc must release the field")
+    }
+
+    /// ⌘F's window half (`ConfigurationWindowController.focusSearchField`, which the command runs
+    /// after opening the window) puts the cursor in the toolbar's field from anywhere, and typing then
+    /// reaches the router's query (Esc is `escapeClearsTheQueryThenLetsGo`). The shortcut itself is `ShellCommand.search`
+    /// (⌘F, checked in `ShellCommandsTests`); a menu key equivalent can't be sent to a test window.
+    @Test func commandFFocusesTheFieldAndTypingFillsTheQuery() async throws {
+        let page = try OpenPage()
+        defer { page.close() }
+        #expect(!page.searchIsFocused, "precondition: the field starts without the cursor")
+        #expect(ConfigurationWindowController.focusSearchField(in: page.window))
+        #expect(page.eventually { page.searchIsFocused }, "⌘F must give the field the cursor")
+        page.press("c", keyCode: 8)
+        #expect(await page.queryBecomes("c"), "typing after ⌘F fills the router's query")
     }
 
     /// The decision on its own, including the cases the page doesn't reach: with no editing going
@@ -134,6 +152,8 @@ import BeepbarCore
     let authentication: WeBeepAuthenticationController
     let window: ConfigurationWindow
     let searchField: NSTextField
+    /// The router the window was built with: its `searchQuery` is what the toolbar field edits.
+    let router = ShellRouter()
     private let root: URL
 
     init() throws {
@@ -146,7 +166,7 @@ import BeepbarCore
         authentication.setCoursesForTesting((1...12).map { index in
             RemoteCourseSummary(id: Int64(index), shortName: "\(index)", displayName: "Corso \(index)", isVisible: true, startDate: nil, endDate: nil)
         })
-        window = ConfigurationWindowController.makeWindow(authentication: authentication, router: ShellRouter())
+        window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
         window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
         var found: NSTextField?
@@ -174,6 +194,17 @@ import BeepbarCore
 
     /// The view a click at `point` lands on, as `ConfigurationWindow` sees it.
     func hitView(at point: NSPoint) -> NSView? { window.hitView(at: point) }
+
+    /// Waits for the router's query to equal `expected`. The field reports its text through a
+    /// `Task { @MainActor }` hop, which only runs while the test suspends, so this awaits instead
+    /// of spinning the run loop.
+    func queryBecomes(_ expected: String) async -> Bool {
+        for _ in 0..<200 {
+            if router.searchQuery == expected { return true }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return router.searchQuery == expected
+    }
 
     /// Waits for SwiftUI to apply a change instead of trusting a fixed delay on a slow CI machine.
     func eventually(_ condition: () -> Bool) -> Bool {

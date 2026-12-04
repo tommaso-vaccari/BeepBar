@@ -1,3 +1,4 @@
+import SwiftUI
 import Foundation
 import Testing
 @testable import BeepbarApp
@@ -177,6 +178,84 @@ import Testing
         #expect(variable(".it .ic", "color") == "sec")
         #expect(variable(".it.on .ic", "color") == "label")
         #expect(Self.css.declaration(".it.on", "font-weight") == "600")
+    }
+
+    /// The sidebar panel's glass (`.lg`, `--glass`, `--spec`, `--spec-2`, `--rim`): the two gradient
+    /// stops and the edge colours the panel draws. Guards against the panel going back to system
+    /// glass, an opaque grey that hid the window's aura (owner, #337).
+    @Test func sidebarPanelGlassIsTheLgRecipe() throws {
+        #expect(Self.css.declaration(".lg", "background") == "var(--glass)")
+        for dark in [false, true] {
+            let scheme: ColorScheme = dark ? .dark : .light
+            let stops = Self.css.colours(in: Self.css.property("glass", dark: dark))
+            try #require(stops.count == 2)
+            #expect(Self.same(BeepbarStyle.Tokens.glassStart.value(for: scheme), stops[0]), "--glass top, dark \(dark)")
+            #expect(Self.same(BeepbarStyle.Tokens.glassEnd.value(for: scheme), stops[1]), "--glass bottom, dark \(dark)")
+            for (name, token) in [("spec", BeepbarStyle.Tokens.spec), ("spec-2", BeepbarStyle.Tokens.spec2), ("rim", BeepbarStyle.Tokens.rim)] {
+                let expected = try #require(Self.css.colour(Self.css.property(name, dark: dark)))
+                #expect(Self.same(token.value(for: scheme), expected), "--\(name), dark \(dark)")
+            }
+        }
+        let filter = try #require(Self.css.declaration(".lg", "backdrop-filter"))
+        #expect(filter == "blur(\(Int(ShellMetrics.backdropBlur))px) saturate(\(ShellMetrics.backdropSaturation))", "the blur and saturation the panel's backdrop copy applies")
+        let shadow = try #require(Self.css.declaration(".lg", "box-shadow"))
+        #expect(shadow.hasPrefix("inset 0 1px 0 var(--spec),inset 0 -.5px 0 var(--spec-2),inset 0 0 0 .5px var(--spec-2),0 0 0 .5px var(--rim)"))
+        #expect(shadow.hasSuffix(",var(--drop)"), "the drop shadow is --drop")
+        for dark in [false, true] {
+            let scheme: ColorScheme = dark ? .dark : .light
+            let drop = try #require(Self.css.property("drop", dark: dark))
+            let lengths = Self.css.lengths(drop)
+            let metrics = dark ? ShellMetrics.drop.dark : ShellMetrics.drop.light
+            #expect(lengths == [0, metrics.y, metrics.blur, metrics.spread], "--drop lengths, dark \(dark): \(lengths)")
+            #expect(Self.same(BeepbarStyle.Tokens.drop.value(for: scheme), try #require(Self.css.colours(in: drop).first)), "--drop colour, dark \(dark)")
+        }
+    }
+
+    /// `--wall`, the picture behind the window: four elliptical radial gradients (radii, centre,
+    /// fade stop) over a two-stop vertical base, light and dark. The sidebar panel and the toolbar
+    /// band take their colour from it.
+    @Test func windowWallIsTheMacWall() throws {
+        let pattern = try NSRegularExpression(pattern: #"radial-gradient\((\d+)% (\d+)% at (\d+)% (\d+)%,(#[0-9a-fA-F]{6}) 0%,rgba\([^)]*\) (\d+)%\)"#)
+        for dark in [false, true] {
+            let scheme: ColorScheme = dark ? .dark : .light
+            let wall = try #require(Self.css.property("wall", dark: dark))
+            let range = NSRange(wall.startIndex..., in: wall)
+            let matches = pattern.matches(in: wall, range: range)
+            try #require(matches.count == ShellWall.layers.count)
+            for (match, layer) in zip(matches, ShellWall.layers) {
+                let n = (1...6).map { String(wall[Range(match.range(at: $0), in: wall)!]) }
+                #expect(CGFloat(Double(n[0])! / 100) == layer.radius.width && CGFloat(Double(n[1])! / 100) == layer.radius.height, "radii \(n)")
+                #expect(CGFloat(Double(n[2])! / 100) == layer.centre.x && CGFloat(Double(n[3])! / 100) == layer.centre.y, "centre \(n)")
+                #expect(CGFloat(Double(n[5])! / 100) == layer.fade, "fade \(n)")
+                #expect(Self.same(layer.colour.value(for: scheme), try #require(Self.css.colour(n[4]))), "colour \(n)")
+            }
+            let base = Self.css.colours(in: String(wall[wall.range(of: "linear-gradient")!.lowerBound...]))
+            try #require(base.count == 2)
+            #expect(Self.same(ShellWall.base.top.value(for: scheme), base[0]) && Self.same(ShellWall.base.bottom.value(for: scheme), base[1]))
+        }
+    }
+
+    /// The sidebar's text, fills and marks, one rule at a time, so no colour is a guess: section
+    /// headers, counts, the unsynced rows, the badges, the unsynced tile, the account card and
+    /// its separator. Each rule names the custom property the shell must use.
+    @Test func sidebarColoursAreTheSidebarRules() throws {
+        func variable(_ rule: String, _ property: String) -> String? {
+            Self.css.declaration(rule, property).flatMap { $0.hasPrefix("var(--") ? String($0.dropFirst(6).dropLast()) : nil }
+        }
+        #expect(variable(".sh", "color") == "sec")        // «Corsi», «Non sincronizzati»: Tokens.secondary
+        #expect(variable(".it .n", "color") == "sec")     // the count beside Watchlist and Novità
+        #expect(variable(".cnt", "color") == "sec")
+        #expect(variable(".it.off", "color") == "sec")    // an unsynced course's name
+        #expect(variable(".it.on .ic", "color") == "label" && variable(".it .ic", "color") == "sec")
+        #expect(variable(".bdg.n", "background") == "new" && Self.css.declaration(".bdg.n", "color") == "#fff")
+        #expect(variable(".bdg.w", "background") == "warn")
+        #expect(variable(".th.off", "background") == "fill-2")       // the unsynced course's tile
+        #expect(variable(".th.off", "color") == "sec")               // its crossed cloud
+        #expect(variable(".who small", "color") == "sec")            // the account card's sync line
+        
+        #expect(Self.css.declaration(".acct", "border-top") == ".5px solid var(--hair)")
+        #expect(Self.css.colours(in: Self.css.declaration(".th", "box-shadow")) == [ShellMetrics.tileRing])
+        #expect(variable(".dot", "background") == "ok")
     }
 
     /// The parser itself: a value it cannot read must fail, not pass as "equal to nothing".

@@ -7,20 +7,23 @@ import Testing
 /// (AGENTS.md) forbids a timeline ticking behind a hidden, closed or miniaturised window, and
 /// Reduce Motion keeps it still. Each hosted test counts the renders of its own aura's timeline.
 @MainActor @Suite(.serialized) struct ShellAuraTests {
-    /// The decision itself: only a visible window without Reduce Motion animates.
-    @Test func onlyAVisibleWindowWithoutReduceMotionAnimates() {
-        #expect(ShellAura.animates(windowVisible: true, reduceMotion: false))
-        #expect(!ShellAura.animates(windowVisible: false, reduceMotion: false))
-        #expect(!ShellAura.animates(windowVisible: true, reduceMotion: true))
-        #expect(!ShellAura.animates(windowVisible: false, reduceMotion: true))
+    /// The decision itself: only a visible window of the active app, without Reduce Motion,
+    /// animates. Fails if any of the three stops being a condition.
+    @Test func onlyAVisibleWindowOfTheActiveAppWithoutReduceMotionAnimates() {
+        #expect(ShellAura.animates(windowVisible: true, reduceMotion: false, appActive: true))
+        #expect(!ShellAura.animates(windowVisible: false, reduceMotion: false, appActive: true))
+        #expect(!ShellAura.animates(windowVisible: true, reduceMotion: true, appActive: true))
+        #expect(!ShellAura.animates(windowVisible: false, reduceMotion: true, appActive: true))
+        #expect(!ShellAura.animates(windowVisible: true, reduceMotion: false, appActive: false), "BeepBar is not the active app")
     }
 
     /// The control: a visible aura does tick, so the counts below mean something. Then Reduce
-    /// Motion and a hidden window both leave it still. Fails if the timeline ignores either input.
+    /// Motion, a hidden window and an inactive app (owner decision, #337: BeepBar not frontmost)
+    /// each leave it still, with zero renders. Fails if the timeline ignores any input.
     @Test func reduceMotionAndAHiddenWindowStopTheTimeline() async throws {
-        for (visible, reduceMotion, ticks) in [(true, false, true), (true, true, false), (false, false, false)] {
+        for (visible, reduceMotion, active, ticks) in [(true, false, true, true), (true, true, true, false), (false, false, true, false), (true, false, false, false)] {
             let counter = ShellAuraRenderCounter()
-            let host = Host(ShellAuraView(windowVisible: visible, reduceMotion: reduceMotion, counter: counter))
+            let host = Host(ShellAuraView(windowVisible: visible, reduceMotion: reduceMotion, appActive: active, counter: counter))
             defer { host.close() }
             try await Task.sleep(for: .milliseconds(300))
             let before = counter.renders
@@ -29,7 +32,7 @@ import Testing
             if ticks {
                 #expect(delta >= 5, "a visible aura must drift: \(delta) renders in 0.6 s")
             } else {
-                #expect(delta == 0, "visible \(visible), Reduce Motion \(reduceMotion): \(delta) renders in 0.6 s")
+                #expect(delta == 0, "visible \(visible), Reduce Motion \(reduceMotion), app active \(active): \(delta) renders in 0.6 s")
             }
         }
     }
@@ -56,10 +59,11 @@ import Testing
         try await Task.sleep(for: .milliseconds(500))
         let before = counter.renders
         try await Task.sleep(for: .milliseconds(600))
-        if host.window.occlusionState.contains(.visible) {
+        // A test process is often not the active app either; then the aura must stand still.
+        if host.window.occlusionState.contains(.visible) && NSApplication.shared.isActive {
             #expect(counter.renders - before >= 5, "a visible window's aura drifts")
         } else {
-            #expect(counter.renders == 0, "an occluded window's aura never ticks: \(counter.renders) renders")
+            #expect(counter.renders == 0, "an occluded window or inactive app's aura never ticks: \(counter.renders) renders")
         }
 
         for (step, act) in [("ordered out", { host.window.orderOut(nil) }), ("closed", { host.close() })] as [(String, () -> Void)] {
@@ -69,6 +73,115 @@ import Testing
             try await Task.sleep(for: .milliseconds(600))
             #expect(counter.renders == start, "\(step): \(counter.renders - start) renders")
         }
+    }
+
+    /// The reader listens to its window only while the window is open (Codex review of wave 2,
+    /// P2): the four notifications are observed once the view is in a window, and none survives
+    /// the window closing, the view leaving it, or the view being deallocated. Fails if the
+    /// observers are only replaced on the next `viewDidMoveToWindow`, as they were before.
+    @Test func noObserverSurvivesTheWindowOrTheView() async throws {
+        func eventually(_ condition: () -> Bool) async throws -> Bool {
+            for _ in 0..<50 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
+            return condition()
+        }
+        let changes = VisibilityLog()
+        // Closing the window.
+        let reader = WindowVisibilityReader.ReaderView { changes.values.append($0) }
+        let host = Host(Color.clear)
+        host.window.contentView = reader
+        #expect(try await eventually { reader.observerCount == 6 }, "observing while in a window: \(reader.observerCount)")
+        host.close()
+        #expect(try await eventually { reader.observerCount == 0 }, "the window closed: \(reader.observerCount) observers left")
+        #expect(changes.values.last == false, "closing reports not visible")
+
+        // Leaving the window without closing it, and dismantling.
+        let second = WindowVisibilityReader.ReaderView { _ in }
+        let other = Host(Color.clear)
+        other.window.contentView = second
+        #expect(try await eventually { second.observerCount == 6 })
+        other.window.contentView = NSView()
+        #expect(try await eventually { second.observerCount == 0 }, "the view left its window: \(second.observerCount)")
+        other.window.contentView = second
+        #expect(try await eventually { second.observerCount == 6 })
+        WindowVisibilityReader.dismantleNSView(second, coordinator: ())
+        #expect(second.observerCount == 0, "dismantling stops observing")
+        other.close()
+
+        // Deallocation: the tokens go with the bag, not left in the notification centre.
+        let name = Notification.Name("ShellAuraTests.observerBag")
+        let hits = VisibilityLog()
+        var bag: WindowVisibilityReader.ObserverBag? = WindowVisibilityReader.ObserverBag()
+        bag?.replace(with: [NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { hits.values.append(true) }
+        }])
+        NotificationCenter.default.post(name: name, object: nil)
+        #expect(hits.values.count == 1, "the observer is live while the bag is")
+        bag = nil
+        NotificationCenter.default.post(name: name, object: nil)
+        #expect(hits.values.count == 1, "the bag's deinit removed the observer")
+    }
+
+    /// The panel's backdrop copy brings no timeline of its own and obeys the same inputs: hosted
+    /// as the sidebar panel's blurred copy, it renders nothing while the app is inactive.
+    /// Fails if the copy ticked on its own (a second display link behind an idle window).
+    @Test func theBlurredBackdropCopyIsFrozenWithTheAura() async throws {
+        let counter = ShellAuraRenderCounter()
+        let host = Host(ZStack {
+            ShellAuraView(windowVisible: true, reduceMotion: false, appActive: false, counter: counter)
+                .blur(radius: ShellMetrics.backdropBlur).saturation(ShellMetrics.backdropSaturation)
+        })
+        defer { host.close() }
+        try await Task.sleep(for: .milliseconds(300))
+        let before = counter.renders
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(counter.renders == before, "an inactive app's blurred copy rendered \(counter.renders - before) times")
+    }
+
+    /// `willClose` arrives before the window is really gone. If the window is ordered back in
+    /// before the hop lands (a quick reopen), the reader keeps observing and does not report the
+    /// window hidden; a real close afterwards still removes every observer. Fails if the reader
+    /// tears down on the notification alone, which froze the aura of a reopened window.
+    @Test func aQuickReopenKeepsTheObservers() async throws {
+        func eventually(_ condition: () -> Bool) async throws -> Bool {
+            for _ in 0..<50 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
+            return condition()
+        }
+        let changes = VisibilityLog()
+        let reader = WindowVisibilityReader.ReaderView { changes.values.append($0) }
+        let host = Host(Color.clear)
+        host.window.contentView = reader
+        #expect(try await eventually { reader.observerCount == 6 })
+        let reportsBefore = changes.values.count
+        // The notification, with the window still ordered in at the hop.
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: host.window)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(reader.observerCount == 6, "a close that did not happen must not stop the observers: \(reader.observerCount)")
+        #expect(changes.values.count == reportsBefore || changes.values.last == true, "the window is not reported closed")
+        host.close()
+        #expect(try await eventually { reader.observerCount == 0 }, "the real close removes them: \(reader.observerCount)")
+    }
+
+    /// The app becoming inactive and active again reaches the reader (as the notifications the
+    /// real app posts), with the app's own state read at the hop. Fails if the reader ignores the
+    /// app's active state.
+    @Test func theReaderReportsTheAppBecomingInactiveAndActive() async throws {
+        func eventually(_ condition: () -> Bool) async throws -> Bool {
+            for _ in 0..<50 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
+            return condition()
+        }
+        let states = VisibilityLog()
+        let reader = WindowVisibilityReader.ReaderView(onChange: { _ in }, onActiveChange: { states.values.append($0) })
+        let host = Host(Color.clear)
+        defer { host.close() }
+        host.window.contentView = reader
+        #expect(try await eventually { states.values.count == 1 }, "the first report on entering a window")
+        #expect(states.values.first == NSApplication.shared.isActive)
+        // The state does not change in a test process, so the reader reports nothing new, and the
+        // observers for it exist: two of the six.
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApplication.shared)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(states.values.count == 1, "a notification that changes nothing reports nothing twice")
+        #expect(reader.observerCount == 6)
     }
 
     /// Positions are the CSS's, measured from the window's edges: `.b2` hangs 180 pt past the
@@ -105,6 +218,8 @@ import Testing
 }
 
 /// A small on-screen window hosting one view, as a window of the app would.
+@MainActor private final class VisibilityLog { var values: [Bool] = [] }
+
 @MainActor private final class Host {
     let window: NSWindow
 

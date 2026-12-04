@@ -74,23 +74,39 @@ struct ComponentResolutionCard<Actions: View>: View {
     }
 }
 
-/// .fr: a settings row; only rows after the first have a top separator.
-struct ComponentFormRow<Controls: View>: View {
+/// .fr: a settings row; only rows after the first have a top separator. `leading` is the optional
+/// avatar or folder glyph that precedes `.fl` in the prototype, `dot` the status dot some detail
+/// lines start with.
+struct ComponentFormRow<Leading: View, Controls: View>: View {
     let title: String
     var subtitle: String? = nil
     var first = false
+    var dot: ColorToken? = nil
+    @ViewBuilder var leading: Leading
     @ViewBuilder var controls: Controls
     var body: some View {
         HStack(spacing: ComponentMetrics.formRow.gap) {
+            leading
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13))
-                if let subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                if let subtitle {
+                    (dot.map { Text("\(Image(systemName: "circle.fill")) ").font(.system(size: 6)).foregroundColor($0.color).baselineOffset(2) } ?? Text(""))
+                        .font(.system(size: 11)).foregroundColor(BeepbarStyle.Tokens.secondary.color)
+                    + Text(subtitle).font(.system(size: 11)).foregroundColor(BeepbarStyle.Tokens.secondary.color)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             controls
         }.foregroundStyle(BeepbarStyle.Tokens.label.color)
             .padding(.horizontal, ComponentMetrics.formRow.horizontal).padding(.vertical, ComponentMetrics.formRow.vertical)
             .frame(minHeight: ComponentMetrics.formRow.height)
             .overlay(alignment: .top) { if !first { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5) } }
+    }
+}
+
+extension ComponentFormRow where Leading == EmptyView {
+    init(title: String, subtitle: String? = nil, first: Bool = false, dot: ColorToken? = nil,
+         @ViewBuilder controls: () -> Controls) {
+        self.init(title: title, subtitle: subtitle, first: first, dot: dot, leading: { EmptyView() }, controls: controls)
     }
 }
 

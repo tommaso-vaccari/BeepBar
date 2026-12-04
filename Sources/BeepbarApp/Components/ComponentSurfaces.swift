@@ -74,6 +74,21 @@ struct ComponentSurface<Content: View>: View {
     }
 }
 
+/// `.gt` + `.grpbox`: a settings group, its small caption above a grouped surface of `ComponentFormRow`s.
+struct ComponentSettingsGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: ComponentMetrics.settingsGroupTitle.font, weight: .semibold))
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                .padding(.horizontal, ComponentMetrics.settingsGroupTitle.horizontal)
+                .padding(.bottom, ComponentMetrics.settingsGroupTitle.bottom).accessibilityAddTraits(.isHeader)
+            ComponentSurface(grouped: true) { VStack(spacing: 0) { content } }
+        }
+    }
+}
+
 /// .ph: title, optional note and trailing controls; the parent owns the scrollable content.
 struct ComponentPaneHeader<Actions: View>: View {
     let title: String

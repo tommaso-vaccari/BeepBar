@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 import BeepbarCore
 
-// Slice 3h (issue #337 skeleton): Settings in its own window, opened with ⌘, from the app menu,
-// the sidebar gear, the account menu and the menu bar. Until 3h it hosts today's `SettingsPage`
-// unchanged, with today's section list beside it.
+// Slice 3h (#345): Settings in its own window, opened with ⌘, from the app menu, the sidebar gear,
+// the account menu and the menu bar. Five tabs as in the mockup (`SettingsTab`); every control binds
+// to the store that already owned the setting (see `SettingsTabs.swift`), nothing new is persisted.
 
 /// Owns the Settings window. An AppKit window and not SwiftUI's `Settings` scene: BeepBar is an
 /// accessory app driven from AppKit (the status item, notifications), and opening that scene
@@ -16,12 +16,38 @@ import BeepbarCore
     private var window: NSWindow?
     private let model = SettingsScreenModel()
 
+    /// `--shell-preview` only: the window number to capture.
+    var windowNumberForPreview: Int? { window?.windowNumber }
+    /// Sizes the window to the tab's content plus the title bar, keeping its top-left corner.
+    private func fit(height: CGFloat) {
+        guard let window, height > 0 else { return }
+        let target = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: height + SettingsScreen.titleBarHeight))
+        guard abs(window.frame.height - target.height) > 0.5 else { return }
+        var frame = window.frame
+        frame.origin.y += frame.height - target.height
+        frame.size.height = target.height
+        window.setFrame(frame, display: true)
+    }
+
+    /// `--shell-preview` only: the window's content view drawn at 2x into a PNG.
+    func writePreviewSnapshot(to path: String) {
+        guard let view = window?.contentView?.superview ?? window?.contentView else { return }
+        let bounds = view.bounds
+        fputs("settings-window-frame \(window?.frame ?? .zero) content \(bounds)\n", stderr)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2), pixelsHigh: Int(bounds.height * 2),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = bounds.size
+        view.cacheDisplay(in: bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
     var isOpen: Bool { window?.isVisible == true }
     var isKey: Bool { window?.isKeyWindow == true }
 
-    /// Opens Settings on `section`, or on the section it was left on (General the first time).
-    func show(_ authentication: WeBeepAuthenticationController, section: SettingsSection? = nil) {
-        if let section { model.section = section }
+    /// Opens Settings on the tab `section` maps to, or on the tab it was left on (General the first time).
+    func show(_ authentication: WeBeepAuthenticationController, section: SettingsSection? = nil, previewForget: Bool = false) {
+        if let section { model.tab = SettingsTab(section: section) }
+        model.showForget = previewForget
         // Regular while Settings is open (#337 P1-1), before activating.
         AppWindowActivation.shared.recordings = { [weak authentication] in authentication?.recordingsIfCreated }
         AppWindowActivation.shared.opened(.settings)
@@ -30,21 +56,21 @@ import BeepbarCore
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let controller = NSHostingController(rootView: SettingsScreen(authentication: authentication, model: model))
-        controller.sizingOptions = [.minSize]
-        controller.sceneBridgingOptions = [.title, .toolbars]
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        let controller = NSHostingController(rootView: SettingsScreen(authentication: authentication, model: model,
+                                                                      onHeightChange: { [weak self] in self?.fit(height: $0) }))
+        // The mockup's window is 680 pt wide and as tall as its tab: not resizable, sized by `fit`.
+        controller.sizingOptions = []
+        controller.sceneBridgingOptions = [.title]
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: 520),
+                              styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
-        window.toolbarStyle = .unified
         window.contentViewController = controller
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 820, height: 600))
         window.title = tr("Impostazioni", "Settings")
         window.delegate = self
-        if !window.setFrameUsingName("BeepbarSettingsWindow") { window.center() }
-        window.setFrameAutosaveName("BeepbarSettingsWindow")
+        if !window.setFrameUsingName("BeepbarSettingsWindow.v2") { window.center() }
+        window.setFrameAutosaveName("BeepbarSettingsWindow.v2")
         self.window = window
         window.makeKeyAndOrderFront(nil)
     }
@@ -61,52 +87,584 @@ import BeepbarCore
     }
 }
 
-/// The section Settings shows; kept while the app runs so ⌘, reopens where the user was.
+/// The tab Settings shows; kept while the app runs so ⌘, reopens where the user was.
 @MainActor final class SettingsScreenModel: ObservableObject {
-    @Published var section: SettingsSection = .general
+    @Published var tab: SettingsTab = .general
+    /// `--shell-preview --forget` only: opens the study-data alert for the Account board.
+    @Published var showForget = false
 }
 
-/// Today's Settings: the sections on the left, `SettingsPage` on the right.
+/// The mockup's Settings (`.setw`): the tab strip under the title, then the tab's groups of rows.
+///
+/// Every control writes straight to the controller or store that owned the setting before 3h; the
+/// views hold no preference of their own. Rows that exist in today's page but not in the mockup
+/// (`SettingsFeature`) keep today's wording and behaviour, placed in the closest tab.
 struct SettingsScreen: View {
+    /// The mockup's `.setw` width.
+    static let width: CGFloat = 680
+    /// The standard title bar of a titled window.
+    static let titleBarHeight: CGFloat = 28
+
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var model: SettingsScreenModel
+    /// The content's height under the title bar, reported to the window.
+    var onHeightChange: (CGFloat) -> Void = { _ in }
     @State private var showSignOutConfirmation = false
+    @State private var showForgetConfirmation = false
+    @State private var showPrivacy = false
+    /// Sparkle's setting isn't observable; mirror it so the switch reflects changes immediately.
+    @State private var checksForUpdates = UpdaterController.shared.automaticallyChecksForUpdates
+    @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
+    @State private var windowSize = ShellWindowSizeModel()
 
     private var isPolimi: Bool { authentication.selectedSite.university == .polimi }
-    private var shown: SettingsSection { SettingsSection.shown(model.section, isPolimi: isPolimi) }
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding<SettingsSection?>(get: { shown }, set: { if let value = $0 { model.section = value } })) {
-                ForEach(SettingsSection.visible(isPolimi: isPolimi)) { section in
-                    Label { Text(section.title) } icon: { SettingsIconTile(section: section) }
-                        .tag(section)
-                }
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 280)
-        } detail: {
-            SettingsPage(authentication: authentication, section: shown, requestSignOut: { showSignOutConfirmation = true })
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .navigationTitle(tr("Impostazioni", "Settings"))
-                .navigationSubtitle(shown.title)
+        VStack(spacing: 0) {
+            header
+            tabBody
         }
-        .frame(minWidth: 680, minHeight: 460)
+        .frame(width: Self.width)
+        .fixedSize(horizontal: false, vertical: true)
+        // The window is as tall as the tab (the mockup's `.setw`). The hosting controller's own
+        // preferred size leaves out the title bar's safe area, which left the window that much too
+        // short, so the height is measured here and the window sized by `SettingsWindowController`.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
+        .background { ShellWindowBackground(reportingSizeTo: windowSize) }
+        .environment(\.shellWindowSize, windowSize)
+        .overlay { if showForgetConfirmation { forgetConfirmation } }
+        .onChange(of: model.showForget, initial: true) { _, on in if on { showForgetConfirmation = true; model.showForget = false } }
+        .navigationTitle(model.tab.title)
+        .sheet(isPresented: $showPrivacy) { PrivacyNoticeView() }
         .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
+        // On the root, not on one row: modifiers on a row can run once per row.
+        .task {
+            await launchAtLogin.refresh()
+            await authentication.refreshNotificationAuthorization()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                await launchAtLogin.refresh()
+                await authentication.refreshNotificationAuthorization()
+            }
+        }
         .id(authentication.language)
         .environment(\.locale, authentication.language.locale)
     }
+
+    private var header: some View {
+        ComponentTabs(items: SettingsTab.allCases.map { .init(id: $0.rawValue, title: $0.title, symbol: $0.symbol) },
+                      selection: Binding(get: { model.tab.rawValue }, set: { model.tab = SettingsTab(rawValue: $0) ?? .general }))
+            .padding(.top, 2).padding(.bottom, 10).frame(maxWidth: .infinity)
+
+            .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5) }
+    }
+
+    @ViewBuilder private var tabBody: some View {
+        VStack(alignment: .leading, spacing: ComponentMetrics.settingsBody.gap) {
+            switch model.tab {
+            case .general: general
+            case .sync: sync
+            case .lessons: lessons
+            case .account: account
+            case .advanced: advanced
+            }
+        }
+        .padding(.top, ComponentMetrics.settingsBody.top).padding(.horizontal, ComponentMetrics.settingsBody.horizontal)
+        .padding(.bottom, ComponentMetrics.settingsBody.bottom)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: Helpers
+
+    private func toggle(_ feature: SettingsFeature, _ title: String, _ subtitle: String? = nil, first: Bool = false,
+                        isOn: Binding<Bool>, dot: ColorToken? = nil) -> some View {
+        ComponentFormRow(title: title, subtitle: subtitle, first: first, dot: dot) {
+            ComponentToggle(label: title, isOn: isOn)
+        }.accessibilityIdentifier(feature.rawValue)
+    }
+
+    private func button(_ title: String, kind: BeepbarButtonStyle.Kind = .regular, action: @escaping () -> Void) -> some View {
+        ComponentButton(title: title, kind: kind, action: action)
+    }
+
+    // MARK: Generali
+
+    @ViewBuilder private var general: some View {
+        ComponentSettingsGroup(title: tr("Avvio e aspetto", "Startup and appearance")) {
+            ComponentFormRow(title: tr("Apri BeepBar al login", "Open BeepBar at login"), subtitle: startupDetail, first: true) {
+                if launchAtLogin.status == .requiresApproval && launchAtLogin.errorMessage == nil {
+                    ComponentLink(title: tr("Apri Impostazioni di Sistema…", "Open System Settings…")) { launchAtLogin.openSystemSettings() }
+                        .accessibilityIdentifier(SettingsFeature.backgroundActivityLink.rawValue)
+                }
+                ComponentToggle(label: tr("Apri BeepBar al login", "Open BeepBar at login"), isOn: Binding(
+                    get: { launchAtLogin.isOn },
+                    set: { enabled in Task { await launchAtLogin.setEnabled(enabled) } }))
+                    .disabled(!launchAtLogin.canChange)
+            }.accessibilityIdentifier(SettingsFeature.openAtLogin.rawValue)
+            ComponentFormRow(title: tr("Lingua", "Language")) {
+                ComponentPopupMenu(label: tr("Lingua", "Language"),
+                                   options: AppLanguage.allCases.map { .init(value: $0, title: $0.nativeName) },
+                                   selection: Binding(get: { authentication.language }, set: { authentication.setLanguage($0) }))
+            }.accessibilityIdentifier(SettingsFeature.language.rawValue)
+            // No appearance preference exists: the app follows the system. Shown, not editable.
+            ComponentFormRow(title: tr("Aspetto", "Appearance")) {
+                ComponentSegment(items: [.init(id: "auto", title: tr("Automatico", "Automatic")),
+                                         .init(id: "light", title: tr("Chiaro", "Light")),
+                                         .init(id: "dark", title: tr("Scuro", "Dark"))], selection: .constant("auto"))
+                    .disabled(true)
+            }
+        }
+        ComponentSettingsGroup(title: tr("Cartella dei materiali", "Materials folder")) {
+            ComponentFormRow(title: authentication.rootURL.map { ($0.path as NSString).abbreviatingWithTildeInPath }
+                                ?? tr("Nessuna cartella scelta", "No folder chosen"),
+                             subtitle: tr("Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla nel Finder interrompe la sincronizzazione.",
+                                          "One subfolder per course. To move it use “Change…”: moving it in the Finder stops syncing."),
+                             first: true,
+                             leading: { ComponentFileIcon(folder: true, hueIndex: 0).grayscale(1) }) {
+                if let rootURL = authentication.rootURL {
+                    button(tr("Mostra", "Show")) { Finder.reveal(rootURL) }
+                        .accessibilityLabel(tr("Mostra nel Finder", "Show in Finder"))
+                }
+                button(authentication.rootURL == nil ? tr("Scegli cartella…", "Choose folder…") : tr("Cambia…", "Change…")) { authentication.chooseRoot() }
+            }.accessibilityIdentifier(SettingsFeature.materialsFolder.rawValue)
+        }
+        // The panel's layout and progress style have no stored setting yet (slice 4 owns the
+        // panel): shown as today's behaviour, not editable.
+        ComponentSettingsGroup(title: tr("Pannello nella barra dei menu", "Menu bar panel")) {
+            ComponentFormRow(title: tr("Corsi", "Courses"), first: true) {
+                ComponentSegment(items: [.init(id: "list", title: tr("Elenco", "List")), .init(id: "grid", title: tr("Griglia", "Grid"))],
+                                 selection: .constant("list")).disabled(true)
+            }
+            ComponentFormRow(title: tr("Avanzamento", "Progress"),
+                             subtitle: tr("Le barre e la torta usano il colore del corso; lo stato è il pallino con la parola.",
+                                          "Bars and pie use the course colour; the state is the dot with its word.")) {
+                ComponentSegment(items: [.init(id: "hist", title: tr("Istogramma", "Histogram")), .init(id: "pie", title: tr("Torta", "Pie")),
+                                         .init(id: "none", title: tr("Nascosto", "Hidden"))], selection: .constant("hist")).disabled(true)
+            }
+        }
+    }
+
+    /// Under «Apri BeepBar al login»: today's footer states first (an error, the app outside
+    /// Applications, a macOS approval), else the mockup's line.
+    private var startupDetail: String {
+        if let error = launchAtLogin.errorMessage { return error.text }
+        if launchAtLogin.location != .applications && !launchAtLogin.isOn {
+            return tr("Sposta BeepBar nella cartella Applicazioni per aprirla al login.", "Move BeepBar to the Applications folder to open it at login.")
+        }
+        if launchAtLogin.status == .requiresApproval {
+            return tr("È disattivata in Impostazioni di Sistema, dove puoi riattivarla.", "It's turned off in System Settings, where you can turn it back on.")
+        }
+        return tr("Resta nella barra dei menu e controlla le novità.", "Stays in the menu bar and checks for news.")
+    }
+
+    // MARK: Sincronizzazione
+
+    @ViewBuilder private var sync: some View {
+        ComponentSettingsGroup(title: tr("Quando", "When")) {
+            toggle(.automaticSync, tr("Sincronizzazione automatica", "Automatic sync"),
+                   tr("Controlla da sola i corsi che hai scelto, anche con la finestra chiusa. Non sovrascrive mai i file che hai modificato tu.",
+                      "Checks the courses you picked on its own, even with the window closed. It never overwrites files you've changed."),
+                   first: true,
+                   isOn: Binding(get: { authentication.automaticSyncEnabled }, set: { authentication.setAutomaticSync(enabled: $0) }))
+            ComponentFormRow(title: tr("Controlla le novità", "Check for news"), subtitle: lastSyncLine + " " + tr("Sincronizza ora con ⌘R.", "Sync now with ⌘R.")) {
+                let choices = SyncSettingsModel.intervalChoices
+                ComponentPopupMenu(label: tr("Controlla le novità", "Check for news"),
+                                   options: choices.map { .init(value: $0.seconds, title: $0.title) },
+                                   selection: Binding(get: { SyncSettingsModel.displayedInterval(stored: authentication.automaticSyncInterval, choices: choices.map(\.seconds)) },
+                                                      set: { authentication.setAutomaticSyncInterval($0) }))
+                    .disabled(!authentication.automaticSyncEnabled)
+            }.accessibilityIdentifier(SettingsFeature.frequency.rawValue)
+            toggle(.dataSaver, tr("Risparmio dati", "Data Saver"),
+                   tr("Con l'hotspot del telefono o una rete a consumo la sincronizzazione automatica si mette in pausa e riprende sul Wi-Fi. «Sincronizza ora» scarica sempre.",
+                      "On your phone's hotspot or a Low Data Mode network, automatic sync pauses and resumes on Wi-Fi. “Sync now” always downloads."),
+                   isOn: Binding(get: { authentication.dataSaverEnabled }, set: { authentication.setDataSaver(enabled: $0) }))
+                .disabled(!authentication.automaticSyncEnabled)
+            ComponentFormRow(title: tr("Notifiche", "Notifications"), subtitle: notificationsDetail) {
+                if authentication.notificationsEnabled && authentication.notificationAuthorization == .denied {
+                    ComponentLink(title: tr("Apri Impostazioni di Sistema…", "Open System Settings…")) { Self.openNotificationSettings() }
+                        .accessibilityIdentifier(SettingsFeature.notificationsSystemSettingsLink.rawValue)
+                }
+                ComponentToggle(label: tr("Notifiche", "Notifications"), isOn: Binding(
+                    get: { authentication.notificationsEnabled },
+                    set: { enabled in Task { await authentication.setNotifications(enabled: enabled) } }))
+            }.accessibilityIdentifier(SettingsFeature.notifications.rawValue)
+        }
+        ComponentSettingsGroup(title: tr("Corsi", "Courses")) {
+            ComponentFormRow(title: tr("Elenco dei corsi", "Course list"),
+                             subtitle: SyncLineModel.courseCounts(total: authentication.courses.count, synced: authentication.enabledCourseIDs.count),
+                             first: true) {
+                button(tr("Aggiorna i corsi", "Refresh courses")) { authentication.loadCourses() }
+                    .disabled(!authentication.hasStoredCredential || authentication.isLoadingCourses)
+            }
+        }
+    }
+
+    private var lastSyncLine: String {
+        SyncLineModel.lastSync(authentication.lastSyncSummary?.completedAt, now: Date(), calendar: .current, locale: authentication.language.locale)
+    }
+
+    private var notificationsDetail: String {
+        if authentication.notificationsEnabled && authentication.notificationAuthorization == .denied {
+            return tr("macOS blocca le notifiche di BeepBar. Puoi consentirle in Impostazioni di Sistema.", "macOS is blocking BeepBar's notifications. You can allow them in System Settings.")
+        }
+        return tr("Nuovi materiali, conflitti da risolvere e problemi di sincronizzazione.", "New materials, conflicts to resolve and sync problems.")
+    }
+
+    /// BeepBar's own page in System Settings → Notifications.
+    private static func openNotificationSettings() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "io.github.tvaccari.beepbar"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(bundleID)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    // MARK: Lezioni
+
+    @ViewBuilder private var lessons: some View {
+        if isPolimi {
+            LessonsSettings(recordings: authentication.recordings)
+        } else {
+            ComponentSettingsGroup(title: tr("Registrazioni", "Recordings")) {
+                ComponentFormRow(title: tr("Lezioni registrate", "Recorded lectures"),
+                                 subtitle: tr("Le lezioni registrate sono disponibili solo per il Politecnico di Milano.",
+                                              "Recorded lectures are only available for Politecnico di Milano."), first: true) { EmptyView() }
+            }
+        }
+    }
+
+    // MARK: Account
+
+    @ViewBuilder private var account: some View {
+        ComponentSettingsGroup(title: tr("\(authentication.selectedSite.platformName) · materiali", "\(authentication.selectedSite.platformName) · materials")) {
+            if !authentication.hasStoredCredential {
+                ComponentFormRow(title: tr("Università", "University"), first: true) {
+                    MoodleSitePicker(authentication: authentication)
+                        .disabled(authentication.isAuthenticating || authentication.isVerifying)
+                }.accessibilityIdentifier(SettingsFeature.moodleSite.rawValue)
+            }
+            accountRow(first: authentication.hasStoredCredential)
+            if let feedback = authentication.authenticationFeedback {
+                ComponentFormRow(title: feedback.text) { EmptyView() }
+            }
+        }
+        if isPolimi {
+            AccountPolimiSettings(recordings: authentication.recordings, showForget: $showForgetConfirmation)
+        }
+        if let recordings = authentication.recordingsForPrivacy {
+            SessionDeletionWarning(recordings: recordings)
+        }
+        Label(tr("Il token resta in locale, protetto da permessi ristretti.", "The token stays on this Mac, protected by restricted permissions."), systemImage: "lock.fill")
+            .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.horizontal, 4)
+    }
+
+    private func accountRow(first: Bool) -> some View {
+        let name = AccountPresentation.displayName(fullName: authentication.accountFullName, email: nil, siteName: authentication.selectedSite.platformName)
+        let busy = authentication.isVerifying || authentication.isAuthenticating
+        let subtitle: String
+        let dot: ColorToken
+        switch authentication.accountState {
+        case .connected: (subtitle, dot) = (tr("Collegato", "Connected"), BeepbarStyle.Tokens.ok)
+        case .expired: (subtitle, dot) = (tr("Accesso scaduto", "Sign-in expired"), BeepbarStyle.Tokens.warn)
+        case .notConnected: (subtitle, dot) = (tr("Nessun account collegato", "No account connected"), BeepbarStyle.Tokens.tertiary)
+        }
+        return ComponentFormRow(title: authentication.hasStoredCredential ? name : authentication.selectedSite.displayName,
+                                subtitle: subtitle, first: first, dot: dot,
+                                leading: { ComponentAvatar(initials: authentication.hasStoredCredential ? AccountPresentation.initials(name) : "?") }) {
+            if busy { ProgressView().controlSize(.small) }
+            button(tr("Verifica", "Verify")) { authentication.validateConnection() }
+                .disabled(!authentication.hasStoredCredential || busy)
+                .accessibilityIdentifier(SettingsFeature.verify.rawValue)
+            if AccountPresentation.showsSignOut(hasStoredCredential: authentication.hasStoredCredential) {
+                button(tr("Esci", "Sign Out")) { showSignOutConfirmation = true }
+                    .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses,
+                                                                  isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating))
+                    .accessibilityIdentifier(SettingsFeature.signOut.rawValue)
+            }
+            if AccountPresentation.showsSignIn(accountState: authentication.accountState) {
+                button(authentication.accountState == .expired ? tr("Accedi di nuovo", "Sign in again") : tr("Accedi", "Sign in"), kind: .primary) { authentication.startLogin() }
+                    .disabled(busy)
+                    .accessibilityIdentifier(SettingsFeature.signIn.rawValue)
+            }
+        }.accessibilityIdentifier(SettingsFeature.accountStatus.rawValue)
+    }
+
+    /// The «Dimenticare i dati di studio?» alert over the tab (`.alert`), with today's message and
+    /// the same `forgetStudyData()` call.
+    private var forgetConfirmation: some View {
+        ZStack {
+            SheetScrim().onTapGesture { showForgetConfirmation = false }
+            ComponentAlert(title: tr("Dimenticare i dati di studio?", "Forget study data?"),
+                           message: tr("Elimina watchlist, lezioni aggiunte con link, stato di visione e posizioni di ripresa di questo account e chiude la lezione in riproduzione. I materiali scaricati restano sul Mac.",
+                                       "Deletes this account’s watchlist, lessons added by link, viewing state and resume positions, and closes the playing lecture. Downloaded materials stay on your Mac.")) {
+                Image(systemName: "trash").font(.system(size: 18)).foregroundStyle(BeepbarStyle.Tokens.badInk.color)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(BeepbarStyle.Tokens.badBackground.color)
+            } actions: {
+                ComponentButton(title: tr("Annulla", "Cancel")) { showForgetConfirmation = false }.keyboardShortcut(.cancelAction)
+                ComponentButton(title: tr("Dimentica i dati di studio", "Forget study data"), kind: .destructive) {
+                    authentication.recordings.forgetStudyData()
+                    showForgetConfirmation = false
+                }
+            }.frame(width: 300)
+        }
+    }
+
+    // MARK: Avanzate
+
+    @ViewBuilder private var advanced: some View {
+        ComponentSettingsGroup(title: tr("Aggiornamenti", "Updates")) {
+            ComponentFormRow(title: "BeepBar \(appVersion)", subtitle: nil, first: true) {
+                button(tr("Cerca aggiornamenti…", "Check for updates…")) { UpdaterController.shared.checkForUpdates() }
+                    .accessibilityIdentifier(SettingsFeature.checkForUpdates.rawValue)
+            }.accessibilityIdentifier(SettingsFeature.version.rawValue)
+            // Today's Sparkle setting (decision 6): it checks for and announces updates; the
+            // mockup's «Installa gli aggiornamenti da solo» is a different Sparkle setting.
+            toggle(.automaticUpdates, tr("Controlla automaticamente gli aggiornamenti", "Check for updates automatically"),
+                   tr("Se lo spegni, puoi sempre controllare tu con «Cerca aggiornamenti…».", "If you turn this off, you can still check yourself with “Check for updates…”."),
+                   isOn: Binding(get: { checksForUpdates }, set: { checksForUpdates = $0; UpdaterController.shared.automaticallyChecksForUpdates = $0 }))
+        }
+        ComponentSettingsGroup(title: tr("Terminale", "Terminal")) {
+            terminalRows
+        }
+        ComponentSettingsGroup(title: tr("Privacy", "Privacy")) {
+            ComponentFormRow(title: tr("Le credenziali restano nel Portachiavi", "Credentials stay in the Keychain"),
+                             subtitle: tr("BeepBar parla solo con WeBeep e Polimi. Nessuna statistica d'uso.", "BeepBar only talks to WeBeep and Polimi. No usage statistics."),
+                             first: true) {
+                ComponentLink(title: tr("Informativa sulla privacy", "Privacy notice")) { showPrivacy = true }
+            }.accessibilityIdentifier(SettingsFeature.privacyNotice.rawValue)
+            ComponentFormRow(title: tr("Dati salvati e collegamenti esterni", "Saved data and external connections")) {
+                ComponentLink(title: tr("Mostra…", "Show…")) { showPrivacy = true }
+            }.accessibilityIdentifier(SettingsFeature.savedDataAndConnections.rawValue)
+            ComponentFormRow(title: tr("Contatta per la privacy", "Privacy contact")) {
+                ComponentLink(title: "tommaso.vaccari@mail.polimi.it") {
+                    NSWorkspace.shared.open(URL(string: "mailto:tommaso.vaccari@mail.polimi.it")!)
+                }
+            }.accessibilityIdentifier(SettingsFeature.privacyContact.rawValue)
+        }
+    }
+
+    @ViewBuilder private var terminalRows: some View {
+        if let command = TerminalSettingsSection.offeredCommand(bundlePath: Bundle.main.bundlePath,
+                                                                isOnReadOnlyVolume: TerminalSettingsSection.runningFromReadOnlyVolume()) {
+            ComponentFormRow(title: tr("Comando «beepbar»", "“beepbar” command"),
+                             subtitle: tr("BeepBar include un'API da terminale per script e agenti AI. Esegui questo comando una volta per averla come «beepbar».",
+                                          "BeepBar ships a terminal API for scripts and AI agents. Run this command once to have it as “beepbar”."), first: true) {
+                // Decision 4: «Copia il comando» stays; the mockup's «Installa il comando» would run
+                // it for the user, which today's app does not do.
+                button(tr("Copia il comando", "Copy command")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                }.accessibilityIdentifier(SettingsFeature.copyCommand.rawValue)
+            }.accessibilityIdentifier(SettingsFeature.terminalCommand.rawValue)
+            ComponentFormRow(title: command) { EmptyView() }
+                .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+        } else {
+            ComponentFormRow(title: tr("Comando «beepbar»", "“beepbar” command"),
+                             subtitle: tr("BeepBar sta girando da una posizione temporanea (immagine disco, Download o app non ancora spostata). Sposta BeepBar nella cartella Applicazioni, riaprilo e torna qui per il comando.",
+                                          "BeepBar is running from a temporary location (a disk image, Downloads, or an app not moved yet). Move BeepBar to the Applications folder, reopen it and come back here for the command."),
+                             first: true) { EmptyView() }
+                .accessibilityIdentifier(SettingsFeature.terminalCommand.rawValue)
+        }
+        ComponentFormRow(title: tr("Documentazione della CLI", "CLI documentation")) {
+            ComponentLink(title: tr("Apri", "Open")) { NSWorkspace.shared.open(TerminalSettingsSection.documentation) }
+        }.accessibilityIdentifier(SettingsFeature.cliDocumentation.rawValue)
+    }
+
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        guard let version = info?["CFBundleShortVersionString"] as? String else { return tr("Sviluppo", "Development") }
+        if let build = info?["CFBundleVersion"] as? String { return "\(version) (\(build))" }
+        return version
+    }
 }
 
-/// A 20 pt rounded colour tile with a white symbol, System Settings style.
-struct SettingsIconTile: View {
-    let section: SettingsSection
+// MARK: - Lezioni
+
+/// The Lessons tab for Polimi: the Recordings switch and the player's preferences. Each control
+/// writes to the store the player already reads (`RecordingsController`, the player's speed key).
+private struct LessonsSettings: View {
+    @ObservedObject var recordings: RecordingsController
+    /// Looked up when the tab opens: a few `stat` calls, never per render.
+    @State private var ffmpegFound = LessonsSettingsModel.ffmpegFound()
+    @State private var speed = DefaultSpeedModel.current(.standard)
+    @State private var audio: LessonsSettingsModel.AudioChoice
+
+    init(recordings: RecordingsController) {
+        self.recordings = recordings
+        _audio = State(initialValue: .init(preference: recordings.audioPreference))
+    }
 
     var body: some View {
-        Image(systemName: section.systemImage)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(section.tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        ComponentSettingsGroup(title: tr("Registrazioni", "Recordings")) {
+            ComponentFormRow(title: tr("Mostra le lezioni registrate", "Show recorded lectures"),
+                             subtitle: !recordings.isEnabled && !recordings.canTurnOn
+                                ? tr("Collega prima il tuo account WeBeep.", "Connect your WeBeep account first.")
+                                : tr("Serve l'accesso Polimi (vedi Account). Senza, BeepBar sincronizza solo i materiali.",
+                                     "Needs the Polimi sign-in (see Account). Without it, BeepBar only syncs materials."),
+                             first: true) {
+                ComponentToggle(label: tr("Mostra le lezioni registrate", "Show recorded lectures"),
+                                isOn: Binding(get: { recordings.isEnabled }, set: { recordings.setEnabled($0) }))
+                    .disabled(!recordings.isEnabled && !recordings.canTurnOn)
+            }.accessibilityIdentifier(SettingsFeature.recordings.rawValue)
+            // Today's threshold (`RecordingWatchProgress.completionThreshold`), a fixed value.
+            ComponentFormRow(title: tr("Segna come fatta oltre il", "Mark as done past"),
+                             subtitle: tr("Le lezioni che segni «In aula» contano sempre come fatte.", "Lessons you mark “In class” always count as done.")) {
+                ComponentPopupMenu(label: tr("Segna come fatta oltre il", "Mark as done past"),
+                                   options: [.init(value: 0, title: "\(LessonsSettingsModel.completionPercent)%")], selection: .constant(0)).disabled(true)
+            }
+        }
+        ComponentSettingsGroup(title: tr("Player", "Player")) {
+            ComponentFormRow(title: tr("Velocità predefinita", "Default speed"), first: true) {
+                ComponentPopupMenu(label: tr("Velocità predefinita", "Default speed"),
+                                   options: RecordingPlayerPolicy.speeds.map { .init(value: $0, title: RecordingPlayerPolicy.speedLabel($0)) },
+                                   selection: Binding(get: { speed }, set: { speed = $0; DefaultSpeedModel.set($0, .standard) }))
+            }
+            ComponentFormRow(title: tr("Audio migliorato", "Enhanced audio"), subtitle: LessonsSettingsModel.audioDetail(ffmpegFound: ffmpegFound)) {
+                ComponentPopupMenu(label: tr("Audio migliorato", "Enhanced audio"),
+                                   options: LessonsSettingsModel.AudioChoice.allCases.map { .init(value: $0, title: $0.title) },
+                                   selection: Binding(get: { audio }, set: { audio = $0; recordings.setAudioPreference($0.preference) }))
+                    .disabled(!ffmpegFound)
+            }.accessibilityIdentifier(SettingsFeature.audioEnhancement.rawValue)
+            // Today's skip, a fixed value.
+            ComponentFormRow(title: tr("Salti con ← →", "Skip with ← →")) {
+                ComponentPopupMenu(label: tr("Salti con ← →", "Skip with ← →"),
+                                   options: [.init(value: 0, title: tr("\(LessonsSettingsModel.skipSeconds) secondi", "\(LessonsSettingsModel.skipSeconds) seconds"))],
+                                   selection: .constant(0)).disabled(true)
+            }
+            // Now Playing is always published while a lecture plays; no switch exists.
+            ComponentFormRow(title: tr("Mostra nel Centro di controllo", "Show in Control Center"),
+                             subtitle: tr("Play, pausa e titolo della lezione in «In riproduzione».", "Play, pause and the lecture title in “Now Playing”.")) {
+                ComponentToggle(label: tr("Mostra nel Centro di controllo", "Show in Control Center"), isOn: .constant(true)).disabled(true)
+            }
+        }
+    }
+}
+
+// MARK: - Account · Polimi
+
+/// The Account tab's Polimi groups: the recordings sign-in, the email Webex needs, and «Dati di
+/// studio». Rules and texts are today's (`RecordingsController`), laid out as the mockup.
+private struct AccountPolimiSettings: View {
+    @ObservedObject var recordings: RecordingsController
+    @Binding var showForget: Bool
+    @State private var draft = ""
+    /// What `draft` was last filled with, so a late suggestion never overwrites what the student typed.
+    @State private var source = ""
+
+    private var emailState: RecordingsController.EmailFieldState {
+        RecordingsController.emailFieldState(draft: draft, confirmed: recordings.confirmedEmail)
+    }
+
+    var body: some View {
+        ComponentSettingsGroup(title: tr("Polimi · registrazioni delle lezioni", "Polimi · lecture recordings")) {
+            accessRow
+            if recordings.isEnabled { emailRow }
+        }
+        ComponentSettingsGroup(title: tr("Dati di studio", "Study data")) {
+            ComponentFormRow(title: tr("Lezioni fatte, watchlist e posizioni nei video", "Lessons done, watchlist and positions in videos"),
+                             subtitle: tr("Restano solo su questo Mac.", "They stay on this Mac only."), first: true) {
+                ComponentButton(title: tr("Dimentica…", "Forget…"), kind: .destructive) { showForget = true }
+                    .disabled(!recordings.canForgetStudyData)
+            }.accessibilityIdentifier(SettingsFeature.forgetStudyData.rawValue)
+        }
+    }
+
+    @ViewBuilder private var accessRow: some View {
+        switch recordings.access {
+        case .signingIn:
+            ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"), subtitle: tr("Accesso al Politecnico in corso…", "Signing in to Polimi…"), first: true) {
+                ProgressView().controlSize(.small)
+            }.accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
+        case .needsSignIn(let problem):
+            ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"),
+                             subtitle: problem?.message ?? tr("Serve l'accesso al Politecnico. Le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+                                                              "Polimi sign-in needed. Lessons stay, but to play them you need to sign in again."),
+                             first: true, dot: BeepbarStyle.Tokens.warn) {
+                ComponentButton(title: tr("Accedi con Polimi", "Sign in with Polimi"), kind: .primary) { recordings.signIn() }
+            }.accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
+        case .ready:
+            ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"), subtitle: tr("Collegato", "Connected"), first: true, dot: BeepbarStyle.Tokens.ok) { EmptyView() }
+                .accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
+        case .off:
+            ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"),
+                             subtitle: tr("Attiva «Mostra le lezioni registrate» in Lezioni per accedere.", "Turn on “Show recorded lectures” in Lessons to sign in."), first: true) { EmptyView() }
+                .accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
+        }
+    }
+
+    private var emailRow: some View {
+        ComponentFormRow(title: tr("Email del Politecnico", "Polimi email"), subtitle: note) {
+            ComponentField(label: tr("Email del Politecnico", "Polimi email"), text: $draft).frame(width: 230)
+                .disabled(!recordings.canConfirmEmail).onSubmit(confirm)
+            ComponentButton(title: emailState == .removable ? tr("Rimuovi", "Remove") : tr("Conferma", "Confirm"), action: confirm)
+                .disabled(!canConfirm)
+        }
+        .accessibilityIdentifier(SettingsFeature.polimiEmail.rawValue)
+        .task {
+            await recordings.prepareEmailField()
+            fill()
+        }
+        .onChange(of: recordings.confirmedEmail) { _, _ in fill() }
+    }
+
+    private var canConfirm: Bool {
+        guard recordings.canConfirmEmail else { return false }
+        switch emailState {
+        case .ready, .removable: return true
+        case .empty, .confirmed, .invalid: return false
+        }
+    }
+
+    /// Today's notes (#148): where the address came from and what it is for.
+    private var note: String? {
+        if !recordings.canConfirmEmail {
+            return tr("Accedi di nuovo a WeBeep per inserire l'indirizzo.", "Sign in to WeBeep again to enter the address.")
+        }
+        switch emailState {
+        case .invalid: return tr("Serve un indirizzo del Politecnico (…@mail.polimi.it o …@polimi.it).", "A Polimi address is needed (…@mail.polimi.it or …@polimi.it).")
+        case .confirmed where recordings.emailFromProfile: return tr("In uso, preso dal tuo profilo WeBeep. Puoi cambiarlo o rimuoverlo.", "In use, taken from your WeBeep profile. You can change or remove it.")
+        case .confirmed: return tr("Indirizzo in uso.", "Address in use.")
+        case .empty: return tr("Serve per guardare le registrazioni dentro BeepBar: senza, quelle che richiedono l'accesso a Webex non si aprono.", "Needed to watch recordings inside BeepBar: without it, those that need a Webex sign-in won't open.")
+        case .ready, .removable: return tr("Resta su questo Mac e viene cancellata con l'accesso al Politecnico.", "It stays on this Mac and is deleted with the Polimi sign-in.")
+        }
+    }
+
+    private func confirm() {
+        guard canConfirm else { return }
+        recordings.confirmEmail(draft)
+        draft = ""
+        source = ""
+        fill()
+    }
+
+    private func fill() {
+        let latest = recordings.confirmedEmail?.value ?? ""
+        if draft == source { draft = latest }
+        source = latest
+    }
+}
+
+/// Failed deletions that need a retry (parity decision 3: shown only after an error, as today).
+struct SessionDeletionWarning: View {
+    @ObservedObject var recordings: RecordingsController
+
+    var body: some View {
+        if recordings.studyDeletionFailed || recordings.sessionDeletionFailed {
+            ComponentSettingsGroup(title: tr("Da risolvere", "To resolve")) {
+                if recordings.studyDeletionFailed {
+                    ComponentFormRow(title: tr("La cronologia precedente non è più usata, ma alcuni file non sono stati eliminati dal Mac.",
+                                               "Previous history is no longer used, but some files could not be deleted from your Mac."), first: true) {
+                        ComponentButton(title: tr("Riprova a eliminare la cronologia", "Retry deleting history")) { recordings.retryStudyDeletion() }
+                    }.accessibilityIdentifier(SettingsFeature.retryStudyDeletion.rawValue)
+                }
+                if recordings.sessionDeletionFailed {
+                    ComponentFormRow(title: tr("Cancellazione della sessione non riuscita: cookie ed email potrebbero essere ancora sul disco. Disattiva Registrazioni e riprova.",
+                                               "Session deletion failed: cookies and email may still be on disk. Turn Recordings off and retry."), first: !recordings.studyDeletionFailed) {
+                        ComponentButton(title: tr("Riprova la cancellazione", "Retry deletion")) { recordings.retrySessionDeletion() }
+                            .disabled(recordings.isEnabled)
+                    }.accessibilityIdentifier(SettingsFeature.retrySessionDeletion.rawValue)
+                }
+            }
+        }
     }
 }

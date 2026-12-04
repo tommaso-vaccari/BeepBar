@@ -14,6 +14,11 @@ struct WatchlistModelTests {
                         extraSearchTerms: terms)
     }
 
+    private static func failure(_ r: Result<Void, RecordingsController.ManualLessonFailure>) -> RecordingsController.ManualLessonFailure? {
+        if case .failure(let f) = r { return f }
+        return nil
+    }
+
     private static let sample = [
         lesson("a", title: "A", rank: 1, day: 5, fraction: 0.4),
         lesson("b", title: "B", rank: 0, day: 9),
@@ -26,16 +31,61 @@ struct WatchlistModelTests {
     @Test func groupsFollowTheBoard() {
         let model = WatchlistModel.make(lessons: Self.sample, query: "")
         #expect(model.sections.map(\.group) == [.continuing, .queued, .added])
-        #expect(model.sections.map { $0.rows.map(\.id) } == [["a"], ["c", "b"], ["d"]])
+        #expect(model.sections.map { $0.rows.map(\.id) } == [["a"], ["b", "c"], ["d"]])
         #expect(model.sections.map(\.note) == ["1", "2", "1"])
         #expect(model.total == 4 && model.shown == 4 && model.empty == nil)
     }
 
-    /// Lessons run course by course in the sidebar order, then oldest first; a full tie falls back to id so the
-    /// list never reshuffles. Fails if the sort key changes.
+    /// Lessons run course by course in the sidebar order, then by date; today's Date column starts newest first
+    /// (the default), and the header menu flips it. A full tie falls back to id so the list never reshuffles.
+    /// Fails if the default flips to oldest first, the direction is ignored, or the course order is lost.
     @Test func orderIsCourseThenDateThenStable() {
-        let rows = [Self.lesson("z", rank: 1, day: 1), Self.lesson("y", rank: 0, day: 3), Self.lesson("x", rank: 0, day: 3, ), Self.lesson("w", rank: 0, day: 2)]
-        #expect(WatchlistModel.make(lessons: rows, query: "").rows.map(\.id) == ["w", "x", "y", "z"])
+        let rows = [Self.lesson("z", rank: 1, day: 1), Self.lesson("y", rank: 0, day: 3), Self.lesson("x", rank: 0, day: 3), Self.lesson("w", rank: 0, day: 2)]
+        #expect(WatchlistSort.default == .newestFirst)
+        #expect(WatchlistModel.make(lessons: rows, query: "").rows.map(\.id) == ["x", "y", "w", "z"])
+        #expect(WatchlistModel.make(lessons: rows, query: "", sort: .oldestFirst).rows.map(\.id) == ["w", "x", "y", "z"])
+    }
+
+    /// A collapsed group keeps its header and count and draws no rows; the others are untouched; a search shows
+    /// the matches anyway (as today). Fails if collapsing drops the count, hides the wrong group, or hides search hits.
+    @Test func collapsedGroupsKeepHeaderAndCount() {
+        let model = WatchlistModel.make(lessons: Self.sample, query: "", collapsed: [WatchlistGroup.queued.key])
+        let queued = model.sections.first { $0.group == .queued }
+        #expect(queued?.rows.isEmpty == true && queued?.count == 2 && queued?.note == "2" && queued?.isCollapsed == true)
+        #expect(model.sections.first { $0.group == .continuing }?.rows.count == 1)
+        #expect(model.shown == 2 && model.total == 4 && model.empty == nil)
+        let searching = WatchlistModel.make(lessons: Self.sample, query: "naml", collapsed: [WatchlistGroup.queued.key])
+        #expect(searching.sections.first { $0.group == .queued }?.rows.count == 2)
+    }
+
+    /// The header click flips the group in the stored set, twice returns it. Fails if the key or the flip changes.
+    @Test func headerClickTogglesTheStoredKey() {
+        var set: Set<String> = []
+        WatchlistCollapse.toggle(.added, in: &set)
+        #expect(set == [WatchlistGroup.added.key])
+        WatchlistCollapse.toggle(.added, in: &set)
+        #expect(set.isEmpty)
+        #expect(Set(WatchlistGroup.allCases.map(\.key)).count == 3)
+    }
+
+    /// Arrow keys move over the drawn rows only, stop at the ends, start from the first (down) or last (up), and
+    /// treat a selection no longer drawn as none; Return plays only a drawn, available row. Fails if keyboard
+    /// selection or Return-to-play is lost (the regression of the first 3e commit).
+    @Test func keyboardSelectionAndReturn() {
+        let ids = ["a", "b", "c"]
+        #expect(WatchlistKeyboard.move(nil, .down, in: ids) == "a" && WatchlistKeyboard.move(nil, .up, in: ids) == "c")
+        #expect(WatchlistKeyboard.move("a", .down, in: ids) == "b" && WatchlistKeyboard.move("b", .up, in: ids) == "a")
+        #expect(WatchlistKeyboard.move("c", .down, in: ids) == "c" && WatchlistKeyboard.move("a", .up, in: ids) == "a")
+        #expect(WatchlistKeyboard.move("gone", .down, in: ids) == "a" && WatchlistKeyboard.move("a", .down, in: []) == nil)
+        let rows = [Self.lesson("a"), Self.lesson("b")]
+        #expect(WatchlistKeyboard.playTarget("b", in: rows) == "b")
+        #expect(WatchlistKeyboard.playTarget(nil, in: rows) == nil && WatchlistKeyboard.playTarget("x", in: rows) == nil)
+        let gone = WatchlistLesson(id: "g", title: "t", courseAbbreviation: "N", courseName: "n", hueIndex: 0, courseRank: 0, date: .now, addedAt: nil,
+                                   minutes: nil, fraction: 0, isDone: false, isNew: false, isLinked: false, known: true, canEdit: true, unavailable: true)
+        #expect(WatchlistKeyboard.playTarget("g", in: [gone]) == nil)
+        // A collapsed group's rows are not drawn, so the arrows skip them.
+        let model = WatchlistModel.make(lessons: Self.sample, query: "", collapsed: [WatchlistGroup.queued.key])
+        #expect(WatchlistKeyboard.move("a", .down, in: model.rows.map(\.id)) == "d")
     }
 
     /// An empty group is not drawn. Fails if empty headers appear.
@@ -96,8 +146,49 @@ struct WatchlistModelTests {
     @MainActor @Test func problemsMapToStoreMessages() {
         let all: [RecordingsController.ManualLessonFailure] = [.invalidLink, .duplicate, .notEditable, .saveFailed]
         let lines = all.compactMap { AddWebexForm.problem(for: .failure($0)) }
-        #expect(lines.count == 4 && Set(lines).count == 4)
+        #expect(lines.count == 4 && Set(lines.map(\.italian)).count == 4 && Set(lines.map(\.english)).count == 4)
         #expect(AddWebexForm.problem(for: .success(())) == nil)
+    }
+
+    /// A refusal is stored unresolved (both languages), so it follows a language switch: the stored value carries
+    /// both texts and differs between them. Fails if `problem` goes back to a resolved String. Never switches
+    /// `AppLanguage.current`.
+    @Test func storedProblemKeepsBothLanguages() {
+        var flow = AddWebexFlow(link: "x")
+        _ = flow.submit { _, _, _ in .failure(.duplicate) }
+        let stored: BilingualText? = flow.problem
+        #expect(stored?.italian == RecordingsController.ManualLessonFailure.duplicate.message.italian)
+        #expect(stored?.english == RecordingsController.ManualLessonFailure.duplicate.message.english)
+        #expect(stored?.italian != stored?.english)
+    }
+
+    /// The sheet's submission boundary: a blank link never reaches the store; success asks to close and shows no
+    /// error; a refusal keeps the sheet open, the typed values and the store's reason; editing clears it. Fails if
+    /// the sheet closes on failure, loses the values, or calls the store without a link.
+    @Test func flowSubmitDismissAndKeep() {
+        var calls: [(String, String, Int64?)] = []
+        var flow = AddWebexFlow()
+        #expect(!flow.submit { l, t, c in calls.append((l, t, c)); return .success(()) } && calls.isEmpty)
+        flow.link = "https://x"; flow.title = "T"; flow.course = 7
+        #expect(!flow.submit { l, t, c in calls.append((l, t, c)); return .failure(.invalidLink) })
+        #expect(flow.problem?.italian == RecordingsController.ManualLessonFailure.invalidLink.message.italian)
+        #expect(flow.link == "https://x" && flow.title == "T" && flow.course == 7 && calls.count == 1 && calls[0].2 == 7)
+        flow.edited()
+        #expect(flow.problem == nil)
+        #expect(flow.submit { _, _, _ in .success(()) } && flow.problem == nil)
+    }
+
+    /// The live sheet's rule: another account than the one open at sheet time, or a course the sheet did not offer,
+    /// is «not editable» and the store is never called; otherwise the store gets the course's name. Fails if the
+    /// account check is dropped (a lesson written under another account).
+    @MainActor @Test func submissionChecksAccountAndCourse() {
+        var stored: [String] = []
+        let store: (String) -> Result<Void, RecordingsController.ManualLessonFailure> = { stored.append($0); return .success(()) }
+        let other = WatchlistMapping.submit(owner: 1, currentOwner: 2, courseID: nil, courses: [], store: store)
+        #expect(Self.failure(other) == .notEditable && stored.isEmpty)
+        let unknown = WatchlistMapping.submit(owner: 1, currentOwner: 1, courseID: 99, courses: [], store: store)
+        #expect(Self.failure(unknown) == .notEditable && stored.isEmpty)
+        #expect(Self.failure(WatchlistMapping.submit(owner: 1, currentOwner: 1, courseID: nil, courses: [], store: store)) == nil && stored == [""])
     }
 
     /// The store the sheet is bound to: an invalid link is refused, a valid one saved, the same one again is a duplicate.
@@ -112,6 +203,17 @@ struct WatchlistModelTests {
     }
 
     // MARK: ⌘N and colours
+
+    /// ⌘N raises the shell's sheet flag, and closing the window clears it so the next window does not open on the
+    /// sheet. Fails if the flag is not the one the shell's `.sheet` binds, or reset forgets it.
+    @MainActor @Test func commandNRaisesTheSheetFlag() {
+        let router = ShellRouter()
+        #expect(!router.addingWebexLesson)
+        router.addingWebexLesson = true
+        #expect(router.addingWebexLesson)
+        router.reset()
+        #expect(!router.addingWebexLesson)
+    }
 
     /// ⌘N adds a lesson only where Recordings and a signed-in, editable account exist. Fails if the shortcut works elsewhere.
     @Test func commandNRouting() {

@@ -10,10 +10,14 @@ import SwiftUI
 ///   shell's toolbar field (title, course, lesson kind);
 /// - tick «fatta»: the row's checkbox (hidden while the stored state is unknown, disabled while
 ///   ticks are not allowed, exactly as the Recordings table); Play: the row's hover button, a
-///   double click, Return on the selected row's context menu; the bookmark button: remove from the
+///   double click, or Return on the selected row (the arrow keys move the selection, as in the
+///   table: `WatchlistKeyboard`); the bookmark button: remove from the
 ///   Watchlist (a linked lesson, which is not a bookmark, asks to be deleted instead);
 /// - open in the browser, copy the link, remove and delete a linked lesson (with its confirmation):
 ///   the row's context menu, the same `RecordingsPresentation.menuEntries` as before;
+/// - collapse a group: a click on its header, kept in `RecordingsController.collapsedWatchlistSections`
+///   like today's collapsed course sections; the date order (newest first by default, as the Date
+///   column): the header's context menu. Neither adds chrome the board does not show;
 /// - add by Webex link: «Da link Webex», ⌘N and Home's button, one sheet (`AddWebexSheet`);
 /// - refresh the lessons' listings: the arrow in the pane header (disabled while signed out or loading);
 /// - the sign-in strip over a saved Watchlist, the saved-data and listing problems, the full-page
@@ -54,10 +58,9 @@ struct ShellAddWebexLessonSheet: View {
     var body: some View {
         AddWebexSheet(courses: WatchlistMapping.pickerCourses(courses)) { link, title, courseID in
             let current = courses
-            guard RecordingsPresentation.canSubmitManualLesson(owner: owner, currentOwner: recordings.manualLessonOwner,
-                                                                courseID: courseID, availableIDs: Set(current.map(\.id))) else { return .failure(.notEditable) }
-            let name = current.first { $0.id == courseID }.map(RecordingsPresentation.courseName) ?? ""
-            return recordings.addManualLesson(link: link, title: title, courseName: name, courseID: courseID).map { _ in () }
+            return WatchlistMapping.submit(owner: owner, currentOwner: recordings.manualLessonOwner, courseID: courseID, courses: current) { name in
+                recordings.addManualLesson(link: link, title: title, courseName: name, courseID: courseID).map { _ in () }
+            }
         }
         .onAppear { owner = recordings.manualLessonOwner }
     }
@@ -87,7 +90,12 @@ struct WatchlistPane: View {
     var canRefresh = true
     var isLoading = false
     let actions: WatchlistActions
+    /// The date order and its change (header context menu); a click on a group header (collapse).
+    var sort: WatchlistSort = .default
+    var setSort: (WatchlistSort) -> Void = { _ in }
+    var toggleGroup: (WatchlistGroup) -> Void = { _ in }
     @State private var selection: String?
+    @FocusState private var listFocused: Bool
 
     var body: some View {
         ComponentSurface {
@@ -131,24 +139,59 @@ struct WatchlistPane: View {
         case .noMatches(let query)?:
             RecordingsNoMatches(query: query).frame(maxWidth: .infinity, maxHeight: .infinity)
         case nil:
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(model.sections) { section in
-                        ComponentGroupHeader(title: section.group.title, note: section.note)
-                        ForEach(section.rows) { lesson in
-                            LessonRow(model: lesson.rowModel, isSelected: selection == lesson.id, isInWatchlist: true,
-                                      play: { actions.play(lesson.id) },
-                                      toggleDone: { actions.toggleDone(lesson.id, !lesson.isDone) },
-                                      toggleWatchlist: { actions.remove(lesson.id) })
-                                .contentShape(Rectangle())
-                                .onTapGesture(count: 2) { actions.play(lesson.id) }
-                                .onTapGesture { selection = lesson.id }
-                                .contextMenu { actions.menu(lesson.id) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(model.sections) { section in
+                            groupHeader(section)
+                            ForEach(section.rows) { lesson in
+                                LessonRow(model: lesson.rowModel, isSelected: selection == lesson.id, isInWatchlist: true,
+                                          play: { actions.play(lesson.id) },
+                                          toggleDone: { actions.toggleDone(lesson.id, !lesson.isDone) },
+                                          toggleWatchlist: { actions.remove(lesson.id) })
+                                    .id(lesson.id)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) { actions.play(lesson.id) }
+                                    .onTapGesture { selection = lesson.id; listFocused = true }
+                                    .contextMenu { actions.menu(lesson.id) }
+                            }
                         }
                     }
+                    .padding(.horizontal, ComponentMetrics.scrollPadding).padding(.bottom, ComponentMetrics.scrollPadding)
                 }
-                .padding(.horizontal, ComponentMetrics.scrollPadding).padding(.bottom, ComponentMetrics.scrollPadding)
+                // The table's keys: arrows move the selection over the rows drawn, Return plays it.
+                .focusable().focused($listFocused).focusEffectDisabled()
+                .onKeyPress(.downArrow) { moveSelection(.down, proxy) }
+                .onKeyPress(.upArrow) { moveSelection(.up, proxy) }
+                .onKeyPress(.return) {
+                    guard let id = WatchlistKeyboard.playTarget(selection, in: model.rows) else { return .ignored }
+                    actions.play(id)
+                    return .handled
+                }
             }
+        }
+    }
+
+    private func moveSelection(_ step: WatchlistKeyboard.Step, _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard let next = WatchlistKeyboard.move(selection, step, in: model.rows.map(\.id)) else { return .ignored }
+        selection = next
+        proxy.scrollTo(next)
+        return .handled
+    }
+
+    /// The board's group header, made a button (collapse or expand) with the sort in its context menu.
+    /// A header looks exactly as the board draws it; the disclosure is announced to VoiceOver instead.
+    private func groupHeader(_ section: WatchlistSection) -> some View {
+        Button { toggleGroup(section.group) } label: {
+            ComponentGroupHeader(title: section.group.title, note: section.note).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(section.isCollapsed ? tr("Compresso", "Collapsed") : tr("Espanso", "Expanded"))
+        .contextMenu {
+            Picker(tr("Ordina per data", "Sort by date"), selection: Binding(get: { sort }, set: setSort)) {
+                Text(tr("Più recenti prima", "Newest first")).tag(WatchlistSort.newestFirst)
+                Text(tr("Meno recenti prima", "Oldest first")).tag(WatchlistSort.oldestFirst)
+            }.pickerStyle(.inline)
         }
     }
 }
@@ -163,6 +206,16 @@ struct WatchlistPane: View {
         let options = RecordingsPresentation.manualPickerCourses(courses)
         let labels = RecordingsPresentation.manualCourseLabels(options)
         return options.map { AddWebexCourse(id: $0.id, label: labels[$0.id] ?? $0.displayName, abbreviation: CourseAbbreviation.make($0.displayName)) }
+    }
+
+    /// The sheet's submission rule (today's): the lesson is added only for the account that was signed
+    /// in when the sheet opened, and for a course the sheet offered; otherwise the store is not called
+    /// and the answer is «not editable». `store` receives the course's name ("" for none).
+    static func submit(owner: Int?, currentOwner: Int?, courseID: Int64?, courses: [RemoteCourseSummary],
+                       store: (String) -> Result<Void, RecordingsController.ManualLessonFailure>) -> Result<Void, RecordingsController.ManualLessonFailure> {
+        guard RecordingsPresentation.canSubmitManualLesson(owner: owner, currentOwner: currentOwner, courseID: courseID,
+                                                           availableIDs: Set(courses.map(\.id))) else { return .failure(.notEditable) }
+        return store(courses.first { $0.id == courseID }.map(RecordingsPresentation.courseName) ?? "")
     }
 
     /// The Watchlist's lessons from plain inputs, so the mapping is tested without a controller.
@@ -217,6 +270,8 @@ private struct WatchlistLiveScreen: View {
     @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     /// The linked lesson whose deletion waits for the student's confirmation (#286).
     @State private var deleting: RecmanRecording?
+    /// The date order: newest first until chosen otherwise, per page, as today's Date column.
+    @State private var sort = WatchlistSort.default
 
     private var sidebar: RecmanCourseSidebar {
         sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders), compute: RecmanCourseSidebar.init)
@@ -279,12 +334,14 @@ private struct WatchlistLiveScreen: View {
                     bookmarks: bookmarks, manual: recordings.manualLessons, allCourses: authentication.courses,
                     links: Dictionary(allLinks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
                     syncedOrder: courses.map(\.id), numbers: numbers, values: values, isNew: recordings.isNew)
-                let model = WatchlistModel.make(lessons: lessons, query: query)
+                let model = WatchlistModel.make(lessons: lessons, query: query, sort: sort, collapsed: recordings.collapsedWatchlistSections)
                 WatchlistPane(
                     model: model, canAdd: recordings.canAddManualLesson, addLesson: addLesson,
                     refresh: { refresh(force: true) }, canRefresh: recordings.access == .ready && !listings.values.contains { $0.isLoading },
                     isLoading: listings.values.contains { $0.isLoading },
-                    actions: actions(bookmarks: bookmarks, toggleableLinkedIDs: toggleableLinkedIDs))
+                    actions: actions(bookmarks: bookmarks, toggleableLinkedIDs: toggleableLinkedIDs),
+                    sort: sort, setSort: { sort = $0 },
+                    toggleGroup: { WatchlistCollapse.toggle($0, in: &recordings.collapsedWatchlistSections) })
                     .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
                     .navigationSubtitle(model.subtitle)
             }
@@ -349,5 +406,13 @@ private struct WatchlistLiveScreen: View {
             recordings.toggleWatchlist(recording, courseName: bookmark.courseName)
         case .deleteLesson: deleting = recording
         }
+    }
+}
+
+/// Collapsing a group, apart from the view.
+nonisolated enum WatchlistCollapse {
+    /// Flips the group in the stored set (`RecordingsController.collapsedWatchlistSections`).
+    static func toggle(_ group: WatchlistGroup, in set: inout Set<String>) {
+        if set.contains(group.key) { set.remove(group.key) } else { set.insert(group.key) }
     }
 }

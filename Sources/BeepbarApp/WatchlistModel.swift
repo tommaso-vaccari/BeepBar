@@ -77,6 +77,18 @@ nonisolated enum WatchlistGroup: Equatable, CaseIterable {
     /// Added from a Webex link, whatever their progress.
     case added
 
+    /// The id kept in `RecordingsController.collapsedWatchlistSections`: the same set today's page
+    /// stores its collapsed course sections in (in memory, cleared when the account changes), so a
+    /// collapsed group follows the same lifetime and identity rules. Course ids are numbers, so a
+    /// group key never clashes with one.
+    var key: String {
+        switch self {
+        case .continuing: "group-continuing"
+        case .queued: "group-queued"
+        case .added: "group-added"
+        }
+    }
+
     var title: String {
         switch self {
         case .continuing: tr("Da continuare", "Continue")
@@ -95,9 +107,40 @@ nonisolated enum WatchlistGroup: Equatable, CaseIterable {
 nonisolated struct WatchlistSection: Equatable, Identifiable {
     var id: WatchlistGroup { group }
     let group: WatchlistGroup
+    /// The rows drawn: none while the group is collapsed.
     let rows: [WatchlistLesson]
+    /// How many lessons the group holds, collapsed or not.
+    let count: Int
+    let isCollapsed: Bool
     /// `.grp span`: how many lessons the group holds.
-    var note: String { "\(rows.count)" }
+    var note: String { "\(count)" }
+}
+
+/// The date order inside each course, as today's Date column: newest first until the student
+/// chooses otherwise. Today it is the page's own state (not stored), so it is again here.
+nonisolated enum WatchlistSort: Equatable {
+    case newestFirst, oldestFirst
+    static let `default` = WatchlistSort.newestFirst
+}
+
+/// What the arrow keys and Return do on the list, as decisions apart from the view (today's table
+/// selects with the arrows and plays with Return).
+nonisolated enum WatchlistKeyboard {
+    enum Step { case up, down }
+
+    /// The row selected after an arrow key, over the rows drawn (collapsed ones are not in `ids`).
+    /// Nothing selected: down picks the first, up the last. The ends stop, they do not wrap. A
+    /// selection no longer drawn counts as none.
+    static func move(_ selection: String?, _ step: Step, in ids: [String]) -> String? {
+        guard !ids.isEmpty else { return nil }
+        guard let selection, let index = ids.firstIndex(of: selection) else { return step == .down ? ids.first : ids.last }
+        return ids[min(max(index + (step == .down ? 1 : -1), 0), ids.count - 1)]
+    }
+
+    /// What Return plays: the selected row, if it is drawn and still in the archive.
+    static func playTarget(_ selection: String?, in rows: [WatchlistLesson]) -> String? {
+        rows.first { $0.id == selection && !$0.unavailable }?.id
+    }
 }
 
 /// Why the list is empty, when it is.
@@ -115,6 +158,7 @@ nonisolated struct WatchlistModel: Equatable {
     let total: Int
     let empty: WatchlistEmpty?
 
+    /// Lessons drawn (a collapsed group draws none).
     var shown: Int { sections.reduce(0) { $0 + $1.rows.count } }
     var rows: [WatchlistLesson] { sections.flatMap(\.rows) }
 
@@ -122,16 +166,23 @@ nonisolated struct WatchlistModel: Equatable {
     var subtitle: String { WatchlistFormat.count(total) }
 
     /// Groups, orders and filters. A group with no lessons is not drawn. Within a group lessons
-    /// run course by course in the sidebar's order, oldest first (the order one watches them in);
-    /// a tie falls back to the title and the id so the list never reshuffles between two drawings.
-    static func make(lessons: [WatchlistLesson], query: String) -> WatchlistModel {
-        let ordered = lessons.sorted {
-            ($0.courseRank, $0.date, $0.title, $0.id) < ($1.courseRank, $1.date, $1.title, $1.id)
+    /// run course by course in the sidebar's order, by date in `sort`'s direction (today's default:
+    /// newest first); a tie falls back to the title and the id so the list never reshuffles.
+    /// `collapsed` holds `WatchlistGroup.key`s: such a group keeps its header and count but draws no
+    /// rows, except while searching (as today, a search must show what it finds).
+    static func make(lessons: [WatchlistLesson], query: String, sort: WatchlistSort = .default, collapsed: Set<String> = []) -> WatchlistModel {
+        let ordered = lessons.sorted { a, b in
+            if a.courseRank != b.courseRank { return a.courseRank < b.courseRank }
+            if a.date != b.date { return sort == .newestFirst ? a.date > b.date : a.date < b.date }
+            return (a.title, a.id) < (b.title, b.id)
         }
         let matching = ordered.filter { $0.matches(query) }
+        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let sections = WatchlistGroup.allCases.compactMap { group -> WatchlistSection? in
             let rows = matching.filter { WatchlistGroup.of($0) == group }
-            return rows.isEmpty ? nil : WatchlistSection(group: group, rows: rows)
+            guard !rows.isEmpty else { return nil }
+            let hidden = !searching && collapsed.contains(group.key)
+            return WatchlistSection(group: group, rows: hidden ? [] : rows, count: rows.count, isCollapsed: hidden)
         }
         let empty: WatchlistEmpty? = lessons.isEmpty ? .nothingSaved
             : matching.isEmpty ? .noMatches(query: query.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
@@ -178,8 +229,37 @@ nonisolated enum AddWebexForm {
 
     /// The line under the form when the store refused the link (`ManualLessonFailure.message`):
     /// «link non valido», «già nella watchlist», «non modificabile», «salvataggio non riuscito».
-    @MainActor static func problem(for result: Result<Void, RecordingsController.ManualLessonFailure>) -> String? {
-        if case .failure(let failure) = result { return failure.message.text }
+    /// Kept as `BilingualText`, never resolved here: the sheet stores it and resolves at render, so
+    /// an error on screen follows a language switch.
+    static func problem(for result: Result<Void, RecordingsController.ManualLessonFailure>) -> BilingualText? {
+        if case .failure(let failure) = result { return failure.message }
         return nil
+    }
+}
+
+/// The sheet's state and its one action, apart from the view: what is typed, the refusal on screen
+/// and what a submit does. The view holds one in `@State` and only draws it.
+nonisolated struct AddWebexFlow {
+    var link: String
+    var title = ""
+    var course: Int64?
+    /// The store's refusal, unresolved (see `AddWebexForm.problem`).
+    private(set) var problem: BilingualText?
+
+    init(link: String = "", course: Int64? = nil) { self.link = link; self.course = course }
+
+    var canSubmit: Bool { AddWebexForm.canSubmit(link: link) }
+
+    /// Editing the link or the course makes the old refusal stale.
+    mutating func edited() { problem = nil }
+
+    /// Calls the store once; true when the sheet should close. A refusal stays on screen with the
+    /// typed values kept; a blank link never reaches the store.
+    mutating func submit(_ add: (String, String, Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>) -> Bool {
+        guard canSubmit else { return false }
+        let result = add(link, title, course)
+        problem = AddWebexForm.problem(for: result)
+        if case .success = result { return true }
+        return false
     }
 }

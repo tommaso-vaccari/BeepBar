@@ -23,18 +23,14 @@ struct AddWebexSheet: View {
     let courses: [AddWebexCourse]
     let add: (_ link: String, _ title: String, _ course: Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>
     @Environment(\.dismiss) private var dismiss
-    @State private var link: String
-    @State private var title = ""
-    @State private var course: Int64?
-    @State private var problem: String?
+    @State private var flow: AddWebexFlow
 
     /// `initialLink` and `initialCourse` are for the harness and previews: the live sheet opens empty.
     init(courses: [AddWebexCourse], initialLink: String = "", initialCourse: Int64? = nil,
          add: @escaping (String, String, Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>) {
         self.courses = courses
         self.add = add
-        _link = State(initialValue: initialLink)
-        _course = State(initialValue: initialCourse)
+        _flow = State(initialValue: AddWebexFlow(link: initialLink, course: initialCourse))
     }
 
     var body: some View {
@@ -46,17 +42,18 @@ struct AddWebexSheet: View {
         ) {
             VStack(alignment: .leading, spacing: ComponentMetrics.form.vertical) {
                 row(tr("Link Webex", "Webex link")) {
-                    ComponentField(label: tr("https://politecnicomilano.webex.com/…", "https://politecnicomilano.webex.com/…"), text: $link)
+                    ComponentField(label: tr("https://politecnicomilano.webex.com/…", "https://politecnicomilano.webex.com/…"), text: $flow.link)
                         .accessibilityLabel(tr("Link Webex", "Webex link"))
                 }
                 row(tr("Titolo", "Title")) {
-                    ComponentField(label: tr("Seminario: Scientific Machine Learning", "Seminar: Scientific Machine Learning"), text: $title)
+                    ComponentField(label: tr("Seminario: Scientific Machine Learning", "Seminar: Scientific Machine Learning"), text: $flow.title)
                         .accessibilityLabel(tr("Titolo (facoltativo)", "Title (optional)"))
                 }
                 row(tr("Corso", "Course")) { coursePopup }
-                if let problem {
-                    // The store's own reason (invalid link, already added, not editable, not saved).
-                    Label(problem, systemImage: "exclamationmark.triangle")
+                if let problem = flow.problem {
+                    // The store's own reason (invalid link, already added, not editable, not saved),
+                    // resolved here, at render, so a language switch changes it.
+                    Label(problem.text, systemImage: "exclamationmark.triangle")
                         .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small))
                         .foregroundStyle(BeepbarStyle.Tokens.warnInk.color)
                         .fixedSize(horizontal: false, vertical: true)
@@ -68,10 +65,10 @@ struct AddWebexSheet: View {
                 .keyboardShortcut(.cancelAction)
             ComponentButton(title: tr("Aggiungi alla watchlist", "Add to Watchlist"), kind: .primary, action: submit)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!AddWebexForm.canSubmit(link: link))
+                .disabled(!flow.canSubmit)
         }
-        .onChange(of: link) { problem = nil }
-        .onChange(of: course) { problem = nil }
+        .onChange(of: flow.link) { flow.edited() }
+        .onChange(of: flow.course) { flow.edited() }
     }
 
     /// `.frm`: the label right-aligned in a 120 pt column, the control filling the rest.
@@ -88,12 +85,12 @@ struct AddWebexSheet: View {
     /// `.pop`: the closed popup names the course by its short name; the menu lists the full labels.
     private var coursePopup: some View {
         Menu {
-            Picker(tr("Corso", "Course"), selection: $course) {
+            Picker(tr("Corso", "Course"), selection: $flow.course) {
                 Text(tr("Nessuno", "None")).tag(Int64?.none)
                 ForEach(courses) { Text($0.label).tag(Optional($0.id)) }
             }.pickerStyle(.inline).labelsHidden()
         } label: {
-            ComponentPopup(title: courses.first { $0.id == course }?.abbreviation ?? tr("Nessuno", "None"))
+            ComponentPopup(title: courses.first { $0.id == flow.course }?.abbreviation ?? tr("Nessuno", "None"))
                 .allowsHitTesting(false)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -101,10 +98,7 @@ struct AddWebexSheet: View {
     }
 
     private func submit() {
-        guard AddWebexForm.canSubmit(link: link) else { return }
-        let result = add(link, title, course)
-        if case .success = result { dismiss() }
-        problem = AddWebexForm.problem(for: result)
+        if flow.submit(add) { dismiss() }
     }
 }
 

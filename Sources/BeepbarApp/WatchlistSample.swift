@@ -61,6 +61,10 @@ struct WatchlistSampleScreen: View {
     @State private var done: Set<String> = []
     @State private var removed: Set<String> = []
     @State private var addingLesson = false
+    @State private var collapsed: Set<String> = []
+    /// The board lists each course's lessons oldest first; the live page's default is newest first
+    /// (today's Date column), so only the sample asks for this order.
+    @State private var sort = WatchlistSort.oldestFirst
 
     var body: some View {
         let lessons = WatchlistSample.lessons().filter { !removed.contains($0.id) }.map { lesson -> WatchlistLesson in
@@ -69,11 +73,12 @@ struct WatchlistSampleScreen: View {
                                    hueIndex: lesson.hueIndex, courseRank: lesson.courseRank, date: lesson.date, addedAt: lesson.addedAt, minutes: lesson.minutes,
                                    fraction: 1, isDone: true, isNew: lesson.isNew, isLinked: lesson.isLinked, known: true, canEdit: true, unavailable: false)
         }
-        let model = WatchlistModel.make(lessons: lessons, query: query)
+        let model = WatchlistModel.make(lessons: lessons, query: query, sort: sort, collapsed: collapsed)
         WatchlistPane(
             model: model, addLesson: { addingLesson = true },
             actions: WatchlistActions(toggleDone: { id, value in if value { done.insert(id) } else { done.remove(id) } },
-                                      remove: { removed.insert($0) }))
+                                      remove: { removed.insert($0) }),
+            sort: sort, setSort: { sort = $0 }, toggleGroup: { WatchlistCollapse.toggle($0, in: &collapsed) })
             .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
             .navigationSubtitle(model.subtitle)
             .sheet(isPresented: $addingLesson) {
@@ -86,12 +91,12 @@ struct WatchlistSampleScreen: View {
 }
 
 #Preview("AppWatchlist") {
-    WatchlistPane(model: WatchlistModel.make(lessons: WatchlistSample.lessons(), query: ""), actions: WatchlistActions())
+    WatchlistPane(model: WatchlistModel.make(lessons: WatchlistSample.lessons(), query: "", sort: .oldestFirst), actions: WatchlistActions())
         .frame(width: 1100, height: 700).padding(12)
 }
 
 #Preview("AppWatchlistDark") {
-    WatchlistPane(model: WatchlistModel.make(lessons: WatchlistSample.lessons(), query: ""), actions: WatchlistActions())
+    WatchlistPane(model: WatchlistModel.make(lessons: WatchlistSample.lessons(), query: "", sort: .oldestFirst), actions: WatchlistActions())
         .frame(width: 1100, height: 700).padding(12).preferredColorScheme(.dark)
 }
 #endif

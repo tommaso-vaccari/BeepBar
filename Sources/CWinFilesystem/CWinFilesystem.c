@@ -497,7 +497,6 @@ typedef struct {
     IFileOperationProgressSink iface;
     LONG references;
     BOOL refused;
-    BOOL recycled;
 } recycle_sink;
 
 static recycle_sink *sink_of(IFileOperationProgressSink *iface) {
@@ -545,12 +544,9 @@ static HRESULT STDMETHODCALLTYPE sink_pre_delete(IFileOperationProgressSink *sel
     return S_OK;
 }
 
-/* Informational: the caller proves the outcome on its own handle to the file. */
+/* The caller proves the outcome on its own handle to the file. */
 static HRESULT STDMETHODCALLTYPE sink_post_delete(IFileOperationProgressSink *self, DWORD flags,
                                                   IShellItem *item, HRESULT result, IShellItem *created) {
-    if (SUCCEEDED(result) && created) {
-        sink_of(self)->recycled = TRUE;
-    }
     return S_OK;
 }
 
@@ -582,7 +578,7 @@ static DWORD WINAPI recycle_worker(void *context) {
         return 0;
     }
 
-    recycle_sink sink = { { &recycle_sink_vtable }, 1, FALSE, FALSE };
+    recycle_sink sink = { { &recycle_sink_vtable }, 1, FALSE };
     IFileOperation *operation = NULL;
     IShellItem *item = NULL;
     DWORD cookie = 0;

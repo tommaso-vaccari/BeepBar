@@ -256,9 +256,11 @@ final class WindowsNTFSRoot {
     ///    reported as `fileInUse` before anything changes), hashed, and renamed by that handle to
     ///    `<stage UUID>.displaced` in staging: no other program can write it in between;
     /// 2. the stage is renamed, exclusively, to the now free destination name.
-    /// If step 2 finds the name taken (another program created a file there in between), the
-    /// displaced copy goes back by the same exclusive rename and the result is `.localChanged`;
-    /// if even that name is taken, the copy stays in staging and the stranger's file is untouched.
+    /// If step 2 finds the name taken (another program created a file there in between), that
+    /// file is untouched and the result is `.localChanged`, which records a conflict with it as
+    /// the local version. The displaced copy cannot go back (its name is the one taken): it stays
+    /// in staging and is swept once the conflict closes the row. Its bytes are `expectedSHA256`,
+    /// the version this install was replacing anyway, never an edit.
     ///
     /// Crash states and what `restoreInterruptedReplacement` plus the shared recovery make of them:
     /// - after step 1: stage present, destination missing, displaced copy present. Recovery
@@ -328,13 +330,15 @@ final class WindowsNTFSRoot {
         guard deleted == true else { throw FileStoreError.invalidStage }
     }
 
-    /// Undoes step 1 of an `installReplacing` that a crash interrupted: while the stage is still
-    /// in staging (step 2 never ran) and the destination name is free, the displaced copy goes
-    /// back by an exclusive rename. Anything else is left alone: a stage already gone means the
-    /// download was installed, and a destination someone has filled again is never replaced.
+    /// Undoes step 1 of an `installReplacing` that a crash or a failed rollback interrupted:
+    /// while the destination name is free, the displaced copy goes back by an exclusive rename.
+    /// After a completed step 2 the download holds that name, so nothing moves; a destination
+    /// someone filled again is never replaced. The stage may already be gone (the engine
+    /// discards it when `install` throws), so its presence is not required: without the restore
+    /// the file would be missing until the next sync. A file the user deleted after a completed
+    /// install comes back as the previous version, as any deleted tracked file comes back.
     func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath) throws {
-        guard let displacedPath = try? Self.displacedPath(for: stagePath),
-              try entry(at: stagePath) != nil else { return }
+        guard let displacedPath = try? Self.displacedPath(for: stagePath) else { return }
         _ = try withEntry(at: displacedPath, leafMode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { handle, _ in
             _ = try renameNew(handle, to: destination)
         }
@@ -379,9 +383,10 @@ final class WindowsNTFSRoot {
     /// bin. Delete sharing lets the shell move it. The shell takes a path, not a handle, so the
     /// path given to `trash` is the handle's own current path, under parent folders this lookup
     /// keeps pinned. A program could still rename the file and put another one at that name in
-    /// between: then the other file goes to the Recycle Bin (recoverable, never deleted), the
-    /// verified one is still at its path, and that is reported as `localChanged`. Success means
-    /// the verified file has left its path and still exists (it was moved, not deleted).
+    /// between (an editor saving by rename does exactly that): then the other file goes to the
+    /// Recycle Bin (recoverable, never deleted) and this reports `localChanged`. Success means
+    /// the verified file itself left its folder and still exists: moved, not deleted. A verified
+    /// file that was only renamed within its folder (an editor's backup name) is not success.
     func trash(_ path: RelativePath, expected: FileSnapshot, using trash: (URL) throws -> Void) throws {
         let trashed = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_TRASH_SOURCE)) { handle, entry -> Bool in
             guard !entry.isDirectory, entry.identity.device == expected.device, entry.identity.inode == expected.inode else {
@@ -398,7 +403,8 @@ final class WindowsNTFSRoot {
             catch let error as FileStoreError { throw error }
             catch { throw FileStoreError.ioFailure }
             guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.ioFailure }
-            return try Self.finalPath(of: handle).compare(original, options: .caseInsensitive) != .orderedSame
+            let folder: (String) -> Substring = { $0[..<($0.lastIndex(of: "\\") ?? $0.startIndex)] }
+            return folder(try Self.finalPath(of: handle)).compare(folder(original), options: .caseInsensitive) != .orderedSame
         }
         guard let trashed else { throw FileStoreError.localChanged }
         guard trashed else { throw FileStoreError.localChanged }

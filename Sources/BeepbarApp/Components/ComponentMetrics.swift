@@ -73,6 +73,15 @@ nonisolated enum ComponentMetrics {
     static let playDisc = ComponentDimensions(width: 22, height: 22)
     static let videoChip = ComponentDimensions(height: 28, radius: 14, horizontal: 10, gap: 6, font: 12)
     static let sheet = ComponentDimensions(radius: 18, padding: 20, gap: 14)
+    /// `.frm`: a sheet's label / field grid: a 120 pt label column, 10 pt between rows, 12 pt between columns.
+    static let form = ComponentDimensions(width: 120, horizontal: 12, vertical: 10)
+    /// The width of the «Aggiungi una lezione» sheet: set inline on the prototype's markup
+    /// (`style="width: 520px"`), not in app.css, so ComponentCSSParityTests cannot read it.
+    static let addSheetWidth: CGFloat = 520
+    /// `.content gap`: the space around and between a page's panes.
+    static let contentGap: CGFloat = 12
+    /// `.scroll padding: 0 8px 8px`: the inset of a pane's scrolling list.
+    static let scrollPadding: CGFloat = 8
     static let alert = ComponentDimensions(width: 300, radius: 18, gap: 8)
     static let alertIcon = ComponentDimensions(width: 56, height: 56, radius: 14)
     static let alertTitle = ComponentDimensions(font: 13)

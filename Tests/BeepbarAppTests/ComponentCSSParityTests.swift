@@ -137,6 +137,10 @@ import Testing
             (".sheet", "border-radius", ComponentMetrics.sheet.radius, -1),
             (".sheet", "padding", ComponentMetrics.sheet.padding, 0),
             (".sheet", "gap", ComponentMetrics.sheet.gap, -1),
+            (".content", "gap", ComponentMetrics.contentGap, -1),
+            (".scroll", "padding", ComponentMetrics.scrollPadding, 1),
+            (".frm", "gap", ComponentMetrics.form.vertical, 0),
+            (".frm", "gap", ComponentMetrics.form.horizontal, 1),
             (".alert", "width", ComponentMetrics.alert.width, -1),
             (".alert", "border-radius", ComponentMetrics.alert.radius, -1),
             (".alert", "gap", ComponentMetrics.alert.gap, -1),
@@ -562,6 +566,13 @@ extension ComponentCSSParityTests {
             let frame = try #require(button.accessibilityFrame?())
             #expect(abs(frame.width - 268) < 1, "Alert button width \(frame.width), expected 268")
         }
+    }
+
+    /// The sheet form's label column is 120 pt in the CSS (`.frm`), read here because the grid
+    /// template mixes a length with `minmax(...)`, which the dimension table cannot parse.
+    @Test func sheetFormLabelColumnFollowsCSS() {
+        #expect(Self.css.value(".frm", "grid-template-columns")?.hasPrefix("\(Int(ComponentMetrics.form.width))px ") == true)
+        #expect(Self.css.value(".frm label", "text-align") == "right")
     }
 
     /// The rendered card's intrinsic height uses the same dimensions the CSS reader checks.

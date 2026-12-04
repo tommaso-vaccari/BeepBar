@@ -189,9 +189,11 @@ public actor FileStore {
         }
     }
 
-    public func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath) throws {
+    func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath,
+                                       expectedSHA256: String, completedSHA256: String?) throws {
         try requireMovablePath(destination)
-        try rootDirectory.restoreInterruptedReplacement(stagePath: stagePath, destination: destination)
+        try rootDirectory.restoreInterruptedReplacement(stagePath: stagePath, destination: destination,
+                                                         expectedSHA256: expectedSHA256, completedSHA256: completedSHA256)
     }
 
     public func discard(_ recovery: RecoveryArtifact) throws {

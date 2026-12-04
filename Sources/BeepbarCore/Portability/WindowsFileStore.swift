@@ -62,7 +62,8 @@ public actor FileStore {
     }
 
     public func migrationDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
-        throw FileStoreError.unsupported
+        try requireMovablePath(path)
+        return try rootDirectory.migrationDestinationIsOccupied(path)
     }
 
     public func moveRegularFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {
@@ -99,7 +100,8 @@ public actor FileStore {
     }
 
     public func renameTopLevelDirectory(from old: String, to new: String, expectedIdentity: DirectoryIdentity? = nil) throws {
-        throw FileStoreError.unsupported
+        try rootDirectory.renameDirectory(from: topLevelPath(old), to: topLevelPath(new),
+                                          expectedIdentity: expectedIdentity)
     }
 
     public func topLevelDirectoryIdentity(_ name: String) throws -> DirectoryIdentity? {

@@ -254,6 +254,56 @@ struct WindowsReplacementTrashTests {
         #expect(try fixture.read(path) == "old")
     }
 
+    /// An editor saving by rename: the verified file gets a backup name in its folder and a new
+    /// file takes its place, which the trash then takes. That is not the verified file leaving.
+    @Test func trashThatTookARenamedFilesReplacementIsALocalChange() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("old.pdf")
+        try fixture.write("old", at: path)
+        let bin = fixture.parent.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: false)
+        let backup = fixture.url(try RelativePath("old.pdf.bak"))
+        let store = try FileStore(root: fixture.root, trash: { url in
+            try FileManager.default.moveItem(at: url, to: backup)
+            try Data("new save".utf8).write(to: url)
+            try FileManager.default.moveItem(at: url, to: bin.appendingPathComponent("old.pdf"))
+        })
+        let snapshot = try await fixture.snapshot(path, in: store)
+
+        await #expect(throws: FileStoreError.localChanged) { try await store.trashRegularFile(path, expected: snapshot) }
+        #expect(try String(contentsOf: backup, encoding: .utf8) == "old")
+    }
+
+    /// A trash that deleted the file instead of moving it is a failure, never success.
+    @Test func trashThatDeletedTheFileIsAFailure() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("old.pdf")
+        try fixture.write("old", at: path)
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.removeItem(at: $0) })
+        let snapshot = try await fixture.snapshot(path, in: store)
+
+        await #expect(throws: FileStoreError.ioFailure) { try await store.trashRegularFile(path, expected: snapshot) }
+    }
+
+    /// The engine discards the stage when `install` throws; the user's copy still goes back.
+    @Test func restoreWorksAfterTheStageWasDiscarded() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("notes.txt")
+        try fixture.write("synced", at: path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let displaced = try WindowsNTFSRoot.displacedPath(for: artifact.stagePath)
+        try FileManager.default.moveItem(at: fixture.url(path), to: fixture.url(displaced))
+        try await store.discard(artifact)
+
+        try await store.restoreInterruptedReplacement(stagePath: artifact.stagePath, destination: path)
+        #expect(try fixture.read(path) == "synced")
+        #expect(!fixture.exists(displaced))
+    }
+
     /// The real shell path: the file ends up in the Recycle Bin, never deleted for good.
     @Test func recyclesIntoTheWindowsRecycleBin() async throws {
         let fixture = try Fixture()

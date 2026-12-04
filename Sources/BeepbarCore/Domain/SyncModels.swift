@@ -169,10 +169,14 @@ public struct SyncScope: Sendable, Equatable, Identifiable {
     public let localFolder: String
     public let enabled: Bool
     public let managedDirectory: DirectoryIdentity?
+    /// The course's layout (sync rules §3). Only the organizer changes it: `upsertScope` keeps
+    /// the stored one.
+    public let layout: CourseLayout
 
     public var id: String { "\(rootID.uuidString):\(courseID)" }
 
-    public init(rootID: UUID, courseID: Int64, displayName: String, localFolder: String, enabled: Bool, managedDirectory: DirectoryIdentity? = nil) {
+    public init(rootID: UUID, courseID: Int64, displayName: String, localFolder: String, enabled: Bool, managedDirectory: DirectoryIdentity? = nil, layout: CourseLayout = .webeep) {
+        self.layout = layout
         self.rootID = rootID
         self.courseID = courseID
         self.displayName = displayName
@@ -316,6 +320,41 @@ public struct ModuleMovePreview: Sendable, Equatable, Identifiable {
         self.excludedRemoteIDs = excludedRemoteIDs.sorted()
         self.ownerlessBaselineCount = ownerlessBaselineCount
         self.fingerprint = fingerprint
+    }
+}
+
+/// A change of a course's layout, journaled before any file moves (sync rules §3.2). Files that
+/// keep their place are listed too (`oldPath == newPath`), so the week each file was given is
+/// stored with the commit.
+public struct PendingLayoutMove: Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let rootID: UUID
+    public let courseID: Int64
+    public let layout: CourseLayout
+    public let files: [PendingLayoutMoveFile]
+
+    public init(id: UUID = UUID(), rootID: UUID, courseID: Int64, layout: CourseLayout, files: [PendingLayoutMoveFile]) {
+        self.id = id
+        self.rootID = rootID
+        self.courseID = courseID
+        self.layout = layout
+        self.files = files
+    }
+}
+
+public struct PendingLayoutMoveFile: Sendable, Equatable {
+    public let remoteID: String
+    public let oldPath: RelativePath
+    public let newPath: RelativePath
+    public let source: FileSnapshotState
+    public let weekStart: String?
+
+    public init(remoteID: String, oldPath: RelativePath, newPath: RelativePath, source: FileSnapshotState, weekStart: String?) {
+        self.remoteID = remoteID
+        self.oldPath = oldPath
+        self.newPath = newPath
+        self.source = source
+        self.weekStart = weekStart
     }
 }
 

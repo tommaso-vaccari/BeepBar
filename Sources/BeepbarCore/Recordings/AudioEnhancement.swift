@@ -232,6 +232,8 @@ public enum AudioEnhancement {
         var initSection: ByteRangeLecture.Span?
         var segments: [ByteRangeLecture.Segment] = []
         var duration: Double?
+        var totalDuration: Double = 0
+        let maximumDuration = Double(RecmanRecording.maxPlausibleMinutes * 60)
         var range: ByteRangeLecture.Span?
         var nextOffset: Int64?
         func same(_ url: URL) -> Bool {
@@ -261,8 +263,10 @@ public enum AudioEnhancement {
                 continue
             }
             guard let url = URL(string: line, relativeTo: playlistURL)?.absoluteURL, same(url),
-                  let seconds = duration, let span = range, span.length <= maximumSegmentBytes else { return nil }
+                  let seconds = duration, seconds <= maximumDuration - totalDuration,
+                  let span = range, span.length <= maximumSegmentBytes else { return nil }
             segments.append(.init(span: span, duration: seconds))
+            totalDuration += seconds
             nextOffset = span.offset + span.length
             duration = nil
             range = nil
@@ -276,7 +280,7 @@ public enum AudioEnhancement {
         let parts = spec.trimmingCharacters(in: .whitespaces).split(separator: "@", omittingEmptySubsequences: false)
         guard (1...2).contains(parts.count), let length = Int64(parts[0]), length > 0 else { return nil }
         let offset = parts.count == 2 ? Int64(parts[1]) : after
-        guard let offset, offset >= 0 else { return nil }
+        guard let offset, offset >= 0, offset <= Int64.max - length else { return nil }
         return .init(offset: offset, length: length)
     }
 

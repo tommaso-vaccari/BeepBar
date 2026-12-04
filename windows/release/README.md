@@ -39,11 +39,13 @@ Two checks run before anything is published:
 
 ## How to release
 
-1. Make sure the commit is on `main` or `dev`, as agreed for the release.
+Releasing is the user's decision alone, as on macOS.
+
+1. Make sure the commit is on `main`. The workflow refuses to publish any other commit, because `dev` never publishes.
 2. Do one of the following:
    - Run **Actions → Windows Release → Run workflow**, enter the version and tick `publish`. Without `publish`, the run builds and signs with the real key and keeps the zips and appcast as workflow artifacts (14 days), but creates no release.
    - Push the tag: `git tag windows-v1.0.0 <commit> && git push origin windows-v1.0.0`. A pushed tag always publishes.
-3. Windows versions grow independently of macOS versions. WinSparkle offers the highest compatible `sparkle:version`, so never reuse or lower a version. A manual run refuses a tag that already exists.
+3. Windows versions grow independently of macOS versions. WinSparkle offers the highest compatible `sparkle:version`, so the workflow refuses a version that is not above the last `windows-v*` tag, and a manual run refuses a tag that already exists. A dry run (without `publish`) works from any branch.
 
 ## When the shell arrives (#258)
 

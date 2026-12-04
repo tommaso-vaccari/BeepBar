@@ -94,6 +94,26 @@ class DependencyWalk(unittest.TestCase):
         self.assertEqual(sorted(bundle), ["beepbarcore.dll", "foundation.dll", "sqlite3.dll", "swiftcore.dll", "vcruntime140.dll"])
         self.assertEqual(bundle["vcruntime140.dll"].parent, self.redist)
 
+    def test_prefers_the_bundled_copy_over_system32(self):
+        # A DLL found in both must be shipped: the user's System32 may not have it.
+        self.write(self.build, "BeepbarCore.dll", imports=["sqlite3.dll"])
+        self.write(self.runtime, "sqlite3.dll")
+        self.write(self.system, "sqlite3.dll")
+        self.assertEqual(self.resolve()["sqlite3.dll"].parent, self.runtime)
+
+    def test_fails_on_debug_runtimes_even_when_system32_has_them(self):
+        # The runner's System32 has the debug CRT; a user's Windows does not.
+        for dll in ("ucrtbased.dll", "VCRUNTIME140D.dll", "msvcp140d.dll"):
+            self.write(self.build, "BeepbarCore.dll", imports=[dll])
+            self.write(self.system, dll.lower())
+            with self.assertRaisesRegex(wr.PEError, "debug"):
+                self.resolve()
+
+    def test_fails_without_a_redist_folder(self):
+        self.write(self.build, "BeepbarCore.dll", imports=["vcruntime140.dll"])
+        with self.assertRaisesRegex(wr.PEError, "redist"):
+            wr.resolve(self.build / "BeepbarCore.dll", [self.build], self.system, None, "x64")
+
     def test_fails_on_a_dependency_nobody_provides(self):
         self.write(self.build, "BeepbarCore.dll", imports=["missing.dll"])
         with self.assertRaisesRegex(wr.PEError, "missing.dll"):
@@ -164,6 +184,7 @@ class Appcast(unittest.TestCase):
             self.assertEqual(enclosure.get("length"), str(path.stat().st_size))
             self.assertEqual(item.findtext(f"{SPARKLE}version"), "1.2.3")
             self.assertEqual(item.findtext(f"{SPARKLE}minimumSystemVersion"), "10.0")
+            self.assertEqual(item.findtext(f"{SPARKLE}releaseNotesLink"), "https://github.com/owner/BeepBar/blob/main/CHANGELOG.md")
             # What WinSparkle checks: an Ed25519 signature of the file's bytes by SUPublicEDKey.
             wr.verify(self.public, path, enclosure.get(f"{SPARKLE}edSignature"))
 

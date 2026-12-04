@@ -41,6 +41,9 @@ from xml.sax.saxutils import escape, quoteattr
 MACHINES = {"x64": 0x8664, "arm64": 0xAA64}
 # Shipped app-local from the Visual Studio redist folder.
 VC_RUNTIME = re.compile(r"^(vcruntime140(_\d+)?|msvcp140(_\w+)?|concrt140)\.dll$", re.I)
+# Debug CRTs and Visual Studio-only runtimes: a build runner's System32 has them, a user's
+# Windows does not, so an import of one must fail rather than be skipped as "part of Windows".
+NOT_ON_CLEAN_WINDOWS = re.compile(r"^(vcruntime140(_\d+)?d|msvcp140(_\w+)?d|concrt140d|ucrtbased|vcomp140d?|vccorlib140d?)\.dll$", re.I)
 # API sets are resolved by the Windows loader, never real files to ship.
 API_SET = re.compile(r"^(api|ext)-ms-", re.I)
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
@@ -93,6 +96,9 @@ def pe_info(data: bytes) -> tuple[int, list[str]]:
     if rva := directory(13):  # IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, 32-byte descriptors
         at = offset(rva)
         while any(struct.unpack_from("<8I", data, at)):
+            if not struct.unpack_from("<I", data, at)[0] & 1:
+                # Pre-VC7 descriptors hold VAs, not RVAs; no current linker emits them.
+                raise PEError("old-style (VA-based) delay-import descriptor")
             names.append(name(struct.unpack_from("<I", data, at + 4)[0]))
             at += 32
     return machine, names
@@ -123,6 +129,8 @@ def resolve(root: Path, search: list[Path], system: Path, redist: Path | None, a
             key = dll.lower()
             if key in bundle or API_SET.match(dll):
                 continue
+            if NOT_ON_CLEAN_WINDOWS.match(dll):
+                raise PEError(f"{dll} (needed by {image.name}) is a debug or Visual Studio-only runtime")
             if VC_RUNTIME.match(dll):
                 found = find(dll, [redist] if redist else [])
                 if not found:
@@ -191,7 +199,9 @@ def verify(public: str, path: Path, signature: str) -> None:
 def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str) -> str:
     """One <item> per architecture: WinSparkle keeps only items whose `sparkle:os` matches its
     own DLL's architecture and offers the highest compatible version, whatever the order."""
-    notes = f"[View the changelog](https://github.com/{repository}/blob/main/CHANGELOG.md)"
+    # WinSparkle shows release notes as HTML and has no Markdown format, so the feed links to the
+    # changelog page instead (the macOS feed keeps its Markdown description; see ci.yml).
+    notes = f"https://github.com/{repository}/blob/main/CHANGELOG.md"
     entries = []
     for item in items:
         arguments = ""
@@ -203,7 +213,7 @@ def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str) 
       <sparkle:version>{escape(version)}</sparkle:version>
       <sparkle:shortVersionString>{escape(version)}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>{MINIMUM_WINDOWS}</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"><![CDATA[{notes}]]></description>
+      <sparkle:releaseNotesLink>{escape(notes)}</sparkle:releaseNotesLink>
       <enclosure url={quoteattr(item['url'])} sparkle:os="windows-{item['arch']}" sparkle:version="{escape(version)}" sparkle:edSignature="{item['signature']}" length="{item['length']}" type="application/octet-stream"{arguments}/>
     </item>""")
     return ("""<?xml version="1.0" encoding="utf-8"?>

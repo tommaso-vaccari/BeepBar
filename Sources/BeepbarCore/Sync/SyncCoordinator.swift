@@ -65,6 +65,7 @@ public actor SyncCoordinator {
         // Before any baseline is read: a move interrupted by a crash is completed or dropped first.
         try await RemoteMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
         try await LocalMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
+        try await ExclusionJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
         try await ensureManagedDirectories(targets)
         let prepared: PreparedRun
         do {
@@ -83,9 +84,10 @@ public actor SyncCoordinator {
         // course is unchanged would report a clean sync. Files moved to follow Moodle too.
         guard !work.isEmpty else {
             let moved = try await recordRemoteChanges(prepared)
-            return SyncProgress(completed: 0, total: 0, added: 0, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)
+            return await SyncProgress(completed: 0, total: 0, added: 0, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)
                 .addingCourseFailures(prepared.failedCourses)
                 .addingMovedItems(moved, folders: courseFolders)
+                .addingExcludedUpdates(reportExcludedUpdates(prepared))
         }
         let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency)
         do {
@@ -97,9 +99,10 @@ public actor SyncCoordinator {
             let placements = Dictionary(work.map { ($0.remote.id, RemotePlacement($0.remote)) }, uniquingKeysWith: { first, _ in first })
             try? await database.recordRemotePlacements(rootID: rootID, placements, onlyIfMissing: true)
             let moved = try await recordRemoteChanges(prepared)
-            return result
+            return await result
                 .addingCourseFailures(prepared.failedCourses)
                 .addingMovedItems(moved, folders: courseFolders)
+                .addingExcludedUpdates(reportExcludedUpdates(prepared))
         } catch SyncDownloadError.authorizationRejected(let status) {
             do {
                 _ = try await apiClient.validateToken(token)
@@ -124,6 +127,88 @@ public actor SyncCoordinator {
         /// Tracked paths already looked at this run (true: a regular file is there), so
         /// reconciliation does not look at them a second time.
         let checkedPaths: [RelativePath: Bool]
+        /// Excluded files Moodle updated, not yet notified (sync rules §2.2).
+        let excludedUpdates: [ExcludedUpdate]
+    }
+
+    /// Records the revisions reported in this run as notified, once the run has succeeded, and
+    /// returns them for the summary. Best effort: a revision not recorded now is reported again
+    /// by the next run rather than lost.
+    private func reportExcludedUpdates(_ prepared: PreparedRun) async -> [ExcludedUpdate] {
+        guard !prepared.excludedUpdates.isEmpty else { return [] }
+        let notified = Dictionary(prepared.excludedUpdates.map { ($0.remoteID, $0.revision) }, uniquingKeysWith: { _, last in last })
+        try? await database.recordExcludedChanges(rootID: rootID, updated: [:], notified: notified, transferred: [:], forgotten: [])
+        return prepared.excludedUpdates
+    }
+
+    /// What the files moved to the Trash from BeepBar mean for this run (sync rules §2.2), before
+    /// anything else is planned:
+    /// - a baseline for the same file wins (an older version downloaded it again): the exclusion goes;
+    /// - the file put back at its place by hand (same identity): tracked again with its baseline,
+    ///   which the rest of the run then treats as usual;
+    /// - Moodle no longer lists it, in a course read in full: the exclusion moves to a re-upload
+    ///   with the same contents (one each side, as in §4.2), or is forgotten;
+    /// - Moodle lists a newer revision: recorded, and reported once per revision;
+    /// - every file still excluded leaves `fetched`: no download, no reserved name, nothing in Novità.
+    /// Exclusions of courses not in this run stay as they are.
+    private func applyExclusions(fetched: inout [(Int, [RemoteFileCandidate])], listings: [Int64: CourseListing], baselines: inout [String: Baseline], deferredIDs: Set<String>) async throws -> [ExcludedUpdate] {
+        let all = try await database.excludedItems(rootID: rootID).filter { $0.phase == .excluded }
+        guard !all.isEmpty else { return [] }
+        var forgotten: Set<String> = []
+        var remaining: [String: ExcludedItem] = [:]
+        for item in all {
+            if baselines[item.remoteID] != nil { forgotten.insert(item.remoteID) } else { remaining[item.remoteID] = item }
+        }
+        let identities = try await fileStore.regularFileIdentities(remaining.values.map(\.relativePath))
+        let trackedPaths = Set(baselines.values.map(\.relativePath.comparisonKey))
+        for item in remaining.values.sorted(by: { $0.remoteID < $1.remoteID }) where identities[item.relativePath] == item.identity && !trackedPaths.contains(item.relativePath.comparisonKey) {
+            try await database.restoreExcluded(rootID: rootID, item, at: item.relativePath, identity: item.identity)
+            baselines[item.remoteID] = item.baseline(at: item.relativePath)
+            remaining.removeValue(forKey: item.remoteID)
+        }
+        var listed: [String: RemoteFileCandidate] = [:]
+        for (_, files) in fetched { for file in files { listed[file.id] = file } }
+
+        var transferred: [String: String] = [:]
+        var newByHash: [Int64: [String: [RemoteFileCandidate]]] = [:]
+        for file in listed.values where baselines[file.id] == nil && remaining[file.id] == nil && !deferredIDs.contains(file.id) && Self.isContentHash(file.observedRevision) {
+            newByHash[file.courseID, default: [:]][file.observedRevision, default: []].append(file)
+        }
+        let vanished = remaining.values.filter { item in
+            guard listed[item.remoteID] == nil, let courseID = item.courseID, let listing = listings[courseID], !listing.remoteIDs.contains(item.remoteID) else { return false }
+            return listing.isComplete && item.moduleID.map { !listing.modulesWithDroppedEntries.contains($0) } == true
+        }
+        var vanishedByHash: [Int64: [String: Int]] = [:]
+        for item in vanished { vanishedByHash[item.courseID ?? 0, default: [:]][item.latestRemoteRevision, default: 0] += 1 }
+        for item in vanished.sorted(by: { $0.remoteID < $1.remoteID }) {
+            let courseID = item.courseID ?? 0
+            remaining.removeValue(forKey: item.remoteID)
+            if Self.isContentHash(item.latestRemoteRevision), vanishedByHash[courseID]?[item.latestRemoteRevision] == 1,
+               let twins = newByHash[courseID]?[item.latestRemoteRevision], twins.count == 1, let twin = twins.first, remaining[twin.id] == nil {
+                transferred[item.remoteID] = twin.id
+                remaining[twin.id] = item.transferred(to: twin.id)
+            } else {
+                forgotten.insert(item.remoteID)
+            }
+        }
+
+        var updated: [String: String] = [:]
+        var updates: [ExcludedUpdate] = []
+        for item in remaining.values.sorted(by: { $0.remoteID < $1.remoteID }) {
+            guard let file = listed[item.remoteID] else { continue }
+            var latest = item.latestRemoteRevision
+            if file.observedRevision != latest {
+                updated[item.remoteID] = file.observedRevision
+                latest = file.observedRevision
+            }
+            if latest != item.remoteRevision, latest != item.notifiedRevision {
+                updates.append(ExcludedUpdate(remoteID: item.remoteID, courseID: item.courseID, fileName: item.relativePath.components.last ?? file.filename, revision: latest))
+            }
+        }
+        try await database.recordExcludedChanges(rootID: rootID, updated: updated, notified: [:], transferred: transferred, forgotten: forgotten)
+        let skipped = Set(remaining.keys)
+        fetched = fetched.map { index, files in (index, files.filter { !skipped.contains($0.id) }) }
+        return updates
     }
 
     /// Replaces the entries of the courses this run read, once the run has succeeded: a run that
@@ -274,6 +359,7 @@ public actor SyncCoordinator {
                     baselineIDsByPath?[preferred]?.removeAll { $0 == legacyID }
                 }
             }
+            let excludedUpdates = try await applyExclusions(fetched: &fetched, listings: listings, baselines: &currentBaselines, deferredIDs: deferredIDs)
             let openChanges = Dictionary(try await database.remoteChanges(rootID: rootID).map { ($0.remoteID, $0) }, uniquingKeysWith: { first, _ in first })
             let openConflicts = try await database.conflicts(rootID: rootID)
             let pendingOperations = try await database.pendingOperations(rootID: rootID)
@@ -365,7 +451,7 @@ public actor SyncCoordinator {
                 }
             }
             try validateNoDestinationCollisions(items)
-            return PreparedRun(items: items, baselines: currentBaselines, failedCourses: failedCourses, moved: moved, readCourseIDs: Set(listings.keys), changes: changes, checkedPaths: local.checkedPaths)
+            return PreparedRun(items: items, baselines: currentBaselines, failedCourses: failedCourses, moved: moved, readCourseIDs: Set(listings.keys), changes: changes, checkedPaths: local.checkedPaths, excludedUpdates: excludedUpdates)
         }
     }
 

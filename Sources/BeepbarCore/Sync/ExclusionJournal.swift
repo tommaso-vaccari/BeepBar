@@ -57,6 +57,11 @@ public struct ExcludedItem: Sendable, Equatable {
     /// Moodle has a revision newer than the one the file had when it went to the Trash.
     public var isUpdatedOnMoodle: Bool { latestRemoteRevision != remoteRevision }
 
+    /// The same exclusion, handed to Moodle's re-upload of the file (§2.2).
+    func transferred(to newRemoteID: String) -> ExcludedItem {
+        ExcludedItem(remoteID: newRemoteID, courseID: courseID, moduleID: moduleID, relativePath: relativePath, baseSHA256: baseSHA256, remoteRevision: remoteRevision, placement: placement, userPlacement: userPlacement, localSHA256: localSHA256, isLocallyModified: isLocallyModified, identity: identity, trashLocation: trashLocation, latestRemoteRevision: latestRemoteRevision, remoteUpdatedAt: remoteUpdatedAt, notifiedRevision: notifiedRevision, excludedAt: excludedAt, phase: phase)
+    }
+
     /// The baseline the file had, at `path`.
     func baseline(at path: RelativePath) -> Baseline {
         Baseline(remoteID: remoteID, relativePath: path, sha256: baseSHA256, remoteRevision: remoteRevision, courseID: courseID, moduleID: moduleID, userPlacement: userPlacement)

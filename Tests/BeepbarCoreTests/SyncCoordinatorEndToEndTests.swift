@@ -2136,6 +2136,8 @@ private let temporaryVolumeIgnoresCase: Bool = {
     }
 
 private final class Fixture: @unchecked Sendable {
+        /// Makes the stand-in Trash refuse items, as a volume without Trash does.
+        let trashRefuses: OSAllocatedUnfairLock<Bool>
         let root: URL
         // The real app keeps the database in Application Support, outside the sync folder, so a
         // deleted sync folder must leave it intact. Keep the fixture's layout the same.
@@ -2166,10 +2168,15 @@ private final class Fixture: @unchecked Sendable {
             let client = WeBeepAPIClient(policy: policy, transport: session)
             let downloader = RemoteDownloader(transport: session, policy: policy)
             let syncRoot = root
+            let refuses = OSAllocatedUnfairLock(initialState: false)
+            trashRefuses = refuses
             fileStore = try FileStore(root: root, beforeMove: { source, destination in
                 try beforeMove?(syncRoot, source, destination)
-            }, trash: { url in
-                try FileManager.default.moveItem(at: url, to: trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent))
+            }, locatingTrash: { url in
+                if refuses.withLock({ $0 }) { throw FileStoreError.unsupported }
+                let destination = trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent)
+                try FileManager.default.moveItem(at: url, to: destination)
+                return destination
             }, syncDirectory: { descriptor in
                 if let syncDirectory { try syncDirectory(descriptor) }
                 else if fsync(descriptor) != 0 { throw FileStoreError.ioFailure }
@@ -2290,6 +2297,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     func setModuleName(course: Int64, name: String) { lock.withLock { moduleNames[course] = name } }
     func rejectContents(course: Int64, errorCode: String = "requireloginerror") { lock.withLock { rejectedContents[course] = errorCode } }
     func failContents(course: Int64, status: Int) { lock.withLock { failedContents[course] = status } }
+    func restoreContents(course: Int64) { lock.withLock { failedContents[course] = nil } }
     func setStatus(course: Int64, file: Int, status: Int) { lock.withLock { guard var value = files[course]?[file] else { return }; value.status = status; files[course]?[file] = value } }
     func addFile(course: Int64, file: Int, filename: String, value: String, revision: String, module: Int64? = nil, contentHash: String? = nil) {
         lock.withLock { files[course, default: [:]][file] = File(value: Data(value.utf8), revision: revision, filename: filename, module: module, contentHash: contentHash) }
@@ -2630,5 +2638,291 @@ extension SyncCoordinatorEndToEndTests {
         #expect(LocalFileActions.nameProblem("Slide 1.pdf", windows: true) == nil)
         #expect(LocalFileActions.changesExtension(from: "a.pdf", to: "a.PDF") == false)
         #expect(LocalFileActions.changesExtension(from: "a.pdf", to: "a.txt"))
+    }
+}
+
+// MARK: Sync rules §2: Trash = excluded
+
+extension SyncCoordinatorEndToEndTests {
+    private func actions(_ fixture: Fixture) -> LocalFileActions {
+        LocalFileActions(rootID: fixture.rootID, rootURL: fixture.root, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+    }
+
+    private func excluded(_ fixture: Fixture) async throws -> [ExcludedItem] {
+        try await fixture.database.excludedItems(rootID: fixture.rootID)
+    }
+
+    /// A tracked file moved to the Trash from BeepBar is excluded: the next syncs download
+    /// nothing for it and put nothing at its place (§2.1, §2.5).
+    @Test func trashedFileIsNotDownloadedAgain() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        let record = try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        #expect(record.remoteID == baseline.remoteID)
+        #expect(record.location != nil)
+        #expect(fixture.contents(baseline.relativePath.value) == nil)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID) == nil)
+        fixture.upstream.resetDownloadCount()
+        let progress = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(progress.added == 0)
+        #expect(fixture.contents(baseline.relativePath.value) == nil)
+        #expect(try await excluded(fixture).map(\.phase) == [.excluded])
+        #expect(try await fixture.changes().isEmpty)
+    }
+
+    /// D6: an excluded file updated on Moodle is not downloaded; each new revision is reported
+    /// once, and the Esclusi row knows it was updated.
+    @Test func excludedUpdateIsReportedOncePerRevision() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        _ = try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        #expect(try await fixture.synchronize(targets: [target]).excludedUpdates.isEmpty)
+        fixture.upstream.setFile(course: 1, file: 0, value: "new", revision: "2")
+        fixture.upstream.resetDownloadCount()
+        let first = try await fixture.synchronize(targets: [target])
+        #expect(first.excludedUpdates.map(\.remoteID) == [baseline.remoteID])
+        #expect(first.excludedUpdates.first?.fileName == baseline.relativePath.components.last)
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await excluded(fixture).first?.isUpdatedOnMoodle == true)
+        #expect(try await fixture.synchronize(targets: [target]).excludedUpdates.isEmpty)
+        fixture.upstream.setFile(course: 1, file: 0, value: "newer", revision: "3")
+        fixture.upstream.setContentHash(course: 1, file: 0, hash: String(repeating: "c", count: 40))
+        let second = try await fixture.synchronize(targets: [target]).excludedUpdates
+        #expect(second.count == 1)
+        #expect(second.first?.revision != first.excludedUpdates.first?.revision)
+    }
+
+    /// Undo brings the user's version back and tracks it with the baseline it had (§2.3): an
+    /// edited file stays edited, so the next sync keeps it and downloads nothing.
+    @Test func undoOfTrashKeepsTheEdits() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        try fixture.write("my notes", to: baseline.relativePath.value)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        #expect(record.wasLocallyModified)
+        #expect(try await excluded(fixture).first?.isLocallyModified == true)
+        try await actions.undo(record)
+        #expect(fixture.contents(baseline.relativePath.value) == "my notes")
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID) == baseline)
+        #expect(try await excluded(fixture).isEmpty)
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(fixture.contents(baseline.relativePath.value) == "my notes")
+        #expect(try await fixture.database.conflicts(rootID: fixture.rootID).isEmpty)
+    }
+
+    /// Undo after a sync that saw a Moodle update: the old baseline comes back, so the next sync
+    /// applies the update with the usual rules (an unedited file is replaced).
+    @Test func undoAfterAMoodleUpdateLetsTheNextSyncApplyIt() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        fixture.upstream.setFile(course: 1, file: 0, value: "new", revision: "2")
+        _ = try await fixture.synchronize(targets: [target])
+        try await actions.undo(record)
+        #expect(fixture.contents(baseline.relativePath.value) == "x")
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.contents(baseline.relativePath.value) == "new")
+    }
+
+    /// Undo changes nothing when the place is taken or the item left the Trash.
+    @Test func undoOfTrashRefusesWhenItCannotPutItBack() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        try fixture.write("someone else", to: baseline.relativePath.value)
+        await #expect(throws: LocalFileActionError.originTaken) { try await actions.undo(record) }
+        try FileManager.default.removeItem(at: fixture.root.appending(path: baseline.relativePath.value))
+        try FileManager.default.removeItem(at: try #require(record.location))
+        await #expect(throws: LocalFileActionError.notInTrash) { try await actions.undo(record) }
+        #expect(try await excluded(fixture).count == 1)
+    }
+
+    /// A file put back from the Trash by hand, at its place with the same identity, is tracked
+    /// again at the next sync with its baseline, and nothing is downloaded (§2.2).
+    @Test func putBackFromTheTrashIsRecognized() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        let record = try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        try FileManager.default.moveItem(at: try #require(record.location), to: fixture.root.appending(path: baseline.relativePath.value))
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await trackedFirst(fixture) == baseline)
+        #expect(try await excluded(fixture).isEmpty)
+    }
+
+    /// Another file at the excluded file's place is the user's, untracked; the exclusion stays.
+    @Test func anotherFileAtTheExcludedPlaceIsLeftAlone() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        _ = try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        try fixture.write("x", to: baseline.relativePath.value)
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(try await excluded(fixture).count == 1)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID) == nil)
+    }
+
+    /// «Scarica di nuovo» removes the exclusion and the file comes back at the next sync; when
+    /// the user's copy is already back at its place, it is tracked and nothing is downloaded.
+    @Test func downloadAgainBringsTheFileBack() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let actions = actions(fixture)
+        let first = try await trackedFirst(fixture)
+        _ = try await actions.moveToTrash(first.relativePath, expectedIdentity: nil)
+        try await actions.downloadAgain(remoteID: first.remoteID)
+        #expect(try await excluded(fixture).isEmpty)
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 1)
+        #expect(fixture.contents(first.relativePath.value) == "x")
+
+        // A copy with exactly the contents downloaded last time, back at its place.
+        let again = try await trackedFirst(fixture)
+        _ = try await actions.moveToTrash(again.relativePath, expectedIdentity: nil)
+        try fixture.write("x", to: again.relativePath.value)
+        try await actions.downloadAgain(remoteID: again.remoteID)
+        #expect(try await trackedFirst(fixture).relativePath == again.relativePath)
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 0)
+    }
+
+    /// Removed from a course read in full: the exclusion is forgotten (§2.2).
+    @Test func exclusionIsForgottenWhenMoodleRemovesTheFile() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        _ = try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        fixture.upstream.failContents(course: 1, status: 500)
+        _ = try? await fixture.synchronize(targets: [target])
+        #expect(try await excluded(fixture).count == 1)
+        fixture.upstream.restoreContents(course: 1)
+        fixture.upstream.removeFile(course: 1, file: 0)
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(try await excluded(fixture).isEmpty)
+    }
+
+    /// Uploaded again with the same contents: the exclusion moves to the new copy, which is not
+    /// downloaded (§2.2, recognized as in §4.2).
+    @Test func exclusionFollowsAReuploadWithTheSameContents() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        fixture.upstream.addFile(course: 1, file: 700, filename: "Slides.pdf", value: "slides", revision: "1", contentHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        _ = try await fixture.synchronize(targets: [target])
+        let id = fixture.remoteID(course: 1, file: 700, filename: "Slides.pdf")
+        let baseline = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id))
+        _ = try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        fixture.upstream.removeFile(course: 1, file: 700)
+        fixture.upstream.addFile(course: 1, file: 701, filename: "Slides v2.pdf", value: "slides", revision: "1", contentHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await excluded(fixture).map(\.remoteID) == [fixture.remoteID(course: 1, file: 701, filename: "Slides v2.pdf")])
+    }
+
+    /// A file the Trash cannot take stays where it is, tracked, and nothing is excluded.
+    @Test func fileTheTrashRefusesStaysTracked() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        fixture.trashRefuses.withLock { $0 = true }
+        await #expect(throws: LocalFileActionError.trashUnavailable) { try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil) }
+        #expect(fixture.contents(baseline.relativePath.value) == "x")
+        #expect(try await trackedFirst(fixture) == baseline)
+        #expect(try await excluded(fixture).isEmpty)
+    }
+
+    /// A file BeepBar does not track goes to the Trash with no exclusion, and Undo puts it back.
+    @Test func untrackedFileGoesToTheTrashWithoutExclusion() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let path = try RelativePath("Course 1/Mine/notes.txt")
+        try fixture.write("mine", to: path.value)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(path, expectedIdentity: nil)
+        #expect(record.remoteID == nil)
+        #expect(try await excluded(fixture).isEmpty)
+        try FileManager.default.removeItem(at: fixture.root.appending(path: "Course 1/Mine"))
+        try await actions.undo(record)
+        #expect(fixture.contents(path.value) == "mine")
+    }
+
+    /// An interrupted move to the Trash is settled from the disk (§2.6): the file still at its
+    /// place means it did not happen; gone means the exclusion is completed, without Undo.
+    @Test(arguments: [true, false])
+    func interruptedTrashIsSettledFromTheDisk(_ stillThere: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let identity = try #require(try await fixture.fileStore.regularFileIdentity(baseline.relativePath))
+        try await fixture.database.beginExclusion(rootID: fixture.rootID, ExcludedItem(remoteID: baseline.remoteID, courseID: baseline.courseID, moduleID: baseline.moduleID, relativePath: baseline.relativePath, baseSHA256: baseline.sha256, remoteRevision: baseline.remoteRevision, placement: nil, userPlacement: nil, localSHA256: baseline.sha256, isLocallyModified: false, identity: identity, trashLocation: nil, latestRemoteRevision: baseline.remoteRevision, remoteUpdatedAt: nil, notifiedRevision: nil, excludedAt: Date(), phase: .trashing))
+        if !stillThere { try FileManager.default.moveItem(at: fixture.root.appending(path: baseline.relativePath.value), to: fixture.trashDirectory.appending(path: "gone.txt")) }
+        try await ExclusionJournal.recover(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore)
+        let rows = try await excluded(fixture)
+        if stillThere {
+            #expect(rows.isEmpty)
+            #expect(try await trackedFirst(fixture) == baseline)
+        } else {
+            #expect(rows.map(\.phase) == [.excluded])
+            #expect(rows.first?.trashLocation == nil)
+            #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID) == nil)
+        }
+    }
+
+    /// An older version downloaded the excluded file again: the baseline wins and the exclusion
+    /// is dropped (§2.5). Changing university forgets exclusions with that site's data.
+    @Test func baselineWinsOverAnExclusionAndSiteChangeForgetsThem() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        _ = try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        // What an older version does: it ignores the table and downloads the file again.
+        try await fixture.database.upsertBaseline(rootID: fixture.rootID, baseline: baseline)
+        try fixture.write("x", to: baseline.relativePath.value)
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(try await excluded(fixture).isEmpty)
+        #expect(try await trackedFirst(fixture).relativePath == baseline.relativePath)
+
+        _ = try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        #expect(try await excluded(fixture).count == 1)
+        try await fixture.database.disableAllScopes(rootID: fixture.rootID)
+        #expect(try await excluded(fixture).isEmpty)
     }
 }

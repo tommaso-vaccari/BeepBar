@@ -153,6 +153,12 @@ struct OracleScenario: Decodable {
         let fileAction: FileAction?
         /// ⌘Z of the last `fileAction`.
         let undo: Bool?
+        /// «Sposta nel Cestino» of this path (sync rules §2.1).
+        let trash: String?
+        /// ⌘Z of the last `trash`.
+        let undoTrash: Bool?
+        /// «Scarica di nuovo» of the file excluded from this path (§2.4).
+        let downloadAgain: String?
     }
 }
 
@@ -246,6 +252,7 @@ private final class OracleRun: @unchecked Sendable {
     var revisions: [String: String] = [:]
     /// Renames and moves from BeepBar, most recent last, for `undo` steps.
     var undoStack: [LocalMoveRecord] = []
+    var trashStack: [LocalTrashRecord] = []
 
     private init(courses: [String: String]) async throws {
         container = FileManager.default.temporaryDirectory.appendingPathComponent("oracle-" + UUID().uuidString, isDirectory: true)
@@ -261,9 +268,17 @@ private final class OracleRun: @unchecked Sendable {
         client = WeBeepAPIClient(policy: policy, transport: transport)
         let downloader = RemoteDownloader(transport: transport, policy: policy)
         let trash = trashDirectory
+        #if os(Windows)
         fileStore = try FileStore(root: root, trash: { url in
             try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(UUID().uuidString))
         })
+        #else
+        fileStore = try FileStore(root: root, beforeMove: nil, locatingTrash: { url in
+            let destination = trash.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.moveItem(at: url, to: destination)
+            return destination
+        })
+        #endif
         coordinator = try SyncCoordinator(rootID: rootID, rootURL: root, database: database, gate: gate, apiClient: client, downloader: downloader, fileStore: fileStore)
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         for (course, folder) in courses {
@@ -306,6 +321,15 @@ private final class OracleRun: @unchecked Sendable {
                 } else if step.undo == true {
                     action = "undo"
                     outcome = try await run.undoLast()
+                } else if let path = step.trash {
+                    action = "trash \(path)"
+                    outcome = try await run.trash(path)
+                } else if step.undoTrash == true {
+                    action = "undoTrash"
+                    outcome = try await run.undoTrash()
+                } else if let path = step.downloadAgain {
+                    action = "downloadAgain \(path)"
+                    outcome = try await run.downloadAgain(path)
                 }
             } catch {
                 outcome = ["error": .string(Self.describe(error))]
@@ -381,7 +405,7 @@ private final class OracleRun: @unchecked Sendable {
             "preservedLocal": .int(progress.preservedLocal), "unchanged": .int(progress.unchanged),
             "conflicts": .int(progress.conflicts), "failures": .int(progress.failures),
             "failedCourses": .int(progress.failedCourses),
-        ]
+        ].merging(progress.excludedUpdates.isEmpty ? [:] : ["excludedUpdates": .array(progress.excludedUpdates.map { .string($0.fileName) })]) { first, _ in first }
     }
 
     private func resolveConflict(_ choice: OracleScenario.Choice) async throws -> [String: OracleValue] {
@@ -434,6 +458,24 @@ private final class OracleRun: @unchecked Sendable {
         let record = try #require(last)
         let undone = try await fileActions.undo(record)
         return ["result": .string("done"), "path": .string(undone.to.value)]
+    }
+
+    private func trash(_ path: String) async throws -> [String: OracleValue] {
+        let record = try await fileActions.moveToTrash(try RelativePath(path), expectedIdentity: nil)
+        trashStack.append(record)
+        return ["result": .string("done"), "excluded": .bool(record.remoteID != nil), "locallyModified": .bool(record.wasLocallyModified)]
+    }
+
+    private func undoTrash() async throws -> [String: OracleValue] {
+        let last = trashStack.popLast()
+        try await fileActions.undo(try #require(last))
+        return ["result": .string("done")]
+    }
+
+    private func downloadAgain(_ path: String) async throws -> [String: OracleValue] {
+        let item = try #require(try await database.excludedItems(rootID: rootID).first { $0.relativePath.value == path })
+        try await fileActions.downloadAgain(remoteID: item.remoteID)
+        return ["result": .string("done")]
     }
 
     private func organize(_ organize: OracleScenario.Organize) async throws -> [String: OracleValue] {
@@ -505,7 +547,18 @@ private final class OracleRun: @unchecked Sendable {
                 "pendingScopeMoves": .int(try await database.pendingScopeMoves(rootID: rootID).count),
             ].merging(try await database.pendingLocalMoves(rootID: rootID).isEmpty ? [:] : ["pendingLocalMoves": .int(try await database.pendingLocalMoves(rootID: rootID).count)]) { first, _ in first }),
             "trash": .array(trash.map { .string($0) }),
-        ])
+        ].merging(try await excludedState()) { first, _ in first })
+    }
+
+    /// Files moved to the Trash from BeepBar, only when there are any, so references from
+    /// before the wave 5 rules stay valid.
+    private func excludedState() async throws -> [String: OracleValue] {
+        let items = try await database.excludedItems(rootID: rootID)
+        guard !items.isEmpty else { return [:] }
+        return ["excluded": .array(items.sorted { $0.relativePath.value < $1.relativePath.value }.map { item in
+            .object(["path": .string(item.relativePath.value), "phase": .string(item.phase.rawValue), "locallyModified": .bool(item.isLocallyModified),
+                     "updatedOnMoodle": .bool(item.isUpdatedOnMoodle), "notified": .bool(item.notifiedRevision != nil)])
+        })]
     }
 }
 

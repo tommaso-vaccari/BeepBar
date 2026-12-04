@@ -1,0 +1,225 @@
+{
+  "behavior": "2.1 An edited file to the Trash; 2.3 Undo after a Moodle update",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 1,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+            "remoteID": "1:150:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/notes.pdf": "notes v1"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "trash Analisi/Lab 1/Esercizi/notes.pdf",
+      "outcome": {
+        "excluded": true,
+        "locallyModified": true,
+        "result": "done"
+      },
+      "state": {
+        "baselines": [],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "excluded": [
+          {
+            "locallyModified": true,
+            "notified": false,
+            "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+            "phase": "excluded",
+            "updatedOnMoodle": false
+          }
+        ],
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [
+          "my notes"
+        ],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": ""
+        }
+      },
+      "step": 3
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "excludedUpdates": [
+          "notes.pdf"
+        ],
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "excluded": [
+          {
+            "locallyModified": true,
+            "notified": true,
+            "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+            "phase": "excluded",
+            "updatedOnMoodle": true
+          }
+        ],
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [
+          "my notes"
+        ],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": ""
+        }
+      },
+      "step": 5
+    },
+    {
+      "action": "undoTrash",
+      "outcome": {
+        "result": "done"
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+            "remoteID": "1:150:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/notes.pdf": "my notes"
+        }
+      },
+      "step": 6
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 1,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+            "remoteID": "1:150:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          }
+        ],
+        "conflicts": [
+          {
+            "incomingStored": true,
+            "local": "my notes",
+            "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+            "remote": "notes v2",
+            "status": "open"
+          }
+        ],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/notes.pdf": "my notes"
+        }
+      },
+      "step": 7
+    }
+  ]
+}

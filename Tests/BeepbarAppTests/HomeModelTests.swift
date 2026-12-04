@@ -365,6 +365,16 @@ import BeepbarCore
         #expect(home.lessonRows.contains { $0.lesson.title == "Linked" })
     }
 
+    /// Cards share the pane (4 in 688 pt come to about 160 pt, as the board), never below their
+    /// rows' need and never above the CSS cap of 176. Red if the cap, the floor or the gaps change.
+    @Test func cardHeightSharesThePane() {
+        #expect(HomeCardLayout.minHeight == 124)
+        #expect(abs(HomeCardLayout.height(available: 688, reserved: 0, count: 4) - 163.5) < 0.01)
+        #expect(HomeCardLayout.height(available: 2000, reserved: 0, count: 2) == 176)
+        #expect(HomeCardLayout.height(available: 300, reserved: 0, count: 4) == 124)
+        #expect(HomeCardLayout.height(available: 688, reserved: 92, count: 4) < HomeCardLayout.height(available: 688, reserved: 0, count: 4))
+    }
+
     // MARK: Formats
 
     /// The mockup's `hm` and the right-hand text of a lesson in progress.

@@ -28,9 +28,9 @@ import SwiftUI
 ///
 /// Where today's Home features went (nothing was removed):
 /// - the course table with the sync switches, the folders, the automatic-sync menu, sign-in and
-///   «Abbandona spostamento»: the full table, now «Tutti i corsi ›» in the header of «I tuoi
-///   corsi» and the sidebar's «Non sincronizzati» rows (`ShellPage.unsynced`, `HomePage`), until
-///   slice 3g moves them to the course list;
+///   «Abbandona spostamento»: the full table, reached from the sidebar's «Non sincronizzati»
+///   rows and the quiet rows above the cards (`ShellPage.unsynced`, `HomePage`; the board's
+///   «I tuoi corsi» header has no link), until slice 3g moves them to the course list;
 /// - a state that needs the user (signed out, a data-saver pause, an interrupted folder move)
 ///   shows as a quiet row above the cards and leads to that table.
 struct HomeScreen: View {
@@ -204,9 +204,10 @@ private struct HomeContent: View {
 
     private func coursesPane(_ model: HomeModel) -> some View {
         pane {
-            ComponentPaneHeader(title: tr("I tuoi corsi", "Your courses"), note: model.summary) {
-                ComponentLink(title: tr("Tutti i corsi ›", "All courses ›")) { open(HomeTarget.allCourses.route) }
-            }
+            ComponentPaneHeader(title: tr("I tuoi corsi", "Your courses"), note: model.summary) {}
+            GeometryReader { proxy in
+            let reserved = CGFloat(attention.count) * (ComponentMetrics.calm.height + ComponentMetrics.homeCardGap)
+            let cardHeight = HomeCardLayout.height(available: proxy.size.height, reserved: reserved, count: model.cards.count)
             ScrollView {
                 VStack(spacing: ComponentMetrics.homeCardGap) {
                     ForEach(attention, id: \.title) { row in
@@ -214,13 +215,14 @@ private struct HomeContent: View {
                     }
                     if model.cards.isEmpty {
                         emptyNote(authentication.accountState == .connected
-                                  ? tr("Nessun corso sincronizzato. Scegli quali sincronizzare da «Tutti i corsi».", "No synced courses. Choose which to sync in «All courses».")
+                                  ? tr("Nessun corso sincronizzato. Scegli quali sincronizzare dai corsi «Non sincronizzati» nella barra laterale.", "No synced courses. Choose which to sync from «Not synced» in the sidebar.")
                                   : tr("Accedi a WeBeep per vedere i tuoi corsi.", "Sign in to WeBeep to see your courses."))
                     }
                     ForEach(model.cards) { card in
-                        HomeCardView(card: card, marks: marks, play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
+                        HomeCardView(card: card, marks: marks, height: cardHeight, play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
                     }
                 }.padding(.horizontal, 4).padding(.bottom, 4)
+            }
             }
         }
     }
@@ -285,7 +287,7 @@ private struct HomeContent: View {
                 VStack(spacing: 0) {
                     if model.toResolve > 0 {
                         ComponentCalmRow(title: tr("\(model.toResolve) file da risolvere", englishCount(model.toResolve, "file to resolve", "files to resolve")),
-                                         detail: tr("· scegli cosa tenere", "· choose what to keep")) { open(HomeTarget.toResolve.route) }
+                                         detail: tr("· scegli cosa tenere", "· choose what to keep"), dot: BeepbarStyle.Tokens.warn.color) { open(HomeTarget.toResolve.route) }
                             .padding(.bottom, 6)
                     }
                     if model.fileRows.isEmpty && model.toResolve == 0 {
@@ -354,6 +356,8 @@ nonisolated enum HomeFormat {
 private struct HomeCardView: View {
     let card: HomeCard
     @ObservedObject var marks: HomeMarkCoordinator
+    /// The height the pane gives the card (`HomeCardLayout`); its rows are spread over it.
+    let height: CGFloat
     let play: (HomeLesson) -> Void
     let signIn: () -> Void
     let open: (HomeTarget) -> Void
@@ -364,11 +368,13 @@ private struct HomeCardView: View {
         let hue = CoursePalette.hues[card.link.hueIndex]
         let wash = hue.tileWash(for: scheme)
         let shape = RoundedRectangle(cornerRadius: ComponentMetrics.card.radius, style: .continuous)
-        VStack(alignment: .leading, spacing: ComponentMetrics.card.gap) {
+        VStack(alignment: .leading, spacing: 0) {
             Button { open(.course(card.link.id)) } label: { header }
                 .buttonStyle(.plain)
                 .help(tr("Apri il corso in BeepBar", "Open the course in BeepBar"))
                 .accessibilityLabel(tr("Apri \(card.link.abbreviation) in BeepBar", "Open \(card.link.abbreviation) in BeepBar"))
+            // The rows are spread over the card (`justify-content:space-between`), the gap being the least between them.
+            Spacer(minLength: ComponentMetrics.card.gap)
             if card.hasLessons {
                 HStack(spacing: 10) {
                     ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex)
@@ -385,9 +391,11 @@ private struct HomeCardView: View {
                     ComponentMaterialChips(newLessons: 0, files: card.newFiles) { open(.news) }
                 }
             }
+            Spacer(minLength: ComponentMetrics.card.gap)
             actions
         }
         .padding(ComponentMetrics.card.padding)
+        .frame(height: height)
         .background {
             shape.fill((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color)
             shape.fill(LinearGradient(colors: [wash.0.color, wash.1.color], startPoint: .topLeading, endPoint: .bottomTrailing))

@@ -99,11 +99,14 @@ struct ComponentCalmRow: View {
     let title: String
     let detail: String
     var actionTitle: String = ""
+    /// `.dot` before the title (`<i class="dot w">` for «file da risolvere»): the state it asks about.
+    var dot: Color? = nil
     var action: () -> Void = {}
     @State private var hovering = false
     var body: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.calm.gap) {
+                if let dot { Circle().fill(dot).frame(width: ComponentMetrics.statusDot, height: ComponentMetrics.statusDot) }
                 Text(title).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)
                 Text(detail).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Text(actionTitle).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)

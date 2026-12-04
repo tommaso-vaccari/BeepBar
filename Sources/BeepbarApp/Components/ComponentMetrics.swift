@@ -75,6 +75,10 @@ nonisolated enum ComponentMetrics {
     static let homeColumns: (left: CGFloat, right: CGFloat) = (2, 3)
     static let homeRows: (top: CGFloat, bottom: CGFloat) = (1.2, 1)
     static let homeCardGap: CGFloat = 10
+    /// `.hcards .pcard{max-height}`: a Home card grows to share the pane, never past this.
+    static let homeCardMaxHeight: CGFloat = 176
+    /// `.dot`: the 6 pt status dot (the amber one before «file da risolvere»).
+    static let statusDot: CGFloat = 6
     static let cardTile = ComponentDimensions(width: 34, height: 34, radius: 9)
     static let cta = ComponentDimensions(height: 32, radius: 16, gap: 8)
     static let mark = ComponentDimensions(height: 32, radius: 16, gap: 5, font: 12)

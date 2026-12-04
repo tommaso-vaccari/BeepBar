@@ -56,3 +56,10 @@ codesign --force -s - .build/debug/BeepbarGlass
 - The Home sample shows four cards (NAML, AMSC, PC, NMPDE) as the boards do. The sidebar still lists a fifth synced course (QP): it is slice 2's shared preview data, not Home's.
 - «Annulla» restores the exact entry from before «In aula» (including the automatic-completion block), waits for the tick's own save, and on failure keeps the banner and says so.
 - The card's «Accedi con Polimi per riprodurre» starts the Polimi sign-in. Checkboxes are hidden while a lesson's state is unknown and disabled while a save is pending. Lessons added from a Webex link count in cards, next lesson and «Da guardare».
+
+## Fidelity pass on the merged base (wave 2 tip, f6bd981)
+
+- «I tuoi corsi» has no «Tutti i corsi ›» link: no board shows one. The course table stays reachable from the sidebar's «Non sincronizzati» rows and the quiet rows above the cards.
+- Cards share the pane height like `.hcards .pcard{flex:1 1 0; max-height:176px; justify-content:space-between}` (`HomeCardLayout`): about 160 pt with four cards, the header, histogram row and next-lesson row spread over it. Parity tests cover `.pcard` padding, gap and radius, `.pca`, `.hist` and `.mk` heights, the 176 cap, the flex and `justify-content`.
+- «3 file da risolvere» has the amber 6 pt dot (`.dot.w`).
+- Remaining: in the captures a pale band covers the bottom ~100 px of the content area to the right of the sidebar, cutting the lists short. It is not Home's: it comes with the merged shell backdrop, and the boards have no such band. The sidebar still lists QP (shared preview data).

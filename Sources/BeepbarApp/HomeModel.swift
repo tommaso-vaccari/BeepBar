@@ -317,3 +317,24 @@ nonisolated struct HomeModel: Equatable {
            "Couldn't undo: lesson \(mark.lesson.number) stays marked as done")
     }
 }
+
+/// The height a Home course card takes (`.hcards .pcard{flex:1 1 0; max-height:176px}`): the cards
+/// share what the pane has left, never below what their rows need and never above the CSS cap.
+/// Inside, the rows are spread over it (`justify-content:space-between`), which is where the
+/// board's roomier look comes from.
+nonisolated enum HomeCardLayout {
+    /// The least a card needs: padding, the 34 pt header, the 18 pt histogram and the 32 pt action
+    /// row, with the 8 pt card gap between rows.
+    static var minHeight: CGFloat {
+        ComponentMetrics.card.padding * 2 + ComponentMetrics.cardTile.height + ComponentMetrics.histogram.height + ComponentMetrics.mark.height + ComponentMetrics.card.gap * 2
+    }
+
+    /// `available` is the height of the scrolling area, `reserved` what the quiet rows above the
+    /// cards take; `count` the cards.
+    static func height(available: CGFloat, reserved: CGFloat, count: Int) -> CGFloat {
+        guard count > 0 else { return minHeight }
+        let gaps = ComponentMetrics.homeCardGap * CGFloat(count - 1) + 4  // `.hcards` bottom padding
+        let share = (available - reserved - gaps) / CGFloat(count)
+        return min(ComponentMetrics.homeCardMaxHeight, max(minHeight, share))
+    }
+}

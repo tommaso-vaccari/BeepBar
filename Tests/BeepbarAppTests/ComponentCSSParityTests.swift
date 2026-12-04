@@ -544,6 +544,18 @@ extension ComponentCSSParityTests {
         #expect(try css.numbers(#require(css.value(".pca .th", "width"))) == [ComponentMetrics.cardTile.width])
         #expect(try css.numbers(#require(css.value(".pca .th", "height"))) == [ComponentMetrics.cardTile.height])
         #expect(try css.numbers(#require(css.value(".pca .th", "border-radius"))) == [ComponentMetrics.cardTile.radius])
+        // The card's rhythm: padding, row gap, the three rows' heights and the cap the cards grow to.
+        let card = ComponentMetrics.card
+        #expect(try css.numbers(#require(css.value(".pcard", "padding"))) == [card.padding])
+        #expect(try css.numbers(#require(css.value(".pcard", "gap"))) == [card.gap])
+        #expect(try css.numbers(#require(css.value(".pcard", "border-radius"))) == [card.radius])
+        #expect(try css.numbers(#require(css.value(".pca", "height"))) == [ComponentMetrics.cardTile.height])
+        #expect(try css.numbers(#require(css.value(".hist", "height"))) == [ComponentMetrics.histogram.height])
+        #expect(try css.numbers(#require(css.value(".mk", "height"))) == [ComponentMetrics.mark.height])
+        #expect(try css.numbers(#require(css.value(".hcards .pcard", "max-height"))) == [ComponentMetrics.homeCardMaxHeight])
+        #expect(css.value(".hcards .pcard", "justify-content") == "space-between")
+        #expect(css.value(".hcards .pcard", "flex") == "1 1 0")
+        #expect(try css.numbers(#require(css.value(".dot", "width"))) == [ComponentMetrics.statusDot])
         #expect(try css.numbers(#require(css.value(".cdot", "width"))) == [ComponentMetrics.courseDot.width])
         #expect(try css.numbers(#require(css.value(".cdot", "height"))) == [ComponentMetrics.courseDot.height])
     }

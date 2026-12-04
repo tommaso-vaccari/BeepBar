@@ -87,6 +87,10 @@ with tempfile.TemporaryDirectory(prefix="beepbar-c-abi-") as directory:
     try:
         subprocess.run([str(exe), str(server.server_port), str(root), str(database), str(marker)],
                        env=env, check=True, timeout=20)
+        # Same held listing, but the consumer destroys the running handle instead of cancelling.
+        marker.unlink(missing_ok=True)
+        subprocess.run([str(exe), str(server.server_port), str(root), str(database), str(marker), "destroy"],
+                       env=env, check=True, timeout=20)
         if os.name == "nt":
             for mode in ("redirect", "size-cap", "stream-cap", "cancel-read"):
                 arrived.clear()

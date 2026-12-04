@@ -48,8 +48,7 @@ struct BeepbarShellView: View {
                    minHeight: ConfigurationWindowController.contentMinSize.height - ConfigurationWindowController.toolbarHeight)
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
-                ShellWindowBackground()
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize.size = $0 }
+                ShellWindowBackground(reportingSizeTo: windowSize)
             }
             // The aura's blobs are placed in window coordinates in both layers, and take the
             // course's colour on a course page (`ShellAura.colours`).

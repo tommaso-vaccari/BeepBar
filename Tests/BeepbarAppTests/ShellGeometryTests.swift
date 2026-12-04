@@ -57,6 +57,35 @@ extension ProbeHostedUI {
             #expect(header.minX == home.minX && header.height == ShellMetrics.sectionHeaderHeight, "Corsi at \(header)")
         }
 
+        /// The window's background (wall, tint, aura) covers the whole window, under the toolbar
+        /// and to the bottom edge, at first layout and after a resize. The size it is drawn at comes
+        /// from a measurement of the background itself; measured inside the safe area it left the
+        /// toolbar's 52 pt uncovered, a pale band along the bottom of the page (#337, found on the
+        /// merged Home). Fails if the drawn frame is shorter or narrower than the window.
+        @Test func theWindowBackgroundCoversTheWholeWindowAtFirstLayoutAndAfterAResize() async throws {
+            SidebarProbes.frames = [:]
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let host = try #require(shell.window.contentView)
+            func check(_ step: String) throws {
+                let frame = try #require(SidebarProbes.frames["backdrop-window"], "\(step): no backdrop")
+                #expect(frame.minX <= 0.5 && frame.minY <= 0.5, "\(step): starts at \(frame.origin)")
+                #expect(frame.width >= host.bounds.width - 0.5 && frame.height >= host.bounds.height - 0.5, "\(step): \(frame.size) does not cover the window \(host.bounds.size)")
+            }
+            try await shell.settle { SidebarProbes.frames["backdrop-window"] != nil }
+            try await Task.sleep(for: .milliseconds(300))
+            try check("first layout")
+            var frame = shell.window.frame
+            frame.size = CGSize(width: frame.width + 120, height: frame.height + 90)
+            shell.window.setFrame(frame, display: true)
+            try await Task.sleep(for: .milliseconds(400))
+            try check("after growing")
+            frame.size = CGSize(width: frame.width - 100, height: frame.height - 70)
+            shell.window.setFrame(frame, display: true)
+            try await Task.sleep(for: .milliseconds(400))
+            try check("after shrinking")
+        }
+
         /// Up and Down move the sidebar's selection and the page follows (Codex review of wave 2,
         /// P1): the rows are buttons in a ScrollView, which has no arrow-key navigation of its
         /// own, so the panel handles the keys. Real arrow-key events go through the hosted

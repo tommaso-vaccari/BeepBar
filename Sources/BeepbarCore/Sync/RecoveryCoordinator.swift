@@ -46,6 +46,10 @@ public actor RecoveryCoordinator {
             case .conflict: break
             }
         }
+        // Renames made from BeepBar (wave 5 sync rules §1.5). Settled from the disk without
+        // writing a file; a row that cannot be read stays for the next launch and is not
+        // reported, like the moves that follow Moodle.
+        try? await LocalMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
         for move in try await database.pendingModuleMoves(rootID: rootID) {
             do {
                 if try await ModuleMoveRecovery.recover(move, database: database, fileStore: fileStore) {

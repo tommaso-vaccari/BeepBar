@@ -22,7 +22,7 @@ let package = Package(
             "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift", "FileHashCancellationTests.swift",
             "FileStoreTests.swift", "InstallHashReuseTests.swift", "InterruptedSyncRecoveryTests.swift", "LaunchWritesTests.swift",
             "ManualSyncEngineIntegrationTests.swift", "MetadataHTTPTests.swift", "ModuleMoveRecoveryTests.swift",
-            "ModulePathMigratorTests.swift", "RecordingsSeenStoreTests.swift", "RecordingsWatchProgressStoreTests.swift",
+            "ModulePathMigratorTests.swift",
             "RecoveryCoordinatorTests.swift", "RemoteDownloaderTests.swift", "StartupMigrationTests.swift",
             "SyncCoordinatorEndToEndTests.swift", "SyncDatabaseTests.swift", "SyncTransactionCoordinatorTests.swift",
             "TrashWithoutHardLinksTests.swift", "WorkCountersTests.swift",

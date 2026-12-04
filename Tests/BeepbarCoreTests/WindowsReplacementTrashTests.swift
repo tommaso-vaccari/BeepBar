@@ -199,6 +199,95 @@ struct WindowsReplacementTrashTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.url(try RelativePath(internal: ".beepbar/staging")).path).isEmpty)
     }
 
+    // MARK: Read-only files (#330)
+
+    /// A read-only file Moodle updates is replaced as POSIX renames over a 0444 file: its handle
+    /// cannot be opened for writing, so the rename is flushed through the folder. The download is
+    /// not read-only, and the displaced copy, still read-only, is discarded anyway.
+    @Test func replacesAReadOnlyFileAndDiscardsItsCopy() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/slides.pdf")
+        try fixture.write("synced", at: path)
+        try fixture.setReadOnly(path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+
+        let result = try await store.install(artifact, at: path, expectedLocal: .present(sha256: digest("synced")))
+        guard case .installedReplacing(let rollback) = result else {
+            Issue.record("Expected a replacement, got \(result)")
+            return
+        }
+        #expect(try fixture.read(path) == "update")
+        #expect(try !fixture.isReadOnly(path))
+        #expect(try fixture.isReadOnly(rollback.relativePath))
+        try await store.discard(rollback)
+        #expect(!fixture.exists(rollback.relativePath))
+    }
+
+    /// An edit check still applies to a read-only file: the bytes are hashed on the same handle.
+    @Test func readOnlyFileWithOtherBytesIsALocalChange() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/slides.pdf")
+        try fixture.write("edited", at: path)
+        try fixture.setReadOnly(path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+
+        #expect(try await store.install(artifact, at: path, expectedLocal: .present(sha256: digest("synced"))) == .localChanged)
+        #expect(try fixture.read(path) == "edited")
+        #expect(try fixture.isReadOnly(path))
+    }
+
+    /// Both moves take a read-only file to its new folder and keep the attribute, as a rename
+    /// keeps a 0444 mode.
+    @Test func movesReadOnlyFilesKeepingTheAttribute() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let store = try FileStore(root: fixture.root)
+        for (index, preserving) in [false, true].enumerated() {
+            let source = try RelativePath("Course/Old/file\(index).pdf")
+            let destination = try RelativePath("Course/New/file\(index).pdf")
+            try fixture.write("synced", at: source)
+            try fixture.setReadOnly(source)
+            let snapshot = try await fixture.snapshot(source, in: store)
+            if preserving {
+                try await store.moveRegularFilePreservingCurrentContents(from: source, to: destination, expected: snapshot)
+            } else {
+                try await store.moveRegularFile(from: source, to: destination, expected: snapshot)
+            }
+            #expect(!fixture.exists(source))
+            #expect(try fixture.read(destination) == "synced")
+            #expect(try fixture.isReadOnly(destination))
+        }
+    }
+
+    /// A read-only copy left by a crash goes back to its path, and one left after a completed
+    /// update is swept: neither stays in staging for good.
+    @Test func restoresAndSweepsReadOnlyDisplacedCopies() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let store = try FileStore(root: fixture.root)
+        let path = try RelativePath("Course/slides.pdf")
+        let interrupted = try await fixture.stage("update", in: store)
+        let restored = try WindowsNTFSRoot.displacedPath(for: interrupted.stagePath)
+        try fixture.write("synced", at: restored)
+        try fixture.setReadOnly(restored)
+
+        try await store.restoreInterruptedReplacement(stagePath: interrupted.stagePath, destination: path)
+        #expect(!fixture.exists(restored))
+        #expect(try fixture.read(path) == "synced")
+        #expect(try fixture.isReadOnly(path))
+
+        let finished = try await fixture.stage("update", in: store)
+        let leftover = try WindowsNTFSRoot.displacedPath(for: finished.stagePath)
+        try fixture.write("old", at: leftover)
+        try fixture.setReadOnly(leftover)
+        try await store.sweepUnreferencedStages(referencedPaths: [])
+        #expect(!fixture.exists(leftover))
+    }
+
     // MARK: Recycle Bin
 
     /// The verified file leaves its path through the trash function, by its own current path.
@@ -385,7 +474,18 @@ private struct Fixture {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
-    func remove() { try? FileManager.default.removeItem(at: parent) }
+    func remove() {
+        // Read-only fixtures would otherwise outlive the test run.
+        if let files = FileManager.default.enumerator(at: parent, includingPropertiesForKeys: nil) {
+            for case let file as URL in files {
+                file.withUnsafeFileSystemRepresentation { path in
+                    guard let path, let native = String(validatingCString: path) else { return }
+                    _ = Array(native.utf16 + [0]).withUnsafeBufferPointer { SetFileAttributesW($0.baseAddress, DWORD(FILE_ATTRIBUTE_NORMAL)) }
+                }
+            }
+        }
+        try? FileManager.default.removeItem(at: parent)
+    }
 
     func url(_ path: RelativePath) -> URL {
         path.components.reduce(root) { $0.appendingPathComponent($1) }
@@ -399,6 +499,24 @@ private struct Fixture {
     }
 
     func read(_ path: RelativePath) throws -> String { try String(contentsOf: url(path), encoding: .utf8) }
+
+    private func attributes(_ path: RelativePath) throws -> DWORD {
+        let native = try #require(url(path).withUnsafeFileSystemRepresentation { $0.flatMap { String(validatingCString: $0) } })
+        let value = Array(native.utf16 + [0]).withUnsafeBufferPointer { GetFileAttributesW($0.baseAddress) }
+        try #require(value != DWORD.max)
+        return value
+    }
+
+    /// Explorer's "Read-only" checkbox.
+    func setReadOnly(_ path: RelativePath) throws {
+        let native = try #require(url(path).withUnsafeFileSystemRepresentation { $0.flatMap { String(validatingCString: $0) } })
+        let value = try attributes(path) | DWORD(FILE_ATTRIBUTE_READONLY)
+        try #require(Array(native.utf16 + [0]).withUnsafeBufferPointer { SetFileAttributesW($0.baseAddress, value) })
+    }
+
+    func isReadOnly(_ path: RelativePath) throws -> Bool {
+        try attributes(path) & DWORD(FILE_ATTRIBUTE_READONLY) != 0
+    }
 
     func stage(_ text: String, in store: FileStore) async throws -> StagedArtifact {
         let stage = try await store.createStage()

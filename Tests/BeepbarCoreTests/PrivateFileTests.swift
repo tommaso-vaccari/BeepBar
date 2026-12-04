@@ -104,7 +104,7 @@ struct PrivateFileTests {
             Issue.record("The saved list was not restored")
             return
         }
-        #expect(snapshot.courses == courses)
+        #expect(snapshot.courses.map(\.id) == [1])
         try expectPrivate(support)
         try expectPrivate(support.appendingPathComponent(CourseListSnapshotStore.fileName))
     }

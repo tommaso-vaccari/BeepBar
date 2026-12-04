@@ -143,6 +143,8 @@ struct WindowsFileStoreTests {
         let held = try await store.createStage()
         let stale = try await store.createStage()
         let staging = root.appendingPathComponent(".beepbar").appendingPathComponent("staging")
+        // Directories are filtered out of the listing before the delete open; this guards that
+        // filter, not the IS_DIRECTORY mapping, which only a concurrent replacement can reach.
         let folder = staging.appendingPathComponent("\(UUID().uuidString).partial")
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
 
@@ -176,21 +178,53 @@ struct WindowsFileStoreTests {
         #expect(fm.fileExists(atPath: folder.path))
     }
 
-    /// Explorer shows dot-folders, so the private folder is created hidden, like UF_HIDDEN on macOS.
-    @Test func createsTheBeepbarFolderHidden() async throws {
+    /// Explorer shows dot-folders, so the private folder is kept hidden, like UF_HIDDEN on macOS:
+    /// when BeepBar creates it, and when it finds a visible one left by an earlier build.
+    @Test(arguments: [false, true])
+    func keepsTheBeepbarFolderHidden(existedVisible: Bool) async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: root) }
+        let folder = root.appendingPathComponent(".beepbar")
+        let path = try #require(folder.withUnsafeFileSystemRepresentation {
+            $0.flatMap { String(validatingCString: $0) }
+        })
+        let wide = Array(path.utf16) + [0]
+        let attributes = { wide.withUnsafeBufferPointer { GetFileAttributesW($0.baseAddress) } }
+        if existedVisible {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            try #require(attributes() & DWORD(FILE_ATTRIBUTE_HIDDEN) == 0)
+        }
 
         let store = try FileStore(root: root)
         _ = try await store.createStage()
-        let path = try #require(root.appendingPathComponent(".beepbar").withUnsafeFileSystemRepresentation {
-            $0.flatMap { String(validatingCString: $0) }
-        })
-        let attributes = (Array(path.utf16) + [0]).withUnsafeBufferPointer { GetFileAttributesW($0.baseAddress) }
-        try #require(attributes != DWORD.max)
-        #expect(attributes & DWORD(FILE_ATTRIBUTE_HIDDEN) != 0)
+        try #require(attributes() != DWORD.max)
+        #expect(attributes() & DWORD(FILE_ATTRIBUTE_HIDDEN) != 0)
+    }
+
+    /// A course folder rename moves the exact directory, flushes it, and never replaces an entry.
+    @Test func renamesACourseFolderDurablyWithoutReplacement() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let old = root.appendingPathComponent("Old")
+        try fm.createDirectory(at: old, withIntermediateDirectories: false)
+        try Data([7]).write(to: old.appendingPathComponent("notes.txt"))
+        let taken = root.appendingPathComponent("Taken")
+        try fm.createDirectory(at: taken, withIntermediateDirectories: false)
+
+        let store = try FileStore(root: root)
+        let identity = try await store.topLevelDirectoryIdentity("Old")
+        await #expect(throws: FileStoreError.destinationExists) {
+            try await store.renameTopLevelDirectory(from: "Old", to: "Taken", expectedIdentity: identity)
+        }
+        try await store.renameTopLevelDirectory(from: "Old", to: "New", expectedIdentity: identity)
+        #expect(try await store.topLevelDirectoryIdentity("New") == identity)
+        #expect(try Data(contentsOf: root.appendingPathComponent("New/notes.txt")) == Data([7]))
+        #expect(!fm.fileExists(atPath: old.path))
+        #expect(fm.fileExists(atPath: taken.path))
     }
 
     /// The strict move refuses post-snapshot edits. The explicit preserving move keeps them.

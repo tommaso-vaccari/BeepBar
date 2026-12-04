@@ -87,7 +87,8 @@ enum WindowsHTTPResult {
         case 12029: return URLError(.cannotConnectToHost)
         case 12030, 12031: return URLError(.networkConnectionLost)
         case 12037, 12038, 12044, 12045, 12057, 12157, 12169, 12175: return URLError(.secureConnectionFailed)
-        case 12005, 12006: return URLError(.badURL)
+        // 87: the request was refused before sending (unparsable URL, credentials, fragment).
+        case 87, 12005, 12006: return URLError(.badURL)
         // Malformed or unsupported responses: invalid data, unsupported encoding, oversized or
         // missing headers, WinHTTP's own invalid-response error.
         case 13, 50, 122, 12150, 12152: return URLError(.cannotParseResponse)

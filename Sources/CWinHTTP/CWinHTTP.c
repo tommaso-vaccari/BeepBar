@@ -125,14 +125,14 @@ uint32_t beepbar_http_perform(const char *url, const char *method, const char *h
     if (!url || !method || !cancel || !on_headers || !on_chunk || !timeout_ms || (body_length && !body)) return error;
     if (WaitForSingleObject(cancel->event, 0) == WAIT_OBJECT_0) return ERROR_CANCELLED;
     url_w = wide(url); method_w = wide(method); headers_w = headers ? wide(headers) : NULL;
-    if (!url_w || !method_w || (headers && !headers_w)) { error = ERROR_INVALID_DATA; goto cleanup; }
+    if (!url_w || !method_w || (headers && !headers_w)) { error = ERROR_INVALID_PARAMETER; goto cleanup; }
     URL_COMPONENTSW components = {0};
     components.dwStructSize = sizeof(components);
     components.dwSchemeLength = components.dwHostNameLength = components.dwUrlPathLength = components.dwExtraInfoLength = (DWORD)-1;
     components.dwUserNameLength = components.dwPasswordLength = (DWORD)-1;
     if (!WinHttpCrackUrl(url_w, 0, 0, &components) ||
         (components.nScheme != INTERNET_SCHEME_HTTP && components.nScheme != INTERNET_SCHEME_HTTPS) ||
-        !components.dwHostNameLength || components.dwUserNameLength || components.dwPasswordLength) { error = ERROR_INVALID_DATA; goto cleanup; }
+        !components.dwHostNameLength || components.dwUserNameLength || components.dwPasswordLength) { error = ERROR_INVALID_PARAMETER; goto cleanup; }
     host = copy_part(components.lpszHostName, components.dwHostNameLength);
     size_t path_len = (size_t)components.dwUrlPathLength + components.dwExtraInfoLength;
     path = malloc((path_len + 2) * sizeof(wchar_t));
@@ -141,7 +141,7 @@ uint32_t beepbar_http_perform(const char *url, const char *method, const char *h
     else { path[0] = L'/'; path_len++; }
     if (components.dwExtraInfoLength) memcpy(path + path_len - components.dwExtraInfoLength, components.lpszExtraInfo, components.dwExtraInfoLength * sizeof(wchar_t));
     path[path_len] = 0;
-    if (wcschr(path, L'#')) { error = ERROR_INVALID_DATA; goto cleanup; }
+    if (wcschr(path, L'#')) { error = ERROR_INVALID_PARAMETER; goto cleanup; }
     state.completed = CreateEventW(NULL, FALSE, FALSE, NULL);
     state.closed = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!state.completed || !state.closed) { error = GetLastError(); goto cleanup; }

@@ -53,7 +53,6 @@ int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name
 typedef struct beepbar_ntfs_cursor beepbar_ntfs_cursor;
 beepbar_ntfs_cursor *beepbar_ntfs_cursor_create(void);
 void beepbar_ntfs_cursor_destroy(beepbar_ntfs_cursor *cursor);
-void *beepbar_ntfs_reopen_for_listing(void *directory);
 int32_t beepbar_ntfs_next_entry(beepbar_ntfs_cursor *cursor, void *directory, int32_t files_only,
                                const uint16_t **name, uint16_t *length, uint64_t *id);
 

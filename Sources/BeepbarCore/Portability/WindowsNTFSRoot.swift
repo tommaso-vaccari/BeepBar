@@ -278,7 +278,7 @@ final class WindowsNTFSRoot {
     /// The stage path never holds the user's bytes, unlike after `RENAME_SWAP`, so the recovery
     /// branch that discards a stage equal to the expected copy never runs on Windows.
     func installReplacing(_ artifact: StagedArtifact, at destination: RelativePath,
-                          expectedSHA256: String) throws -> InstallResult {
+                          expectedSHA256: String, afterDisplacing: (() throws -> Void)? = nil) throws -> InstallResult {
         let stage = StageHandle(name: artifact.name, identity: artifact.identity, relativePath: artifact.stagePath)
         let displacedPath = try Self.displacedPath(for: artifact.stagePath)
         return try withStage(stage, mode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { source in
@@ -300,6 +300,8 @@ final class WindowsNTFSRoot {
                 }
                 let installed: Bool
                 do {
+                    // Tests can put another file at the now-free destination before the rename.
+                    try afterDisplacing?()
                     installed = try renameNew(source, to: destination)
                 } catch {
                     _ = try? renameNew(existing, to: destination)

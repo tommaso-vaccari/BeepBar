@@ -240,6 +240,26 @@ struct WindowsReplacementTrashTests {
         }
     }
 
+    @Test func destinationTakenDuringReplacementKeepsBothLocalCopies() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        try fixture.write("annotated", at: path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let ntfs = try WindowsNTFSRoot(fixture.root)
+
+        #expect(throws: FileStoreError.mutationNotDurable) {
+            try ntfs.installReplacing(artifact, at: path, expectedSHA256: digest("annotated")) {
+                try fixture.write("another file", at: path)
+            }
+        }
+
+        #expect(try fixture.read(path) == "another file")
+        #expect(try fixture.read(WindowsNTFSRoot.displacedPath(for: artifact.stagePath)) == "annotated")
+        #expect(try await store.stagedArtifact(at: artifact.stagePath) == artifact)
+    }
+
     /// Restoring never replaces a file that appeared at the destination meanwhile.
     @Test func restoreLeavesAnOccupiedDestinationAlone() async throws {
         let fixture = try Fixture()

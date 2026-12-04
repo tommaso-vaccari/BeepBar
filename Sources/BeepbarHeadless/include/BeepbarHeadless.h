@@ -36,12 +36,14 @@ int32_t beepbar_sync_start(beepbar_sync_t handle);
 int32_t beepbar_sync_state(beepbar_sync_t handle);
 void beepbar_sync_cancel(beepbar_sync_t handle);
 
-/* Called once per run, on a Core thread, after the run has reached a terminal state
-   (`state` is that state; beepbar_sync_state already returns it). Never called from
-   inside a beepbar_* call. The callback must return promptly and must not call any
-   beepbar_* function: hand the event to your own thread (e.g. PostMessageW).
-   Setting replaces the previous observer; NULL clears it. When set_observer or destroy
-   returns, no callback is running or will start, so `context` may be freed. */
+/* Called at most once per run, on a Core thread, after the run has reached a terminal
+   state (`state` is that state; read beepbar_sync_state again for the current one).
+   Callbacks of one handle arrive in run order. Never called from inside a beepbar_*
+   call. The callback must return promptly and must not call any beepbar_* function or
+   wait for the shell's thread: hand the event over asynchronously (PostMessageW, never
+   SendMessageW). Setting replaces the previous observer; NULL clears it. When
+   set_observer returns, the previous observer is not running and will not start again;
+   after destroy, none will. Its `context` may then be freed. */
 typedef void (*beepbar_observer_t)(void *context, int32_t state);
 void beepbar_sync_set_observer(beepbar_sync_t handle, beepbar_observer_t callback,
                                void *context);

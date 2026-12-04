@@ -2,7 +2,7 @@ import CSQLite
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif os(Linux)
 import Glibc
 #endif
 
@@ -74,7 +74,11 @@ public struct RecordingsSeenStore: Sendable {
 
     /// unlink never recursively removes a directory unexpectedly replacing a database file.
     private static func unlinkFile(_ url: URL) throws {
+#if os(Windows)
+        throw SyncDatabaseError.open
+#else
         if unlink(url.path) != 0, errno != ENOENT { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+#endif
     }
 
     /// v1 did not retain the course of each seen ID. Keep its surviving IDs in a small legacy
@@ -327,6 +331,10 @@ public struct RecordingsSeenStore: Sendable {
     }
 
     private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
+#if os(Windows)
+        // Private, no-follow creation requires the Windows filesystem layer (#255).
+        throw SyncDatabaseError.open
+#else
         let folder = try directory()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // SQLite NOFOLLOW checks every path component. Darwin realpath is required here:
@@ -358,6 +366,7 @@ public struct RecordingsSeenStore: Sendable {
         // `RecordingWatchEntry.Completion` raw values or NULL; `blocked` is 0 or 1.
         try run("CREATE TABLE IF NOT EXISTS progress(owner INTEGER, course TEXT, year INTEGER, id TEXT, furthest REAL NOT NULL, completed INTEGER, blocked INTEGER NOT NULL, PRIMARY KEY(owner,course,year,id)) WITHOUT ROWID", [], db: db)
         return try body(db)
+#endif
     }
 
     private func migrate(_ legacy: Legacy, owner: Int, db: OpaquePointer) throws {

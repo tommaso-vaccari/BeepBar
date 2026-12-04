@@ -1,7 +1,18 @@
 import BeepbarCore
 import Foundation
 
+/// C signature of the observer registered with `beepbar_sync_set_observer`.
+public typealias HeadlessObserverCallback = @convention(c) (UnsafeMutableRawPointer?, Int32) -> Void
+
 /// Owns one run; the task retains this object until cancellation or completion.
+///
+/// Two locks with distinct roles (contract in docs/windows-c-api.md):
+/// - `lock` guards `state` and `task` and is never held while foreign code runs, so
+///   `beepbar_sync_state` never waits for a shell callback.
+/// - `observerLock` is held while the observer runs. Replacing or clearing the observer, and
+///   destroying the handle, take it too, so once they return no callback is running or can
+///   start: the shell may free the callback context right after. The callback therefore must
+///   not call back into the API, or it deadlocks on this lock.
 final class HeadlessSync: @unchecked Sendable {
     private static let runs = RunRegistry()
     private let api: WeBeepAPIClient
@@ -10,6 +21,8 @@ final class HeadlessSync: @unchecked Sendable {
     private let lock = NSLock()
     private var state: Int32 = 0
     private var task: Task<Void, Never>?
+    private let observerLock = NSLock()
+    private var observer: (callback: HeadlessObserverCallback, context: UnsafeMutableRawPointer?)?
 
     init(token: String, courseID: Int64, api: WeBeepAPIClient) {
         self.api = api
@@ -42,7 +55,27 @@ final class HeadlessSync: @unchecked Sendable {
 
     func currentState() -> Int32 { lock.lock(); defer { lock.unlock() }; return state }
     func cancel() { lock.lock(); defer { lock.unlock() }; task?.cancel() }
-    private func finish(_ result: Int32) { lock.lock(); defer { lock.unlock() }; state = result; task = nil; Self.runs.release() }
+
+    /// Replaces the observer; `nil` clears it. Returns only when no callback is running.
+    func setObserver(_ callback: HeadlessObserverCallback?, context: UnsafeMutableRawPointer?) {
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        if let callback { observer = (callback: callback, context: context) } else { observer = nil }
+    }
+
+    /// Publishes the terminal state, then notifies the observer outside `lock`, so a shell that
+    /// reads the state after receiving the callback always sees this result.
+    private func finish(_ result: Int32) {
+        lock.lock()
+        state = result
+        task = nil
+        Self.runs.release()
+        lock.unlock()
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        if let observer { observer.callback(observer.context, result) }
+    }
+
     private enum Failure: Error { case courseUnavailable, unsupportedFilesystem }
 }
 
@@ -72,6 +105,10 @@ private func create(_ root: UnsafePointer<CChar>?, _ database: UnsafePointer<CCh
     return Unmanaged.passRetained(HeadlessSync(token: tokenText, courseID: courseID, api: api)).toOpaque()
 }
 
+/// ABI version, `major << 16 | minor`; keep in step with `BEEPBAR_ABI_VERSION` in BeepbarHeadless.h.
+@_cdecl("beepbar_abi_version")
+public func beepbarABIVersion() -> UInt32 { (0 << 16) | 1 }
+
 @_cdecl("beepbar_sync_create")
 public func beepbarSyncCreate(_ root: UnsafePointer<CChar>?, _ database: UnsafePointer<CChar>?, _ token: UnsafePointer<CChar>?, _ courseID: Int64, _ folder: UnsafePointer<CChar>?) -> UnsafeMutableRawPointer? {
 #if os(Windows)
@@ -99,5 +136,16 @@ public func beepbarSyncStart(_ handle: UnsafeMutableRawPointer?) -> Int32 { guar
 public func beepbarSyncState(_ handle: UnsafeMutableRawPointer?) -> Int32 { guard let handle else { return -1 }; return sync(handle).currentState() }
 @_cdecl("beepbar_sync_cancel")
 public func beepbarSyncCancel(_ handle: UnsafeMutableRawPointer?) { if let handle { sync(handle).cancel() } }
+@_cdecl("beepbar_sync_set_observer")
+public func beepbarSyncSetObserver(_ handle: UnsafeMutableRawPointer?, _ callback: HeadlessObserverCallback?, _ context: UnsafeMutableRawPointer?) {
+    if let handle { sync(handle).setObserver(callback, context: context) }
+}
+/// Clears the observer first, so no callback reaches a shell that has already freed its context.
 @_cdecl("beepbar_sync_destroy")
-public func beepbarSyncDestroy(_ handle: UnsafeMutableRawPointer?) { if let handle { sync(handle).cancel(); Unmanaged<HeadlessSync>.fromOpaque(handle).release() } }
+public func beepbarSyncDestroy(_ handle: UnsafeMutableRawPointer?) {
+    guard let handle else { return }
+    let run = sync(handle)
+    run.setObserver(nil, context: nil)
+    run.cancel()
+    Unmanaged<HeadlessSync>.fromOpaque(handle).release()
+}

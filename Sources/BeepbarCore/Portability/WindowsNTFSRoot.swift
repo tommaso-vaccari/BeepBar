@@ -127,6 +127,46 @@ final class WindowsNTFSRoot {
         }
     }
 
+    /// Publish a stage without replacement. Both parent chains stay pinned through the rename.
+    func installNew(_ artifact: StagedArtifact, at destination: RelativePath) throws -> InstallResult {
+        let stage = StageHandle(name: artifact.name, identity: artifact.identity, relativePath: artifact.stagePath)
+        let components = destination.components
+        guard let leaf = components.last else { throw FileStoreError.invalidStage }
+        let name = Array(leaf.utf16)
+        guard RelativePath.isWindowsFilename(leaf[...]), let length = UInt16(exactly: name.count) else {
+            throw FileStoreError.invalidStage
+        }
+
+        return try withStage(stage, mode: Int32(BEEPBAR_NTFS_INSTALL_STAGE)) { source in
+            let size = beepbar_ntfs_size(source)
+            guard size >= 0 else { throw FileStoreError.ioFailure }
+            guard size == artifact.size else { throw FileStoreError.sizeMismatch }
+            guard beepbar_ntfs_flush(source) == 0 else { throw FileStoreError.ioFailure }
+            let rename: (UnsafeMutableRawPointer) throws -> InstallResult = { parent in
+                let status = name.withUnsafeBufferPointer {
+                    beepbar_ntfs_rename_new(source, parent, $0.baseAddress, length)
+                }
+                switch status {
+                case Int32(BEEPBAR_NTFS_OCCUPIED): return .localChanged
+                case Int32(BEEPBAR_NTFS_OK):
+                    // Rename used a write-through NTFS handle. A failed post-rename
+                    // flush leaves the coordinator's journal available for recovery.
+                    guard beepbar_ntfs_flush(source) == 0 else { throw FileStoreError.mutationNotDurable }
+                    return .installedNew
+                default: throw FileStoreError.ioFailure
+                }
+            }
+
+            if components.count == 1 { return try rename(handle) }
+            let parentPath = try RelativePath(internal: components.dropLast().joined(separator: "/"))
+            guard let result = try withEntry(at: parentPath, leafMode: Int32(BEEPBAR_NTFS_ENSURE_DIRECTORY),
+                                             createParents: true, { parent, _ in try rename(parent) }) else {
+                throw FileStoreError.ioFailure
+            }
+            return result
+        }
+    }
+
     func discard(_ stage: StageHandle) throws {
         try withStage(stage, mode: Int32(BEEPBAR_NTFS_DELETE_STAGE)) { handle in
             // Delete the verified handle. Re-resolving a name here could delete a replacement.

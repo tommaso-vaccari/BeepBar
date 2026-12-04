@@ -2,6 +2,8 @@
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>
+#include <stddef.h>
+#include <string.h>
 #include <winternl.h>
 #include <wchar.h>
 #include "CWinFilesystem.h"
@@ -9,6 +11,8 @@
 typedef NTSTATUS (NTAPI *create_file_fn)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
                                         PIO_STATUS_BLOCK, PLARGE_INTEGER, ULONG, ULONG, ULONG,
                                         ULONG, PVOID, ULONG);
+
+typedef NTSTATUS (NTAPI *set_information_fn)(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, ULONG);
 
 typedef union {
     ACL alignment;
@@ -26,6 +30,8 @@ enum {
     nt_open = 1,
     nt_create = 2,
     nt_open_if = 3,
+    nt_rename_information = 10,
+    nt_write_through = 0x2,
     nt_case_insensitive = 0x40,
     nt_dont_reparse = 0x1000,
     nt_synchronous_nonalert = 0x20,
@@ -96,17 +102,24 @@ static BOOL private_stage_security(SECURITY_DESCRIPTOR *security, user_acl *acl,
     return ok;
 }
 
+static BOOL valid_leaf(const uint16_t *name, uint16_t length) {
+    if (length == 0 || length > 255 || name[length - 1] == '.' || name[length - 1] == ' ') {
+        return FALSE;
+    }
+    for (uint16_t i = 0; i < length; ++i) {
+        if (name[i] < 32 || name[i] == ':' || name[i] == '/' || name[i] == '\\') {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
                                int32_t mode,
                                void **child, beepbar_ntfs_identity *identity) {
     *child = NULL;
-    if (length == 0 || length > 255 || name[length - 1] == '.' || name[length - 1] == ' ') {
+    if (!valid_leaf(name, length)) {
         return BEEPBAR_NTFS_IO;
-    }
-    for (uint16_t i = 0; i < length; ++i) {
-        if (name[i] < 32 || name[i] == ':' || name[i] == '/' || name[i] == '\\') {
-            return BEEPBAR_NTFS_IO;
-        }
     }
 
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -137,6 +150,7 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         options |= nt_directory_file;
         if (mode == BEEPBAR_NTFS_ENSURE_DIRECTORY) {
             disposition = nt_open_if;
+            options |= nt_write_through;
         }
     } else if (mode == BEEPBAR_NTFS_READ_CONTENTS) {
         // A writable open or mapping must be rejected before hashing, so a snapshot
@@ -156,6 +170,10 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
             attributes.SecurityDescriptor = &security;
             disposition = nt_create;
         }
+    } else if (mode == BEEPBAR_NTFS_INSTALL_STAGE) {
+        access |= FILE_GENERIC_WRITE | DELETE;
+        options |= nt_non_directory_file | nt_write_through;
+        sharing = FILE_SHARE_READ;
     } else if (mode == BEEPBAR_NTFS_DELETE_STAGE) {
         access |= DELETE;
         options |= nt_non_directory_file;
@@ -229,4 +247,35 @@ int32_t beepbar_ntfs_download_descriptor(void *handle) {
 int64_t beepbar_ntfs_size(void *handle) {
     LARGE_INTEGER size;
     return GetFileSizeEx(handle, &size) ? size.QuadPart : -1;
+}
+
+int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name, uint16_t length) {
+    if (!valid_leaf(name, length)) {
+        return BEEPBAR_NTFS_IO;
+    }
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    set_information_fn set_information = ntdll ?
+        (set_information_fn)GetProcAddress(ntdll, "NtSetInformationFile") : NULL;
+    if (!set_information) {
+        return BEEPBAR_NTFS_IO;
+    }
+
+    union {
+        FILE_RENAME_INFO info;
+        BYTE bytes[offsetof(FILE_RENAME_INFO, FileName) + 255 * sizeof(WCHAR)];
+    } rename = {0};
+    rename.info.RootDirectory = parent;
+    rename.info.FileNameLength = length * sizeof(WCHAR);
+    memcpy(rename.bytes + offsetof(FILE_RENAME_INFO, FileName), name, rename.info.FileNameLength);
+    IO_STATUS_BLOCK result;
+    size_t information_size = offsetof(FILE_RENAME_INFO, FileName) + rename.info.FileNameLength;
+    if (information_size < sizeof(rename.info)) {
+        information_size = sizeof(rename.info);
+    }
+    NTSTATUS status = set_information(source, &result, &rename, (ULONG)information_size,
+                                       nt_rename_information);
+    if ((uint32_t)status == 0xc0000035) {
+        return BEEPBAR_NTFS_OCCUPIED;
+    }
+    return status < 0 ? BEEPBAR_NTFS_IO : BEEPBAR_NTFS_OK;
 }

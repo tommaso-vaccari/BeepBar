@@ -67,6 +67,15 @@ nonisolated enum ComponentMetrics {
     static let histogramBar = ComponentDimensions(radius: 2)
     static let pie = ComponentDimensions(width: 18, height: 18)
     static let dot = ComponentDimensions(width: 6, height: 6)
+    /// .cdot: the course-colour dot before a file's course name.
+    static let courseDot = ComponentDimensions(width: 8, height: 8)
+    /// .home gap 12 (the three panes), .hcards gap 10 (the cards), .pca .th 34 pt with a 9 pt radius.
+    static let homeGap: CGFloat = 12
+    /// .home columns 2fr / 3fr (the 40 / 60 split) and .hright rows 1.2fr / 1fr.
+    static let homeColumns: (left: CGFloat, right: CGFloat) = (2, 3)
+    static let homeRows: (top: CGFloat, bottom: CGFloat) = (1.2, 1)
+    static let homeCardGap: CGFloat = 10
+    static let cardTile = ComponentDimensions(width: 34, height: 34, radius: 9)
     static let cta = ComponentDimensions(height: 32, radius: 16, gap: 8)
     static let mark = ComponentDimensions(height: 32, radius: 16, gap: 5, font: 12)
     static let option = ComponentDimensions(radius: 10, horizontal: 12, vertical: 8, gap: 1)

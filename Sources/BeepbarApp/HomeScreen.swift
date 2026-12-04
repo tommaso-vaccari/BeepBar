@@ -1,14 +1,451 @@
-import SwiftUI
 import BeepbarCore
+import SwiftUI
 
-/// Slice 3a (issue #337 skeleton): Home. Until 3a lands it is today's course table (`HomePage`):
-/// every course, the switch that syncs it, its folder and the «Da risolvere» banner, so nothing
-/// that page offers today goes missing behind the new sidebar.
+/// What Home reads and does, as closures, so the same page runs on the live controllers and on
+/// the harness's sample (`HomeSample`, DEBUG) without a second view.
+@MainActor struct HomeSource {
+    var courses: () -> [HomeCourseInput]
+    var toResolve: () -> Int
+    var setDone: (HomeLesson, Bool) -> Void
+    var scope: () -> HomeMarkCoordinator.Scope?
+    var play: (HomeLesson) -> Void
+    var toggleWatchlist: (HomeLesson) -> Void
+}
+
+/// Home (issue #338, slice 3a): «I tuoi corsi» at 40 % and, at 60 %, «Da guardare» over «Nuovi
+/// materiali» (`.home`, `.hright` in app.css). Everything shown is already in memory (the synced
+/// course list, the last sync summary, the loaded lesson lists and watch progress): drawing Home
+/// starts no network request and no disk read, and an empty list says why instead of leaving the
+/// pane blank.
+///
+/// Where today's Home features went (nothing was removed):
+/// - the course table with the sync switches, the folders, the automatic-sync menu, sign-in and
+///   «Abbandona spostamento»: the full table, now «Tutti i corsi ›» in the header of «I tuoi
+///   corsi» and the sidebar's «Non sincronizzati» rows (`ShellPage.unsynced`, `HomePage`), until
+///   slice 3g moves them to the course list;
+/// - a state that needs the user (signed out, a data-saver pause, an interrupted folder move)
+///   shows as a quiet row above the cards and leads to that table.
 struct HomeScreen: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     let open: (ShellRoute) -> Void
+    /// Opens the «Da link Webex» sheet (⌘N); `nil` where the shell offers none.
+    var addLesson: (() -> Void)?
+    var source: HomeSource?
+
+    /// The live controllers, or in a debug build the harness's sample (`HomeSample.active`, set
+    /// only by `--shell-preview`, so the real app never has one).
+    private var resolvedSource: HomeSource {
+        if let source { return source }
+#if DEBUG
+        if let sample = HomeSample.active { return sample.source }
+#endif
+        return HomeLive.source(authentication)
+    }
 
     var body: some View {
-        HomePage(authentication: authentication, open: open)
+        HomeContent(authentication: authentication, recordings: authentication.recordings, watchProgress: authentication.recordings.watchProgress,
+                    open: open, addLesson: addLesson, source: resolvedSource)
+    }
+}
+
+/// The controllers mapped onto `HomeCourseInput`s. Reads only memory.
+@MainActor enum HomeLive {
+    static func source(_ authentication: WeBeepAuthenticationController) -> HomeSource {
+        let recordings = authentication.recordings
+        return HomeSource(
+            courses: { courses(authentication) },
+            toResolve: { ShellLiveState.pendingChoices(authentication) },
+            setDone: { lesson, done in if let recording = lesson.recording { recordings.setDone(recording, done) } },
+            scope: {
+                guard recordings.isEnabled, recordings.canEditProgress, let owner = recordings.manualLessonOwner else { return nil }
+                return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id)
+            },
+            play: { lesson in if let recording = lesson.recording { recordings.play(recording) } },
+            toggleWatchlist: { lesson in
+                guard let recording = lesson.recording else { return }
+                let name = authentication.courses.first { $0.id == lesson.courseID }.map(RecordingsPresentation.courseName) ?? ""
+                recordings.toggleWatchlist(recording, courseName: name)
+            })
+    }
+
+    static func courses(_ authentication: WeBeepAuthenticationController) -> [HomeCourseInput] {
+        let recordings = authentication.recordings
+        let links = ShellLiveState.groups(authentication).synced
+        let values = RecordingsPresentation.WatchValues(recordings.watchProgress, canEdit: recordings.canEditProgress)
+        let needsSignIn: Bool = { if case .needsSignIn = recordings.access { true } else { false } }()
+        let added = authentication.lastSyncSummary.map { summary in
+            (at: summary.completedAt, perCourse: Dictionary(summary.perCourse.map { ($0.courseID, $0.items) }, uniquingKeysWith: +))
+        }
+        return links.map { link in
+            var input = HomeCourseInput(link: link)
+            input.needsPlaySignIn = recordings.isEnabled && needsSignIn
+            if let added {
+                // The sync summary names the file and the course, not a folder or a time of its
+                // own: every new file carries the sync's completion time.
+                input.newFiles = (added.perCourse[link.id] ?? []).filter { $0.kind == .added }.map {
+                    HomeFile(id: "\(link.id)/\($0.id)", name: $0.name, courseID: link.id, when: added.at, isNew: true)
+                }
+            }
+            guard recordings.isEnabled, let course = authentication.courses.first(where: { $0.id == link.id }),
+                  let key = RecmanCourseKey(course: course), let list = recordings.listing(for: key)?.recordings else { return input }
+            let numbers = RecmanPresentation.numbers(list)
+            input.lessons = list.map { recording in
+                let row = values.row(for: recording)
+                return HomeLesson(
+                    id: RecordingsStudyState.identity(recording), courseID: link.id, number: numbers[recording.id] ?? 0,
+                    title: RecmanPresentation.title(recording), date: recording.recordedAt,
+                    minutes: RecmanPresentation.minutes(recording.duration), fraction: row.fraction, isDone: row.completed,
+                    isNew: recordings.isNew(recording), canEdit: row.known && row.canEdit && !row.pending,
+                    inWatchlist: recordings.study.contains(recording), recording: recording)
+            }
+            return input
+        }
+    }
+}
+
+private struct HomeContent: View {
+    @ObservedObject var authentication: WeBeepAuthenticationController
+    @ObservedObject var recordings: RecordingsController
+    /// Observed on its own: a tick or a saved mark redraws Home through it, not through the
+    /// controller (which would redraw on every playback publication).
+    @ObservedObject var watchProgress: RecordingsWatchProgressModel
+    let open: (ShellRoute) -> Void
+    let addLesson: (() -> Void)?
+    let source: HomeSource
+    @StateObject private var marks: HomeMarkCoordinator
+
+    init(authentication: WeBeepAuthenticationController, recordings: RecordingsController, watchProgress: RecordingsWatchProgressModel,
+         open: @escaping (ShellRoute) -> Void, addLesson: (() -> Void)?, source: HomeSource) {
+        self.authentication = authentication
+        self.recordings = recordings
+        self.watchProgress = watchProgress
+        self.open = open
+        self.addLesson = addLesson
+        self.source = source
+        _marks = StateObject(wrappedValue: HomeMarkCoordinator(setDone: source.setDone, scope: source.scope))
+    }
+
+    var body: some View {
+        let model = HomeModel.make(courses: source.courses(), toResolve: source.toResolve())
+        GeometryReader { proxy in
+            let gap = ComponentMetrics.homeGap
+            let columns = ComponentMetrics.homeColumns
+            let left = (proxy.size.width - gap) * columns.left / (columns.left + columns.right)
+            HStack(alignment: .top, spacing: gap) {
+                coursesPane(model).frame(width: left)
+                // `.hright`: two rows, 1.2fr over 1fr.
+                let rows = ComponentMetrics.homeRows
+                let top = (proxy.size.height - gap) * rows.top / (rows.top + rows.bottom)
+                VStack(spacing: gap) {
+                    lessonsPane(model).frame(height: top)
+                    filesPane(model).frame(maxHeight: .infinity)
+                }
+            }
+        }
+        .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
+        .overlay(alignment: .bottom) {
+            if let mark = marks.last {
+                UndoBanner(text: HomeMarkCoordinator.bannerText(mark)) { marks.undo() }
+                    .padding(.bottom, ComponentMetrics.homeGap * 2)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(BeepbarStyle.Motion.control, value: marks.last)
+#if DEBUG
+        .task {
+            // The AppMarked board: NAML's lesson in progress marked as done, banner showing.
+            guard let sample = HomeSample.active, sample.marksOnAppear, marks.last == nil,
+                  let lesson = source.courses().first(where: { $0.link.id == sample.autoMarkCourse })?.lessons.first(where: { $0.fraction > 0 && !$0.isDone })
+            else { return }
+            marks.mark(lesson)
+        }
+#endif
+        // ⌘Z takes back the last «In aula». A hidden button, present only while there is
+        // something to undo, so ⌘Z is left to the text fields and the rest of the window otherwise.
+        .background {
+            if marks.canUndo {
+                Button("") { marks.undo() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
+            }
+        }
+    }
+
+    // MARK: I tuoi corsi
+
+    private func coursesPane(_ model: HomeModel) -> some View {
+        pane {
+            ComponentPaneHeader(title: tr("I tuoi corsi", "Your courses"), note: model.summary) {
+                ComponentLink(title: tr("Tutti i corsi ›", "All courses ›")) { open(HomeTarget.allCourses.route) }
+            }
+            ScrollView {
+                VStack(spacing: ComponentMetrics.homeCardGap) {
+                    ForEach(attention, id: \.title) { row in
+                        ComponentCalmRow(title: row.title, detail: row.detail, actionTitle: row.action) { open(HomeTarget.allCourses.route) }
+                    }
+                    if model.cards.isEmpty {
+                        emptyNote(authentication.accountState == .connected
+                                  ? tr("Nessun corso sincronizzato. Scegli quali sincronizzare da «Tutti i corsi».", "No synced courses. Choose which to sync in «All courses».")
+                                  : tr("Accedi a WeBeep per vedere i tuoi corsi.", "Sign in to WeBeep to see your courses."))
+                    }
+                    ForEach(model.cards) { card in
+                        HomeCardView(card: card, marks: marks, play: source.play, open: { open($0.route) })
+                    }
+                }.padding(.horizontal, 4).padding(.bottom, 4)
+            }
+        }
+    }
+
+    /// The quiet rows for what needs the user, each leading to the full course table where the
+    /// control lives (sign-in, the data-saver explanation, «Abbandona spostamento»).
+    private var attention: [(title: String, detail: String, action: String)] {
+        var rows: [(String, String, String)] = []
+        if authentication.accountState != .connected, !authentication.courses.isEmpty || authentication.hasStoredCredential == false {
+            rows.append((tr("Non hai effettuato l'accesso", "You are signed out"), tr("accedi per sincronizzare", "sign in to sync"), tr("Accedi", "Sign in")))
+        }
+        if let pause = authentication.visibleDataSaverPause {
+            rows.append((pause.title, pause.detail, ""))
+        }
+        if authentication.recoveryBlocked && authentication.hasPendingModuleMoves {
+            rows.append((tr("Spostamento interrotto", "Move interrupted"), tr("le cartelle non sono state riorganizzate", "folders were not reorganised"), tr("Gestisci", "Manage")))
+        }
+        return rows
+    }
+
+    // MARK: Da guardare
+
+    private func lessonsPane(_ model: HomeModel) -> some View {
+        pane {
+            ComponentPaneHeader(title: tr("Da guardare", "To watch"), note: tr("dalla più recente", "newest first")) {
+                if let addLesson, recordings.canAddManualLesson {
+                    ComponentButton(title: tr("Da link Webex", "From Webex link"), systemImage: "plus", action: addLesson)
+                }
+            }
+            ScrollView {
+                VStack(spacing: 0) {
+                    if model.lessonRows.isEmpty {
+                        emptyNote(recordings.isEnabled
+                                  ? tr("Nessuna lezione da guardare.", "Nothing left to watch.")
+                                  : tr("Le registrazioni sono disattivate nelle Impostazioni.", "Recordings are off in Settings."))
+                    }
+                    ForEach(model.lessonRows) { row in
+                        LessonRow(model: lessonModel(row), isInWatchlist: row.lesson.inWatchlist,
+                                  play: { source.play(row.lesson) },
+                                  toggleDone: { source.setDone(row.lesson, !row.lesson.isDone) },
+                                  toggleWatchlist: { source.toggleWatchlist(row.lesson) })
+                    }
+                    if model.moreLessons > 0 {
+                        ComponentGroupHeader(title: model.moreLessonsNote, note: "", compact: true)
+                            .overlay(alignment: .trailing) {
+                                ComponentLink(title: tr("Watchlist ›", "Watchlist ›")) { open(HomeTarget.watchlist.route) }.padding(.trailing, 8)
+                            }
+                    }
+                }.padding(.horizontal, 8).padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func lessonModel(_ row: HomeLessonRow) -> LessonRowModel {
+        let lesson = row.lesson
+        return LessonRowModel(
+            id: lesson.id, title: lesson.rowTitle,
+            subtitle: (lesson.isNew ? tr("Nuova · ", "New · ") : "") + HomeFormat.day(lesson.date), courseAbbreviation: row.link.abbreviation,
+            hueIndex: row.link.hueIndex, isDone: lesson.isDone, isNew: lesson.isNew,
+            progress: lesson.fraction > 0 && !lesson.isDone ? lesson.fraction : nil,
+            meta: HomeFormat.lessonMeta(lesson))
+    }
+
+    // MARK: Nuovi materiali
+
+    private func filesPane(_ model: HomeModel) -> some View {
+        pane {
+            ComponentPaneHeader(title: tr("Nuovi materiali", "New materials"), note: model.filesNote) {
+                ComponentLink(title: tr("Tutte le novità ›", "All news ›")) { open(HomeTarget.news.route) }
+            }
+            ScrollView {
+                VStack(spacing: 0) {
+                    if model.toResolve > 0 {
+                        ComponentCalmRow(title: tr("\(model.toResolve) file da risolvere", englishCount(model.toResolve, "file to resolve", "files to resolve")),
+                                         detail: tr("· scegli cosa tenere", "· choose what to keep")) { open(HomeTarget.toResolve.route) }
+                            .padding(.bottom, 6)
+                    }
+                    if model.fileRows.isEmpty && model.toResolve == 0 {
+                        emptyNote(tr("Nessun file nuovo dall'ultima sincronizzazione.", "No new files since the last sync."))
+                    }
+                    ForEach(model.fileRows, id: \.file.id) { entry in
+                        HomeFileRow(file: entry.file, link: entry.link)
+                    }
+                }.padding(.horizontal, 8).padding(.bottom, 8)
+            }
+        }
+    }
+
+    // MARK: Pieces
+
+    private func pane<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ComponentSurface {
+            VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.pane.radius))
+    }
+
+    private func emptyNote(_ text: String) -> some View {
+        Text(text).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 12)
+    }
+}
+
+/// Dates and times as Home writes them.
+nonisolated enum HomeFormat {
+    /// The name on a card: the full name while it fits, else the abbreviation. The mockup has a
+    /// per-course short name (`short`: «NAML», «Parallel Computing») that Moodle does not give.
+    static func courseTitle(_ link: ShellCourseLink) -> String {
+        link.name.count <= 24 || link.abbreviation.isEmpty ? link.name : link.abbreviation
+    }
+
+    /// «ven 27 nov», in the app's language.
+    static func day(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale).weekday(.abbreviated).day().month(.abbreviated))
+    }
+
+    /// «1 h 36», «45 min» (the mockup's `hm`).
+    static func hm(_ minutes: Int) -> String {
+        let h = minutes / 60, m = minutes % 60
+        return h > 0 ? "\(h) h \(m < 10 ? "0" : "")\(m)" : "\(m) min"
+    }
+
+    /// A lesson's right-hand text: its length, or what is left of one in progress.
+    static func lessonMeta(_ lesson: HomeLesson) -> String {
+        guard let minutes = lesson.minutes else { return "" }
+        guard lesson.fraction > 0, !lesson.isDone else { return hm(minutes) }
+        return tr("\(hm(Int((Double(minutes) * (1 - lesson.fraction)).rounded()))) rimasti", "\(hm(Int((Double(minutes) * (1 - lesson.fraction)).rounded()))) left")
+    }
+
+    /// «oggi 10:41», «ieri 18:20», else the day.
+    static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let time = date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale).hour(.defaultDigits(amPM: .omitted)).minute())
+        if calendar.isDate(date, inSameDayAs: now) { return tr("oggi \(time)", "today \(time)") }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return tr("ieri \(time)", "yesterday \(time)") }
+        return day(date)
+    }
+}
+
+/// One course card (`.pcard`): tile and name, the new-lessons chip, the histogram with its status
+/// word and the file chip, then the next lesson with «In aula».
+private struct HomeCardView: View {
+    let card: HomeCard
+    @ObservedObject var marks: HomeMarkCoordinator
+    let play: (HomeLesson) -> Void
+    let open: (HomeTarget) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        let hue = CoursePalette.hues[card.link.hueIndex]
+        let wash = hue.tileWash(for: scheme)
+        let shape = RoundedRectangle(cornerRadius: ComponentMetrics.card.radius, style: .continuous)
+        VStack(alignment: .leading, spacing: ComponentMetrics.card.gap) {
+            Button { open(.course(card.link.id)) } label: { header }
+                .buttonStyle(.plain)
+                .help(tr("Apri il corso in BeepBar", "Open the course in BeepBar"))
+                .accessibilityLabel(tr("Apri \(card.link.abbreviation) in BeepBar", "Open \(card.link.abbreviation) in BeepBar"))
+            if card.hasLessons {
+                HStack(spacing: 10) {
+                    ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(tr("\(card.doneCount) di \(card.total) lezioni fatte", "\(card.doneCount) of \(card.total) lessons done"))
+                    StatusIndicator(status: card.status)
+                    if card.newFiles > 0 { ComponentMaterialChips(newLessons: 0, files: card.newFiles) { open(.news) } }
+                }.frame(minHeight: ComponentMetrics.histogram.height)
+            } else if let name = card.lastFileName {
+                HStack(spacing: 10) {
+                    Text(tr("Ultimo: \(name)", "Latest: \(name)")).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
+                        .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                    Spacer(minLength: 0)
+                    ComponentMaterialChips(newLessons: 0, files: card.newFiles) { open(.news) }
+                }
+            }
+            actions
+        }
+        .padding(ComponentMetrics.card.padding)
+        .background {
+            shape.fill((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color)
+            shape.fill(LinearGradient(colors: [wash.0.color, wash.1.color], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .hairlineRing(cornerRadius: ComponentMetrics.card.radius)
+        .onHover { hovering = $0 }
+        .animation(BeepbarStyle.Motion.control, value: hovering)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            CourseTileIcon(abbreviation: card.link.abbreviation, hueIndex: card.link.hueIndex, size: ComponentMetrics.cardTile.width,
+                           cornerRadius: ComponentMetrics.cardTile.radius)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(HomeFormat.courseTitle(card.link)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1)
+                Text(card.meta).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if card.newLessons > 0 { ComponentMaterialChips(newLessons: card.newLessons, files: 0) }
+            Image(systemName: "chevron.right").font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+        }
+        .frame(height: ComponentMetrics.cardTile.height)
+        .contentShape(Rectangle())
+    }
+
+    /// The card's last row: play and «In aula», «Tutte fatte», or the quiet «Niente di nuovo».
+    @ViewBuilder private var actions: some View {
+        let undoable = marks.last.flatMap { $0.lesson.courseID == card.link.id ? $0 : nil }
+        HStack(spacing: 6) {
+            if !card.hasLessons {
+                ComponentDoneSummary(title: card.newFiles == 0 ? tr("Niente di nuovo", "Nothing new") : card.meta, muted: true)
+                Spacer(minLength: 0)
+            } else if card.toWatch == 0 {
+                ComponentDoneSummary(title: card.doneText)
+                Spacer(minLength: 0)
+            } else if let next = card.next {
+                ComponentPlayButton(title: card.needsPlaySignIn ? tr("Accedi con Polimi per riprodurre", "Sign in with Polimi to play") : (card.nextTitle ?? ""),
+                                    detail: card.needsPlaySignIn ? "" : (next.fraction > 0 ? "\(Int((next.fraction * 100).rounded()))%" : next.minutes.map(HomeFormat.hm) ?? ""),
+                                    hueIndex: card.link.hueIndex, loginRequired: card.needsPlaySignIn) { if !card.needsPlaySignIn { play(next) } }
+                    .accessibilityLabel(next.fraction > 0 ? tr("Riprendi \(next.title)", "Resume \(next.title)") : tr("Inizia \(next.title)", "Start \(next.title)"))
+            }
+            if undoable != nil {
+                ComponentMarkButton(undo: true) { marks.undo() }
+                    .accessibilityLabel(tr("Annulla l'ultima lezione segnata come fatta", "Undo the last lesson marked as done"))
+            } else if let target = card.markTarget, target.canEdit, card.toWatch > 0 {
+                ComponentMarkButton { marks.mark(target) }
+                    .help(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
+                    .accessibilityLabel(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
+            }
+        }
+    }
+}
+
+/// A file of «Nuovi materiali» (`.frow` on Home): glyph, name with the course dot and
+/// abbreviation under it, the «Nuovo» pill and the time.
+private struct HomeFileRow: View {
+    let file: HomeFile
+    let link: ShellCourseLink
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: ComponentMetrics.row.gap) {
+            ComponentFileIcon(fileExtension: file.fileExtension)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(file.name).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, file.isNew ? .bold : .medium)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Circle().fill(CoursePalette.hues[link.hueIndex].solid(for: scheme).color)
+                        .frame(width: ComponentMetrics.courseDot.width, height: ComponentMetrics.courseDot.height)
+                    Text(file.folder.map { "\(link.abbreviation) · \($0)" } ?? link.abbreviation).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if file.isNew { Pill(text: tr("Nuovo", "New"), style: .new) }
+            Text(HomeFormat.when(file.when)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+        }
+        .foregroundStyle(BeepbarStyle.Tokens.label.color)
+        .padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)
+        .background((hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color, in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
     }
 }

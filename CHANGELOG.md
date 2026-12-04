@@ -16,6 +16,8 @@
 
 ### Improved
 
+- Home now shows a card for each synced course with the lessons and hours still to watch, a bar per lesson, the next lesson to play and “In aula” (“In class”) to mark the latest lesson as done, with “Annulla” (“Undo”) or ⌘Z to take it back. Beside the cards, “Da guardare” (“To watch”) lists the most recent lessons and “Nuovi materiali” (“New materials”) the new files, with a shortcut to the files to resolve. The full course list with the sync switches is under “Tutti i corsi ›” (“All courses ›”).
+
 - Attività (Activity) shows conflicts and files moved or removed online under “Da risolvere” (“To resolve”). Use ⌘1–⌘3 for Courses, Activity and Watchlist, respectively. Watchlist is available when Recordings is enabled.
 
 - The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.

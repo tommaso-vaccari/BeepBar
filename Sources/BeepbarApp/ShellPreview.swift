@@ -59,6 +59,9 @@ import BeepbarCore
     static func start(_ authentication: WeBeepAuthenticationController) -> Bool {
         guard arguments.contains("--shell-preview") else { return false }
         let dark = value("gallery-scheme") == "dark"
+        // Home's prototype sample (no Polimi session here); `--home-marked` marks NAML's lesson in
+        // progress once, for the AppMarked board.
+        HomeSample.start(marked: arguments.contains("--home-marked"))
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         if arguments.contains("--menus") {
             showMenus(authentication)
@@ -135,7 +138,8 @@ import BeepbarCore
     }
 
     /// The window's content as a board shows it: the shell on `page` at the `.win` size.
-    static func board(_ page: ShellPage, shortcuts: Bool = false) -> some View {
+    static func board(_ page: ShellPage, shortcuts: Bool = false, homeMarked: Bool = false) -> some View {
+        HomeSample.start(marked: homeMarked)
         let controller = sampleController()
         let router = ShellRouter()
         router.go(page)
@@ -155,6 +159,8 @@ import BeepbarCore
 // the Release build has none of this. The harness (`--shell-preview`) stays the screenshot source.
 #Preview("AppHome") { ShellPreview.board(.home).preferredColorScheme(.light) }
 #Preview("AppHomeDark") { ShellPreview.board(.home).preferredColorScheme(.dark) }
+#Preview("AppMarked") { ShellPreview.board(.home, homeMarked: true).preferredColorScheme(.light) }
+#Preview("AppMarkedDark") { ShellPreview.board(.home, homeMarked: true).preferredColorScheme(.dark) }
 #Preview("AppCourse") { ShellPreview.board(.course(101)).preferredColorScheme(.light) }
 #Preview("AppCourseDark") { ShellPreview.board(.course(101)).preferredColorScheme(.dark) }
 #Preview("AppMenuLesson") { ShellPreview.menuBoard(.lesson).preferredColorScheme(.light) }

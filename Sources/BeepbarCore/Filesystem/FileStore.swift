@@ -480,6 +480,7 @@ public actor FileStore {
         guard try Self.identity(of: namedStaging) == Self.identity(of: staging) else { throw FileStoreError.localChanged }
         let location: URL?
         do { location = try trash(stagingURL.appending(path: name, directoryHint: .notDirectory)) }
+        catch FileStoreError.unsupported { throw FileStoreError.unsupported }
         catch { throw FileStoreError.ioFailure }
         var current = stat()
         guard try sha256(of: source, checksCancellation: false) == expected.sha256,
@@ -566,6 +567,7 @@ public actor FileStore {
               Int64(current.st_dev) == identity.device, UInt64(current.st_ino) == identity.inode else { throw FileStoreError.localChanged }
         let location: URL?
         do { location = try trash(url) }
+        catch FileStoreError.unsupported { throw FileStoreError.unsupported }
         catch { throw FileStoreError.ioFailure }
         var after = stat()
         if fstatat(parent, name, &after, AT_SYMLINK_NOFOLLOW) == 0,
@@ -1288,7 +1290,9 @@ extension FileStore {
     public static let defaultLocatingTrash: @Sendable (URL) throws -> URL? = {
 #if canImport(Darwin)
         var resulting: NSURL?
-        try FileManager.default.trashItem(at: $0, resultingItemURL: &resulting)
+        do { try FileManager.default.trashItem(at: $0, resultingItemURL: &resulting) }
+        // A volume without Trash: the item is left where it is (sync rules §2.1).
+        catch CocoaError.featureUnsupported { throw FileStoreError.unsupported }
         return resulting as URL?
 #else
         let trash = FileManager.default.temporaryDirectory.appending(path: "beepbar-trash-\(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)

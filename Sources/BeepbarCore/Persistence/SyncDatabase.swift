@@ -953,6 +953,14 @@ public actor SyncDatabase {
         guard !updated.isEmpty || !notified.isEmpty || !transferred.isEmpty || !forgotten.isEmpty else { return }
         try execute("BEGIN IMMEDIATE")
         do {
+            for (old, new) in transferred.sorted(by: { $0.key < $1.key }) {
+                try withStatement("UPDATE excluded_items SET remote_id = ? WHERE root_id = ? AND remote_id = ?") { statement in
+                    try bind(new, to: statement, index: 1)
+                    try bind(rootID.uuidString, to: statement, index: 2); try bind(old, to: statement, index: 3)
+                    try stepDone(statement)
+                }
+            }
+            for remoteID in forgotten.sorted() { try deleteRows("excluded_items", rootID: rootID, remoteID: remoteID) }
             for (remoteID, revision) in updated.sorted(by: { $0.key < $1.key }) {
                 try withStatement("UPDATE excluded_items SET latest_remote_revision = ?, remote_updated_at = ? WHERE root_id = ? AND remote_id = ?") { statement in
                     try bind(revision, to: statement, index: 1); sqlite3_bind_double(statement, 2, date.timeIntervalSince1970)
@@ -967,14 +975,6 @@ public actor SyncDatabase {
                     try stepDone(statement)
                 }
             }
-            for (old, new) in transferred.sorted(by: { $0.key < $1.key }) {
-                try withStatement("UPDATE excluded_items SET remote_id = ? WHERE root_id = ? AND remote_id = ?") { statement in
-                    try bind(new, to: statement, index: 1)
-                    try bind(rootID.uuidString, to: statement, index: 2); try bind(old, to: statement, index: 3)
-                    try stepDone(statement)
-                }
-            }
-            for remoteID in forgotten.sorted() { try deleteRows("excluded_items", rootID: rootID, remoteID: remoteID) }
             try execute("COMMIT")
         } catch { try? execute("ROLLBACK"); throw error }
     }
@@ -1142,12 +1142,19 @@ public actor SyncDatabase {
 
     /// Turns every course of the root off, keeping folders and directory identities. Used when the
     /// account moves to another Moodle site: course ids are only unique within one site, so the old
-    /// site's selection must never be read as a selection of the new site's courses.
+    /// site's selection must never be read as a selection of the new site's courses. The files
+    /// moved to the Trash go with that site's data too (sync rules §2.2): their ids are the old
+    /// site's.
     public func disableAllScopes(rootID: UUID) throws {
-        try withStatement("UPDATE sync_scopes SET enabled = 0 WHERE root_id = ?") { statement in
-            try bind(rootID.uuidString, to: statement, index: 1)
-            try stepDone(statement)
-        }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try withStatement("UPDATE sync_scopes SET enabled = 0 WHERE root_id = ?") { statement in
+                try bind(rootID.uuidString, to: statement, index: 1)
+                try stepDone(statement)
+            }
+            try forgetExclusions(rootID: rootID)
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
     }
 
     private static let scopeColumns = "course_id, display_name, local_folder, enabled, managed_directory, directory_device, directory_inode"

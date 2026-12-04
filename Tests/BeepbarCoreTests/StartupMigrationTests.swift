@@ -178,13 +178,13 @@ struct StartupMigrationTests {
         #expect(first.report == RecoveryReport())
         #expect(try fixture.partialRowCount() == 0)
         // The repair's UPDATE is the only statement that touches rows: the versions are
-        // re-inserted (8 rows) and the rest is DDL, which `total_changes` does not count.
-        #expect(first.written.rowChanges == 40 + 8)
+        // re-inserted (9 rows) and the rest is DDL, which `total_changes` does not count.
+        #expect(first.written.rowChanges == 40 + 9)
         #expect(first.written.pagesWritten > 0)
         #expect(first.written.commits == 2)
         let raw = try RawSQLite(url: fixture.databaseURL)
         #expect(try raw.query("SELECT count(*) FROM sqlite_master WHERE name IN ('detached_items', 'remote_changes', 'pending_remote_moves', 'items_root_course_module')") == ["4"])
-        #expect(try raw.query("SELECT count(*) FROM schema_migrations") == ["8"])
+        #expect(try raw.query("SELECT count(*) FROM schema_migrations") == ["9"])
         #expect(try raw.query("SELECT count(*) FROM items WHERE course_id IS NULL") == ["7540"])
 
         var later: [Launch] = []
@@ -244,14 +244,14 @@ struct StartupMigrationTests {
 
         let first = try await launch(fixture)
         #expect(first.report == RecoveryReport())
-        // Only the five versions the old release never recorded are rows; the rest is DDL.
-        #expect(first.written.rowChanges == 5)
+        // Only the six versions the old release never recorded are rows; the rest is DDL.
+        #expect(first.written.rowChanges == 6)
         #expect(first.written.commits == 2)
         let raw = try RawSQLite(url: fixture.databaseURL)
         let columns = Set(try raw.query("SELECT name FROM pragma_table_info('items')"))
         #expect(columns.isSuperset(of: ["course_id", "module_id", "placement_section", "placement_module", "placement_single"]))
         #expect(try raw.query("SELECT count(*) FROM sqlite_master WHERE name IN ('detached_items', 'remote_changes', 'pending_remote_moves', 'items_root_course_module')") == ["4"])
-        #expect(try raw.query("SELECT count(*) FROM schema_migrations") == ["8"])
+        #expect(try raw.query("SELECT count(*) FROM schema_migrations") == ["9"])
         #expect(try raw.query("SELECT count(*) FROM items WHERE course_id IS NULL AND module_id IS NULL AND base_sha256 = '\(String(repeating: "a", count: 64))' AND relative_path LIKE 'Corso %/%.pdf'") == ["15000"])
 
         var later: [Launch] = []

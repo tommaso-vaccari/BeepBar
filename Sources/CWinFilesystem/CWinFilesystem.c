@@ -85,7 +85,10 @@ void beepbar_ntfs_close(void *handle) {
 
 // Set a protected DACL at creation, before stage bytes can be written. The current
 // process user is explicit, including when an elevated token defaults to a group owner.
-static BOOL private_stage_security(SECURITY_DESCRIPTOR *security, user_acl *acl, user_sid *owner) {
+// A private folder passes its single entry on: files other code creates in it (SQLite's
+// journal next to a private database) are user-only too, as SQLite gives them the database's
+// mode on POSIX.
+static BOOL private_security(SECURITY_DESCRIPTOR *security, user_acl *acl, user_sid *owner, BOOL inherit) {
     HANDLE token;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
         return FALSE;
@@ -97,7 +100,9 @@ static BOOL private_stage_security(SECURITY_DESCRIPTOR *security, user_acl *acl,
     BOOL ok = user && GetTokenInformation(token, TokenUser, user, bytes, &bytes) &&
               CopySid(sizeof(owner->bytes), owner->bytes, user->User.Sid) &&
               InitializeAcl(&acl->alignment, sizeof(acl->bytes), ACL_REVISION) &&
-              AddAccessAllowedAce(&acl->alignment, ACL_REVISION, FILE_ALL_ACCESS, user->User.Sid) &&
+              AddAccessAllowedAceEx(&acl->alignment, ACL_REVISION,
+                                    inherit ? OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE : 0,
+                                    FILE_ALL_ACCESS, user->User.Sid) &&
               InitializeSecurityDescriptor(security, SECURITY_DESCRIPTOR_REVISION) &&
               SetSecurityDescriptorOwner(security, owner->bytes, FALSE) &&
               SetSecurityDescriptorDacl(security, TRUE, &acl->alignment, FALSE) &&
@@ -107,6 +112,10 @@ static BOOL private_stage_security(SECURITY_DESCRIPTOR *security, user_acl *acl,
     }
     CloseHandle(token);
     return ok;
+}
+
+static BOOL private_stage_security(SECURITY_DESCRIPTOR *security, user_acl *acl, user_sid *owner) {
+    return private_security(security, acl, owner, FALSE);
 }
 
 static BOOL valid_leaf(const uint16_t *name, uint16_t length) {
@@ -230,7 +239,9 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         }
         sharing = FILE_SHARE_READ;
     } else if (mode == BEEPBAR_NTFS_DELETE_STAGE) {
-        access |= DELETE | FILE_READ_DATA;
+        // FILE_WRITE_ATTRIBUTES lets the delete ignore the read-only attribute (see
+        // beepbar_ntfs_delete). It takes no part in sharing.
+        access |= DELETE | FILE_READ_DATA | FILE_WRITE_ATTRIBUTES;
         options |= nt_non_directory_file;
         sharing = FILE_SHARE_READ;
     } else if (mode == BEEPBAR_NTFS_TRASH_SOURCE) {
@@ -262,6 +273,18 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
     }
     NTSTATUS status = create_file(&entry, access, &attributes, &result, NULL,
                                   file_attributes, sharing, disposition, options, NULL, 0);
+    if ((uint32_t)status == 0xc0000022 &&
+        (mode == BEEPBAR_NTFS_MOVE_FILE || mode == BEEPBAR_NTFS_DELETE_STAGE)) {
+        // A read-only file refuses write access, yet NTFS renames and deletes it, as POSIX
+        // renames and unlinks a 0444 file. Nothing here writes a user file's bytes: write access
+        // only lets the handle be flushed (a rename is then flushed through its folder, see
+        // beepbar_ntfs_flush_directory) or the read-only attribute be ignored. Sharing is
+        // unchanged, so writers stay excluded either way.
+        access &= ~(FILE_GENERIC_WRITE & ~SYNCHRONIZE);
+        access |= FILE_READ_DATA | DELETE | SYNCHRONIZE;
+        status = create_file(&entry, access, &attributes, &result, NULL,
+                             file_attributes, sharing, disposition, options, NULL, 0);
+    }
     if ((uint32_t)status == 0xc000000f || (uint32_t)status == 0xc0000034 ||
         (uint32_t)status == 0xc000003a) {
         return BEEPBAR_NTFS_MISSING;
@@ -347,9 +370,45 @@ int32_t beepbar_ntfs_flush(void *handle) {
     return FlushFileBuffers(handle) ? 0 : -1;
 }
 
+#ifndef FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE
+#define FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE 0x00000010
+#endif
+
 int32_t beepbar_ntfs_delete(void *handle) {
+    // A read-only file is deleted as POSIX unlinks a 0444 one: the attribute guards against
+    // writes, and every caller has verified the bytes it deletes. Windows before 10 1809 (or a
+    // handle without FILE_WRITE_ATTRIBUTES) refuses the flag; the plain delete then applies.
+    FILE_DISPOSITION_INFO_EX ex = { FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE };
+    if (SetFileInformationByHandle(handle, FileDispositionInfoEx, &ex, sizeof(ex))) {
+        return 0;
+    }
     FILE_DISPOSITION_INFO info = { TRUE };
     return SetFileInformationByHandle(handle, FileDispositionInfo, &info, sizeof(info)) ? 0 : -1;
+}
+
+int32_t beepbar_ntfs_flush_directory(void *directory) {
+    // Reopens the pinned folder itself (empty name relative to its handle) with the one right
+    // a flush needs. Flushing it commits NTFS's log, and with it a rename into this folder made
+    // by a handle that could not be flushed (a read-only file).
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    create_file_fn create_file = ntdll ? (create_file_fn)GetProcAddress(ntdll, "NtCreateFile") : NULL;
+    if (!create_file) {
+        return -1;
+    }
+    UNICODE_STRING empty = { 0, 0, NULL };
+    OBJECT_ATTRIBUTES attributes = { sizeof(attributes), directory, &empty, 0, NULL, NULL };
+    IO_STATUS_BLOCK result;
+    HANDLE writable = NULL;
+    NTSTATUS status = create_file(&writable, FILE_ADD_FILE | SYNCHRONIZE, &attributes, &result, NULL,
+                                  FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  nt_open, nt_directory_file | nt_synchronous_nonalert | nt_open_reparse_point,
+                                  NULL, 0);
+    if (status < 0) {
+        return -1;
+    }
+    BOOL flushed = FlushFileBuffers(writable);
+    CloseHandle(writable);
+    return flushed ? 0 : -1;
 }
 
 int32_t beepbar_ntfs_delete_now(void *handle) {
@@ -667,7 +726,7 @@ int32_t beepbar_private_create_directory(const uint16_t *path) {
     SECURITY_DESCRIPTOR security;
     user_acl acl;
     user_sid owner;
-    if (!private_stage_security(&security, &acl, &owner)) {
+    if (!private_security(&security, &acl, &owner, TRUE)) {
         return BEEPBAR_NTFS_IO;
     }
     SECURITY_ATTRIBUTES attributes = { sizeof(attributes), &security, FALSE };
@@ -696,12 +755,13 @@ int32_t beepbar_private_is_user_only(const uint16_t *path) {
     if (descriptor && GetKernelObjectSecurity(file, DACL_SECURITY_INFORMATION, descriptor, needed, &needed) &&
         GetSecurityDescriptorControl(descriptor, &control, &revision) &&
         GetSecurityDescriptorDacl(descriptor, &present, &dacl, &defaulted) &&
-        present && dacl && (control & SE_DACL_PROTECTED) && dacl->AceCount == 1) {
+        present && dacl && dacl->AceCount == 1) {
         ACCESS_ALLOWED_ACE *ace = NULL;
         user_acl expected_acl;
         user_sid expected;
         SECURITY_DESCRIPTOR unused;
         if (GetAce(dacl, 0, (void **)&ace) && ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+            !(ace->Header.AceFlags & INHERIT_ONLY_ACE) && ace->Mask == FILE_ALL_ACCESS &&
             private_stage_security(&unused, &expected_acl, &expected) &&
             EqualSid((PSID)&ace->SidStart, (PSID)expected.bytes)) {
             result = 1;

@@ -51,6 +51,10 @@
 		C337000000000000000010B1 /* CourseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000010F1 /* CourseScreen.swift */; };
 		C337000000000000000011B1 /* CourseLessonsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000011F1 /* CourseLessonsScreen.swift */; };
 		C337000000000000000012B1 /* CourseMaterialsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000012F1 /* CourseMaterialsScreen.swift */; };
+		C340000000000000000004B1 /* CourseMaterialsActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C340000000000000000004F1 /* CourseMaterialsActions.swift */; };
+		C340000000000000000003B1 /* ComponentMaterials.swift in Sources */ = {isa = PBXBuildFile; fileRef = C340000000000000000003F1 /* ComponentMaterials.swift */; };
+		C340000000000000000002B1 /* CourseMaterialsSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C340000000000000000002F1 /* CourseMaterialsSample.swift */; };
+		C340000000000000000001B1 /* CourseMaterialsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C340000000000000000001F1 /* CourseMaterialsModel.swift */; };
 		C337000000000000000013B1 /* CourseOrganizeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000013F1 /* CourseOrganizeScreen.swift */; };
 		C337000000000000000014B1 /* AppWindowActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000014F1 /* AppWindowActivation.swift */; };
 		B12400000000000000000F01 /* RecordingsTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12400000000000000000F02 /* RecordingsTable.swift */; };
@@ -127,6 +131,10 @@
 		C337000000000000000010F1 /* CourseScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseScreen.swift; sourceTree = "<group>"; };
 		C337000000000000000011F1 /* CourseLessonsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseLessonsScreen.swift; sourceTree = "<group>"; };
 		C337000000000000000012F1 /* CourseMaterialsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseMaterialsScreen.swift; sourceTree = "<group>"; };
+		C340000000000000000004F1 /* CourseMaterialsActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseMaterialsActions.swift; sourceTree = "<group>"; };
+		C340000000000000000003F1 /* ComponentMaterials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentMaterials.swift; sourceTree = "<group>"; };
+		C340000000000000000002F1 /* CourseMaterialsSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseMaterialsSample.swift; sourceTree = "<group>"; };
+		C340000000000000000001F1 /* CourseMaterialsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseMaterialsModel.swift; sourceTree = "<group>"; };
 		C337000000000000000013F1 /* CourseOrganizeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseOrganizeScreen.swift; sourceTree = "<group>"; };
 		C337000000000000000014F1 /* AppWindowActivation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowActivation.swift; sourceTree = "<group>"; };
 		B12400000000000000000F02 /* RecordingsTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsTable.swift; sourceTree = "<group>"; };
@@ -252,6 +260,10 @@
 				C337000000000000000010F1 /* CourseScreen.swift */,
 				C337000000000000000011F1 /* CourseLessonsScreen.swift */,
 				C337000000000000000012F1 /* CourseMaterialsScreen.swift */,
+				C340000000000000000004F1 /* CourseMaterialsActions.swift */,
+				C340000000000000000003F1 /* ComponentMaterials.swift */,
+				C340000000000000000002F1 /* CourseMaterialsSample.swift */,
+				C340000000000000000001F1 /* CourseMaterialsModel.swift */,
 				C337000000000000000013F1 /* CourseOrganizeScreen.swift */,
 				C337000000000000000014F1 /* AppWindowActivation.swift */,
 				B12400000000000000000F02 /* RecordingsTable.swift */,
@@ -409,6 +421,10 @@
 				C337000000000000000010B1 /* CourseScreen.swift in Sources */,
 				C337000000000000000011B1 /* CourseLessonsScreen.swift in Sources */,
 				C337000000000000000012B1 /* CourseMaterialsScreen.swift in Sources */,
+				C340000000000000000004B1 /* CourseMaterialsActions.swift in Sources */,
+				C340000000000000000003B1 /* ComponentMaterials.swift in Sources */,
+				C340000000000000000002B1 /* CourseMaterialsSample.swift in Sources */,
+				C340000000000000000001B1 /* CourseMaterialsModel.swift in Sources */,
 				C337000000000000000013B1 /* CourseOrganizeScreen.swift in Sources */,
 				C337000000000000000014B1 /* AppWindowActivation.swift in Sources */,
 				B12400000000000000000F01 /* RecordingsTable.swift in Sources */,

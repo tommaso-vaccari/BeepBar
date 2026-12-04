@@ -12,6 +12,30 @@ import Testing
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     private static let css = ComponentCSS(try! String(contentsOf: root.appendingPathComponent("docs/new-ui/design/app.css"), encoding: .utf8))
 
+    /// Materials header, row and footer share real CSS column widths; the prototype's inline
+    /// child indent is checked against the markup so an edit cannot silently flatten the tree.
+    @Test func materialsTableGeometryFollowsCSS() throws {
+        let checks: [(String, String, CGFloat)] = [
+            (".thead .cw", "width", ComponentMaterialsMetrics.dateWidth),
+            (".thead .cs", "width", ComponentMaterialsMetrics.sizeWidth),
+            (".frow .m.cs", "width", ComponentMaterialsMetrics.sizeWidth),
+            (".slide", "gap", ComponentMaterialsMetrics.slideGap),
+            (".slide .fig", "gap", ComponentMaterialsMetrics.figureGap),
+            (".row .acts", "gap", ComponentMaterialsMetrics.actionGap),
+            (".row .acts", "padding-left", ComponentMaterialsMetrics.actionLeading),
+            (".row .acts", "right", ComponentMaterialsMetrics.actionRight),
+        ]
+        for (selector, property, expected) in checks {
+            let raw = try #require(Self.css.value(selector, property))
+            #expect(try Self.css.numbers(raw).first == expected)
+        }
+        let markup = try String(contentsOf: Self.root.appendingPathComponent("docs/new-ui/design/Prototipo.dc.html"), encoding: .utf8)
+        #expect(markup.contains("padding-left: \(Int(ComponentMaterialsMetrics.fileIndent))px"))
+        #expect(Self.css.value(".slide", "padding") == "\(Int(ComponentMaterialsMetrics.slideVertical * 100))% \(Int(ComponentMaterialsMetrics.slideHorizontal * 100))%")
+        #expect(Self.css.value(".slide", "color") == "#1d1d24")
+        #expect(ComponentMaterialsMetrics.paperInk == RGBA(hex: 0x1d1d24))
+    }
+
     /// CSS flex:none keeps the segment intrinsic even when its parent offers extra space.
     /// Check the policy used by the item frames without depending on system font measurements.
     @MainActor @Test func segmentsUseContentWidthByDefault() {

@@ -1,49 +1,295 @@
+import AppKit
 import SwiftUI
+import QuickLook
 import BeepbarCore
 
-/// Slice 3c (issue #337 skeleton): a course's materials. Until 3c brings the file list it shows
-/// what is known without reading the disk: the course's folder, what the last sync changed in it,
-/// and the actions that work today («Apri la cartella», «Organizza le cartelle…»).
+/// Cached listing plus a point-of-action resolver. The owner resolves the remote id under its
+/// current account/root and checks it with FileStore, as openActivityItem does. Never append an
+/// unvalidated display path to a root URL. No complete cached listing is currently published by
+/// authentication; nil deliberately keeps today's useful folder content (#340).
+@MainActor struct CourseMaterialsSource {
+    let files: [CourseMaterialsFile]
+    var syncedAt: Date?
+    var hueIndex = 0
+    var isPreviewFixture = false
+    var referenceDate: Date? = nil
+    /// Change with account/root/listing generation, rejecting stale asynchronous results.
+    let identity: UUID
+    var resolve: (CourseMaterialsFile) async -> ActivityFileAction
+}
+
+/// The materials slot hosted unchanged by CourseScreen / CourseLessonsScreen. Live rendering
+/// reads memory only. Today's path, last-sync counts and both folder actions remain available.
 struct CourseMaterialsScreen: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var router: ShellRouter
     let courseID: Int64
+    var source: CourseMaterialsSource? = nil
 
     private var folderURL: URL? {
         guard let root = authentication.rootURL, let folder = authentication.courseFolders[courseID] else { return nil }
         return root.appending(path: folder, directoryHint: .isDirectory)
     }
+    private var resolvedSource: CourseMaterialsSource? {
+        if let source { return source }
+        #if DEBUG
+        if CourseMaterialsSample.isActive && courseID == 101 { return CourseMaterialsSample.source }
+        #endif
+        return nil
+    }
 
-    private var lastSync: CourseSyncCount? {
-        authentication.lastSyncSummary?.perCourse.first { $0.courseID == courseID }
+    @ViewBuilder private func sampleOrLive(_ source: CourseMaterialsSource) -> some View {
+        #if DEBUG
+        if CourseMaterialsSample.isActive && courseID == 101 {
+            CourseMaterialsSample.content(state: CourseMaterialsSample.state)
+        } else { CourseMaterialsContent(source: source) }
+        #else
+        CourseMaterialsContent(source: source)
+        #endif
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(tr("Materiali", "Materials"))
-                .font(.headline)
-            if let folderURL {
-                Label(CoursesTableModel.displayPath(of: folderURL), systemImage: "folder")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
+        if let source = resolvedSource {
+            sampleOrLive(source).id(source.identity)
+        } else {
+            ComponentSurface {
+                VStack(alignment: .leading, spacing: ComponentMetrics.paneHeader.gap) {
+                    ComponentPaneHeader(title: tr("Materiali", "Materials")) { EmptyView() }
+                    if let folderURL {
+                        Label(CoursesTableModel.displayPath(of: folderURL), systemImage: "folder")
+                            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                            .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                            .lineLimit(2).truncationMode(.middle)
+                    }
+                    if let lastSync = authentication.lastSyncSummary?.perCourse.first(where: { $0.courseID == courseID }) {
+                        Text(tr("Ultima sincronizzazione: \(lastSync.added) nuovi, \(lastSync.updated) aggiornati",
+                                "Last sync: \(lastSync.added) new, \(lastSync.updated) updated"))
+                            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                    }
+                    HStack {
+                        ComponentButton(title: tr("Apri la cartella", "Open Folder")) {
+                            if let folderURL { Finder.reveal(folderURL) }
+                        }.disabled(folderURL == nil)
+                        ComponentButton(title: tr("Organizza le cartelle…", "Organize Folders…")) { router.organizingCourseID = courseID }
+                    }
+                    Spacer(minLength: 0)
+                }.padding(ComponentMetrics.header.horizontal)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            if let lastSync {
-                Text(tr("Ultima sincronizzazione: \(lastSync.added) nuovi, \(lastSync.updated) aggiornati",
-                        "Last sync: \(lastSync.added) new, \(lastSync.updated) updated"))
-                    .font(.callout)
-            }
-            HStack {
-                Button(tr("Apri la cartella", "Open Folder")) {
-                    if let folderURL { Finder.reveal(folderURL) }
-                }
-                .disabled(folderURL == nil)
-                Button(tr("Organizza le cartelle…", "Organize Folders…")) { router.organizingCourseID = courseID }
-            }
-            Spacer(minLength: 0)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Ephemeral table state only: no action writes sync data. The resolver is supplied by the
+/// listing owner; the same UI can be exercised with fixtures without touching a real account.
+struct CourseMaterialsContent: View {
+    let source: CourseMaterialsSource
+    var initialFilter: CourseMaterialsModel.Filter = .all
+    var initiallyShowsExcluded = false
+    var renameExampleID: String? = nil
+    var contextExampleID: String? = nil
+    var quickLookExample = false
+    var trashExample = false
+    @State private var filter = "all"
+    @State private var sort: CourseMaterialsModel.Sort = .name
+    @State private var ascending = true
+    @State private var collapsed: Set<String> = ["Esami"]
+    @StateObject private var actions = CourseMaterialsActions()
+    @State private var showsExcluded = false
+    @State private var samplePreview: CourseMaterialsFile?
+    @State private var samplePage = 0
+    @FocusState private var focused: Bool
+
+    private var model: CourseMaterialsModel {
+        CourseMaterialsModel(files: source.files, syncedAt: source.syncedAt,
+                             filter: .init(rawValue: filter) ?? .all, sort: sort,
+                             ascending: ascending, collapsed: collapsed)
+    }
+
+    var body: some View {
+        ComponentSurface {
+            VStack(spacing: 0) {
+                ComponentPaneHeader(title: tr("Materiali", "Materials"), note: tr("\(model.total) file", englishCount(model.total, "file", "files"))) {
+                    ComponentSegment(items: CourseMaterialsModel.Filter.allCases.map { .init(id: $0.rawValue, title: $0.title) }, selection: $filter)
+                }
+                ComponentMaterialsHeader(selected: sort.rawValue, ascending: ascending) { key in
+                    if key == sort.rawValue { ascending.toggle() } else { sort = .init(rawValue: key) ?? .name; ascending = true }
+                }
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if model.rows.isEmpty { ComponentTableFooter(text: model.emptyText) }
+                        ForEach(model.rows) { row in materialsRow(row) }
+                        if showsExcluded {
+                            ComponentGroupHeader(title: tr("Esclusi", "Excluded"), note: tr("non vengono più scaricati", "no longer downloaded"))
+                            ForEach(model.excluded) { file in
+                                ComponentRow(title: file.name, subtitle: file.state == .trashed ? tr("Spostato nel Cestino", "Moved to Trash") : tr("Escluso dalla sincronizzazione", "Excluded from sync")) {
+                                    ComponentFileIcon(fileExtension: file.fileExtension)
+                                } trailing: {
+                                    if file.state == .trashed { disabledButton(.restore) }
+                                    disabledButton(.include)
+                                }.contextMenu { menu(file) }
+                            }
+                            if model.excluded.isEmpty { ComponentTableFooter(text: tr("Nessun file escluso.", "No excluded files.")) }
+                        }
+                    }.padding(.top, ComponentMaterialsMetrics.scrollTop)
+                        .padding(.horizontal, ComponentMetrics.row.horizontal)
+                        .padding(.bottom, ComponentMetrics.row.horizontal)
+                }
+                if let problem = actions.problem { ComponentTableFooter(text: problem.message) }
+                ComponentMaterialsFooter(text: model.footer, link: model.excludedLink.map { showsExcluded ? tr("Nascondi gli esclusi", "Hide excluded") : $0 }) {
+                    showsExcluded.toggle()
+                }
+            }
+        }
+        .focusable().focused($focused)
+        .onKeyPress(.space) {
+            guard focused, let file = model.previewTarget(selection: actions.selection) else { return .ignored }
+            perform(.preview, file); return .handled
+        }
+        .onKeyPress(.escape) { actions.select(nil); samplePreview = nil; return .handled }
+        .quickLookPreview($actions.previewURL)
+        .onChange(of: filter) { _, _ in invalidateSelection() }
+        .onChange(of: collapsed) { _, _ in invalidateSelection() }
+        .onDisappear { actions.invalidate() }
+        .onAppear {
+            filter = initialFilter.rawValue; showsExcluded = initiallyShowsExcluded
+            #if DEBUG
+            if quickLookExample { samplePreview = source.files.first { $0.state == .modified } }
+            #endif
+        }
+        .overlay(alignment: .bottom) {
+            #if DEBUG
+            if trashExample {
+                UndoBanner(text: tr("«Problem set 8.pdf» nel Cestino · non verrà più scaricato", "“Problem set 8.pdf” in Trash · will no longer be downloaded"), icon: .trash, undo: {})
+                    .disabled(true).help(CourseMaterialsAction.wave5Help)
+            }
+            #endif
+        }
+        .overlay {
+            #if DEBUG
+            if let file = samplePreview {
+                ComponentQuickLook(title: file.name, subtitle: tr("NAML · Slide · 3,1 MB · 2 di 14", "NAML · Slides · 3.1 MB · 2 of 14"), pages: 3,
+                                   selectedPage: $samplePage, close: { samplePreview = nil }, open: { perform(.open, file) }) {
+                    ComponentMaterialsDocument()
+                }
+            }
+            #endif
+        }
+    }
+
+    @ViewBuilder private func materialsRow(_ row: CourseMaterialsRow) -> some View {
+        if let file = row.file {
+            ComponentMaterialsRow(title: file.name, fileExtension: file.fileExtension, depth: row.depth,
+                                  selected: actions.selection == file.id, fresh: file.state == .new, badge: file.badge,
+                                  modified: Self.date(file.modified, relativeTo: source.referenceDate), size: Self.size(file.bytes), hueIndex: source.hueIndex,
+                                  preview: { perform(.preview, file) }, menuItems: exampleMenu(file), mutationHelp: CourseMaterialsAction.wave5Help) {
+                if renameExampleID == file.id {
+                    ComponentField(label: tr("Nuovo nome", "New name"), text: .constant("L23 Training in practice.pdf"), renaming: true)
+                        .disabled(true).help(CourseMaterialsAction.wave5Help)
+                } else { Text(file.name) }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { actions.select(file.id); focused = true; perform(.preview, file) }
+            .onTapGesture { actions.select(file.id); focused = true }
+            .contextMenu { menu(file) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(actions.selection == file.id ? .isSelected : [])
+            .accessibilityAction(named: CourseMaterialsAction.preview.title) { perform(.preview, file) }
+            .overlay(alignment: .trailing) {
+                if contextExampleID == file.id { ComponentMenu(items: exampleMenu(file)) }
+            }
+        } else {
+            let path = String(row.id.dropFirst("folder:".count))
+            ComponentMaterialsRow(title: row.name, depth: row.depth, folder: true,
+                                  expanded: filter != "all" || !collapsed.contains(path),
+                                  modified: tr("\(row.count) file", englishCount(row.count, "file", "files")), hueIndex: source.hueIndex,
+                                  toggle: { if collapsed.contains(path) { collapsed.remove(path) } else { collapsed.insert(path) } }) {
+                Text(row.name)
+            }
+        }
+    }
+
+    @ViewBuilder private func menu(_ file: CourseMaterialsFile) -> some View {
+        ForEach(CourseMaterialsAction.menu(for: file), id: \.rawValue) { action in
+            if action == .rename || action == .copyPath { Divider() }
+            if action == .move {
+                Menu(action.title) {
+                    ForEach(destinationFolders(file), id: \.self) { folder in
+                        Button(folder) {}.disabled(true).help(CourseMaterialsAction.wave5Help)
+                    }
+                }.disabled(true).help(CourseMaterialsAction.wave5Help)
+            } else {
+                Button(action.title) { perform(action, file) }
+                    .disabled(!action.enabled(for: file))
+                    .help(action.changesSync ? CourseMaterialsAction.wave5Help : action.title)
+            }
+        }
+    }
+
+    private func disabledButton(_ action: CourseMaterialsAction) -> some View {
+        ComponentButton(title: action.title) {}.disabled(true).help(CourseMaterialsAction.wave5Help)
+    }
+
+    private func destinationFolders(_ file: CourseMaterialsFile) -> [String] {
+        var result: [String] = []
+        let current = (file.path as NSString).deletingLastPathComponent
+        for entry in source.files where !entry.isExcluded {
+            let folder = (entry.path as NSString).deletingLastPathComponent
+            if !folder.isEmpty, folder != current, !result.contains(folder) { result.append(folder) }
+        }
+        return result
+    }
+
+    private func exampleMenu(_ file: CourseMaterialsFile) -> [ComponentMenu.Item] {
+        var items: [ComponentMenu.Item] = []
+        for action in CourseMaterialsAction.menu(for: file) {
+            items.append(ComponentMenu.Item(id: action.rawValue, title: action.title, shortcut: action.shortcut,
+                                            destructive: action == .trash, disabled: !action.enabled(for: file),
+                                            separatorBefore: action == .rename || action == .copyPath,
+                                            action: { perform(action, file) }))
+            if action == .move {
+                items += destinationFolders(file).map { .init(id: "move:" + $0, title: $0, disabled: true) }
+            }
+        }
+        return items
+    }
+
+    /// Guard sync changes a second time here. Reject results from an old view lifetime/request.
+    private func perform(_ action: CourseMaterialsAction, _ file: CourseMaterialsFile) {
+        guard action.enabled(for: file) else { return }
+        #if DEBUG
+        if source.isPreviewFixture {
+            if action == .preview { samplePreview = file }
+            return
+        }
+        #endif
+        Task { @MainActor in
+            await actions.perform(action, file: file, resolve: source.resolve)
+        }
+    }
+
+    private func invalidateSelection() {
+        actions.invalidate(); samplePreview = nil
+        if model.previewTarget(selection: actions.selection) == nil { actions.select(nil) }
+    }
+
+    private static func date(_ date: Date, relativeTo reference: Date?) -> String {
+        let format = DateFormatter(); format.locale = AppLanguage.current.locale
+        if let reference {
+            let calendar = Calendar.current
+            if calendar.isDate(date, inSameDayAs: reference) {
+                format.dateFormat = "H:mm"
+                return tr("oggi ", "today ") + format.string(from: date)
+            }
+            if let yesterday = calendar.date(byAdding: .day, value: -1, to: reference), calendar.isDate(date, inSameDayAs: yesterday) {
+                format.dateFormat = "H:mm"
+                return tr("ieri ", "yesterday ") + format.string(from: date)
+            }
+        }
+        format.dateFormat = "d MMM"
+        return format.string(from: date)
+    }
+    private static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }

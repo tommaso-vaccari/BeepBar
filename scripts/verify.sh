@@ -17,10 +17,12 @@ bash scripts/test-linux-core-tests.sh
 bash scripts/test-check-test-run-complete.sh
 # The exit status of `swift test` does not show a test process that ended early (it exits 0), so
 # each log is checked too: every run that started must have printed its passing summary (#243).
-# One run per test target: the folders under Tests/.
+# One run per test target: the folders under Tests/ that hold Swift sources. Folders of fixtures
+# only (Tests/SyncOracle, the cross-platform oracle's scenarios and references, #256) are not
+# targets and start no run; counting them made the gate expect a run that never comes.
 test_log=$(mktemp)
 trap 'rm -f "$test_log"' EXIT
-test_targets=$(find Tests -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
+test_targets=$(find Tests -mindepth 2 -name '*.swift' | cut -d/ -f2 | sort -u | wc -l | tr -d ' ')
 # The tests are run in two passes (#267). Suites that drive a real WKWebView load the main thread
 # so heavily that, in one parallel queue of ~1000 tests, time-sensitive tests (theirs and other
 # suites') failed now and then; `.serialized` only orders tests inside one suite, so it cannot

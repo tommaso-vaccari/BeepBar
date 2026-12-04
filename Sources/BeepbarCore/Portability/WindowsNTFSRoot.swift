@@ -192,6 +192,39 @@ final class WindowsNTFSRoot {
         return result
     }
 
+    /// Enumerate a bounded batch at a time. Revalidate each file ID before deleting, and hold
+    /// the staging directory during the sweep so a replacement directory is never used.
+    func sweepStages(referencedPaths: Set<RelativePath>) throws {
+        let protectedNames = Set(referencedPaths.map(\.comparisonKey))
+        let directory = try RelativePath(internal: ".beepbar/staging")
+        _ = try withEntry(at: directory, leafMode: Int32(BEEPBAR_NTFS_LIST_DIRECTORY)) { handle, _ in
+            guard let cursor = beepbar_ntfs_cursor_create() else { throw FileStoreError.ioFailure }
+            defer { beepbar_ntfs_cursor_destroy(cursor) }
+            while true {
+                var spelling: UnsafePointer<UInt16>?
+                var length: UInt16 = 0
+                var id: UInt64 = 0
+                let status = beepbar_ntfs_next_file(cursor, handle, &spelling, &length, &id)
+                if status == Int32(BEEPBAR_NTFS_MISSING) { return }
+                guard status == Int32(BEEPBAR_NTFS_OK), let spelling else { throw FileStoreError.ioFailure }
+                let name = String(decoding: UnsafeBufferPointer(start: spelling, count: Int(length)), as: UTF16.self)
+                let suffix = ".partial"
+                guard name.hasSuffix(suffix), UUID(uuidString: String(name.dropLast(suffix.count))) != nil,
+                      let path = try? RelativePath(internal: ".beepbar/staging/\(name)"),
+                      path.components.last?.utf16.elementsEqual(name.utf16) == true,
+                      !protectedNames.contains(path.comparisonKey) else { continue }
+                do {
+                    _ = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_DELETE_STAGE)) { file, entry in
+                        guard entry.identity.inode == id else { return }
+                        guard beepbar_ntfs_delete(file) == 0 else { throw FileStoreError.ioFailure }
+                    }
+                } catch FileStoreError.symbolicLink {
+                    continue
+                }
+            }
+        }
+    }
+
     func discard(_ stage: StageHandle) throws {
         try withStage(stage, mode: Int32(BEEPBAR_NTFS_DELETE_STAGE)) { handle in
             // Delete the verified handle. Re-resolving a name here could delete a replacement.

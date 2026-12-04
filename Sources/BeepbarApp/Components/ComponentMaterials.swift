@@ -21,13 +21,12 @@ nonisolated enum ComponentMaterialsMetrics {
     static let paperInk = RGBA(hex: 0x1d1d24)
 }
 
-/// Reserve a readable filename before accommodating an optional, non-compressible badge.
-/// In a narrow pane the badge yields width first; its full label remains available as help.
-/// This also gives an inline rename field the whole column when no badge is present (#340).
+/// Keep status badges whole, letting the filename truncate first as on the course boards.
+/// An inline rename field receives the whole column when no badge is present (#340).
 struct ComponentMaterialsNameLayout: Layout {
     nonisolated static func nameWidth(available: CGFloat, badge: CGFloat, gap: CGFloat) -> CGFloat {
         guard badge > 0 else { return max(0, available) }
-        return max(0, max(available * 0.6, available - badge - gap))
+        return max(0, available - badge - gap)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -45,7 +44,7 @@ struct ComponentMaterialsNameLayout: Layout {
                    proposal: ProposedViewSize(width: width, height: bounds.height))
         if subviews.count > 1 {
             subviews[1].place(at: CGPoint(x: bounds.minX + width + ComponentMetrics.row.gap, y: bounds.midY), anchor: .leading,
-                              proposal: ProposedViewSize(width: max(0, bounds.width - width - ComponentMetrics.row.gap), height: badge.height))
+                              proposal: ProposedViewSize(width: badge.width, height: badge.height))
         }
     }
 }
@@ -97,11 +96,15 @@ struct ComponentMaterialsRow<Name: View>: View {
                     .foregroundStyle(BeepbarStyle.Tokens.label.color)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("materials-name")
-                if let badge { Pill(text: badge, style: fresh ? .new : .neutral, compressible: true).help(badge) }
+                if let badge { Pill(text: badge, style: fresh ? .new : .neutral).help(badge) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Reserve the same columns in both states. The actions replace metadata rather
+            // than painting over it; a translucent hover gradient cannot hide date glyphs.
             Text(modified).frame(width: ComponentMaterialsMetrics.dateWidth, alignment: .trailing)
+                .opacity(showsActions ? 0 : 1).accessibilityHidden(showsActions)
             Text(size).frame(width: ComponentMaterialsMetrics.sizeWidth, alignment: .trailing)
+                .opacity(showsActions ? 0 : 1).accessibilityHidden(showsActions)
         }
         .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
         .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -115,7 +118,7 @@ struct ComponentMaterialsRow<Name: View>: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded { handleTap(count: 2) })
         .onHover { hovering = $0 }
         .overlay(alignment: .trailing) {
-            if !folder, let preview, hovering || selected || menuOpen {
+            if showsActions, let preview {
                 HStack(spacing: ComponentMaterialsMetrics.actionGap) {
                     IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Preview (Space)"), action: preview)
                     IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), action: {})
@@ -131,6 +134,9 @@ struct ComponentMaterialsRow<Name: View>: View {
             }
         }
     }
+
+    /// Selection and the open popup keep the same action presentation as pointer hover.
+    var showsActions: Bool { !folder && preview != nil && (hovering || selected || menuOpen) }
 
     /// Dispatch before returning: no timer or asynchronous hop may postpone selection.
     func handleTap(count: Int) {
@@ -246,6 +252,7 @@ struct ComponentMaterialsOverlay {
     let kind: Kind
     var anchor: Anchor<CGRect>? = nil
     var menuHeight: CGFloat = 0
+    var menuRowOffset: CGFloat = 0
     let content: @MainActor (CGSize) -> AnyView
 }
 
@@ -277,7 +284,7 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     case .context:
                         if let anchor = overlay.anchor {
-                            let origin = Self.menuOrigin(row: proxy[anchor], page: proxy.size, height: overlay.menuHeight)
+                            let origin = Self.menuOrigin(row: proxy[anchor], page: proxy.size, height: overlay.menuHeight, rowOffset: overlay.menuRowOffset)
                             overlay.content(proxy.size).frame(width: ComponentMetrics.menu.width)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .offset(x: origin.x, y: origin.y)
@@ -297,11 +304,23 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
     /// Keep the full footer and one gap visible, even when the banner wraps on a narrow page.
     nonisolated static var trashBottomInset: CGFloat { ComponentMetrics.footer.height + ComponentMetrics.toast.gap }
 
-    /// The drawn board menu straddles the clicked row, clamped within page bounds. Anchor
-    /// conversion follows scrolling/resizing, rather than pinning a menu to the pane's top.
-    nonisolated static func menuOrigin(row: CGRect, page: CGSize, height: CGFloat) -> CGPoint {
+    /// Align the Rename item with the target row, as on AppCourseCtx, instead of centring
+    /// the entire (potentially tall) menu on it. Resolve the row anchor in the page host so
+    /// split-pane offsets, scrolling and resizing all participate in placement (#340).
+    nonisolated static func menuOrigin(row: CGRect, page: CGSize, height: CGFloat, rowOffset: CGFloat) -> CGPoint {
         CGPoint(x: max(0, min(row.midX - ComponentMetrics.menu.width / 2, page.width - ComponentMetrics.menu.width)),
-                y: max(0, min(row.midY - height / 2, page.height - height)))
+                y: max(0, min(row.midY - rowOffset, page.height - height)))
+    }
+
+    /// Measure the target item's centre using the same rows/separators as ComponentMenu.
+    static func menuRowOffset(items: [ComponentMenu.Item], id: String) -> CGFloat {
+        var offset = ComponentMetrics.menu.padding
+        for item in items {
+            if item.separatorBefore { offset += 2 * ComponentMetrics.menuSeparatorVertical + 0.5 }
+            if item.id == id { return offset + ComponentMetrics.menuItem.height / 2 }
+            offset += ComponentMetrics.menuItem.height
+        }
+        return ComponentMetrics.menu.padding + ComponentMetrics.menuItem.height / 2
     }
 
     static func menuHeight(items: [ComponentMenu.Item]) -> CGFloat {

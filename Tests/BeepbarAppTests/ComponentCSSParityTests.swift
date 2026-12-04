@@ -615,51 +615,88 @@ extension ComponentCSSParityTests {
 
 /// Review regressions exercise real SwiftUI composition and actions with synthetic data only.
 @MainActor @Suite(.serialized) struct CourseMaterialsPresentationTests {
-    /// A fixed-size preview must be centred over the whole page, wider than its split pane.
-    /// Moving the host back into the pane changes both its centre and its visible bounds.
+    #if DEBUG
+    /// Use the real shell, CourseScreen HSplitView, materials slot and both overlay scopes.
+    /// Injecting only the fixture state avoids relying on launch arguments in the test runner.
+    private func materialsShell(state: String, scheme: ColorScheme) -> some View {
+        let controller = ShellPreview.sampleController()
+        let router = ShellRouter()
+        router.go(.course(101))
+        return BeepbarShellView(authentication: controller, recordings: controller.recordings, router: router)
+            .environment(\.courseMaterialsPreviewState, state)
+            .preferredColorScheme(scheme)
+    }
+
+    #endif
+
+    /// Quick Look must open from the harness fixture itself in both appearances, centred
+    /// above the real split pane. Closing it must also update the deferred preference host.
     @Test func quickLookFloatsAbovePane() async throws {
         #if DEBUG
-        for size in [CGSize(width: 1020, height: 760), CGSize(width: 720, height: 600)] {
-            let host = NSHostingView(rootView:
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: size.width - 420)
-                    CourseMaterialsSample.content(state: "quicklook").frame(width: 420)
-                }.frame(width: size.width, height: size.height).modifier(ComponentMaterialsOverlayHost()))
-            let window = componentTestWindow(host: host, size: size)
+        for scheme in [ColorScheme.light, .dark] {
+            let host = NSHostingView(rootView: materialsShell(state: "quicklook", scheme: scheme))
+            let window = componentTestWindow(host: host, size: NSSize(width: 1280, height: 760))
             AssistiveClient.acquire()
             defer { window.close(); AssistiveClient.release() }
-            let panel = try await element("materials-quicklook", host: host, window: window)
-            let frame = try #require(panel.accessibilityFrame?())
-            let page = host.convertToScreenBounds()
-            #expect(abs(frame.width - min(780, size.width)) < 1)
-            #expect(abs(frame.height - min(640, size.height)) < 1)
-            #expect(abs(frame.midX - page.midX) < 1)
-            #expect(abs(frame.midY - page.midY) < 1)
-            #expect(page.contains(frame))
+            for size in [NSSize(width: 1280, height: 760), NSSize(width: 1100, height: 700)] {
+                window.setContentSize(size)
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(150))
+                let panel = try await element("materials-quicklook", host: host, window: window)
+                let frame = try #require(panel.accessibilityFrame?())
+                // The overlay host covers the detail column: the window minus the sidebar column.
+                // Centring on the whole window (or clipping to Materials) fails these checks.
+                var page = host.convertToScreenBounds()
+                page.origin.x += ShellMetrics.columnWidth; page.size.width -= ShellMetrics.columnWidth
+                #expect(abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1)
+                #expect(abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1)
+                #expect(abs(frame.midX - page.midX) < 1)
+                #expect(abs(frame.midY - page.midY) < 1)
+                #expect(page.contains(frame))
+                #expect(frame.width > 420) // Cannot be a panel clipped/sized to Materials.
+            }
+            let close = try await labelled(tr("Chiudi", "Close"), host: host, window: window)
+            #expect(close.accessibilityPerformPress?() == true)
+            for _ in 0..<50 {
+                host.layoutSubtreeIfNeeded()
+                if !componentAccessibilityElements(window).contains(where: { $0.accessibilityIdentifier?() == "materials-quicklook" }) { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(!componentAccessibilityElements(window).contains { $0.accessibilityIdentifier?() == "materials-quicklook" })
         }
         #endif
     }
 
-    /// Drawn menus follow the clicked row rather than the top of the pane. Destinations stay
-    /// visible and disabled; native live contextMenu is independent of this board-only menu.
+    /// The actual shell/harness path must align Rename with Lecture 22, as on AppCourseCtx.
+    /// Centring the entire tall menu on the row puts it over Slide and fails this assertion.
+    /// Native right-click anchoring remains AppKit-owned; no synthetic gestures are needed.
     @Test func contextMenuFollowsRow() async throws {
         #expect(ComponentMenu.opaqueColor.light.alpha == 1)
         #expect(ComponentMenu.opaqueColor.dark.alpha == 1)
         #if DEBUG
-        let host = NSHostingView(rootView: CourseMaterialsSample.content(state: "context")
-            .frame(width: 640, height: 760).modifier(ComponentMaterialsOverlayHost()))
-        let window = componentTestWindow(host: host, size: NSSize(width: 640, height: 760))
-        AssistiveClient.acquire()
-        defer { window.close(); AssistiveClient.release() }
-        let menu = try await element("materials-context", host: host, window: window)
-        let row = try await element("materials-file-l22", host: host, window: window)
-        let menuFrame = try #require(menu.accessibilityFrame?())
-        let rowFrame = try #require(row.accessibilityFrame?())
-        #expect(abs(menuFrame.midY - rowFrame.midY) < 2)
-        #expect(host.convertToScreenBounds().contains(menuFrame))
-        let labels = componentAccessibilityElements(menu).compactMap { $0.accessibilityLabel?() }
-        for destination in ["Esercitazioni", "Problem set", "Esami", "I tuoi file"] {
-            #expect(labels.contains(destination))
+        for scheme in [ColorScheme.light, .dark] {
+            let host = NSHostingView(rootView: materialsShell(state: "context", scheme: scheme))
+            let window = componentTestWindow(host: host, size: NSSize(width: 1280, height: 760))
+            AssistiveClient.acquire()
+            defer { window.close(); AssistiveClient.release() }
+            for size in [NSSize(width: 1280, height: 760), NSSize(width: 1100, height: 700)] {
+                window.setContentSize(size)
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(150))
+                let menu = try await element("materials-context", host: host, window: window)
+                let row = try await element("materials-file-l22", host: host, window: window)
+                let rename = try await element("component-menu-item-rename", host: host, window: window)
+                let menuFrame = try #require(menu.accessibilityFrame?())
+                let rowFrame = try #require(row.accessibilityFrame?())
+                let renameFrame = try #require(rename.accessibilityFrame?())
+                #expect(abs(renameFrame.midY - rowFrame.midY) < 2)
+                #expect(menuFrame.intersects(rowFrame))
+                #expect(host.convertToScreenBounds().contains(menuFrame))
+                for destination in ["Esercitazioni", "Problem set", "Esami", "I tuoi file"] {
+                    let item = try await element("component-menu-item-move:" + destination, host: host, window: window)
+                    #expect(item.isAccessibilityEnabled?() == false)
+                }
+            }
         }
         #endif
     }
@@ -698,24 +735,39 @@ extension ComponentCSSParityTests {
         #expect(undo.isAccessibilityEnabled?() == false)
     }
 
-    /// The compressed name column keeps a readable title; a fixed-size status badge cannot
-    /// consume the last space. With enough room the badge is accommodated alongside it.
-    @Test func badgesPreserveName() async throws {
-        #expect(ComponentMaterialsNameLayout.nameWidth(available: 140, badge: 100, gap: 10) == 84)
+    /// Filename truncation pays for the whole badge, including at the narrow harness width.
+    /// Measure the actual Pill's intrinsic size; hosted static Text is not exposed by AX.
+    @Test func badgesPreserveName() {
+        #expect(ComponentMaterialsNameLayout.nameWidth(available: 140, badge: 100, gap: 10) == 30)
         #expect(ComponentMaterialsNameLayout.nameWidth(available: 300, badge: 100, gap: 10) == 190)
         #expect(ComponentMaterialsNameLayout.nameWidth(available: 200, badge: 0, gap: 10) == 200)
-        let host = NSHostingView(rootView: ComponentMaterialsRow(title: "Lecture 15 - Gradient descent.pdf",
-            badge: tr("Modificato da te", "Edited by you"), modified: "29 ott", size: "3,1 MB") {
-                Text("Lecture 15 - Gradient descent.pdf")
-            }.frame(width: 420))
-        let window = componentTestWindow(host: host, size: NSSize(width: 420, height: 40))
-        AssistiveClient.acquire()
-        defer { window.close(); AssistiveClient.release() }
-        let title = try await element("materials-name", host: host, window: window)
-        let frame = try #require(title.accessibilityFrame?())
-        #expect(frame.width >= 100)
-        #expect(host.fittingSize.width == 420)
-        #expect(host.fittingSize.height == ComponentMetrics.row.height)
+        #expect(ComponentMaterialsNameLayout.nameWidth(available: 60, badge: 100, gap: 10) == 0)
+        for label in [tr("Modificato da te", "Edited by you"), "Edited by you", tr("Nuovo", "New")] {
+            let pill = Pill(text: label)
+            #expect(!pill.compressible)
+            let badge = NSHostingView(rootView: pill).fittingSize.width
+            let available = 420 - ComponentMaterialsMetrics.fileIndent - ComponentMetrics.file.width
+                - ComponentMetrics.row.horizontal - 3 * ComponentMetrics.row.gap
+                - ComponentMaterialsMetrics.dateWidth - ComponentMaterialsMetrics.sizeWidth
+            let name = ComponentMaterialsNameLayout.nameWidth(available: available, badge: badge, gap: ComponentMetrics.row.gap)
+            #expect(name > 0)
+            #expect(abs(name + ComponentMetrics.row.gap + badge - available) < 1)
+        }
+    }
+
+    /// Hover/selection actions replace both metadata cells and fit entirely within their
+    /// reserved columns. Folders and non-previewable rows never hide their metadata.
+    @Test func rowActionsReplaceMetadata() {
+        let row = ComponentMaterialsRow(title: "Lecture 23.pdf", selected: true, preview: {}) { Text("Lecture 23.pdf") }
+        #expect(row.showsActions)
+        let folder = ComponentMaterialsRow(title: "Slide", folder: true, selected: true, preview: {}) { Text("Slide") }
+        #expect(!folder.showsActions)
+        let noPreview = ComponentMaterialsRow(title: "Lecture 23.pdf", selected: true) { Text("Lecture 23.pdf") }
+        #expect(!noPreview.showsActions)
+        let actionsWidth = 4 * ComponentMetrics.icon.width + 3 * ComponentMaterialsMetrics.actionGap
+            + ComponentMaterialsMetrics.actionLeading + ComponentMaterialsMetrics.actionRight
+        #expect(actionsWidth <= ComponentMaterialsMetrics.dateWidth + ComponentMetrics.row.gap
+            + ComponentMaterialsMetrics.sizeWidth + ComponentMetrics.row.horizontal)
     }
 
     /// The field's painted/editable bounds, not only an outer wrapper, fill the name column.

@@ -3,6 +3,19 @@ import Foundation
 import SwiftUI
 import BeepbarCore
 
+/// Tests inject the same fixture state consumed by the command-line harness, without mutating
+/// process arguments or global state. The live/Release page has no fixture environment.
+private struct CourseMaterialsPreviewStateKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var courseMaterialsPreviewState: String? {
+        get { self[CourseMaterialsPreviewStateKey.self] }
+        set { self[CourseMaterialsPreviewStateKey.self] = newValue }
+    }
+}
+
 /// Board fixtures only; activated exclusively inside the isolated shell preview. No account,
 /// file URLs or sample actions can reach a real file. Course 101 uses HomeSample.boardHues' NAML=1.
 @MainActor enum CourseMaterialsSample {

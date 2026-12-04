@@ -25,6 +25,14 @@ struct CourseMaterialsScreen: View {
     @ObservedObject var router: ShellRouter
     let courseID: Int64
     var source: CourseMaterialsSource? = nil
+    #if DEBUG
+    @Environment(\.courseMaterialsPreviewState) private var previewState
+
+    private var sampleState: String? {
+        guard courseID == 101 else { return nil }
+        return previewState ?? (CourseMaterialsSample.isActive ? CourseMaterialsSample.state : nil)
+    }
+    #endif
 
     private var folderURL: URL? {
         guard let root = authentication.rootURL, let folder = authentication.courseFolders[courseID] else { return nil }
@@ -33,15 +41,15 @@ struct CourseMaterialsScreen: View {
     private var resolvedSource: CourseMaterialsSource? {
         if let source { return source }
         #if DEBUG
-        if CourseMaterialsSample.isActive && courseID == 101 { return CourseMaterialsSample.source }
+        if let sampleState { return CourseMaterialsSample.source(state: sampleState) }
         #endif
         return nil
     }
 
     @ViewBuilder private func sampleOrLive(_ source: CourseMaterialsSource) -> some View {
         #if DEBUG
-        if CourseMaterialsSample.isActive && courseID == 101 {
-            CourseMaterialsSample.content(state: CourseMaterialsSample.state)
+        if let sampleState {
+            CourseMaterialsSample.content(state: sampleState)
         } else { CourseMaterialsContent(source: source) }
         #else
         CourseMaterialsContent(source: source)
@@ -101,6 +109,27 @@ struct CourseMaterialsContent: View {
     @State private var contextDismissed = false
     @FocusState private var focused: Bool
 
+    /// Seed the isolated fixture before the first preference pass. onAppear state changes can
+    /// race the shell's first layout and must not be required to make Quick Look visible (#340).
+    init(source: CourseMaterialsSource, initialFilter: CourseMaterialsModel.Filter = .all,
+         initiallyShowsExcluded: Bool = false, renameExampleID: String? = nil,
+         contextExampleID: String? = nil, quickLookExample: Bool = false, trashExample: Bool = false) {
+        self.source = source
+        self.initialFilter = initialFilter
+        self.initiallyShowsExcluded = initiallyShowsExcluded
+        self.renameExampleID = renameExampleID
+        self.contextExampleID = contextExampleID
+        self.quickLookExample = quickLookExample
+        self.trashExample = trashExample
+        _filter = State(initialValue: initialFilter.rawValue)
+        _showsExcluded = State(initialValue: initiallyShowsExcluded)
+        #if DEBUG
+        let initialModel = CourseMaterialsModel(files: source.files, filter: initialFilter, collapsed: ["Esami"])
+        _samplePreview = State(initialValue: source.isPreviewFixture && quickLookExample
+            ? initialModel.rows.compactMap(\.file).first { $0.state == .modified } : nil)
+        #endif
+    }
+
     private var model: CourseMaterialsModel {
         CourseMaterialsModel(files: source.files, syncedAt: source.syncedAt,
                              filter: .init(rawValue: filter) ?? .all, sort: sort,
@@ -108,6 +137,9 @@ struct CourseMaterialsContent: View {
     }
 
     var body: some View {
+        // Read presentation state during body evaluation, not inside SwiftUI's deferred
+        // preference transform, so opening/closing the panel invalidates this publisher.
+        let overlays = boardOverlays
         ComponentSurface {
             VStack(spacing: 0) {
                 ComponentPaneHeader(title: tr("Materiali", "Materials"), note: tr("\(model.total) file", englishCount(model.total, "file", "files"))) {
@@ -158,15 +190,10 @@ struct CourseMaterialsContent: View {
         .onChange(of: ascending) { _, _ in invalidateSelection() }
         .onChange(of: collapsed) { _, _ in invalidateSelection() }
         .onDisappear { actions.invalidate() }
-        .onAppear {
-            filter = initialFilter.rawValue; showsExcluded = initiallyShowsExcluded
-            #if DEBUG
-            if quickLookExample { samplePreview = model.rows.compactMap(\.file).first { $0.state == .modified }; focused = true }
-            #endif
-        }
+        .onAppear { if samplePreview != nil { focused = true } }
         // Publish board presentations upward: the shell hosts them above its entire page,
         // outside the split view and ScrollView clips. Live files retain system Quick Look.
-        .transformPreference(ComponentMaterialsOverlayKey.self) { $0 += boardOverlays }
+        .transformPreference(ComponentMaterialsOverlayKey.self) { $0 += overlays }
     }
 
     private var boardOverlays: [ComponentMaterialsOverlay] {
@@ -232,7 +259,8 @@ struct CourseMaterialsContent: View {
             .accessibilityAction(named: CourseMaterialsAction.preview.title) { perform(.preview, file) }
             .anchorPreference(key: ComponentMaterialsOverlayKey.self, value: .bounds) { anchor in
                 guard source.isPreviewFixture, contextExampleID == file.id, !contextDismissed else { return [] }
-                return [.init(kind: .context, anchor: anchor, menuHeight: ComponentMaterialsOverlayHost.menuHeight(items: exampleMenu(file)), content: { _ in
+                return [.init(kind: .context, anchor: anchor, menuHeight: ComponentMaterialsOverlayHost.menuHeight(items: exampleMenu(file)),
+                              menuRowOffset: ComponentMaterialsOverlayHost.menuRowOffset(items: exampleMenu(file), id: CourseMaterialsAction.rename.rawValue), content: { _ in
                     AnyView(ComponentMenu(items: exampleMenu(file), opaque: true, dismiss: { contextDismissed = true })
                         .help(CourseMaterialsAction.wave5Help).accessibilityIdentifier("materials-context"))
                 })]

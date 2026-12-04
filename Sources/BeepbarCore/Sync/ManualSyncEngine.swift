@@ -64,6 +64,15 @@ public actor ManualSyncEngine {
         }
     }
 
+    /// Records the identity of a file just installed, so renaming it in Finder before the next
+    /// sync is still recognized (sync rules §1.2): a replacement gets a new identity, and the next
+    /// sync would otherwise look for the old one. Best effort: if this fails, the next sync that
+    /// finds the file in its place records it.
+    private func recordIdentity(remoteID: String, at path: RelativePath) async {
+        guard let identity = try? await fileStore.regularFileIdentity(path) else { return }
+        try? await database.recordLocalIdentities(rootID: rootID, [remoteID: (path, identity)])
+    }
+
     private func apply(_ decision: SyncDecision, remoteID: String, courseID: Int64, moduleID: Int64, baseline: Baseline?, destination: RelativePath, local: LocalState, remote: RemoteState, artifact: StagedArtifact?) async throws -> ManualSyncOutcome {
         switch decision {
         case .noOp:
@@ -84,8 +93,8 @@ public actor ManualSyncEngine {
         case .installRemote:
             guard let artifact else { throw FileStoreError.invalidStage }
             switch try await transactions.install(rootID: rootID, remoteID: remoteID, courseID: courseID, moduleID: moduleID, destination: destination, expectedLocal: local, remote: remote, artifact: artifact) {
-            case .installedNew: return .installedNew
-            case .installedReplacing: return .installedReplacing
+            case .installedNew: await recordIdentity(remoteID: remoteID, at: destination); return .installedNew
+            case .installedReplacing: await recordIdentity(remoteID: remoteID, at: destination); return .installedReplacing
             case .conflict(let conflict): return .conflict(conflict)
             }
         case .conflict:

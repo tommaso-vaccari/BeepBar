@@ -170,11 +170,22 @@ public actor ModulePathMigrator {
         for candidate in module.files {
             let sameID = contents.sections.flatMap(\.modules).flatMap(\.files).filter { $0.id == candidate.id }
             guard sameID.count == 1 else { throw ModulePathMigrationError.ownershipMismatch }
-            let destination: RelativePath
+            var destination: RelativePath
             do {
                 destination = try LocalPathPolicy.destination(courseFolder: courseFolder, file: candidate, moduleFolderOverride: desiredFolder)
             } catch {
                 throw ModulePathMigrationError.invalidFolder
+            }
+            // Sync rules §1.3: a file in *your place* stays where the user put it; a file with
+            // *your name* moves with the module's folder and keeps its name.
+            if let baseline = baselines[candidate.id] {
+                switch baseline.userPlacement {
+                case .placed?: destination = baseline.relativePath
+                case .renamed?:
+                    guard let renamed = try? RelativePath((destination.components.dropLast() + [baseline.relativePath.components.last!]).joined(separator: "/")) else { throw ModulePathMigrationError.invalidFolder }
+                    destination = renamed
+                case nil: break
+                }
             }
             targetByID[candidate.id] = destination
             if let baseline = baselines[candidate.id] {

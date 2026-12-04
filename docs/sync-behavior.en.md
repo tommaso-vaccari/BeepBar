@@ -40,6 +40,7 @@ These hold in every case described below.
 |---|---|---|
 | You delete a tracked file | Downloads it again into the same place on the next sync | "New" |
 | **[unreleased]** You move or rename a tracked file in Finder or Explorer, within its course folder | Section 2.1: it keeps being tracked there | Nothing |
+| **[unreleased]** You move a tracked file to the Trash from BeepBar («Sposta nel Cestino») | Section 2.2: it is excluded and not downloaded again | The file under «Esclusi» |
 | You move a tracked file out of its course folder (another course, outside the BeepBar folder, the Desktop) | Treats it as deleted: downloads the original again at the old place; the moved copy is no longer tracked | "New" |
 | You delete a course folder | Recreates it and downloads the materials again | "New" |
 | A folder now sits where a tracked file was | Skips that file, the others continue | "Not updated" |
@@ -82,6 +83,40 @@ The course folder is read only when one of its tracked files is missing from its
 If BeepBar is interrupted during a rename made from BeepBar, the next start looks at the disk: if the file is still at the old place, nothing happened; if it is at the new place, it is tracked there, edited or not; otherwise the normal rules apply.
 
 On the first launch after updating nothing moves: BeepBar starts recording each file's identity at the next sync. Renames made in Finder before the update are recognized only by contents, as for files tracked by an older version.
+
+### 2.2 Moving tracked files to the Trash from BeepBar **[unreleased]**
+
+«Sposta nel Cestino» in a course's materials sends the file to the macOS Trash or the Windows Recycle Bin, and the Moodle file becomes *excluded*: it is not downloaded again until you ask. Deleting the file or moving it to the Trash in Finder or Explorer still brings it back at the next sync (section 2.1).
+
+| Situation | What BeepBar does | What you see |
+|---|---|---|
+| A tracked file | Sends it to the Trash; the file is excluded | ««…» nel Cestino · non verrà più scaricato», with Annulla |
+| The file has your edits | Same: your version is in the Trash, recoverable | Under «Esclusi», that it had your edits |
+| The Trash cannot take it (on Windows: a drive without Recycle Bin, a file over its maximum size, a path over 260 characters; on the Mac: a volume without Trash) | The file stays where it is, tracked; nothing is excluded and nothing is ever deleted for good | The reason |
+| The file changed since the check, or is open in a program that blocks it (Windows) | Changes nothing (guarantee 3) | The reason |
+| Open conflict or entry under To resolve | Changes nothing | «Risolvi prima la scelta in Novità» |
+| A file BeepBar does not track | A plain move to the Trash; nothing is excluded | — |
+| A sync is running | The action waits for it to finish, then runs | — |
+
+While a file is excluded:
+
+| Event | What BeepBar does | What you see |
+|---|---|---|
+| The teacher updates it | Downloads nothing; one notification per new revision | Notification; under «Esclusi», «Aggiornato su WeBeep» with «Scarica di nuovo» |
+| Moodle moves it | Nothing | — |
+| Moodle removes it (course read in full, as in section 4.3) | Forgets the exclusion | The row leaves «Esclusi» |
+| Moodle uploads it again with the same contents (as in section 4.2) | The exclusion moves to the new copy, which is not downloaded | Still under «Esclusi» |
+| You put it back yourself from the Trash, at its place | At the next sync it is tracked again with the baseline it had, edits included; nothing is downloaded | The row leaves «Esclusi» |
+| Another file is at its place now | It is yours, untracked; the exclusion stays | — |
+| You turn the course off and on again | The exclusion stays | — |
+| You change university | Exclusions are deleted with that university's data | — |
+| An older version of BeepBar runs on the same folder | It ignores exclusions and downloads the file again; this version then sees the file tracked and drops the exclusion | "New" |
+
+**Annulla** (⌘Z) brings the file back from the Trash to its place, creating missing folders, and tracks it as before: an edited file is still edited. Only if the file is still where the Trash put it and its place is free; otherwise nothing changes and BeepBar says why («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). After a sync it works the same way, and the next sync applies a Moodle update made meanwhile with the usual rules: replaced if you had not edited it, a conflict if you had. On Windows, Annulla is not available yet: put the file back from the Recycle Bin («Ripristina») or use «Scarica di nuovo».
+
+**«Scarica di nuovo»** removes the exclusion; the file arrives at the next sync where it belongs now (Moodle's current place, a number if the name is taken). If your copy is back at its place (same file, or exactly the contents downloaded last time), it is tracked again and nothing is downloaded.
+
+If BeepBar is interrupted while moving a file to the Trash, the next start looks at the disk: the file still at its place means nothing happened; otherwise the exclusion is completed, without Annulla (putting it back yourself is still recognized).
 
 ## 3. Conflicts
 

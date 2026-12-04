@@ -40,6 +40,7 @@ Valgono in ogni caso descritto sotto.
 |---|---|---|
 | Cancelli un file seguito | Al sync successivo lo scarica di nuovo nello stesso posto | "Nuovi" |
 | **[non rilasciato]** Sposti o rinomini un file seguito dal Finder o da Esplora file, dentro la cartella del suo corso | Sezione 2.1: continua a seguirlo lì | Nulla |
+| **[non rilasciato]** Sposti un file seguito nel Cestino da BeepBar («Sposta nel Cestino») | Sezione 2.2: viene escluso e non viene più scaricato | Il file sotto «Esclusi» |
 | Sposti un file seguito fuori dalla cartella del suo corso (un altro corso, fuori dalla cartella di BeepBar, la Scrivania) | Lo considera cancellato: riscarica l'originale nella posizione di prima; la copia spostata non viene più seguita | "Nuovi" |
 | Cancelli la cartella di un corso | La ricrea e riscarica i materiali | "Nuovi" |
 | Al posto di un file seguito c'è una cartella | Salta quel file, gli altri continuano | "Non aggiornati" |
@@ -82,6 +83,40 @@ La cartella del corso viene letta solo quando un suo file seguito manca dal suo 
 Se BeepBar si interrompe durante una rinomina fatta da BeepBar, all'avvio successivo guarda il disco: se il file è ancora nel posto di prima, non è successo nulla; se è nel nuovo posto, lo segue lì, modificato o no; altrimenti valgono le regole normali.
 
 Al primo avvio dopo l'aggiornamento non si sposta nulla: BeepBar inizia a registrare l'identità di ogni file alla sincronizzazione successiva. Le rinomine fatte nel Finder prima dell'aggiornamento vengono riconosciute solo dal contenuto, come per i file seguiti da una versione precedente.
+
+### 2.2 Spostare file seguiti nel Cestino da BeepBar **[non rilasciato]**
+
+«Sposta nel Cestino» nei materiali di un corso manda il file nel Cestino di macOS o di Windows, e il file di Moodle diventa *escluso*: non viene più scaricato finché non lo chiedi. Cancellare il file o spostarlo nel Cestino dal Finder o da Esplora file continua invece a farlo riscaricare al sync successivo (sezione 2.1).
+
+| Situazione | Cosa fa BeepBar | Cosa vedi |
+|---|---|---|
+| Un file seguito | Lo manda nel Cestino; il file è escluso | ««…» nel Cestino · non verrà più scaricato», con Annulla |
+| Il file ha modifiche tue | Lo stesso: la tua versione è nel Cestino, recuperabile | Sotto «Esclusi», che aveva modifiche tue |
+| Il Cestino non può prenderlo (su Windows: un'unità senza Cestino, un file oltre la sua dimensione massima, un percorso oltre i 260 caratteri; sul Mac: un volume senza Cestino) | Il file resta dov'è, seguito; non si esclude nulla e nulla viene mai cancellato per sempre | Il motivo |
+| Il file è cambiato dopo il controllo, o è aperto in un programma che lo blocca (Windows) | Non cambia nulla (garanzia 3) | Il motivo |
+| Conflitto aperto o voce in Da risolvere | Non cambia nulla | «Risolvi prima la scelta in Novità» |
+| Un file che BeepBar non segue | Un normale spostamento nel Cestino; non si esclude nulla | — |
+| È in corso un sync | L'azione aspetta che finisca, poi parte | — |
+
+Mentre un file è escluso:
+
+| Evento | Cosa fa BeepBar | Cosa vedi |
+|---|---|---|
+| Il docente lo aggiorna | Non scarica nulla; una notifica per ogni nuova revisione | Notifica; sotto «Esclusi», «Aggiornato su WeBeep» con «Scarica di nuovo» |
+| Moodle lo sposta | Nulla | — |
+| Moodle lo rimuove (corso letto per intero, come nella sezione 4.3) | Dimentica l'esclusione | La riga lascia «Esclusi» |
+| Moodle lo ricarica con lo stesso contenuto (come nella sezione 4.2) | L'esclusione passa alla nuova copia, che non viene scaricata | Sempre sotto «Esclusi» |
+| Lo rimetti tu dal Cestino, al suo posto | Al sync successivo torna seguito con la base che aveva, modifiche comprese; non si scarica nulla | La riga lascia «Esclusi» |
+| Al suo posto ora c'è un altro file | È tuo, non seguito; l'esclusione resta | — |
+| Spegni e riaccendi il corso | L'esclusione resta | — |
+| Cambi università | Le esclusioni vengono cancellate con i dati di quell'università | — |
+| Una versione precedente di BeepBar lavora sulla stessa cartella | Ignora le esclusioni e riscarica il file; questa versione poi trova il file seguito e lascia cadere l'esclusione | "Nuovi" |
+
+**Annulla** (⌘Z) riporta il file dal Cestino al suo posto, ricreando le cartelle mancanti, e lo segue come prima: un file modificato resta modificato. Solo se il file è ancora dove l'ha messo il Cestino e il suo posto è libero; altrimenti non cambia nulla e BeepBar dice perché («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). Dopo un sync funziona allo stesso modo, e il sync successivo applica un aggiornamento di Moodle arrivato nel frattempo con le regole solite: sostituito se non l'avevi modificato, un conflitto se sì. Su Windows Annulla non è ancora disponibile: rimetti il file dal Cestino («Ripristina») o usa «Scarica di nuovo».
+
+**«Scarica di nuovo»** toglie l'esclusione; il file arriva al sync successivo dove va adesso (il posto attuale su Moodle, con un numero se il nome è occupato). Se la tua copia è di nuovo al suo posto (lo stesso file, o esattamente il contenuto scaricato l'ultima volta), torna seguita e non si scarica nulla.
+
+Se BeepBar viene interrotto mentre sposta un file nel Cestino, all'avvio successivo guarda il disco: se il file è ancora al suo posto non è successo nulla; altrimenti l'esclusione viene completata, senza Annulla (rimetterlo tu è comunque riconosciuto).
 
 ## 3. Conflitti
 

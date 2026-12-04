@@ -11,11 +11,13 @@ let package = Package(
     targets: [
         .target(name: "CSQLite", linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "CWinHTTP", linkerSettings: [.linkedLibrary("winhttp")]),
-        .target(name: "CWinFilesystem", linkerSettings: [.linkedLibrary("advapi32")]),
+        .target(name: "CWinFilesystem", linkerSettings: [
+            .linkedLibrary("advapi32"), .linkedLibrary("ole32"), .linkedLibrary("shell32"), .linkedLibrary("uuid"),
+        ]),
         .target(name: "BeepbarCore", dependencies: ["CSQLite", "CWinHTTP", "CWinFilesystem", .product(name: "Crypto", package: "swift-crypto")]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
         // Files requiring the #255 filesystem, POSIX fixtures, or private-file primitives.
-        .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"], exclude: [
+        .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore", .product(name: "Crypto", package: "swift-crypto")], exclude: [
             "ConflictResolverTests.swift", "CourseFolderRenamerTests.swift", "CourseListSnapshotTests.swift",
             "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift", "FileHashCancellationTests.swift",
             "FileStoreTests.swift", "InstallHashReuseTests.swift", "InterruptedSyncRecoveryTests.swift", "LaunchWritesTests.swift",

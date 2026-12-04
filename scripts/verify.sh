@@ -12,6 +12,7 @@ case "$(xcrun --sdk macosx --show-sdk-version)" in
 esac
 python3 scripts/test_benchmark_compare.py
 python3 scripts/test_ui_benchmark.py
+python3 scripts/test_windows_release.py
 bash scripts/test-linux-core-tests.sh
 bash scripts/test-check-test-run-complete.sh
 # The exit status of `swift test` does not show a test process that ended early (it exits 0), so

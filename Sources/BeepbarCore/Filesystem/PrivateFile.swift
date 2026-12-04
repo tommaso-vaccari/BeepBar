@@ -22,8 +22,9 @@ import Glibc
 ///   file or the new one, never half of one. A leftover temporary file is the caller's to sweep
 ///   (each store already sweeps its own prefix).
 public enum PrivateFile {
-    /// Creates `url` (and any missing parent) as a private folder. An existing folder is left as
-    /// it is: stores that must tighten an older folder do so themselves, as before.
+    /// Creates `url` as a private folder (missing parents are created too, private on POSIX; on
+    /// Windows they inherit from their own parent, normally the user's profile). An existing
+    /// folder is left as it is: stores that must tighten an older folder do so themselves.
     public static func ensureDirectory(_ url: URL) throws {
 #if os(Windows)
         var isDirectory: ObjCBool = false
@@ -124,6 +125,14 @@ public enum PrivateFile {
     private static func create(_ url: URL) throws -> Handle {
         let file = open(url.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard file >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        // The create mode is masked by the umask; a umask that removes owner bits would leave a
+        // file the caller cannot write. Exactly 0600, as `FileManager` attributes used to set.
+        guard fchmod(file, 0o600) == 0 else {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            close(file)
+            remove(url)
+            throw error
+        }
         return file
     }
 

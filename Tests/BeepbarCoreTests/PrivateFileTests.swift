@@ -43,6 +43,21 @@ struct PrivateFileTests {
         #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("credential.token").path))
     }
 
+    /// A rename that fails (a folder sits at the destination) leaves no temporary file behind
+    /// and does not touch what is there.
+    @Test func failedReplacementRemovesItsTemporary() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = folder.appendingPathComponent("credential.token")
+        try FileManager.default.createDirectory(at: destination.appendingPathComponent("inner"), withIntermediateDirectories: true)
+
+        #expect(throws: (any Error).self) {
+            try PrivateFile.replace(destination, with: Data("t".utf8), temporaryName: ".credential-1.tmp")
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["credential.token"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path) == ["inner"])
+    }
+
     /// A new folder and an empty file are private from the moment they exist.
     @Test func createsPrivateFoldersAndFiles() throws {
         let folder = try temporaryFolder()
@@ -59,7 +74,8 @@ struct PrivateFileTests {
     }
 
 #if !os(Windows)
-    /// A symbolic link planted at the temporary name is refused, not followed.
+    /// A symbolic link planted at the temporary name is refused, not followed (`O_EXCL` alone
+    /// already refuses it; `O_NOFOLLOW` is defence in depth).
     @Test func refusesASymbolicLinkAtTheName() throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -101,7 +117,8 @@ struct PrivateFileTests {
         #expect(wide.withUnsafeBufferPointer { beepbar_private_is_user_only($0.baseAddress) } == 1, "\(url.lastPathComponent) is not user-only")
 #else
         let mode = try #require(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int)
-        #expect(mode & 0o077 == 0, "\(url.lastPathComponent) is readable by others: \(String(mode, radix: 8))")
+        let expected = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? 0o700 : 0o600
+        #expect(mode & 0o777 == expected, "\(url.lastPathComponent) has mode \(String(mode, radix: 8))")
 #endif
     }
 }

@@ -640,7 +640,9 @@ actor LiveAudioPipeline {
     private func span(_ index: Int, count: Int, in lecture: AudioEnhancement.ByteRangeLecture, initFile: URL) async throws -> (Double, Double) {
         let start = try await audioStart(index, in: lecture, initFile: initFile)
         let nextStart = index + 1 < count ? try await audioStart(index + 1, in: lecture, initFile: initFile) : nil
-        return (start, AudioEnhancement.audioEnd(index: index, start: start, nextStart: nextStart, lecture: lecture))
+        let end = AudioEnhancement.audioEnd(index: index, start: start, nextStart: nextStart, lecture: lecture)
+        guard end > start else { throw FFmpegExitError() }
+        return (start, end)
     }
 
     /// A file in the session's folder for one run: `name-<run>.ext`. Names stay readable in a
@@ -730,6 +732,7 @@ actor LiveAudioPipeline {
         // of this fragment's own audio: the same sample, give or take one of resampling, and
         // the next fragment isn't fetched just to know it.
         let next = tail ? AudioEnhancement.samplePosition(try await audioStart(k + 1, in: lecture, initFile: initFile)) : nil
+        guard firstSample <= start, next.map({ $0 > start }) ?? true else { throw FFmpegExitError() }
         let flags = (lead ? "l" : "") + (tail ? "t" : "")
         let decoded = runFile("decoded\(k)\(flags)", "wav")
         let file = runFile("piece\(k)\(flags)", "raw")

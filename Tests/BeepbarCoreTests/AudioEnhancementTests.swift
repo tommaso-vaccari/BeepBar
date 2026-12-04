@@ -147,6 +147,7 @@ struct AudioEnhancementTests {
         0,    1440512,    1440512,     1024,      172, 0x77704ba3
         """
         #expect(AudioEnhancement.firstPacketSeconds(framecrc: report) == 1440512.0 / 48000)
+        #expect(AudioEnhancement.firstPacketSeconds(framecrc: "#tb 0: 1/48000\n0, -1024, -1024, 1024, 10, 0x0") == -1024.0 / 48000)
         #expect(AudioEnhancement.firstPacketSeconds(framecrc: "0, 100, 100, 1024, 1, 0x0") == nil, "no time base")
         #expect(AudioEnhancement.firstPacketSeconds(framecrc: "#tb 0: 1/48000\n") == nil, "no packet")
         #expect(AudioEnhancement.firstPacketSeconds(framecrc: "#tb 0: 0/48000\n0, 1, 1, 1, 1, 0") == nil)

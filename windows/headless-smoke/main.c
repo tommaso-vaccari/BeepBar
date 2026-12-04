@@ -19,9 +19,10 @@ static void observe(void *context, int32_t state) {
     __atomic_add_fetch(&seen->calls, 1, __ATOMIC_RELEASE);
 }
 static int calls(observed_t *seen) { return __atomic_load_n(&seen->calls, __ATOMIC_ACQUIRE); }
-/* Waits for `count` callbacks; a terminal state is published before its callback starts. */
-static int wait_calls(observed_t *seen, int count) {
-    for (int i = 0; i < 1000; ++i) { if (calls(seen) >= count) return 1; pause_short(); }
+/* Waits for `count` callbacks; a terminal state is published before its callback starts.
+   `limit` keeps each wait inside run.py's subprocess timeout, so a failure names its line. */
+static int wait_calls(observed_t *seen, int count, int limit) {
+    for (int i = 0; i < limit; ++i) { if (calls(seen) >= count) return 1; pause_short(); }
     return 0;
 }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "check failed at line %d: %s\n", __LINE__, #c); return 1; } } while (0)
@@ -42,9 +43,10 @@ int main(int argc, char **argv) {
     beepbar_sync_set_observer(NULL, observe, &first_seen);
     beepbar_sync_set_observer(first, observe, &first_seen);
     CHECK(beepbar_sync_start(first) == 1);
-    if (argc == 6 && strcmp(argv[5], "cancel-read") != 0) {
+    int destroy_mode = argc == 6 && strcmp(argv[5], "destroy") == 0;
+    if (argc == 6 && strcmp(argv[5], "cancel-read") != 0 && !destroy_mode) {
         /* Network refusals notify the observer with FAILED, the state already visible. */
-        CHECK(wait_calls(&first_seen, 1));
+        CHECK(wait_calls(&first_seen, 1, 500));
         CHECK(__atomic_load_n(&first_seen.state, __ATOMIC_RELAXED) == BEEPBAR_FAILED);
         CHECK(beepbar_sync_state(first) == BEEPBAR_FAILED);
         beepbar_sync_destroy(first);
@@ -62,9 +64,18 @@ int main(int argc, char **argv) {
     CHECK(seen);
     CHECK(beepbar_sync_state(first) == BEEPBAR_RUNNING);
     CHECK(calls(&first_seen) == 0);
+    if (destroy_mode) {
+        /* Destroying a running handle cancels the run but must not notify: the shell may
+           free the observer context as soon as destroy returns. */
+        beepbar_sync_destroy(first);
+        for (int i = 0; i < 30; ++i) pause_short();
+        CHECK(calls(&first_seen) == 0);
+        beepbar_sync_destroy(second);
+        return 0;
+    }
     beepbar_sync_cancel(first);
     /* Wait on the observer, not on polling: the shell learns the end without a timer. */
-    CHECK(wait_calls(&first_seen, 1));
+    CHECK(wait_calls(&first_seen, 1, 1000));
     CHECK(__atomic_load_n(&first_seen.state, __ATOMIC_RELAXED) == BEEPBAR_CANCELLED);
     CHECK(beepbar_sync_state(first) == BEEPBAR_CANCELLED);
     beepbar_sync_destroy(first);
@@ -74,7 +85,7 @@ int main(int argc, char **argv) {
     beepbar_sync_set_observer(second, observe, &replaced);
     beepbar_sync_set_observer(second, observe, &second_seen);
     CHECK(beepbar_sync_start(second) == 1);
-    CHECK(wait_calls(&second_seen, 1));
+    CHECK(wait_calls(&second_seen, 1, 1000));
     CHECK(__atomic_load_n(&second_seen.state, __ATOMIC_RELAXED) == BEEPBAR_UNSUPPORTED_FILESYSTEM);
     CHECK(beepbar_sync_state(second) == BEEPBAR_UNSUPPORTED_FILESYSTEM);
     CHECK(calls(&replaced) == 0);

@@ -1,0 +1,107 @@
+{
+  "behavior": "1. New material on Moodle",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 2,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "exercises",
+            "path": "Analisi/Esercitazioni/Settimana 1/es1.pdf",
+            "remoteID": "1:101:/:es1.pdf",
+            "revision": "hash(exercises)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes.pdf": "notes v1",
+          "Analisi/Esercitazioni/": "",
+          "Analisi/Esercitazioni/Settimana 1/": "",
+          "Analisi/Esercitazioni/Settimana 1/es1.pdf": "exercises"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "exercises",
+            "path": "Analisi/Esercitazioni/Settimana 1/es1.pdf",
+            "remoteID": "1:101:/:es1.pdf",
+            "revision": "hash(exercises)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes.pdf": "notes v1",
+          "Analisi/Esercitazioni/": "",
+          "Analisi/Esercitazioni/Settimana 1/": "",
+          "Analisi/Esercitazioni/Settimana 1/es1.pdf": "exercises"
+        }
+      },
+      "step": 2
+    }
+  ]
+}

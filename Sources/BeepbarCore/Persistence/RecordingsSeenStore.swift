@@ -73,9 +73,9 @@ public struct RecordingsSeenStore: Sendable {
     }
 
     /// unlink never recursively removes a directory unexpectedly replacing a database file.
-    private static func unlinkFile(_ url: URL) throws {
+    package static func unlinkFile(_ url: URL) throws {
 #if os(Windows)
-        throw SyncDatabaseError.open
+        try PrivateFile.removeFile(at: url)
 #else
         if unlink(url.path) != 0, errno != ENOENT { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
 #endif
@@ -332,8 +332,13 @@ public struct RecordingsSeenStore: Sendable {
 
     private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
 #if os(Windows)
-        // Private, no-follow creation requires the Windows filesystem layer (#255).
-        throw SyncDatabaseError.open
+        // A new folder's single user-only entry is inherited by SQLite's journal (#255).
+        let folder = try directory()
+        try PrivateFile.ensureDirectory(folder)
+        let path: String
+        do {
+            path = try PrivateFile.ensureFile(at: folder.appendingPathComponent(databaseFileName))
+        } catch { throw SyncDatabaseError.invalidPath }
 #else
         let folder = try directory()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -346,6 +351,7 @@ public struct RecordingsSeenStore: Sendable {
         // Create privately before SQLite opens it; never chmod a newly exposed history file.
         let fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600)
         if fd >= 0 { close(fd) } else if errno != EEXIST { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+#endif
         var db: OpaquePointer?
         guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nil) == SQLITE_OK, let db else {
             if let db { sqlite3_close(db) }
@@ -366,7 +372,6 @@ public struct RecordingsSeenStore: Sendable {
         // `RecordingWatchEntry.Completion` raw values or NULL; `blocked` is 0 or 1.
         try run("CREATE TABLE IF NOT EXISTS progress(owner INTEGER, course TEXT, year INTEGER, id TEXT, furthest REAL NOT NULL, completed INTEGER, blocked INTEGER NOT NULL, PRIMARY KEY(owner,course,year,id)) WITHOUT ROWID", [], db: db)
         return try body(db)
-#endif
     }
 
     private func migrate(_ legacy: Legacy, owner: Int, db: OpaquePointer) throws {

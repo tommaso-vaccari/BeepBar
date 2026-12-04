@@ -196,8 +196,19 @@ import Testing
                 #expect(Self.same(token.value(for: scheme), expected), "--\(name), dark \(dark)")
             }
         }
+        let filter = try #require(Self.css.declaration(".lg", "backdrop-filter"))
+        #expect(filter == "blur(\(Int(ShellMetrics.backdropBlur))px) saturate(\(ShellMetrics.backdropSaturation))", "the blur and saturation the panel's backdrop copy applies")
         let shadow = try #require(Self.css.declaration(".lg", "box-shadow"))
         #expect(shadow.hasPrefix("inset 0 1px 0 var(--spec),inset 0 -.5px 0 var(--spec-2),inset 0 0 0 .5px var(--spec-2),0 0 0 .5px var(--rim)"))
+        #expect(shadow.hasSuffix(",var(--drop)"), "the drop shadow is --drop")
+        for dark in [false, true] {
+            let scheme: ColorScheme = dark ? .dark : .light
+            let drop = try #require(Self.css.property("drop", dark: dark))
+            let lengths = Self.css.lengths(drop)
+            let metrics = dark ? ShellMetrics.drop.dark : ShellMetrics.drop.light
+            #expect(lengths == [0, metrics.y, metrics.blur, metrics.spread], "--drop lengths, dark \(dark): \(lengths)")
+            #expect(Self.same(BeepbarStyle.Tokens.drop.value(for: scheme), try #require(Self.css.colours(in: drop).first)), "--drop colour, dark \(dark)")
+        }
     }
 
     /// `--wall`, the picture behind the window: four elliptical radial gradients (radii, centre,

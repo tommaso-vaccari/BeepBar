@@ -89,6 +89,58 @@ extension ProbeHostedUI {
             #expect(shell.router.page == order[1], "Up goes back to \(order[1])")
         }
 
+        /// Stepping down a long course list keeps the selected row inside the panel (Codex review of
+        /// wave 2, P2): at the 960 × 600 minimum with 15 or more courses, every Down press leaves
+        /// the selected row between the window's top and the footer. Fails without the scroll
+        /// to the selection (the row moves below the fold and stays there).
+        @Test func theSelectedRowStaysVisibleWhileSteppingDownALongList() async throws {
+            SidebarProbes.frames = [:]
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let courses = (1...20).map { RemoteCourseSummary(id: Int64($0), shortName: "C\($0)", displayName: "Corso \($0)", isVisible: true, startDate: nil, endDate: nil) }
+            shell.authentication.setCoursesForTesting(courses)
+            shell.authentication.setEnabledCourseIDsForTesting(Set(courses.map(\.id)))
+            shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
+            shell.window.makeKeyAndOrderFront(nil)
+            try await shell.settle { SidebarProbes.frames["home"] != nil }
+            try await Task.sleep(for: .milliseconds(200))
+            let order = ShellSidebar.arrowOrder(showsRecordings: shell.authentication.recordings.isEnabled,
+                                                syncedCourseIDs: ShellLiveState.groups(shell.authentication).synced.map(\.id), hasUnsynced: false)
+            try #require(order.count >= 15, "the fixture must have a long course list, has \(order.count)")
+            let home = try #require(SidebarProbes.frames["home"])
+            let height = try #require(shell.window.contentView?.bounds.height)
+            shell.click(NSPoint(x: home.midX, y: height - home.midY))
+            try await shell.settle { shell.router.page == .home }
+            for step in 1..<order.count {
+                shell.pressArrow(down: true)
+                try await shell.settle { shell.router.page == order[step] }
+                try await Task.sleep(for: .milliseconds(120))
+                if case .course = order[step], let row = SidebarProbes.frames["selected"] {
+                    // Above the footer (about 60 pt) and below the toolbar band's top.
+                    #expect(row.minY >= 0 && row.maxY <= height - 40, "step \(step) \(order[step]): row at \(row), window height \(height)")
+                }
+            }
+        }
+
+        /// On the «Non sincronizzati» page its rows show as selected, for the eye and VoiceOver
+        /// (the row's selected trait); a synced page leaves them unselected.
+        @Test func unsyncedRowsAreSelectedOnTheirPage() async throws {
+            SidebarProbes.rowSelection = [:]
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let courses = (1...4).map { RemoteCourseSummary(id: Int64($0), shortName: "C\($0)", displayName: "Corso \($0)", isVisible: true, startDate: nil, endDate: nil) }
+            shell.authentication.setCoursesForTesting(courses)
+            shell.authentication.setEnabledCourseIDsForTesting([1, 2])
+            let unsynced = Set(ShellLiveState.groups(shell.authentication).unsynced.map(\.name))
+            #expect(!unsynced.isEmpty)
+            shell.router.go(.unsynced)
+            try await shell.settle { unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == true } }
+            #expect(unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == true }, "\(SidebarProbes.rowSelection)")
+            shell.router.go(.home)
+            try await shell.settle { unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == false } }
+            #expect(unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == false }, "off their page they are not selected")
+        }
+
         /// The order the arrows step through and its ends, as pure decisions: no wrap, and a page
         /// that is not in the list (a hidden Watchlist) enters at the nearest end.
         @Test func arrowOrderFollowsTheRowsAndStopsAtTheEnds() {

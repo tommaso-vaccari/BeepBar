@@ -116,12 +116,14 @@ struct ShellSidebar: View {
         // accent selection (owner, Codex round 3 P2, #337). Every size is `ShellMetrics`.
         let order = Self.arrowOrder(showsRecordings: showsRecordings, syncedCourseIDs: groups.synced.map(\.id), hasUnsynced: !groups.unsynced.isEmpty)
         let open: (ShellPage) -> Void = { rowsFocused = true; self.open($0) }
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings }, id: \.self) { page in
                     SidebarItem(selected: shown == page, action: { open(page) }) {
                         SidebarPageRow(page: page, counts: counts(for: page), selected: shown == page)
                     }
+                    .id(page)
 #if DEBUG
                     .modifier(SidebarProbe(name: page == .home ? "home" : nil))
 #endif
@@ -136,6 +138,10 @@ struct ShellSidebar: View {
                         SidebarCourseRow(course: course, shortcut: shortcuts[course.id], selected: shown == page)
                             .equatable()
                     }
+                    .id(page)
+#if DEBUG
+                    .modifier(SidebarProbe(name: shown == page ? "selected" : nil))
+#endif
                     .contextMenu { CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router) }
                 }
                 // Listed open, as in the mockup: two or three courses the user can turn on, not a
@@ -143,10 +149,13 @@ struct ShellSidebar: View {
                 if !groups.unsynced.isEmpty {
                     SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
                     ForEach(groups.unsynced) { course in
-                        SidebarItem(selected: false, action: { open(.unsynced) }) {
-                            SidebarCourseRow(course: course, shortcut: nil, dimmed: true)
+                        // All unsynced rows open the one «Non sincronizzati» page, so all show it
+                        // as selected on it (the router does not know which one was clicked).
+                        SidebarItem(selected: shown == .unsynced, action: { open(.unsynced) }) {
+                            SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: shown == .unsynced)
                                 .equatable()
                         }
+                        .id(course.id == groups.unsynced.first?.id ? AnyHashable(ShellPage.unsynced) : AnyHashable(course.id))
                         .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
                     }
                 }
@@ -168,6 +177,10 @@ struct ShellSidebar: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Barra laterale", "Sidebar"))
+        // Keeps the selected row in view when an arrow key (or ⌘-digit, or the Vista menu) moves
+        // it past the visible part of a long course list (Codex review, P2). Minimal scroll.
+        .onChange(of: shown) { _, page in withAnimation(BeepbarStyle.Motion.hover) { proxy.scrollTo(page) } }
+        }
         // `.side` starts 8 pt from the window's top and the rows below its traffic-light strip
         // (`.lights`), so they begin `ShellMetrics.sidebarContentTop` (44 pt) from the window's
         // top, inside the toolbar band, not below it.
@@ -256,14 +269,69 @@ private struct ShellWallView: View {
 /// macOS: the same picture on 14-15 and on 26-27.
 struct ShellWindowBackground: View {
     var body: some View {
+        ShellBackdrop()
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+}
+
+/// The window's whole background stack, wall then `--win` tint then aura (`.win`, `.aura`), always
+/// drawn at the window's size and placed so that each point of it sits where the same point of
+/// the window's own background sits, whatever the frame this view is given. Two users:
+/// the window background itself, and the sidebar panel's `backdrop-filter` copy (`.lg`), which
+/// must show the very picture that lies behind the panel, blurred.
+///
+/// `bleed` grows the drawn area past the view's frame on every side with the wall's base colour
+/// and the tint, so that a blur sampled near the frame's edge finds colour rather than the
+/// transparency outside it. The caller blurs and clips; this view adds no timeline of its own:
+/// the aura inside it runs, or stands still, exactly as `ShellAuraLayer` decides, so a copy of
+/// the backdrop is frozen when the aura is (inactive app, hidden window, Reduce Motion).
+struct ShellBackdrop: View {
+    @Environment(\.shellWindowSize) private var windowSizeModel
+    var bleed: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { proxy in
+            let known = (windowSizeModel?.size ?? .zero) != .zero
+            let window = known ? windowSizeModel!.size : proxy.size
+            // Without the window's size (a test host) the view is its own window.
+            let shift = known ? proxy.frame(in: .global).origin : .zero
+            let area = CGSize(width: proxy.size.width + 2 * bleed, height: proxy.size.height + 2 * bleed)
+            ZStack(alignment: .topLeading) {
+                if bleed > 0 { ShellWallEdge().frame(width: area.width, height: area.height) }
+                ShellBackdropStack()
+                    .frame(width: window.width, height: window.height)
+                    .offset(x: bleed - shift.x, y: bleed - shift.y)
+            }
+            .frame(width: area.width, height: area.height, alignment: .topLeading)
+            .clipped()
+            .offset(x: -bleed, y: -bleed)
+        }
+    }
+}
+
+/// `ShellBackdrop`'s content in the window's frame.
+private struct ShellBackdropStack: View {
+    var body: some View {
         ZStack {
             ShellWallView()
             BeepbarStyle.Tokens.window.color
             // `.aura` is inside `.win`, above its background and below `.side` and `.main`.
             ShellAuraLayer()
         }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
+    }
+}
+
+/// The wall's base gradient under the tint: what `ShellBackdrop` extends past its frame.
+private struct ShellWallEdge: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [ShellWall.base.top.value(for: scheme).color, ShellWall.base.bottom.value(for: scheme).color],
+                           startPoint: .top, endPoint: .bottom)
+            BeepbarStyle.Tokens.window.color
+        }
     }
 }
 
@@ -364,10 +432,14 @@ nonisolated enum ShellAura {
     }
 
     /// Whether the blobs drift. «Quiet at rest» (AGENTS.md): never while the window is closed,
-    /// hidden, occluded or miniaturised, and never with Reduce Motion, where they stay at their
-    /// first pose. When this is false no timeline runs, so no display link is left behind.
-    static func animates(windowVisible: Bool, reduceMotion: Bool) -> Bool {
-        windowVisible && !reduceMotion
+    /// hidden, occluded or miniaturised, never with Reduce Motion (they stay at their first
+    /// pose), and never while BeepBar is not the active app: a window that is still on screen
+    /// behind another app's is not being looked at (owner decision, #337). Everything stops
+    /// together and resumes when the app becomes active again. When this is false no timeline
+    /// runs, so no display link is left behind. Drives every copy of the aura, the sidebar
+    /// panel's blurred backdrop included.
+    static func animates(windowVisible: Bool, reduceMotion: Bool, appActive: Bool) -> Bool {
+        windowVisible && appActive && !reduceMotion
     }
 
     /// Whether a window can be seen: ordered in, not occluded (macOS clears `.visible` when the
@@ -384,7 +456,15 @@ nonisolated enum ShellAura {
 /// The window's size, from the shell, so the aura layer behind the sidebar column places its
 /// blobs in window coordinates like the one behind the page (`.zero`: use the layer's own size).
 private struct ShellWindowSizeKey: EnvironmentKey {
-    static let defaultValue: CGSize = .zero
+    static let defaultValue: ShellWindowSizeModel? = nil
+}
+
+/// The window's size, for the aura only. A reference the shell root writes on every resize
+/// frame without reading it, so only `ShellAuraLayer` (which reads `size` in its body) re-renders:
+/// as `@State` on the root it re-ran the whole shell body on each frame of a live resize
+/// (Codex review of wave 2, P2). `nil` in the environment means «use the layer's own size».
+@Observable @MainActor final class ShellWindowSizeModel {
+    var size: CGSize = .zero
 }
 
 /// The course hue the aura takes on a course page (`nil` elsewhere).
@@ -393,7 +473,7 @@ private struct ShellAuraHueKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    var shellWindowSize: CGSize {
+    var shellWindowSize: ShellWindowSizeModel? {
         get { self[ShellWindowSizeKey.self] }
         set { self[ShellWindowSizeKey.self] = newValue }
     }
@@ -411,18 +491,22 @@ extension EnvironmentValues {
     var renders = 0
 }
 
-/// The aura in the window: reads the window's visibility and Reduce Motion, and runs the drift
-/// timeline only while `ShellAura.animates` allows it.
+/// The aura in the window: reads the window's visibility, whether BeepBar is the active app and
+/// Reduce Motion, and runs the drift timeline only while `ShellAura.animates` allows it.
 struct ShellAuraLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.shellWindowSize) private var windowSize
+    @Environment(\.shellWindowSize) private var windowSizeModel
     @Environment(\.shellAuraHue) private var hue
     @State private var windowVisible = false
+    /// The app's active state, kept by the reader from the active-app notifications. Starts true:
+    /// the reader's first report, on moving to the window, corrects it before anything is drawn
+    /// that matters.
+    @State private var appActive = true
     var counter: ShellAuraRenderCounter?
 
     var body: some View {
-        ShellAuraView(windowVisible: windowVisible, reduceMotion: reduceMotion, windowSize: windowSize, hue: hue, counter: counter)
-            .background { WindowVisibilityReader { windowVisible = $0 } }
+        ShellAuraView(windowVisible: windowVisible, reduceMotion: reduceMotion, appActive: appActive, windowSize: windowSizeModel?.size ?? .zero, hue: hue, counter: counter)
+            .background { WindowVisibilityReader(onChange: { windowVisible = $0 }, onActiveChange: { appActive = $0 }) }
     }
 }
 
@@ -431,13 +515,15 @@ struct ShellAuraLayer: View {
 struct ShellAuraView: View {
     let windowVisible: Bool
     let reduceMotion: Bool
+    /// Whether BeepBar is the active app; false freezes the drift (`ShellAura.animates`).
+    var appActive = true
     var windowSize: CGSize = .zero
     var hue: CourseHue?
     var counter: ShellAuraRenderCounter?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let animates = ShellAura.animates(windowVisible: windowVisible, reduceMotion: reduceMotion)
+        let animates = ShellAura.animates(windowVisible: windowVisible, reduceMotion: reduceMotion, appActive: appActive)
         GeometryReader { proxy in
             let origin = proxy.frame(in: .global).origin
             let window = windowSize == .zero ? proxy.size : windowSize
@@ -449,7 +535,7 @@ struct ShellAuraView: View {
                     blobs(at: context.date.timeIntervalSince(ShellAura.epoch), origin: origin, window: window)
                 }
             } else {
-                // Reduce Motion holds the first pose; a hidden window keeps the current one.
+                // Reduce Motion holds the first pose; a hidden window or an inactive app keeps the current one.
                 blobs(at: reduceMotion ? 0 : Date().timeIntervalSince(ShellAura.epoch), origin: origin, window: window)
             }
         }
@@ -479,8 +565,8 @@ struct ShellAuraView: View {
     }
 }
 
-/// Reports whether the hosting window can be seen: on screen, not occluded, not miniaturised,
-/// not closed. AppKit posts the notifications on the main thread; the reader still hops to the
+/// Reports whether the hosting window can be seen (on screen, not occluded, not miniaturised, not
+/// closed) and whether BeepBar is the active app (`NSApplication` becoming or resigning active). AppKit posts the notifications on the main thread; the reader still hops to the
 /// main actor before calling back (hard rule, issue #30) and never changes view state during
 /// an update.
 ///
@@ -492,9 +578,13 @@ struct ShellAuraView: View {
 /// (`willClose`, after the last report) and, as a last resort, when the view is deallocated.
 struct WindowVisibilityReader: NSViewRepresentable {
     let onChange: @MainActor (Bool) -> Void
+    var onActiveChange: @MainActor (Bool) -> Void = { _ in }
 
-    func makeNSView(context: Context) -> ReaderView { ReaderView(onChange: onChange) }
-    func updateNSView(_ view: ReaderView, context: Context) { view.onChange = onChange }
+    func makeNSView(context: Context) -> ReaderView { ReaderView(onChange: onChange, onActiveChange: onActiveChange) }
+    func updateNSView(_ view: ReaderView, context: Context) {
+        view.onChange = onChange
+        view.onActiveChange = onActiveChange
+    }
     static func dismantleNSView(_ view: ReaderView, coordinator: ()) { view.stopObserving() }
 
     /// Owns the notification tokens. `deinit` is nonisolated and the tokens are not `Sendable`,
@@ -515,15 +605,18 @@ struct WindowVisibilityReader: NSViewRepresentable {
 
     final class ReaderView: NSView {
         var onChange: @MainActor (Bool) -> Void
+        var onActiveChange: @MainActor (Bool) -> Void
         private let bag = ObserverBag()
         private var reported: Bool?
+        private var reportedActive: Bool?
 
-        /// How many window notifications are being observed; 0 once the window has closed or the
-        /// view has left it (`ShellAuraTests` checks it).
+        /// How many notifications are being observed (four of the window, two of the app); 0 once
+        /// the window has closed or the view has left it (`ShellAuraTests` checks it).
         var observerCount: Int { bag.count }
 
-        init(onChange: @escaping @MainActor (Bool) -> Void) {
+        init(onChange: @escaping @MainActor (Bool) -> Void, onActiveChange: @escaping @MainActor (Bool) -> Void = { _ in }) {
             self.onChange = onChange
+            self.onActiveChange = onActiveChange
             super.init(frame: .zero)
         }
 
@@ -543,21 +636,40 @@ struct WindowVisibilityReader: NSViewRepresentable {
             let bag = bag
             let names: [Notification.Name] = [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
                                               NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification]
-            bag.replace(with: names.map { name in
+            // The app going inactive or active: «not the frontmost app» freezes the aura, as a
+            // hidden window does. Same rule as above: the block only hops, then reads `isActive`.
+            let appObservers = [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.reportActive() }
+                }
+            }
+            bag.replace(with: appObservers + names.map { name in
                 NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] note in
                     let closing = note.name == NSWindow.willCloseNotification
                     Task { @MainActor [weak self] in
-                        self?.reportVisibility(closing: closing)
-                        // The window is going away: nothing more can change, so stop listening.
-                        if closing { self?.stopObserving() }
+                        guard let self else { return }
+                        // `willClose` is announced before the close finishes: the hop checks the
+                        // window really is gone. A window ordered back in before the hop lands
+                        // (a quick reopen) is still watched, or its aura would stay frozen.
+                        let closed = closing && !(self.window?.isVisible ?? false)
+                        self.reportVisibility(closing: closed)
+                        if closed { self.stopObserving() }
                     }
                 }
             })
             reportVisibility(closing: false)
+            reportActive()
         }
 
         /// Removes every observer. Idempotent.
         func stopObserving() { bag.replace(with: []) }
+
+        private func reportActive() {
+            let active = NSApplication.shared.isActive
+            guard active != reportedActive else { return }
+            reportedActive = active
+            onActiveChange(active)
+        }
 
         private func reportVisibility(closing: Bool) {
             let visible = window.map {
@@ -572,14 +684,14 @@ struct WindowVisibilityReader: NSViewRepresentable {
 
 /// The sidebar column's background: the window background (covering the system sidebar
 /// material) and the floating glass panel inset 8 pt from the window edges, radius 16.
-/// Liquid Glass tinted with `.lg`'s fill on macOS 26 and later; on 14-15 the same fill over
-/// the thin material, with the rim and shadow (`GlassChrome`, `.panel`).
+/// The `.lg` recipe drawn as the CSS gives it, the same on every macOS (`MockupPanelSurface`):
+/// system Liquid Glass drew an opaque grey and hid the aura.
 private struct ShellSidebarPanel: View {
     var body: some View {
         ZStack {
             ShellWindowBackground()
             Color.clear
-                .beepbarGlass(.radius(ShellMetrics.panelRadius), kind: .panel)
+                .modifier(MockupPanelSurface(radius: ShellMetrics.panelRadius))
                 .padding(ShellSidebar.panelInset)
                 .ignoresSafeArea()
         }
@@ -627,6 +739,8 @@ private struct SidebarItem<Content: View>: View {
 /// Records a sidebar element's frame in window coordinates for `ShellGeometryTests` (P2 offsets).
 @MainActor enum SidebarProbes {
     static var frames: [String: CGRect] = [:]
+    /// Whether each course row was last drawn selected, by course name (the flag that also sets its VoiceOver selected trait).
+    static var rowSelection: [String: Bool] = [:]
 }
 
 private struct SidebarProbe: ViewModifier {
@@ -733,6 +847,17 @@ nonisolated enum ShellMetrics {
     static let badgeTextSize: CGFloat = 11
     static let badgeWarningInk = RGBA(hex: 0x2a1a00)
     static let badgeNewInkDark = RGBA(hex: 0x06162b)
+    // `.lg { backdrop-filter: blur(22px) saturate(1.9) }`
+    static let backdropBlur: CGFloat = 22
+    static let backdropSaturation: Double = 1.9
+    /// `--drop`: `0 y blur spread colour`, which the panel draws outside its edge. Light is
+    /// `0 10px 28px -14px`, dark `0 12px 30px -12px`; the colour is `BeepbarStyle.Tokens.drop`.
+    struct DropShadow: Equatable {
+        let y: CGFloat
+        let blur: CGFloat
+        let spread: CGFloat
+    }
+    static let drop = (light: DropShadow(y: 10, blur: 28, spread: -14), dark: DropShadow(y: 12, blur: 30, spread: -12))
     /// `.th`'s inner ring: black at .16, in light and dark.
     static let tileRing = RGBA.black(0.16)
     // `.th`
@@ -784,6 +909,7 @@ private struct SidebarCourseRow: View, Equatable {
     var body: some View {
 #if DEBUG
         let _ = RecordingsPageProbes.sidebarRow?(course.abbreviation, "\(course.newCount)")
+        let _ = { SidebarProbes.rowSelection[course.name] = selected }()
 #endif
         HStack(spacing: ShellMetrics.rowGap) {
             if dimmed {
@@ -858,17 +984,17 @@ enum GlassChromeKind: Equatable {
     case floating
     /// Menus and popovers (`.lgm`): more opaque, so text stays readable over any content.
     case menu
-    /// The sidebar panel (`.side.lg`): the mockup's `.lg` fill and edges drawn as the CSS gives
-    /// them (`MockupPanelSurface`). System Liquid Glass drew it as an opaque grey, not the light
-    /// translucent panel with the window's aura showing through (owner, #337).
-    case panel
 }
 
-/// `.lg` for the sidebar panel: `--glass` (a vertical two-stop gradient) over what is behind it,
-/// the top highlight `inset 0 1px 0 --spec`, the bottom and edge lines in `--spec-2`, and the
-/// `--rim` hairline. The blur and saturation of `backdrop-filter` are not drawn: the aura and the
-/// wall behind the panel are already smooth, so they would change nothing. The drop shadow
-/// (`0 10px 28px -14px`, mostly under the 8 pt window margin) is not drawn either.
+/// `.lg` for the sidebar panel, as the CSS gives it: `backdrop-filter: blur(22px) saturate(1.9)`
+/// over what lies behind the panel (the window's wall, tint and aura, drawn again at the window's
+/// size and offset so each point matches, blurred and saturated, then clipped to the shape), then
+/// `--glass` (a vertical two-stop gradient), the top highlight `inset 0 1px 0 --spec`, the bottom
+/// and edge lines in `--spec-2`, the `--rim` hairline, and `--drop` outside the edge.
+///
+/// The backdrop copy adds no timeline of its own: its aura is a `ShellAuraLayer`, which stands
+/// still whenever the window's does (inactive app, hidden window, Reduce Motion). While the aura
+/// does drift, the copy drifts with it, from the same epoch, so the blur never shows a stale pose.
 private struct MockupPanelSurface: ViewModifier {
     let radius: CGFloat
     @Environment(\.colorScheme) private var scheme
@@ -876,12 +1002,41 @@ private struct MockupPanelSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let hair = BeepbarStyle.hairline
+        // Three blur radii of margin: a Gaussian's tail, so the panel's own edge samples colour.
+        let bleed = ShellMetrics.backdropBlur * 3
         content
             .background(LinearGradient(colors: [BeepbarStyle.Tokens.glassStart.color, BeepbarStyle.Tokens.glassEnd.color], startPoint: .top, endPoint: .bottom), in: shape)
             .overlay(shape.strokeBorder(BeepbarStyle.Tokens.spec2.color, lineWidth: hair))
             .overlay(edge(shape, colour: BeepbarStyle.Tokens.spec.color, y: 1))
             .overlay(edge(shape, colour: BeepbarStyle.Tokens.spec2.color, y: -hair))
             .overlay(shape.inset(by: -hair / 2).strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: hair))
+            .background {
+                ShellBackdrop(bleed: bleed)
+                    .blur(radius: ShellMetrics.backdropBlur)
+                    .saturation(ShellMetrics.backdropSaturation)
+                    .clipShape(shape)
+                    .accessibilityHidden(true)
+            }
+            .background { dropShadow(shape) }
+    }
+
+    /// `--drop` (`0 y blur spread`): the shape shrunk by the spread, shifted down, blurred
+    /// (a CSS blur of `b` is a Gaussian of `b / 2`), and kept only outside the panel, as a
+    /// `box-shadow` is: under the translucent glass it would show through.
+    private func dropShadow(_ shape: RoundedRectangle) -> some View {
+        let drop = scheme == .dark ? ShellMetrics.drop.dark : ShellMetrics.drop.light
+        let inner = RoundedRectangle(cornerRadius: max(0, radius + drop.spread), style: .continuous)
+        return inner.fill(BeepbarStyle.Tokens.drop.color)
+            .padding(-drop.spread)
+            .offset(y: drop.y)
+            .blur(radius: drop.blur / 2)
+            .mask {
+                Rectangle().fill(.black).padding(-(drop.blur + abs(drop.y)) * 2)
+                    .overlay { shape.fill(.black).blendMode(.destinationOut) }
+                    .compositingGroup()
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     /// `inset 0 y 0 colour`: the band of the shape that the shape shifted by `y` leaves uncovered.
@@ -909,11 +1064,6 @@ struct GlassChrome: ViewModifier {
     var kind: GlassChromeKind = .control
     var padding: CGFloat = 0
 
-    private var panelRadius: CGFloat {
-        if case .radius(let radius) = shape { return radius }
-        return 12
-    }
-
     init(shape: GlassChromeShape, kind: GlassChromeKind = .control, padding: CGFloat = 0) {
         self.shape = shape
         self.kind = kind
@@ -921,12 +1071,9 @@ struct GlassChrome: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        if kind == .panel {
-            // The sidebar panel is the mockup's `.lg` recipe drawn as it is, on every macOS (below).
-            content.padding(padding).modifier(MockupPanelSurface(radius: panelRadius))
-        } else if #available(macOS 26, *) {
+        if #available(macOS 26, *) {
             let glass: Glass = switch kind {
-            case .control, .panel: .regular.interactive()
+            case .control: .regular.interactive()
             case .floating, .menu: .regular
             }
             switch shape {
@@ -944,8 +1091,6 @@ struct GlassChrome: ViewModifier {
                 case .rounded: content.padding(padding).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 case .radius(let radius): content.padding(padding).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
                 }
-            case .panel:
-                content.padding(padding)
             case .floating, .menu:
                 let material: Material = kind == .menu ? .thickMaterial : .regularMaterial
                 switch shape {

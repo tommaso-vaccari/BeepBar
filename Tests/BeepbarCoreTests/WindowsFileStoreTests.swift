@@ -48,6 +48,9 @@ struct WindowsFileStoreTests {
         let composed = try RelativePath("Café/new.txt")
         let store = try FileStore(root: root)
         #expect(try await store.migrationDestinationIsOccupied(composed))
+        // The root handle is pinned and listed again: a scan that resumed where the previous
+        // one ended would see no names and miss the decomposed folder.
+        #expect(try await store.migrationDestinationIsOccupied(composed))
 
         try fm.createDirectory(at: root.appendingPathComponent("Café"), withIntermediateDirectories: false)
         #expect(try await store.migrationDestinationIsOccupied(composed))

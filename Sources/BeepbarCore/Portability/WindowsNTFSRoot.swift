@@ -356,8 +356,8 @@ final class WindowsNTFSRoot {
     /// actual sibling names under the same pinned parent instead of relying on the kernel's
     /// name matching alone. Stop as soon as the path is known to be ambiguous.
     private func migrationNameMatch(_ name: String, in parent: UnsafeMutableRawPointer) throws -> MigrationDirectoryEntryMatch {
-        guard let directory = beepbar_ntfs_reopen_for_listing(parent) else { throw FileStoreError.ioFailure }
-        defer { beepbar_ntfs_close(directory) }
+        // `parent` is the root or a directory opened with BEEPBAR_NTFS_LIST_DIRECTORY.
+        let directory = parent
         guard let cursor = beepbar_ntfs_cursor_create() else { throw FileStoreError.ioFailure }
         defer { beepbar_ntfs_cursor_destroy(cursor) }
         let key = PathKey.of(name)
@@ -386,7 +386,9 @@ final class WindowsNTFSRoot {
 
         let components = path.components
         var info = beepbar_ntfs_identity()
-        let directoryMode = Int32(createParents ? BEEPBAR_NTFS_ENSURE_DIRECTORY : BEEPBAR_NTFS_DIRECTORY)
+        // A migration lookup lists every parent it walks through, so those parents need list access.
+        let directoryMode = Int32(createParents ? BEEPBAR_NTFS_ENSURE_DIRECTORY
+                                  : ambiguousMigration != nil ? BEEPBAR_NTFS_LIST_DIRECTORY : BEEPBAR_NTFS_DIRECTORY)
         for (index, component) in components.enumerated() {
             let name = Array(component.utf16)
             guard RelativePath.isWindowsFilename(component[...]),

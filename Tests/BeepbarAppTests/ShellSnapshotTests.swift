@@ -151,11 +151,12 @@ extension ProbeHostedUI {
     }
 }
 
-/// The Recordings Watchlist registers its search in the window's toolbar (it once sat inside
-/// `#if DEBUG`, so release builds had none). Hosted in a real invisible configuration window,
-/// because only a window has a toolbar to receive it. Fails if the `.searchable` modifier is
-/// removed; the Debug-only gating itself cannot be seen from a Debug test run, the modifier now
-/// being outside `#if DEBUG` is what fixes that.
+/// The Watchlist is searched with the shell's own toolbar field, «Cerca» (`ShellSearchField`,
+/// which replaced the page's `.searchable` in wave 2). Hosted in a real invisible configuration
+/// window, because only a window has a toolbar. The field must exist on the Watchlist (and not
+/// the old «Cerca lezioni o corsi» one), ⌘F's window half must focus it, and typing must reach
+/// the router's query, which the Watchlist list reads (`shellSearchQuery`). Fails if the field is
+/// missing, is not the one ⌘F focuses, or is not bound to the router.
 @MainActor @Suite(.serialized) struct WatchlistToolbarSearchTests {
     @Test(.timeLimit(.minutes(2))) func theWatchlistRegistersAToolbarSearch() async throws {
         _ = NSApplication.shared
@@ -172,7 +173,7 @@ extension ProbeHostedUI {
         window.setContentSize(ConfigurationWindowController.defaultContentSize)
         window.orderFront(nil)
         func find(_ view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable, field.placeholderString == "Cerca lezioni o corsi" { return field }
+            if let field = view as? NSTextField, field.isEditable, field.placeholderString == "Cerca" { return field }
             return view.subviews.lazy.compactMap(find).first
         }
         var found: NSTextField?
@@ -180,7 +181,22 @@ extension ProbeHostedUI {
             try await Task.sleep(for: .milliseconds(50))
             if let frame = window.contentView?.superview { found = find(frame) }
         }
-        #expect(found != nil, "the Watchlist must put its search in the toolbar")
+        let field = try #require(found, "the Watchlist must show the shell's «Cerca» field in the toolbar")
+        #expect(window.contentView?.superview.flatMap { frame -> NSView? in
+            func old(_ v: NSView) -> NSView? { if (v as? NSTextField)?.placeholderString == "Cerca lezioni o corsi" { return v }; return v.subviews.lazy.compactMap(old).first }
+            return old(frame)
+        } == nil, "the page's own .searchable field is gone")
+        window.makeKeyAndOrderFront(nil)
+        #expect(ConfigurationWindowController.focusSearchField(in: window), "⌘F's window half finds the field")
+        let editor = window.firstResponder as? NSTextView
+        #expect(editor?.isFieldEditor == true && editor?.delegate as? NSTextField === field, "⌘F gives the field the cursor")
+        editor?.insertText("lez", replacementRange: NSRange(location: NSNotFound, length: 0))
+        var query = router.searchQuery
+        for _ in 0..<100 where query != "lez" {
+            try await Task.sleep(for: .milliseconds(25))
+            query = router.searchQuery
+        }
+        #expect(query == "lez", "typing reaches the query the Watchlist reads, got \"\(query)\"")
     }
 }
 }

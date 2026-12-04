@@ -534,8 +534,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// `NSSearchField` SwiftUI bridges for `.searchable`.
     func focusSearch(_ authentication: WeBeepAuthenticationController) {
         show(authentication)
-        guard let window, let field = Self.searchField(in: window.toolbar) else { return }
-        window.makeFirstResponder(field)
+        guard let window else { return }
+        Self.focusSearchField(in: window)
+    }
+
+    /// The part of ⌘F that touches the window: the toolbar's search field takes the cursor. Static
+    /// and separate from `show` so a test can run it on its own window (the command itself opens
+    /// and activates the shared one). Returns whether a field was found.
+    @discardableResult
+    static func focusSearchField(in window: NSWindow) -> Bool {
+        guard let field = searchField(in: window.toolbar) else { return false }
+        return window.makeFirstResponder(field)
     }
 
     private static func searchField(in toolbar: NSToolbar?) -> NSSearchField? {

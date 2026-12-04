@@ -57,6 +57,133 @@ extension ProbeHostedUI {
             #expect(header.minX == home.minX && header.height == ShellMetrics.sectionHeaderHeight, "Corsi at \(header)")
         }
 
+        /// The window's background (wall, tint, aura) covers the whole window, under the toolbar
+        /// and to the bottom edge, at first layout and after a resize. The size it is drawn at comes
+        /// from a measurement of the background itself; measured inside the safe area it left the
+        /// toolbar's 52 pt uncovered, a pale band along the bottom of the page (#337, found on the
+        /// merged Home). Fails if the drawn frame is shorter or narrower than the window.
+        @Test func theWindowBackgroundCoversTheWholeWindowAtFirstLayoutAndAfterAResize() async throws {
+            SidebarProbes.frames = [:]
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let host = try #require(shell.window.contentView)
+            func check(_ step: String) throws {
+                let frame = try #require(SidebarProbes.frames["backdrop-window"], "\(step): no backdrop")
+                #expect(frame.minX <= 0.5 && frame.minY <= 0.5, "\(step): starts at \(frame.origin)")
+                #expect(frame.width >= host.bounds.width - 0.5 && frame.height >= host.bounds.height - 0.5, "\(step): \(frame.size) does not cover the window \(host.bounds.size)")
+            }
+            try await shell.settle { SidebarProbes.frames["backdrop-window"] != nil }
+            try await Task.sleep(for: .milliseconds(300))
+            try check("first layout")
+            var frame = shell.window.frame
+            frame.size = CGSize(width: frame.width + 120, height: frame.height + 90)
+            shell.window.setFrame(frame, display: true)
+            try await Task.sleep(for: .milliseconds(400))
+            try check("after growing")
+            frame.size = CGSize(width: frame.width - 100, height: frame.height - 70)
+            shell.window.setFrame(frame, display: true)
+            try await Task.sleep(for: .milliseconds(400))
+            try check("after shrinking")
+        }
+
+        /// Up and Down move the sidebar's selection and the page follows (Codex review of wave 2,
+        /// P1): the rows are buttons in a ScrollView, which has no arrow-key navigation of its
+        /// own, so the panel handles the keys. Real arrow-key events go through the hosted
+        /// window after a click on Home, and the router's page is what the user sees. Fails if the
+        /// key handling is removed (the page stays Home).
+        @Test func arrowKeysMoveTheSidebarSelection() async throws {
+            SidebarProbes.frames = [:]
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            shell.window.makeKeyAndOrderFront(nil)
+            try await shell.settle { SidebarProbes.frames["home"] != nil }
+            try await Task.sleep(for: .milliseconds(200))
+            let home = try #require(SidebarProbes.frames["home"])
+            let height = try #require(shell.window.contentView?.bounds.height)
+            // A click on Home: opens it and gives the rows the keyboard focus.
+            shell.click(NSPoint(x: home.midX, y: height - home.midY))
+            try await shell.settle { shell.router.page == .home }
+            let order = ShellSidebar.arrowOrder(showsRecordings: shell.authentication.recordings.isEnabled,
+                                                syncedCourseIDs: ShellLiveState.groups(shell.authentication).synced.map(\.id), hasUnsynced: false)
+            try #require(order.count >= 3 && order[0] == .home)
+
+            shell.pressArrow(down: true)
+            try await shell.settle { shell.router.page == order[1] }
+            #expect(shell.router.page == order[1], "Down from Home opens \(order[1]), the router shows \(shell.router.page)")
+            shell.pressArrow(down: true)
+            try await shell.settle { shell.router.page == order[2] }
+            #expect(shell.router.page == order[2], "a second Down opens \(order[2])")
+            shell.pressArrow(down: false)
+            try await shell.settle { shell.router.page == order[1] }
+            #expect(shell.router.page == order[1], "Up goes back to \(order[1])")
+        }
+
+        /// Stepping down a long course list keeps the selected row inside the panel (Codex review of
+        /// wave 2, P2): at the 960 × 600 minimum with 15 or more courses, every Down press leaves
+        /// the selected row between the window's top and the footer. Fails without the scroll
+        /// to the selection (the row moves below the fold and stays there).
+        @Test func theSelectedRowStaysVisibleWhileSteppingDownALongList() async throws {
+            SidebarProbes.frames = [:]
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let courses = (1...20).map { RemoteCourseSummary(id: Int64($0), shortName: "C\($0)", displayName: "Corso \($0)", isVisible: true, startDate: nil, endDate: nil) }
+            shell.authentication.setCoursesForTesting(courses)
+            shell.authentication.setEnabledCourseIDsForTesting(Set(courses.map(\.id)))
+            shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
+            shell.window.makeKeyAndOrderFront(nil)
+            try await shell.settle { SidebarProbes.frames["home"] != nil }
+            try await Task.sleep(for: .milliseconds(200))
+            let order = ShellSidebar.arrowOrder(showsRecordings: shell.authentication.recordings.isEnabled,
+                                                syncedCourseIDs: ShellLiveState.groups(shell.authentication).synced.map(\.id), hasUnsynced: false)
+            try #require(order.count >= 15, "the fixture must have a long course list, has \(order.count)")
+            let home = try #require(SidebarProbes.frames["home"])
+            let height = try #require(shell.window.contentView?.bounds.height)
+            shell.click(NSPoint(x: home.midX, y: height - home.midY))
+            try await shell.settle { shell.router.page == .home }
+            for step in 1..<order.count {
+                shell.pressArrow(down: true)
+                try await shell.settle { shell.router.page == order[step] }
+                try await Task.sleep(for: .milliseconds(120))
+                if case .course = order[step], let row = SidebarProbes.frames["selected"] {
+                    // Above the footer (about 60 pt) and below the toolbar band's top.
+                    #expect(row.minY >= 0 && row.maxY <= height - 40, "step \(step) \(order[step]): row at \(row), window height \(height)")
+                }
+            }
+        }
+
+        /// On the «Non sincronizzati» page its rows show as selected, for the eye and VoiceOver
+        /// (the row's selected trait); a synced page leaves them unselected.
+        @Test func unsyncedRowsAreSelectedOnTheirPage() async throws {
+            SidebarProbes.rowSelection = [:]
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let courses = (1...4).map { RemoteCourseSummary(id: Int64($0), shortName: "C\($0)", displayName: "Corso \($0)", isVisible: true, startDate: nil, endDate: nil) }
+            shell.authentication.setCoursesForTesting(courses)
+            shell.authentication.setEnabledCourseIDsForTesting([1, 2])
+            let unsynced = Set(ShellLiveState.groups(shell.authentication).unsynced.map(\.name))
+            #expect(!unsynced.isEmpty)
+            shell.router.go(.unsynced)
+            try await shell.settle { unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == true } }
+            #expect(unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == true }, "\(SidebarProbes.rowSelection)")
+            shell.router.go(.home)
+            try await shell.settle { unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == false } }
+            #expect(unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == false }, "off their page they are not selected")
+        }
+
+        /// The order the arrows step through and its ends, as pure decisions: no wrap, and a page
+        /// that is not in the list (a hidden Watchlist) enters at the nearest end.
+        @Test func arrowOrderFollowsTheRowsAndStopsAtTheEnds() {
+            let with = ShellSidebar.arrowOrder(showsRecordings: true, syncedCourseIDs: [7, 9], hasUnsynced: true)
+            #expect(with == [.home, .watchlist, .news, .course(7), .course(9), .unsynced])
+            let without = ShellSidebar.arrowOrder(showsRecordings: false, syncedCourseIDs: [], hasUnsynced: false)
+            #expect(without == [.home, .news])
+            #expect(ShellSidebar.pageAfterArrow(from: .home, step: 1, in: with) == .watchlist)
+            #expect(ShellSidebar.pageAfterArrow(from: .home, step: -1, in: with) == nil)
+            #expect(ShellSidebar.pageAfterArrow(from: .unsynced, step: 1, in: with) == nil)
+            #expect(ShellSidebar.pageAfterArrow(from: .course(9), step: -1, in: with) == .course(7))
+            #expect(ShellSidebar.pageAfterArrow(from: .watchlist, step: 1, in: without) == .home)
+        }
+
         /// The first launch hosts onboarding in the window and the shell replaces it in the same
         /// hosting controller. The sidebar toggle and the toolbar search come from the SwiftUI
         /// toolbar the shell declares, so they must exist after that late switch exactly as when the
@@ -456,6 +583,26 @@ extension ProbeHostedUI {
                                                  timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                                  characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
         return window.performKeyEquivalent(with: event)
+    }
+
+    /// A left click at a point in window coordinates (AppKit's, origin bottom left).
+    func click(_ point: NSPoint) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            window.sendEvent(event)
+        }
+    }
+
+    /// An Up or Down arrow key press, sent to the window as the keyboard would.
+    func pressArrow(down: Bool) {
+        let character = String(UnicodeScalar(down ? NSDownArrowFunctionKey : NSUpArrowFunctionKey)!)
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
+                                         windowNumber: window.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
+                                         isARepeat: false, keyCode: down ? 125 : 126)!
+            window.sendEvent(event)
+        }
     }
 
     func clickToggle() throws {

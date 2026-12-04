@@ -16,7 +16,8 @@ struct BeepbarShellView: View {
     /// Owned here so the account menu shares one dialog with Settings' Account section.
     @State private var showSignOutConfirmation = false
     /// The window's size, for the aura behind the sidebar column (`ShellAuraLayer`).
-    @State private var windowSize: CGSize = .zero
+    /// Written on every resize frame, read only by the aura (`ShellWindowSizeModel`): not state the shell body observes.
+    @State private var windowSize = ShellWindowSizeModel()
 
     // Strings are resolved when a body runs, and rows that take plain values wouldn't rerun on
     // their own, so a language change rebuilds the whole tree. The page lives in the router, so it
@@ -47,8 +48,7 @@ struct BeepbarShellView: View {
                    minHeight: ConfigurationWindowController.contentMinSize.height - ConfigurationWindowController.toolbarHeight)
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
-                ShellWindowBackground()
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
+                ShellWindowBackground(reportingSizeTo: windowSize)
             }
             // The aura's blobs are placed in window coordinates in both layers, and take the
             // course's colour on a course page (`ShellAura.colours`).

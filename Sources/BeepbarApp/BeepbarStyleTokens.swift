@@ -119,6 +119,12 @@ extension BeepbarStyle {
         /// `.lg`'s glass fill (a gradient in the mockup, white .66 to .44 in light, (86,86,104,.5)
         /// to (44,44,56,.44) in dark), as one tint: the system glass draws its own light.
         static let panel = ColorToken(light: .white(0.55), dark: RGBA(65, 65, 80, 0.47))
+        /// `--glass`'s two stops, top and bottom (the panel's actual fill; `panel` is their midpoint).
+        static let glassStart = ColorToken(light: .white(0.66), dark: RGBA(86, 86, 104, 0.5))
+        static let glassEnd = ColorToken(light: .white(0.44), dark: RGBA(44, 44, 56, 0.44))
+        /// `--spec` (the glass's top highlight) and `--spec-2` (its edge lines).
+        static let spec = ColorToken(light: .white(0.96), dark: .white(0.24))
+        static let spec2 = ColorToken(light: .white(0.42), dark: .white(0.07))
         static let surface = ColorToken(light: .white(0.62), dark: .white(0.05))
         static let surface2 = ColorToken(light: .white(1), dark: .white(0.08))
         static let field = ColorToken(light: .white(0.9), dark: .white(0.08))

@@ -1,0 +1,252 @@
+name: Windows Release
+
+# Builds the Windows Core (BeepbarCore.dll, its import library, the C header and every runtime
+# DLL it needs) for x64 and arm64, signs each archive with the Sparkle EdDSA key and writes the
+# WinSparkle appcast. See windows/release/README.md for the release procedure and the secret.
+#
+# - Pull requests that touch the release tooling run everything except publication, signing
+#   with an ephemeral key: the real key never reaches unmerged code.
+# - A manual run (workflow_dispatch) builds and signs with the real key; it publishes only when
+#   `publish` is ticked.
+# - Pushing a `windows-v<MAJOR.MINOR.PATCH>` tag builds, signs and publishes.
+# - Publishing, like a macOS release, is the user's decision alone, and only a commit already on
+#   `main` (released code) can be published; `dev` never publishes (AGENTS.md). The version must
+#   be higher than every earlier `windows-v*` tag.
+#
+# A Windows release is never marked "latest": the macOS app's feed (SUFeedURL in App/Info.plist)
+# is `releases/latest/download/appcast.xml`, so a Windows release marked latest would cut every
+# Mac off from updates. The `windows-v` prefix also keeps these tags out of the `v*` lookup that
+# numbers macOS releases (ci.yml).
+
+on:
+  push:
+    tags: ['windows-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, MAJOR.MINOR.PATCH (tag windows-v<version>)'
+        required: true
+      publish:
+        description: 'Publish the GitHub release (otherwise artifacts only)'
+        type: boolean
+        default: false
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - '.github/workflows/windows-release.yml'
+      - 'scripts/windows_release.py'
+      - 'scripts/test_windows_release.py'
+      - 'windows/release/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  prepare:
+    name: Version
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev'
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push) VERSION=${GITHUB_REF_NAME#windows-v}; PUBLISH=true ;;
+            workflow_dispatch) VERSION=$INPUT_VERSION; PUBLISH=$INPUT_PUBLISH ;;
+            *) VERSION=0.0.0; PUBLISH=false ;;
+          esac
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Invalid version '$VERSION': expected MAJOR.MINOR.PATCH" >&2; exit 1
+          fi
+          TAG=windows-v$VERSION
+          if [ "$PUBLISH" = true ]; then
+            git fetch --quiet --force --tags origin main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "$GITHUB_SHA is not on main: only released code is published" >&2; exit 1
+            fi
+            # A manual publish creates the tag; refuse one that already exists rather than
+            # attach new binaries to a version users may already have.
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              echo "Tag $TAG already exists" >&2; exit 1
+            fi
+            # WinSparkle offers only a higher sparkle:version, so versions must grow.
+            PREVIOUS=$(git tag --list 'windows-v[0-9]*' --sort=-v:refname | grep -vxF "$TAG" | head -n 1 || true)
+            if [ -n "$PREVIOUS" ] && [ "$(printf '%s\n%s\n' "${PREVIOUS#windows-v}" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+              echo "Version $VERSION is not above the last Windows release $PREVIOUS" >&2; exit 1
+            fi
+          fi
+          echo "Version $VERSION, tag $TAG, publish $PUBLISH"
+          { echo "version=$VERSION"; echo "tag=$TAG"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.arch }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Swift 6.2.1's Clang (19) predates the minimum required by the VS 2026 STL (Clang 22),
+          # so x64 builds on windows-2022 (VS 2022), like windows-core.yml. No arm64 image has
+          # VS 2022: there the STL's version gate is lifted for the C++ sources of swift-crypto
+          # (BoringSSL), which use almost no STL; the bare-PATH smoke test then exercises the DLL.
+          - { arch: x64, runner: windows-2022, swift_arch: amd64, msvc: amd64, vc_component: x86.x64, vc_bin: 'Hostx64\x64', triplet: x64-windows, swift_flags: '' }
+          - { arch: arm64, runner: windows-11-arm, swift_arch: arm64, msvc: arm64, vc_component: ARM64, vc_bin: 'Hostarm64\arm64', triplet: arm64-windows, swift_flags: '-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' }
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCHIVE: BeepbarCore-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+          build_arch: ${{ matrix.swift_arch }}
+      - name: Configure MSVC and SQLite
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $visualStudio = & $vswhere -latest -products '*' -requires 'Microsoft.VisualStudio.Component.VC.Tools.${{ matrix.vc_component }}' -property installationPath
+          if (!$visualStudio) { throw 'Visual Studio C++ ${{ matrix.arch }} tools not found' }
+          & (Join-Path $visualStudio 'Common7\Tools\Launch-VsDevShell.ps1') -Arch ${{ matrix.msvc }} -HostArch ${{ matrix.msvc }} -SkipAutomaticLocation
+          vcpkg install sqlite3:${{ matrix.triplet }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sqlite = "$env:VCPKG_INSTALLATION_ROOT\installed\${{ matrix.triplet }}"
+          $redist = Get-ChildItem (Join-Path $env:VCToolsRedistDir '${{ matrix.arch }}') -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
+          if (!$redist) { throw "MSVC runtime redist folder not found under $env:VCToolsRedistDir" }
+          (Join-Path $env:VCToolsInstallDir 'bin\${{ matrix.vc_bin }}') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "$sqlite\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "INCLUDE=$sqlite\include;$env:INCLUDE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIB=$sqlite\lib;$env:LIB" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBPATH=$env:LIBPATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SQLITE_BIN=$sqlite\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "VC_REDIST=$($redist.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      # windows-core.yml runs the Core suite on x64 only. On arm64 the STL gate is lifted (see the
+      # matrix), so the suite runs here with the same flags: code that compiles against the
+      # newer STL but misbehaves must fail before it is packaged.
+      # One test at a time: in parallel, the 4-core arm64 runner starved tests whose 10-second
+      # "never reached" timeout then fired first (BoundedScriptCallTests, every test ~41 s).
+      - name: Run the Core tests (arm64)
+        if: matrix.arch == 'arm64'
+        run: swift test --no-parallel ${{ matrix.swift_flags }}
+      - name: Build the release DLL
+        run: swift build -c release --product BeepbarCore ${{ matrix.swift_flags }}
+      - name: Package
+        shell: pwsh
+        run: |
+          $bin = swift build -c release --show-bin-path ${{ matrix.swift_flags }}
+          $runtime = Split-Path (where.exe swiftCore.dll | Select-Object -First 1)
+          if (!$runtime) { throw 'Swift runtime (swiftCore.dll) not found on PATH' }
+          python scripts/windows_release.py package --arch ${{ matrix.arch }} --build-dir $bin `
+            --search $runtime --search $env:SQLITE_BIN --vc-redist $env:VC_REDIST --output "dist\$env:ARCHIVE"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Runs the consumer from the unpacked bin folder with only Windows on PATH: any runtime
+      # DLL the package forgot fails to load here.
+      - name: Load the packaged DLL on a bare PATH
+        shell: pwsh
+        run: |
+          Expand-Archive "dist\$env:ARCHIVE" -DestinationPath smoke
+          $root = "smoke\BeepbarCore-windows-${{ matrix.arch }}"
+          clang -I "$root\include" windows\release\smoke.c "$root\lib\BeepbarCore.lib" -o "$root\bin\smoke.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & "$root\bin\smoke.exe"
+          if ($LASTEXITCODE -ne 0) { throw "smoke test failed with $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: dist/${{ env.ARCHIVE }}
+          if-no-files-found: error
+          retention-days: 14
+
+  appcast:
+    name: Sign and appcast
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test release tooling
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.1
+          python scripts/test_windows_release.py
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Sign and write the appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.SPARKLE_PRIVATE_KEY || '' }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          KEY=()
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then KEY=(--key-env SPARKLE_PRIVATE_KEY); fi
+          python scripts/windows_release.py appcast --version "$VERSION" --tag "$TAG" \
+            --repository "$GITHUB_REPOSITORY" "${KEY[@]}" --output dist/appcast-windows.xml \
+            --archive "x64=dist/BeepbarCore-$VERSION-windows-x64.zip" \
+            --archive "arm64=dist/BeepbarCore-$VERSION-windows-arm64.zip"
+          cat dist/appcast-windows.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish
+    needs: [prepare, appcast]
+    if: needs.prepare.outputs.publish == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-release-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: dist
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          cat > notes.md <<EOF
+          BeepBar Core for Windows $VERSION (x64 and arm64): \`BeepbarCore.dll\`, its import library, the C header and the runtime DLLs it needs. Not code-signed. Built from commit [\`$GITHUB_SHA\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA).
+
+          \`appcast-windows.xml\` is the EdDSA-signed WinSparkle feed for this version. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md).
+          EOF
+          # Created as a draft, so nobody sees it until every asset is attached. A draft left by a
+          # failed earlier attempt has no tag yet and the same name: delete it first, so the edit
+          # below cannot publish an incomplete one.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "BeepBar for Windows $VERSION" --notes-file notes.md --prerelease --latest=false \
+            dist/BeepbarCore-*.zip dist/appcast-windows.xml
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          # Never let this release become "latest" (see the top of this file).
+          if [ "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" = "$TAG" ]; then
+            echo "::error::$TAG became the latest release; mark the newest v* release as latest again" >&2; exit 1
+          fi

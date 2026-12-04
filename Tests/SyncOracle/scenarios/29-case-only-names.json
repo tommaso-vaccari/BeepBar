@@ -1,0 +1,36 @@
+{
+  "behavior": "Paths: two Moodle files whose names differ only in case",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "file": 1,
+          "filename": "Notes.pdf",
+          "contents": "upper"
+        },
+        {
+          "course": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "file": 2,
+          "filename": "notes.pdf",
+          "contents": "lower"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "sync": true
+    }
+  ]
+}

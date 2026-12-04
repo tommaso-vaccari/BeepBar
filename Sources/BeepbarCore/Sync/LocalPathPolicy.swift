@@ -54,7 +54,7 @@ public enum LocalPathPolicy {
                 needsSeparator = true
             }
         }
-        return limited(slug.isEmpty ? "_" : slug)
+        return limitedGeneratedComponent(slug.isEmpty ? "_" : slug)
     }
 
     private static func legacyCourseFolder(_ courseName: String) -> String {
@@ -90,7 +90,7 @@ public enum LocalPathPolicy {
     }
 
     public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil) throws -> RelativePath {
-        let course = component(courseFolder)
+        let course = try courseDirectoryComponent(courseFolder)
         let module = component(file.moduleName)
         let remotePath = try file.remoteFilePath.split(separator: "/", omittingEmptySubsequences: true)
             .map { try validRemoteComponent(String($0)) }
@@ -112,9 +112,25 @@ public enum LocalPathPolicy {
         return try RelativePath((prefix + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
     }
 
+    /// A persisted course directory is an explicit selection on Windows.
+    static func courseDirectoryComponent(_ input: String) throws -> String {
+        #if os(Windows)
+        let path = try RelativePath(input)
+        guard path.components.count == 1, path.value.utf16.elementsEqual(input.utf16) else {
+            throw RelativePathError.invalid
+        }
+        return path.value
+        #else
+        return component(input)
+        #endif
+    }
+
     public static func moduleFolder(_ input: String) throws -> RelativePath {
         guard input.utf8.count <= 512 else { throw RelativePathError.invalid }
         let path = try RelativePath(input)
+        #if os(Windows)
+        guard path.value.utf16.elementsEqual(input.utf16) else { throw RelativePathError.invalid }
+        #endif
         guard path.components.allSatisfy({
             $0.utf8.count <= 255 && !ReservedNamespace.isReservedComponent($0)
         }) else { throw RelativePathError.invalid }
@@ -145,7 +161,7 @@ public enum LocalPathPolicy {
         let collapsed = String(replaced).trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "..", with: "-")
         let safe = collapsed.isEmpty || collapsed == "." || collapsed == ".." || ReservedNamespace.isReservedComponent(collapsed) ? "_" : collapsed
-        return limited(safe)
+        return limitedGeneratedComponent(safe)
     }
 
     private static func validRemoteComponent(_ input: String) throws -> String {
@@ -173,6 +189,21 @@ public enum LocalPathPolicy {
         let stem = filename.deletingPathExtension
         let renamed = ext.isEmpty ? "\(stem) (\(suffix))" : "\(stem) (\(suffix)).\(ext)"
         return try RelativePath(directory.isEmpty ? renamed : "\(directory)/\(renamed)")
+    }
+
+    /// Generated names are adapted before relative-path validation. Stored course and module
+    /// selections use their own validation before being used as destinations.
+    private static func limitedGeneratedComponent(_ value: String) -> String {
+        #if os(Windows)
+        var safe = value.replacingOccurrences(of: "\\", with: "_")
+        if safe.unicodeScalars.last?.value == 0x2E || safe.unicodeScalars.last?.value == 0x20 {
+            safe.append("_")
+        }
+        let bounded = limited(safe)
+        return RelativePath.isWindowsFilename(bounded[...]) ? bounded : limited("_" + safe)
+        #else
+        return limited(value)
+        #endif
     }
 
     private static func limited(_ value: String) -> String {

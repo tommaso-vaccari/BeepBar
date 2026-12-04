@@ -5,6 +5,8 @@ import Crypto
 #endif
 #if canImport(Darwin)
 import Darwin
+#elseif os(Windows)
+import ucrt
 #else
 import Glibc
 #endif
@@ -49,7 +51,8 @@ public final class RemoteDownloader: @unchecked Sendable {
     /// The largest file Beepbar downloads unless a caller asks for another limit.
     public static let defaultMaximumSize: Int64 = 1_073_741_824
 
-    private let session: URLSession
+    private let session: URLSession?
+    private let transport: any HTTPTransport
     /// The largest file this downloader accepts before opening a stage.
     public let maximumSize: Int64
     private let policy: WeBeepServerPolicy
@@ -62,17 +65,30 @@ public final class RemoteDownloader: @unchecked Sendable {
         self.policy = policy
         self.writeStage = posixWrite
         self.afterStageOpened = nil
+#if os(Windows)
+        session = nil
+        transport = WindowsHTTPTransport(defaultTimeout: 60)
+        ownsSession = false
+#else
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 60
         configuration.httpMaximumConnectionsPerHost = maximumConnections
-        session = URLSession(configuration: configuration, delegate: DownloadRejectRedirects(), delegateQueue: nil)
+#if canImport(FoundationNetworking)
+        let session = URLSession(configuration: configuration, delegate: StreamingSessionDelegate(), delegateQueue: nil)
+#else
+        let session = URLSession(configuration: configuration, delegate: DownloadRejectRedirects(), delegateQueue: nil)
+#endif
+        self.session = session
+        self.transport = URLSessionHTTPTransport(session: session)
         ownsSession = true
+#endif
     }
 
     public init(session: URLSession, maximumSize: Int64 = RemoteDownloader.defaultMaximumSize, policy: WeBeepServerPolicy = .production) {
         self.session = session
+        self.transport = URLSessionHTTPTransport(session: session)
         self.writeStage = posixWrite
         self.afterStageOpened = nil
         self.maximumSize = maximumSize
@@ -83,6 +99,17 @@ public final class RemoteDownloader: @unchecked Sendable {
     /// Injects only the stage write syscall, to exercise failures without modifying real files.
     init(session: URLSession, maximumSize: Int64 = RemoteDownloader.defaultMaximumSize, policy: WeBeepServerPolicy = .production, writeStage: @escaping @Sendable (Int32, UnsafeRawPointer, Int) -> Int, afterStageOpened: (@Sendable () async -> Void)? = nil) {
         self.session = session
+        self.transport = URLSessionHTTPTransport(session: session)
+        self.maximumSize = maximumSize
+        self.policy = policy
+        self.writeStage = writeStage
+        self.afterStageOpened = afterStageOpened
+        self.ownsSession = false
+    }
+
+    init(transport: any HTTPTransport, maximumSize: Int64 = RemoteDownloader.defaultMaximumSize, policy: WeBeepServerPolicy = .production, writeStage: @escaping @Sendable (Int32, UnsafeRawPointer, Int) -> Int = posixWrite, afterStageOpened: (@Sendable () async -> Void)? = nil) {
+        self.session = nil
+        self.transport = transport
         self.maximumSize = maximumSize
         self.policy = policy
         self.writeStage = writeStage
@@ -93,7 +120,7 @@ public final class RemoteDownloader: @unchecked Sendable {
     deinit {
         // A session started here retains its delegate until it is invalidated, so a downloader that
         // is simply dropped would leak the session, its delegate and its connections.
-        if ownsSession { session.finishTasksAndInvalidate() }
+        if ownsSession { session?.finishTasksAndInvalidate() }
     }
 
     /// Downloads `file` straight into a stage of `store` and returns it as a `StagedArtifact` (#250).
@@ -130,13 +157,13 @@ public final class RemoteDownloader: @unchecked Sendable {
             do {
                 await afterStageOpened?()
                 try Task.checkCancellation()
-                hash = try await transfer.run(request, in: session)
-                guard fsync(fd) == 0 else { throw FileStoreError.ioFailure }
+                hash = try await transfer.run(request, using: transport)
+                guard syncDownloadStage(fd) == 0 else { throw FileStoreError.ioFailure }
             } catch {
-                close(fd)
+                _ = closeDownloadStage(fd)
                 throw error
             }
-            guard close(fd) == 0 else { throw FileStoreError.ioFailure }
+            guard closeDownloadStage(fd) == 0 else { throw FileStoreError.ioFailure }
             try Task.checkCancellation()
             let artifact = try await store.downloadedArtifact(stage, sha256: hash, size: file.size)
             try Task.checkCancellation()
@@ -208,7 +235,7 @@ struct DownloadCompletion {
 /// fails the transfer (`FileStoreError.ioFailure`): the digest must describe exactly what reached
 /// the file, so a partial write can never be hashed as if complete. Delegate callbacks serialize
 /// under the lock; writes and hashing need no hop to the FileStore actor.
-private final class CappedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+private final class CappedDownload: NSObject, HTTPReceiver, @unchecked Sendable {
     private let fd: Int32
     private let limit: Int64
     private let writeStage: @Sendable (Int32, UnsafeRawPointer, Int) -> Int
@@ -220,6 +247,7 @@ private final class CappedDownload: NSObject, URLSessionDataDelegate, @unchecked
     private var hasher = SHA256()
     private var rejection: Error?
     private var completion = DownloadCompletion()
+    private var cancelTransport: (@Sendable () -> Void)?
 
     init(limit: Int64, fd: Int32, writeStage: @escaping @Sendable (Int32, UnsafeRawPointer, Int) -> Int, onBytes: @escaping @Sendable (Int64) -> Void, validate: @escaping @Sendable (HTTPURLResponse) -> RemoteDownloadError?) {
         self.limit = limit
@@ -229,9 +257,9 @@ private final class CappedDownload: NSObject, URLSessionDataDelegate, @unchecked
         self.onBytes = onBytes
     }
 
-    func run(_ request: URLRequest, in session: URLSession) async throws -> String {
-        let task = session.dataTask(with: request)
-        task.delegate = self
+    func run(_ request: URLRequest, using transport: any HTTPTransport) async throws -> String {
+        let task = transport.makeTask(request: request, delegate: self)
+        lock.withLock { cancelTransport = { task.cancel() } }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
                 let parked = lock.withLock {
@@ -246,6 +274,10 @@ private final class CappedDownload: NSObject, URLSessionDataDelegate, @unchecked
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        completionHandler(accepts(response) ? .allow : .cancel)
+    }
+
+    func accepts(_ response: URLResponse) -> Bool {
         let failure: RemoteDownloadError?
         if let http = response as? HTTPURLResponse { failure = validate(http) }
         else { failure = .invalidResponse }
@@ -253,11 +285,18 @@ private final class CappedDownload: NSObject, URLSessionDataDelegate, @unchecked
             receivedResponse = true
             if let failure { rejection = failure }
         }
-        completionHandler(failure == nil ? .allow : .cancel)
+        return failure == nil
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let stop = lock.withLock { () -> Bool in
+        if shouldStop(after: data) {
+            let cancel = lock.withLock { cancelTransport }
+            if let cancel { cancel() } else { dataTask.cancel() }
+        }
+    }
+
+    func shouldStop(after data: Data) -> Bool {
+        lock.withLock { () -> Bool in
             guard rejection == nil, receivedResponse else { return true }
             guard Int64(data.count) <= limit - written else {
                 rejection = RemoteDownloadError.invalidResponse
@@ -276,11 +315,15 @@ private final class CappedDownload: NSObject, URLSessionDataDelegate, @unchecked
             onBytes(Int64(result))
             return false
         }
-        if stop { dataTask.cancel() }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        complete(with: error)
+    }
+
+    func complete(with error: Error?) {
         let (receiver, result) = lock.withLock { () -> ((@Sendable (Result<String, Error>) -> Void)?, Result<String, Error>) in
+            cancelTransport = nil
             let outcome = rejection ?? error ?? (receivedResponse && written == limit ? nil : RemoteDownloadError.invalidResponse)
             let result: Result<String, Error> = outcome.map { .failure($0) } ?? .success(hexSHA256(hasher.finalize()))
             return (completion.finish(result), result)
@@ -293,4 +336,21 @@ private final class DownloadRejectRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
+}
+
+/// Flush and close the staged file using the C runtime on each supported platform.
+private func syncDownloadStage(_ fd: Int32) -> Int32 {
+    #if os(Windows)
+    return _commit(fd)
+    #else
+    return fsync(fd)
+    #endif
+}
+
+private func closeDownloadStage(_ fd: Int32) -> Int32 {
+    #if os(Windows)
+    return _close(fd)
+    #else
+    return close(fd)
+    #endif
 }

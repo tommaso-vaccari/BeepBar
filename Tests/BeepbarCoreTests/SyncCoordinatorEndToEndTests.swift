@@ -2161,12 +2161,10 @@ private final class Fixture: @unchecked Sendable {
             trashDirectory = trash
             try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
             database = try SyncDatabase(url: supportDirectory.appending(path: "state.sqlite"))
-            FixtureURLProtocol.upstream = upstream
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.protocolClasses = [FixtureURLProtocol.self]
-            let session = URLSession(configuration: configuration)
-            let client = WeBeepAPIClient(policy: policy, session: session)
-            let downloader = RemoteDownloader(session: session, policy: policy)
+            SyncFixtureProtocol.upstream = upstream
+            let session = FixtureHTTPTransport(SyncFixtureProtocol.self)
+            let client = WeBeepAPIClient(policy: policy, transport: session)
+            let downloader = RemoteDownloader(transport: session, policy: policy)
             let syncRoot = root
             fileStore = try FileStore(root: root, beforeMove: { source, destination in
                 try beforeMove?(syncRoot, source, destination)
@@ -2409,15 +2407,13 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     }
 }
 
-private final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
+private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var upstream: MutableFixtureUpstream!
     private var workItem: DispatchWorkItem?
     private let completionLock = NSLock()
     private var isDownload = false
     private var downloadFinished = false
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let (response, data, delay, isDownload) = Self.upstream.response(for: request)

@@ -43,6 +43,14 @@ final class WindowsNTFSRoot {
         try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA)) { _, entry in entry }
     }
 
+    /// The batch presence query ignores names that cannot designate a directly reached file.
+    /// Permission and other I/O failures still propagate to its caller.
+    func isExistingRegularFile(_ path: RelativePath) throws -> Bool {
+        try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), skipNonRegularPath: true) {
+            _, entry in !entry.isDirectory
+        } ?? false
+    }
+
     /// A reparse point at the destination occupies its name. An intermediate reparse point
     /// makes traversal unsafe, so the caller must stop rather than consider the destination free.
     func destinationIsOccupied(_ path: RelativePath) throws -> Bool {
@@ -168,7 +176,7 @@ final class WindowsNTFSRoot {
 
     private func withEntry<Result>(at path: RelativePath, leafMode: Int32, createParents: Bool = false,
                                    keepParents: (([UnsafeMutableRawPointer]) -> Void)? = nil,
-                                   leafReparse: Result? = nil,
+                                   leafReparse: Result? = nil, skipNonRegularPath: Bool = false,
                                    _ body: (UnsafeMutableRawPointer, Entry) throws -> Result) throws -> Result? {
         var opened: [UnsafeMutableRawPointer] = []
         defer { for child in opened.reversed() { beepbar_ntfs_close(child) } }
@@ -188,7 +196,9 @@ final class WindowsNTFSRoot {
             }
             switch status {
             case Int32(BEEPBAR_NTFS_MISSING): return nil
+            case Int32(BEEPBAR_NTFS_NOT_DIRECTORY) where skipNonRegularPath: return nil
             case Int32(BEEPBAR_NTFS_REPARSE):
+                if skipNonRegularPath { return nil }
                 if index == components.count - 1, let leafReparse { return leafReparse }
                 throw FileStoreError.symbolicLink
             case Int32(BEEPBAR_NTFS_OK):

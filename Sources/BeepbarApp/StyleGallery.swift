@@ -56,19 +56,19 @@ enum StyleGallerySamples {
     ] }
 
     static var lessonRows: [(LessonRowModel, selected: Bool, watchlisted: Bool)] { [
-        (LessonRowModel(id: "naml:24", title: tr("Lezione 24 · ", "Lesson 24 · ") + "Neural networks and automatic differentiation", subtitle: tr("gio 3 dic · Lezione", "Thu 3 Dec · Lecture"), courseAbbreviation: "NAML", hueIndex: 1, isNew: true, meta: "1 h 42"), false, false),
-        (LessonRowModel(id: "naml:15", title: tr("Lezione 15 · ", "Lesson 15 · ") + "Regularization and ridge regression", subtitle: tr("mar 11 nov · Lezione", "Tue 11 Nov · Lecture"), courseAbbreviation: "NAML", hueIndex: 1, progress: 0.62, meta: "1 h 38"), true, true),
-        (LessonRowModel(id: "amsc:17", title: tr("Lezione 17 · ", "Lesson 17 · ") + "Linear algebra with Eigen", subtitle: tr("lun 24 nov · Laboratorio", "Mon 24 Nov · Lab"), courseAbbreviation: "AMSC", hueIndex: 0, progress: 0.38, meta: "1 h 52"), false, false),
-        (LessonRowModel(id: "pc:20", title: tr("Lezione 20 · ", "Lesson 20 · ") + "MPI collectives", subtitle: tr("ven 28 nov · Lezione", "Fri 28 Nov · Lecture"), courseAbbreviation: "PC", hueIndex: 8, isDone: true, meta: "1 h 45"), false, false),
-        (LessonRowModel(id: "nmpde:16", title: tr("Lezione 16 · ", "Lesson 16 · ") + "Advection–diffusion problems", subtitle: tr("gio 3 dic · Lezione", "Thu 3 Dec · Lecture"), courseAbbreviation: "NMPDE", hueIndex: 2, isNew: true, meta: "1 h 30"), false, false),
+        (LessonRowModel(id: "naml:24", title: tr("Lezione 24 · ", "Lesson 24 · ") + "Graph neural networks", subtitle: tr("gio 3 dic · Lezione", "Thu 3 Dec · Lecture"), courseAbbreviation: "NAML", hueIndex: 1, isNew: true, meta: "1 h 42"), false, false),
+        (LessonRowModel(id: "naml:15", title: tr("Lezione 15 · ", "Lesson 15 · ") + "Gradient descent and momentum", subtitle: tr("mar 11 nov · Lezione", "Tue 11 Nov · Lecture"), courseAbbreviation: "NAML", hueIndex: 1, progress: 0.62, meta: "1 h 38"), true, true),
+        (LessonRowModel(id: "amsc:17", title: tr("Lezione 17 · ", "Lesson 17 · ") + "MPI collective operations", subtitle: tr("lun 24 nov · Laboratorio", "Mon 24 Nov · Lab"), courseAbbreviation: "AMSC", hueIndex: 0, progress: 0.38, meta: "1 h 52"), false, false),
+        (LessonRowModel(id: "pc:20", title: tr("Lezione 20 · ", "Lesson 20 · ") + "CUDA memory model", subtitle: tr("ven 28 nov · Lezione", "Fri 28 Nov · Lecture"), courseAbbreviation: "PC", hueIndex: 8, isDone: true, meta: "1 h 45"), false, false),
+        (LessonRowModel(id: "nmpde:16", title: tr("Lezione 16 · ", "Lesson 16 · ") + "Navier–Stokes", subtitle: tr("gio 3 dic · Lezione", "Thu 3 Dec · Lecture"), courseAbbreviation: "NMPDE", hueIndex: 2, isNew: true, meta: "1 h 30"), false, false),
     ] }
 
     static var fileRows: [FileRowModel] { [
         FileRowModel(id: "f1", name: "Problem set", fileExtension: "", modified: tr("oggi", "today"), size: "—", isFolder: true, hueIndex: 1),
-        FileRowModel(id: "f2", name: "Lecture 24 slides.pdf", fileExtension: "pdf", modified: tr("oggi", "today"), size: tr("3,2 MB", "3.2 MB"), isNew: true),
-        FileRowModel(id: "f3", name: "Problem set 8.pdf", fileExtension: "pdf", modified: tr("ieri", "yesterday"), size: "412 KB"),
-        FileRowModel(id: "f4", name: "Notebook.zip", fileExtension: "zip", modified: tr("28 nov", "28 Nov"), size: tr("18,4 MB", "18.4 MB")),
-        FileRowModel(id: "f5", name: "Dataset.csv", fileExtension: "csv", modified: tr("21 nov", "21 Nov"), size: tr("1,1 MB", "1.1 MB")),
+        FileRowModel(id: "f2", name: "Lecture 24 - Graph neural networks.pdf", fileExtension: "pdf", modified: tr("oggi", "today"), size: tr("3,3 MB", "3.3 MB"), isNew: true),
+        FileRowModel(id: "f3", name: "Problem set 8.pdf", fileExtension: "pdf", modified: tr("ieri", "yesterday"), size: "310 KB"),
+        FileRowModel(id: "f4", name: "Lab 07 - Autodiff.ipynb", fileExtension: "ipynb", modified: tr("1 dic", "1 Dec"), size: "380 KB"),
+        FileRowModel(id: "f5", name: "Appunti L15.md", fileExtension: "md", modified: tr("29 ott", "29 Oct"), size: "12 KB"),
     ] }
 }
 
@@ -76,17 +76,18 @@ enum StyleGallerySamples {
 struct StyleGalleryPanel: View {
     let scheme: ColorScheme
     let page: Int
+    var sample: ComponentSample? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(scheme == .dark ? tr("Tema scuro", "Dark") : tr("Tema chiaro", "Light"))
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.headline, .bold))
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
-            if page == 1 { pageOne } else { pageTwo }
+            if let sample { ComponentSampleView(sample: sample) } else if page == 1 { pageOne } else if page == 2 { pageTwo } else { ComponentGalleryContent(page: page) }
         }
         .padding(24)
-        .frame(width: 820, alignment: .topLeading)
-        .frame(minHeight: 900, alignment: .topLeading)
+        .frame(width: page >= 7 ? 1040 : 820, alignment: .topLeading)
+        .frame(minHeight: sample == nil ? 900 : 0, alignment: .topLeading)
         .background(wall)
         .environment(\.colorScheme, scheme)
     }
@@ -226,11 +227,12 @@ struct StyleGalleryPanel: View {
 
     static func show(arguments: [String] = ProcessInfo.processInfo.arguments) {
         let scheme: ColorScheme = arguments.contains("--gallery-scheme=dark") ? .dark : .light
-        let page = arguments.contains("--gallery-page=2") ? 2 : 1
-        let host = NSHostingView(rootView: StyleGalleryPanel(scheme: scheme, page: page))
+        let page = arguments.first(where: { $0.hasPrefix("--gallery-page=") }).flatMap { Int($0.dropFirst("--gallery-page=".count)) } ?? 1
+        let sample = arguments.first(where: { $0.hasPrefix("--gallery-component=") }).flatMap { ComponentSample(rawValue: String($0.dropFirst("--gallery-component=".count))) }
+        let host = NSHostingView(rootView: StyleGalleryPanel(scheme: scheme, page: page, sample: sample))
         let size = host.fittingSize
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = "BeepBar style gallery"
+        window.title = tr("BeepBar · Componenti", "BeepBar · Components")
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = host
         window.center()

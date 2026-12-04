@@ -300,9 +300,24 @@ struct LectureRoutingTests {
         #expect(LectureRoute.scope(recording: linked, courseID: nil, archive: [selected], linked: [selected]) == [linked])
     }
 
-    /// Study chords must beat the legacy F parser only while the board handler is installed.
+    /// Legacy entry, another course year and another account must never inherit shell chrome.
+    @Test func fullscreenOverlayRequiresTheMatchingShellRoute() {
+        let selected = recording("selected")
+        let route = LectureRoute(recording: selected, courseID: 101, owner: 42)
+        #expect(LectureOverlayPolicy.installs(route: route, recording: selected, owner: 42))
+        #expect(!LectureOverlayPolicy.installs(route: nil, recording: selected, owner: 42))
+        #expect(!LectureOverlayPolicy.installs(route: route, recording: recording("other"), owner: 42))
+        #expect(!LectureOverlayPolicy.installs(route: route, recording: selected, owner: 43))
+        #expect(!LectureOverlayPolicy.installs(route: route, recording: selected, owner: nil))
+    }
+
+    /// The overlay never consumes F/Shift-F, so both still reach the native fullscreen parser.
     @Test func fullscreenStudyChordsDoNotConsumeNativeShortcuts() {
-        #expect(LectureStudyShortcut.resolve(key: "F", modifiers: .shift) == .done)
+        #expect(LectureStudyShortcut.resolve(key: "F", modifiers: .shift) == nil)
+        for modifiers: NSEvent.ModifierFlags in [[], .shift, .capsLock] {
+            #expect(RecordingPlayerPolicy.shortcut(characters: "F", charactersIgnoringModifiers: "f",
+                specialKey: nil, modifiers: modifiers) == .toggleFullScreen)
+        }
         #expect(LectureStudyShortcut.resolve(key: "d", modifiers: .command) == .watchlist)
         #expect(LectureStudyShortcut.resolve(key: "f", modifiers: []) == nil)
         #expect(LectureStudyShortcut.resolve(key: "+", modifiers: .command) == nil)
@@ -313,7 +328,7 @@ struct LectureRoutingTests {
 extension LecturePlayerLifetimeTests {
     /// Page and fullscreen observe the very same native player. Starting twice is idempotent;
     /// hiding either releases only its token, and callbacks remain owned by Recordings.
-    @Test func presentationsReuseNativePlayerAndStopIndependently() {
+    @Test func presentationsReuseNativePlayerAndStopIndependently() async throws {
         let avPlayer = CountingPlayer()
         var made = 0
         var reported: [String] = []
@@ -322,8 +337,14 @@ extension LecturePlayerLifetimeTests {
             activationPolicy: ActivationPolicyControl(current: { .accessory }, set: { _ in }),
             frameAutosaveName: nil, defaults: PlayerTestDefaults.throwaway(), nowPlaying: SilentNowPlaying())
         controller.onProgress = { id, _, _ in reported.append(id) }
-        controller.play(URL(fileURLWithPath: "/nonexistent-lecture-fixture.m3u8"), title: "Fixture", cookies: [], startAt: nil, recordingID: "fixture", metadata: nil)
+        let media = try await TestMedia.shared.url()
+        controller.play(media, title: "Fixture", cookies: [], startAt: nil, recordingID: "fixture", metadata: nil)
         defer { controller.close() }
+        let deadline = Date().addingTimeInterval(10)
+        while !controller.isStartSettled && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(controller.isStartSettled)
         let page = LecturePlayerPresentation(controller: controller, recordingID: "fixture")
         let fullscreen = LecturePlayerPresentation(controller: controller, recordingID: "fixture")
         let baseline = avPlayer.active
@@ -337,8 +358,12 @@ extension LecturePlayerLifetimeTests {
         #expect(avPlayer.active == baseline + 1)
         page.stop()
         #expect(avPlayer.active == baseline)
-        controller.onProgress?("still-owned", 0, nil)
-        #expect(reported == ["still-owned"])
+        // Deliver through the production tick path, rather than invoking the closure under
+        // test itself: replacing/clearing Recordings' callback now makes the assertion fail.
+        reported.removeAll()
+        let observer = try #require(controller.progressObserverSerial)
+        controller.progressTicked(generation: controller.generation, observer: observer, position: 12)
+        #expect(reported == ["fixture"])
     }
 }
 

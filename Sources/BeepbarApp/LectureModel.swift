@@ -185,15 +185,49 @@ nonisolated struct LectureRoute: Hashable, Sendable {
     }
 }
 
-/// The two additive board commands take priority only while Lecture fullscreen chrome exists.
-/// All other chords, including unshifted F, keep today's native parser and repeat policy.
+/// Watchlist is additive only while Lecture fullscreen chrome exists. Done is button-only
+/// in the native window: F and Shift-F both belong to the existing fullscreen parser.
 nonisolated enum LectureStudyShortcut: Equatable {
     case done, watchlist
 
     static func resolve(key: String?, modifiers: NSEvent.ModifierFlags) -> Self? {
         let chord = modifiers.intersection([.command, .shift, .control, .option])
-        if key?.lowercased() == "f", chord == .shift { return .done }
         if key?.lowercased() == "d", chord == .command { return .watchlist }
         return nil
+    }
+}
+
+/// Only an explicit shell Play opts into Lecture chrome; identity/account checks also cover
+/// recovery and audio restarts. A legacy Play clears the route before any async lookup.
+nonisolated enum LectureOverlayPolicy {
+    static func installs(route: LectureRoute?, recording: RecmanRecording, owner: Int?) -> Bool {
+        guard let route, let owner else { return false }
+        return route.owner == owner && RecordingsStudyState.identity(route.recording) == RecordingsStudyState.identity(recording)
+    }
+}
+
+/// One bounded, value-keyed snapshot. Progress ticks do not sort lessons or allocate a palette;
+/// changed metadata, loaded listings, linked lessons, course IDs or account invalidate it.
+nonisolated struct LectureModelCache {
+    struct Input: Equatable {
+        let route: LectureRoute
+        let recording: RecmanRecording
+        let courseName: String
+        let courseIDs: [Int64]
+        let archive: [RecmanRecording]
+        let linked: [RecmanRecording]
+    }
+    private var input: Input?
+    private var model: LectureModel?
+
+    mutating func resolve(_ next: Input) -> LectureModel {
+        if input == next, let model { return model }
+        let hues = CoursePalette.resolve(courseIDs: next.courseIDs).indices
+        let result = LectureModel.make(recording: next.recording, courseName: next.courseName,
+            abbreviation: CourseAbbreviation.make(next.courseName), hueIndex: next.route.courseID.flatMap { hues[$0] } ?? 0,
+            lessons: LectureRoute.scope(recording: next.recording, courseID: next.route.courseID, archive: next.archive, linked: next.linked))
+        input = next
+        model = result
+        return result
     }
 }

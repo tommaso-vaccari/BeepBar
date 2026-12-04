@@ -145,12 +145,12 @@ struct LecturePage<Video: View, Materials: View>: View {
             ComponentButton(title: progress.isOn ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), systemImage: "checkmark") {
                 setDone(model.recording, !progress.isOn)
             }.disabled(!progress.checkboxEnabled)
-                .keyboardShortcut("f", modifiers: .shift)
+
             ComponentButton(title: isWatchlisted(model.recording) ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"),
                             systemImage: isWatchlisted(model.recording) ? "bookmark.fill" : "bookmark") {
                 toggleWatchlist(model.recording)
             }.disabled(!LectureControlPolicy.canEditWatchlist(canEditStudy: canEditStudy, progress: progress))
-                .keyboardShortcut("d", modifiers: .command)
+
         }
     }
 
@@ -201,6 +201,7 @@ struct LectureFullscreen<Video: View>: View {
     var overlaysNativeVideo = false
     var menuVisibility: (Bool) -> Void = { _ in }
     var nativeControls: (() -> Void)? = nil
+    var pictureInPicture: (() -> Void)? = nil
 
     var body: some View {
         GeometryReader { proxy in
@@ -216,11 +217,17 @@ struct LectureFullscreen<Video: View>: View {
                     Text(model.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .bold)).lineLimit(1)
                     Text("\(model.abbreviation) · \(model.date)").font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(LectureMetrics.timeInk.color)
                     Spacer(minLength: 0)
+                    ComponentVideoChip(title: tr("Attiva/disattiva audio (M)", "Toggle mute (M)"), symbol: "speaker.wave.2") {
+                        presentation.perform(.shortcut(.toggleMute))
+                    }
+                    if let pictureInPicture {
+                        ComponentVideoChip(title: tr("Picture in Picture…", "Picture in Picture…"), symbol: "pip", action: pictureInPicture)
+                    }
                     if let nativeControls {
                         ComponentVideoChip(title: tr("Controlli nativi", "Native controls"), symbol: "pip", action: nativeControls)
                     }
                     ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"), symbol: "bookmark", action: toggleWatchlist)
-                        .disabled(!canEditWatchlist).keyboardShortcut("d", modifiers: .command)
+                        .disabled(!canEditWatchlist)
                 }.frame(height: LectureMetrics.fullscreenTop).padding(.horizontal, LectureMetrics.fullscreenHorizontal)
                 if let next = model.next {
                     ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next")) { open(next) }
@@ -291,7 +298,8 @@ private struct LectureNativeFullscreen: View {
                                 canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson), progress: progress),
                               mark: { recordings.setDone(model.recording, !progress.isOn) },
                               toggleWatchlist: { recordings.toggleWatchlist(model.recording, courseName: model.courseName) },
-                              open: { recordings.play($0) }, video: EmptyView(), overlaysNativeVideo: true, menuVisibility: menuVisibility, nativeControls: { player.showNativeFullscreenControls() })
+                              open: { recordings.playNextFromLecture($0) }, video: EmptyView(), overlaysNativeVideo: true, menuVisibility: menuVisibility, nativeControls: { player.showNativeFullscreenControls() },
+                              pictureInPicture: { player.showNativeFullscreenControls() })
         }
         .onAppear { visible = true; presentation.start() }
         .onDisappear { visible = false; presentation.stop() }
@@ -324,8 +332,10 @@ final class LectureFullscreenOverlay: NSHostingView<AnyView> {
 extension RecordingPlayerController {
     /// Rebuild chrome for the new recording, including when Next is used in fullscreen. The
     /// exact same AVPlayerView stays attached to the exact same RecordingPlayerWindow.
-    func configureLectureFullscreen(recordings: RecordingsController, model: LectureModel) {
-        (window as? RecordingPlayerWindow)?.lectureStudyHandler = nil
+    func configureLectureFullscreen(recordings: RecordingsController, model: LectureModel?) {
+        showNativeFullscreenControls()
+        makeLectureFullscreenOverlay = nil
+        guard let model else { return }
         makeLectureFullscreenOverlay = { [weak self, weak recordings] in
             guard let self, let recordings else { return NSView() }
             self.installLectureStudyCommands(recordings: recordings, model: model)
@@ -337,11 +347,17 @@ extension RecordingPlayerController {
         updateLectureFullscreenOverlay()
     }
 
-    /// Native AVKit controls (including its system fullscreen panel and PiP) remain available
-    /// without board chrome obscuring them. Leaving and reentering fullscreen restores the board.
+    /// Restore AVKit's exact controls style before exposing its panel, including native PiP.
+    /// macOS AVPlayerView has no public start-PiP API; the dedicated PiP chip exposes that
+    /// system control directly rather than using an undocumented selector. Reentry restores chrome.
     func showNativeFullscreenControls() {
         lectureFullscreenOverlay?.removeFromSuperview()
         lectureFullscreenOverlay = nil
+        if let style = lectureNativeControlsStyle, let view = playerView,
+           view.responds(to: NSSelectorFromString("setControlsStyle:")) {
+            view.setValue(style, forKey: "controlsStyle")
+        }
+        lectureNativeControlsStyle = nil
         (window as? RecordingPlayerWindow)?.lectureStudyHandler = nil
     }
 
@@ -381,10 +397,15 @@ extension RecordingPlayerController {
     }
 
     private func updateLectureFullscreenOverlay() {
-        lectureFullscreenOverlay?.removeFromSuperview()
-        lectureFullscreenOverlay = nil
+        showNativeFullscreenControls()
         guard window?.styleMask.contains(.fullScreen) == true, let view = playerView,
               let overlay = makeLectureFullscreenOverlay?() else { return }
+        // AVKit uses a floating fullscreen panel even with inline style. Hide it only
+        // for the lifetime of our chrome, and restore the exact style on every removal.
+        guard view.responds(to: NSSelectorFromString("controlsStyle")),
+              view.responds(to: NSSelectorFromString("setControlsStyle:")) else { return }
+        lectureNativeControlsStyle = view.value(forKey: "controlsStyle") as? Int
+        view.setValue(0, forKey: "controlsStyle")
         overlay.frame = view.bounds
         overlay.autoresizingMask = [.width, .height]
         view.addSubview(overlay)

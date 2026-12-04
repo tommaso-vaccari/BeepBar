@@ -135,7 +135,7 @@ struct BeepbarShellView: View {
         let route = LectureRoute.make(recording: recording, preferredID: preferredID,
                                       courses: authentication.courses, manual: recordings.manualLessons, owner: recordings.manualLessonOwner)
         router.go(.lecture(route))
-        recordings.play(recording)
+        recordings.playFromLecture(route)
     }
 
     /// The window subtitle the shell sets, or `nil` where the hosted page sets its own: today's
@@ -294,7 +294,11 @@ struct BeepbarShellView: View {
         // Commands owned by a later slice are left out, not just disabled: their keys (⌘Z, ⌘D)
         // must keep reaching the text fields and the system menus until the slice wires them.
         let context = ShellCommandCenter.context(authentication: authentication, router: router, hasWindow: true)
-        let items = ShellMenuCatalog.windowKeyCommands(context: context).filter { $0.command.owner == nil }
+        // Study shortcuts belong to the Lezione menu, never invisible page buttons:
+        // a capital F typed into the toolbar search must remain text.
+        let items = ShellMenuCatalog.windowKeyCommands(context: context).filter {
+            $0.command.owner == nil && $0.command != .markDone && $0.command != .addToWatchlist
+        }
         return Group {
             ForEach(items, id: \.command) { item in
                 if let shortcut = item.shortcut {

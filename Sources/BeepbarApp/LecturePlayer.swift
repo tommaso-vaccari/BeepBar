@@ -206,7 +206,7 @@ struct LecturePlayerChrome: View {
             }
             if fullscreen {
                 IconButton(systemImage: "plus.magnifyingglass", label: tr("Zoom (⌘+ ⌘−)", "Zoom (⌘+ ⌘−)")) { toggle(.zoom) }
-                ComponentVideoChip(title: done ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), symbol: "checkmark", done: done, action: mark).disabled(!canMark).keyboardShortcut("f", modifiers: .shift)
+                ComponentVideoChip(title: done ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), symbol: "checkmark", done: done, action: mark).disabled(!canMark)
                 IconButton(systemImage: "keyboard", label: tr("Scorciatoie (⌘/)", "Shortcuts (⌘/)")) { toggle(.keys) }
             } else {
                 control("pip", tr("Apri il player e i controlli nativi", "Open player and native controls"), .nativeControls)

@@ -371,6 +371,8 @@ enum RecordingPlayerError: Error {
     /// Presentation-only fullscreen chrome. AVKit remains in its original window and hierarchy.
     var makeLectureFullscreenOverlay: (@MainActor () -> NSView)?
     weak var lectureFullscreenOverlay: NSView?
+    /// Saved only while Lecture chrome hides AVKit's bar; nil means the system owns controls.
+    var lectureNativeControlsStyle: Int?
     private(set) var player: AVPlayer?
     /// The speed menu in the title bar; internal so tests can drive it.
     private(set) var speedPopUp: NSPopUpButton?

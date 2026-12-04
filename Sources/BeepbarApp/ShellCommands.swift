@@ -144,7 +144,9 @@ enum ShellCommand: Hashable, Sendable {
         case .forward10: KeyCombo(key: .right)
         case .faster: KeyCombo(key: .character(">"))
         case .slower: KeyCombo(key: .character("<"))
-        case .markDone: KeyCombo(key: .character("f"), modifiers: .shift)
+        // F/Shift-F remain fullscreen in the native player; this menu chord cannot
+        // consume an uppercase F typed in the shell's search field.
+        case .markDone: .command("d", .shift)
         case .addToWatchlist: .command("d")
         case .nextLesson: KeyCombo(key: .right, modifiers: [.option, .command])
         case .fullScreen: KeyCombo(key: .character("f"))
@@ -168,7 +170,7 @@ enum ShellCommand: Hashable, Sendable {
              .materialsAll, .materialsNew, .materialsMine, .toggleExcluded:
             "3c Course · Materials"
         case .selectAllToWatch, .deselect, .lessonsToWatch, .lessonsAll: "3b Course · Lessons"
-        case .audioOff, .audioLeveled, .audioIsolated, .markDone, .addToWatchlist, .nextLesson, .openOnWebex, .copyLessonLink:
+        case .audioOff, .audioLeveled, .audioIsolated, .nextLesson, .openOnWebex, .copyLessonLink:
             "3d Lecture and player"
         case .appearanceAutomatic, .appearanceLight, .appearanceDark: "3h Settings"
         case .undo: "3a Home (app-level undo)"
@@ -392,7 +394,10 @@ enum MenuCommandPolicy {
         case .playPause, .back10, .forward10, .faster, .slower, .fullScreen, .zoomIn, .zoomOut,
              .audioOff, .audioLeveled, .audioIsolated, .nextLesson, .openOnWebex, .copyLessonLink:
             return playerKey
-        case .markDone, .addToWatchlist: return playerKey || context.lessonsSelected > 0
+        case .markDone, .addToWatchlist:
+            guard navigable, context.hasWindow, context.showsRecordings,
+                  context.keyWindow == .main, case .lecture? = context.page else { return false }
+            return true
         case .showPanel: return true
         case .back: return context.hasWindow && navigable && context.canGoBack
         }
@@ -656,6 +661,10 @@ enum ShellMenuCatalog {
         case .fullScreen: authentication.recordingsIfCreated?.performPlayerShortcut(.toggleFullScreen)
         case .zoomIn: authentication.recordingsIfCreated?.performPlayerShortcut(.zoomIn)
         case .zoomOut: authentication.recordingsIfCreated?.performPlayerShortcut(.zoomOut)
+        case .markDone, .addToWatchlist:
+            if case .lecture(let route)? = context.page {
+                authentication.recordingsIfCreated?.performLectureStudy(command, route: route)
+            }
         case .showMainWindow: window.show(authentication)
         case .shortcuts:
             window.show(authentication)

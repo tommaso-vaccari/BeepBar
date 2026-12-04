@@ -1,6 +1,6 @@
 # Nuove regole di sincronizzazione per la nuova interfaccia (onda 5, #348)
 
-**Stato: approvata dal proprietario il 4 dic 2026, non implementata.** Questo documento specifica le tre regole di sincronizzazione introdotte dal mockup ([piano](../new-ui-plan.md) §3–§4, tavole `AppCourseRename`, `AppCourseCtx`, `AppCourseTrash`, `AppCourseExcluded`, `AppSheetOrganize`, `AppOrganize2–4`, `AppCourseOrganized`):
+**Stato: approvata dal proprietario il 4 dic 2026. Le sezioni 1 e 2 sono implementate nel Core (ancora senza interfaccia); la sezione 3 non è implementata.** Questo documento specifica le tre regole di sincronizzazione introdotte dal mockup ([piano](../new-ui-plan.md) §3–§4, tavole `AppCourseRename`, `AppCourseCtx`, `AppCourseTrash`, `AppCourseExcluded`, `AppSheetOrganize`, `AppOrganize2–4`, `AppCourseOrganized`):
 
 1. **Rinomina e spostamento seguiti**: un file che rinomini o sposti continua a essere sincronizzato invece di essere riscaricato.
 2. **Cestino = escluso**: un file che metti nel Cestino da BeepBar non viene più scaricato, con Annulla (⌘Z) e «Scarica di nuovo».

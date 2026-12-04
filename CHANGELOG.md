@@ -4,6 +4,8 @@
 
 ### New
 
+- Files you rename or move in Finder or Explorer, within their course folder, are recognized at the next sync and keep being tracked there: nothing is downloaded again, your edits stay, and later updates from Moodle reach them at their new place.
+
 - A new window layout: Courses and Activity now use native tables and lists (Activity has an All / New / Updated / Problems filter in the toolbar and no “Show more”), with a sidebar with Courses, Activity and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
 
 - Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.

@@ -5,7 +5,7 @@ import Crypto
 #endif
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 import Foundation
@@ -74,6 +74,7 @@ package struct FileStoreCounters: Sendable, Equatable, Codable {
     }
 }
 
+#if !os(Windows)
 public actor FileStore {
     private let rootFD: Int32
     private let rootURL: URL
@@ -1127,6 +1128,7 @@ public actor FileStore {
         }
     }
 }
+#endif
 
 /// Formats the SHA-256 bytes without allocating a formatted string for each byte (#251).
 func hexSHA256(_ digest: SHA256.Digest) -> String {
@@ -1140,6 +1142,7 @@ func hexSHA256(_ digest: SHA256.Digest) -> String {
     return String(decoding: result, as: UTF8.self)
 }
 
+#if !os(Windows)
 extension FileStore {
     /// Where a file goes when the user chooses to trash it and no caller supplied its own policy:
     /// the Finder trash. On Linux, where only the Core tests run and there is no trash, it is
@@ -1162,4 +1165,5 @@ extension FileStore {
 let posixWrite = Darwin.write
 #else
 let posixWrite = Glibc.write
+#endif
 #endif

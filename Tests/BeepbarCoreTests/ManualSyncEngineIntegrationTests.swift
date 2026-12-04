@@ -188,9 +188,7 @@ import Testing
         var downloadCount: Int { IntegrationDownloadProtocol.requestCount }
 
         func engine() -> ManualSyncEngine {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.protocolClasses = [IntegrationDownloadProtocol.self]
-            return ManualSyncEngine(rootID: rootID, database: database, fileStore: store, downloader: RemoteDownloader(session: URLSession(configuration: configuration)), networkAccess: .unrestricted)
+            return ManualSyncEngine(rootID: rootID, database: database, fileStore: store, downloader: RemoteDownloader(transport: FixtureHTTPTransport(IntegrationDownloadProtocol.self)), networkAccess: .unrestricted)
         }
 
         func file(revision: String, size: Int64? = nil) -> RemoteFileCandidate {
@@ -201,13 +199,11 @@ import Testing
     }
 }
 
-private final class IntegrationDownloadProtocol: URLProtocol, @unchecked Sendable {
+private final class IntegrationDownloadProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var status = 200
     nonisolated(unsafe) static var data = Data()
     nonisolated(unsafe) static var requestCount = 0
     nonisolated(unsafe) static var sendsContentLength = true
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.requestCount += 1
         let headers = Self.sendsContentLength ? ["Content-Length": "\(Self.data.count)"] : [:]

@@ -63,13 +63,12 @@ arguments = pathlib.Path(sys.argv[1]).read_text().splitlines()
 assert arguments[0:2] == ["test", "--skip"]
 assert arguments[3:] == ["--filter", "CourseImageTests"]
 skip = re.compile(arguments[2])
+for suite in ("MetadataResponseTests", "RemoteDownloaderTests", "WeBeepAPIClientTests",
+              "ManualSyncEngineIntegrationTests", "SyncCoordinatorEndToEndTests"):
+    assert not skip.search("BeepbarCoreTests." + suite + "/example()"), suite
 for test in ("theCourseListCarriesThePicture", "anOddPictureFieldNeverBreaksTheList",
              "thePictureIsFetchedWithTheToken", "badAnswersAreErrors"):
-    assert skip.search("BeepbarCoreTests.CourseImageTests/" + test + "()"), test
-for test in ("theUploadedPictureWins", "aBrowserAddressBecomesTheWebServiceOne",
-             "unacceptableAddressesAreDropped", "nonPictureOverviewFilesAreSkipped",
-             "refusedAddressesAreNeverRequested", "aListSavedBeforeThePictureExistedStillLoads",
-             "thePictureRoundTripsAndIsOmittedWhenAbsent"):
     assert not skip.search("BeepbarCoreTests.CourseImageTests/" + test + "()"), test
+assert not skip.search("BeepbarCoreTests.RecmanSessionVaultTests/anUnchangedSessionIsNotRewritten()")
 PYTHON
-printf 'Linux wrapper regression passed (10 restoration cases and selective network exclusions).\n'
+printf 'Linux wrapper regression passed (10 restoration cases and network suites included).\n'

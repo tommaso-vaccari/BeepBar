@@ -81,7 +81,12 @@ public enum RecmanSessionCodec {
             email = string
         }
         let cookies = values.compactMap { value in
-            HTTPCookie(properties: Dictionary(uniqueKeysWithValues: value.map { (HTTPCookiePropertyKey($0.key), $0.value) }))
+            var properties = Dictionary(uniqueKeysWithValues: value.map { (HTTPCookiePropertyKey($0.key), $0.value) })
+#if canImport(FoundationNetworking)
+            // Corelibs writes Secure as a Boolean but interprets only nonempty strings as secure.
+            if let secure = properties[.secure] as? Bool { properties[.secure] = secure ? "TRUE" : nil }
+#endif
+            return HTTPCookie(properties: properties)
         }
         return Snapshot(ownerUserID: owner, cookies: cookies.filter { keeps($0, now: now) }, email: email)
     }

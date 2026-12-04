@@ -89,6 +89,10 @@ public actor CourseListSnapshotStore {
     /// cannot survive a longer live one.
     @discardableResult
     public func save(_ courses: [RemoteCourseSummary], identity: CourseListSnapshot.Identity, epoch: Int = 0, now: Date = Date()) throws -> Bool {
+#if os(Windows)
+        // Private file creation and atomic replacement require #255.
+        throw CocoaError(.fileWriteUnknown)
+#else
         guard epoch >= firstLiveEpoch else { return false }
         if lastWritten == nil, let url = try? directory().appendingPathComponent(Self.fileName), FileManager.default.fileExists(atPath: url.path) {
             // Only a peek: a file this save is about to replace is not worth deleting first.
@@ -120,6 +124,7 @@ public actor CourseListSnapshotStore {
         lastWritten = snapshot
         undecodedFileDate = nil
         return true
+#endif
     }
 
     /// Deletes the file once it is older than `CourseListSnapshotCodec.maximumAge`, whoever it

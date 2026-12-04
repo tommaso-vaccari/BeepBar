@@ -27,7 +27,8 @@ enum {
     BEEPBAR_NTFS_CREATE_STAGE,
     BEEPBAR_NTFS_UPDATE_STAGE,
     BEEPBAR_NTFS_DELETE_STAGE,
-    BEEPBAR_NTFS_MOVE_FILE
+    BEEPBAR_NTFS_MOVE_FILE,
+    BEEPBAR_NTFS_LIST_DIRECTORY
 };
 
 /* The root and each opened ancestor deny delete sharing while borrowed. */
@@ -46,5 +47,11 @@ int32_t beepbar_ntfs_download_descriptor(void *handle);
 int64_t beepbar_ntfs_size(void *handle);
 
 int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name, uint16_t length);
+
+typedef struct beepbar_ntfs_cursor beepbar_ntfs_cursor;
+beepbar_ntfs_cursor *beepbar_ntfs_cursor_create(void);
+void beepbar_ntfs_cursor_destroy(beepbar_ntfs_cursor *cursor);
+int32_t beepbar_ntfs_next_file(beepbar_ntfs_cursor *cursor, void *directory,
+                               const uint16_t **name, uint16_t *length, uint64_t *id);
 
 #endif

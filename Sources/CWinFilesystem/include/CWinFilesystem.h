@@ -22,7 +22,9 @@ enum {
     /* Another handle's sharing mode refused the open (STATUS_SHARING_VIOLATION). */
     BEEPBAR_NTFS_BUSY,
     /* A non-directory open found a directory (STATUS_FILE_IS_A_DIRECTORY). */
-    BEEPBAR_NTFS_IS_DIRECTORY
+    BEEPBAR_NTFS_IS_DIRECTORY,
+    /* The DACL refuses the requested access (STATUS_ACCESS_DENIED). */
+    BEEPBAR_NTFS_DENIED
 };
 
 enum {
@@ -35,7 +37,20 @@ enum {
     BEEPBAR_NTFS_DELETE_STAGE,
     BEEPBAR_NTFS_MOVE_FILE,
     BEEPBAR_NTFS_MOVE_DIRECTORY,
-    BEEPBAR_NTFS_LIST_DIRECTORY
+    BEEPBAR_NTFS_LIST_DIRECTORY,
+    /* Read and send to the Recycle Bin: other writers are excluded, renames allowed. */
+    BEEPBAR_NTFS_TRASH_SOURCE,
+    /* Remove an empty directory through its own handle. */
+    BEEPBAR_NTFS_DELETE_DIRECTORY,
+    /* Permission probe that never recalls a cloud placeholder's contents. */
+    BEEPBAR_NTFS_PROBE_READ
+};
+
+enum {
+    BEEPBAR_RECYCLE_OK,
+    /* The shell would have deleted the item permanently; it was left in place. */
+    BEEPBAR_RECYCLE_REFUSED,
+    BEEPBAR_RECYCLE_FAILED
 };
 
 /* The root and each opened ancestor deny delete sharing while borrowed. */
@@ -50,6 +65,15 @@ int32_t beepbar_ntfs_read(void *handle, void *buffer, uint32_t capacity);
 int32_t beepbar_ntfs_append(void *handle, const void *buffer, uint32_t capacity);
 int32_t beepbar_ntfs_flush(void *handle);
 int32_t beepbar_ntfs_delete(void *handle);
+/* Removes the name at once (POSIX semantics); an open directory with entries is refused. */
+int32_t beepbar_ntfs_delete_now(void *handle);
+/* 1 when the file still has a name and no deletion is pending, 0 when it is going away. */
+int32_t beepbar_ntfs_is_linked(void *handle);
+/* Writes the handle's current Win32 path (without the \\?\ prefix when it fits MAX_PATH).
+   Returns its length, 0 on failure, or the capacity needed when the buffer is too small. */
+uint32_t beepbar_ntfs_final_path(void *handle, uint16_t *buffer, uint32_t capacity);
+/* Sends one item to the Recycle Bin through the shell, never deleting it permanently. */
+int32_t beepbar_recycle(const uint16_t *path);
 int32_t beepbar_ntfs_download_descriptor(void *handle);
 int64_t beepbar_ntfs_size(void *handle);
 

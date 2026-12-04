@@ -1,17 +1,34 @@
 #if os(Windows)
+import CWinFilesystem
 import Foundation
 import ucrt
 
-/// NTFS lookups, private stages and exclusive renames use anchored handles. Replacing
-/// existing user files still requires the Windows recovery implementation.
+/// NTFS lookups, private stages, exclusive renames, replacements and trashing use anchored
+/// handles. A file another program holds open surfaces as `FileStoreError.fileInUse` before
+/// anything changes. Exchanging two files has no NTFS primitive (`swapRegularFiles`).
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
+    private let trash: @Sendable (URL) throws -> Void
     private var activeDownloads: [RelativePath: WindowsNTFSRoot.DownloadPins] = [:]
 
-    public static let defaultTrash: @Sendable (URL) throws -> Void = { _ in throw FileStoreError.unsupported }
+    /// The Windows Recycle Bin, through the shell. An item the shell could only delete for good
+    /// (no Recycle Bin on that volume, or the file exceeds its quota) is left in place and
+    /// reported as `unsupported`; tests replace this so they never touch the user's bin.
+    public static let defaultTrash: @Sendable (URL) throws -> Void = { url in
+        guard let path = url.withUnsafeFileSystemRepresentation({ $0.flatMap { String(validatingCString: $0) } }) else {
+            throw FileStoreError.ioFailure
+        }
+        let wide = Array(path.replacingOccurrences(of: "/", with: "\\").utf16) + [0]
+        switch wide.withUnsafeBufferPointer({ beepbar_recycle($0.baseAddress) }) {
+        case Int32(BEEPBAR_RECYCLE_OK): return
+        case Int32(BEEPBAR_RECYCLE_REFUSED): throw FileStoreError.unsupported
+        default: throw FileStoreError.ioFailure
+        }
+    }
 
     public init(root: URL, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash) throws {
         rootDirectory = try WindowsNTFSRoot(root)
+        self.trash = trash
     }
 
     public func inspect(_ path: RelativePath, checksCancellation: Bool = true) throws -> LocalState {
@@ -28,7 +45,7 @@ public actor FileStore {
     }
 
     public func openableFileState(_ path: RelativePath) throws -> OpenableFileState {
-        throw FileStoreError.unsupported
+        try rootDirectory.openableState(at: path)
     }
 
     public func snapshotRegularFile(_ path: RelativePath, checksCancellation: Bool = true) throws -> FileSnapshotState {
@@ -78,16 +95,21 @@ public actor FileStore {
         try rootDirectory.moveFile(from: source, to: destination, expected: expected, preservingCurrentContents: true)
     }
 
+    /// NTFS cannot exchange two names in one step, and two renames through a temporary name
+    /// could strand one file there on a crash. `SyncCoordinator` handles `unsupported` by giving
+    /// one file of the cycle a numbered name, as on any macOS volume without `RENAME_SWAP`.
     public func swapRegularFiles(_ first: RelativePath, expected firstSnapshot: FileSnapshot, with second: RelativePath, expected secondSnapshot: FileSnapshot) throws {
         throw FileStoreError.unsupported
     }
 
     public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws {
-        throw FileStoreError.unsupported
+        try requireMovablePath(path)
+        try rootDirectory.trash(path, expected: expected, using: trash)
     }
 
     public func removeEmptyParentDirectories(of path: RelativePath) throws {
-        throw FileStoreError.unsupported
+        try requireMovablePath(path)
+        rootDirectory.removeEmptyParentDirectories(of: path)
     }
 
     public func existingRegularFiles(_ paths: [RelativePath]) throws -> Set<RelativePath> {
@@ -159,12 +181,21 @@ public actor FileStore {
 
     public func install(_ artifact: StagedArtifact, at path: RelativePath, expectedLocal: LocalState) throws -> InstallResult {
         try requireMovablePath(path)
-        guard expectedLocal == .missing else { throw FileStoreError.unsupported }
-        return try rootDirectory.installNew(artifact, at: path)
+        switch expectedLocal {
+        case .missing:
+            return try rootDirectory.installNew(artifact, at: path)
+        case .present(let expectedSHA256):
+            return try rootDirectory.installReplacing(artifact, at: path, expectedSHA256: expectedSHA256)
+        }
+    }
+
+    public func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath) throws {
+        try requireMovablePath(destination)
+        try rootDirectory.restoreInterruptedReplacement(stagePath: stagePath, destination: destination)
     }
 
     public func discard(_ recovery: RecoveryArtifact) throws {
-        throw FileStoreError.unsupported
+        try rootDirectory.discardRecovery(recovery)
     }
 
     public func preserveAsConflict(_ artifact: StagedArtifact, conflictID: UUID, at path: RelativePath) throws -> RelativePath {

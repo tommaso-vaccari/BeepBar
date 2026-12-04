@@ -28,6 +28,7 @@ Valgono in ogni caso descritto sotto.
 | Hai modificato un file e il professore lo aggiorna | Tiene la tua versione e conserva a parte quella nuova: diventa un conflitto (sezione 3) | **[non rilasciato]** Voce sotto Da risolvere in Attività |
 | Su Moodle cambia solo la data o la revisione, non il contenuto | Nulla, e non lo riscarica | Nessuna novità |
 | Un materiale non scaricabile (file esterno, link con credenziali) | Non lo scarica | — |
+| **[non rilasciato]** Su Windows, il file da aggiornare è aperto in un programma che ne blocca la modifica (Word, un antivirus, un client di sincronizzazione) | Non lo tocca e riprova al sync successivo | "Non aggiornati", con il motivo: il file è aperto in un altro programma |
 
 ## 2. Cose che fai tu sul Mac
 
@@ -101,7 +102,7 @@ Se il download della copia nuova non è riuscito, riprova la sincronizzazione pr
 | Modificato o no | Non lo cancella mai da solo | **[non rilasciato]** Voce sotto Da risolvere in Attività: **Tieni** / **Sposta nel Cestino** (se l'hai modificato, la voce lo dice) |
 
 - **Tieni**: il file resta ed esce dalla sincronizzazione: diventa un tuo file normale e non viene più segnalato. Se in seguito ricompare su Moodle con lo stesso contenuto, BeepBar torna a seguirlo; con contenuto diverso diventa un conflitto.
-- **Sposta nel Cestino**: il file va nel Cestino di macOS, da cui si può recuperare.
+- **Sposta nel Cestino**: il file va nel Cestino di macOS, da cui si può recuperare. **[non rilasciato]** Su Windows va nel Cestino di Windows, da cui si ripristina nella posizione originale; se il Cestino non può accoglierlo (unità senza Cestino, file oltre la sua dimensione massima, percorso più lungo di 260 caratteri) il file resta dov'è e la scelta resta aperta: non viene mai cancellato definitivamente.
 - Un file ancora visibile su Moodle ma diventato non scaricabile non è considerato rimosso.
 - Un modulo nascosto temporaneamente appare come rimosso; se torna visibile prima che tu scelga, la voce sparisce.
 - Un file conta come rimosso solo se Moodle ha mostrato il suo corso per intero: se in quel sync una sezione, un modulo o una voce di quel modulo è stata omessa o non si è potuta leggere, niente lì dentro viene considerato rimosso, e le voci già aperte restano come sono.

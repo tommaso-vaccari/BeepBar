@@ -104,8 +104,12 @@ public struct Baseline: Sendable, Equatable {
     public let remoteRevision: String
     public let courseID: Int64?
     public let moduleID: Int64?
+    /// Set once the user renamed or moved the file (sync rules §1, guarantee 5); `nil` for a file
+    /// that is where and as the course's rules put it. Only `SyncDatabase` reads and writes it:
+    /// `upsertBaseline` never changes it, so a download or an update keeps the user's choice.
+    public let userPlacement: UserPlacement?
 
-    public init(remoteID: String, relativePath: RelativePath, sha256: String, remoteRevision: String, courseID: Int64? = nil, moduleID: Int64? = nil) {
+    public init(remoteID: String, relativePath: RelativePath, sha256: String, remoteRevision: String, courseID: Int64? = nil, moduleID: Int64? = nil, userPlacement: UserPlacement? = nil) {
         precondition((courseID == nil) == (moduleID == nil))
         self.remoteID = remoteID
         self.relativePath = relativePath
@@ -113,6 +117,48 @@ public struct Baseline: Sendable, Equatable {
         self.remoteRevision = remoteRevision
         self.courseID = courseID
         self.moduleID = moduleID
+        self.userPlacement = userPlacement
+    }
+
+    /// The same baseline at another place, keeping everything else (placement choice included).
+    public func moved(to path: RelativePath, userPlacement: UserPlacement?) -> Baseline {
+        Baseline(remoteID: remoteID, relativePath: path, sha256: sha256, remoteRevision: remoteRevision, courseID: courseID, moduleID: moduleID, userPlacement: userPlacement)
+    }
+}
+
+/// What the user did to a tracked file's place (sync rules §1.3, decision D2).
+///
+/// - `renamed`: *your name*. The file keeps the name the user gave it, but its folder still
+///   follows the course's rules: a move on Moodle or a new layout takes it to the new folder.
+/// - `placed`: *your place*. The user put it in another folder: it stays there whatever Moodle or
+///   a layout does, and keeps its name.
+///
+/// Contents are never affected: base, local and remote are still compared as always.
+public enum UserPlacement: String, Sendable, Equatable, Codable {
+    case renamed
+    case placed
+
+    /// The choice after the user moves a file from `old` to `new`: a new folder makes it
+    /// `placed`; a new name in the same folder makes it `renamed`, unless it was already placed.
+    static func after(moving old: RelativePath, to new: RelativePath, current: UserPlacement?) -> UserPlacement? {
+        let oldFolder = old.components.dropLast()
+        let newFolder = new.components.dropLast()
+        if oldFolder.map(PathKey.of) != newFolder.map(PathKey.of) { return .placed }
+        if current == .placed { return .placed }
+        return old.components.last == new.components.last ? current : .renamed
+    }
+}
+
+/// A regular file found on disk while looking for tracked files the user moved (§1.2).
+public struct LocalFileEntry: Sendable, Equatable {
+    public let path: RelativePath
+    public let identity: DirectoryIdentity
+    public let size: Int64
+
+    public init(path: RelativePath, identity: DirectoryIdentity, size: Int64) {
+        self.path = path
+        self.identity = identity
+        self.size = size
     }
 }
 
@@ -136,7 +182,7 @@ public struct SyncScope: Sendable, Equatable, Identifiable {
     }
 }
 
-public struct DirectoryIdentity: Sendable, Equatable {
+public struct DirectoryIdentity: Sendable, Equatable, Hashable {
     public let device: Int64
     public let inode: UInt64
 

@@ -121,6 +121,22 @@ public actor FileStore {
         return existing
     }
 
+    /// See the POSIX `FileStore.regularFileIdentities`.
+    public func regularFileIdentities(_ paths: [RelativePath]) throws -> [RelativePath: DirectoryIdentity] {
+        var identities: [RelativePath: DirectoryIdentity] = [:]
+        for path in paths {
+            try Task.checkCancellation()
+            if let identity = try rootDirectory.existingRegularFileIdentity(path) { identities[path] = identity }
+        }
+        return identities
+    }
+
+    /// See the POSIX `FileStore.regularFiles(under:limit:)`.
+    public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
+        try requireMovablePath(folder)
+        return try rootDirectory.regularFiles(under: folder, limit: limit)
+    }
+
     public func renameTopLevelDirectory(from old: String, to new: String, expectedIdentity: DirectoryIdentity? = nil) throws {
         try rootDirectory.renameDirectory(from: topLevelPath(old), to: topLevelPath(new),
                                           expectedIdentity: expectedIdentity)

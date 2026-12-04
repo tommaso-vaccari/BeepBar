@@ -218,7 +218,9 @@ final class WindowsNTFSRoot {
             case Int32(BEEPBAR_NTFS_OK):
                 // The handle was opened write-through; flushing it as well commits the rename
                 // (and, for a file, its data) before the coordinator commits its journal entry.
-                if beepbar_ntfs_flush(source) != 0 {
+                // A read-only file's handle has no write access to flush (#330); flushing the
+                // destination folder commits the rename instead. Its bytes were never changed.
+                if beepbar_ntfs_flush(source) != 0, beepbar_ntfs_flush_directory(parent) != 0 {
                     throw FileStoreError.mutationNotDurable
                 }
                 return true

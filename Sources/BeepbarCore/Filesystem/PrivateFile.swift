@@ -71,13 +71,43 @@ public enum PrivateFile {
     }
 
 #if os(Windows)
+    /// Creates `url` as an empty private file unless something has that name, and returns its
+    /// native path for a library that opens files by path (SQLite). What exists must be a regular
+    /// file, never a reparse point: SQLite's no-follow flag only acts on POSIX.
+    package static func ensureFile(at url: URL) throws -> String {
+        do {
+            try createEmpty(at: url)
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {}
+        let attributes = try withWidePath(url) { GetFileAttributesW($0) }
+        guard attributes != DWORD.max,
+              attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) == 0 else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        return try nativePath(url)
+    }
+
+    /// Deletes the file at `url`; a missing one is not an error. Never removes a directory.
+    package static func removeFile(at url: URL) throws {
+        guard try withWidePath(url, { DeleteFileW($0).boolValue }) else {
+            let error = GetLastError()
+            guard error == DWORD(ERROR_FILE_NOT_FOUND) || error == DWORD(ERROR_PATH_NOT_FOUND) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            return
+        }
+    }
+
     private typealias Handle = UnsafeMutableRawPointer
 
-    private static func withWidePath<Result>(_ url: URL, _ body: (UnsafePointer<UInt16>) throws -> Result) throws -> Result {
+    private static func nativePath(_ url: URL) throws -> String {
         guard let path = url.withUnsafeFileSystemRepresentation({ $0.flatMap { String(validatingCString: $0) } }) else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
-        let wide = Array(path.replacingOccurrences(of: "/", with: "\\").utf16) + [0]
+        return path.replacingOccurrences(of: "/", with: "\\")
+    }
+
+    private static func withWidePath<Result>(_ url: URL, _ body: (UnsafePointer<UInt16>) throws -> Result) throws -> Result {
+        let wide = try Array(nativePath(url).utf16) + [0]
         return try wide.withUnsafeBufferPointer { try body($0.baseAddress!) }
     }
 

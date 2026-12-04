@@ -5,6 +5,47 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// Staged bytes are appended, flushed, reopened for recovery and discarded by identity.
+    @Test func stagesAndRecoversWindowsDownloadBytes() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        let stage = try await store.createStage()
+        try await store.write(Data("a".utf8), to: stage)
+        try await store.write(Data("bc".utf8), to: stage)
+        let finalized = try await store.finalize(stage)
+        #expect(finalized.size == 3)
+        #expect(finalized.sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        #expect(try await store.stagedArtifact(at: stage.relativePath) == finalized)
+        try await store.discard(finalized)
+        #expect(try await store.stagedArtifact(at: stage.relativePath) == nil)
+    }
+
+    /// Replacing a stage name cannot authorize writing or deleting a different file.
+    @Test func rejectsStageNameReplacedAfterCreation() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        let stage = try await store.createStage()
+        let original = stage.relativePath.components.reduce(root) { $0.appendingPathComponent($1) }
+        let moved = root.appendingPathComponent("moved.partial")
+        try fm.moveItem(at: original, to: moved)
+        let replacement = Data("replacement".utf8)
+        try replacement.write(to: original)
+
+        await #expect(throws: FileStoreError.invalidStage) {
+            try await store.write(Data([1]), to: stage)
+        }
+        await #expect(throws: FileStoreError.invalidStage) { try await store.discard(stage) }
+        #expect(try Data(contentsOf: original) == replacement)
+    }
+
     /// The public FileStore API hashes multiple chunks from the same file used for identity.
     @Test func snapshotsWindowsFilesAndHonorsCancellation() async throws {
         let fm = FileManager.default
@@ -115,8 +156,8 @@ struct WindowsFileStoreTests {
         try fm.moveItem(at: root, to: moved)
     }
 
-    /// Identity queries reach the real adapter, while staging cannot touch existing contents.
-    @Test func readOnlyRootPreservesExistingContents() async throws {
+    /// Identity queries reach the real adapter, while trash cannot touch existing contents.
+    @Test func unsupportedTrashPreservesExistingContents() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -130,7 +171,6 @@ struct WindowsFileStoreTests {
         #expect(try await store.containsRegularFile(path))
         #expect(try await store.regularFileIdentity(path) != nil)
         #expect(try await store.topLevelDirectoryState("edited.txt") == .other)
-        await #expect(throws: FileStoreError.unsupported) { _ = try await store.createStage() }
         #expect(throws: FileStoreError.unsupported) { try FileStore.defaultTrash(document) }
         #expect(try fm.contentsOfDirectory(atPath: root.path) == ["edited.txt"])
         #expect(try Data(contentsOf: document) == localEdit)

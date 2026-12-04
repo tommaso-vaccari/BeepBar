@@ -11,7 +11,7 @@ let package = Package(
     targets: [
         .target(name: "CSQLite", linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "CWinHTTP", linkerSettings: [.linkedLibrary("winhttp")]),
-        .target(name: "CWinFilesystem"),
+        .target(name: "CWinFilesystem", linkerSettings: [.linkedLibrary("advapi32")]),
         .target(name: "BeepbarCore", dependencies: ["CSQLite", "CWinHTTP", "CWinFilesystem", .product(name: "Crypto", package: "swift-crypto")]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
         // Files requiring the #255 filesystem, POSIX fixtures, or private-file primitives.

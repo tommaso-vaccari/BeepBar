@@ -180,7 +180,14 @@ final class WindowsNTFSRoot {
                 let contents = try Self.hashContents(handle, checksCancellation: false)
                 guard contents.hash == expected.sha256 else { throw FileStoreError.localChanged }
             }
-            return try renameNew(handle, to: destination)
+            do {
+                return try renameNew(handle, to: destination)
+            } catch {
+                // A rename that happened but could not be flushed goes back at once, so the
+                // journal and the disk agree; if it never happened, this changes nothing.
+                _ = try? renameNew(handle, to: source)
+                throw error
+            }
         }
         guard let moved else { throw FileStoreError.localChanged }
         guard moved else { throw FileStoreError.destinationExists }

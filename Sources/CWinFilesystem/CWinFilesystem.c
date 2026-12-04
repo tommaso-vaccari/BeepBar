@@ -761,6 +761,8 @@ int32_t beepbar_private_is_user_only(const uint16_t *path) {
         user_sid expected;
         SECURITY_DESCRIPTOR unused;
         if (GetAce(dacl, 0, (void **)&ace) && ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+            !(ace->Header.AceFlags & INHERIT_ONLY_ACE) && ace->Mask == FILE_ALL_ACCESS &&
+            ((control & SE_DACL_PROTECTED) || (ace->Header.AceFlags & INHERITED_ACE)) &&
             private_stage_security(&unused, &expected_acl, &expected) &&
             EqualSid((PSID)&ace->SidStart, (PSID)expected.bytes)) {
             result = 1;

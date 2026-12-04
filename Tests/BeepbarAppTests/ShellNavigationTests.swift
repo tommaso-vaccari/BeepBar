@@ -69,6 +69,38 @@ struct ShellNavigationTests {
         #expect(ShellRouter.popBack([], current: .home) { _ in true }.page == nil)
     }
 
+    /// «Avanti» undoes «Indietro»: the page left by back is the page forward returns to, the page
+    /// left by forward goes back on the back stack, opening any page clears what was ahead, and
+    /// a page that cannot be drawn any more is skipped, as back skips it. Fails if forward keeps a
+    /// stale stack after a new navigation, or if back stops feeding it.
+    @MainActor @Test func routerGoesForwardAfterBack() {
+        let router = ShellRouter()
+        var navigated: [ShellPage] = []
+        router.didNavigate = { navigated.append($0) }
+        #expect(!router.canGoForward)
+        router.go(.news)
+        router.go(.course(4))
+        router.back()
+        router.back()
+        #expect(router.page == .home && router.forwardHistory == [.course(4), .news])
+        router.searchQuery = "naml"
+        router.forward()
+        #expect(router.page == .news && router.history == [.home] && router.forwardHistory == [.course(4)])
+        #expect(router.searchQuery.isEmpty)
+        router.forward { $0 != .course(4) }
+        #expect(router.page == .news && !router.canGoForward, "an invalid page ahead is dropped, nothing else to go to")
+        router.back()
+        #expect(router.canGoForward)
+        router.go(.watchlist)
+        #expect(!router.canGoForward, "a new page clears what was ahead")
+        router.back()
+        router.go(.home)
+        #expect(router.canGoForward, "opening the page already open is not a navigation")
+        router.reset()
+        #expect(!router.canGoForward)
+        #expect(navigated == [.news, .course(4), .news, .home, .news, .home, .watchlist, .home, .home])
+    }
+
     @MainActor @Test func routerGoesBackAndResets() {
         let router = ShellRouter()
         var navigated: [ShellPage] = []

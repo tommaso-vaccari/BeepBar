@@ -13,7 +13,7 @@ import BeepbarCore
 /// so only AppKit-backed controls are clicked here.
 @MainActor @Suite(.serialized) struct SearchFieldFocusTests {
     /// Opening the window leaves the window itself first responder, not SwiftUI's key view proxy,
-    /// which hands focus to "Cerca corsi" once the window is key. Guards `initialFirstResponder`;
+    /// which hands focus to «Cerca» once the window is key. Guards `initialFirstResponder`;
     /// what a key window then does with the proxy can't be shown here (see the suite comment).
     @Test func openingTheWindowLeavesTheFocusToTheWindow() throws {
         let page = try OpenPage()
@@ -23,7 +23,7 @@ import BeepbarCore
         #expect(!ConfigurationWindow.isEditingText(firstResponder: page.window.firstResponder))
         #expect(!(page.window.firstResponder is NSTextField))
         #expect(!page.searchIsFocused)
-        #expect(page.searchField.placeholderString == "Cerca corsi")
+        #expect(page.searchField.placeholderString == "Cerca")
     }
 
     /// Clicking a course row (not a control on it) takes the cursor out of the field and changes

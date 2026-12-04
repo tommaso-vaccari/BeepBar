@@ -59,8 +59,6 @@ The captures are in Italian: `-AppleLanguages "(it)"` is passed to the harness p
 
 ## Deviations from the mockup
 
-- **Toolbar order.** The search field is the last item, after the keyboard button. SwiftUI always places the `.searchable` toolbar item at the trailing end; the mockup has the keyboard button after the search. Placing it explicitly with `DefaultToolbarItem(kind: .search)` was tried and did not move it. The search field also grows past 200 pt in wide windows, as macOS's own toolbar search does.
-- **Search prompt.** It depends on the page («Cerca corsi», «Cerca lezioni», «Cerca lezioni o corsi») instead of the mockup's single «Cerca». Today the shared query filters the sidebar's courses, the Home table and the Recordings lists. One search across courses, lessons and files arrives with slices 3b and 3c.
 - **Course title.** The mockup titles a course with its abbreviation and puts the full name in the subtitle; today's course page keeps the full name as the title until slice 3b.
 - **Course page divider.** On a course with the Polimi sign-in, today's course screen draws its split divider up through the toolbar area. That screen is the wave 3 skeleton and is replaced by slice 3b.
 - **System menus.** The titles of the menus macOS owns (File, Edit, View, Window, Help) follow the system language. «Lezione» is BeepBar's own menu.
@@ -109,7 +107,7 @@ Each line below names a shell element. ✓ means it matches the board; Δ is a r
 **Window**
 - ✓ **Default size:** 1280 × 820 pt, the `.win` size.
 - ✓ **Background:** translucent `--win` (rgba 246,246,250,.72 light; 22,22,30,.74 dark) over the behind-window blur. This is `ShellWindowBackground`, an `NSVisualEffectView` blending behind the window, tinted with `BeepbarStyle.Tokens.window`. macOS 14–15 draw the same recipe: the material is a system one there too, so no separate fallback is needed.
-- Δ **Corner radius.** macOS draws it, and AppKit has no public API to set a window's corner radius. On macOS 26–27 the system radius of a window with a toolbar is close to the mockup's 18 pt.
+- ✓ **Corner radius:** 18 pt. macOS draws it and AppKit has no public API to set it, so it is measured instead: the first opaque pixel on the top row of `home-light` is 35 px from the corner at 2×, about 17.5 pt, the mockup's `.win` radius of 18 pt.
 - Δ **Coloured aura.** The board's coloured blobs behind the window (`.aura`) belong to the board's desktop backdrop, not to the app. The app shows the user's real desktop through the blur.
 - Δ **Page area.** It is still today's pages, opaque (wave 3). The boards' translucent cards arrive with slices 3a–3c.
 
@@ -118,8 +116,10 @@ Each line below names a shell element. ✓ means it matches the board; Δ is a r
   - macOS 26 and later: Liquid Glass tinted with the `.lg` fill (`Tokens.panel`).
   - macOS 14–15: the same fill over the thin material, with the hairline rim and the drop shadow (`GlassChrome` `.panel`).
 - ✓ **Traffic lights** inside the panel, top left.
-- ✓ **Rows:** 32 pt, 8 pt gap between icon and text, monochrome symbols. Sections are Home, Watchlist and Novità; Novità carries the amber `.bdg.w` badge for choices to resolve plus the plain count of changes (the board's «3 9»), and the Watchlist shows its count.
-- ✓ **Section headers** «Corsi» and «Non sincronizzati» (`.sh`): 11 pt semibold, secondary.
+- ✓ **Rows** (`.it`): BeepBar's own rows, not a system list (Codex round 3 P2: the list's insets put Home 8 pt and «Corsi» 12 pt low and the headers 4 pt left, with oversized symbols). The first row starts 44 pt from the window's top (`.side` 8 + padding 10 + `.lights` 26) and 16 pt from its left; rows are 32 pt with 8 pt padding and radius 8, 16 pt monochrome symbols, 8 pt gap. `ShellGeometryTests.sidebarRowsAndHeadersSitWhereTheBoardHasThem` measures them in the window. Sections are Home, Watchlist and Novità; Novità carries the amber `.bdg.w` badge for choices to resolve plus the plain count of changes (the board's «3 9»), and the Watchlist shows its count.
+- ✓ **Section headers** «Corsi» and «Non sincronizzati» (`.sh`): 28 pt tall, text 8 pt from the top and sides, 11 pt semibold, secondary.
+- ✓ **Selection** (`.it.on`): `--sel-strong` fill, semibold text and the label colour on the symbol; `--fill` under the pointer. Rows are reached by click and ⌘1–⌘n.
+- ✓ **No sidebar button,** as on the board. The Vista menu's «Mostra/Nascondi barra laterale» (⌃⌘S) collapses and reopens it.
 - ✓ **Course rows:** a 20 pt tile with radius 6, the abbreviation, and a blue `.bdg.n` badge with the count of new files.
 - ✓ **«Non sincronizzati» listed open,** with the crossed-cloud `.th.off` tile and the full course name. It used to be a folded «Non sincronizzati 2» line; `ShellGeometryTests.unsyncedCoursesAreListedOpen` guards the change.
 - ✓ **Account footer** (`.acct`):
@@ -130,18 +130,13 @@ Each line below names a shell element. ✓ means it matches the board; Δ is a r
   - a plain gear at the trailing edge.
   - A click on the account still opens the account menu, because sign-out, the folder and Quit live there.
 - Δ **Course tiles.** The boards' tiles are course pictures. Without one, the tile shows the course colour and the initial of its abbreviation.
-- Δ **Selection colour.** The selected row uses the system sidebar selection: graphite when the list is not focused, the accent colour while it has keyboard focus (visible in `course-dark`). The system draws it, together with the list's keyboard and VoiceOver behaviour; replacing it would mean re-implementing the list.
-- Δ **Sidebar toggle.** The system toggle sits at the top of the panel. It is the NavigationSplitView's own control, and ⌃⌘S and the geometry tests rely on it; the board has none.
 
 **Toolbar**
-- ✓ **Back** in a glass circle.
+- ✓ **Back and forward** ‹ › in one glass capsule. Forward follows a forward history (cleared by a new navigation) and has no shortcut, as in the prototype, whose menus and shortcut list name only «Indietro ⌘[».
 - ✓ **Title and subtitle:** the title is the page name. The Home subtitle is «giovedì 3 dicembre · 6 file nuovi» (`ShellSubtitle.home`: the date, the lessons to watch when Recordings knows them, the new files of the last sync). It replaces today's «5 su 7 corsi sincronizzati in …», which named a long folder path.
 - ✓ **Sync state:** a glass capsule with the dot, «Aggiornato alle 10:42» in 12 pt and the refresh button.
-- ✓ **Keyboard button:** its own glass circle. `ToolbarSpacer` (macOS 26) keeps it out of the sync capsule.
-- ✓ **Search** as a glass capsule.
-- Δ **Back and forward.** The board shows ‹ › together in one capsule. BeepBar has no forward history yet, so only «Indietro» is shown; a forward arrow that never works would be a dead control.
-- Δ **Order and width.** The search comes last and is wider than 200 pt (see «Toolbar order» above).
-- Δ **Search prompt.** It depends on the page («Cerca corsi», «Cerca lezioni») instead of «Cerca», because the search does not yet look in lessons and files on every page (see «Search prompt» above).
+- ✓ **Keyboard button:** its own glass circle, last. `ToolbarSpacer` (macOS 26) keeps it apart from the search.
+- ✓ **Search:** a 200 pt glass capsule with the magnifier and «Cerca» on every page, before the keyboard button. It is BeepBar's own field (not `.searchable`, which SwiftUI always puts last); ⌘F focuses it, Esc clears it and lets go, and the query is still `ShellRouter.searchQuery`.
 - Δ **Title font and toolbar height.** The title and subtitle are the system's (13 pt bold and 11 pt), and the unified toolbar is 52 pt tall instead of 60. Both are drawn by `NSToolbar`.
 - Δ **Course title.** It is the full course name, not «NAML» with the name in the subtitle: today's Recordings page sets its own subtitle (see «Course title» above).
 - Δ **«Organizza» capsule.** The board's course page has an «Organizza» capsule in the toolbar. That is a page action of slice 3b; today it is «Organizza le cartelle…» in the page.
@@ -152,10 +147,11 @@ Each line below names a shell element. ✓ means it matches the board; Δ is a r
   - every `.mac` / `.mac.dark` colour token (31 pairs);
   - the panel tint (the `--glass` midpoint) and the `--drop` shadow colour;
   - the ten course hues;
-  - the shell sizes in `ShellMetrics`, from `.win`, `.side`, `.main`, `.it`, `.sh`, `.bdg`, `.th`, `.acct`, `.av`, `.who`, `.dot`, `.tbb`, `.stt` and `.cab`;
+  - the shell sizes in `ShellMetrics`, from `.win`, `.side`, `.lights`, `.tl`, `.main`, `.it`, `.ic`, `.sh`, `.bdg`, `.th`, `.th.off .ic`, `.acct`, `.av`, `.who`, `.dot`, `.tbb`, `.stt`, `.srch` and `.cab`, including the sidebar paddings (`.side`, `.lights`, `.it`, `.sh`) that place the rows;
+  - the sidebar selection: `.it.on` uses `--sel-strong` and weight 600, `.it:hover` `--fill`, `.it .ic` `--sec`, `.it.on .ic` `--label`;
   - the badge inks and the avatar gradient.
 - The shell views read `ShellMetrics` instead of literals. On its first run the test found no drift.
-- `.cap`, `.srch` and `.ttl` are not compared, because NSToolbar draws the capsules, the search field and the title (see the Δ lines above).
+- `.cap` and `.ttl` are not compared, because NSToolbar draws the capsules and the title (see the Δ lines above).
 
 ### Xcode previews
 

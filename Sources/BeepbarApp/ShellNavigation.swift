@@ -155,10 +155,14 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 /// - `history` holds the pages "Indietro" (⌘[, the toolbar arrow) returns to, newest last, at
 ///   most `historyLimit` of them (bounded, principle 6); going to the page already open adds
 ///   nothing.
+/// - `forwardHistory` holds the pages «Avanti» (the toolbar's › arrow) returns to after
+///   «Indietro», newest last. Opening any page clears it, as in a browser. The prototype gives
+///   «Avanti» no menu item or shortcut (`menuDefs`/`keyGroups` list only ⌘[), so neither does BeepBar.
 /// - Every navigation clears the search: the query belongs to the page it was typed on.
 @MainActor final class ShellRouter: ObservableObject {
     @Published private(set) var page: ShellPage = .home
     @Published private(set) var history: [ShellPage] = []
+    @Published private(set) var forwardHistory: [ShellPage] = []
     @Published private(set) var activityScrollRequest: ActivityScrollRequest?
     @Published private(set) var openedToResolve = false
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
@@ -189,6 +193,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     nonisolated static let historyLimit = 50
 
     var canGoBack: Bool { !history.isEmpty }
+    var canGoForward: Bool { !forwardHistory.isEmpty }
 
     /// Opens `target`. The page left behind goes on the back stack.
     func go(_ target: ShellPage) {
@@ -211,6 +216,21 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         let next = Self.popBack(history, current: page, isValid: isValid)
         history = next.history
         guard let target = next.page else { return }
+        forwardHistory = Self.pushed(forwardHistory, leaving: page, for: target)
+        land(on: target)
+    }
+
+    /// Forward to the page «Indietro» left, skipping pages that cannot be drawn any more, exactly
+    /// as `back` does. The page left goes back on the back stack. Nothing happens with nothing ahead.
+    func forward(isValid: (ShellPage) -> Bool = { _ in true }) {
+        let next = Self.popBack(forwardHistory, current: page, isValid: isValid)
+        forwardHistory = next.history
+        guard let target = next.page else { return }
+        history = Self.pushed(history, leaving: page, for: target)
+        land(on: target)
+    }
+
+    private func land(on target: ShellPage) {
         searchQuery = ""
         openedToResolve = false
         activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil
@@ -220,6 +240,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 
     private func navigate(to target: ShellPage) {
         history = Self.pushed(history, leaving: page, for: target)
+        if target != page { forwardHistory = [] }
         searchQuery = ""
         page = target
         didNavigate?(target)
@@ -282,21 +303,6 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
     }
 
-    /// The search field's prompt says what the query filters on the page drawn: the course list
-    /// (the sidebar and Home's table), a course's lessons, or the Watchlist. The mockup's plain
-    /// «Cerca» comes with slices 3b/3c, when one query searches courses, lessons and files.
-    /// Until slice 3e the Watchlist page hosts today's Recordings page, which shows a course when
-    /// that is its stored destination (`recordingsDestination`), so the prompt follows it.
-    nonisolated static func searchPrompt(for page: ShellPage, showsRecordings: Bool, recordingsDestination: RecordingsDestination? = nil) -> String {
-        let watchlistShowsCourse: Bool = if case .course? = recordingsDestination { true } else { false }
-        switch page {
-        case .course where showsRecordings: return tr("Cerca lezioni", "Search lessons")
-        case .watchlist where watchlistShowsCourse: return tr("Cerca lezioni", "Search lessons")
-        case .watchlist: return tr("Cerca lezioni o corsi", "Search lessons or courses")
-        default: return tr("Cerca corsi", "Search courses")
-        }
-    }
-
     /// While onboarding the window carries the app's own name (there is no page yet).
     nonisolated static func windowTitle(page: ShellPage, courseName: String?, needsOnboarding: Bool) -> String {
         if needsOnboarding { return "BeepBar" }
@@ -320,6 +326,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         openedToResolve = false
         page = .home
         history = []
+        forwardHistory = []
         searchQuery = ""
         searchScope = .courses
         showsShortcuts = false

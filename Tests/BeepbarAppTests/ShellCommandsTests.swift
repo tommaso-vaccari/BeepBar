@@ -264,16 +264,6 @@ struct ShellCommandsTests {
         let base = try #require(URL(string: "https://webeep.polimi.it/"))
         #expect(CourseOrganizeScreen.webURL(base: base, courseID: 42).absoluteString == "https://webeep.polimi.it/course/view.php?id=42")
     }
-
-    /// The search prompt says what the shared query filters on the page drawn.
-    @Test func searchPromptFollowsThePage() {
-        #expect(ShellRouter.searchPrompt(for: .home, showsRecordings: true) == "Cerca corsi")
-        #expect(ShellRouter.searchPrompt(for: .course(1), showsRecordings: true) == "Cerca lezioni")
-        #expect(ShellRouter.searchPrompt(for: .course(1), showsRecordings: false) == "Cerca corsi")
-        #expect(ShellRouter.searchPrompt(for: .watchlist, showsRecordings: true) == "Cerca lezioni o corsi")
-        #expect(ShellRouter.searchPrompt(for: .watchlist, showsRecordings: true, recordingsDestination: .watchlist) == "Cerca lezioni o corsi")
-        #expect(ShellRouter.searchPrompt(for: .watchlist, showsRecordings: true, recordingsDestination: .course(1)) == "Cerca lezioni",
-                "today's Recordings page on a course")    }
 }
 
 // MARK: Codex review round 1 (#337)

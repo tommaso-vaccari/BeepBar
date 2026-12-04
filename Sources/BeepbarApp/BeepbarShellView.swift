@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import BeepbarCore
 
@@ -44,7 +45,6 @@ struct BeepbarShellView: View {
                    minHeight: ConfigurationWindowController.contentMinSize.height - ConfigurationWindowController.toolbarHeight)
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background { ShellWindowBackground() }
-            .searchable(text: $router.searchQuery, placement: .toolbar, prompt: ShellRouter.searchPrompt(for: shownPage, showsRecordings: showsRecordings, recordingsDestination: recordings.study.destination))
             .environment(\.shellSearchQuery, $router.searchQuery)
             .background { shortcuts }
             .sheet(isPresented: $router.showsShortcuts) { ShortcutsSheet() }
@@ -138,22 +138,28 @@ struct BeepbarShellView: View {
 #endif
     }
 
-    /// The mockup's toolbar (`.tbar`), the same on every page: «Indietro», the page's title and
-    /// subtitle, the sync state with its words and its button (Sincronizza ora, or Ferma while a
-    /// sync runs), the search field (`.searchable`, 200 pt as `.srch`) and the shortcuts button.
+    /// The mockup's toolbar (`.tbar`), the same on every page and in the board's order: «Indietro»
+    /// and «Avanti» in one capsule, the page's title and subtitle, the sync state with its words
+    /// and its button (Sincronizza ora, or Ferma while a sync runs), the search capsule «Cerca»
+    /// (`ShellSearchField`, 200 pt as `.srch`) and the shortcuts circle last.
     /// It is the window's only toolbar: today's pages keep their own actions in a bar at the top
     /// of their content (`PageActionBar`), so nothing a page adds can push a shell control into
     /// the toolbar's overflow menu. `ShellGeometryTests.toolbarKeepsEveryControlAtTheMinimum`
     /// pins every control at the minimum window (`ConfigurationWindowController.contentMinSize`).
     ///
-    /// One difference from the mockup: SwiftUI always places the `.searchable` field last, so the
-    /// shortcuts button sits before the field instead of after it.
+    /// The field is BeepBar's own toolbar item, not `.searchable`: SwiftUI always puts a
+    /// `.searchable` field last, after the shortcuts button, against the board (owner, #337).
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
+        // One group, so macOS 26 draws both arrows in one glass capsule, as the board's `.cap`.
+        ToolbarItemGroup(placement: .navigation) {
             Button { perform(.back) } label: { Image(systemName: "chevron.left") }
                 .disabled(!router.canGoBack)
                 .help(tr("Indietro (⌘[)", "Back (⌘[)"))
                 .accessibilityLabel(tr("Indietro", "Back"))
+            Button { goForward() } label: { Image(systemName: "chevron.right") }
+                .disabled(!router.canGoForward)
+                .help(tr("Avanti", "Forward"))
+                .accessibilityLabel(tr("Avanti", "Forward"))
         }
         ToolbarItem(placement: .primaryAction) {
             let presentation = presentation
@@ -175,8 +181,15 @@ struct BeepbarShellView: View {
             .padding(.leading, 10)
             .padding(.trailing, 4)
         }
-        // Its own glass circle, as the mockup's: without the spacer macOS 26 groups it into the
-        // sync state's capsule.
+        // Each in its own glass capsule, as the mockup's: without the spacers macOS 26 groups
+        // neighbouring items into one.
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            ShellSearchField(text: $router.searchQuery)
+                .frame(width: ShellMetrics.searchWidth)
+        }
         if #available(macOS 26, *) {
             ToolbarSpacer(.fixed, placement: .primaryAction)
         }
@@ -197,6 +210,12 @@ struct BeepbarShellView: View {
         } else {
             router.open(target)
         }
+    }
+
+    /// «Avanti», skipping pages that can no longer be drawn, as «Indietro» does.
+    private func goForward() {
+        let synced = syncedIDs, recordingsOn = showsRecordings
+        router.forward { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn) == $0 }
     }
 
     private func openSettings() {
@@ -314,6 +333,82 @@ extension View {
         VStack(spacing: 0) {
             PageActionBar(actions: actions)
             self.frame(maxHeight: .infinity)
+        }
+    }
+}
+
+/// The toolbar's search capsule (`.srch`): magnifier, «Cerca», 200 pt. An `NSSearchField` without
+/// its bezel, so the toolbar's glass is the capsule, ⌘F finds it (`focusSearch`) and the query
+/// stays the router's (`ShellRouter.searchQuery`, the hook slices 3b and 3c search with).
+///
+/// The text arrives through `controlTextDidChange`, an AppKit callback: it is `nonisolated` and
+/// hops to the main actor before touching the binding (hard rule, issue #30).
+struct ShellSearchField: NSViewRepresentable {
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = Field()
+        field.placeholderString = tr("Cerca", "Search")
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: BeepbarStyle.TypeSize.body)
+        field.sendsSearchStringImmediately = true
+        field.toolTip = tr("Cerca in corsi, lezioni e file (⌘F)", "Search courses, lessons and files (⌘F)")
+        field.setAccessibilityLabel(tr("Cerca", "Search"))
+        field.delegate = context.coordinator
+        context.coordinator.field = field
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.text = $text
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var text: Binding<String>
+        weak var field: NSSearchField?
+
+        init(text: Binding<String>) { self.text = text }
+
+        nonisolated func controlTextDidChange(_ notification: Notification) {
+            Task { @MainActor [weak self] in
+                guard let self, let field = self.field, self.text.wrappedValue != field.stringValue else { return }
+                self.text.wrappedValue = field.stringValue
+            }
+        }
+    }
+
+    /// Esc clears the query and lets go of the field in one press, as the system toolbar search
+    /// did before this field replaced `.searchable` (`escapeClearsTheQueryThenLetsGo`). The
+    /// system field clears itself (and reports it through `controlTextDidChange`); its own field
+    /// editor adds the release, which is AppKit view state alone (the window's responder), no app
+    /// state. Esc reaches the field editor, not the field, so the editor is the hook.
+    final class Field: NSSearchField {
+        override class var cellClass: AnyClass? {
+            get { Cell.self }
+            set {}
+        }
+    }
+
+    final class Cell: NSSearchFieldCell {
+        private lazy var editor: Editor = {
+            let editor = Editor()
+            editor.isFieldEditor = true
+            return editor
+        }()
+
+        override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
+    }
+
+    final class Editor: NSTextView {
+        override func doCommand(by selector: Selector) {
+            super.doCommand(by: selector)
+            if selector == #selector(NSResponder.cancelOperation(_:)) { window?.makeFirstResponder(nil) }
         }
     }
 }

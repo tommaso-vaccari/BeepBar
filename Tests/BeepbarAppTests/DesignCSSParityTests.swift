@@ -81,6 +81,10 @@ import Testing
             (".av", "width", ShellMetrics.avatarSize), (".av", "font-size", ShellMetrics.avatarTextSize),
             (".who b", "font-size", ShellMetrics.accountNameSize), (".who small", "font-size", ShellMetrics.accountLineSize),
             (".dot", "width", ShellMetrics.dotSize),
+            (".it", "height", ShellMetrics.rowHeight), (".it", "border-radius", ShellMetrics.rowRadius),
+            (".ic", "width", ShellMetrics.iconSize), (".tl", "width", 12),
+            (".sh", "height", ShellMetrics.sectionHeaderHeight), (".th.off .ic", "width", ShellMetrics.offIconSize),
+            (".srch", "width", ShellMetrics.searchWidth),
             (".tbb", "height", ShellMetrics.toolbarButtonSize), (".stt", "font-size", ShellMetrics.syncLineSize),
             (".cab", "height", ShellMetrics.courseBadgeHeight), (".cab", "min-width", ShellMetrics.courseBadgeMinWidth),
             (".cab", "border-radius", ShellMetrics.courseBadgeRadius), (".cab", "font-size", ShellMetrics.courseBadgeTextSize),
@@ -89,6 +93,14 @@ import Testing
             let css = try #require(Self.css.length(Self.css.declaration(rule, property)), "\(rule) { \(property) }")
             #expect(css == value, "\(rule) { \(property) }: CSS \(css), Swift \(value)")
         }
+        // Sidebar placement (Codex round 3 P2): `.side { padding: 10px 8px 8px }`, `.lights { padding: 4px 6px 10px }`
+        // around 12 pt lights, `.it { padding: 0 8px }`, `.sh { padding: 8px 8px 0 }`.
+        #expect(Self.css.lengths(Self.css.declaration(".side", "padding")) == [ShellMetrics.panelPaddingTop, ShellMetrics.panelPadding, ShellMetrics.panelPadding])
+        let lights = Self.css.lengths(Self.css.declaration(".lights", "padding"))
+        #expect(lights.count == 3 && ShellMetrics.lightsStrip == lights[0] + 12 + lights[2])
+        #expect(ShellMetrics.sidebarContentTop == ShellMetrics.panelInset + ShellMetrics.panelPaddingTop + ShellMetrics.lightsStrip)
+        #expect(Self.css.lengths(Self.css.declaration(".it", "padding")) == [0, ShellMetrics.rowPadding])
+        #expect(Self.css.lengths(Self.css.declaration(".sh", "padding")) == [ShellMetrics.sectionHeaderPadding, ShellMetrics.sectionHeaderPadding, 0])
         // Shorthands: `.bdg { padding: 0 5px }`, `.acct { padding: 8px 4px 0 }`.
         #expect(Self.css.lengths(Self.css.declaration(".bdg", "padding")) == [0, ShellMetrics.badgePadding])
         #expect(Self.css.lengths(Self.css.declaration(".acct", "padding")) == [ShellMetrics.footerTopPadding, ShellMetrics.footerSidePadding, 0])
@@ -105,6 +117,20 @@ import Testing
         #expect(avatar.count == 2)
         #expect(Self.same(ShellMetrics.avatarTop, avatar.first ?? RGBA(0, 0, 0, 0)))
         #expect(Self.same(ShellMetrics.avatarBottom, avatar.last ?? RGBA(0, 0, 0, 0)))
+    }
+
+    /// The sidebar's selection and hover are the mockup's (`.it.on`, `.it:hover`, `.it .ic`,
+    /// `.it.on .ic`), not the system accent (owner, #337): each rule names the custom property
+    /// whose token the shell uses.
+    @Test func sidebarSelectionUsesTheMockupColours() {
+        func variable(_ rule: String, _ property: String) -> String? {
+            Self.css.declaration(rule, property).flatMap { $0.hasPrefix("var(--") ? String($0.dropFirst(6).dropLast()) : nil }
+        }
+        #expect(variable(".it.on", "background") == "sel-strong" && ShellMetrics.rowSelectedFill == BeepbarStyle.Tokens.selectionStrong)
+        #expect(variable(".it:hover", "background") == "fill" && ShellMetrics.rowHoverFill == BeepbarStyle.Tokens.fill)
+        #expect(variable(".it .ic", "color") == "sec")
+        #expect(variable(".it.on .ic", "color") == "label")
+        #expect(Self.css.declaration(".it.on", "font-weight") == "600")
     }
 
     /// The parser itself: a value it cannot read must fail, not pass as "equal to nothing".

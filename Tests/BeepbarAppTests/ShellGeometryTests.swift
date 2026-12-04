@@ -6,52 +6,55 @@ import Testing
 
 extension ProbeHostedUI {
     @MainActor struct ShellGeometryTests {
-        /// The toolbar action and shortcut reach the real split in either direction.
-        @Test func nativeSidebarToggleAndShortcut() async throws {
+        /// The board has no sidebar button, so the toolbar has none (owner, #337); the Vista menu's
+        /// ⌃⌘S still collapses and reopens the real split, including after AppKit collapsed it by
+        /// the divider. Fails if the system toggle comes back or the shortcut stops reaching the split.
+        @Test func noSidebarToggleAndTheShortcutCollapsesTheSplit() async throws {
             let shell = try await MeasuredShell()
             defer { shell.close() }
-            try await shell.settle { shell.toggle != nil && shell.sidebar != nil }
+            try await shell.settle { shell.sidebar != nil && shell.search != nil }
             let sidebar = try #require(shell.sidebar)
-            let initial = try #require(shell.toggle)
-            let frame = initial.convert(initial.bounds, to: nil)
-            let column = sidebar.viewController.view.convert(sidebar.viewController.view.bounds, to: nil)
-            let trafficLight = try #require(shell.window.standardWindowButton(.closeButton))
-            #expect(frame.maxX <= column.maxX && frame.minX > column.midX)
-            #expect(abs(frame.midY - trafficLight.convert(trafficLight.bounds, to: nil).midY) <= 2)
+            #expect(shell.toggle == nil, "the toolbar must not show the system sidebar toggle")
             #expect(!sidebar.isCollapsed)
             if #available(macOS 26, *) {
                 let splitView = try #require(shell.split?.splitView)
                 try await shell.settle { MeasuredShell.views(in: splitView).contains { $0 is NSGlassEffectView } }
                 #expect(MeasuredShell.views(in: splitView).contains { $0 is NSGlassEffectView })
             }
-            try shell.clickToggle()
-            try await shell.settle { sidebar.isCollapsed }
-            #expect(sidebar.isCollapsed)
-            let restore = try #require(shell.toggle)
-            #expect(!restore.isHiddenOrHasHiddenAncestor)
-            try shell.clickToggle()
-            try await shell.settle { !sidebar.isCollapsed }
-            #expect(!sidebar.isCollapsed)
-
             for collapsed in [true, false] {
-                let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control, .command],
-                                                         timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
-                                                         characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
-                #expect(shell.window.performKeyEquivalent(with: event))
+                #expect(try shell.pressSidebarShortcut())
                 try await shell.settle { sidebar.isCollapsed == collapsed }
                 #expect(sidebar.isCollapsed == collapsed)
             }
-
-            // AppKit owns divider collapse. The same toolbar item must be able to reopen it.
+            // AppKit owns divider collapse: one press of the shortcut must reopen it.
             sidebar.isCollapsed = true
-            try await shell.settle { sidebar.isCollapsed }
-            try shell.clickToggle()
+            try await shell.settle { sidebar.isCollapsed && shell.router.columnVisibility == .detailOnly }
+            #expect(try shell.pressSidebarShortcut())
             try await shell.settle { !sidebar.isCollapsed }
-            #expect(!sidebar.isCollapsed)
-
+            #expect(!sidebar.isCollapsed, "one press must reopen the sidebar")
             shell.router.go(.news)
-            try await shell.settle { shell.window.title == "Novità" && shell.toggle != nil }
-            #expect(shell.toggle != nil, "the toggle must survive a page without SwiftUI toolbar actions")
+            try await shell.settle { shell.window.title == "Novità" }
+            #expect(shell.toggle == nil)
+        }
+
+        /// The sidebar's geometry is app.css's (Codex round 3 P2): the first row starts 44 pt from
+        /// the window's top (`.side` 8 + padding 10 + `.lights` 26), 16 pt from its left (8 + 8),
+        /// is 32 pt tall, and «Corsi» follows the fixed rows as a 28 pt header with its text 8 pt
+        /// in. Fails on the system List's insets (Home 8 pt lower, «Corsi» 12 pt lower, headers 4 pt left).
+        @Test func sidebarRowsAndHeadersSitWhereTheBoardHasThem() async throws {
+            SidebarProbes.frames = [:]
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            try await shell.settle { SidebarProbes.frames["home"] != nil && SidebarProbes.frames["courses-header"] != nil }
+            try await Task.sleep(for: .milliseconds(150))
+            let home = try #require(SidebarProbes.frames["home"])
+            let header = try #require(SidebarProbes.frames["courses-header"])
+            let fixedRows: CGFloat = shell.authentication.recordings.isEnabled ? 3 : 2
+            #expect(home.minY == ShellMetrics.sidebarContentTop, "Home at \(home)")
+            #expect(home.minX == ShellMetrics.panelInset + ShellMetrics.panelPadding, "Home at \(home)")
+            #expect(home.height == ShellMetrics.rowHeight)
+            #expect(header.minY == ShellMetrics.sidebarContentTop + fixedRows * ShellMetrics.rowHeight, "Corsi at \(header)")
+            #expect(header.minX == home.minX && header.height == ShellMetrics.sectionHeaderHeight, "Corsi at \(header)")
         }
 
         /// The first launch hosts onboarding in the window and the shell replaces it in the same
@@ -65,47 +68,26 @@ extension ProbeHostedUI {
             #expect(shell.window.title == "BeepBar")
             #expect(shell.split == nil, "onboarding shows no split view")
             shell.authentication.setNeedsOnboardingForTesting(false)
-            try await shell.settle { shell.window.title == "Home" && shell.toggle != nil && shell.search?.placeholderString == "Cerca corsi" && shell.split != nil }
+            try await shell.settle { shell.window.title == "Home" && shell.search?.placeholderString == "Cerca" && shell.split != nil }
             try await Task.sleep(for: .milliseconds(150))
             #expect(shell.window.title == "Home")
             #expect(!shell.window.subtitle.isEmpty, "Courses' subtitle")
-            #expect(shell.toggle != nil, "the system sidebar toggle must exist after onboarding")
-            #expect(shell.search?.placeholderString == "Cerca corsi")
+            #expect(shell.toggle == nil, "no system sidebar toggle after onboarding either")
+            #expect(shell.search?.placeholderString == "Cerca")
             let split = try #require(shell.split)
             let host = try #require(shell.window.contentView)
             #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
-            // The toggle still works: it is the system item, not a leftover.
+            // The shortcut still reaches the split built after the late switch.
             let sidebar = try #require(shell.sidebar)
-            try shell.clickToggle()
+            #expect(try shell.pressSidebarShortcut())
             try await shell.settle { sidebar.isCollapsed }
             #expect(sidebar.isCollapsed)
-        }
-
-        /// ⌃⌘S after SwiftUI itself changed the visibility: collapsing with the system toggle
-        /// button makes SwiftUI write `.detailOnly` back into the router, so one press of the
-        /// shortcut (which flips the router's value) must open the sidebar, not need two.
-        @Test func shortcutOpensTheSidebarCollapsedByTheSystemToggle() async throws {
-            let shell = try await MeasuredShell()
-            defer { shell.close() }
-            try await shell.settle { shell.toggle != nil && shell.sidebar != nil }
-            let sidebar = try #require(shell.sidebar)
-            try shell.clickToggle()
-            try await shell.settle { sidebar.isCollapsed }
-            #expect(sidebar.isCollapsed)
-            try await shell.settle { shell.router.columnVisibility == .detailOnly }
-            #expect(shell.router.columnVisibility == .detailOnly, "SwiftUI writes the collapse back into the router")
-            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control, .command],
-                                                     timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
-                                                     characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
-            #expect(shell.window.performKeyEquivalent(with: event))
-            try await shell.settle { !sidebar.isCollapsed }
-            #expect(!sidebar.isCollapsed, "one press must reopen the sidebar")
         }
 
         /// At the window's minimum every control of the shell toolbar stays in the window, none
         /// pushed into the overflow menu, and the search keeps a usable field instead of collapsing
-        /// to a magnifier (owner rework, #337): back, sidebar toggle, sync line and button, keyboard
-        /// button and search, on every page. Guards the minimum in `contentMinSize`: lower it
+        /// to a magnifier (owner rework, #337): back and forward, sync line and button, search and
+        /// keyboard button, on every page. Guards the minimum in `contentMinSize`: lower it
         /// below what the toolbar needs (900 pt collapses the search) and this fails.
         @Test(.timeLimit(.minutes(2))) func toolbarKeepsEveryControlAtTheMinimum() async throws {
             let shell = try await MeasuredShell()
@@ -123,7 +105,7 @@ extension ProbeHostedUI {
             ]
             for (title, go) in pages {
                 go()
-                try await shell.settle { shell.window.title == title && shell.search != nil && shell.toggle != nil }
+                try await shell.settle { shell.window.title == title && shell.search != nil }
                 try await Task.sleep(for: .milliseconds(200))
                 shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
                 let search = try #require(shell.search, "\(title): the search collapsed at \(shell.window.frame.width) pt")
@@ -135,9 +117,11 @@ extension ProbeHostedUI {
                     guard let view = item.view, view.window === shell.window, !view.isHiddenOrHasHiddenAncestor else { return nil }
                     return (item.itemIdentifier.rawValue, view.convert(view.bounds, to: nil))
                 }
-                // Toggle, back, sync and keyboard have a view in the window; the search item is
-                // checked through its field above.
-                #expect(items.contains { $0 is NSSearchToolbarItem || $0.itemIdentifier.rawValue == "com.apple.SwiftUI.search" })
+                // Back and forward, sync, search and keyboard have a view in the window, the
+                // search before the keyboard button as in the board.
+                #expect(shell.toggle == nil)
+                let keyboard = try #require(shown.max { $0.1.maxX < $1.1.maxX })
+                #expect(keyboard.1.minX >= searchFrame.maxX - 0.5, "\(title): the keyboard button comes after the search")
                 #expect(shown.count >= 4, "\(title): items in the window \(shown.map(\.0)) of \(items.map(\.itemIdentifier.rawValue))")
                 for (identifier, frame) in shown {
                     #expect(frame.width >= 16 && frame.minX >= 0 && frame.maxX <= shell.window.frame.width + 0.5,
@@ -162,35 +146,35 @@ extension ProbeHostedUI {
             for size in widths {
                 shell.router.go(.home)
                 shell.window.setContentSize(size)
-                try await check("Home", search: "Cerca corsi")
+                try await check("Home", search: "Cerca")
                 authentication.recordings.selectDestination(.course(course.id))
                 shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
                 try await shell.settle { authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
-                try await check(name, search: "Cerca lezioni")
+                try await check(name, search: "Cerca")
                 let lesson = try #require(authentication.recordings.listing(for: key)?.recordings?.first)
                 if !authentication.recordings.study.contains(lesson) {
                     authentication.recordings.toggleWatchlist(lesson, courseName: name)
                 }
                 authentication.recordings.selectDestination(.watchlist)
-                try await check("Watchlist", search: "Cerca lezioni o corsi")
+                try await check("Watchlist", search: "Cerca")
                 shell.router.go(.news)
-                try await check("Novità", search: "Cerca corsi") // The shared field filters the sidebar's courses (issue #337).
+                try await check("Novità", search: "Cerca") // The shared field filters the sidebar's courses (issue #337).
                 shell.router.goToResolve()
-                try await check("Novità", search: "Cerca corsi") // The shared field filters the sidebar's courses (issue #337).
+                try await check("Novità", search: "Cerca") // The shared field filters the sidebar's courses (issue #337).
             }
 
             func check(_ title: String, search prompt: String? = nil) async throws {
-                try await shell.settle { shell.window.title == title && shell.search?.placeholderString == prompt && shell.toggle != nil }
+                try await shell.settle { shell.window.title == title && shell.search?.placeholderString == prompt }
                 try await Task.sleep(for: .milliseconds(150))
                 #expect(shell.window.title == title)
                 #expect(shell.window.toolbar?.allowsUserCustomization == false)
                 #expect(shell.window.toolbar?.autosavesConfiguration == false)
                 let split = try #require(shell.split)
-                let sidebar = try #require(shell.sidebar?.viewController.view)
                 let detail = try #require(split.splitViewItems.last?.viewController.view)
                 let top = shell.window.contentLayoutRect.maxY
-                let sidebarRow = try #require(MeasuredShell.firstRow(in: sidebar))
-                #expect(sidebarRow.maxY <= top + 1, "\(title): sidebar row \(sidebarRow), title bar starts at \(top)")
+                // The sidebar's rows start inside the toolbar band, as on the board (44 pt from
+                // the top, `sidebarRowsAndHeadersSitWhereTheBoardHasThem`).
+                #expect(SidebarProbes.frames["home"]?.minY == ShellMetrics.sidebarContentTop, "\(title): Home row \(String(describing: SidebarProbes.frames["home"]))")
                 let detailBounds = detail.convert(detail.bounds, to: nil)
                 #expect(detailBounds.maxY - detail.safeAreaInsets.top <= top + 1, "\(title): detail content starts above \(top)")
                 if let row = MeasuredShell.firstRow(in: detail) {
@@ -328,10 +312,7 @@ extension ProbeHostedUI {
             #expect(!table.tableColumns.map { $0.title }.contains("Tipo"))
             let lessonRows = (0..<table.numberOfRows).map { table.rect(ofRow: $0).height }.filter { $0 > 0 && $0 != 28 }
             #expect(!lessonRows.isEmpty && lessonRows.allSatisfy { $0 == RecordingsTableMetrics.rowHeight }, "rows \(lessonRows)")
-            // The prompt comes from the shell's `.searchable`, bridged separately from the page:
-            // settle on it too, or a slow run reads the field before the Watchlist's prompt lands.
-            try await shell.settle { shell.search?.placeholderString == "Cerca lezioni o corsi" }
-            #expect(shell.search?.placeholderString == "Cerca lezioni o corsi")
+            #expect(shell.search?.placeholderString == "Cerca")
             // At the minimum the pane is narrow: the five-column table, without Course or Type.
             shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
             try await shell.settle { shell.detailTable()?.tableColumns.count == 5 }
@@ -467,6 +448,14 @@ extension ProbeHostedUI {
         window.toolbar?.items.first {
             $0.itemIdentifier == .toggleSidebar || $0.itemIdentifier.rawValue == "com.apple.SwiftUI.navigationSplitView.toggleSidebar"
         }?.view
+    }
+
+    /// ⌃⌘S, the Vista menu's «Mostra/Nascondi barra laterale», through the window's key equivalents.
+    func pressSidebarShortcut() throws -> Bool {
+        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control, .command],
+                                                 timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                 characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
+        return window.performKeyEquivalent(with: event)
     }
 
     func clickToggle() throws {

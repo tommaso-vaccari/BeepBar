@@ -133,11 +133,8 @@ extension ProbeHostedUI {
 
         shell.router.go(.home)
         try await shell.settle { shell.window.title == "Home" }
-        let sidebar = try #require(shell.sidebar?.viewController.view)
-        let outline = try #require(Self.views(of: NSTableView.self, in: sidebar).first { $0.selectedRow >= 0 })
-        // Novità follows Home, after the Watchlist when Recordings shows it.
-        let watchlistRows = (controller.recordingsIfCreated?.isEnabled ?? false) ? 1 : 0
-        outline.selectRowIndexes(IndexSet(integer: outline.selectedRow + 1 + watchlistRows), byExtendingSelection: false)
+        // The sidebar is BeepBar's own rows now (#337), which call `router.go` on click.
+        shell.router.go(.news)
         try await shell.settle { shell.window.title == "Novità" && refreshes == 3 }
         #expect(shell.window.title == "Novità")
         #expect(refreshes == 3)

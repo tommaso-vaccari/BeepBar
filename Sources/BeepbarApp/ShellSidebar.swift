@@ -93,47 +93,59 @@ struct ShellSidebar: View {
         // them: a search must not relabel Parallel Computing ⌘4 while ⌘4 still opens NAML.
         let shortcuts = ShellShortcutTable.sidebarGlyphs(shown: groups.synced, unfiltered: query.isEmpty ? groups.synced : ShellLiveState.groups(authentication).synced)
         let shown = ShellPage.shown(router.page, syncedCourseIDs: Set(authentication.enabledCourseIDs), showsRecordings: showsRecordings)
-        List(selection: Binding<ShellPage?>(get: { shown }, set: { if let page = $0 { open(page) } })) {
-            Section {
+        // Drawn to app.css rather than as a system List: the mockup's rows, headers and selection
+        // (`.it`, `.sh`, `--sel-strong`) differ from the system sidebar's insets, symbol sizes and
+        // accent selection (owner, Codex round 3 P2, #337). Every size is `ShellMetrics`.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings }, id: \.self) { page in
-                    SidebarPageRow(page: page, counts: counts(for: page))
-                        .tag(page)
-                }
-            }
-            Section {
-                ForEach(groups.synced) { course in
-                    SidebarCourseRow(course: course, shortcut: shortcuts[course.id])
-                        .equatable()
-                        .tag(ShellPage.course(course.id))
-                        .contextMenu { CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router) }
-                }
-            } header: {
-                SidebarSectionHeader(title: tr("Corsi", "Courses"))
-            }
-            // Listed open, as in the mockup: two or three courses the user can turn on, not a
-            // folded «Non sincronizzati 2» line they have to discover (owner fidelity pass, #337).
-            if !groups.unsynced.isEmpty {
-                Section {
-                    ForEach(groups.unsynced) { course in
-                        SidebarCourseRow(course: course, shortcut: nil, dimmed: true)
-                            .equatable()
-                            .tag(ShellPage.unsynced)
-                            .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
+                    SidebarItem(selected: shown == page, action: { open(page) }) {
+                        SidebarPageRow(page: page, counts: counts(for: page), selected: shown == page)
                     }
-                } header: {
+#if DEBUG
+                    .modifier(SidebarProbe(name: page == .home ? "home" : nil))
+#endif
+                }
+                SidebarSectionHeader(title: tr("Corsi", "Courses"))
+#if DEBUG
+                    .modifier(SidebarProbe(name: "courses-header"))
+#endif
+                ForEach(groups.synced) { course in
+                    let page = ShellPage.course(course.id)
+                    SidebarItem(selected: shown == page, action: { open(page) }) {
+                        SidebarCourseRow(course: course, shortcut: shortcuts[course.id], selected: shown == page)
+                            .equatable()
+                    }
+                    .contextMenu { CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router) }
+                }
+                // Listed open, as in the mockup: two or three courses the user can turn on, not a
+                // folded «Non sincronizzati 2» line they have to discover (owner fidelity pass, #337).
+                if !groups.unsynced.isEmpty {
                     SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
+                    ForEach(groups.unsynced) { course in
+                        SidebarItem(selected: false, action: { open(.unsynced) }) {
+                            SidebarCourseRow(course: course, shortcut: nil, dimmed: true)
+                                .equatable()
+                        }
+                        .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
+                    }
                 }
             }
+            .padding(.horizontal, ShellMetrics.panelInset + ShellMetrics.panelPadding)
         }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        // The rows sit inside the panel: its 8 pt from the window plus its own 8 pt padding,
-        // less the list's own row inset.
-        .padding(.horizontal, ShellSidebar.panelInset - 2)
+        .scrollIndicators(.never)
+        // `.side` starts 8 pt from the window's top and the rows below its traffic-light strip
+        // (`.lights`), so they begin `ShellMetrics.sidebarContentTop` (44 pt) from the window's
+        // top, inside the toolbar band, not below it.
+        .contentMargins(.top, ShellMetrics.sidebarContentTop, for: .scrollContent)
+        .ignoresSafeArea(.container, edges: .top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             AccountFooter(authentication: authentication, recordings: recordings, router: router, openSettings: openSettings, requestSignOut: requestSignOut)
-                .padding(EdgeInsets(top: 0, leading: ShellSidebar.panelInset * 2, bottom: ShellSidebar.panelInset * 2, trailing: ShellSidebar.panelInset * 2))
+                .padding(EdgeInsets(top: 0, leading: ShellMetrics.panelInset + ShellMetrics.panelPadding, bottom: ShellMetrics.panelInset + ShellMetrics.panelPadding, trailing: ShellMetrics.panelInset + ShellMetrics.panelPadding))
         }
+        // The board has no sidebar button: the Vista menu's «Mostra/Nascondi barra laterale»
+        // (⌃⌘S) collapses it.
+        .toolbar(removing: .sidebarToggle)
         .background { ShellSidebarPanel() }
         .navigationSplitViewColumnWidth(min: Self.columnWidth, ideal: Self.columnWidth, max: 320)
         .onAppear { if showsRecordings { authentication.seedWatchSummariesIfNeeded() } }
@@ -199,15 +211,60 @@ private struct ShellSidebarPanel: View {
     }
 }
 
-/// A section title (`.sh`): 11 pt semibold, secondary.
+/// A section title (`.sh`): 28 pt tall with 8 pt above and at the sides, 11 pt semibold, secondary.
 private struct SidebarSectionHeader: View {
     let title: String
     var body: some View {
         Text(title)
             .font(.system(size: ShellMetrics.sectionHeaderSize, weight: .semibold))
             .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            .frame(maxWidth: .infinity, minHeight: ShellMetrics.sectionHeaderHeight - ShellMetrics.sectionHeaderPadding, alignment: .leading)
+            .padding(.top, ShellMetrics.sectionHeaderPadding)
+            .padding(.horizontal, ShellMetrics.sectionHeaderPadding)
+            .accessibilityAddTraits(.isHeader)
     }
 }
+
+/// One sidebar row (`.it`): 32 pt, 8 pt padding, radius 8; `--sel-strong` when it is the page
+/// shown, `--fill` under the pointer. A plain button, so a click opens the page.
+private struct SidebarItem<Content: View>: View {
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let content: Content
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            content
+                .padding(.horizontal, ShellMetrics.rowPadding)
+                .frame(maxWidth: .infinity, minHeight: ShellMetrics.rowHeight, maxHeight: ShellMetrics.rowHeight, alignment: .leading)
+                .background(selected ? ShellMetrics.rowSelectedFill.color : hovering ? ShellMetrics.rowHoverFill.color : .clear,
+                            in: RoundedRectangle(cornerRadius: ShellMetrics.rowRadius, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+#if DEBUG
+/// Records a sidebar element's frame in window coordinates for `ShellGeometryTests` (P2 offsets).
+@MainActor enum SidebarProbes {
+    static var frames: [String: CGRect] = [:]
+}
+
+private struct SidebarProbe: ViewModifier {
+    let name: String?
+    func body(content: Content) -> some View {
+        if let name {
+            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { SidebarProbes.frames[name] = $0 }
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 /// Home, Watchlist or Novità (`.it`): its symbol, its name and its counts.
 private struct SidebarPageRow: View {
@@ -219,6 +276,7 @@ private struct SidebarPageRow: View {
 
     let page: ShellPage
     let counts: Counts
+    var selected = false
 
     private var symbol: String {
         switch page {
@@ -239,13 +297,16 @@ private struct SidebarPageRow: View {
 
     var body: some View {
         HStack(spacing: ShellMetrics.rowGap) {
-            // Monochrome, as the mockup's `.it .ic`: the sidebar would otherwise tint it with the
-            // accent colour.
-            Label {
-                Text(page.title)
-            } icon: {
-                Image(systemName: symbol).foregroundStyle(BeepbarStyle.Tokens.label.color)
-            }
+            // `.it .ic`: 16 pt, secondary; the label colour on the page shown (`.it.on .ic`).
+            Image(systemName: symbol)
+                .resizable()
+                .scaledToFit()
+                .frame(width: ShellMetrics.iconSize, height: ShellMetrics.iconSize)
+                .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
+            Text(page.title)
+                .font(.system(size: BeepbarStyle.TypeSize.body, weight: selected ? .semibold : .regular))
+                .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                .lineLimit(1)
             Spacer(minLength: 4)
             if counts.warning > 0 { CountBadge(count: counts.warning, style: .warning) }
             if counts.plain > 0 {
@@ -255,16 +316,9 @@ private struct SidebarPageRow: View {
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
             }
         }
-        .frame(minHeight: SidebarMetrics.rowContentHeight)
         .help("\(page.title) (⌘\(digit))")
         .accessibilityElement(children: .combine)
     }
-}
-
-/// The row height of the mockup's `.it` (32 pt), as content height inside the sidebar list's
-/// own row padding (measured: 24 pt of content gives 32 pt rows on macOS 26-27).
-enum SidebarMetrics {
-    static let rowContentHeight: CGFloat = 24
 }
 
 /// The shell's sizes, each named after the app.css rule it comes from. Views read these instead of
@@ -274,17 +328,30 @@ nonisolated enum ShellMetrics {
     // `.win`
     static let windowWidth: CGFloat = 1280
     static let windowHeight: CGFloat = 820
-    // `.side`
+    // `.side`, `.lights` (padding 4 6 10 around 12 pt lights)
     static let panelInset: CGFloat = 8
     static let panelWidth: CGFloat = 232
     static let panelRadius: CGFloat = 16
+    static let panelPaddingTop: CGFloat = 10
+    static let panelPadding: CGFloat = 8
+    static let lightsStrip: CGFloat = 4 + 12 + 10
+    /// Where the first row starts, from the window's top: 44 pt.
+    static let sidebarContentTop: CGFloat = panelInset + panelPaddingTop + lightsStrip
     /// `.main { left }`: the panel plus the window margin on both sides.
     static let columnWidth: CGFloat = panelWidth + 2 * panelInset
-    // `.it` (32 pt rows come from `SidebarMetrics.rowContentHeight` plus the list's own padding)
+    // `.it`, `.it.on`, `.it:hover`, `.ic`
+    static let rowHeight: CGFloat = 32
+    static let rowPadding: CGFloat = 8
+    static let rowRadius: CGFloat = 8
+    static let rowSelectedFill = BeepbarStyle.Tokens.selectionStrong
+    static let rowHoverFill = BeepbarStyle.Tokens.fill
+    static let iconSize: CGFloat = 16
     static let rowGap: CGFloat = 8
     static let rowCountSize: CGFloat = 11
     // `.sh`
     static let sectionHeaderSize: CGFloat = 11
+    static let sectionHeaderHeight: CGFloat = 28
+    static let sectionHeaderPadding: CGFloat = 8
     // `.bdg`
     static let badgeSize: CGFloat = 18
     static let badgePadding: CGFloat = 5
@@ -294,6 +361,7 @@ nonisolated enum ShellMetrics {
     // `.th`
     static let tileSize: CGFloat = 20
     static let tileRadius: CGFloat = 6
+    static let offIconSize: CGFloat = 12
     // `.acct`, `.av`, `.who`, `.dot`
     static let footerGap: CGFloat = 8
     static let footerTopPadding: CGFloat = 8
@@ -305,9 +373,9 @@ nonisolated enum ShellMetrics {
     static let accountNameSize: CGFloat = 12
     static let accountLineSize: CGFloat = 11
     static let dotSize: CGFloat = 6
-    // `.tbb`, `.stt`. The capsules, search field and title are NSToolbar's own (52 pt
-    // toolbar, system title font), so `.cap`, `.srch` and `.ttl` have no value here; see NOTES.
+    // `.tbb`, `.stt`, `.srch`
     static let toolbarButtonSize: CGFloat = 28
+    static let searchWidth: CGFloat = 200
     static let syncLineSize: CGFloat = 12
     // `.cab` (the course abbreviation badge)
     static let courseBadgeHeight: CGFloat = 18
@@ -327,33 +395,36 @@ private struct SidebarCourseRow: View, Equatable {
     let course: ShellCourseLink
     let shortcut: String?
     var dimmed = false
+    var selected = false
 
     var body: some View {
 #if DEBUG
         let _ = RecordingsPageProbes.sidebarRow?(course.abbreviation, "\(course.newCount)")
 #endif
-        HStack(spacing: 8) {
-            Label {
-                Text(dimmed ? course.name : course.abbreviation).lineLimit(1).truncationMode(.tail)
-            } icon: {
-                if dimmed {
-                    Image(systemName: "icloud.slash")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                        .frame(width: ShellMetrics.tileSize, height: ShellMetrics.tileSize)
-                        .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: ShellMetrics.tileRadius, style: .continuous))
-                } else {
-                    // The mockup's 20 pt `.th` holds the course picture; without one the tile
-                    // shows its colour and the abbreviation's initial (the whole abbreviation
-                    // was cut to «N…» at this size, issue #337; it is written beside the tile).
-                    CourseTileIcon(abbreviation: String(course.abbreviation.prefix(1)), hueIndex: course.hueIndex, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius)
-                }
+        HStack(spacing: ShellMetrics.rowGap) {
+            if dimmed {
+                // `.th.off`: a crossed cloud (`.ic` 12 pt) on `--fill-2`.
+                Image(systemName: "icloud.slash")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: ShellMetrics.offIconSize, height: ShellMetrics.offIconSize)
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .frame(width: ShellMetrics.tileSize, height: ShellMetrics.tileSize)
+                    .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: ShellMetrics.tileRadius, style: .continuous))
+            } else {
+                // The mockup's 20 pt `.th` holds the course picture; without one the tile
+                // shows its colour and the abbreviation's initial (the whole abbreviation
+                // was cut to «N…» at this size, issue #337; it is written beside the tile).
+                CourseTileIcon(abbreviation: String(course.abbreviation.prefix(1)), hueIndex: course.hueIndex, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius)
             }
-            .foregroundStyle(dimmed ? BeepbarStyle.Tokens.secondary.color : BeepbarStyle.Tokens.label.color)
+            Text(dimmed ? course.name : course.abbreviation)
+                .font(.system(size: BeepbarStyle.TypeSize.body, weight: selected ? .semibold : .regular))
+                .foregroundStyle((dimmed ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
+                .lineLimit(1)
+                .truncationMode(.tail)
             Spacer(minLength: 4)
             if course.newCount > 0 { CountBadge(count: course.newCount) }
         }
-        .frame(minHeight: SidebarMetrics.rowContentHeight)
         .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(course.name)

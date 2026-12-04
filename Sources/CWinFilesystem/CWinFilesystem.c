@@ -55,7 +55,9 @@ static int32_t identity_of(HANDLE handle, beepbar_ntfs_identity *identity) {
 }
 
 void *beepbar_ntfs_open_root(const uint16_t *path) {
-    HANDLE root = CreateFileW((LPCWSTR)path, FILE_READ_ATTRIBUTES | FILE_TRAVERSE,
+    // FILE_LIST_DIRECTORY lets migration lookups list the root's real names through this
+    // pinned handle. Reopening it for listing (ReOpenFile) is refused with ACCESS_DENIED.
+    HANDLE root = CreateFileW((LPCWSTR)path, FILE_READ_ATTRIBUTES | FILE_TRAVERSE | FILE_LIST_DIRECTORY,
                               FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
     if (root == INVALID_HANDLE_VALUE) {
@@ -117,7 +119,7 @@ static BOOL valid_leaf(const uint16_t *name, uint16_t length) {
 
 // Compare with the opened object's actual basename. A DOS short alias (including a custom
 // alias without a tilde) must not bypass the Swift reserved-name or destination checks.
-static BOOL has_requested_name(HANDLE handle, const uint16_t *name, uint16_t length) {
+static int32_t compare_opened_name(HANDLE handle, const uint16_t *name, uint16_t length, int32_t *exact) {
     WCHAR local[512];
     WCHAR *path = local;
     DWORD capacity = sizeof(local) / sizeof(local[0]);
@@ -127,20 +129,29 @@ static BOOL has_requested_name(HANDLE handle, const uint16_t *name, uint16_t len
         capacity = count;
         path = LocalAlloc(LMEM_FIXED, (SIZE_T)capacity * sizeof(WCHAR));
         if (!path) {
-            return FALSE;
+            return BEEPBAR_NTFS_IO;
         }
         count = GetFinalPathNameByHandleW(handle, path, capacity, flags);
     }
 
-    BOOL matches = FALSE;
+    int32_t status = BEEPBAR_NTFS_IO;
     if (count > 0 && count < capacity) {
         const WCHAR *leaf = wcsrchr(path, L'\\');
-        matches = leaf && CompareStringOrdinal(leaf + 1, -1, (LPCWSTR)name, length, TRUE) == CSTR_EQUAL;
+        if (leaf) {
+            int32_t actual_length = (int32_t)(path + count - (leaf + 1));
+            int folded = CompareStringOrdinal(leaf + 1, actual_length, (LPCWSTR)name, length, TRUE);
+            if (folded == CSTR_EQUAL) {
+                *exact = CompareStringOrdinal(leaf + 1, actual_length, (LPCWSTR)name, length, FALSE) == CSTR_EQUAL;
+                status = BEEPBAR_NTFS_OK;
+            } else if (folded != 0) {
+                status = BEEPBAR_NTFS_ALIAS;
+            }
+        }
     }
     if (path != local) {
         LocalFree(path);
     }
-    return matches;
+    return status;
 }
 
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
@@ -203,9 +214,16 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
             attributes.SecurityDescriptor = &security;
             disposition = nt_create;
         }
-    } else if (mode == BEEPBAR_NTFS_MOVE_FILE) {
-        access |= FILE_READ_DATA | FILE_GENERIC_WRITE | DELETE;
-        options |= nt_non_directory_file | nt_write_through;
+    } else if (mode == BEEPBAR_NTFS_MOVE_FILE || mode == BEEPBAR_NTFS_MOVE_DIRECTORY) {
+        access |= FILE_GENERIC_WRITE | DELETE;
+        options |= nt_write_through;
+        if (mode == BEEPBAR_NTFS_MOVE_DIRECTORY) {
+            access |= FILE_TRAVERSE;
+            options |= nt_directory_file;
+        } else {
+            access |= FILE_READ_DATA;
+            options |= nt_non_directory_file;
+        }
         sharing = FILE_SHARE_READ;
     } else if (mode == BEEPBAR_NTFS_DELETE_STAGE) {
         access |= DELETE | FILE_READ_DATA;
@@ -234,9 +252,13 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         return inspected;
     }
     identity->created = result.Information == nt_result_created;
-    if (!identity->created && !has_requested_name(entry, name, length)) {
-        CloseHandle(entry);
-        return BEEPBAR_NTFS_IO;
+    identity->exact_spelling = 1;
+    if (!identity->created) {
+        int32_t spelling = compare_opened_name(entry, name, length, &identity->exact_spelling);
+        if (spelling != BEEPBAR_NTFS_OK) {
+            CloseHandle(entry);
+            return spelling;
+        }
     }
     *child = entry;
     return BEEPBAR_NTFS_OK;
@@ -324,6 +346,7 @@ struct beepbar_ntfs_cursor {
         BYTE bytes[65536];
     } buffer;
     FILE_ID_BOTH_DIR_INFO *next;
+    BOOL started;
 };
 
 beepbar_ntfs_cursor *beepbar_ntfs_cursor_create(void) {
@@ -334,11 +357,16 @@ void beepbar_ntfs_cursor_destroy(beepbar_ntfs_cursor *cursor) {
     LocalFree(cursor);
 }
 
-int32_t beepbar_ntfs_next_file(beepbar_ntfs_cursor *cursor, void *directory,
+int32_t beepbar_ntfs_next_entry(beepbar_ntfs_cursor *cursor, void *directory, int32_t files_only,
                                const uint16_t **name, uint16_t *length, uint64_t *id) {
     for (;;) {
         if (!cursor->next) {
-            if (!GetFileInformationByHandleEx(directory, FileIdBothDirectoryInfo,
+            // A directory handle keeps its enumeration position. Pinned handles (the root in
+            // particular) are listed more than once, so a new cursor always restarts the scan.
+            FILE_INFO_BY_HANDLE_CLASS kind = cursor->started ? FileIdBothDirectoryInfo
+                                                             : FileIdBothDirectoryRestartInfo;
+            cursor->started = TRUE;
+            if (!GetFileInformationByHandleEx(directory, kind,
                                                cursor->buffer.bytes, sizeof(cursor->buffer.bytes))) {
                 return GetLastError() == ERROR_NO_MORE_FILES ? BEEPBAR_NTFS_MISSING : BEEPBAR_NTFS_IO;
             }
@@ -348,7 +376,7 @@ int32_t beepbar_ntfs_next_file(beepbar_ntfs_cursor *cursor, void *directory,
         cursor->next = entry->NextEntryOffset ?
             (FILE_ID_BOTH_DIR_INFO *)((BYTE *)entry + entry->NextEntryOffset) : NULL;
 
-        if (entry->FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+        if (files_only && (entry->FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
             continue;
         }
         if (!entry->FileNameLength || entry->FileNameLength > 255 * sizeof(WCHAR) ||

@@ -28,6 +28,7 @@ These hold in every case described below.
 | You edited a file and the teacher updates it | Keeps your version and stores the new one separately: a conflict (section 3) | **[unreleased]** Entry under To resolve in Activity |
 | Only the date or revision changes on Moodle, not the contents | Nothing, and it does not download it again | Nothing new |
 | Material that cannot be downloaded (external file, link carrying credentials) | Does not download it | — |
+| **[unreleased]** On Windows, the file to update is marked read-only and you have not edited it | Replaces it, as on the Mac; the new copy is not read-only. A read-only file Moodle moves is moved with the attribute kept | "Updated" |
 | **[unreleased]** On Windows, the file to update is open in a program that blocks changes to it (Word, an antivirus, a sync client) | Leaves it alone and retries on the next sync | "Not updated", with the reason: the file is open in another program |
 
 ## 2. Things you do on the Mac

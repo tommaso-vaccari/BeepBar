@@ -2,7 +2,7 @@
 
 - **Issue:** #345 (epic #335). **Level:** 2. **Depends on:** wave 2 (#337) and the wave 1b components (#336).
 - **Base:** branch `feature/new-ui-settings` at `c4284ed`. That commit is wave 2 at `8817768`, plus the wave 1b components.
-- **Worktree:** `/Users/tommasozanatta/Developer/Beepbar/.claude/worktrees/new-ui-settings`. Commit locally; **do not push**.
+- **Worktree:** `<repo>/.claude/worktrees/new-ui-settings`. Commit locally; **do not push**.
 
 ## Read first (only these)
 

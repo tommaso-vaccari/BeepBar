@@ -456,8 +456,8 @@ final class WindowsNTFSRoot {
     /// Recycle Bin (recoverable, never deleted) and this reports `localChanged`. Success means
     /// the verified file itself left its folder and still exists: moved, not deleted. A verified
     /// file that was only renamed within its folder (an editor's backup name) is not success.
-    func trash(_ path: RelativePath, expected: FileSnapshot, using trash: (URL) throws -> Void) throws {
-        let trashed = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_TRASH_SOURCE)) { handle, entry -> Bool in
+    func trash(_ path: RelativePath, expected: FileSnapshot, using trash: (URL) throws -> Void) throws -> URL? {
+        let trashed = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_TRASH_SOURCE)) { handle, entry -> URL? in
             guard !entry.isDirectory, entry.identity.device == expected.device, entry.identity.inode == expected.inode else {
                 throw FileStoreError.localChanged
             }
@@ -473,10 +473,14 @@ final class WindowsNTFSRoot {
             catch { throw FileStoreError.ioFailure }
             guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.ioFailure }
             let folder: (String) -> Substring = { $0[..<($0.lastIndex(of: "\\") ?? $0.startIndex)] }
-            return folder(try Self.finalPath(of: handle)).compare(folder(original), options: .caseInsensitive) != .orderedSame
+            let final = try Self.finalPath(of: handle)
+            guard folder(final).compare(folder(original), options: .caseInsensitive) != .orderedSame else { return nil }
+            var plain = final
+            if plain.hasPrefix(#"\\?\"#) { plain.removeFirst(4) }
+            return URL(fileURLWithPath: plain, isDirectory: false)
         }
-        guard let trashed else { throw FileStoreError.localChanged }
-        guard trashed else { throw FileStoreError.localChanged }
+        guard let trashed, let location = trashed else { throw FileStoreError.localChanged }
+        return location
     }
 
     private static func finalPath(of handle: UnsafeMutableRawPointer) throws -> String {

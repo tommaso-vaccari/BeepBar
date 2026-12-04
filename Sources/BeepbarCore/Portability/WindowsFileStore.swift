@@ -102,9 +102,18 @@ public actor FileStore {
         throw FileStoreError.unsupported
     }
 
-    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws {
+    /// Answers where the Recycle Bin put the file: the handle's own path once recycled.
+    @discardableResult
+    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws -> URL? {
         try requireMovablePath(path)
-        try rootDirectory.trash(path, expected: expected, using: trash)
+        return try rootDirectory.trash(path, expected: expected, using: trash)
+    }
+
+    /// Undo from the Recycle Bin is not offered on Windows yet (sync rules §2.3): restoring by
+    /// rename would leave the bin's own record of the item behind. «Scarica di nuovo» and the
+    /// bin's own «Ripristina» remain.
+    public func restoreFromTrash(_ location: URL, identity: DirectoryIdentity, to destination: RelativePath) throws {
+        throw FileStoreError.unsupported
     }
 
     public func removeEmptyParentDirectories(of path: RelativePath) throws {

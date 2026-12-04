@@ -175,7 +175,7 @@ int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t len
         options |= nt_non_directory_file | nt_write_through;
         sharing = FILE_SHARE_READ;
     } else if (mode == BEEPBAR_NTFS_DELETE_STAGE) {
-        access |= DELETE;
+        access |= DELETE | FILE_READ_DATA;
         options |= nt_non_directory_file;
         sharing = FILE_SHARE_READ;
     }

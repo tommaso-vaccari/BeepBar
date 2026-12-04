@@ -341,7 +341,7 @@ private struct WatchlistLiveScreen: View {
                     isLoading: listings.values.contains { $0.isLoading },
                     actions: actions(bookmarks: bookmarks, toggleableLinkedIDs: toggleableLinkedIDs),
                     sort: sort, setSort: { sort = $0 },
-                    toggleGroup: { WatchlistCollapse.toggle($0, in: &recordings.collapsedWatchlistSections) })
+                    toggleGroup: { WatchlistCollapse.toggle($0, in: &recordings.collapsedWatchlistSections, query: query) })
                     .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
                     .navigationSubtitle(model.subtitle)
             }
@@ -411,8 +411,12 @@ private struct WatchlistLiveScreen: View {
 
 /// Collapsing a group, apart from the view.
 nonisolated enum WatchlistCollapse {
-    /// Flips the group in the stored set (`RecordingsController.collapsedWatchlistSections`).
-    static func toggle(_ group: WatchlistGroup, in set: inout Set<String>) {
+    /// Flips the group in the stored set (`RecordingsController.collapsedWatchlistSections`). While a
+    /// search is active nothing changes, as today's table (`RecordingsTableView`): the matches are
+    /// shown expanded whatever is stored, so a click must not leave the wrong groups collapsed once
+    /// the search is cleared.
+    static func toggle(_ group: WatchlistGroup, in set: inout Set<String>, query: String) {
+        guard query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if set.contains(group.key) { set.remove(group.key) } else { set.insert(group.key) }
     }
 }

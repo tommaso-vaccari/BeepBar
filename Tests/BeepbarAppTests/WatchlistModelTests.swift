@@ -61,11 +61,22 @@ struct WatchlistModelTests {
     /// The header click flips the group in the stored set, twice returns it. Fails if the key or the flip changes.
     @Test func headerClickTogglesTheStoredKey() {
         var set: Set<String> = []
-        WatchlistCollapse.toggle(.added, in: &set)
+        WatchlistCollapse.toggle(.added, in: &set, query: "")
         #expect(set == [WatchlistGroup.added.key])
-        WatchlistCollapse.toggle(.added, in: &set)
+        WatchlistCollapse.toggle(.added, in: &set, query: "")
         #expect(set.isEmpty)
         #expect(Set(WatchlistGroup.allCases.map(\.key)).count == 3)
+    }
+
+    /// While a search is active a header click changes nothing (matches stay expanded, as today); a blank query
+    /// counts as no search. Fails if a click during a search is stored, which collapses the wrong groups later.
+    @Test func headerClickDuringSearchIsIgnored() {
+        var set: Set<String> = [WatchlistGroup.queued.key]
+        WatchlistCollapse.toggle(.added, in: &set, query: "naml")
+        WatchlistCollapse.toggle(.queued, in: &set, query: "naml")
+        #expect(set == [WatchlistGroup.queued.key])
+        WatchlistCollapse.toggle(.added, in: &set, query: "  ")
+        #expect(set.contains(WatchlistGroup.added.key))
     }
 
     /// Arrow keys move over the drawn rows only, stop at the ends, start from the first (down) or last (up), and

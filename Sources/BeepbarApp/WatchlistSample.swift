@@ -78,7 +78,7 @@ struct WatchlistSampleScreen: View {
             model: model, addLesson: { addingLesson = true },
             actions: WatchlistActions(toggleDone: { id, value in if value { done.insert(id) } else { done.remove(id) } },
                                       remove: { removed.insert($0) }),
-            sort: sort, setSort: { sort = $0 }, toggleGroup: { WatchlistCollapse.toggle($0, in: &collapsed) })
+            sort: sort, setSort: { sort = $0 }, toggleGroup: { WatchlistCollapse.toggle($0, in: &collapsed, query: query) })
             .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
             .navigationSubtitle(model.subtitle)
             .sheet(isPresented: $addingLesson) {

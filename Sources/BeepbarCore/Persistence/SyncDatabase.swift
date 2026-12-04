@@ -878,8 +878,10 @@ public actor SyncDatabase {
     }
 
     /// Step 1 of «Sposta nel Cestino»: journals the exclusion before the file moves (§2.5).
+    /// A stale exclusion of the same file (an older version downloaded it again, and the baseline
+    /// wins) is replaced.
     public func beginExclusion(rootID: UUID, _ item: ExcludedItem) throws {
-        try withStatement("INSERT INTO excluded_items(root_id, \(Self.excludedColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'trashing')") { statement in
+        try withStatement("INSERT OR REPLACE INTO excluded_items(root_id, \(Self.excludedColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'trashing')") { statement in
             try bind(rootID.uuidString, to: statement, index: 1); try bind(item.remoteID, to: statement, index: 2)
             try bind(item.courseID, to: statement, index: 3); try bind(item.moduleID, to: statement, index: 4)
             try bind(item.relativePath.value, to: statement, index: 5); try bind(item.baseSHA256, to: statement, index: 6)

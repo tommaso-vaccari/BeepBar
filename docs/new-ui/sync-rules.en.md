@@ -95,7 +95,7 @@ Recognition reads the course folder only when a tracked file of that course is m
 
 - `items.relative_path` follows the file: the baseline needs nothing else to keep tracking it. An older version of BeepBar reads it and keeps tracking the file in its new place.
 - New columns in `items`: `local_device`, `local_inode` (identity; empty for older baselines, filled at the next download, adoption or check of the file) and `user_placement` (`NULL`, `renamed` or `placed`).
-- New journal `pending_local_moves` (`root_id`, `remote_id`, `from_path`, `to_path`, `sha256`, identity, `origin` = `app` | `detected`): written before the rename; the rename and the baseline update are then committed in one transaction, which also updates `conflicts.relative_path` and `remote_changes.relative_path` of that file.
+- New journal `pending_local_moves` (`root_id`, `remote_id`, `from_path`, `to_path`, identity, the placement to record, `origin` = `app` | `undo`): written before a rename made from BeepBar; the rename and the baseline update are then committed in one transaction, which also updates `remote_changes.relative_path` of that file (a file with an open conflict cannot be renamed, D5). The journal holds the identity, not the contents: a rename never changes contents and the file may be edited. A move found in Finder or Explorer writes nothing on disk, so it needs no journal: it is committed in one transaction at the next sync. Undo of a tracked file checks that the file at the new place is still that tracked file, not its identity, so that it works after a Moodle update (which installs a new copy).
 - A move recognized in the Finder writes nothing on disk: only the transaction.
 
 ### 1.5 Interruption

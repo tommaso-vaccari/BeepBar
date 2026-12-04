@@ -18,6 +18,13 @@ public enum LocalFileActionError: Error, Sendable, Equatable, LocalizedError {
     case fileInUse
     /// Undo: the place the file came from is taken now.
     case originTaken
+    /// «Sposta nel Cestino»: the Trash or Recycle Bin cannot take this file (a volume or drive
+    /// without one, a file over its maximum size, a path too long). The file stays where it is.
+    case trashUnavailable
+    /// Undo of «Sposta nel Cestino»: the item is no longer where the Trash put it.
+    case notInTrash
+    /// Undo of «Sposta nel Cestino» is not available here (Windows, a Trash on another volume).
+    case undoUnavailable
 
     public enum NameProblem: Sendable, Equatable {
         case empty
@@ -40,6 +47,9 @@ public enum LocalFileActionError: Error, Sendable, Equatable, LocalizedError {
         case .outsideCourse: tr("Puoi spostarlo solo in un’altra cartella dello stesso corso.", "You can only move it to another folder of the same course.")
         case .fileInUse: tr("Il file è aperto in un altro programma.", "The file is open in another program.")
         case .originTaken: tr("Al suo posto ora c’è un altro file.", "Another file is in its place now.")
+        case .trashUnavailable: tr("Il Cestino non può accettare questo file: è rimasto dov’era.", "The Trash can’t take this file: it stayed where it was.")
+        case .notInTrash: tr("Non è più nel Cestino: usa «Scarica di nuovo».", "It’s no longer in the Trash: use “Download again”.")
+        case .undoUnavailable: tr("Ripristinalo dal Cestino o usa «Scarica di nuovo».", "Put it back from the Trash or use “Download again”.")
         }
     }
 }
@@ -54,6 +64,19 @@ public struct LocalMoveRecord: Sendable, Equatable {
     public let identity: DirectoryIdentity
     /// The tracked file's placement before the move, restored by Undo.
     public let previousPlacement: UserPlacement?
+}
+
+/// A file moved to the Trash from BeepBar, kept by the app for Undo (⌘Z) while it is open.
+public struct LocalTrashRecord: Sendable, Equatable {
+    /// The tracked file it concerns, now excluded; `nil` for a file BeepBar does not track.
+    public let remoteID: String?
+    /// The file's place, where Undo puts it back.
+    public let path: RelativePath
+    public let identity: DirectoryIdentity
+    /// Where the Trash put it, `nil` when unknown (then Undo is not available).
+    public let location: URL?
+    /// The file had the user's edits: what is in the Trash is their version.
+    public let wasLocallyModified: Bool
 }
 
 /// Rinomina, Sposta in and their Undo, for the course page (sync rules §1.1, §1.3, §1.5).
@@ -169,7 +192,7 @@ public actor LocalFileActions {
     private func moveWithinLease(from source: RelativePath, to destination: RelativePath, expectedIdentity: DirectoryIdentity?, origin: PendingLocalMove.Origin, restoring: LocalMoveRecord?) async throws -> LocalMoveRecord {
         try Task.checkCancellation()
         // A rename interrupted earlier is settled first, so the baselines read below match the disk.
-        try await LocalMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
+        try await settleJournals()
         let identity: DirectoryIdentity
         do {
             guard let found = try await fileStore.regularFileIdentity(source) else { throw LocalFileActionError.changed }
@@ -190,13 +213,7 @@ public actor LocalFileActions {
 
         // Only the letter case changes: the same file, on a disk that may ignore case.
         let caseOnly = source.comparisonKey == destination.comparisonKey
-        if !caseOnly {
-            let key = destination.comparisonKey
-            if baselines.values.contains(where: { $0.relativePath.comparisonKey == key }) { throw LocalFileActionError.nameTaken }
-            if conflicts.contains(where: { $0.relativePath.comparisonKey == key || $0.incomingPath.comparisonKey == key }) { throw LocalFileActionError.nameTaken }
-            if try await database.pendingOperations(rootID: rootID).contains(where: { $0.destination.comparisonKey == key }) { throw LocalFileActionError.nameTaken }
-            if try await fileStore.downloadDestinationIsOccupied(destination) { throw LocalFileActionError.nameTaken }
-        }
+        if !caseOnly, try await isTaken(destination, baselines: baselines, conflicts: conflicts) { throw LocalFileActionError.nameTaken }
 
         let expected = FileSnapshot(device: identity.device, inode: identity.inode, sha256: "")
         guard let tracked else {
@@ -218,6 +235,160 @@ public actor LocalFileActions {
         }
         try await database.commitLocalMove(rootID: rootID, journal)
         return LocalMoveRecord(remoteID: tracked.remoteID, from: source, to: destination, identity: identity, previousPlacement: tracked.userPlacement)
+    }
+
+    /// Whether a place is taken: a file or folder on disk, a tracked file (even missing from disk),
+    /// an open conflict, or a download in progress.
+    private func isTaken(_ path: RelativePath, baselines: [String: Baseline], conflicts: [ConflictRecord]) async throws -> Bool {
+        let key = path.comparisonKey
+        if baselines.values.contains(where: { $0.relativePath.comparisonKey == key }) { return true }
+        if conflicts.contains(where: { $0.relativePath.comparisonKey == key || $0.incomingPath.comparisonKey == key }) { return true }
+        if try await database.pendingOperations(rootID: rootID).contains(where: { $0.destination.comparisonKey == key }) { return true }
+        return try await fileStore.downloadDestinationIsOccupied(path)
+    }
+
+    // MARK: Sposta nel Cestino (sync rules §2)
+
+    /// Moves the file at `path` to the Trash. A tracked file becomes excluded: it is not
+    /// downloaded again until «Scarica di nuovo» (§2.1). Its edits go to the Trash with it,
+    /// recoverable; nothing is ever deleted for good: a file the Trash cannot take stays where it
+    /// is (`trashUnavailable`) and nothing is excluded.
+    ///
+    /// Order (§2.5): exclusion journaled (`trashing`), Trash, then one transaction removes the
+    /// baseline and makes the exclusion effective. A crash in between is settled by
+    /// `ExclusionJournal` from the disk.
+    public func moveToTrash(_ path: RelativePath, expectedIdentity: DirectoryIdentity?) async throws -> LocalTrashRecord {
+        try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
+            try await self.moveToTrashWithinLease(path, expectedIdentity: expectedIdentity)
+        }
+    }
+
+    private func moveToTrashWithinLease(_ path: RelativePath, expectedIdentity: DirectoryIdentity?) async throws -> LocalTrashRecord {
+        try Task.checkCancellation()
+        try await settleJournals()
+        let snapshot: FileSnapshot
+        do {
+            guard case .present(let found) = try await fileStore.snapshotRegularFile(path) else { throw LocalFileActionError.changed }
+            snapshot = found
+        } catch FileStoreError.fileInUse { throw LocalFileActionError.fileInUse }
+        catch let error as LocalFileActionError { throw error }
+        catch is CancellationError { throw CancellationError() }
+        catch { throw LocalFileActionError.changed }
+        let identity = DirectoryIdentity(device: snapshot.device, inode: snapshot.inode)
+        if let expectedIdentity, identity != expectedIdentity { throw LocalFileActionError.changed }
+
+        let tracked = try await database.baseline(rootID: rootID, at: path)
+        let conflicts = try await database.conflicts(rootID: rootID)
+        if conflicts.contains(where: { $0.relativePath.comparisonKey == path.comparisonKey }) { throw LocalFileActionError.pendingChoice }
+        guard let tracked else {
+            let location = try await trash(path, expected: snapshot)
+            return LocalTrashRecord(remoteID: nil, path: path, identity: identity, location: location, wasLocallyModified: false)
+        }
+        if try await database.hasPendingChoice(rootID: rootID, remoteID: tracked.remoteID) { throw LocalFileActionError.pendingChoice }
+        let edited = snapshot.sha256 != tracked.sha256
+        let item = ExcludedItem(
+            remoteID: tracked.remoteID, courseID: tracked.courseID, moduleID: tracked.moduleID, relativePath: tracked.relativePath,
+            baseSHA256: tracked.sha256, remoteRevision: tracked.remoteRevision,
+            placement: try await database.remotePlacement(rootID: rootID, remoteID: tracked.remoteID), userPlacement: tracked.userPlacement,
+            localSHA256: snapshot.sha256, isLocallyModified: edited, identity: identity, trashLocation: nil,
+            latestRemoteRevision: tracked.remoteRevision, remoteUpdatedAt: nil, notifiedRevision: nil, excludedAt: Date(), phase: .trashing)
+        try await database.beginExclusion(rootID: rootID, item)
+        let location: URL?
+        do {
+            location = try await trash(path, expected: snapshot)
+        } catch let error as LocalFileActionError {
+            // Refused before anything moved: the file is where it was.
+            try? await database.deleteExclusion(rootID: rootID, remoteID: tracked.remoteID)
+            throw error
+        } catch {
+            // The Trash may or may not have taken it: the disk tells.
+            try? await ExclusionJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
+            throw error
+        }
+        try await database.completeExclusion(rootID: rootID, remoteID: tracked.remoteID, at: tracked.relativePath, trashLocation: location)
+        return LocalTrashRecord(remoteID: tracked.remoteID, path: path, identity: identity, location: location, wasLocallyModified: edited)
+    }
+
+    /// Undo of «Sposta nel Cestino» (§2.3): brings the file back from the Trash to its place,
+    /// creating missing folders, and tracks it again with the baseline it had, edits included.
+    /// Only if it is still where the Trash put it, with the same identity, and its place is free;
+    /// otherwise changes nothing. Works after a sync too: the next sync then applies a Moodle
+    /// update made meanwhile with the usual rules.
+    public func undo(_ record: LocalTrashRecord) async throws {
+        guard let location = record.location else { throw LocalFileActionError.notInTrash }
+        try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
+            try await self.undoTrashWithinLease(record, location: location)
+        }
+    }
+
+    private func undoTrashWithinLease(_ record: LocalTrashRecord, location: URL) async throws {
+        try Task.checkCancellation()
+        try await settleJournals()
+        var excluded: ExcludedItem?
+        if let remoteID = record.remoteID {
+            // «Scarica di nuovo» or a put-back by hand already settled it.
+            guard let item = try await database.excludedItems(rootID: rootID).first(where: { $0.remoteID == remoteID && $0.phase == .excluded }) else { throw LocalFileActionError.notInTrash }
+            excluded = item
+        }
+        let baselines = try await database.baselines(rootID: rootID)
+        let conflicts = try await database.conflicts(rootID: rootID)
+        if try await isTaken(record.path, baselines: baselines, conflicts: conflicts) { throw LocalFileActionError.originTaken }
+        do {
+            try await fileStore.restoreFromTrash(location, identity: record.identity, to: record.path)
+        } catch FileStoreError.localChanged {
+            throw LocalFileActionError.notInTrash
+        } catch FileStoreError.destinationExists {
+            throw LocalFileActionError.originTaken
+        } catch FileStoreError.unsupported {
+            throw LocalFileActionError.undoUnavailable
+        } catch FileStoreError.mutationNotDurable {
+            // The file may be back: the next sync recognizes it by identity (§2.2).
+            throw FileStoreError.mutationNotDurable
+        }
+        if let excluded { try await database.restoreExcluded(rootID: rootID, excluded, at: record.path, identity: record.identity) }
+    }
+
+    /// «Scarica di nuovo» (§2.4): removes the exclusion, so the file arrives at the next sync
+    /// where it belongs now. If the user's copy is back at its place (same identity, or exactly
+    /// the contents downloaded last time), it is tracked again and nothing is downloaded.
+    public func downloadAgain(remoteID: String) async throws {
+        try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
+            try await self.downloadAgainWithinLease(remoteID: remoteID)
+        }
+    }
+
+    private func downloadAgainWithinLease(remoteID: String) async throws {
+        try await settleJournals()
+        guard let item = try await database.excludedItems(rootID: rootID).first(where: { $0.remoteID == remoteID }) else { return }
+        if try await database.baseline(rootID: rootID, at: item.relativePath) == nil,
+           case .present(let there)? = try? await fileStore.snapshotRegularFile(item.relativePath),
+           DirectoryIdentity(device: there.device, inode: there.inode) == item.identity || there.sha256 == item.baseSHA256 {
+            try await database.restoreExcluded(rootID: rootID, item, at: item.relativePath, identity: DirectoryIdentity(device: there.device, inode: there.inode))
+        } else {
+            try await database.deleteExclusion(rootID: rootID, remoteID: remoteID)
+        }
+    }
+
+    /// The excluded files of a course, newest first, for its «Esclusi» list.
+    public func excludedFiles(courseID: Int64?) async throws -> [ExcludedItem] {
+        try await database.excludedItems(rootID: rootID).filter { $0.phase == .excluded && (courseID == nil || $0.courseID == courseID) }
+    }
+
+    private func settleJournals() async throws {
+        try await LocalMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
+        try await ExclusionJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
+    }
+
+    private func trash(_ path: RelativePath, expected: FileSnapshot) async throws -> URL? {
+        do {
+            return try await fileStore.trashRegularFile(path, expected: expected)
+        } catch FileStoreError.unsupported {
+            throw LocalFileActionError.trashUnavailable
+        } catch FileStoreError.localChanged {
+            throw LocalFileActionError.changed
+        } catch FileStoreError.fileInUse {
+            throw LocalFileActionError.fileInUse
+        }
     }
 
     /// Renames without reading contents, refusing an occupied destination, and translates the

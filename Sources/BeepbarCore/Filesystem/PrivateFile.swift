@@ -88,7 +88,7 @@ public enum PrivateFile {
 
     /// Deletes the file at `url`; a missing one is not an error. Never removes a directory.
     package static func removeFile(at url: URL) throws {
-        guard try withWidePath(url, { DeleteFileW($0).boolValue }) else {
+        guard try withWidePath(url, { DeleteFileW($0) }) else {
             let error = GetLastError()
             guard error == DWORD(ERROR_FILE_NOT_FOUND) || error == DWORD(ERROR_PATH_NOT_FOUND) else {
                 throw CocoaError(.fileWriteUnknown)

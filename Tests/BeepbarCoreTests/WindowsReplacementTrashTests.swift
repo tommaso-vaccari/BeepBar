@@ -511,7 +511,7 @@ private struct Fixture {
     func setReadOnly(_ path: RelativePath) throws {
         let native = try #require(url(path).withUnsafeFileSystemRepresentation { $0.flatMap { String(validatingCString: $0) } })
         let value = try attributes(path) | DWORD(FILE_ATTRIBUTE_READONLY)
-        try #require(Array(native.utf16 + [0]).withUnsafeBufferPointer { SetFileAttributesW($0.baseAddress, value) }.boolValue)
+        try #require(Array(native.utf16 + [0]).withUnsafeBufferPointer { SetFileAttributesW($0.baseAddress, value) })
     }
 
     func isReadOnly(_ path: RelativePath) throws -> Bool {

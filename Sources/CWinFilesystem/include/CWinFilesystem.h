@@ -18,7 +18,11 @@ enum {
     BEEPBAR_NTFS_NOT_DIRECTORY,
     BEEPBAR_NTFS_OCCUPIED,
     BEEPBAR_NTFS_ALIAS,
-    BEEPBAR_NTFS_IO
+    BEEPBAR_NTFS_IO,
+    /* Another handle's sharing mode refused the open (STATUS_SHARING_VIOLATION). */
+    BEEPBAR_NTFS_BUSY,
+    /* A non-directory open found a directory (STATUS_FILE_IS_A_DIRECTORY). */
+    BEEPBAR_NTFS_IS_DIRECTORY
 };
 
 enum {

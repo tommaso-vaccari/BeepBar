@@ -132,6 +132,13 @@ struct OracleScenario: Decodable {
         let folder: String?
     }
 
+    /// Rinomina (`to` is a name) or Sposta in (`folder`), from BeepBar.
+    struct FileAction: Decodable {
+        let path: String
+        let to: String?
+        let folder: String?
+    }
+
     struct Step: Decodable {
         /// Replaces what Moodle lists, for every course.
         let remote: [RemoteFile]?
@@ -143,6 +150,9 @@ struct OracleScenario: Decodable {
         let resolveRemoteChange: Choice?
         let renameCourse: Rename?
         let organizeModule: Organize?
+        let fileAction: FileAction?
+        /// ⌘Z of the last `fileAction`.
+        let undo: Bool?
     }
 }
 
@@ -234,6 +244,8 @@ private final class OracleRun: @unchecked Sendable {
     var labels: [String: String] = [:]
     /// Moodle content hash → "hash(text)", for every contents Moodle lists in the scenario.
     var revisions: [String: String] = [:]
+    /// Renames and moves from BeepBar, most recent last, for `undo` steps.
+    var undoStack: [LocalMoveRecord] = []
 
     private init(courses: [String: String]) async throws {
         container = FileManager.default.temporaryDirectory.appendingPathComponent("oracle-" + UUID().uuidString, isDirectory: true)
@@ -288,6 +300,12 @@ private final class OracleRun: @unchecked Sendable {
                 } else if let organize = step.organizeModule {
                     action = "organizeModule \(organize.course) \(organize.module) \(organize.folder ?? "-")"
                     outcome = try await run.organize(organize)
+                } else if let fileAction = step.fileAction {
+                    action = fileAction.to.map { "rename \(fileAction.path) \($0)" } ?? "moveTo \(fileAction.path) \(fileAction.folder ?? "-")"
+                    outcome = try await run.perform(fileAction)
+                } else if step.undo == true {
+                    action = "undo"
+                    outcome = try await run.undoLast()
                 }
             } catch {
                 outcome = ["error": .string(Self.describe(error))]
@@ -396,6 +414,28 @@ private final class OracleRun: @unchecked Sendable {
         }
     }
 
+    private var fileActions: LocalFileActions {
+        LocalFileActions(rootID: rootID, rootURL: root, database: database, fileStore: fileStore, gate: gate)
+    }
+
+    private func perform(_ action: OracleScenario.FileAction) async throws -> [String: OracleValue] {
+        let path = try RelativePath(action.path)
+        let record = if let name = action.to {
+            try await fileActions.rename(path, to: name, expectedIdentity: nil)
+        } else {
+            try await fileActions.move(path, toFolder: try RelativePath(try #require(action.folder)), expectedIdentity: nil)
+        }
+        undoStack.append(record)
+        return ["result": .string("done"), "path": .string(record.to.value), "tracked": .bool(record.remoteID != nil)]
+    }
+
+    private func undoLast() async throws -> [String: OracleValue] {
+        let last = undoStack.popLast()
+        let record = try #require(last)
+        let undone = try await fileActions.undo(record)
+        return ["result": .string("done"), "path": .string(undone.to.value)]
+    }
+
     private func organize(_ organize: OracleScenario.Organize) async throws -> [String: OracleValue] {
         let migrator = ModulePathMigrator(rootID: rootID, database: database, fileStore: fileStore, gate: gate, apiClient: client)
         let folder = try #require(try await database.scopeFolder(rootID: rootID, courseID: organize.course))
@@ -427,7 +467,12 @@ private final class OracleRun: @unchecked Sendable {
 
         let baselines: [OracleValue] = try await database.baselines(rootID: rootID).values
             .sorted { $0.remoteID < $1.remoteID }
-            .map { .object(["remoteID": .string($0.remoteID), "path": .string($0.relativePath.value), "contents": .string(label($0.sha256)), "revision": .string(revisionLabel($0.remoteRevision))]) }
+            .map { baseline in
+                var fields: [String: OracleValue] = ["remoteID": .string(baseline.remoteID), "path": .string(baseline.relativePath.value), "contents": .string(label(baseline.sha256)), "revision": .string(revisionLabel(baseline.remoteRevision))]
+                // Only when set, so references from before the wave 5 rules stay valid.
+                if let placement = baseline.userPlacement { fields["userPlacement"] = .string(placement.rawValue) }
+                return .object(fields)
+            }
         var conflicts: [(key: String, value: OracleValue)] = []
         for conflict in try await database.conflicts(rootID: rootID) {
             let stored = try await fileStore.conflictArtifact(at: conflict.incomingPath, checksCancellation: false) != nil
@@ -458,7 +503,7 @@ private final class OracleRun: @unchecked Sendable {
                 "pendingRemoteMoves": .int(try await database.pendingRemoteMoves(rootID: rootID).count),
                 "pendingModuleMoves": .int(try await database.pendingModuleMoves(rootID: rootID).count),
                 "pendingScopeMoves": .int(try await database.pendingScopeMoves(rootID: rootID).count),
-            ]),
+            ].merging(try await database.pendingLocalMoves(rootID: rootID).isEmpty ? [:] : ["pendingLocalMoves": .int(try await database.pendingLocalMoves(rootID: rootID).count)]) { first, _ in first }),
             "trash": .array(trash.map { .string($0) }),
         ])
     }

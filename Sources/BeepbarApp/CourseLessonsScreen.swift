@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import BeepbarCore
 import SwiftUI
 
@@ -16,8 +17,13 @@ import SwiftUI
 /// - the right-click menu (open in browser, copy link, watchlist, «Elimina lezione…» for a lesson
 ///   added by link, still behind its confirmation);
 /// - add a lesson from a Webex link: the «+» in the pane header (⌘N from the menu);
-/// - refresh and «segna tutte come fatte / da fare» (today's bulk menu): the «…» menu beside it,
-///   where refresh keeps the spinner and the «aggiornato» tooltip;
+/// - refresh and «segna tutte come fatte / da fare» (today's bulk menu): the «…» menu in the
+///   window toolbar (`CourseToolbarActions`, as on the board), with the spinner and the
+///   «aggiornato» tooltip;
+/// - the Date column's sort: «Ordina per data» in the context menu of a week header;
+/// - the keys: ↑ ↓ move the selection, Return plays it, esc clears it, ⌘A selects the lessons to
+///   do, ⌘D and ⇧F act on the selection (the list handles them while it has focus, and the menus
+///   reach the same commands through `ShellRouter.lessonCommand`);
 /// - the Type column: written after the date for lessons that are not plain lessons;
 /// - the sign-in banner, the archive's own states (no code, empty, loading, unavailable) and the
 ///   listing's problems: as before, above or in place of the list;
@@ -29,6 +35,8 @@ import SwiftUI
 struct CourseLessonsScreen<Materials: View>: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
+    /// The window's router, for the menus' lesson commands and selection count; nil in previews.
+    var router: ShellRouter?
     /// The course's colour and the abbreviation the shell uses; nil outside the shell's list.
     let link: ShellCourseLink?
     let courseID: Int64
@@ -40,6 +48,9 @@ struct CourseLessonsScreen<Materials: View>: View {
     @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     @State private var bulkCache = RecordingsPresentation.BulkActionCache()
     @State private var filter: CourseLessonFilter = .todo
+    /// The student's date order; nil is the filter's default (`CourseLessonSort`).
+    @State private var sort: CourseLessonSort?
+    @FocusState private var listFocused: Bool
     @State private var selection: Set<String> = []
     /// Lessons whose state changed during this visit: «Da fare» keeps them so a row does not
     /// vanish under the pointer the moment it is ticked.
@@ -69,14 +80,44 @@ struct CourseLessonsScreen<Materials: View>: View {
     }
 
     var body: some View {
+        // The watch progress is observed here, once, and handed down as values: a playback tick or
+        // a pending save redraws the page (progress, checkboxes locked during a save) without
+        // every row observing the model (`WatchProgressReader`, #209).
+        WatchProgressReader(recordings: recordings) { values in page(values) }
+            .onAppear {
+                authentication.seedWatchSummariesIfNeeded()
+                recordings.pageAppeared()
+                refresh()
+                #if DEBUG
+                if let sample = CourseLessonsSample.active { selection = sample.preselectedIDs(courseID: courseID) }
+                #endif
+            }
+            .onDisappear {
+                recordings.pageDisappeared()
+                router?.lessonSelectionCount = 0
+                router?.lessonsShowAll = false
+            }
+            .onChange(of: sidebar.keys) { refresh() }
+            .onChange(of: showsBrowser) { refresh() }
+            .onChange(of: selection.count) { router?.lessonSelectionCount = selection.count }
+            .onChange(of: filter) { router?.lessonsShowAll = filter == .all }
+            .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni", "Search lessons"), isShown: !_query.isShared))
+            .sheet(isPresented: $addingLesson) {
+                AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
+            }
+            .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }
+    }
+
+    private func page(_ values: RecordingsPresentation.WatchValues) -> some View {
         let source = source
-        let snapshot = source.snapshot(query)
+        let snapshot = source.snapshot(query, values)
         let calendar = RecmanPresentation.calendar(timeZone: .current)
-        let model = CourseLessonsModel.make(lessons: snapshot.lessons, filter: filter, query: query, pinned: pinned, hueIndex: hue,
+        let model = CourseLessonsModel.make(lessons: snapshot.lessons, filter: filter, query: query, pinned: pinned, sort: sort, hueIndex: hue,
                                             calendar: calendar, locale: BeepbarStyle.locale)
-        GeometryReader { proxy in
+        return GeometryReader { proxy in
             let gap = ComponentMetrics.courseGap
-            let width = (proxy.size.width - gap * 3) / 2
+            let inset = ComponentMetrics.contentPadding
+            let width = (proxy.size.width - inset.leading - inset.trailing - gap) / 2
             VStack(spacing: gap) {
                 cover(model, snapshot, source)
                 HStack(spacing: gap) {
@@ -84,38 +125,25 @@ struct CourseLessonsScreen<Materials: View>: View {
                     pane { materials }.frame(width: width)
                 }
             }
-            .padding(.horizontal, gap).padding(.bottom, gap)
+            .padding(inset)
         }
-        .navigationSubtitle(fullName)
-        .onAppear {
-            authentication.seedWatchSummariesIfNeeded()
-            recordings.pageAppeared()
-            refresh()
-            #if DEBUG
-            if let sample = CourseLessonsSample.active { selection = sample.preselectedIDs(courseID: courseID) }
-            #endif
-        }
-        .onDisappear { recordings.pageDisappeared() }
-        .onChange(of: sidebar.keys) { refresh() }
-        .onChange(of: showsBrowser) { refresh() }
         // A filter or a search that hides a selected lesson takes it off the selection.
         .onChange(of: model.shownIDs) { selection = CourseSelection.prune(selection, visible: model.shownIDs) }
-        .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni", "Search lessons"), isShown: !_query.isShared))
-        .sheet(isPresented: $addingLesson) {
-            AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
+        .onReceive(router?.$lessonCommand.compactMap { $0 }.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { command in
+            router?.lessonCommand = nil
+            run(command, model, source)
         }
-        .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }
-        // Esc clears the selection and Return plays the only selected lesson (the old table's
-        // Return opened the player), without a visible control.
-        .onKeyPress(.escape) {
-            guard !selection.isEmpty else { return .ignored }
-            selection = []
-            return .handled
-        }
-        .onKeyPress(.return) {
-            guard selection.count == 1, let id = selection.first else { return .ignored }
-            source.play(id)
-            return .handled
+    }
+
+    /// A lesson command from the keys or the menus, on the lessons listed now.
+    private func run(_ command: CourseLessonCommand, _ model: CourseLessonsModel, _ source: CourseLessonsSource) {
+        switch command {
+        case .selectAllToDo: selection = CourseSelection.allToDo(in: model)
+        case .deselect: selection = []
+        case .markDone: mark(CourseSelection.toMarkDone(selection, in: model), source)
+        case .addToWatchlist: for id in CourseSelection.toBookmark(selection, in: model) { source.toggleWatchlist(id) }
+        case .showToDo: filter = .todo; selection = []
+        case .showAll: filter = .all; selection = []
         }
     }
 
@@ -159,7 +187,6 @@ struct CourseLessonsScreen<Materials: View>: View {
                 IconButton(systemImage: "plus", label: tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"), action: beginManualLesson)
                     .help(tr("Aggiungi una lezione con un link Webex (⌘N)", "Add a lesson with a Webex link (⌘N)"))
                     .disabled(!snapshot.canAddLesson)
-                moreMenu(snapshot)
             }
             banners(snapshot)
             ZStack(alignment: .bottom) {
@@ -170,32 +197,14 @@ struct CourseLessonsScreen<Materials: View>: View {
         }
     }
 
-    /// Refresh and the course's bulk action, the two controls of today's page that the board's
-    /// header has no place for. The tooltip keeps «Aggiornato …» and the spinner shows a load.
-    private func moreMenu(_ snapshot: CourseLessonsSnapshot) -> some View {
-        let help = tr("Aggiorna le registrazioni", "Refresh the recordings")
-        let updated = snapshot.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") }
-        return Menu {
-            Button(tr("Aggiorna le registrazioni", "Refresh the recordings")) { refresh(force: true) }
-                .disabled(!snapshot.hasKey || snapshot.isLoading || snapshot.access != .ready)
-            if let key = entry?.key {
-                Button(snapshot.bulk.label.text) { recordings.toggleAllDone(key, courseID: courseID) }
-                    .disabled(!snapshot.bulk.enabled)
-            }
-        } label: {
-            ZStack {
-                ProgressView().controlSize(.small).opacity(snapshot.isLoading ? 1 : 0)
-                Image(systemName: "ellipsis").opacity(snapshot.isLoading ? 0 : 1)
-            }
-            .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
-        }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden)
-        .fixedSize()
-        .help(updated.map { help + "\n" + $0 } ?? help)
-        .accessibilityLabel(tr("Altre azioni", "More actions"))
-    }
-
     @ViewBuilder private func banners(_ snapshot: CourseLessonsSnapshot) -> some View {
+        if CourseLessonsModel.showsSignInBanner(access: snapshot.access, fullState: snapshot.plan.fullState) {
+            RecordingsBanner(text: tr("Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Sign in with Polimi to play and refresh lessons."),
+                             systemImage: "person.badge.key", tint: .secondary) {
+                if snapshot.access == .signingIn { ProgressView().controlSize(.small) }
+                else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() } }
+            }
+        }
         if let problem = recordings.studyProblem { RecordingsBanner(text: problem.text) }
         if case .needsSignIn(let problem?) = snapshot.access { RecordingsBanner(text: problem.message, systemImage: "wifi.exclamationmark") }
         if let problem = snapshot.listingProblem { RecordingsBanner(text: problem, systemImage: "wifi.exclamationmark") }
@@ -232,31 +241,76 @@ struct CourseLessonsScreen<Materials: View>: View {
     }
 
     private func list(_ model: CourseLessonsModel, _ source: CourseLessonsSource) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 0, pinnedViews: []) {
-                ForEach(model.weeks) { week in
-                    ComponentGroupHeader(title: week.title, note: week.note)
-                    ForEach(week.rows) { row in
-                        CourseLessonRow(model: row, isSelected: selection.contains(row.id),
-                                        play: { source.play(row.id) },
-                                        toggleDone: { toggle(row, source) },
-                                        toggleWatchlist: { source.toggleWatchlist(row.id) })
-                            // A double click opens the player; the click that starts it must not
-                            // also toggle the selection a second time.
-                            .onTapGesture(count: 2) { source.play(row.id) }
-                            .onTapGesture { tap(row.id) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0, pinnedViews: []) {
+                    ForEach(model.weeks) { week in
+                        ComponentGroupHeader(title: week.title, note: week.note)
+                            .contentShape(Rectangle())
                             .contextMenu {
-                                RecordingMenuItems(entries: source.menu(row.id), perform: { item in
-                                    if item == .deleteLesson { deleting = source.recording(row.id) } else { source.perform(item, row.id) }
-                                })
+                                Picker(tr("Ordina per data", "Sort by date"), selection: Binding(get: { currentSort(model) }, set: { sort = $0 })) {
+                                    Text(tr("Più recenti prima", "Newest first")).tag(CourseLessonSort.newestFirst)
+                                    Text(tr("Meno recenti prima", "Oldest first")).tag(CourseLessonSort.oldestFirst)
+                                }.pickerStyle(.inline)
                             }
+                        ForEach(week.rows) { row in
+                            CourseLessonRow(model: row, isSelected: selection.contains(row.id),
+                                            play: { source.play(row.id) },
+                                            toggleDone: { toggle(row, source) },
+                                            toggleWatchlist: { source.toggleWatchlist(row.id) })
+                                .id(row.id)
+                                // A double click opens the player; the click that starts it must not
+                                // also toggle the selection a second time.
+                                .onTapGesture(count: 2) { source.play(row.id) }
+                                .onTapGesture { tap(row.id) }
+                                .contextMenu {
+                                    RecordingMenuItems(entries: source.menu(row.id), perform: { item in
+                                        if item == .deleteLesson { deleting = source.recording(row.id) } else { source.perform(item, row.id) }
+                                    })
+                                }
+                        }
                     }
+                    // Room under the last row for the floating selection bar.
+                    Color.clear.frame(height: selection.isEmpty ? ComponentMetrics.courseGap : ComponentMetrics.selection.height + ComponentMetrics.courseGap * 2)
                 }
-                // Room under the last row for the floating selection bar.
-                Color.clear.frame(height: selection.isEmpty ? ComponentMetrics.courseGap : ComponentMetrics.selection.height + ComponentMetrics.courseGap * 2)
+                .padding(.horizontal, ComponentMetrics.row.horizontal)
             }
-            .padding(.horizontal, ComponentMetrics.row.horizontal)
+            // The table's keys, while the list has focus (a click on a row gives it): arrows move
+            // the selection over the lessons listed, Return plays it, esc clears it, ⌘A, ⌘D and
+            // ⇧F are the Modifica and Lezione commands (`CourseLessonsKeyboard`).
+            .focusable().focused($listFocused).focusEffectDisabled()
+            .onKeyPress(.downArrow) { moveSelection(.down, model, proxy) }
+            .onKeyPress(.upArrow) { moveSelection(.up, model, proxy) }
+            .onKeyPress(.return) {
+                guard let id = CourseLessonsKeyboard.playTarget(selection, in: model.shownIDs) else { return .ignored }
+                source.play(id)
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                guard !selection.isEmpty else { return .ignored }
+                selection = []
+                return .handled
+            }
+            .onKeyPress(phases: .down) { press in
+                let flags = press.modifiers
+                guard let command = CourseLessonsKeyboard.command(key: press.characters, command: flags.contains(.command), shift: flags.contains(.shift),
+                                                                  option: flags.contains(.option), control: flags.contains(.control)) else { return .ignored }
+                run(command, model, source)
+                return .handled
+            }
         }
+    }
+
+    /// The order the list is in now: the student's choice, else the filter's default.
+    private func currentSort(_ model: CourseLessonsModel) -> CourseLessonSort {
+        CourseLessonSort.isDescending(sort, filter: filter) ? .newestFirst : .oldestFirst
+    }
+
+    private func moveSelection(_ step: CourseLessonsKeyboard.Step, _ model: CourseLessonsModel, _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard let next = CourseLessonsKeyboard.move(selection, step, in: model.shownIDs) else { return .ignored }
+        selection = [next]
+        proxy.scrollTo(next)
+        return .handled
     }
 
     private func selectionBar(_ model: CourseLessonsModel, _ source: CourseLessonsSource) -> some View {
@@ -286,6 +340,7 @@ struct CourseLessonsScreen<Materials: View>: View {
         guard (event?.clickCount ?? 1) < 2 else { return }
         let extend = event?.modifierFlags.intersection(.deviceIndependentFlagsMask).isDisjoint(with: [.command, .shift, .control]) == false
         selection = CourseSelection.tap(id, current: selection, extend: extend)
+        listFocused = true
     }
 
     private func toggle(_ row: CourseLessonRowModel, _ source: CourseLessonsSource) {
@@ -322,5 +377,57 @@ struct CourseLessonsScreen<Materials: View>: View {
             VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.pane.radius))
+    }
+}
+
+/// The course page's actions in the window toolbar, as the board draws them (`Organizza`, the
+/// course's folder, and «…»). «…» holds what today's Recordings page kept in its toolbar and has
+/// no other place on the board: refreshing the recordings (with the spinner while it loads and
+/// «Aggiornato …» in the tooltip) and «segna tutte come fatte / da fare» for the course.
+struct CourseToolbarActions: View {
+    @ObservedObject var authentication: WeBeepAuthenticationController
+    @ObservedObject var recordings: RecordingsController
+    let courseID: Int64
+    let organize: () -> Void
+    let openFolder: () -> Void
+    @State private var bulkCache = RecordingsPresentation.BulkActionCache()
+
+    var body: some View {
+        let entry = CourseLessonsLive.entry(authentication, courseID: courseID)
+        let key = entry?.key
+        let listing = key.flatMap { recordings.listing(for: $0) }
+        let values = RecordingsPresentation.WatchValues(recordings.watchProgress, canEdit: recordings.canEditProgress)
+        let manual = recordings.manualLessons.recordings(courseID: courseID)
+        let bulk = key.map { bulkCache.action(for: $0, recordings: listing?.recordings.map { manual.isEmpty ? $0 : $0 + manual }, values: values) }
+            ?? RecordingsPresentation.BulkAction(allDone: false, enabled: false)
+        let loading = listing?.isLoading == true
+        HStack(spacing: 4) {
+            Button(action: organize) { Label(tr("Organizza", "Organize"), systemImage: "rectangle.3.group").labelStyle(.titleAndIcon) }
+                .help(tr("Organizza le cartelle…", "Organize Folders…"))
+            Button(action: openFolder) { Image(systemName: "folder") }
+                .help(tr("Apri la cartella del corso", "Open the course folder"))
+                .accessibilityLabel(tr("Apri la cartella del corso", "Open the course folder"))
+            Menu {
+                Button(tr("Aggiorna le registrazioni", "Refresh the recordings")) {
+                    recordings.refresh(RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs,
+                                                                  folders: authentication.courseFolders)).keys,
+                                       selected: key, force: true, showing: true)
+                }
+                .disabled(key == nil || loading || recordings.access != .ready)
+                if let key {
+                    Button(bulk.label.text) { recordings.toggleAllDone(key, courseID: courseID) }.disabled(!bulk.enabled)
+                }
+            } label: {
+                ZStack {
+                    ProgressView().controlSize(.small).opacity(loading ? 1 : 0)
+                    Image(systemName: "ellipsis").opacity(loading ? 0 : 1)
+                }
+            }
+            .menuIndicator(.hidden)
+            .help(listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") } ?? tr("Altre azioni", "More actions"))
+            .accessibilityLabel(tr("Altre azioni", "More actions"))
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 6)
     }
 }

@@ -19,7 +19,7 @@ Command: `BeepbarGlass --ui-preview --shell-preview --page=course --course-selec
 ## Remaining differences
 - Cover artwork: no course image exists yet, so the hue gradient is used (slice 3g).
 - Materials pane: still the 3b skeleton (3c).
-- Window title shows the full name and the toolbar has no «Organizza», folder or «…» buttons: shell (slice 3a) files, not touched here.
-- «…» menu (refresh, mark all done/to do) sits in the Lessons header: the board has no place for today's refresh and bulk action, which must stay reachable.
+- At the 960 pt minimum the toolbar (title, Organizza, folder, «…», sync, search) overflows: search and keyboard land in the `>>` menu and the cover text truncates. Owner decision needed (collapse the «Organizza» label?).
+- Lessons sort: default Da fare oldest first, Tutte newest first; reversible from the week-header menu «Ordina per data».
 - Rows 16-17 show the hover buttons selected as on the board; 15 «36 min rimasti» matches.
 - Sidebar tiles and badges, and the user name: sample data of the shell, not this slice.

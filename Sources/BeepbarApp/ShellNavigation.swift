@@ -181,6 +181,13 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// selection changes and cleared when it goes; the menus read it only while Novità is shown
     /// (`ShellCommandCenter.context`).
     @Published var selectedActivityFile: ShellSelectedFile?
+    /// Lessons selected on the open course page (issue #339), written by the page: the menus'
+    /// «Deseleziona», «Segna come fatta» and «Aggiungi alla watchlist» read it.
+    @Published var lessonSelectionCount = 0
+    /// The course page's filter, so the Vista menu checks the right one.
+    @Published var lessonsShowAll = false
+    /// A lesson command from the menus, waiting for the open course page to run and clear it.
+    @Published var lessonCommand: CourseLessonCommand?
 #if DEBUG
     /// `--ui-preview` only: the sync state the toolbar and footer show, so the harness can draw
     /// every state without a real sync.
@@ -333,6 +340,9 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         addingWebexLesson = false
         organizingCourseID = nil
         selectedActivityFile = nil
+        lessonSelectionCount = 0
+        lessonsShowAll = false
+        lessonCommand = nil
     }
 }
 

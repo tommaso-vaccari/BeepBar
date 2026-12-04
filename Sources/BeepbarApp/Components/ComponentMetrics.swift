@@ -112,6 +112,8 @@ nonisolated enum ComponentMetrics {
     static let cover = ComponentDimensions(height: 124, radius: 14, padding: 16, gap: 12)
     /// `.course` page (`.split`): the cover, then two equal panes, all 12 pt apart (issue #339).
     static let courseGap: CGFloat = 12
+    /// `.content`: the room around a page's cover and panes (top 8, right 16, bottom 16, left 8).
+    static let contentPadding = EdgeInsets(top: 8, leading: 8, bottom: 16, trailing: 16)
     /// `.cover .cm`: the status, counts and folder path sit 12 pt apart on one line.
     static let coverMetaGap: CGFloat = 12
     static let brand = ComponentDimensions(width: 72, height: 72, radius: 18)

@@ -207,4 +207,96 @@ import BeepbarCore
         #expect(CourseLessonsLive.shownCounts(archive: archive, manual: manual, query: "adam") == (1, 1))
         #expect(CourseLessonsLive.shownCounts(archive: archive, manual: manual, query: "zzz") == (0, 0))
     }
+
+    // MARK: Sort
+
+    /// «Da fare» is oldest first and «Tutte» newest first until the student chooses; the choice
+    /// holds for either filter and both directions reverse the weeks and the rows inside them.
+    /// Guards against a fixed sort the student cannot change (the old table's Date column toggled).
+    @Test func sortDefaultsPerFilterAndReverses() {
+        let lessons = [lesson(1, date(11, 3)), lesson(2, date(11, 5)), lesson(3, date(11, 10))]
+        #expect(make(lessons).shownIDs == lessons.map(\.id))
+        #expect(make(lessons, .all).shownIDs == lessons.reversed().map(\.id))
+        for filter in CourseLessonFilter.allCases {
+            let newest = CourseLessonsModel.make(lessons: lessons, filter: filter, sort: .newestFirst, hueIndex: 1, calendar: calendar, locale: locale)
+            let oldest = CourseLessonsModel.make(lessons: lessons, filter: filter, sort: .oldestFirst, hueIndex: 1, calendar: calendar, locale: locale)
+            #expect(newest.shownIDs == lessons.reversed().map(\.id))
+            #expect(oldest.shownIDs == lessons.map(\.id))
+            #expect(newest.weeks.map(\.id) == oldest.weeks.map(\.id).reversed())
+        }
+        #expect(CourseLessonSort.isDescending(nil, filter: .todo) == false)
+        #expect(CourseLessonSort.isDescending(nil, filter: .all))
+    }
+
+    // MARK: Keys and commands
+
+    /// ↑ ↓ move over the lessons listed, stop at the ends, start from the first (down) or the last
+    /// (up) with nothing or several selected, and Return plays only a single listed selection.
+    @Test func keyboardMovesAndPlays() {
+        let ids = ["a", "b", "c"]
+        #expect(CourseLessonsKeyboard.move([], .down, in: ids) == "a")
+        #expect(CourseLessonsKeyboard.move([], .up, in: ids) == "c")
+        #expect(CourseLessonsKeyboard.move(["a", "b"], .down, in: ids) == "a")
+        #expect(CourseLessonsKeyboard.move(["b"], .down, in: ids) == "c")
+        #expect(CourseLessonsKeyboard.move(["c"], .down, in: ids) == "c")
+        #expect(CourseLessonsKeyboard.move(["a"], .up, in: ids) == "a")
+        #expect(CourseLessonsKeyboard.move(["gone"], .down, in: ids) == "a")
+        #expect(CourseLessonsKeyboard.move([], .down, in: []) == nil)
+        #expect(CourseLessonsKeyboard.playTarget(["b"], in: ids) == "b")
+        #expect(CourseLessonsKeyboard.playTarget(["b", "c"], in: ids) == nil)
+        #expect(CourseLessonsKeyboard.playTarget(["gone"], in: ids) == nil)
+        #expect(CourseLessonsKeyboard.playTarget([], in: ids) == nil)
+    }
+
+    /// ⌘A, ⌘D and ⇧F are the list's keys; a plain F, ⌘⇧A or an Option chord are not (a capital F
+    /// typed in the search field must never mark lessons).
+    @Test func keysMapToLessonCommands() {
+        #expect(CourseLessonsKeyboard.command(key: "a", command: true, shift: false) == .selectAllToDo)
+        #expect(CourseLessonsKeyboard.command(key: "d", command: true, shift: false) == .addToWatchlist)
+        #expect(CourseLessonsKeyboard.command(key: "F", command: false, shift: true) == .markDone)
+        #expect(CourseLessonsKeyboard.command(key: "f", command: false, shift: false) == nil)
+        #expect(CourseLessonsKeyboard.command(key: "a", command: true, shift: true) == nil)
+        #expect(CourseLessonsKeyboard.command(key: "d", command: true, shift: false, option: true) == nil)
+    }
+
+    /// The menu commands reach the course page: each maps to its lesson command, and the policy
+    /// enables them only where something answers (a course page with Recordings; the selection
+    /// ones with lessons selected; never the player window's). Guards against an advertised
+    /// «Seleziona tutte» or «Segna come fatta» that does nothing.
+    @Test func menuCommandsAreWiredOnlyOnTheCoursePage() {
+        #expect(ShellCommandCenter.lessonCommand(.selectAllToWatch) == .selectAllToDo)
+        #expect(ShellCommandCenter.lessonCommand(.deselect) == .deselect)
+        #expect(ShellCommandCenter.lessonCommand(.markDone) == .markDone)
+        #expect(ShellCommandCenter.lessonCommand(.addToWatchlist) == .addToWatchlist)
+        #expect(ShellCommandCenter.lessonCommand(.lessonsToWatch) == .showToDo)
+        #expect(ShellCommandCenter.lessonCommand(.lessonsAll) == .showAll)
+        #expect(ShellCommandCenter.lessonCommand(.home) == nil)
+        var context = MenuCommandContext(hasWindow: true, page: .course(1), showsRecordings: true)
+        for command: ShellCommand in [.selectAllToWatch, .lessonsToWatch, .lessonsAll] { #expect(MenuCommandPolicy.isEnabled(command, in: context)) }
+        for command: ShellCommand in [.deselect, .markDone, .addToWatchlist] { #expect(!MenuCommandPolicy.isEnabled(command, in: context), "nothing selected") }
+        context.lessonsSelected = 2
+        for command: ShellCommand in [.deselect, .markDone, .addToWatchlist] { #expect(MenuCommandPolicy.isEnabled(command, in: context)) }
+        context.keyWindow = .player
+        #expect(!MenuCommandPolicy.isEnabled(.deselect, in: context))
+        var home = context
+        home.keyWindow = .main
+        home.page = .home
+        for command: ShellCommand in [.selectAllToWatch, .deselect, .markDone, .lessonsAll] { #expect(!MenuCommandPolicy.isEnabled(command, in: home)) }
+    }
+
+    // MARK: Sign-in banner
+
+    /// The sign-in strip shows whenever the session is missing or being restored, whatever the
+    /// pane holds (cached rows, an all-done cover), except where the pane's own full-size
+    /// invitation already carries the button. Guards against a signed-out course with cached
+    /// lessons offering no way to sign in.
+    @Test func signInBannerShowsWithCachedRows() {
+        #expect(CourseLessonsModel.showsSignInBanner(access: .needsSignIn(nil), fullState: nil))
+        #expect(CourseLessonsModel.showsSignInBanner(access: .signingIn, fullState: nil))
+        #expect(CourseLessonsModel.showsSignInBanner(access: .needsSignIn(nil), fullState: .emptyArchive))
+        #expect(!CourseLessonsModel.showsSignInBanner(access: .needsSignIn(nil), fullState: .signIn))
+        #expect(!CourseLessonsModel.showsSignInBanner(access: .signingIn, fullState: .signingIn))
+        #expect(!CourseLessonsModel.showsSignInBanner(access: .ready, fullState: nil))
+        #expect(!CourseLessonsModel.showsSignInBanner(access: .off, fullState: nil))
+    }
 }

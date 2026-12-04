@@ -319,7 +319,7 @@ import Testing
             (".cbtn.gl", ComponentMetrics.coverGhostPadding), (".mk", ComponentMetrics.markPadding),
             (".mk.undo", ComponentMetrics.undoPadding), (".toast", ComponentMetrics.toastPadding),
             (".alert", ComponentMetrics.alertPadding), (".kbs", ComponentMetrics.keySheetPadding),
-            (".mi", ComponentMetrics.menuItemPadding)
+            (".mi", ComponentMetrics.menuItemPadding), (".content", ComponentMetrics.contentPadding)
         ]
         for (selector, actual) in checks {
             let raw = try #require(Self.css.value(selector, "padding"))

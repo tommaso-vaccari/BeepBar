@@ -481,7 +481,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // window that is not yet key keeps "Untitled"), so the first title is set here, the same
         // one the shell computes. The app name is never the title: the page's is.
         let page = ShellPage.shown(router.page, syncedCourseIDs: authentication.enabledCourseIDs, showsRecordings: authentication.recordings.isEnabled)
-        let courseName: String? = if case .course(let id) = page { authentication.courses.first { $0.id == id }?.displayName } else { nil }
+        let courseName: String? = if case .course(let id) = page { authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) } } else { nil }
         window.title = ShellRouter.windowTitle(page: page, courseName: courseName, needsOnboarding: authentication.needsOnboarding)
         return window
     }

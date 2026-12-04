@@ -1174,7 +1174,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func loadShellPreviewSample() {
         courses = ShellPreview.courses
         enabledCourseIDs = Set(ShellPreview.courses.prefix(5).map(\.id))
-        courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, $0.displayName) })
+        // The board's folders, «~/Documents/Polimi/NAML»: a path under the home folder that is only
+        // written on screen, never created or read, so no machine path (a temporary folder) ends
+        // up in a committed screenshot.
+        rootURL = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Documents/Polimi", directoryHint: .isDirectory)
+        courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, CourseAbbreviation.make($0.displayName)) })
         hasStoredCredential = true
         accountState = .connected
         setSyncState(.synced(ShellPreview.lastSync))

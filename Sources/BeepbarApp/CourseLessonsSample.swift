@@ -94,7 +94,7 @@ import Observation
         let list = recordings[courseID] ?? []
         func recording(_ id: String) -> RecmanRecording? { list.first { $0.id == id } }
         return CourseLessonsSource(
-            snapshot: { [self] _ in
+            snapshot: { [self] _, _ in
                 let numbers = RecmanPresentation.numbers(list)
                 let lessons = list.map { recording -> CourseLesson in
                     let done = doneState[recording.id] == true

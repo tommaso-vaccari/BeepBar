@@ -78,7 +78,7 @@ struct BeepbarShellView: View {
 
     private var courseName: String? {
         guard case .course(let id) = shownPage else { return nil }
-        return authentication.courses.first { $0.id == id }?.displayName
+        return authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) }
     }
 
     // MARK: Detail
@@ -116,20 +116,20 @@ struct BeepbarShellView: View {
     }
 
     /// The window subtitle the shell sets, or `nil` where the hosted page sets its own: today's
-    /// Recordings page (Watchlist, a course's lessons) publishes the course summary («2026 / 27 ·
-    /// … registrazioni …») and an outer subtitle, even an empty one, would hide it.
+    /// Recordings page (the Watchlist) publishes the course summary («2026 / 27 · … registrazioni
+    /// …») and an outer subtitle, even an empty one, would hide it.
     private var subtitle: String? {
         switch shownPage {
         case .watchlist: return nil
-        case .course where showsRecordings: return nil
         case .home:
             return ShellSubtitle.home(date: Date(), lessonsToWatch: lessonsToWatch, newFiles: authentication.lastSyncSummary?.added ?? 0,
                                       locale: BeepbarStyle.locale, calendar: .current)
         case .news:
             return ShellSubtitle.activity(changes: ActivityTableModel.changeCount(authentication.lastSyncSummary),
                                           pending: ShellLiveState.pendingChoices(authentication))
+        // The title is the course's short name, the subtitle its full name (the board's).
         case .course(let id):
-            return CourseAbbreviation.make(authentication.courses.first { $0.id == id }?.displayName ?? "")
+            return authentication.courses.first { $0.id == id }?.displayName ?? ""
         default: return ""
         }
     }
@@ -176,6 +176,16 @@ struct BeepbarShellView: View {
                 .disabled(!router.canGoForward)
                 .help(tr("Avanti", "Forward"))
                 .accessibilityLabel(tr("Avanti", "Forward"))
+        }
+        // The course page's own actions (the board's «Organizza», folder and «…», issue #339).
+        if case .course(let id) = shownPage {
+            ToolbarItem(placement: .primaryAction) {
+                CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id, organize: { perform(.organizeFolders) },
+                                     openFolder: { perform(.openFolder) })
+            }
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
         }
         ToolbarItem(placement: .primaryAction) {
             let presentation = presentation

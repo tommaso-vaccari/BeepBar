@@ -60,6 +60,49 @@ nonisolated enum CourseLessonFilter: String, CaseIterable, Equatable {
     case all
 }
 
+/// The date order the student chose from the list's header menu (today's Date column, which
+/// toggles). `nil` is the page's own default: «Da fare» oldest first, so the next lesson is at
+/// the top, «Tutte» newest first as the old table was.
+nonisolated enum CourseLessonSort: Equatable {
+    case newestFirst, oldestFirst
+
+    /// The direction the list takes for `filter` while the student has not chosen one.
+    static func isDescending(_ sort: CourseLessonSort?, filter: CourseLessonFilter) -> Bool {
+        switch sort {
+        case .newestFirst?: true
+        case .oldestFirst?: false
+        case nil: filter == .all
+        }
+    }
+}
+
+/// A lesson command from the app menu (Modifica, Vista, Lezione) to the open course page, which
+/// owns the selection and the filter. The router carries it; the page runs it and clears it.
+nonisolated enum CourseLessonCommand: Equatable {
+    case selectAllToDo, deselect, markDone, addToWatchlist, showToDo, showAll
+}
+
+/// The list's own keys, as pure functions over the rows drawn so they are tested (as the
+/// Watchlist's).
+nonisolated enum CourseLessonsKeyboard {
+    enum Step { case up, down }
+
+    /// The row selected after an arrow key. Nothing selected: down picks the first, up the last;
+    /// several selected count as none. The ends stop, they do not wrap.
+    static func move(_ selection: Set<String>, _ step: Step, in ids: [String]) -> String? {
+        guard !ids.isEmpty else { return nil }
+        guard selection.count == 1, let current = selection.first, let index = ids.firstIndex(of: current) else {
+            return step == .down ? ids.first : ids.last
+        }
+        return ids[min(max(index + (step == .down ? 1 : -1), 0), ids.count - 1)]
+    }
+
+    /// What Return plays: the only selected lesson, if it is drawn.
+    static func playTarget(_ selection: Set<String>, in ids: [String]) -> String? {
+        selection.count == 1 ? selection.first.flatMap { ids.contains($0) ? $0 : nil } : nil
+    }
+}
+
 /// One week of the list (`.grp`).
 nonisolated struct CourseWeek: Equatable, Identifiable {
     /// The week's Monday, as seconds since the reference date.
@@ -95,8 +138,8 @@ nonisolated struct CourseLessonsModel: Equatable {
 
     /// `lessons` in any order. `query` is the search field's text; `pinned` are the lessons whose
     /// state the student changed in this visit, kept in «Da fare» so a tick does not make the row
-    /// vanish under the pointer (the prototype keeps them too).
-    static func make(lessons: [CourseLesson], filter: CourseLessonFilter, query: String = "", pinned: Set<String> = [],
+    /// vanish under the pointer (the prototype keeps them too). `sort` is the student's choice of date order, `nil` the filter's default.
+    static func make(lessons: [CourseLesson], filter: CourseLessonFilter, query: String = "", pinned: Set<String> = [], sort: CourseLessonSort? = nil,
                      hueIndex: Int, calendar: Calendar, locale: Locale) -> CourseLessonsModel {
         let ordered = lessons.sorted { ($0.date, $0.number ?? 0, $0.id) < ($1.date, $1.number ?? 0, $1.id) }
         let known = ordered.allSatisfy(\.known)
@@ -107,7 +150,7 @@ nonisolated struct CourseLessonsModel: Equatable {
             let passes = filter == .all || !(lesson.known && lesson.isDone) || pinned.contains(lesson.id)
             return passes && (needle.isEmpty || lesson.searchKeys.contains { $0.localizedStandardContains(needle) })
         }
-        if filter == .all { shown.reverse() }
+        if CourseLessonSort.isDescending(sort, filter: filter) { shown.reverse() }
         var weeks: [CourseWeek] = []
         var lines: [[CourseLesson]] = []
         for lesson in shown {
@@ -246,5 +289,38 @@ nonisolated enum CourseLessonsFormat {
             isDone: lesson.known && lesson.isDone, isNew: lesson.isNew, progress: lesson.isStarted ? lesson.fraction : nil, meta: meta(lesson),
             isInWatchlist: lesson.inWatchlist, checkboxVisible: lesson.known, checkboxEnabled: lesson.known && lesson.canEdit,
             playEnabled: lesson.canPlay, isOpening: lesson.isOpening)
+    }
+}
+
+extension CourseLessonsKeyboard {
+    /// The command a key press runs while the list has focus: ⌘A selects the lessons to do, ⌘D
+    /// adds the selection to the Watchlist, ⇧F marks it done. Handled by the list, not bound to
+    /// the window: an invisible window-wide ⇧F would swallow a capital F typed in the search
+    /// field. `key` is the typed character, either case.
+    static func command(key: String, command: Bool, shift: Bool, option: Bool = false, control: Bool = false) -> CourseLessonCommand? {
+        guard !option, !control else { return nil }
+        switch (key.lowercased(), command, shift) {
+        case ("a", true, false): return .selectAllToDo
+        case ("d", true, false): return .addToWatchlist
+        case ("f", false, true): return .markDone
+        default: return nil
+        }
+    }
+}
+
+extension CourseLessonsModel {
+    /// The slim sign-in strip above the list: shown whenever the Polimi session is missing or
+    /// being restored, with cached rows (the old page's strip over a saved list), without them, and
+    /// on a cover with nothing to play. Not when the pane's full-size state already is the
+    /// invitation, which carries the same button.
+    static func showsSignInBanner(access: RecordingsAccess, fullState: RecordingsPresentation.ArchivePart?) -> Bool {
+        switch access {
+        case .off, .ready: return false
+        case .signingIn, .needsSignIn:
+            switch fullState {
+            case .signIn?, .signingIn?: return false
+            default: return true
+            }
+        }
     }
 }

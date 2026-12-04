@@ -328,8 +328,10 @@ struct MenuCommandContext: Equatable {
     var fileSelected = false
     /// The file selected in Novità, the one «Apri» and «Mostra nel Finder» act on.
     var selectedFile: ShellSelectedFile?
-    /// Set by slice 3b: lessons selected in a course.
+    /// Lessons selected on the open course page (slice 3b).
     var lessonsSelected = 0
+    /// The course page lists every lesson («Tutte») rather than «Da fare».
+    var lessonsShowAll = false
     var canGoBack = false
     var language: AppLanguage = .current
 
@@ -363,8 +365,22 @@ enum MenuCommandPolicy {
     /// - File commands need a selected file, lesson filters a course page.
     /// - A command owned by a slice not landed yet (`ShellCommand.owner`) is disabled whatever
     ///   the context, unless `wired` says otherwise (tests check the conditions that way).
+    /// Whether `command` has an action behind it now. A command without an owner always has; the
+    /// lesson commands of the course page (slice 3b) have one while that page is open, and
+    /// «Segna come fatta» and «Aggiungi alla watchlist» only for the lessons selected there, as
+    /// the player's own versions belong to slice 3d. Anything else owned by a later slice is not.
+    nonisolated static func isWired(_ command: ShellCommand, in context: MenuCommandContext) -> Bool {
+        if command.owner == nil { return true }
+        guard case .course? = context.page, context.hasWindow, context.showsRecordings, context.keyWindow != .player else { return false }
+        switch command {
+        case .selectAllToWatch, .lessonsToWatch, .lessonsAll: return true
+        case .deselect, .markDone, .addToWatchlist: return context.lessonsSelected > 0
+        default: return false
+        }
+    }
+
     nonisolated static func isEnabled(_ command: ShellCommand, in context: MenuCommandContext, assumeWired: Bool = false) -> Bool {
-        if command.owner != nil && !assumeWired { return false }
+        if !assumeWired && !isWired(command, in: context) { return false }
         let navigable = !context.needsOnboarding
         let onCourse: Bool = if case .course? = context.page { true } else { false }
         let playerKey = context.isPlayerOpen && context.keyWindow == .player
@@ -489,7 +505,7 @@ enum ShellMenuCatalog {
             }
             if onCourse != nil {
                 entries += [sep(), .header(tr("Lezioni", "Lessons")),
-                            item(.lessonsToWatch, tr("Da fare", "To Do"), checked: true), item(.lessonsAll, tr("Tutte", "All")),
+                            item(.lessonsToWatch, tr("Da fare", "To Do"), checked: !context.lessonsShowAll), item(.lessonsAll, tr("Tutte", "All"), checked: context.lessonsShowAll),
                             .header(tr("Materiali", "Materials")),
                             item(.materialsAll, tr("Tutti", "All"), checked: true), item(.materialsNew, tr("Nuovi", "New")), item(.materialsMine, tr("Tuoi", "Yours")),
                             item(.toggleExcluded, tr("Mostra i file esclusi", "Show Excluded Files"))]
@@ -595,6 +611,8 @@ enum ShellMenuCatalog {
             showsRecordings: showsRecordings, canAddWebexLesson: recordings?.canAddManualLesson ?? false,
             isPlayerOpen: recordings?.isPlayerOpen ?? false, keyWindow: keyWindow,
             fileSelected: selectedFile != nil, selectedFile: selectedFile,
+            lessonsSelected: page.map { if case .course = $0 { router.lessonSelectionCount } else { 0 } } ?? 0,
+            lessonsShowAll: router.lessonsShowAll,
             canGoBack: router.canGoBack, language: authentication.language
         )
     }
@@ -664,9 +682,26 @@ enum ShellMenuCatalog {
         case .releaseNotes: NSWorkspace.shared.open(BeepbarLinks.releaseNotes)
         case .reportProblem: NSWorkspace.shared.open(BeepbarLinks.reportProblem)
         case .back: window.goBack(authentication)
+        // The open course page owns the selection and the filter: the router hands it the command.
+        case .selectAllToWatch, .deselect, .markDone, .addToWatchlist, .lessonsToWatch, .lessonsAll:
+            window.router.lessonCommand = Self.lessonCommand(command)
         default: pendingSliceAction(command)
         }
         return nil
+    }
+
+    /// The course page's command behind a menu command; nil for any other. Pure, so the mapping
+    /// is tested without a window.
+    nonisolated static func lessonCommand(_ command: ShellCommand) -> CourseLessonCommand? {
+        switch command {
+        case .selectAllToWatch: .selectAllToDo
+        case .deselect: .deselect
+        case .markDone: .markDone
+        case .addToWatchlist: .addToWatchlist
+        case .lessonsToWatch: .showToDo
+        case .lessonsAll: .showAll
+        default: nil
+        }
     }
 
     /// The call «Apri con l'app predefinita» and «Mostra nel Finder» make for the selected file:

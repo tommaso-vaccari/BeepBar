@@ -26,7 +26,9 @@ struct CourseLessonsSnapshot {
 /// What the pane does with a lesson, by its id. The live implementation is one controller call
 /// each (`CourseLessonsLive.source`); the harness's sample changes its own in-memory state.
 @MainActor struct CourseLessonsSource {
-    var snapshot: (_ query: String) -> CourseLessonsSnapshot
+    /// `values` are the watch values the page was built with (`WatchProgressReader`), so a
+    /// playback tick or a pending save redraws it; nil reads the model's current ones.
+    var snapshot: (_ query: String, _ values: RecordingsPresentation.WatchValues?) -> CourseLessonsSnapshot
     var play: (String) -> Void
     var setDone: (String, Bool) -> Void
     var toggleWatchlist: (String) -> Void
@@ -70,6 +72,12 @@ struct CourseLessonsSnapshot {
         return (archive.filter { RecmanPresentation.matches($0, query: query) }.count, manual.filter { RecmanPresentation.matches($0, query: query) }.count)
     }
 
+    /// The course as the sidebar lists it (its archive key and name), or nil.
+    static func entry(_ authentication: WeBeepAuthenticationController, courseID: Int64) -> RecmanCourseSidebar.Entry? {
+        RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders))
+            .searchable.first { $0.course.id == courseID }
+    }
+
     static func source(authentication: WeBeepAuthenticationController, recordings: RecordingsController, courseID: Int64, name: String,
                        key: RecmanCourseKey?, bulkCache: RecordingsPresentation.BulkActionCache) -> CourseLessonsSource {
         var byID: [String: RecmanRecording] {
@@ -82,11 +90,11 @@ struct CourseLessonsSnapshot {
             })
         }
         return CourseLessonsSource(
-            snapshot: { query in
+            snapshot: { query, observed in
                 let listing = key.flatMap { recordings.listing(for: $0) }
                 let archive = listing?.recordings ?? []
                 let manual = recordings.manualLessons.recordings(courseID: courseID)
-                let values = RecordingsPresentation.WatchValues(recordings.watchProgress, canEdit: recordings.canEditProgress)
+                let values = observed ?? RecordingsPresentation.WatchValues(recordings.watchProgress, canEdit: recordings.canEditProgress)
                 let shown = shownCounts(archive: archive, manual: manual, query: query)
                 let part = RecordingsPresentation.archivePart(
                     hasKey: key != nil,

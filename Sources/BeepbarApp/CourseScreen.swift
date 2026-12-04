@@ -27,7 +27,7 @@ struct CourseScreen: View {
 
     var body: some View {
         if recordings.isEnabled {
-            CourseLessonsScreen(authentication: authentication, recordings: recordings, link: link, courseID: courseID,
+            CourseLessonsScreen(authentication: authentication, recordings: recordings, router: router, link: link, courseID: courseID,
                                 materials: { CourseMaterialsScreen(authentication: authentication, router: router, courseID: courseID) },
                                 sampleSource: sampleSource)
                 // A new course starts with its own selection, filter and pinned rows.

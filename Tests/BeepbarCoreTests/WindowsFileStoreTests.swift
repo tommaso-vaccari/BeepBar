@@ -159,15 +159,20 @@ struct WindowsFileStoreTests {
         var closed = false
         defer { if !closed { CloseHandle(lock) } }
 
+        // Foundation's fileExists opens the file, which the exclusive lock refuses, so presence
+        // is read from the directory entry's attributes instead.
+        let heldExists = {
+            wide.withUnsafeBufferPointer { GetFileAttributesW($0.baseAddress) } != DWORD.max
+        }
         try await store.sweepUnreferencedStages(referencedPaths: [])
         #expect(try await store.stagedArtifact(at: stale.relativePath) == nil)
-        #expect(fm.fileExists(atPath: staging.appendingPathComponent(held.name).path))
+        #expect(heldExists())
         #expect(fm.fileExists(atPath: folder.path))
 
         CloseHandle(lock)
         closed = true
         try await store.sweepUnreferencedStages(referencedPaths: [])
-        #expect(!fm.fileExists(atPath: staging.appendingPathComponent(held.name).path))
+        #expect(!heldExists())
         #expect(fm.fileExists(atPath: folder.path))
     }
 

@@ -38,5 +38,7 @@ int32_t beepbar_ntfs_read(void *handle, void *buffer, uint32_t capacity);
 int32_t beepbar_ntfs_append(void *handle, const void *buffer, uint32_t capacity);
 int32_t beepbar_ntfs_flush(void *handle);
 int32_t beepbar_ntfs_delete(void *handle);
+int32_t beepbar_ntfs_download_descriptor(void *handle);
+int64_t beepbar_ntfs_size(void *handle);
 
 #endif

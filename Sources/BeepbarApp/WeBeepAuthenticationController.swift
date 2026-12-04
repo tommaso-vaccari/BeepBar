@@ -1024,6 +1024,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         if Self.isUIPreview {
             needsOnboarding = false
+            // The new shell's harness (issue #337): the prototype's five courses plus two not synced.
+            if ProcessInfo.processInfo.arguments.contains("--shell-preview") {
+                rootURL = FileManager.default.temporaryDirectory
+                loadShellPreviewSample()
+                return
+            }
             // Real Polimi course names ("058167 - NAME [2026-27]", one per line) can be passed in
             // BEEPBAR_PREVIEW_COURSES to try Recordings against the real archive: the mock names
             // carry no code or year, so they have no recordings.
@@ -1162,6 +1168,19 @@ enum MaterialsRunEnd: Equatable, Sendable {
         syncTask = task
     }
 
+    /// The prototype's sample (NAML, AMSC, PC, NMPDE, QP synced; two not; last sync at 10:42), for
+    /// the `--shell-preview` harness and the Xcode `#Preview`s of the boards (#337). Call it only on
+    /// an isolated controller (`--ui-preview` or `init(testRootURL:)`): it sets state, saves nothing.
+    func loadShellPreviewSample() {
+        courses = ShellPreview.courses
+        enabledCourseIDs = Set(ShellPreview.courses.prefix(5).map(\.id))
+        courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, $0.displayName) })
+        hasStoredCredential = true
+        accountState = .connected
+        setSyncState(.synced(ShellPreview.lastSync))
+        remoteChanges = ShellPreview.pendingChanges
+    }
+
     func setSyncStateForTesting(_ state: AppSyncState) {
         setSyncState(state)
     }
@@ -1175,6 +1194,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         self.courses = courses
         courseListFreshness = courses.isEmpty ? .unknown : .current
     }
+
+    /// Which courses are synced, for tests that need a long sidebar (#337).
+    func setEnabledCourseIDsForTesting(_ ids: Set<Int64>) { enabledCourseIDs = ids }
 
     /// Stands for the lists Activity would load from the database, so a hosted page
     /// can be shown (and its buttons pressed) without staging real conflicting files.
@@ -1934,7 +1956,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
         if let showRecordingsPageForTesting { showRecordingsPageForTesting(courseID); return }
 #endif
-        ConfigurationWindowController.shared.show(self, page: .recordings)
+        ConfigurationWindowController.shared.show(self, route: .recordings)
     }
 
     /// `onMenuPlayNeedsPage` hands over an archive key: the synced course with that key that the
@@ -1949,7 +1971,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
         if let showRecordingsPageForTesting { showRecordingsPageForTesting(nil); return }
 #endif
-        ConfigurationWindowController.shared.show(self, page: .recordings)
+        ConfigurationWindowController.shared.show(self, route: .recordings)
     }
 
     /// One short line for the status menu; the full sentences live in the window.
@@ -2175,11 +2197,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func performMenuBarAction() {
         switch menuBarAction {
         case .cancelSync: cancelSynchronization()
-        case .openConflicts: ConfigurationWindowController.shared.show(self, page: .resolveActivity)
+        case .openConflicts: ConfigurationWindowController.shared.show(self, route: .resolve)
         case .signIn: startLogin()
         case .retryCredentialStorage: validateConnection()
         case .retryRecovery: retryRecovery()
-        case .openSettings: ConfigurationWindowController.shared.show(self, page: .settings, section: .general)
+        case .openSettings: ConfigurationWindowController.shared.show(self, route: .settings(.general))
         case .synchronize: synchronizeNow()
         }
     }

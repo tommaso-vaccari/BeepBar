@@ -19,7 +19,7 @@ struct UIFixtureScenario: Equatable {
     var recordingsCount: Int { name == "recordings-5000" ? 5_000 : name == "recordings-1000" ? 1_000 : 0 }
     var cycles: Int { name == "memory-cycles" ? 10 : ["launch-warm", "reopen-sync"].contains(name) ? 2 : 1 }
     var idleSeconds: Int { name == "idle" ? 1_800 : 0 }
-    var page: ShellPage { activityCount > 0 ? .activity : recordingsCount > 0 ? .recordings : .home }
+    var page: ShellPage { activityCount > 0 ? .news : recordingsCount > 0 ? .watchlist : .home }
     var requiredContent: UIContentKind { activityCount > 0 ? .expandedActivity : recordingsCount > 0 ? .recordings : .courses }
 
     init(arguments: [String]) throws {
@@ -492,7 +492,7 @@ struct UIFixtureReport: Encodable {
         generation += 1
         let generation = generation
         timing = UIFixtureWindowTiming(); contentMilliseconds = [:]; timedOut = false
-        let router = ShellRouter(); router.page = scenario.page; self.router = router
+        let router = ShellRouter(); router.go(scenario.page); self.router = router
         openedAt = DispatchTime.now().uptimeNanoseconds
         PerformanceTrace.shared.event("ui.fixtureOpen", category: .ui)
         // The immutable fixture is automated: disabling controls prevents a user click/shortcut

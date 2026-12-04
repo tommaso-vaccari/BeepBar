@@ -655,7 +655,7 @@ struct CourseRecordings: View {
     let refresh: () -> Void
     @State private var addingLesson = false
     @State private var addingOwner: Int?
-    @State private var query = ""
+    @ShellSearchQuery private var query
     @State private var selection: String?
     /// The Date column's sort: newest first until the student clicks the header. Only its
     /// direction is used (`RecordingsPresentation.courseTableSections`), and it is part of the
@@ -719,16 +719,16 @@ struct CourseRecordings: View {
             pageContent.navigationSubtitle(line)
         }
         .navigationTitle(name)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                addLessonButton
-                refreshButton
-                if let key {
-                    bulkMenu(key)
-                }
+        // In the page, not the window toolbar: the shell's toolbar is the window's only one
+        // (`PageActionBar`, issue #337).
+        .pageActions {
+            addLessonButton
+            refreshButton
+            if let key {
+                bulkMenu(key)
             }
         }
-        .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni", "Search lessons"))
+        .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni", "Search lessons"), isShown: !_query.isShared))
 #if DEBUG
         .onAppear { RecordingsPageProbes.beginCourseManualLesson = beginManualLesson }
         .onDisappear { RecordingsPageProbes.beginCourseManualLesson = nil }
@@ -1035,7 +1035,7 @@ private struct WatchlistRecordings: View {
     let courses: [RemoteCourseSummary]
     let currentCourses: () -> [RemoteCourseSummary]
     let refresh: () -> Void
-    @State private var query = ""
+    @ShellSearchQuery private var query
     @State private var selection: String?
     /// The Date column's sort: newest first until the student clicks the header; only its direction
     /// is used, inside the layout cache's key (see `CourseRecordings.sortOrder`).
@@ -1163,8 +1163,9 @@ private struct WatchlistRecordings: View {
         }
         .navigationTitle(tr("Watchlist", "Watchlist"))
         .navigationSubtitle(tr("Le lezioni che hai scelto, da tutti i corsi", "Lessons you picked, from all your courses"))
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+        // In the page, not the window toolbar (`PageActionBar`, issue #337).
+        .pageActions {
+            Group {
                 Button(action: beginManualLesson) { Image(systemName: "plus") }
                     .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
                     .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
@@ -1190,7 +1191,7 @@ private struct WatchlistRecordings: View {
         }
         // Outside `#if DEBUG`: the Watchlist's search is a product feature, only the probes are
         // debug-only (a release build once shipped without it).
-        .searchable(text: $query, placement: .toolbar, prompt: tr("Cerca lezioni o corsi", "Search lessons or courses"))
+        .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni o corsi", "Search lessons or courses"), isShown: !_query.isShared))
 #if DEBUG
         .onAppear { RecordingsPageProbes.beginManualLesson = beginManualLesson }
         .onDisappear { RecordingsPageProbes.beginManualLesson = nil }

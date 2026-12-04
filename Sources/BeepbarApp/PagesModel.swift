@@ -390,6 +390,23 @@ enum ActivityTableModel {
 
 /// The subtitle under each library page's title in the window toolbar.
 enum ShellSubtitle {
+    /// Home's subtitle (mockup `.ttl small`): «mercoledì 2 dicembre · 27 lezioni da guardare ·
+    /// 5 file nuovi». The lessons part only when it is known (Recordings on and its summaries
+    /// read), the files part only when the last sync brought any: the line never claims a zero
+    /// it has not counted.
+    nonisolated static func home(date: Date, lessonsToWatch: Int?, newFiles: Int, locale: Locale, calendar: Calendar) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        style = style.weekday(.wide).day().month(.wide)
+        var parts = [date.formatted(style)]
+        if let lessonsToWatch, lessonsToWatch > 0 {
+            parts.append(tr("\(italianCount(lessonsToWatch, "lezione", "lezioni")) da guardare", "\(englishCount(lessonsToWatch, "lesson", "lessons")) to watch"))
+        }
+        if newFiles > 0 {
+            parts.append(tr("\(italianCount(newFiles, "file nuovo", "file nuovi"))", "\(englishCount(newFiles, "new file", "new files"))"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     nonisolated static func activity(changes: Int, pending: Int) -> String {
         let lastSync = changes == 0 ? "" : tr(
             "\(italianCount(changes, "modifica", "modifiche")) nell’ultima sincronizzazione",

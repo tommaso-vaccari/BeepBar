@@ -13,7 +13,7 @@ import BeepbarCore
 /// so only AppKit-backed controls are clicked here.
 @MainActor @Suite(.serialized) struct SearchFieldFocusTests {
     /// Opening the window leaves the window itself first responder, not SwiftUI's key view proxy,
-    /// which hands focus to "Cerca corsi" once the window is key. Guards `initialFirstResponder`;
+    /// which hands focus to «Cerca» once the window is key. Guards `initialFirstResponder`;
     /// what a key window then does with the proxy can't be shown here (see the suite comment).
     @Test func openingTheWindowLeavesTheFocusToTheWindow() throws {
         let page = try OpenPage()
@@ -23,7 +23,7 @@ import BeepbarCore
         #expect(!ConfigurationWindow.isEditingText(firstResponder: page.window.firstResponder))
         #expect(!(page.window.firstResponder is NSTextField))
         #expect(!page.searchIsFocused)
-        #expect(page.searchField.placeholderString == "Cerca corsi")
+        #expect(page.searchField.placeholderString == "Cerca")
     }
 
     /// Clicking a course row (not a control on it) takes the cursor out of the field and changes
@@ -97,16 +97,34 @@ import BeepbarCore
     /// press. That is the system field's behavior when the window isn't key, which is how tests
     /// run it (a key window may differ: not verifiable here); the old page field kept the cursor
     /// after the first press.
-    @Test func escapeClearsTheQueryThenLetsGo() throws {
+    @Test func escapeClearsTheQueryThenLetsGo() async throws {
         let page = try OpenPage()
         defer { page.close() }
         page.clickSearchField()
         page.press("c", keyCode: 8)
         #expect(page.eventually { page.searchField.stringValue == "c" }, "precondition: typing reaches the field")
+        #expect(await page.queryBecomes("c"), "precondition: the typed text reaches the router's query")
         page.press("\u{1b}", keyCode: 53)
         #expect(page.eventually { page.searchField.stringValue.isEmpty })
+        // The query the pages filter by, not only the field's text (Codex review of wave 2, P2):
+        // a cleared field with a stale query would leave the sidebar and tables filtered.
+        #expect(await page.queryBecomes(""), "Esc must clear the router's query, it is \"\(page.router.searchQuery)\"")
         // Pinned as observed: one Esc does both (clears and lets go). A second press is not needed.
         #expect(page.eventually { !page.searchIsFocused }, "one Esc must release the field")
+    }
+
+    /// ⌘F's window half (`ConfigurationWindowController.focusSearchField`, which the command runs
+    /// after opening the window) puts the cursor in the toolbar's field from anywhere, and typing then
+    /// reaches the router's query (Esc is `escapeClearsTheQueryThenLetsGo`). The shortcut itself is `ShellCommand.search`
+    /// (⌘F, checked in `ShellCommandsTests`); a menu key equivalent can't be sent to a test window.
+    @Test func commandFFocusesTheFieldAndTypingFillsTheQuery() async throws {
+        let page = try OpenPage()
+        defer { page.close() }
+        #expect(!page.searchIsFocused, "precondition: the field starts without the cursor")
+        #expect(ConfigurationWindowController.focusSearchField(in: page.window))
+        #expect(page.eventually { page.searchIsFocused }, "⌘F must give the field the cursor")
+        page.press("c", keyCode: 8)
+        #expect(await page.queryBecomes("c"), "typing after ⌘F fills the router's query")
     }
 
     /// The decision on its own, including the cases the page doesn't reach: with no editing going
@@ -134,6 +152,8 @@ import BeepbarCore
     let authentication: WeBeepAuthenticationController
     let window: ConfigurationWindow
     let searchField: NSTextField
+    /// The router the window was built with: its `searchQuery` is what the toolbar field edits.
+    let router = ShellRouter()
     private let root: URL
 
     init() throws {
@@ -146,7 +166,7 @@ import BeepbarCore
         authentication.setCoursesForTesting((1...12).map { index in
             RemoteCourseSummary(id: Int64(index), shortName: "\(index)", displayName: "Corso \(index)", isVisible: true, startDate: nil, endDate: nil)
         })
-        window = ConfigurationWindowController.makeWindow(authentication: authentication, router: ShellRouter())
+        window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
         window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
         var found: NSTextField?
@@ -175,6 +195,17 @@ import BeepbarCore
     /// The view a click at `point` lands on, as `ConfigurationWindow` sees it.
     func hitView(at point: NSPoint) -> NSView? { window.hitView(at: point) }
 
+    /// Waits for the router's query to equal `expected`. The field reports its text through a
+    /// `Task { @MainActor }` hop, which only runs while the test suspends, so this awaits instead
+    /// of spinning the run loop.
+    func queryBecomes(_ expected: String) async -> Bool {
+        for _ in 0..<200 {
+            if router.searchQuery == expected { return true }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return router.searchQuery == expected
+    }
+
     /// Waits for SwiftUI to apply a change instead of trusting a fixed delay on a slow CI machine.
     func eventually(_ condition: () -> Bool) -> Bool {
         Self.settle(until: condition)
@@ -195,9 +226,18 @@ import BeepbarCore
         return NSPoint(x: contentBounds.midX, y: contentBounds.midY)
     }
 
-    /// The empty space between "Corsi" and the search field.
+    /// The empty space between the title and the toolbar's controls. Since wave 2 the sync
+    /// control and the keyboard button sit left of the field (#337), so the first blank point is
+    /// found by scanning left from the field instead of at a fixed offset.
     var headerBlankPoint: NSPoint {
         let field = searchField.convert(searchField.bounds, to: nil)
+        var x = field.minX - 8
+        while x > 0 {
+            let point = NSPoint(x: x, y: field.midY)
+            if let hit = hitView(at: point), hit.enclosingScrollView == nil, !(hit is NSControl), !(hit is NSText),
+               !String(describing: type(of: hit)).contains("Button") { return point }
+            x -= 4
+        }
         return NSPoint(x: field.minX - 60, y: field.midY)
     }
 

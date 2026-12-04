@@ -1,18 +1,10 @@
 import SwiftUI
 import BeepbarCore
 
-/// Title and icon when the toolbar has room, the icon alone otherwise. The title stays the
-/// button's accessibility label either way (`.iconOnly` keeps it), and each button keeps its help.
-private struct ToolbarLabelStyle: LabelStyle {
-    let showsTitle: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        if showsTitle { Label(configuration).labelStyle(.titleAndIcon) } else { Label(configuration).labelStyle(.iconOnly) }
-    }
-}
-
 /// The Courses page: a native table of the courses, split into the ones that sync and the ones
-/// that do not. Title, subtitle, the automatic-sync menu, Sync Now, refresh and search live in the
-/// window's toolbar (the shell sets the title and subtitle).
+/// that do not. The shell's toolbar holds the title, subtitle, Sync Now (or Stop) and search; the
+/// page's own actions (the automatic-sync menu, «Accedi» when signed out, refresh) sit in the
+/// `PageActionBar` above the table (issue #337: the shell's toolbar is the window's only one).
 ///
 /// Observation: this page observes the controller, as the hero card did, and nothing finer. The
 /// sync progress is observed only by `SyncProgressLine`, so a progress tick re-renders that line
@@ -28,33 +20,15 @@ struct HomePage: View {
         return .none
     }
     @ObservedObject var authentication: WeBeepAuthenticationController
-    let open: (ShellPage) -> Void
+    let open: (ShellRoute) -> Void
     @State private var organizingCourse: RemoteCourseSummary?
     @State private var editingCourseID: Int64?
-    @State private var query = ""
+    /// The shell's toolbar field when the shell provides one (`ShellSearchQuery`), else its own.
+    @ShellSearchQuery private var query
     @State private var selection = Set<Int64>()
     @State private var notSyncingExpanded = false
     @State private var showAbandonConfirmation = false
     @State private var sectionsCache = DerivedValueCache<SectionInputs, CourseTableSections>()
-    /// Whether the page is wide enough for the toolbar buttons to carry their titles. A Bool on
-    /// purpose: only crossing the threshold re-evaluates the body, not every pixel of a resize.
-    /// Starts icon-only so the first frame can never push the search field out of the toolbar.
-    @State private var toolbarShowsLabels = false
-
-    /// The toolbar's titled buttons ("Sincronizza ora" / "Ferma", the automatic-sync cadence)
-    /// need room: below this page width they turn icon-only, so the search field never
-    /// falls into the toolbar's overflow menu (it must stay visible at the 820 pt window minimum).
-    ///
-    /// The width measured is the page's (the window minus the sidebar), not the window's: the
-    /// trailing toolbar items share the title bar with the title and subtitle, and a collapsed
-    /// sidebar frees room for the labels while an open one takes it. Chosen empirically on the
-    /// real window with the Italian captions (the longest: "Sincronizza ora", the cadence): with
-    /// titles on, the search field was lost at page widths up to 740 pt (window 980 pt with the
-    /// 240 pt sidebar) and present from 760 pt; 820 pt adds a margin for longer subtitles and
-    /// cadences. Re-measure it if a caption or a toolbar item is added.
-    nonisolated static let toolbarLabelsMinimumWidth: CGFloat = 820
-    nonisolated static func showsToolbarLabels(width: CGFloat) -> Bool { width >= toolbarLabelsMinimumWidth }
-
     /// Everything the two sections depend on, cheap to compare: the cache is asked on every body
     /// evaluation, so an input that walked every file of the last sync would cost a pass per
     /// redraw. An input left out would be a stale-display bug: the folders come from
@@ -75,10 +49,10 @@ struct HomePage: View {
         let sections = derivedSections()
         let notSyncingLatched = CoursesTableModel.notSyncingLatch(current: notSyncingExpanded, syncingCount: sections.syncing.count, notSyncingCount: sections.notSyncing.count, query: query)
         VStack(spacing: 0) {
+            PageActionBar { pageActions }
             statusLines(sections: sections)
             content(sections: sections)
         }
-        .onGeometryChange(for: Bool.self) { Self.showsToolbarLabels(width: $0.size.width) } action: { toolbarShowsLabels = $0 }
         // "Not syncing" opens by itself when nothing syncs and then stays open (see
         // `notSyncingLatch`): latch it as soon as that happens, and when the page appears.
         .onAppear { notSyncingExpanded = notSyncingLatched }
@@ -87,8 +61,7 @@ struct HomePage: View {
         }
         // The search field is the window's toolbar field. It stays visible while a query is
         // active, so a filter can never linger unseen.
-        .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca corsi", "Search courses"), isShown: CoursesTableModel.showsSearch(courseCount: authentication.courses.count, query: query)))
-        .toolbar { toolbarContent }
+        .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca corsi", "Search courses"), isShown: !_query.isShared && CoursesTableModel.showsSearch(courseCount: authentication.courses.count, query: query)))
         // A sync makes renames impossible; drop a pending edit instead of resurrecting it later.
         .onChange(of: authentication.isSyncActive) { _, active in
             if active { editingCourseID = nil }
@@ -144,41 +117,20 @@ struct HomePage: View {
         }
     }
 
-    // MARK: Toolbar
+    // MARK: Actions
 
-    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+    /// The page's actions (`PageActionBar`): the cadence, «Accedi» while signed out, refresh.
+    /// «Sincronizza ora» and «Ferma» are the shell toolbar's sync button on every page (and ⌘R,
+    /// ⌘.), so they are not repeated here.
+    @ViewBuilder private var pageActions: some View {
         if authentication.accountState == .connected {
-            ToolbarItem(placement: .primaryAction) { automaticMenu }
-        }
-        ToolbarItem(placement: .primaryAction) { primaryAction }
-        ToolbarItem(placement: .primaryAction) { refreshButton }
-    }
-
-    /// Sync Now becomes Stop during a sync; labels make the action and cadence clear at a glance,
-    /// while refresh stays icon-only.
-    @ViewBuilder private var primaryAction: some View {
-        if authentication.accountState != .connected {
+            automaticMenu
+        } else {
             Button(tr("Accedi a \(authentication.selectedSite.platformName)", "Sign in to \(authentication.selectedSite.platformName)")) { authentication.startLogin() }
                 .buttonStyle(.borderedProminent)
                 .disabled(authentication.isAuthenticating || authentication.isVerifying)
-        } else if authentication.isSyncActive {
-            Button { authentication.cancelSynchronization() } label: {
-                Label(tr("Ferma", "Stop"), systemImage: "stop.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .labelStyle(ToolbarLabelStyle(showsTitle: toolbarShowsLabels))
-            .keyboardShortcut(".", modifiers: .command)
-            .help(tr("Ferma la sincronizzazione (⌘.)", "Stop syncing (⌘.)"))
-        } else {
-            Button { authentication.synchronizeNow() } label: {
-                Label(tr("Sincronizza ora", "Sync Now"), systemImage: "arrow.triangle.2.circlepath")
-            }
-            .buttonStyle(.borderedProminent)
-            .labelStyle(ToolbarLabelStyle(showsTitle: toolbarShowsLabels))
-            .keyboardShortcut("r", modifiers: .command)
-            .help(authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"))
-            .disabled(!authentication.canSynchronize)
         }
+        refreshButton
     }
 
     /// The cadence, readable at a glance and changeable in place. Independent from the sync
@@ -195,7 +147,8 @@ struct HomePage: View {
         } label: {
             Label(automaticCaption, systemImage: "clock")
         }
-        .labelStyle(ToolbarLabelStyle(showsTitle: toolbarShowsLabels))
+        .menuStyle(.button)
+        .fixedSize()
         .disabled(authentication.isSyncActive)
         .help(tr("Frequenza del controllo automatico in background", "How often to check automatically in the background"))
     }
@@ -220,6 +173,7 @@ struct HomePage: View {
                 ProgressView().controlSize(.small)
             } else {
                 Label(tr("Aggiorna corsi", "Refresh courses"), systemImage: "arrow.clockwise")
+                    .labelStyle(.iconOnly)
             }
         }
         .help(tr("Aggiorna l’elenco dei corsi", "Refresh the course list"))
@@ -246,7 +200,7 @@ struct HomePage: View {
                 InlineBanner(text: pause.title + " · " + pause.detail, systemImage: "pause.circle", tint: .secondary)
             }
             if !authentication.conflicts.isEmpty || !authentication.remoteChanges.isEmpty {
-                InlineBanner(text: conflictsBannerText, systemImage: "exclamationmark.triangle.fill", tint: .orange, actionTitle: tr("Risolvi", "Resolve")) { open(.resolveActivity) }
+                InlineBanner(text: conflictsBannerText, systemImage: "exclamationmark.triangle.fill", tint: .orange, actionTitle: tr("Risolvi", "Resolve")) { open(.resolve) }
             }
             if authentication.recoveryBlocked && authentication.hasPendingModuleMoves {
                 InlineBanner(text: authentication.syncState.detail, systemImage: "exclamationmark.circle", tint: .red, actionTitle: tr("Abbandona spostamento…", "Abandon move…")) { showAbandonConfirmation = true }
@@ -283,7 +237,7 @@ struct HomePage: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if summary.hasDetail {
-                        Button { open(.activity) } label: {
+                        Button { open(.page(.news)) } label: {
                             HStack(spacing: 2) {
                                 Text(tr("Dettagli", "Details"))
                                 Image(systemName: "chevron.right").font(.caption2.weight(.semibold))

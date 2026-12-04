@@ -1,99 +1,97 @@
 import SwiftUI
 import BeepbarCore
 
-/// The window's pages and the legacy route to pending choices. The raw value is never stored.
-/// Recordings is one page here; which course (or the Watchlist) it shows is
-/// `RecordingsController.study.destination`, whose single writer stays
-/// `RecordingsController.selectDestination`.
-enum ShellPage: Int, CaseIterable, Identifiable {
-    case home, activity, resolveActivity, recordings, settings
+/// The pages of the window (issue #337, the new UI's shell): Home, Watchlist, Novità, one page
+/// per course, and the courses that are not synced. The value is never stored on disk: a window
+/// opens on Home, as it always did, and what is remembered across launches is the Recordings
+/// destination (`RecordingsController.study.destination`), which `ShellRoute.recordings` maps
+/// back to a page.
+enum ShellPage: Hashable, Sendable {
+    case home, watchlist, news
+    /// A synced course, by its Moodle ID. A course that has gone (unsynced, left, another
+    /// account) is never shown: `ShellPage.shown` falls back to Home.
+    case course(Int64)
+    /// The courses that are not synced, where sync is turned back on. Until slice 3g it hosts
+    /// today's course table (`HomePage`), which is where that switch lives today.
+    case unsynced
 
-    var id: Int { rawValue }
-
+    /// The page's name in the toolbar, the sidebar and the Vista menu.
     var title: String {
         switch self {
-        case .home: tr("Corsi", "Courses")
-        case .activity, .resolveActivity: tr("Attività", "Activity")
-        case .recordings: tr("Registrazioni", "Recordings")
-        case .settings: tr("Impostazioni", "Settings")
+        case .home: tr("Home", "Home")
+        case .watchlist: tr("Watchlist", "Watchlist")
+        case .news: tr("Novità", "What's New")
+        case .course: tr("Corso", "Course")
+        case .unsynced: tr("Non sincronizzati", "Not synced")
         }
     }
 
-    var systemImage: String {
-        switch self {
-        case .home: "books.vertical"
-        case .activity, .resolveActivity: "clock"
-        case .recordings: "play.rectangle"
-        case .settings: "gearshape"
-        }
-    }
+    /// The fixed pages at the top of the sidebar, in order, each with its ⌘-digit.
+    static let fixedPages: [ShellPage] = [.home, .watchlist, .news]
 
-    /// The ⌘-digit that opens this page (the inverse of `shortcutTarget`, which a test keeps in
-    /// step), `nil` for a page without one.
-    var shortcutDigit: Int? {
-        switch self {
-        case .home: 1
-        case .activity: 2
-        case .resolveActivity, .recordings, .settings: nil
-        }
-    }
-
-    /// The sidebar row's tooltip: the page's name and its shortcut.
-    var sidebarHelp: String {
-        shortcutDigit.map { "\(title) (⌘\($0))" } ?? title
-    }
-
-    /// The rows of the sidebar's Library section, in order.
-    static let libraryPages: [ShellPage] = [.home, .activity]
-
-    /// The Library badge counts only the choices that still require the user.
-    nonisolated func sidebarBadge(conflicts: Int, remoteChanges: Int) -> Int {
-        self == .activity ? PendingChoicesSection.count(conflicts: conflicts, remoteChanges: remoteChanges) : 0
-    }
-
-    /// Pending choices are part of Activity. Keeping this route separate from the page lets a
-    /// second click on a conflict notification scroll again while Activity is already open.
-    nonisolated static func destination(for route: ShellPage) -> (page: ShellPage, scrollTarget: ActivityScrollTarget?) {
-        route == .resolveActivity ? (.activity, .toResolve) : (route, nil)
-    }
-
-    /// The page actually shown: Recordings while the feature is off (just turned off, or a stale
-    /// route) falls back to Courses instead of an empty window.
-    static func shown(_ page: ShellPage, showsRecordings: Bool) -> ShellPage {
-        page == .recordings && !showsRecordings ? .home : destination(for: page).page
-    }
-
-    /// Where ⌘1…⌘3 go: Courses, Activity and (when enabled) the Watchlist.
-    nonisolated static func shortcutTarget(digit: Int, showsRecordings: Bool) -> ShellShortcutTarget? {
-        switch digit {
-        case 1: .page(.home)
-        case 2: .page(.activity)
-        case 3: showsRecordings ? .watchlist : nil
-        default: nil
+    /// The page actually drawn for `page`:
+    /// - the Watchlist while Recordings is off (turned off, or not Polimi) falls back to Home;
+    /// - a course that is not among the synced ones any more (unsynced while open, removed from
+    ///   Moodle, another account after a sign-in) falls back to Home.
+    /// Never an empty window: whatever was asked, a page with content is drawn.
+    nonisolated static func shown(_ page: ShellPage, syncedCourseIDs: Set<Int64>, showsRecordings: Bool) -> ShellPage {
+        switch page {
+        case .watchlist: showsRecordings ? .watchlist : .home
+        case .course(let id): syncedCourseIDs.contains(id) ? page : .home
+        default: page
         }
     }
 }
 
-/// The part of Activity a pending-choice route asks to reveal.
+/// A request to show something in the window, from outside the sidebar: a notification click, the
+/// menu bar, the app menus, a link on a page. Several arrive from code written for the window of
+/// BeepBar 2.x (`NotificationDestination` values sit in notifications delivered before an update),
+/// so each maps to a page of the new window (`ShellRouter.resolve`).
+enum ShellRoute: Equatable, Sendable {
+    case page(ShellPage)
+    /// Novità, scrolled to «Da risolvere» (the old "resolveActivity" route).
+    case resolve
+    /// The Recordings destination the student last chose (the old Recordings page): the Watchlist
+    /// or a course, read from `RecordingsController.study.destination`.
+    case recordings
+    /// The Settings window, on a section (General when `nil`).
+    case settings(SettingsSection?)
+
+    /// The route of a notification click. The raw values are stored in notifications already
+    /// delivered, so every one of them, including those of the old window's pages, still opens a
+    /// page that exists.
+    init(_ destination: NotificationDestination) {
+        switch destination {
+        case .conflicts: self = .resolve
+        case .activity: self = .page(.news)
+        case .home: self = .page(.home)
+        case .recordings: self = .recordings
+        }
+    }
+}
+
+/// What a route resolves to: a page of the window (with Novità optionally scrolled to «Da
+/// risolvere»), or the Settings window.
+enum ShellRouteTarget: Equatable, Sendable {
+    case page(ShellPage, scrollToResolve: Bool)
+    case settings(SettingsSection)
+}
+
+/// The part of Novità a pending-choice route asks to reveal.
 enum ActivityScrollTarget: Equatable {
     case toResolve
 }
 
-/// A single Activity entry refresh, optionally requesting a scroll to the choices.
+/// A single Novità entry refresh, optionally requesting a scroll to the choices.
 struct ActivityScrollRequest: Equatable {
     let target: ActivityScrollTarget?
     private let id = UUID()
 }
 
-/// What a numbered shortcut opens.
-enum ShellShortcutTarget: Equatable {
-    case page(ShellPage)
-    case watchlist
-}
-
-/// The sections of Settings, shown in the sidebar while Settings is open. Each keeps the content,
-/// controls and disabled rules the single Settings page used to hold, regrouped.
-enum SettingsSection: String, CaseIterable, Identifiable {
+/// The sections of Settings, listed in the Settings window's sidebar. Each keeps the content,
+/// controls and disabled rules the single Settings page used to hold, regrouped. Slice 3h
+/// replaces them with the mockup's five tabs.
+enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     case general, sync, recordings, notifications, account, privacy, terminal
 
     var id: String { rawValue }
@@ -147,33 +145,151 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
 }
 
-/// The window's navigation state, owned outside the SwiftUI tree so the window controller can
-/// route it (e.g. "Apri conflitti" from the menu bar) before the tree exists, and so a language
-/// change, which rebuilds the whole tree, does not lose it.
+/// The window's navigation state, owned outside the SwiftUI tree so the window controller and
+/// the app menus can route it before the tree exists, and so a language change, which rebuilds
+/// the whole tree, does not lose it.
+///
+/// Invariants:
+/// - `page` is what was asked; what is drawn is `ShellPage.shown(page, …)`, so a page whose data
+///   went away never leaves the window empty.
+/// - `history` holds the pages "Indietro" (⌘[, the toolbar arrow) returns to, newest last, at
+///   most `historyLimit` of them (bounded, principle 6); going to the page already open adds
+///   nothing.
+/// - `forwardHistory` holds the pages «Avanti» (the toolbar's › arrow) returns to after
+///   «Indietro», newest last. Opening any page clears it, as in a browser. The prototype gives
+///   «Avanti» no menu item or shortcut (`menuDefs`/`keyGroups` list only ⌘[), so neither does BeepBar.
+/// - Every navigation clears the search: the query belongs to the page it was typed on.
 @MainActor final class ShellRouter: ObservableObject {
-    @Published var page: ShellPage = .home
+    @Published private(set) var page: ShellPage = .home
+    @Published private(set) var history: [ShellPage] = []
+    @Published private(set) var forwardHistory: [ShellPage] = []
     @Published private(set) var activityScrollRequest: ActivityScrollRequest?
     @Published private(set) var openedToResolve = false
-    @Published var settingsSection: SettingsSection = .general
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
-    /// The page the user was on when Settings opened. Settings is a destination of this window,
-    /// not a separate one, so every way out (back row, toolbar arrow, Esc, ⌘[, the gear) returns
-    /// here rather than to a fixed page. `nil` outside Settings.
-    @Published private(set) var pageBeforeSettings: ShellPage?
+    /// The toolbar search field's text, shared by every page (`ShellSearchQuery`). Hook for slices
+    /// 3b and 3c: `searchScope` says what the field searches; this wave filters courses by name.
+    @Published var searchQuery = ""
+    @Published var searchScope: ShellSearchScope = .courses
+    /// The ⌘/ sheet.
+    @Published var showsShortcuts = false
+    /// The «Aggiungi lezione da link Webex» sheet (⌘N), presented by the shell over the Watchlist.
+    @Published var addingWebexLesson = false
+    /// The course whose «Organizza le cartelle…» sheet is open (today's module destinations).
+    @Published var organizingCourseID: Int64?
+    /// The file selected in Novità's table (today's Activity page), for the File menu's «Apri con
+    /// l'app predefinita» (⌘↓) and «Mostra nel Finder» (⌥⌘R). Written by the page as its
+    /// selection changes and cleared when it goes; the menus read it only while Novità is shown
+    /// (`ShellCommandCenter.context`).
+    @Published var selectedActivityFile: ShellSelectedFile?
+#if DEBUG
+    /// `--ui-preview` only: the sync state the toolbar and footer show, so the harness can draw
+    /// every state without a real sync.
+    @Published var previewSyncState: ShellSyncState?
+#endif
+    /// Called after every change of page, on the main actor, so the owner can point the Recordings
+    /// page at the right destination (`RecordingsController.selectDestination`) before it draws.
+    var didNavigate: ((ShellPage) -> Void)?
 
-    /// Opens `target`. Opening Settings remembers where it came from (kept if Settings is
-    /// already open); opening anything else forgets it. Settings always opens with the sidebar
-    /// visible: there the sidebar is the section list, and General without it would leave the user
-    /// not knowing where they are (⌘, and "Open Settings" can arrive with the sidebar collapsed).
-    func go(_ target: ShellPage, section: SettingsSection? = nil) {
-        let destination = ShellPage.destination(for: target)
-        openedToResolve = destination.scrollTarget == .toResolve
-        activityScrollRequest = destination.page == .activity ? ActivityScrollRequest(target: destination.scrollTarget) : nil
-        let next = Self.transition(from: page, before: pageBeforeSettings, to: destination.page)
-        page = next.page
-        pageBeforeSettings = next.before
-        if let section { settingsSection = section }
-        if target == .settings { columnVisibility = .all }
+    nonisolated static let historyLimit = 50
+
+    var canGoBack: Bool { !history.isEmpty }
+    var canGoForward: Bool { !forwardHistory.isEmpty }
+
+    /// Opens `target`. The page left behind goes on the back stack.
+    func go(_ target: ShellPage) {
+        openedToResolve = false
+        activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil
+        navigate(to: target)
+    }
+
+    /// Novità, scrolled to «Da risolvere». A second request while Novità is open scrolls again.
+    func goToResolve() {
+        openedToResolve = true
+        activityScrollRequest = ActivityScrollRequest(target: .toResolve)
+        navigate(to: .news)
+    }
+
+    /// Back to the previous page, skipping pages that cannot be drawn any more (`isValid` false):
+    /// a course unsynced since, the Watchlist after Recordings was turned off. Nothing happens
+    /// with an empty history.
+    func back(isValid: (ShellPage) -> Bool = { _ in true }) {
+        let next = Self.popBack(history, current: page, isValid: isValid)
+        history = next.history
+        guard let target = next.page else { return }
+        forwardHistory = Self.pushed(forwardHistory, leaving: page, for: target)
+        land(on: target)
+    }
+
+    /// Forward to the page «Indietro» left, skipping pages that cannot be drawn any more, exactly
+    /// as `back` does. The page left goes back on the back stack. Nothing happens with nothing ahead.
+    func forward(isValid: (ShellPage) -> Bool = { _ in true }) {
+        let next = Self.popBack(forwardHistory, current: page, isValid: isValid)
+        forwardHistory = next.history
+        guard let target = next.page else { return }
+        history = Self.pushed(history, leaving: page, for: target)
+        land(on: target)
+    }
+
+    private func land(on target: ShellPage) {
+        searchQuery = ""
+        openedToResolve = false
+        activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil
+        page = target
+        didNavigate?(target)
+    }
+
+    private func navigate(to target: ShellPage) {
+        history = Self.pushed(history, leaving: page, for: target)
+        if target != page { forwardHistory = [] }
+        searchQuery = ""
+        page = target
+        didNavigate?(target)
+    }
+
+    /// The back stack after leaving `current` for `target`: unchanged when they are the same page
+    /// (a second click on the open page), otherwise `current` on top, the oldest entries dropped
+    /// beyond `historyLimit`.
+    nonisolated static func pushed(_ history: [ShellPage], leaving current: ShellPage, for target: ShellPage) -> [ShellPage] {
+        guard current != target else { return history }
+        return Array((history + [current]).suffix(historyLimit))
+    }
+
+    /// The page "Indietro" lands on and the stack left after it: the newest valid entry, dropping
+    /// invalid ones on the way and any entry equal to the current page (it would look like a dead
+    /// click). `nil` when nothing valid is left.
+    nonisolated static func popBack(_ history: [ShellPage], current: ShellPage, isValid: (ShellPage) -> Bool) -> (page: ShellPage?, history: [ShellPage]) {
+        var stack = history
+        while let candidate = stack.popLast() {
+            if candidate != current && isValid(candidate) { return (candidate, stack) }
+        }
+        return (nil, [])
+    }
+
+    /// Where a route goes, from plain values so it can be tested:
+    /// - `.recordings` (a notification of new recordings, or the old Recordings page) opens the
+    ///   destination the student last chose: the Watchlist, or that course; with nothing chosen,
+    ///   the Watchlist. With Recordings off, Home.
+    /// - `.resolve` opens Novità scrolled to «Da risolvere».
+    /// - `.settings(nil)` is Settings on General.
+    nonisolated static func resolve(_ route: ShellRoute, storedDestination: RecordingsDestination?, showsRecordings: Bool) -> ShellRouteTarget {
+        switch route {
+        case .page(let page): return .page(page, scrollToResolve: false)
+        case .resolve: return .page(.news, scrollToResolve: true)
+        case .settings(let section): return .settings(section ?? .general)
+        case .recordings:
+            guard showsRecordings else { return .page(.home, scrollToResolve: false) }
+            switch storedDestination {
+            case .course(let id)?: return .page(.course(id), scrollToResolve: false)
+            case .watchlist?, nil: return .page(.watchlist, scrollToResolve: false)
+            }
+        }
+    }
+
+    /// Opens a resolved page target. Settings is not a page of this window: the caller opens
+    /// the Settings window for it.
+    func open(_ target: ShellRouteTarget) {
+        guard case .page(let page, let scrollToResolve) = target else { return }
+        if scrollToResolve { goToResolve() } else { go(page) }
     }
 
     /// A stale view cannot consume a newer route. Clearing the request also survives view rebuilds.
@@ -187,60 +303,147 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
     }
 
-    /// Leaves Settings for the page the user was on (Courses when there is none).
-    func closeSettings(showsRecordings: Bool) {
-        guard page == .settings else { return }
-        page = Self.pageAfterSettings(before: pageBeforeSettings, showsRecordings: showsRecordings)
-        pageBeforeSettings = nil
-    }
-
-    /// The title the window shows for the current page (a Settings section's name inside Settings).
-    func windowTitle(isPolimi: Bool, showsRecordings: Bool, needsOnboarding: Bool = false) -> String {
-        Self.windowTitle(page: page, section: settingsSection, isPolimi: isPolimi, showsRecordings: showsRecordings, needsOnboarding: needsOnboarding)
-    }
-
-    /// While onboarding the window is not "Corsi" (there is no course list yet): it carries the
-    /// app's own name.
-    nonisolated static func windowTitle(page: ShellPage, section: SettingsSection, isPolimi: Bool, showsRecordings: Bool, needsOnboarding: Bool = false) -> String {
+    /// While onboarding the window carries the app's own name (there is no page yet).
+    nonisolated static func windowTitle(page: ShellPage, courseName: String?, needsOnboarding: Bool) -> String {
         if needsOnboarding { return "BeepBar" }
-        let shown = ShellPage.shown(page, showsRecordings: showsRecordings)
-        return shown == .settings ? SettingsSection.shown(section, isPolimi: isPolimi).title : shown.title
+        if case .course = page { return courseName ?? page.title }
+        return page.title
     }
 
     /// What a request to show the window does to the router: nothing while onboarding (it shows
-    /// onboarding anyway, and keeping the page would land the user on, say, Activity once it ends);
-    /// otherwise the page, and the Settings section when one is named.
-    func apply(page requested: ShellPage?, section: SettingsSection?, needsOnboarding: Bool) {
-        guard let requested, !needsOnboarding else { return }
-        go(requested, section: section)
+    /// onboarding anyway, and keeping the page would land the user on, say, Novità once it ends);
+    /// otherwise the requested page target.
+    func apply(_ target: ShellRouteTarget?, needsOnboarding: Bool) {
+        guard let target, !needsOnboarding else { return }
+        open(target)
     }
 
-    /// Back to the initial state when the window closes.
+    /// Back to the initial state when the window closes: the next window opens on Home, as it
+    /// always did.
     func reset() {
         columnVisibility = .all
         activityScrollRequest = nil
         openedToResolve = false
         page = .home
-        settingsSection = .general
-        pageBeforeSettings = nil
-    }
-
-    nonisolated static func transition(from page: ShellPage, before: ShellPage?, to target: ShellPage) -> (page: ShellPage, before: ShellPage?) {
-        guard target == .settings else { return (target, nil) }
-        return page == .settings ? (.settings, before) : (.settings, page)
-    }
-
-    /// The page "back" returns to. Recordings turned off while Settings was open (it is a setting
-    /// there) must not return to a page that no longer exists.
-    nonisolated static func pageAfterSettings(before: ShellPage?, showsRecordings: Bool) -> ShellPage {
-        ShellPage.shown(before ?? .home, showsRecordings: showsRecordings)
+        history = []
+        forwardHistory = []
+        searchQuery = ""
+        searchScope = .courses
+        showsShortcuts = false
+        addingWebexLesson = false
+        organizingCourseID = nil
+        selectedActivityFile = nil
     }
 }
 
-/// The sidebar's one selection in the main (non-Settings) mode.
-enum ShellSelection: Hashable {
-    case page(ShellPage)
-    case recordings(RecordingsDestination)
+/// A synced file the user selected (today: a row of Novità), as the File menu acts on it.
+struct ShellSelectedFile: Equatable, Sendable {
+    /// The remote id `WeBeepAuthenticationController.openActivityItem` resolves to a local path.
+    let id: String
+    let name: String
+}
+
+/// What the toolbar search field searches. This wave filters courses by name (the sidebar and
+/// the course table). Slices 3b and 3c add `.lessons` and `.files` results to the pages that
+/// show them, reading `ShellRouter.searchQuery`.
+enum ShellSearchScope: Equatable, Sendable {
+    case courses
+    case lessons
+    case files
+}
+
+/// The toolbar search field's text, shared with the hosted pages through the environment. Pages
+/// written before the shell (`HomePage`, the Recordings panes) declare their query with this
+/// wrapper: inside the shell they read and clear the shell's field and must not add a field of
+/// their own (`isShared`); hosted alone (tests, previews) they keep a private query as before.
+@propertyWrapper struct ShellSearchQuery: DynamicProperty {
+    @Environment(\.shellSearchQuery) private var shared
+    @State private var local = ""
+
+    init() {}
+
+    var wrappedValue: String {
+        get { shared?.wrappedValue ?? local }
+        nonmutating set {
+            if let shared { shared.wrappedValue = newValue } else { local = newValue }
+        }
+    }
+
+    var projectedValue: Binding<String> { shared ?? $local }
+
+    /// Whether the shell owns the field: the page must then not add its own `.searchable`.
+    var isShared: Bool { shared != nil }
+}
+
+private struct ShellSearchQueryKey: EnvironmentKey {
+    static let defaultValue: Binding<String>? = nil
+}
+
+extension EnvironmentValues {
+    /// The shell's search text (`ShellRouter.searchQuery`), or `nil` outside the shell.
+    var shellSearchQuery: Binding<String>? {
+        get { self[ShellSearchQueryKey.self] }
+        set { self[ShellSearchQueryKey.self] = newValue }
+    }
+}
+
+/// A course as the sidebar and the Vista menu list it.
+struct ShellCourseLink: Equatable, Identifiable, Sendable {
+    let id: Int64
+    /// The short name drawn in the sidebar and the Vista menu (NAML, AMSC, …).
+    let abbreviation: String
+    /// The full name, for tooltips and the window title.
+    let name: String
+    let hueIndex: Int
+    /// New items to show as the row's blue badge (0 hides it).
+    var newCount = 0
+}
+
+/// The sidebar's two course groups, derived from plain values so they can be tested.
+enum ShellSidebarModel {
+    /// Synced courses first (the «Corsi» group), the others in «Non sincronizzati», each in the
+    /// order the courses come, filtered by `query` on the abbreviation and the full name. Colours
+    /// come from the wave 1 palette, assigned in ascending ID order (`CoursePalette.resolve`): a
+    /// course keeps its colour while the course list stays the same. Persisting the colours per
+    /// account (`CourseColorStore`) and choosing them is slice 3g.
+    nonisolated static func groups(courses: [(id: Int64, name: String)], enabledIDs: Set<Int64>, newCounts: [Int64: Int] = [:], query: String = "") -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
+        let hues = CoursePalette.resolve(courseIDs: courses.map(\.id)).indices
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var synced: [ShellCourseLink] = []
+        var unsynced: [ShellCourseLink] = []
+        for course in courses {
+            let link = ShellCourseLink(id: course.id, abbreviation: CourseAbbreviation.make(course.name), name: course.name,
+                                       hueIndex: hues[course.id] ?? 0, newCount: newCounts[course.id] ?? 0)
+            guard needle.isEmpty || link.name.localizedStandardContains(needle) || link.abbreviation.localizedStandardContains(needle) else { continue }
+            if enabledIDs.contains(course.id) { synced.append(link) } else { unsynced.append(link) }
+        }
+        return (synced, unsynced)
+    }
+}
+
+/// The short name of a course (NAML for «Numerical Analysis for Machine Learning»), for the
+/// sidebar, the tiles and the menus. Moodle has no such field: Polimi short names are numeric
+/// codes. The rule: drop the code before « - », anything in brackets (the academic year) and
+/// connecting words, then take the initials of what is left (at most five); a single word gives
+/// its first four letters.
+enum CourseAbbreviation {
+    private nonisolated static let connectives: Set<String> = [
+        "a", "al", "and", "da", "dei", "del", "della", "delle", "degli", "di", "e", "ed", "for", "in",
+        "of", "on", "per", "the", "to", "with", "con", "su", "nel", "nella", "lo", "la", "il", "le", "i", "gli",
+    ]
+
+    nonisolated static func make(_ name: String) -> String {
+        var text = name
+        if let dash = text.range(of: " - "), text[..<dash.lowerBound].allSatisfy({ $0.isNumber || $0.isWhitespace }) {
+            text = String(text[dash.upperBound...])
+        }
+        text = text.replacingOccurrences(of: "\\[[^\\]]*\\]|\\([^)]*\\)", with: " ", options: .regularExpression)
+        let words = text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        let meaningful = words.filter { !connectives.contains($0.lowercased()) }
+        guard let first = meaningful.first ?? words.first else { return "" }
+        if meaningful.count <= 1 { return String(first.prefix(4)).uppercased() }
+        return String(meaningful.prefix(5).compactMap(\.first)).uppercased()
+    }
 }
 
 extension RecordingsPresentation {

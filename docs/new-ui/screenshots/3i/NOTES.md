@@ -48,23 +48,23 @@ values only. Add each image beside its board below after verification.
 ## Open integration decisions
 
 Follow-up at `1a3b1e4ddd02d4213df8170ee8518d74631fe61a`, level 2: the orchestrator
-authorized items 3 and 4 only. Items 1 and 2 remain untouched for the owner to decide.
-This slice is not ready to mark #346 complete.
+authorized items 3 and 4 only. The owner resolved items 1 and 2 on 4 Dec 2026
+([decision](https://github.com/tommaso-vaccari/BeepBar/issues/346#issuecomment-7422738378));
+the follow-up below is based on `88b5856952e760a4e2470f492f636d5900465305`.
+This slice still needs executable and visual verification before marking #346 complete.
 
-1. **Production English fallback:** `OnboardingModel.initialLanguage(stored:)` implements
-   and tests nil → English, stored `it` → Italian. It has no production caller yet.
-   The controller eagerly persists its resolved language before the view appears, so
-   the view cannot recover whether a language was previously stored. Required integration:
-   in `WeBeepAuthenticationController.resolveLanguage`, retain the valid stored-language
-   early return; replace only the onboarding fallback with
+1. **Production English fallback — resolved, implemented:** owner decision of
+   4 Dec 2026: a fresh install with no valid stored language starts in English.
+   `WeBeepAuthenticationController.resolveLanguage` retains its valid stored-language
+   early return and uses
    `needsOnboarding ? OnboardingModel.initialLanguage(stored: stored) : .italian`.
-   Keep the existing-install Italian fallback and update the affected launch-language tests.
-2. **Custom Moodle URL:** current Core supports only Polimi and seven Padova sites.
-   There is no custom URL controller flow or URL-validation API to bind. The requested
-   “Un altro ateneo con Moodle” title currently reaches the Padova flow, with truthful
-   “Università di Padova · scegli la tua area Moodle” subtitle instead of promising
-   URL input. `validatedSite(id:)` rejects unknown site IDs, not arbitrary Moodle URLs.
-   Confirm this mapping or supply/authorize the missing feature separately.
+   An install past onboarding without a valid stored language keeps Italian.
+   Launch-language tests cover nil, invalid values and stored `it`/`en` on both paths;
+   system preferences do not override this policy. No test changes `AppLanguage.current`.
+2. **Custom Moodle URL — resolved, no code change:** owner decision of 4 Dec 2026:
+   keep “Un altro ateneo con Moodle” mapped to the existing Padova flow, with the
+   subtitle “Università di Padova · scegli la tua area Moodle”. Arbitrary Moodle URL
+   input is a separate feature outside this slice. All seven Padova sites remain available.
 3. **Harness routing — done:** immediately after its `--shell-preview` guard,
    `ShellPreview.start` calls `OnboardingSample.start(arguments:)` and returns true
    when handled. The isolated onboarding sample uses synthetic values and no
@@ -92,7 +92,11 @@ swift test --filter 'OnboardingModelTests|OnboardingPresentationTests|Onboarding
 - `languageSwitchRebuildsOnlyCompletedShell`: language identity applies to the completed shell.
 - `stepOrderAndNavigation`: order, endpoints, Back policy.
 - `languageDefaultPreservesStoredChoice`: first-run fallback and stored choices, without
-  changing `AppLanguage.current` (production integration remains open above).
+  changing `AppLanguage.current`. Production integration is implemented in item 1 above.
+- `storedChoiceAlwaysWins`: stored EN/IT survive both launch paths.
+- `existingInstallWithoutAChoiceStaysItalian`: preserves the existing-install fallback.
+- `freshInstallWithoutAChoiceStartsInEnglish`: English despite Italian/other/empty system preferences.
+- `unknownStoredValueFallsBackLikeNoChoice`: invalid and nil values agree on both paths.
 - `moodleChoicePreservesAllAreasAndRejectsUnknownSites`: current site mapping and invalid IDs.
 - `folderRequiresAnAcceptedRoot`: nil/accepted-folder Next policy.
 - `completionMatchesExistingReadinessPolicy`: Finish agrees with `resolveNeedsOnboarding`.
@@ -104,6 +108,11 @@ swift test --filter 'OnboardingModelTests|OnboardingPresentationTests|Onboarding
 Every new app file has PBXBuildFile, PBXFileReference, group-child and Sources entries.
 `git diff --check` and `plutil -lint Beepbar.xcodeproj/project.pbxproj` pass.
 Independent read-only review found no P0; its hosted-test API finding was fixed and
-rechecked by the same reviewer. Only owner decisions 1 and 2 remain open above; integrations 3 and 4 are implemented.
-The follow-up has not been built, tested, or independently reviewed; the review is not closed. No runtime or screenshot fidelity result is claimed. Full gate remains the orchestrator's
+rechecked by the same reviewer. All four integration decisions above are resolved.
+The language follow-up inspected all callers and tests of `resolveLanguage` and
+`resolveNeedsOnboarding`: only launch-language expectations needed changes; gating,
+completion and `AppLanguage.preferred` remain unchanged.
+Independent read-only review of this language follow-up found no P0, P1 or P2 findings.
+The follow-up has not been built or tested; broader slice review and executable/visual
+verification remain pending. No runtime or screenshot fidelity result is claimed. Full gate remains the orchestrator's
 pre-push responsibility on the eventual final commit.

@@ -1,0 +1,51 @@
+{
+  "behavior": "Paths: names Windows forbids are adapted only on Windows",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "aux.pdf",
+          "contents": "aux"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "draft.",
+          "contents": "trailing dot"
+        },
+        {
+          "course": 1,
+          "file": 3,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes\\v2.pdf",
+          "contents": "backslash"
+        },
+        {
+          "course": 1,
+          "file": 4,
+          "section": "Lab. ",
+          "module": 101,
+          "moduleName": "Parte 1.",
+          "filename": "slides.pdf",
+          "contents": "slides"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

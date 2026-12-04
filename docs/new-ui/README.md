@@ -5,7 +5,7 @@ Work coordinated by the [plan](../new-ui-plan.md). Integration branch: `feature/
 | File | Contents | Who reads it |
 |---|---|---|
 | [`spec.md`](spec.md) | tokens, palette, typography, motion, states per slice, menus, shortcuts, IT→EN glossary, constraints | every agent, always |
-| [`sync-rules.en.md`](sync-rules.en.md) · [`it`](sync-rules.it.md) | wave 5 sync rules (tracked rename/move, Trash = excluded, organize by week): proposal with open decisions | wave 5, slices 3c and 3g |
+| [`sync-rules.en.md`](sync-rules.en.md) · [`it`](sync-rules.it.md) | wave 5 sync rules (tracked rename/move, Trash = excluded, organize by week), decisions approved 4 Dec 2026 | wave 5, slices 3c and 3g |
 | [`parity.md`](parity.md) | today's features → place in the mockup, and owner decisions | whoever touches a screen that replaces a page of today |
 | [`design/`](design/) | mockup source (single prototype + standalone boards + `boards.json`) | every agent, **only its slice's boards** |
 | `design/boards/*.webp` | reference images of the boards (2880×1800, WebP q92) | fidelity review |

@@ -1,12 +1,12 @@
 # Nuove regole di sincronizzazione per la nuova interfaccia (onda 5, #348)
 
-**Stato: proposta, non implementata.** Questo documento specifica le tre regole di sincronizzazione introdotte dal mockup ([piano](../new-ui-plan.md) §3–§4, tavole `AppCourseRename`, `AppCourseCtx`, `AppCourseTrash`, `AppCourseExcluded`, `AppSheetOrganize`, `AppOrganize2–4`, `AppCourseOrganized`):
+**Stato: approvata dal proprietario il 4 dic 2026, non implementata.** Questo documento specifica le tre regole di sincronizzazione introdotte dal mockup ([piano](../new-ui-plan.md) §3–§4, tavole `AppCourseRename`, `AppCourseCtx`, `AppCourseTrash`, `AppCourseExcluded`, `AppSheetOrganize`, `AppOrganize2–4`, `AppCourseOrganized`):
 
 1. **Rinomina e spostamento seguiti**: un file che rinomini o sposti continua a essere sincronizzato invece di essere riscaricato.
 2. **Cestino = escluso**: un file che metti nel Cestino da BeepBar non viene più scaricato, con Annulla (⌘Z) e «Scarica di nuovo».
 3. **Organizza «per settimana»**: le cartelle di un corso possono seguire le settimane del corso invece delle sezioni di WeBeep.
 
-La versione inglese è [`sync-rules.en.md`](sync-rules.en.md); le due hanno lo stesso contenuto. Le scelte che spettano al proprietario sono marcate **[D1]**…**[D13]** e raccolte nell'[ultima sezione](#decisioni-aperte) con una raccomandazione. Finché non sono decise e il codice non esiste, [`sync-behavior.it.md`](../sync-behavior.it.md) resta la descrizione di ciò che BeepBar fa: la PR che implementa ogni regola sposta lì la parte visibile all'utente con il marcatore **[non rilasciato]** (vedi [Cosa cambia in sync-behavior](#cosa-cambia-in-sync-behavior)).
+La versione inglese è [`sync-rules.en.md`](sync-rules.en.md); le due hanno lo stesso contenuto. Le risposte del proprietario alle domande aperte sono registrate nell'[ultima sezione](#decisioni). Finché il codice non esiste, [`sync-behavior.it.md`](../sync-behavior.it.md) resta la descrizione di ciò che BeepBar fa: la PR che implementa ogni regola sposta lì la parte visibile all'utente con il marcatore **[non rilasciato]** (vedi [Cosa cambia in sync-behavior](#cosa-cambia-in-sync-behavior)).
 
 ## Perché queste regole sono sicure: il modello che estendono
 
@@ -32,9 +32,9 @@ La garanzia 4 copre anche queste regole: il primo avvio dopo l'aggiornamento non
 ## Termini
 
 - **Nome tuo**: un file seguito che hai rinominato. La sua cartella segue ancora le regole del corso.
-- **Posto tuo**: un file seguito che hai spostato in un'altra cartella. **[D2]**
+- **Posto tuo**: un file seguito che hai spostato in un'altra cartella.
 - **File escluso**: un file di Moodle che hai messo nel Cestino da BeepBar. BeepBar lo conosce, non lo scarica e lo elenca sotto «Esclusi».
-- **Disposizione**: per corso, «Come su WeBeep» (i percorsi di oggi, comprese le cartelle dei moduli di «Organizza cartelle»), «Per modulo» **[D12]** o «Per settimana».
+- **Disposizione**: per corso, «Come su WeBeep» (i percorsi di oggi, comprese le cartelle dei moduli di «Organizza cartelle»), «Per modulo» (le cartelle per modulo di Moodle di oggi, da «Organizza cartelle») o «Per settimana».
 - **Identità del file**: ciò che il disco usa per distinguere un file da un altro attraverso le rinomine: dispositivo e inode su macOS, numero di serie del volume e file ID su NTFS. Una rinomina o uno spostamento sullo stesso disco la conservano; una copia o un salvataggio che sostituisce il file no.
 
 ---
@@ -48,13 +48,13 @@ Dove: rinomina in linea (⏎) nei Materiali del corso, in Quick Look, «Rinomina
 | Situazione | Cosa fa BeepBar | Cosa vedi |
 |---|---|---|
 | Rinomini un file seguito e il nome è libero | Lo rinomina sul disco; resta seguito con il nuovo nome | Avviso «Rinominato in «…» · resta sincronizzato», con Annulla |
-| Lo sposti in un'altra cartella del corso («Sposta in») | Lo sposta; resta seguito nel nuovo posto, che diventa *posto tuo* **[D2]** | Avviso «Spostato in «…» · resta sincronizzato», con Annulla |
+| Lo sposti in un'altra cartella del corso («Sposta in») | Lo sposta; resta seguito nel nuovo posto, che diventa *posto tuo* | Avviso «Spostato in «…» · resta sincronizzato», con Annulla |
 | Il file ha modifiche tue | Lo stesso; le modifiche restano ed è ancora "Modifiche tue" | Come sopra |
 | Il nome è già preso (un file o una cartella, seguiti o no, compreso un file seguito che ora manca dal disco) | Non cambia niente | Il campo dice che il nome è preso e resta aperto |
 | Il nome non è valido (vuoto, `/`, `:` sul Mac; su Windows `< > : " / \ \| ? *`, punto o spazio finale, `CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`) o è troppo lungo | Non cambia niente | Il campo spiega perché |
 | Cambiano solo maiuscole e minuscole (`slide.pdf` → `Slide.pdf`) | Lo rinomina, anche sui dischi che non distinguono le maiuscole | Come una rinomina |
 | Cambia l'estensione | Chiede prima conferma, come il Finder; il campo seleziona solo il nome, senza l'estensione | — |
-| Il file ha un conflitto aperto o una voce sotto Da risolvere | Rinomina, «Sposta in» e «Sposta nel Cestino» sono disattivati **[D5]** | «Risolvi prima la scelta in Novità» |
+| Il file ha un conflitto aperto o una voce sotto Da risolvere | Rinomina, «Sposta in» e «Sposta nel Cestino» sono disattivati | «Risolvi prima la scelta in Novità» |
 | Il file è cambiato o sparito da quando la pagina lo mostrava | Non cambia niente (garanzia 3) | Il motivo, e la pagina si aggiorna |
 | Un file che BeepBar non segue (uno tuo) | Una normale rinomina o spostamento, come nel Finder; nessun effetto sulla sincronizzazione | — |
 | È in corso una sincronizzazione | L'azione aspetta l'operazione sul file in corso e poi parte; non scrive mai insieme alla sincronizzazione, e la sincronizzazione ricontrolla il file prima di toccarlo | Il nuovo nome compare quando è sul disco |
@@ -67,9 +67,9 @@ L'issue chiede che siano seguite anche le rinomine e gli spostamenti fatti fuori
 |---|---|---|
 | Rinomini o sposti un file seguito dentro la cartella del suo corso | Alla sincronizzazione successiva lo trova dall'identità e continua a seguirlo lì; non scarica niente | Niente: è stata una tua azione |
 | Lo rinomini e lo modifichi prima della sincronizzazione successiva | Riconosciuto lo stesso: è un file seguito con modifiche tue | "Modifiche tue" |
-| Rinomini la cartella di un modulo o di una sezione | Ogni file al suo interno viene riconosciuto. Se tutti i file seguiti di un modulo di Moodle sono finiti nella stessa nuova cartella, quella diventa la cartella del modulo, così ci finiscono anche i suoi file nuovi **[D3]** | Niente |
-| Lo sposti fuori dalla cartella del suo corso (un altro corso, fuori dalla cartella di BeepBar, la Scrivania) | Non riconosciuto **[D1]**: come oggi, viene riscaricato nel posto di prima; la copia spostata è tua | "Nuovi" |
-| Lo metti nel Cestino, o lo cancelli, dal Finder o da Esplora risorse | Come oggi: riscaricato **[D4]** | "Nuovi" |
+| Rinomini la cartella di un modulo o di una sezione | Ogni file al suo interno viene riconosciuto. Se tutti i file seguiti di un modulo di Moodle sono finiti nella stessa nuova cartella, quella diventa la cartella del modulo, così ci finiscono anche i suoi file nuovi | Niente |
+| Lo sposti fuori dalla cartella del suo corso (un altro corso, fuori dalla cartella di BeepBar, la Scrivania) | Non riconosciuto: come oggi, viene riscaricato nel posto di prima; la copia spostata è tua | "Nuovi" |
+| Lo metti nel Cestino, o lo cancelli, dal Finder o da Esplora risorse | Come oggi: riscaricato | "Nuovi" |
 | Lo duplichi | L'originale resta seguito; la copia è tua | — |
 | Un'app lo ha salvato con un altro nome scrivendo un file nuovo (identità nuova) | Non riconosciuto: come oggi | "Nuovi" |
 | Un file seguito da una versione precedente, di cui BeepBar non ha ancora registrato l'identità | Riconosciuto solo dal contenuto: uno, e uno solo, file non seguito della cartella del corso con la stessa dimensione ed esattamente il contenuto scaricato. Altrimenti come oggi | — |
@@ -83,10 +83,10 @@ Il riconoscimento legge la cartella del corso solo quando un file seguito di que
 | Il professore lo aggiorna, non l'hai modificato | Sostituito al suo posto, mantiene il tuo nome | Lo stesso |
 | Il professore lo aggiorna, l'hai modificato | Conflitto al suo posto; la copia di Moodle accanto, come oggi | Lo stesso |
 | Moodle rinomina il file (risorsa con un solo file) | Il tuo nome resta | Il tuo nome resta |
-| Moodle lo sposta (sezione, modulo rinominato) | Va nella nuova cartella con il tuo nome (la regola di oggi per una copia numerata, 4.1) | Resta dove l'hai messo **[D2]** |
+| Moodle lo sposta (sezione, modulo rinominato) | Va nella nuova cartella con il tuo nome (la regola di oggi per una copia numerata, 4.1) | Resta dove l'hai messo |
 | Moodle lo rimuove | Voce sotto Da risolvere nel suo posto attuale (4.3) | Lo stesso |
 | «Usa la versione remota» in un conflitto | La versione di Moodle prende il suo posto e nome attuali | Lo stesso |
-| Organizza (qualunque disposizione) | Si sposta con la disposizione, mantiene il tuo nome | Resta dove l'hai messo **[D2]** |
+| Organizza (qualunque disposizione) | Si sposta con la disposizione, mantiene il tuo nome | Resta dove l'hai messo |
 | Voci sotto Da risolvere che lo riguardano | Seguono il file: il percorso che mostrano è quello nuovo | Lo stesso |
 
 **Annulla (⌘Z) di una rinomina o di uno spostamento**: rimette il nome e la cartella di prima se il file nel nuovo posto è ancora lo stesso (identità) e il posto di prima è libero; altrimenti non cambia niente e dice perché. Funziona anche dopo una sincronizzazione: il contenuto resta quello che è, aggiornamenti compresi. La cronologia di Annulla dura finché BeepBar è aperto, come nel Finder.
@@ -114,7 +114,7 @@ Come per gli spostamenti che seguono Moodle (4.1): al riavvio una voce del giorn
 | Il file ha modifiche tue | Lo stesso: la tua versione è nel Cestino, recuperabile | La riga sotto Esclusi dice che aveva modifiche tue |
 | Il Cestino non può prenderlo (su Windows: un'unità senza Cestino, un file oltre la sua dimensione massima, un percorso oltre i 260 caratteri; sul Mac: un volume senza Cestino) | Il file resta dov'è, niente viene escluso; non viene mai cancellato per sempre | Il motivo |
 | Il file è cambiato dopo il controllo, o è aperto in un programma che lo blocca (Windows) | Non cambia niente (garanzia 3) | Il motivo |
-| Conflitto aperto o voce sotto Da risolvere | Disattivato **[D5]** | «Risolvi prima la scelta in Novità» |
+| Conflitto aperto o voce sotto Da risolvere | Disattivato | «Risolvi prima la scelta in Novità» |
 | Un file che BeepBar non segue | Un normale spostamento nel Cestino; niente viene escluso | Avviso senza «non verrà più scaricato» |
 | Più file selezionati | Ognuno per conto suo, con le regole sopra; un solo Annulla per tutti | I file che non è stato possibile spostare sono elencati |
 
@@ -122,12 +122,12 @@ Come per gli spostamenti che seguono Moodle (4.1): al riavvio una voce del giorn
 
 | Evento | Cosa fa BeepBar | Cosa vedi |
 |---|---|---|
-| Il professore lo aggiorna | Non scarica niente, non notifica niente **[D6]** | Sotto Esclusi: «Aggiornato su WeBeep il …» |
+| Il professore lo aggiorna | Non scarica niente; manda una notifica per ogni nuova revisione, che apre gli Esclusi del corso. Come le altre notifiche, nessuna se sono spente nelle Impostazioni | Notifica ««…» (escluso) è stato aggiornato su WeBeep»; sotto Esclusi: «Aggiornato su WeBeep il …» con «Scarica di nuovo» |
 | Moodle lo sposta | Niente | — |
 | Moodle lo rimuove (corso letto per intero, come in 4.3) | Dimentica l'esclusione | La riga esce da Esclusi |
-| Moodle lo carica di nuovo con lo stesso contenuto (riconosciuto come in 4.2) | L'esclusione passa alla nuova copia **[D7]** | Sempre sotto Esclusi |
+| Moodle lo carica di nuovo con lo stesso contenuto (riconosciuto come in 4.2) | L'esclusione passa alla nuova copia | Sempre sotto Esclusi |
 | Arriva un altro file con lo stesso nome nello stesso posto | Lo scarica con il suo nome: un file escluso non occupa più il suo posto | "Nuovi" |
-| Lo rimetti tu dal Cestino («Ripristina»), al suo posto, stessa identità | Alla sincronizzazione successiva torna seguito, come dopo Annulla, modifiche comprese **[D8]** | La riga esce da Esclusi |
+| Lo rimetti tu dal Cestino («Ripristina»), al suo posto, stessa identità | Alla sincronizzazione successiva torna seguito, come dopo Annulla, modifiche comprese | La riga esce da Esclusi |
 | Al suo posto ora c'è un altro file | È tuo, non seguito; l'esclusione resta | — |
 | Disattivi e riattivi il corso | Le esclusioni restano | — |
 | Disconnessione, cambio di università o di account | Le esclusioni vengono cancellate con il resto dei dati di quell'account | — |
@@ -147,7 +147,7 @@ Come per gli spostamenti che seguono Moodle (4.1): al riavvio una voce del giorn
 
 ### 2.5 Dati
 
-- Nuova tabella `excluded_items`: `root_id`, `course_id`, `remote_id`, `module_id`, `relative_path` (posto al momento del Cestino), `base_sha256`, `remote_revision`, posizione su Moodle, `local_sha256` e `locally_modified` (ciò che è andato nel Cestino), `trash_location` e la sua identità (dove l'ha messo il Cestino; può essere ignota), `latest_remote_revision` (per «Aggiornato su WeBeep»), `excluded_at`, `phase` (`trashing` | `excluded`). Chiave primaria `(root_id, remote_id)`.
+- Nuova tabella `excluded_items`: `root_id`, `course_id`, `remote_id`, `module_id`, `relative_path` (posto al momento del Cestino), `base_sha256`, `remote_revision`, posizione su Moodle, `local_sha256` e `locally_modified` (ciò che è andato nel Cestino), `trash_location` e la sua identità (dove l'ha messo il Cestino; può essere ignota), `latest_remote_revision` (per «Aggiornato su WeBeep»), `notified_revision` (la revisione già notificata, così ogni aggiornamento è notificato una volta sola), `excluded_at`, `phase` (`trashing` | `excluded`). Chiave primaria `(root_id, remote_id)`.
 - Ordine: (1) riga con `phase = trashing` (giornale); (2) Cestino; (3) una transazione cancella la riga di `items` e imposta `phase = excluded` con la posizione nel Cestino.
 - Il pianificatore salta ogni file di Moodle con una riga `excluded`: nessun download, nessun nome riservato, niente in Novità.
 - Una versione precedente ignora la tabella: vede un file di Moodle senza baseline e lo riscarica ("Nuovi"). Nessun dato va perso. Se poi la nuova versione trova sia una baseline sia un'esclusione per lo stesso file, vince la baseline (il file è sul disco ed è seguito) e l'esclusione viene scartata.
@@ -162,11 +162,11 @@ Una riga `trashing` trovata all'avvio: se il file (stessa identità) è ancora a
 
 ### 3.1 A quale settimana appartiene un file
 
-- **Data del file** **[D11]**: il giorno in cui il professore l'ha pubblicato su Moodle (`timecreated` di Moodle). Se Moodle non la fornisce (assente, zero, nel futuro o prima del 2000), la data di ultima modifica com'era quando BeepBar l'ha visto la prima volta; se manca anche quella, il giorno in cui BeepBar ha visto il file per la prima volta. Un aggiornamento successivo non conta mai: un file aggiornato resta nella sua settimana.
+- **Data del file**: il giorno in cui il professore l'ha pubblicato su Moodle (`timecreated` di Moodle). Se Moodle non la fornisce (assente, zero, nel futuro o prima del 2000), la data di ultima modifica com'era quando BeepBar l'ha visto la prima volta; se manca anche quella, il giorno in cui BeepBar ha visto il file per la prima volta. Un aggiornamento successivo non conta mai: un file aggiornato resta nella sua settimana.
 - **Settimana**: da lunedì a domenica, nel fuso orario del Mac (o del PC) al momento in cui il file riceve la sua settimana. Poi è fissata e salvata: un cambio di fuso orario, di lingua o un aggiornamento dell'app non sposta niente.
-- **Nome della cartella** **[D9]**: come nel mockup «Settimana del 6 ott», nella lingua dell'app quando la cartella viene creata; un cambio di lingua successivo non la rinomina. La cartella di una settimana si trova dalla settimana, non dal nome, quindi rinominarla nel Finder viene riconosciuto (1.2).
+- **Nome della cartella**: prima la data del lunedì, poi il nome del mockup: «2025-10-06 · Settimana del 6 ott», così il Finder ed Esplora risorse, che ordinano per nome, mostrano le settimane in ordine (una differenza dal mockup approvata). La parte del nome è nella lingua dell'app quando la cartella viene creata; un cambio di lingua successivo non la rinomina. La cartella di una settimana si trova dalla settimana, non dal nome, quindi rinominarla nel Finder viene riconosciuto (1.2).
 - **Dentro la settimana**: una risorsa con un solo file direttamente; i file di una cartella di Moodle in una sottocartella con il nome del modulo e i loro sotto-percorsi. I nomi già presi ricevono un numero.
-- **Esami e sezioni generali**: ogni file va per settimana **[D10]**; la cartella «Esami» del mockup non viene ricreata indovinando dai nomi.
+- **Esami e sezioni generali**: ogni file va per settimana; la cartella «Esami» del mockup non viene ricreata indovinando dai nomi.
 - **Date che non aiutano**: se l'anteprima trova tutti i file in una o due settimane (un corso caricato tutto insieme), lo dice prima di continuare: «Le date su WeBeep non distinguono le settimane di questo corso».
 
 ### 3.2 Applicare una disposizione (foglio Organizza, 4 passi)
@@ -175,7 +175,7 @@ Una riga `trashing` trovata all'avvio: se il file (stessa identità) è ancora a
 |---|---|
 | Anteprima | Elenca ogni file seguito che cambia cartella («N di M file cambiano cartella»), raggruppati per destinazione, come nel mockup |
 | File con nome tuo | Si spostano con la disposizione e mantengono il tuo nome |
-| File nel posto tuo **[D2]** | Restano dove li hai messi |
+| File nel posto tuo | Restano dove li hai messi |
 | I tuoi file (non seguiti) e le cartelle che hai creato | Mai spostati |
 | File modificati | Spostati solo con «Sposta anche i file con le tue note» attivo (attivo di default, come nel mockup); mai sovrascritti |
 | Conflitto aperto, voce sotto Da risolvere, download non finito | Restano dove sono e sono elencati nell'anteprima; organizzare di nuovo più tardi li sposta |
@@ -184,7 +184,7 @@ Una riga `trashing` trovata all'avvio: se il file (stessa identità) è ancora a
 | Spostamento (passo 3) | In background, anche con il foglio chiuso. Una sincronizzazione aspetta che finisca. Ogni spostamento è nel giornale: se BeepBar si interrompe, il riavvio lo completa, come per gli spostamenti di modulo oggi |
 | Cartelle vecchie rimaste vuote | Rimosse; mai la cartella del corso, mai una cartella con qualcosa dentro |
 | Annulla al passo 4, o ⌘Z | Applica la disposizione precedente con le stesse regole: è una nuova organizzazione, non una macchina del tempo. I file che hai modificato o spostato nel frattempo seguono le regole sopra |
-| Moduli del corso con una cartella propria da «Organizza cartelle» | Ignorati mentre «Per settimana» è attiva; tornano con «Come su WeBeep» **[D13]** |
+| Moduli del corso con una cartella propria da «Organizza cartelle» | Ignorati mentre «Per settimana» è attiva; tornano con «Come su WeBeep» |
 
 ### 3.3 Dopo aver scelto la disposizione
 
@@ -237,26 +237,28 @@ Quando il codice esiste, la PR che lo implementa aggiorna sia [`sync-behavior.it
 - **§2 Cose che fai tu sul Mac**: la riga «Sposti o rinomini un file seguito dal Finder» e il paragrafo «Per spostare file…» sono sostituiti da 1.1–1.2; una nuova sottosezione per i file esclusi (2.1–2.4).
 - **§4.1–4.3**: una nota che nome tuo e posto tuo seguono 1.3; i file esclusi vengono saltati.
 - **§5 Cartelle e organizzazione**: le tre disposizioni e 3.2–3.3.
-- **§7 Dove vedi cosa**: Esclusi nei Materiali, «File esclusi» nelle Impostazioni, Annulla; scritto nell'onda 6 insieme al resto del §7.
+- **§7 Dove vedi cosa**: Esclusi nei Materiali, «File esclusi» nelle Impostazioni, Annulla, la notifica per un file escluso aggiornato; scritto nell'onda 6 insieme al resto del §7.
 
 ---
 
-## Decisioni aperte
+## Decisioni
 
-Ognuna richiede la risposta del proprietario prima dell'implementazione. La raccomandazione viene prima.
+Risposte del proprietario del 4 dic 2026; le regole sopra le applicano già.
 
-| # | Domanda | Raccomandazione | Alternativa |
-|---|---|---|---|
-| D1 | Fin dove cerca BeepBar un file rinominato o spostato nel Finder? | **Solo nella cartella del suo corso.** È ciò che mostra la pagina del corso; un file spostato in un altro corso comparirebbe sotto il corso sbagliato, e cercare in tutta la cartella costa di più a ogni sincronizzazione con un file mancante | Tutta la cartella di BeepBar |
-| D2 | Un file che metti in un'altra cartella segue ancora gli spostamenti di Moodle e le disposizioni? | **No, resta dove l'hai messo** (*posto tuo*). Spostarlo è stata una scelta esplicita; solo una rinomina nella stessa cartella continua a seguire | Segue come ogni altro file |
-| D3 | Rinominare nel Finder la cartella di un modulo | **Diventa la cartella di quel modulo** (come «Organizza cartelle»), così ci vanno anche i file nuovi, quando dentro ci sono tutti i file seguiti del modulo | Ogni file per conto suo: i file nuovi ricreano la vecchia cartella |
-| D4 | Cancellare un file nel Finder o in Esplora risorse (non da BeepBar) | **Riscaricato, come oggi.** Un file mancante è ambiguo (cancellazione per errore, un file nel cloud, un problema del disco); è il «Sposta nel Cestino» esplicito che esclude | Escluso anche lui |
-| D5 | Rinomina, spostamento e Cestino su un file con un conflitto aperto o una voce sotto Da risolvere | **Disattivati finché non è risolto.** Meno stati intermedi e nessun cambiamento mentre una scelta è in sospeso | Permessi, con la voce che segue il file |
-| D6 | Un file escluso aggiornato su Moodle | **Silenzioso**, mostrato solo sulla sua riga sotto Esclusi | Una notifica o una riga in Novità |
-| D7 | Un file escluso caricato di nuovo con lo stesso contenuto | **Resta escluso** (lo stesso riconoscimento di 4.2) | Scaricato come nuovo |
-| D8 | Un file che rimetti tu dal Cestino | **Torna seguito, come con Annulla**, se è al suo posto con la stessa identità | Resta tuo, non seguito, e l'esclusione resta |
-| D9 | Nome delle cartelle di settimana | **Prima la data: «2025-10-06 · Settimana del 6 ott»**: Finder ed Esplora risorse ordinano per nome, e «Settimana del 13 ott» viene prima di «Settimana del 6 ott». Una differenza dal mockup, da approvare | Esattamente il mockup («Settimana del 6 ott»); oppure un numero «01 · Settimana del 6 ott», che può richiedere di rinumerare |
-| D10 | Sezioni d'esame o generali in «Per settimana» | **Tutto per settimana**, prevedibile | Alcune sezioni (Esami, Generale…) mantengono una cartella propria, riconosciute dal nome |
-| D11 | Data di un file | **Data di pubblicazione su Moodle, poi la prima data vista, poi il primo avvistamento**, mai gli aggiornamenti successivi | Data di ultima modifica (cambia a ogni aggiornamento e sposterebbe i file) |
-| D12 | «Per modulo» nel mockup indica i moduli del programma del corso («1 · Algebra lineare e SVD»), che WeBeep non fornisce come tali; oggi «Organizza cartelle» lavora per modulo di Moodle | **Fuori da questa specifica**: definirlo prima della fetta 3g; fino ad allora «Per modulo» = le cartelle per modulo di oggi | Dedurre i moduli del programma dai nomi delle sezioni |
-| D13 | Cartelle di «Organizza cartelle» mentre «Per settimana» è attiva | **Ignorate e conservate**: tornano con «Come su WeBeep» | Cancellate quando si applica la disposizione per settimana |
+| # | Domanda | Decisione |
+|---|---|---|
+| D1 | Fin dove BeepBar cerca un file rinominato o spostato nel Finder | Solo nella cartella del suo corso |
+| D2 | Un file messo in un'altra cartella segue gli spostamenti di Moodle e le disposizioni? | No: resta dove l'hai messo (*posto tuo*) |
+| D3 | La cartella di un modulo rinominata nel Finder | Diventa la cartella di quel modulo, quando dentro ci sono tutti i file seguiti del modulo |
+| D4 | Un file cancellato nel Finder o in Esplora risorse | Riscaricato, come oggi; esclude solo «Sposta nel Cestino» in BeepBar |
+| D5 | Rinomina, spostamento e Cestino su un file con un conflitto aperto o una voce sotto Da risolvere | Disattivati finché non è risolto |
+| D6 | Un file escluso aggiornato su Moodle | Non scaricato; una notifica, una volta per ogni nuova revisione, e una nota sulla sua riga sotto Esclusi |
+| D7 | Un file escluso caricato di nuovo con lo stesso contenuto | Resta escluso |
+| D8 | Un file rimesso a mano dal Cestino | Torna seguito, come con Annulla |
+| D9 | Nome delle cartelle di settimana | Prima la data: «2025-10-06 · Settimana del 6 ott» (differenza dal mockup approvata) |
+| D10 | Sezioni d'esame o generali in «Per settimana» | Tutto per settimana, niente regole indovinate dai nomi |
+| D11 | Data di un file | Data di pubblicazione su Moodle, poi la prima data vista, poi il primo avvistamento; mai gli aggiornamenti successivi |
+| D12 | Significato di «Per modulo» | Come oggi: le cartelle per modulo di Moodle di «Organizza cartelle» |
+| D13 | Cartelle di «Organizza cartelle» mentre «Per settimana» è attiva | Ignorate e conservate; tornano con «Come su WeBeep» |
+
+La disposizione per settimana resta nel perimetro; il proprietario potrà riconsiderarla dopo l'implementazione.

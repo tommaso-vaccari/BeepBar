@@ -1,8 +1,8 @@
 #if os(Windows)
 import Foundation
 
-/// Read-only identity lookups use anchored NTFS handles. Mutating operations remain unavailable
-/// until Windows has the same durability and recovery guarantees as the shared Core expects.
+/// NTFS lookups and private stages use anchored handles. Installation and other user-file
+/// mutations remain unavailable until the Windows backend provides the required recovery guarantees.
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
 
@@ -114,7 +114,10 @@ public actor FileStore {
     }
 
     public func createStage() throws -> StageHandle {
-        throw FileStoreError.unsupported
+        let name = UUID().uuidString + ".partial"
+        let path = try RelativePath(internal: ".beepbar/staging/\(name)")
+        let identity = try rootDirectory.createStage(at: path)
+        return StageHandle(name: name, identity: identity, relativePath: path)
     }
 
     func openDownloadStage() throws -> (StageHandle, Int32) {
@@ -126,11 +129,11 @@ public actor FileStore {
     }
 
     public func write(_ data: Data, to stage: StageHandle) throws {
-        throw FileStoreError.unsupported
+        try rootDirectory.append(data, to: stage)
     }
 
     public func finalize(_ stage: StageHandle) throws -> StagedArtifact {
-        throw FileStoreError.unsupported
+        try rootDirectory.finalize(stage)
     }
 
     public func install(_ artifact: StagedArtifact, at path: RelativePath, expectedLocal: LocalState) throws -> InstallResult {
@@ -162,15 +165,18 @@ public actor FileStore {
     }
 
     public func discard(_ artifact: StagedArtifact) throws {
-        throw FileStoreError.unsupported
+        try discard(StageHandle(name: artifact.name, identity: artifact.identity, relativePath: artifact.stagePath))
     }
 
     public func discard(_ stage: StageHandle) throws {
-        throw FileStoreError.unsupported
+        try rootDirectory.discard(stage)
     }
 
     public func stagedArtifact(at path: RelativePath) throws -> StagedArtifact? {
-        throw FileStoreError.unsupported
+        let components = path.components
+        guard components.count == 3, components[0] == ".beepbar", components[1] == "staging",
+              components[2].hasSuffix(".partial") else { throw FileStoreError.invalidStage }
+        return try rootDirectory.stagedArtifact(at: path, name: components[2])
     }
 }
 

@@ -6,6 +6,22 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// A bulk check keeps the tracked file and ignores a directory or an impossible descendant.
+    @Test func findsExistingRegularFilesOnWindows() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let course = root.appendingPathComponent("Course")
+        try fm.createDirectory(at: course, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try Data([1]).write(to: course.appendingPathComponent("notes.txt"))
+
+        let store = try FileStore(root: root)
+        let file = try RelativePath("Course/notes.txt")
+        let queries = try [file, RelativePath("Course"), RelativePath("Course/notes.txt/child"),
+                           RelativePath("Course/missing.txt"), RelativePath("Other/missing.txt")]
+        #expect(try await store.existingRegularFiles(queries) == Set([file]))
+    }
+
     /// Only missing names can be selected as destinations. A directory is occupied too.
     @Test func detectsOccupiedWindowsDestinations() async throws {
         let fm = FileManager.default

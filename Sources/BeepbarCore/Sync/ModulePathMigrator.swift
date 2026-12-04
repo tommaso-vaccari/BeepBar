@@ -222,7 +222,8 @@ public actor ModulePathMigrator {
     /// whenever a sync of any other course attributed its own older files, so `apply` rejected
     /// an untouched preview with `planChanged` (ultrareview finding on `rootUnattributedBaselineCount`).
     static func ownerlessBaselineCount(baselines: [String: Baseline], courseFolder: String, excluding candidateIDs: Set<String>) -> Int {
-        let prefix = PathKey.of(LocalPathPolicy.component(courseFolder)) + "/"
+        guard let course = try? LocalPathPolicy.courseDirectoryComponent(courseFolder) else { return 0 }
+        let prefix = PathKey.of(course) + "/"
         return baselines.values.filter { baseline in
             baseline.courseID == nil && baseline.moduleID == nil
                 && !candidateIDs.contains(baseline.remoteID)

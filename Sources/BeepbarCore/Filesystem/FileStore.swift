@@ -358,9 +358,18 @@ public actor FileStore {
         var current = stat()
         guard fstatat(sourceParent, sourceName, &current, AT_SYMLINK_NOFOLLOW) == 0,
               Int64(current.st_dev) == expected.device, UInt64(current.st_ino) == expected.inode else { throw FileStoreError.localChanged }
-        guard renameatx_np(sourceParent, sourceName, destinationParent, destinationName, UInt32(RENAME_EXCL)) == 0 else {
-            if errno == EEXIST { throw FileStoreError.destinationExists }
-            throw fileStoreError()
+        if renameatx_np(sourceParent, sourceName, destinationParent, destinationName, UInt32(RENAME_EXCL)) != 0 {
+            guard errno == EEXIST else { throw fileStoreError() }
+            // Only the letter case changes (`slide.pdf` → `Slide.pdf`, sync rules §1.1): on a
+            // case-insensitive volume the destination name already resolves to this very file,
+            // so the exclusive rename refuses it. Renaming over it then replaces nothing: it is
+            // the file being renamed, checked by identity right here. Any other file at the
+            // destination still refuses the rename.
+            var there = stat()
+            guard source.comparisonKey == destination.comparisonKey,
+                  fstatat(destinationParent, destinationName, &there, AT_SYMLINK_NOFOLLOW) == 0,
+                  Int64(there.st_dev) == expected.device, UInt64(there.st_ino) == expected.inode else { throw FileStoreError.destinationExists }
+            guard renameat(sourceParent, sourceName, destinationParent, destinationName) == 0 else { throw fileStoreError() }
         }
         do { try syncDirectory(sourceParent); try syncDirectory(destinationParent) }
         catch { throw FileStoreError.mutationNotDurable }
@@ -584,6 +593,86 @@ public actor FileStore {
     /// Local data safety is therefore unchanged: no answer of this call can make sync overwrite or
     /// delete a file. Descriptors live only for this call, never in a cache, so a later call never
     /// trusts a directory it did not open itself.
+    /// The file identity of each of `paths` that is a regular file, read with one `fstatat` per
+    /// path and never the contents, with the same traversal rules as `existingRegularFiles`
+    /// (one resolution per parent directory, no symbolic link followed). Absent paths are left out.
+    ///
+    /// A sync reads this instead of `existingRegularFiles` for tracked files, so recognizing a
+    /// file the user renames later (sync rules §1.2) costs no extra system call.
+    public func regularFileIdentities(_ paths: [RelativePath]) throws -> [RelativePath: DirectoryIdentity] {
+        var identities: [RelativePath: DirectoryIdentity] = [:]
+        var namesByParent: [[String]: [(path: RelativePath, name: String)]] = [:]
+        var parents: [[String]] = []
+        for path in paths {
+            let components = path.components
+            let parent = Array(components.dropLast())
+            if namesByParent[parent] == nil { parents.append(parent) }
+            namesByParent[parent, default: []].append((path, components.last!))
+        }
+        for parent in parents {
+            try Task.checkCancellation()
+            let directory: Int32
+            do {
+                directory = try directoryFD(for: parent, create: false)
+            } catch FileStoreError.symbolicLink {
+                continue
+            } catch where errno == ENOENT || errno == ENOTDIR {
+                continue
+            }
+            defer { close(directory) }
+            for (path, name) in namesByParent[parent]! {
+                try Task.checkCancellation()
+                var metadata = stat()
+                guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 else {
+                    if errno == ENOENT || errno == ENOTDIR { continue }
+                    throw fileStoreError()
+                }
+                if (metadata.st_mode & S_IFMT) == S_IFREG {
+                    identities[path] = DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino))
+                }
+            }
+        }
+        return identities
+    }
+
+    /// Every regular file under `folder`, with its identity and size, for recognizing tracked
+    /// files the user renamed or moved in Finder (sync rules §1.2). Reads no contents.
+    ///
+    /// Directories are opened from the pinned root with `O_NOFOLLOW` and entries are looked at
+    /// with `AT_SYMLINK_NOFOLLOW`, so a symbolic link is never followed out of the folder. The
+    /// private `.beepbar` folder is skipped. A subfolder that cannot be opened is skipped rather
+    /// than failing the whole walk: a file in it is simply not recognized, and recognition only
+    /// ever avoids a download. At most `limit` files are returned; past it the walk stops, so a
+    /// course folder holding someone's whole photo library cannot make a sync unbounded.
+    public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
+        try requireMovablePath(folder)
+        var found: [LocalFileEntry] = []
+        var pending: [[String]] = [folder.components]
+        while let components = pending.popLast() {
+            try Task.checkCancellation()
+            let directory: Int32
+            do { directory = try directoryFD(for: components, create: false) }
+            catch { if components == folder.components { if errno == ENOENT || errno == ENOTDIR { return [] }; throw error }; continue }
+            defer { close(directory) }
+            for name in try directoryEntryNames(at: directory) where name != "." && name != ".." {
+                guard !ReservedNamespace.isReservedComponent(name) else { continue }
+                var metadata = stat()
+                guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+                switch metadata.st_mode & S_IFMT {
+                case S_IFDIR:
+                    if components.count < 64 { pending.append(components + [name]) }
+                case S_IFREG:
+                    guard let path = try? RelativePath((components + [name]).joined(separator: "/")) else { continue }
+                    found.append(LocalFileEntry(path: path, identity: DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino)), size: Int64(metadata.st_size)))
+                    if found.count >= limit { return found }
+                default:
+                    continue
+                }
+            }
+        }
+        return found
+    }
+
     public func existingRegularFiles(_ paths: [RelativePath]) throws -> Set<RelativePath> {
         var existing: Set<RelativePath> = []
         var namesByParent: [[String]: [(path: RelativePath, name: String)]] = [:]

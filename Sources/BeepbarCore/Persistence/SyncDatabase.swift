@@ -236,13 +236,13 @@ public actor SyncDatabase {
     }
 
     public func baseline(rootID: UUID, remoteID: String) throws -> Baseline? {
-        try withStatement("SELECT relative_path, base_sha256, remote_revision, course_id, module_id FROM items WHERE root_id = ? AND remote_id = ?") { statement in
+        try withStatement("SELECT relative_path, base_sha256, remote_revision, course_id, module_id, user_placement FROM items WHERE root_id = ? AND remote_id = ?") { statement in
             try bind(rootID.uuidString, to: statement, index: 1)
             try bind(remoteID, to: statement, index: 2)
             guard try stepRow(statement) else { return nil }
             guard let pathText = sqlite3_column_text(statement, 0), let hashText = sqlite3_column_text(statement, 1), let revisionText = sqlite3_column_text(statement, 2) else { throw SyncDatabaseError.execution }
             let path = try RelativePath(String(cString: pathText))
-            return Baseline(remoteID: remoteID, relativePath: path, sha256: String(cString: hashText), remoteRevision: String(cString: revisionText), courseID: optionalInt64(statement, 3), moduleID: optionalInt64(statement, 4))
+            return Baseline(remoteID: remoteID, relativePath: path, sha256: String(cString: hashText), remoteRevision: String(cString: revisionText), courseID: optionalInt64(statement, 3), moduleID: optionalInt64(statement, 4), userPlacement: text(statement, 5).flatMap(UserPlacement.init(rawValue:)))
         }
     }
 
@@ -276,12 +276,12 @@ public actor SyncDatabase {
 
     public func baselines(rootID: UUID) throws -> [String: Baseline] {
         baselineReadAttempts += 1
-        return try withStatement("SELECT remote_id, relative_path, base_sha256, remote_revision, course_id, module_id FROM items WHERE root_id = ?") { statement in
+        return try withStatement("SELECT remote_id, relative_path, base_sha256, remote_revision, course_id, module_id, user_placement FROM items WHERE root_id = ?") { statement in
             try bind(rootID.uuidString, to: statement, index: 1)
             var values: [String: Baseline] = [:]
             while try stepRow(statement) {
                 guard let remoteID = text(statement, 0), let pathText = text(statement, 1), let hashText = text(statement, 2), let revisionText = text(statement, 3) else { throw SyncDatabaseError.execution }
-                values[remoteID] = Baseline(remoteID: remoteID, relativePath: try RelativePath(pathText), sha256: hashText, remoteRevision: revisionText, courseID: optionalInt64(statement, 4), moduleID: optionalInt64(statement, 5))
+                values[remoteID] = Baseline(remoteID: remoteID, relativePath: try RelativePath(pathText), sha256: hashText, remoteRevision: revisionText, courseID: optionalInt64(statement, 4), moduleID: optionalInt64(statement, 5), userPlacement: text(statement, 6).flatMap(UserPlacement.init(rawValue:)))
             }
             return values
         }
@@ -507,12 +507,20 @@ public actor SyncDatabase {
                 try execute("COMMIT")
                 return false
             }
+            // The user's choice of name or place, and the file's identity, belong to the file on
+            // disk, which does not change: they go to the new item with the baseline.
+            let carried = try withStatement("SELECT local_device, local_inode, user_placement FROM items WHERE root_id = ? AND remote_id = ?") { statement -> (Int64?, Int64?, String?) in
+                try bind(rootID.uuidString, to: statement, index: 1); try bind(oldRemoteID, to: statement, index: 2)
+                guard try stepRow(statement) else { return (nil, nil, nil) }
+                return (optionalInt64(statement, 0), optionalInt64(statement, 1), text(statement, 2))
+            }
             try deleteRows("items", rootID: rootID, remoteID: oldRemoteID)
             try deleteRows("remote_changes", rootID: rootID, remoteID: oldRemoteID)
             try upsertBaseline(rootID: rootID, baseline: baseline)
-            try withStatement("UPDATE items SET placement_section = ?, placement_module = ?, placement_single = ? WHERE root_id = ? AND remote_id = ?") { statement in
+            try withStatement("UPDATE items SET placement_section = ?, placement_module = ?, placement_single = ?, local_device = ?, local_inode = ?, user_placement = ? WHERE root_id = ? AND remote_id = ?") { statement in
                 try bindPlacement(placement, to: statement, from: 1)
-                try bind(rootID.uuidString, to: statement, index: 4); try bind(baseline.remoteID, to: statement, index: 5)
+                try bind(carried.0, to: statement, index: 4); try bind(carried.1, to: statement, index: 5); try bind(carried.2, to: statement, index: 6)
+                try bind(rootID.uuidString, to: statement, index: 7); try bind(baseline.remoteID, to: statement, index: 8)
                 try stepDone(statement)
             }
             try execute("COMMIT")
@@ -688,6 +696,149 @@ public actor SyncDatabase {
             try bind(rootID.uuidString, to: statement, index: 1); try bind(remoteID, to: statement, index: 2)
             try stepDone(statement)
         }
+    }
+
+    // MARK: Files the user renamed or moved (wave 5 sync rules §1)
+
+    /// The file identity recorded for each tracked file, with the path it was recorded at. A
+    /// baseline whose identity was never recorded (tracked by an older version) is absent.
+    public func localIdentities(rootID: UUID) throws -> [String: (path: RelativePath, identity: DirectoryIdentity)] {
+        try withStatement("SELECT remote_id, relative_path, local_device, local_inode FROM items WHERE root_id = ? AND local_device IS NOT NULL AND local_inode IS NOT NULL") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            var values: [String: (path: RelativePath, identity: DirectoryIdentity)] = [:]
+            while try stepRow(statement) {
+                guard let remoteID = text(statement, 0), let path = text(statement, 1) else { throw SyncDatabaseError.execution }
+                values[remoteID] = (try RelativePath(path), DirectoryIdentity(device: sqlite3_column_int64(statement, 2), inode: UInt64(bitPattern: sqlite3_column_int64(statement, 3))))
+            }
+            return values
+        }
+    }
+
+    /// Records the identity of tracked files, in one transaction, each only while its baseline is
+    /// still at the path the identity was read from. Writes nothing when `identities` is empty,
+    /// so a sync that found every identity unchanged commits nothing.
+    public func recordLocalIdentities(rootID: UUID, _ identities: [String: (path: RelativePath, identity: DirectoryIdentity)]) throws {
+        guard !identities.isEmpty else { return }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try withStatement("UPDATE items SET local_device = ?, local_inode = ? WHERE root_id = ? AND remote_id = ? AND relative_path = ?") { statement in
+                for (remoteID, value) in identities.sorted(by: { $0.key < $1.key }) {
+                    try withResetRow(statement) {
+                        try bind(value.identity.device, to: statement, index: 1)
+                        try bind(Int64(bitPattern: value.identity.inode), to: statement, index: 2)
+                        try bind(rootID.uuidString, to: statement, index: 3); try bind(remoteID, to: statement, index: 4)
+                        try bind(value.path.value, to: statement, index: 5)
+                        try stepDone(statement)
+                    }
+                }
+            }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    /// The tracked file whose baseline is at `path`, compared as the disk compares names.
+    public func baseline(rootID: UUID, at path: RelativePath) throws -> Baseline? {
+        let key = path.comparisonKey
+        return try baselines(rootID: rootID).values.first { $0.relativePath.comparisonKey == key }
+    }
+
+    /// Whether the file waits for a choice under Novità or Da risolvere, or has an unfinished
+    /// download: rename, move and Trash are disabled until it is settled (decision D5).
+    public func hasPendingChoice(rootID: UUID, remoteID: String) throws -> Bool {
+        for table in ["remote_changes", "pending_operations", "pending_remote_moves", "pending_local_moves"] {
+            let found = try withStatement("SELECT 1 FROM \(table) WHERE root_id = ? AND remote_id = ? LIMIT 1") { statement in
+                try bind(rootID.uuidString, to: statement, index: 1); try bind(remoteID, to: statement, index: 2)
+                return try stepRow(statement)
+            }
+            if found { return true }
+        }
+        return try withStatement("SELECT 1 FROM conflicts WHERE root_id = ? AND remote_id = ? AND status = 'open' LIMIT 1") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1); try bind(remoteID, to: statement, index: 2)
+            return try stepRow(statement)
+        }
+    }
+
+    /// Points baselines at the places where the user moved their files in Finder or Explorer
+    /// (§1.2), and sets the module folders those moves imply (decision D3), in one transaction.
+    /// Nothing on disk changes. A baseline no longer at the path it was found missing from is
+    /// left alone (another step moved it meanwhile); entries under Da risolvere follow the file.
+    public func commitDetectedMoves(rootID: UUID, _ moves: [DetectedLocalMove], moduleFolders: [ModuleFolderChange]) throws {
+        guard !moves.isEmpty || !moduleFolders.isEmpty else { return }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            for move in moves { try applyLocalMove(rootID: rootID, remoteID: move.remoteID, from: move.from, to: move.to, identity: move.identity, userPlacement: move.userPlacement, required: false) }
+            for change in moduleFolders {
+                try withStatement("INSERT INTO module_path_overrides(root_id, course_id, module_id, local_folder, last_known_name) VALUES (?, ?, ?, ?, ?) ON CONFLICT(root_id, course_id, module_id) DO UPDATE SET local_folder = excluded.local_folder") { statement in
+                    try bind(rootID.uuidString, to: statement, index: 1)
+                    try bind(change.courseID, to: statement, index: 2); try bind(change.moduleID, to: statement, index: 3)
+                    try bind(change.folder, to: statement, index: 4); try bind(change.moduleName, to: statement, index: 5)
+                    try stepDone(statement)
+                }
+            }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    /// One baseline follows its file from `from` to `to`, with the open entries about it.
+    /// `required`: throw when the baseline is not at `from` (an app move journaled for it).
+    private func applyLocalMove(rootID: UUID, remoteID: String, from: RelativePath, to: RelativePath, identity: DirectoryIdentity, userPlacement: UserPlacement?, required: Bool) throws {
+        try withStatement("UPDATE items SET relative_path = ?, local_device = ?, local_inode = ?, user_placement = ? WHERE root_id = ? AND remote_id = ? AND relative_path = ?") { statement in
+            try bind(to.value, to: statement, index: 1)
+            try bind(identity.device, to: statement, index: 2); try bind(Int64(bitPattern: identity.inode), to: statement, index: 3)
+            try bind(userPlacement?.rawValue, to: statement, index: 4)
+            try bind(rootID.uuidString, to: statement, index: 5); try bind(remoteID, to: statement, index: 6)
+            try bind(from.value, to: statement, index: 7)
+            try stepDone(statement)
+        }
+        let changed = sqlite3_changes(database)
+        if required && changed != 1 { throw SyncDatabaseError.execution }
+        guard changed == 1 else { return }
+        try withStatement("UPDATE remote_changes SET relative_path = ? WHERE root_id = ? AND remote_id = ? AND relative_path = ?") { statement in
+            try bind(to.value, to: statement, index: 1)
+            try bind(rootID.uuidString, to: statement, index: 2); try bind(remoteID, to: statement, index: 3)
+            try bind(from.value, to: statement, index: 4)
+            try stepDone(statement)
+        }
+    }
+
+    /// Journals a rename or move made from BeepBar before the file is renamed (§1.4).
+    public func beginLocalMove(rootID: UUID, _ move: PendingLocalMove) throws {
+        try withStatement("INSERT INTO pending_local_moves(root_id, remote_id, from_path, to_path, local_device, local_inode, user_placement, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1); try bind(move.remoteID, to: statement, index: 2)
+            try bind(move.from.value, to: statement, index: 3); try bind(move.to.value, to: statement, index: 4)
+            try bind(move.identity.device, to: statement, index: 5); try bind(Int64(bitPattern: move.identity.inode), to: statement, index: 6)
+            try bind(move.userPlacement?.rawValue, to: statement, index: 7); try bind(move.origin.rawValue, to: statement, index: 8)
+            try stepDone(statement)
+        }
+    }
+
+    public func pendingLocalMoves(rootID: UUID) throws -> [PendingLocalMove] {
+        try withStatement("SELECT remote_id, from_path, to_path, local_device, local_inode, user_placement, origin FROM pending_local_moves WHERE root_id = ? ORDER BY remote_id") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            var moves: [PendingLocalMove] = []
+            while try stepRow(statement) {
+                guard let remoteID = text(statement, 0), let from = text(statement, 1), let to = text(statement, 2),
+                      let origin = text(statement, 6).flatMap(PendingLocalMove.Origin.init(rawValue:)) else { throw SyncDatabaseError.execution }
+                moves.append(PendingLocalMove(remoteID: remoteID, from: try RelativePath(from), to: try RelativePath(to), identity: DirectoryIdentity(device: sqlite3_column_int64(statement, 3), inode: UInt64(bitPattern: sqlite3_column_int64(statement, 4))), userPlacement: text(statement, 5).flatMap(UserPlacement.init(rawValue:)), origin: origin))
+            }
+            return moves
+        }
+    }
+
+    /// The file was renamed: its baseline, the entries about it and the journal row change in
+    /// one transaction. Throws, changing nothing, when the baseline is not at `move.from`.
+    public func commitLocalMove(rootID: UUID, _ move: PendingLocalMove) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try applyLocalMove(rootID: rootID, remoteID: move.remoteID, from: move.from, to: move.to, identity: move.identity, userPlacement: move.userPlacement, required: true)
+            try deleteRows("pending_local_moves", rootID: rootID, remoteID: move.remoteID)
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    /// The rename did not happen: only the journal row goes.
+    public func discardLocalMove(rootID: UUID, remoteID: String) throws {
+        try deleteRows("pending_local_moves", rootID: rootID, remoteID: remoteID)
     }
 
     public func beginModuleMove(_ move: PendingModuleMove) throws {
@@ -1177,6 +1328,16 @@ public actor SyncDatabase {
         if try !columnExists(database, table: "items", column: "placement_section") { try execute(database, "ALTER TABLE items ADD COLUMN placement_section TEXT") }
         if try !columnExists(database, table: "items", column: "placement_module") { try execute(database, "ALTER TABLE items ADD COLUMN placement_module TEXT") }
         if try !columnExists(database, table: "items", column: "placement_single") { try execute(database, "ALTER TABLE items ADD COLUMN placement_single INTEGER") }
+        // Wave 5 sync rules §1.4: where the tracked file is on disk (its file identity, so a rename
+        // or move made in Finder or Explorer is recognized), and whether the user renamed or moved
+        // it (`UserPlacement`). Older rows start empty: identity is filled at the next sync that
+        // sees the file, placement stays `NULL` (today's behaviour). An older version ignores them.
+        if try !columnExists(database, table: "items", column: "local_device") { try execute(database, "ALTER TABLE items ADD COLUMN local_device INTEGER") }
+        if try !columnExists(database, table: "items", column: "local_inode") { try execute(database, "ALTER TABLE items ADD COLUMN local_inode INTEGER") }
+        if try !columnExists(database, table: "items", column: "user_placement") { try execute(database, "ALTER TABLE items ADD COLUMN user_placement TEXT CHECK(user_placement IS NULL OR user_placement IN ('renamed', 'placed'))") }
+        // Renames and moves made from BeepBar, journaled before the file is renamed (see
+        // `LocalMoveJournal`).
+        try execute(database, "CREATE TABLE IF NOT EXISTS pending_local_moves (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, from_path TEXT NOT NULL, to_path TEXT NOT NULL, local_device INTEGER NOT NULL, local_inode INTEGER NOT NULL, user_placement TEXT CHECK(user_placement IS NULL OR user_placement IN ('renamed', 'placed')), origin TEXT NOT NULL CHECK(origin IN ('app', 'undo')), PRIMARY KEY(root_id, remote_id))")
         // Entries waiting for the user's choice about files Moodle moved or removed (see
         // `RemoteChange`), and moves journaled before their rename (see `PendingRemoteMove`). An
         // older version ignores both tables.
@@ -1213,6 +1374,7 @@ public actor SyncDatabase {
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (5)")
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (6)")
         try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (7)")
+        try execute(database, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (8)")
         try execute(database, "COMMIT")
         committed = true
     }

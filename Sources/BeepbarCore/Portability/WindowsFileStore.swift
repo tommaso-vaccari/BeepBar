@@ -161,19 +161,40 @@ public actor FileStore {
     }
 
     public func preserveAsConflict(_ artifact: StagedArtifact, conflictID: UUID, at path: RelativePath) throws -> RelativePath {
-        throw FileStoreError.unsupported
+        try requireMovablePath(path)
+        let incoming = try RelativePath(internal: ".beepbar/conflicts/\(conflictID.uuidString)/\(path.value)")
+        guard try rootDirectory.installNew(artifact, at: incoming) == .installedNew else {
+            throw FileStoreError.destinationExists
+        }
+        return incoming
     }
 
     public func conflictArtifact(at path: RelativePath, checksCancellation: Bool = true) throws -> StagedArtifact? {
-        throw FileStoreError.unsupported
+        let name = try conflictArtifactName(path)
+        return try rootDirectory.artifact(at: path, name: name, checksCancellation: checksCancellation)
     }
 
     public func copyConflictArtifactToStage(at path: RelativePath, expectedSHA256: String) throws -> StagedArtifact {
-        throw FileStoreError.unsupported
+        _ = try conflictArtifactName(path)
+        let stage = try createStage()
+        do {
+            return try rootDirectory.copyArtifact(at: path, expectedSHA256: expectedSHA256, to: stage)
+        } catch {
+            try? discard(stage)
+            throw error
+        }
     }
 
     public func discardConflictArtifact(at path: RelativePath, expectedSHA256: String) throws {
-        throw FileStoreError.unsupported
+        _ = try conflictArtifactName(path)
+        try rootDirectory.discardArtifact(at: path, expectedSHA256: expectedSHA256)
+    }
+
+    private func conflictArtifactName(_ path: RelativePath) throws -> String {
+        let components = path.components
+        guard components.count >= 4, components[0] == ".beepbar", components[1] == "conflicts",
+              let name = components.last else { throw FileStoreError.invalidStage }
+        return name
     }
 
     public func sweepUnreferencedStages(referencedPaths: Set<RelativePath>) throws {
@@ -193,7 +214,7 @@ public actor FileStore {
         let components = path.components
         guard components.count == 3, components[0] == ".beepbar", components[1] == "staging",
               components[2].hasSuffix(".partial") else { throw FileStoreError.invalidStage }
-        return try rootDirectory.stagedArtifact(at: path, name: components[2])
+        return try rootDirectory.artifact(at: path, name: components[2], checksCancellation: false)
     }
 }
 

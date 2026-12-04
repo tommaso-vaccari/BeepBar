@@ -6,6 +6,44 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// Incoming conflict bytes can be recovered and copied without touching the user's file.
+    @Test func preservesAndResolvesWindowsConflictArtifacts() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let local = root.appendingPathComponent("notes.txt")
+        let edit = Data("local edit".utf8)
+        try edit.write(to: local)
+        let store = try FileStore(root: root)
+        let stage = try await store.createStage()
+        try await store.write(Data("remote update".utf8), to: stage)
+        let artifact = try await store.finalize(stage)
+        let incoming = try await store.preserveAsConflict(artifact, conflictID: UUID(), at: RelativePath("notes.txt"))
+        let recovered = try #require(try await store.conflictArtifact(at: incoming))
+        #expect(recovered.sha256 == artifact.sha256)
+        #expect(recovered.size == artifact.size)
+        await #expect(throws: FileStoreError.invalidStage) { try await store.discard(recovered) }
+        await #expect(throws: FileStoreError.invalidStage) {
+            _ = try await store.install(recovered, at: RelativePath("different.txt"), expectedLocal: .missing)
+        }
+        #expect(try await store.stagedArtifact(at: artifact.stagePath) == nil)
+
+        await #expect(throws: FileStoreError.invalidStage) {
+            _ = try await store.copyConflictArtifactToStage(at: incoming, expectedSHA256: "wrong")
+        }
+        let copy = try await store.copyConflictArtifactToStage(at: incoming, expectedSHA256: artifact.sha256)
+        #expect(try await store.stagedArtifact(at: copy.stagePath) == copy)
+        await #expect(throws: FileStoreError.localChanged) {
+            try await store.discardConflictArtifact(at: incoming, expectedSHA256: "wrong")
+        }
+        #expect(try await store.conflictArtifact(at: incoming) == recovered)
+        try await store.discardConflictArtifact(at: incoming, expectedSHA256: artifact.sha256)
+        #expect(try await store.conflictArtifact(at: incoming) == nil)
+        #expect(try Data(contentsOf: local) == edit)
+    }
+
     /// A late local file remains intact and the pending stage remains available to the journal.
     @Test func exclusiveWindowsInstallPreservesAFileThatAppearsAtDestination() async throws {
         let fm = FileManager.default

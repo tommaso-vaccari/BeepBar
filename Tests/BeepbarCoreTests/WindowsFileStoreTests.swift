@@ -43,7 +43,7 @@ struct WindowsFileStoreTests {
             $0.flatMap { String(validatingCString: $0) }
         })
         let decomposed = Array((native + "\\Cafe\u{0301}").utf16) + [0]
-        try #require(decomposed.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) } != 0)
+        try #require(decomposed.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) })
         defer { _ = decomposed.withUnsafeBufferPointer { RemoveDirectoryW($0.baseAddress) } }
         let composed = try RelativePath("Café/new.txt")
         let store = try FileStore(root: root)
@@ -92,7 +92,7 @@ struct WindowsFileStoreTests {
             extended += "\\" + name
             root.appendPathComponent(name)
             let path = Array(extended.utf16) + [0]
-            try #require(path.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) } != 0)
+            try #require(path.withUnsafeBufferPointer { CreateDirectoryW($0.baseAddress, nil) })
             created.append(path)
         }
 

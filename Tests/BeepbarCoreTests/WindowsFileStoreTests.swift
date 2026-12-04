@@ -131,6 +131,63 @@ struct WindowsFileStoreTests {
         #expect(try Data(contentsOf: other) == Data([1]))
     }
 
+    /// A stage another program holds open is skipped instead of failing the whole sweep, which
+    /// runs at the start of launch recovery. A directory with a stage-shaped name is never removed.
+    @Test func sweepSkipsAStageHeldOpenAndStageShapedDirectories() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        let held = try await store.createStage()
+        let stale = try await store.createStage()
+        let staging = root.appendingPathComponent(".beepbar").appendingPathComponent("staging")
+        let folder = staging.appendingPathComponent("\(UUID().uuidString).partial")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+
+        let heldPath = try #require(staging.appendingPathComponent(held.name).withUnsafeFileSystemRepresentation {
+            $0.flatMap { String(validatingCString: $0) }
+        })
+        let wide = Array(heldPath.utf16) + [0]
+        // No sharing at all: the sweep's delete open gets STATUS_SHARING_VIOLATION.
+        let lock = wide.withUnsafeBufferPointer {
+            CreateFileW($0.baseAddress, DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE), 0, nil, DWORD(OPEN_EXISTING),
+                        DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        try #require(lock != INVALID_HANDLE_VALUE)
+        var closed = false
+        defer { if !closed { CloseHandle(lock) } }
+
+        try await store.sweepUnreferencedStages(referencedPaths: [])
+        #expect(try await store.stagedArtifact(at: stale.relativePath) == nil)
+        #expect(fm.fileExists(atPath: staging.appendingPathComponent(held.name).path))
+        #expect(fm.fileExists(atPath: folder.path))
+
+        CloseHandle(lock)
+        closed = true
+        try await store.sweepUnreferencedStages(referencedPaths: [])
+        #expect(!fm.fileExists(atPath: staging.appendingPathComponent(held.name).path))
+        #expect(fm.fileExists(atPath: folder.path))
+    }
+
+    /// Explorer shows dot-folders, so the private folder is created hidden, like UF_HIDDEN on macOS.
+    @Test func createsTheBeepbarFolderHidden() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+
+        let store = try FileStore(root: root)
+        _ = try await store.createStage()
+        let path = try #require(root.appendingPathComponent(".beepbar").withUnsafeFileSystemRepresentation {
+            $0.flatMap { String(validatingCString: $0) }
+        })
+        let attributes = (Array(path.utf16) + [0]).withUnsafeBufferPointer { GetFileAttributesW($0.baseAddress) }
+        try #require(attributes != DWORD.max)
+        #expect(attributes & DWORD(FILE_ATTRIBUTE_HIDDEN) != 0)
+    }
+
     /// The strict move refuses post-snapshot edits. The explicit preserving move keeps them.
     @Test func movesOnlyTheVerifiedWindowsFileWithoutReplacingItsDestination() async throws {
         let fm = FileManager.default
@@ -195,6 +252,9 @@ struct WindowsFileStoreTests {
               let alias = String(decoding: buffer.prefix(Int(length)), as: UTF16.self).split(separator: "\\").last,
               alias.caseInsensitiveCompare(name) != .orderedSame else { return }
         #expect(try await store.migrationDestinationIsOccupied(RelativePath("\(alias)/new.txt")))
+        // An alias occupies its name for downloads, and does not fail a batch presence query.
+        #expect(try await store.destinationIsOccupied(RelativePath("\(alias)/new.txt")))
+        #expect(try await store.existingRegularFiles([RelativePath("\(alias)/new.txt")]).isEmpty)
         await #expect(throws: FileStoreError.ioFailure) {
             _ = try await store.ensureTopLevelDirectory(String(alias))
         }

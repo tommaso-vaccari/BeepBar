@@ -75,6 +75,16 @@ uint32_t beepbar_ntfs_final_path(void *handle, uint16_t *buffer, uint32_t capaci
 /* Sends one item to the Recycle Bin through the shell, never deleting it permanently. */
 int32_t beepbar_recycle(const uint16_t *path);
 int32_t beepbar_ntfs_download_descriptor(void *handle);
+
+/* Private files (credentials, session cookies, cached course names). Created with a protected
+   DACL that grants only the current user, before any byte is written; never through a reparse
+   point. Return BEEPBAR_NTFS_OK, BEEPBAR_NTFS_OCCUPIED (the name exists) or BEEPBAR_NTFS_IO. */
+int32_t beepbar_private_create_file(const uint16_t *path, void **handle);
+int32_t beepbar_private_create_directory(const uint16_t *path);
+/* Replaces `destination` with `source` in one rename, writing it through to disk. */
+int32_t beepbar_private_replace(const uint16_t *source, const uint16_t *destination);
+/* 1 when the object's DACL is protected and grants access to the current user only. */
+int32_t beepbar_private_is_user_only(const uint16_t *path);
 int64_t beepbar_ntfs_size(void *handle);
 
 int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name, uint16_t length);

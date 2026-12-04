@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Tests for scripts/windows_release.py; run anywhere with `python3 scripts/test_windows_release.py`.
+
+The dependency walk is tested on synthetic PE images, so it runs without Windows. The signing
+tests need the `cryptography` package; without it they are reported as skipped, and the
+Windows release workflow, which installs it, runs them all.
+"""
+import base64
+import importlib.util
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # keep the checkout clean for the pre-push gate
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import windows_release as wr  # noqa: E402
+
+HAS_CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
+SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+
+
+def pe(machine: int, imports=(), delay=()) -> bytes:
+    """A minimal PE32+ image: headers, then one section holding the import tables at RVA 0x1000."""
+    section_rva, section_raw = 0x1000, 0x200
+    body = bytearray()
+    names = {}
+    for dll in (*imports, *delay):
+        names[dll] = section_rva + len(body)
+        body += dll.encode() + b"\0"
+    while len(body) % 4:
+        body += b"\0"
+    import_rva = section_rva + len(body)
+    for dll in imports:
+        body += struct.pack("<5I", 0, 0, 0, names[dll], 0)
+    body += bytes(20)
+    delay_rva = section_rva + len(body)
+    for dll in delay:
+        body += struct.pack("<8I", 1, names[dll], 0, 0, 0, 0, 0, 0)
+    body += bytes(32)
+    optional_size = 112 + 16 * 8
+    header = bytearray(section_raw)
+    header[0:2] = b"MZ"
+    struct.pack_into("<I", header, 0x3C, 0x40)
+    header[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<HHIIIHH", header, 0x44, machine, 1, 0, 0, 0, optional_size, 0x2022)
+    optional = 0x58
+    struct.pack_into("<H", header, optional, 0x20B)
+    struct.pack_into("<I", header, optional + 108, 16)
+    directories = optional + 112
+    if imports:
+        struct.pack_into("<II", header, directories + 8, import_rva, 40)
+    if delay:
+        struct.pack_into("<II", header, directories + 13 * 8, delay_rva, 64)
+    struct.pack_into("<8sIIII", header, optional + optional_size, b".idata", len(body), section_rva, len(body), section_raw)
+    return bytes(header) + bytes(body)
+
+
+class DependencyWalk(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.build, self.runtime, self.system, self.redist = (root / n for n in ("build", "runtime", "system", "redist"))
+        for folder in (self.build, self.runtime, self.system, self.redist):
+            folder.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, folder, name, machine=0x8664, imports=(), delay=()):
+        (folder / name).write_bytes(pe(machine, imports, delay))
+
+    def resolve(self, arch="x64"):
+        return wr.resolve(self.build / "BeepbarCore.dll", [self.build, self.runtime], self.system, self.redist, arch)
+
+    def test_parses_imports_and_delay_imports(self):
+        machine, names = wr.pe_info(pe(0xAA64, ["a.dll", "B.DLL"], ["c.dll"]))
+        self.assertEqual(machine, 0xAA64)
+        self.assertEqual(names, ["a.dll", "B.DLL", "c.dll"])
+
+    def test_bundles_the_transitive_runtime_and_skips_what_windows_provides(self):
+        # Guards against a bundle that loads on the build machine but not on a clean one.
+        self.write(self.build, "BeepbarCore.dll", imports=["swiftCore.dll", "KERNEL32.dll", "api-ms-win-crt-runtime-l1-1-0.dll", "sqlite3.dll"])
+        self.write(self.runtime, "swiftCore.dll", imports=["VCRUNTIME140.dll", "kernel32.dll"], delay=["Foundation.dll"])
+        self.write(self.runtime, "Foundation.dll", imports=["swiftCore.dll"])
+        self.write(self.runtime, "sqlite3.dll")
+        self.write(self.system, "kernel32.dll")
+        self.write(self.system, "vcruntime140.dll")  # present in System32 but must come from the redist
+        self.write(self.redist, "vcruntime140.dll")
+        bundle = self.resolve()
+        self.assertEqual(sorted(bundle), ["beepbarcore.dll", "foundation.dll", "sqlite3.dll", "swiftcore.dll", "vcruntime140.dll"])
+        self.assertEqual(bundle["vcruntime140.dll"].parent, self.redist)
+
+    def test_fails_on_a_dependency_nobody_provides(self):
+        self.write(self.build, "BeepbarCore.dll", imports=["missing.dll"])
+        with self.assertRaisesRegex(wr.PEError, "missing.dll"):
+            self.resolve()
+
+    def test_fails_when_the_msvc_runtime_is_only_in_system32(self):
+        self.write(self.build, "BeepbarCore.dll", imports=["msvcp140.dll"])
+        self.write(self.system, "msvcp140.dll")
+        with self.assertRaisesRegex(wr.PEError, "redist"):
+            self.resolve()
+
+    def test_fails_on_a_dll_of_another_architecture(self):
+        # An x64 runtime DLL inside the arm64 bundle would fail to load on the user's machine.
+        self.write(self.build, "BeepbarCore.dll", machine=0xAA64, imports=["swiftCore.dll"])
+        self.write(self.runtime, "swiftCore.dll", machine=0x8664)
+        with self.assertRaisesRegex(wr.PEError, "swiftCore.dll is machine 0x8664"):
+            self.resolve("arm64")
+
+    def test_rejects_non_pe_files(self):
+        with self.assertRaises(wr.PEError):
+            wr.pe_info(b"not a dll" * 10)
+
+
+@unittest.skipUnless(HAS_CRYPTOGRAPHY, "cryptography is not installed")
+class Appcast(unittest.TestCase):
+    def setUp(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.seed = os.urandom(32)
+        self.key = Ed25519PrivateKey.from_private_bytes(self.seed)
+        self.public = wr.public_base64(self.key)
+        self.plist = self.root / "Info.plist"
+        self.plist.write_bytes(f"""<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>SUPublicEDKey</key><string>{self.public}</string></dict></plist>""".encode())
+        self.archives = {}
+        for arch in ("x64", "arm64"):
+            path = self.root / f"BeepbarCore-1.2.3-windows-{arch}.zip"
+            path.write_bytes(os.urandom(4096))
+            self.archives[arch] = path
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_appcast(self, *extra, key=None):
+        output = self.root / "appcast-windows.xml"
+        env = dict(os.environ)
+        if key is not None:
+            os.environ["TEST_SPARKLE_KEY"] = key
+        try:
+            wr.main(["appcast", "--version", "1.2.3", "--tag", "windows-v1.2.3", "--repository", "owner/BeepBar",
+                     "--info-plist", str(self.plist), "--output", str(output),
+                     *[f"--archive={arch}={path}" for arch, path in self.archives.items()], *extra])
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+        return ET.parse(output).getroot()
+
+    def test_signs_each_archive_with_the_published_key(self):
+        root = self.run_appcast("--key-env", "TEST_SPARKLE_KEY", key=base64.b64encode(self.seed).decode())
+        items = root.findall("channel/item")
+        self.assertEqual(len(items), 2)
+        for item in items:
+            enclosure = item.find("enclosure")
+            arch = enclosure.get(f"{SPARKLE}os").removeprefix("windows-")
+            path = self.archives[arch]
+            self.assertEqual(enclosure.get("url"), f"https://github.com/owner/BeepBar/releases/download/windows-v1.2.3/{path.name}")
+            self.assertEqual(enclosure.get("length"), str(path.stat().st_size))
+            self.assertEqual(item.findtext(f"{SPARKLE}version"), "1.2.3")
+            self.assertEqual(item.findtext(f"{SPARKLE}minimumSystemVersion"), "10.0")
+            # What WinSparkle checks: an Ed25519 signature of the file's bytes by SUPublicEDKey.
+            wr.verify(self.public, path, enclosure.get(f"{SPARKLE}edSignature"))
+
+    def test_a_signature_does_not_verify_another_file(self):
+        root = self.run_appcast("--key-env", "TEST_SPARKLE_KEY", key=base64.b64encode(self.seed).decode())
+        enclosure = root.find("channel/item/enclosure")
+        other = self.archives["arm64"] if enclosure.get(f"{SPARKLE}os") == "windows-x64" else self.archives["x64"]
+        from cryptography.exceptions import InvalidSignature
+        with self.assertRaises(InvalidSignature):
+            wr.verify(self.public, other, enclosure.get(f"{SPARKLE}edSignature"))
+
+    def test_refuses_a_key_that_is_not_the_published_one(self):
+        # A wrong or rotated secret would publish updates that no installed app accepts.
+        with self.assertRaises(SystemExit) as raised:
+            self.run_appcast("--key-env", "TEST_SPARKLE_KEY", key=base64.b64encode(os.urandom(32)).decode())
+        self.assertIn("does not match SUPublicEDKey", str(raised.exception))
+
+    def test_refuses_an_empty_or_legacy_secret(self):
+        for value, message in (("", "is empty"), (base64.b64encode(os.urandom(96)).decode(), "legacy 96-byte")):
+            with self.assertRaises(SystemExit) as raised:
+                self.run_appcast("--key-env", "TEST_SPARKLE_KEY", key=value)
+            self.assertIn(message, str(raised.exception))
+
+    def test_ephemeral_key_still_produces_a_complete_feed(self):
+        root = self.run_appcast()
+        self.assertEqual(len(root.findall("channel/item/enclosure")), 2)
+
+    def test_installer_arguments_are_escaped(self):
+        root = self.run_appcast("--installer-arguments", '/SILENT "x" & y')
+        self.assertEqual(root.find("channel/item/enclosure").get(f"{SPARKLE}installerArguments"), '/SILENT "x" & y')
+
+    def test_rejects_a_malformed_version(self):
+        with self.assertRaises(SystemExit):
+            wr.main(["appcast", "--version", "1.2", "--tag", "t", "--repository", "o/r", "--output", str(self.root / "x"),
+                     f"--archive=x64={self.archives['x64']}"])
+
+    def test_matches_the_repository_public_key_format(self):
+        # SUPublicEDKey is the raw 32-byte Ed25519 public key in base64, as derived here.
+        published = wr.published_public_key(Path(__file__).resolve().parents[1] / "App/Info.plist")
+        self.assertEqual(len(base64.b64decode(published)), 32)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

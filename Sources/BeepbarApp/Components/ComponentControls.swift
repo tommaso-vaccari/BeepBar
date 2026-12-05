@@ -223,11 +223,14 @@ struct ComponentField: View {
     let label: String
     @Binding var text: String
     var renaming = false
+    var fillsWidth = false
     @FocusState private var focused: Bool
     var body: some View {
         TextField(label, text: $text).textFieldStyle(.plain)
+            .accessibilityIdentifier("component-field-input")
             .font(.system(size: 13)).foregroundStyle(BeepbarStyle.Tokens.label.color)
             .padding(.horizontal, renaming ? 8 : ComponentMetrics.field.horizontal)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
             .frame(height: renaming ? 24 : ComponentMetrics.field.height)
             .background((renaming ? BeepbarStyle.Tokens.surface2 : BeepbarStyle.Tokens.field).color,
                         in: RoundedRectangle(cornerRadius: renaming ? 6 : ComponentMetrics.field.radius))

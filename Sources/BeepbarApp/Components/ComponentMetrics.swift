@@ -79,6 +79,7 @@ nonisolated enum ComponentMetrics {
     static let alertMessage = ComponentDimensions(font: 11)
     static let toast = ComponentDimensions(height: 40, radius: 20, gap: 10, font: 12)
     static let menu = ComponentDimensions(width: 236, radius: 12, padding: 5)
+    static let menuSeparatorVertical: CGFloat = 4
     static let menuItem = ComponentDimensions(height: 24, radius: 6, gap: 8, font: 13)
     static let menuKey = ComponentDimensions(font: 12.5)
     static let avatar = ComponentDimensions(width: 30, height: 30, font: 11)

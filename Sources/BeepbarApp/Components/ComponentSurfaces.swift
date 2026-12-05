@@ -186,6 +186,8 @@ struct ComponentMenu: View {
     var heading: String? = nil
     let items: [Item]
     var video = false
+    var opaque = false
+    var dismiss: () -> Void = {}
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let heading {
@@ -194,23 +196,49 @@ struct ComponentMenu: View {
             }
             ForEach(items) { item in
                 if item.separatorBefore {
-                    Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5).padding(.horizontal, 9).padding(.vertical, 4)
+                    Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5).padding(.horizontal, 9).padding(.vertical, ComponentMetrics.menuSeparatorVertical)
                 }
-                ComponentMenuItem(item: item, video: video)
+                ComponentMenuItem(item: item, video: video, readableDisabled: opaque, dismiss: dismiss)
             }
         }.padding(video ? ComponentMetrics.videoMenu.padding : ComponentMetrics.menu.padding).frame(minWidth: video ? ComponentMetrics.videoMenu.width : ComponentMetrics.menu.width)
-            .componentGlass(video ? ComponentMetrics.videoMenu.radius : ComponentMetrics.menu.radius, menu: true, tint: video ? ComponentTokens.videoMenu : nil)
+            .modifier(ComponentMenuSurface(video: video, opaque: opaque))
+            .accessibilityElement(children: .contain)
+    }
+}
+
+/// Drawn sample menus use the menu tint at full opacity in both appearances. A translucent
+/// material can reveal the underlying filename through destination labels (#340).
+private struct ComponentMenuSurface: ViewModifier {
+    var video: Bool
+    var opaque: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if opaque {
+            content.background(ComponentMenu.opaqueColor.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.menu.radius))
+                .hairlineRing(cornerRadius: ComponentMetrics.menu.radius)
+                .shadow(color: BeepbarStyle.Tokens.drop.color, radius: 22, y: 18)
+        } else {
+            content.componentGlass(video ? ComponentMetrics.videoMenu.radius : ComponentMetrics.menu.radius,
+                                   menu: true, tint: video ? ComponentTokens.videoMenu : nil)
+        }
+    }
+}
+
+extension ComponentMenu {
+    nonisolated static var opaqueColor: ColorToken {
+        ColorToken(light: ComponentTokens.glassMenu.light.with(alpha: 1), dark: ComponentTokens.glassMenu.dark.with(alpha: 1))
     }
 }
 
 private struct ComponentMenuItem: View {
     let item: ComponentMenu.Item
     var video = false
+    var readableDisabled = false
+    var dismiss: () -> Void = {}
     @State private var hovering = false
     @FocusState private var focused: Bool
     var body: some View {
         let active = (hovering || focused) && !item.disabled
-        Button(action: item.action) {
+        Button { dismiss(); item.action() } label: {
             HStack(spacing: ComponentMetrics.menuItem.gap) {
                 if let checked = item.checked { Text(checked ? "✓" : "").font(.system(size: 12)).frame(width: 12).padding(.leading, -3) }
                 if let symbol = item.symbol { Image(systemName: symbol).frame(width: 15, height: 15)
@@ -222,12 +250,13 @@ private struct ComponentMenuItem: View {
                 Text(item.shortcut).font(.system(size: ComponentMetrics.menuKey.font)).tracking(0.5)
                     .foregroundStyle(item.disabled ? BeepbarStyle.Tokens.tertiary.color : active ? .white.opacity(0.85) : BeepbarStyle.Tokens.secondary.color)
             }.font(.system(size: ComponentMetrics.menuItem.font))
-                .foregroundStyle(item.disabled ? BeepbarStyle.Tokens.tertiary.color : active || video ? .white : item.destructive ? BeepbarStyle.Tokens.badInk.color : BeepbarStyle.Tokens.label.color)
+                .foregroundStyle(item.disabled ? (readableDisabled ? BeepbarStyle.Tokens.secondary.color : BeepbarStyle.Tokens.tertiary.color) : active || video ? .white : item.destructive ? BeepbarStyle.Tokens.badInk.color : BeepbarStyle.Tokens.label.color)
                 .padding(.horizontal, ComponentMetrics.menuItemPadding.leading)
                 .padding(.vertical, item.subtitle == nil ? ComponentMetrics.menuItemPadding.top : ComponentMetrics.menuSubtitlePadding).frame(minHeight: ComponentMetrics.menuItem.height)
                 .background(active ? (item.destructive ? BeepbarStyle.Tokens.bad : BeepbarStyle.Tokens.new).color : .clear,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.menuItem.radius))
         }.buttonStyle(.plain).disabled(item.disabled).onHover { hovering = $0 }.focused($focused)
+            .accessibilityIdentifier("component-menu-item-\(item.id)")
             .accessibilityAddTraits(item.checked == true ? .isSelected : [])
     }
 }

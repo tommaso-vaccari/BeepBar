@@ -58,10 +58,11 @@ extension ProbeHostedUI {
                 // The shell's sidebar beside the page, as the window has them, to count its bodies.
                 AnyView(HStack(spacing: 0) {
                     ShellSidebar(authentication: controller, recordings: controller.recordings, router: ShellRouter(), open: { _ in }, openSettings: {}, requestSignOut: {}).frame(width: 260)
-                    HomePage(authentication: controller, open: { _ in })
+                    HomeScreen(authentication: controller, open: { _ in })
                 })
-            case .courses: AnyView(HomePage(authentication: fixture.controller, open: { _ in }))
-            case .recordings: AnyView(RecordingsPage(authentication: fixture.controller, recordings: fixture.controller.recordings))
+            case .courses: AnyView(HomeScreen(authentication: fixture.controller, open: { _ in }))
+            case .recordings: AnyView(CourseLessonsScreen(authentication: fixture.controller, recordings: fixture.controller.recordings, router: nil, link: nil,
+                    courseID: fixture.controller.courses[0].id, materials: { EmptyView() }))
             }
             host = NSHostingView(rootView: root)
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
@@ -191,7 +192,7 @@ extension ProbeHostedUI {
     /// progress counter would if it lived on the controller) and the burst publishes more than
     /// the empty run. The shell's sidebar sits beside the page, and its body must not run more
     /// for the burst either (it reads the same controller; progress lives in its own store).
-    @Test(.timeLimit(.minutes(2))) func progressEventsDoNotRerenderTheCourseList() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: HomeScreen/CourseLessonsScreen emit none of the HomePage/HomeCourseRow/CourseSectionsDerived/RecordingRow body probes this asserts on"), .timeLimit(.minutes(2))) func progressEventsDoNotRerenderTheCourseList() async throws {
         let page = try await Hosted(.courses, scenario: "courses-100", withSidebar: true)
         defer { page.close() }
         try await page.loaded()

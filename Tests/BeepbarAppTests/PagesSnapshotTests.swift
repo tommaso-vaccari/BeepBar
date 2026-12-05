@@ -167,7 +167,7 @@ extension ProbeHostedUI {
         let conflict = try Self.conflict("Analisi/esame.pdf")
         let change = try Self.remoteChange(.moved, "Fisica/tema.pdf", target: "Fisica/Archivio/tema.pdf")
         controller.setConflictsForTesting([conflict], remoteChanges: [change])
-        let host = NSHostingView(rootView: ActivityPage(authentication: controller))
+        let host = NSHostingView(rootView: NewsScreen(authentication: controller, router: shell.router))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
@@ -206,7 +206,8 @@ extension ProbeHostedUI {
         _ = NSApplication.shared
         final class Asked { var resolutions: [ConflictResolution] = [] }
         let asked = Asked()
-        let row = ConflictRow(conflict: try Self.conflict("Analisi/esame.pdf"), localURL: nil, isResolving: false, isLocked: false, resolve: { asked.resolutions.append($0) })
+        let row = NewsPendingCard(pending: .conflict(try Self.conflict("Analisi/esame.pdf")), platform: "WeBeep", locked: false, resolving: false,
+            resolveConflict: { _, resolution in asked.resolutions.append(resolution) }, resolveRemote: { _, _ in }, reveal: {})
         let host = NSHostingView(rootView: row.frame(width: 900, height: 80))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

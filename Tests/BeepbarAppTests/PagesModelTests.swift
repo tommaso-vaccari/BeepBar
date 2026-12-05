@@ -329,10 +329,13 @@ extension PagesModelTests {
         let file = try? #require(rows.first { if case .file = $0.row.content { true } else { false } })
         let failure = try? #require(rows.first { if case .failed = $0.row.content { true } else { false } })
         let moved = try? #require(rows.first { if case .moved = $0.row.content { true } else { false } })
-        #expect(ActivityPage.selectedFile(file?.id, in: rows) == ShellSelectedFile(id: "a0", name: "new0.pdf"))
-        #expect(ActivityPage.selectedFile(moved?.id, in: rows) == ShellSelectedFile(id: "m", name: "m.pdf"))
-        #expect(ActivityPage.selectedFile(failure?.id, in: rows) == nil)
-        #expect(ActivityPage.selectedFile(nil, in: rows) == nil)
-        #expect(ActivityPage.selectedFile("gone", in: rows) == nil, "a selection the filter hid selects nothing")
+        // Novità rows are `NewsItem`s now: the menu's selection is `NewsItem.file`. The table-selection
+        // cases of the removed ActivityPage (nil id, an id the filter hid) have no counterpart there.
+        func item(_ row: ActivityTableRow?) -> NewsItem? {
+            row.map { NewsItem(id: $0.id, courseID: 1, title: "", subtitle: "", date: Date(), activity: $0) }
+        }
+        #expect(item(file)?.file == ShellSelectedFile(id: "a0", name: "new0.pdf"))
+        #expect(item(moved)?.file == ShellSelectedFile(id: "m", name: "m.pdf"))
+        #expect(item(failure)?.file == nil)
     }
 }

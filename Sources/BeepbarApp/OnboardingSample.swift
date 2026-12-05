@@ -44,6 +44,7 @@ import SwiftUI
     static func start(arguments: [String]) -> Bool {
         guard arguments.contains("--ui-preview"), arguments.contains("--shell-preview"),
               let page = arguments.first(where: { $0.hasPrefix("--page=onboarding") }) else { return false }
+        guard page != "--page=onboarding-host" else { return false }
         let requested: Board
         switch page {
         case "--page=onboarding2": requested = .folder
@@ -54,19 +55,8 @@ import SwiftUI
         // Board copy is Italian; this isolated DEBUG process changes no stored preference.
         // Tests never call this harness entry point or mutate the process-global language.
         AppLanguage.current = .italian
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: OnboardingMetrics.width, height: OnboardingMetrics.height),
-                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.title = tr("Benvenuto in BeepBar", "Welcome to BeepBar")
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
+        let window = ConfigurationWindowController.makeOnboardingWindow(content: board(requested))
         window.appearance = NSAppearance(named: requested == .dark ? .darkAqua : .aqua)
-        let host = NSHostingView(rootView: board(requested).ignoresSafeArea())
-        // The board's window is 640 × 560 overall, title bar included: without dropping the
-        // safe area the hosting view grew the window by the 32 pt title bar, leaving a blank
-        // strip under the footer.
-        host.safeAreaRegions = []
-        window.contentView = host
         window.center()
         window.makeKeyAndOrderFront(nil)
         previewWindow = window

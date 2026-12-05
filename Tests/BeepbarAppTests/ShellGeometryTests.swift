@@ -22,14 +22,16 @@ extension ProbeHostedUI {
                 #expect(MeasuredShell.views(in: splitView).contains { $0 is NSGlassEffectView })
             }
             for collapsed in [true, false] {
-                #expect(try shell.pressSidebarShortcut())
+                let handled = try shell.pressSidebarShortcut()
+                #expect(handled)
                 try await shell.settle { sidebar.isCollapsed == collapsed }
                 #expect(sidebar.isCollapsed == collapsed)
             }
             // AppKit owns divider collapse: one press of the shortcut must reopen it.
             sidebar.isCollapsed = true
             try await shell.settle { sidebar.isCollapsed && shell.router.columnVisibility == .detailOnly }
-            #expect(try shell.pressSidebarShortcut())
+            let handled = try shell.pressSidebarShortcut()
+            #expect(handled)
             try await shell.settle { !sidebar.isCollapsed }
             #expect(!sidebar.isCollapsed, "one press must reopen the sidebar")
             shell.router.go(.news)
@@ -184,18 +186,23 @@ extension ProbeHostedUI {
             #expect(ShellSidebar.pageAfterArrow(from: .watchlist, step: 1, in: without) == .home)
         }
 
-        /// The first launch hosts onboarding in the window and the shell replaces it in the same
-        /// hosting controller. The sidebar toggle and the toolbar search come from the SwiftUI
-        /// toolbar the shell declares, so they must exist after that late switch exactly as when the
-        /// shell is there from the start (the window is created with the full-size style mask).
-        @Test func shellAfterOnboardingHasToggleSearchAndFullSizeSplit() async throws {
+        /// Finish replaces the dedicated onboarding window with a fresh main shell. Its
+        /// toolbar, full-size split and sidebar shortcut must work on that first shell too.
+        @Test func shellAfterOnboardingHasSearchAndFullSizeSplit() async throws {
             let shell = try await MeasuredShell(onboarding: true)
             defer { shell.close() }
-            try await shell.settle { shell.window.title == "BeepBar" }
-            #expect(shell.window.title == "BeepBar")
+            let onboarding = shell.window
+            #expect(onboarding.title == tr("Benvenuto in BeepBar", "Welcome to BeepBar"))
+            #expect(onboarding.contentView?.frame.size == NSSize(width: 640, height: 560))
+            #expect(!onboarding.styleMask.contains(.resizable))
+            #expect(onboarding.toolbar == nil)
             #expect(shell.split == nil, "onboarding shows no split view")
             shell.authentication.setNeedsOnboardingForTesting(false)
-            try await shell.settle { shell.window.title == "Home" && shell.search?.placeholderString == "Cerca" && shell.split != nil }
+            try await shell.settle { shell.window !== onboarding && shell.window.title == "Home" && shell.search?.placeholderString == "Cerca" && shell.split != nil }
+            #expect(shell.window !== onboarding, "Finish creates a separate main shell window")
+            #expect(!onboarding.isVisible)
+            #expect(shell.window.isVisible)
+            #expect(shell.window.styleMask.contains(.resizable))
             try await Task.sleep(for: .milliseconds(150))
             #expect(shell.window.title == "Home")
             #expect(!shell.window.subtitle.isEmpty, "Courses' subtitle")
@@ -204,9 +211,10 @@ extension ProbeHostedUI {
             let split = try #require(shell.split)
             let host = try #require(shell.window.contentView)
             #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
-            // The shortcut still reaches the split built after the late switch.
+            // The shortcut reaches the split in the newly created main window.
             let sidebar = try #require(shell.sidebar)
-            #expect(try shell.pressSidebarShortcut())
+            let handled = try shell.pressSidebarShortcut()
+            #expect(handled)
             try await shell.settle { sidebar.isCollapsed }
             #expect(sidebar.isCollapsed)
         }
@@ -476,18 +484,30 @@ extension ProbeHostedUI {
 
 @MainActor final class MeasuredShell {
     let fixture: UIFixture
-    let window: ConfigurationWindow
-    let router = ShellRouter()
+    private var initialWindow: NSWindow
+    private let windowController: ConfigurationWindowController?
+    var window: NSWindow { windowController?.currentWindowForTesting ?? initialWindow }
+    let router: ShellRouter
     var authentication: WeBeepAuthenticationController { fixture.controller }
 
-    /// `onboarding` builds the window the way a first launch does: hosting onboarding, with the
-    /// shell appearing in the same hosting controller once it ends.
+    /// First launch uses the real lifecycle controller so Finish replaces the fixed onboarding
+    /// window. Ordinary geometry checks still host directly, without activation or persistence.
     init(appearance: NSAppearance? = nil, showcase: Bool = false, onboarding: Bool = false) async throws {
         _ = NSApplication.shared
         let scenario = try UIFixtureScenario(arguments: ["--scenario", "recordings-1000", "--report", "/tmp/ui-fixture-unused-\(UUID().uuidString).json"])
         fixture = try await UIFixture.make(scenario, showcase: showcase)
         if onboarding { fixture.controller.setNeedsOnboardingForTesting(true) }
-        window = ConfigurationWindowController.makeWindow(authentication: fixture.controller, router: router)
+        if onboarding {
+            let controller = ConfigurationWindowController(savesFrame: false)
+            windowController = controller
+            router = controller.router
+            controller.show(fixture.controller)
+            initialWindow = try #require(controller.currentWindowForTesting)
+        } else {
+            windowController = nil
+            router = ShellRouter()
+            initialWindow = ConfigurationWindowController.makeWindow(authentication: fixture.controller, router: router)
+        }
         window.appearance = appearance
         window.alphaValue = 0
         window.orderFront(nil)
@@ -525,8 +545,20 @@ extension ProbeHostedUI {
     }
 
     func close() {
-        window.close()
+        if let windowController { windowController.close() } else { window.close() }
         fixture.dispose()
+    }
+
+    /// Rebuild the hosted shell with the same router and controller, preserving page-local
+    /// request ownership without using onboarding as an artificial in-window switch.
+    func rebuildWindow() {
+        precondition(windowController == nil)
+        let old = initialWindow
+        initialWindow = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
+        initialWindow.appearance = old.appearance
+        initialWindow.alphaValue = old.alphaValue
+        old.close()
+        initialWindow.orderFront(nil)
     }
 
     func settle(until condition: () -> Bool) async throws {

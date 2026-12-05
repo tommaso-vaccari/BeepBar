@@ -81,3 +81,49 @@ Branch `feature/new-ui-integration-merge`, base `794440d`. Captures from the iso
 **AppSheetOrganize, AppOrganize2–4, AppUnsync.** Recaptured after the shared `ComponentChoice` line-height change (`cssLineHeight`, `.mac` 1.35). The choice cards keep the board's heights and spacing, and nothing new deviates. The known differences listed above still apply.
 
 **AppCourseOrganized / AppCourseOrganizedDark.** Still not captured: the harness has no course whose files were really moved into week folders.
+
+## Owner decision implementation — 5 December 2026 (edit-only, epic #335)
+
+Branch `feature/new-ui-integration-merge`, base `014b888158398c5345632465a51703d84afa66db`.
+The owner requested a custom palette instead of the native SwiftUI palette. This supersedes
+those native-control exceptions in the fidelity pass above. Level 1 because AppKit callback
+isolation is affected; executable verification and independent review belong to the orchestrator.
+
+`CourseOrganizeScreen.courseMenu` now builds an `NSMenu`, with a custom hosted palette item.
+Only synced sidebar course rows use `CourseContextMenu` (an `NSHostingView` wrapper around the
+existing row); SwiftUI contextMenu cannot insert NSMenuItem.view. The native menu preserves the
+existing actions, admission checks and Finder shortcut. There is no separator between Rename
+and the Colour header. The palette uses `CoursePalette.hues` in order, preserving all ten A/B
+hex pairs from `Prototipo.dc.html` PAL, 16 pt circles, 6 pt gaps, 9 pt horizontal inset, and a
+2 pt surface gap plus 1.5 pt label-colour ring. The custom item is 240 pt wide; AppKit's outer
+menu margins still need measurement. A weak menu reference prevents a menu/view retain cycle.
+
+Arrow keys explore with wraparound; Return/Space chooses the focused hue and Escape cancels.
+A keyboard focus outline appears only after arrow navigation. Missing courseColorScope dims
+and disables the palette. The AX representation uses native NSButton radios with hue names,
+checked values and enabled states, inside the labelled Colour group. Objective-C actions are
+nonisolated and dispatch app work through Task { @MainActor in … }; the sidebar right-click
+callback reads only the prebuilt native-menu snapshot, as the status item's secondary menu does.
+Neither the status item nor quit code was changed. The in-process right-click and popup-window
+snapshot harness remains in ShellPreview.
+
+Tests added in `CourseContextMenuTests.swift` (not executed):
+
+- `arrowsExploreAndCommitFocusedHue`: both wrap boundaries, internal movement, commit and Escape.
+- `disabledPaletteCannotChoose`: no disabled navigation/commit; Escape still closes; empty palette.
+- `choiceDispatchPreservesCourseAndRejectsInvalidInput`: exact hue/course dispatch, disabled scope,
+  negative and out-of-range rejection.
+- `paletteExposesNamedRadioGroupAndSelectedHue`: actual hosted AX group, ten named radio roles,
+  selected value, and native AX press dispatch through the target's main-actor hop.
+- `missingScopeDisablesEverySwatch`: every hosted radio disabled and no AX choice dispatched.
+
+Visual/runtime verification still required: use `--context-menu-at=x,y --menu-snapshot=path.png`
+for AppCourseMenu and Dark, measure width/insets/ring, check the absence of the extra separator,
+primary sidebar clicks/hover/selection, Ctrl-click/right-click, keyboard focus during the actual
+native tracking loop, Return/Space/Escape, VoiceOver group/radio announcements, and nil-scope
+appearance/admission on macOS 14 and 26. The AX tests host the palette in a regular window;
+they do not establish native menu tracking-loop behavior. No screenshot was updated.
+
+New app file `CourseContextMenu.swift` has all four pbxproj registrations. No build, test,
+mutation check, screenshot capture, commit or push was run. GitHub API access failed; no issue
+or PR was edited. All changes remain uncommitted for the orchestrator.

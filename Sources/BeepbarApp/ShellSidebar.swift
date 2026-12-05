@@ -136,15 +136,16 @@ struct ShellSidebar: View {
 #endif
                 ForEach(groups.synced) { course in
                     let page = ShellPage.course(course.id)
-                    SidebarItem(selected: shown == page, action: { open(page) }) {
-                        SidebarCourseRow(course: course, shortcut: shortcuts[course.id], selected: shown == page)
-                            .equatable()
+                    CourseContextMenu(menu: CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router)) {
+                        SidebarItem(selected: shown == page, action: { open(page) }) {
+                            SidebarCourseRow(course: course, shortcut: shortcuts[course.id], selected: shown == page)
+                                .equatable()
+                        }
                     }
                     .id(page)
 #if DEBUG
                     .modifier(SidebarProbe(name: shown == page ? "selected" : nil))
 #endif
-                    .contextMenu { CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router) }
                 }
                 // Listed open, as in the mockup: two or three courses the user can turn on, not a
                 // folded «Non sincronizzati 2» line they have to discover (owner fidelity pass, #337).

@@ -122,7 +122,7 @@ import BeepbarCore
     }
 
     /// `--context-menu-at=x,y` (points from the window's top-left): right-clicks there inside the
-    /// harness window, so the real `.contextMenu` (e.g. `CourseOrganizeScreen.courseMenu` on a
+    /// harness window, so the real native context menu (e.g. `CourseOrganizeScreen.courseMenu` on a
     /// sidebar course) opens as AppKit draws it, for the AppCourseMenu board. Nothing is clicked
     /// outside this process. While the menu tracks, a common-mode timer prints the menu window's
     /// number and both windows' screen bounds (`shell-preview-menu <n> x y w h`,

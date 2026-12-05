@@ -370,24 +370,31 @@ struct ShellNavigationTests {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
-    /// The window opened for onboarding is titled "BeepBar", and after onboarding the page's
-    /// title (Home).
-    @Test func theOnboardingWindowIsTitledBeepBar() throws {
+    /// Onboarding has its own hidden welcome title. Finish opens a separate Home window;
+    /// the onboarding host must not turn into a shell in place.
+    @Test func onboardingWelcomeWindowIsReplacedByHome() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let authentication = WeBeepAuthenticationController(testRootURL: root)
         authentication.setNeedsOnboardingForTesting(true)
-        let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: ShellRouter())
-        defer { window.close() }
-        window.alphaValue = 0
-        window.makeKeyAndOrderFront(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-        #expect(window.title == "BeepBar")
+        let controller = ConfigurationWindowController(savesFrame: false)
+        controller.show(authentication)
+        defer { controller.close() }
+        let onboarding = try #require(controller.currentWindowForTesting)
+        #expect(onboarding.title == tr("Benvenuto in BeepBar", "Welcome to BeepBar"))
+        #expect(onboarding.titleVisibility == .hidden)
         authentication.setNeedsOnboardingForTesting(false)
-        settle { window.title == "Home" }
-        #expect(window.title == "Home", "after onboarding the window carries the page's title")
+        for _ in 0..<100 where controller.currentWindowForTesting === onboarding {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let main = try #require(controller.currentWindowForTesting)
+        #expect(main !== onboarding)
+        #expect(!onboarding.isVisible)
+        #expect(main.isVisible)
+        #expect(main.title == "Home", "after onboarding the new window carries the page's title")
+        #expect(main.titleVisibility == .visible)
     }
 
     @Test func theWindowTitleFollowsThePage() throws {

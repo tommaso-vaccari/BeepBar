@@ -8,6 +8,7 @@ struct OnboardingScreen: View {
 
     var body: some View {
         OnboardingView(authentication: authentication)
+            .environment(\.locale, authentication.language.locale)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -220,6 +220,25 @@ struct RecordingsSyncRefreshTests {
         #expect(browser.listCalls == ["052499"])
     }
 
+    /// A sync refresh that finds Polimi silent leaves the page without a banner: one timeout
+    /// after a sync is noise (seen live on 2026-12-05). The third in a row shows it, and a list
+    /// that loads starts the count again.
+    @Test func automaticTimeoutsRaiseTheBannerOnlyFromTheThirdOne() async throws {
+        defer { cleanUp() }
+        let controller = try launched()
+        browser.listResults[course.courseCode] = .failure(RecmanBrowserError.unavailable)
+        for attempt in 1...3 {
+            #expect(await controller.refreshForSync([course], force: true) == .unavailable(newlyPublished: 0))
+            #expect((controller.listing(for: course)?.problem == nil) == (attempt < 3), "attempt \(attempt)")
+        }
+        list(["a"])
+        _ = await controller.refreshForSync([course], force: true)
+        #expect(controller.listing(for: course)?.recordings?.map(\.id) == ["a"])
+        browser.listResults[course.courseCode] = .failure(RecmanBrowserError.unavailable)
+        _ = await controller.refreshForSync([course], force: true)
+        #expect(controller.listing(for: course)?.problem == nil, "the count started again")
+    }
+
     /// A batch cut short after an earlier course published new lectures keeps their count in its
     /// outcome, so they are still announced (issue #190): they are on the page with their dots
     /// and the next sync compares against them, so dropping the count lost the "N nuove

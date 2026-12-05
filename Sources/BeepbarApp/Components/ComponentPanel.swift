@@ -76,7 +76,7 @@ struct ComponentPanelBanner: View {
                 (Text(title).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color) + Text(" · " + detail))
                     .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                 Text(actionTitle).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                PanelSVGGlyph.chevron(size: 12)
                     .frame(width: PanelMetrics.chevron.width, height: PanelMetrics.chevron.height)
                     .foregroundStyle(BeepbarStyle.Tokens.tertiary.color).offset(x: hovering ? 2 : 0)
             }.font(.system(size: ComponentMetrics.calm.font)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -101,7 +101,7 @@ struct ComponentCompactMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
-            Image(systemName: undo ? "arrow.uturn.backward" : "checkmark").font(.system(size: ComponentMetrics.mark.font, weight: .semibold))
+            (undo ? PanelSVGGlyph.undo(size: 12) : PanelSVGGlyph.check(size: 14))
                 .scaleEffect(swell ? 1.35 : 1)
                 .onChange(of: ticks) { _, now in
                     guard now, !undo, !reduceMotion else { return }
@@ -125,7 +125,7 @@ struct ComponentFilesAction: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.cta.gap) {
-                Image(systemName: "doc").font(.system(size: 10, weight: .semibold))
+                PanelSVGGlyph.document(size: 10)
                     .frame(width: ComponentMetrics.playDisc.width, height: ComponentMetrics.playDisc.height)
                     .foregroundStyle(.white).background(BeepbarStyle.Tokens.secondary.color, in: Circle())
                     .scaleEffect(hovering ? 1.1 : 1)

@@ -380,7 +380,7 @@ enum MenuPanelModel {
         let done = min(summary.done, summary.total)
         let remaining = summary.total - done
         let fresh = min(summary.newCount ?? 0, remaining)
-        let lessons = lessons(for: summary)
+        let lessons = lessons(for: summary, nextPercent: course.nextWatchedPercent)
         let meta: String
         if remaining == 0 {
             meta = tr("\(summary.total) lezioni, tutte fatte", englishCount(summary.total, "lesson, all done", "lessons, all done"))
@@ -444,12 +444,18 @@ enum MenuPanelModel {
     /// done first (full), then the rest empty, the newest `newCount` of them outlined as new.
     /// The order matches the archive's (oldest first, so the new ones are at the end); a lesson
     /// started but not finished shows empty, since the summary does not keep its position.
-    nonisolated static func lessons(for summary: CourseWatchSummary) -> [LessonProgress] {
+    ///
+    /// `nextPercent` is how much of the next lesson (the one the card offers to play) is watched:
+    /// the board draws that lesson's bar part-filled (`pcard`: `h: prog%`, at least 14 %), right
+    /// after the done ones. Only 1...99 counts; the bar is still not done.
+    nonisolated static func lessons(for summary: CourseWatchSummary, nextPercent: Int? = nil) -> [LessonProgress] {
         let total = max(0, summary.total)
         let done = min(max(0, summary.done), total)
         let fresh = min(max(0, summary.newCount ?? 0), total - done)
+        let partial = nextPercent.flatMap { (1...99).contains($0) ? Double($0) / 100 : nil }
         return (0..<total).map { index in
-            index < done ? LessonProgress(watched: 1) : LessonProgress(watched: 0, isNew: index >= total - fresh)
+            if index < done { return LessonProgress(watched: 1) }
+            return LessonProgress(watched: index == done ? partial ?? 0 : 0, isNew: index >= total - fresh)
         }
     }
 

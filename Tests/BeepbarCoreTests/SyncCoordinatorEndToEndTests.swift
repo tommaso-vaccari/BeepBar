@@ -3095,6 +3095,29 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await trackedFirst(fixture).relativePath == placed.to)
     }
 
+    /// §3.2, «Sposta anche i file con le tue note» on (the default): an edited file moves with the
+    /// layout as it is, never overwritten, and is still "Modifiche tue" afterwards (its baseline
+    /// keeps the downloaded contents). Guards against a toggle that keeps edited files whatever
+    /// its value, which `organizeKeepsTheUsersChoicesAndGoesBack` (toggle off) cannot see.
+    @Test func organizeMovesEditedFilesWhenTheToggleIsOn() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let first = try await trackedFirst(fixture)
+        try fixture.write("my notes", to: first.relativePath.value)
+        let preview = try await organize(fixture, to: .week)
+        #expect(preview.keptEdited.isEmpty)
+        let file = try #require(preview.files.first { $0.remoteID == first.remoteID })
+        #expect(file.isEdited)
+        let moved = try await trackedFirst(fixture)
+        #expect(moved.relativePath == file.newPath)
+        #expect(moved.relativePath.components[1] == weekFolder(Self.monday))
+        #expect(fixture.contents(moved.relativePath.value) == "my notes")
+        #expect(fixture.contents(first.relativePath.value) == nil)
+        #expect(moved.sha256 == first.sha256)
+    }
+
     /// A place held by a file BeepBar does not track blocks the operation, naming the path, and
     /// nothing moves.
     @Test func organizeIsBlockedByAnUntrackedFileAtADestination() async throws {

@@ -2264,7 +2264,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     private var validationAccess: Set<RecordedNetworkAccess> = []
     private var sectionNames: [Int64: String] = [:]
     private var moduleNames: [Int64: String] = [:]
-    private var extraModules: [Int64: [Int64: (section: String, name: String)]] = [:]
+    private var extraModules: [Int64: [Int64: (section: String, name: String, modname: String)]] = [:]
     private var malformedEntries: Set<Int64> = []
     private var omittedListingFields: [Int64: String] = [:]
     var downloadDelay: TimeInterval = 0
@@ -2308,7 +2308,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     /// Takes the file off Moodle, as a teacher deleting it does.
     func removeFile(course: Int64, file: Int) { lock.withLock { _ = files[course]?.removeValue(forKey: file) } }
     /// Adds a module of its own section; files join it with `addFile(module:)` or `setModule`.
-    func addModule(course: Int64, id: Int64, section: String, name: String) { lock.withLock { extraModules[course, default: [:]][id] = (section, name) } }
+    func addModule(course: Int64, id: Int64, section: String, name: String, modname: String = "folder") { lock.withLock { extraModules[course, default: [:]][id] = (section, name, modname) } }
     func setModuleSection(course: Int64, id: Int64, section: String) { lock.withLock { extraModules[course]?[id]?.section = section } }
     func setModule(course: Int64, file: Int, module: Int64) { lock.withLock { files[course]?[file]?.module = module } }
     /// Moodle's `timecreated`: when the teacher published the file.
@@ -2378,7 +2378,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
         }
         var sections: [[String: Any]] = [["id": course, "name": sectionNames[course] ?? "Materiali", "modules": [["id": course * 100, "name": moduleNames[course] ?? "Lezioni", "modname": "folder", "contents": entries(module: course * 100)]]]]
         for (id, module) in (extraModules[course] ?? [:]).sorted(by: { $0.key < $1.key }) {
-            sections.append(["id": id, "name": module.section, "modules": [["id": id, "name": module.name, "modname": "folder", "contents": entries(module: id)]]])
+            sections.append(["id": id, "name": module.section, "modules": [["id": id, "name": module.name, "modname": module.modname, "contents": entries(module: id)]]])
         }
         switch omittedListingFields[course] {
         case "section": sections[0].removeValue(forKey: "modules")
@@ -3095,6 +3095,29 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await trackedFirst(fixture).relativePath == placed.to)
     }
 
+    /// §3.2, «Sposta anche i file con le tue note» on (the default): an edited file moves with the
+    /// layout as it is, never overwritten, and is still "Modifiche tue" afterwards (its baseline
+    /// keeps the downloaded contents). Guards against a toggle that keeps edited files whatever
+    /// its value, which `organizeKeepsTheUsersChoicesAndGoesBack` (toggle off) cannot see.
+    @Test func organizeMovesEditedFilesWhenTheToggleIsOn() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let first = try await trackedFirst(fixture)
+        try fixture.write("my notes", to: first.relativePath.value)
+        let preview = try await organize(fixture, to: .week)
+        #expect(preview.keptEdited.isEmpty)
+        let file = try #require(preview.files.first { $0.remoteID == first.remoteID })
+        #expect(file.isEdited)
+        let moved = try await trackedFirst(fixture)
+        #expect(moved.relativePath == file.newPath)
+        #expect(moved.relativePath.components[1] == weekFolder(Self.monday))
+        #expect(fixture.contents(moved.relativePath.value) == "my notes")
+        #expect(fixture.contents(first.relativePath.value) == nil)
+        #expect(moved.sha256 == first.sha256)
+    }
+
     /// A place held by a file BeepBar does not track blocks the operation, naming the path, and
     /// nothing moves.
     @Test func organizeIsBlockedByAnUntrackedFileAtADestination() async throws {
@@ -3173,5 +3196,276 @@ extension SyncCoordinatorEndToEndTests {
         #expect(reported.count == preview.files.count)
         #expect(reported.map(\.0) == Array(1...preview.files.count))
         #expect(reported.allSatisfy { $0.1 == preview.files.count })
+    }
+}
+
+extension SyncCoordinatorEndToEndTests {
+    private enum LayoutInterruption: Error { case stopped }
+
+    /// #364: the real apply must journal its toggle before the first move. An in-place edit
+    /// after interruption keeps its identity; recovery honors the saved policy after reopening.
+    @Test(arguments: [false, true])
+    func layoutRecoveryHonorsEditedFileToggle(_ moveEdited: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let first = try await trackedFirst(fixture)
+        let dbURL = fixture.supportDirectory.appending(path: "state.sqlite")
+        let store = try FileStore(root: fixture.root, beforeMove: { _, _ in
+            let journals = try RawSQLite(url: dbURL).query("SELECT count(*) FROM pending_layout_move_files")
+            #expect(journals == ["100"])
+            throw LayoutInterruption.stopped
+        })
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client)
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents, moveEditedFiles: moveEdited)
+        await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
+        let reopened = try SyncDatabase(url: dbURL)
+        let journal = try #require(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).first)
+        let planned = try #require(journal.files.first { $0.remoteID == first.remoteID })
+        #expect(planned.requiresUnchangedContents == !moveEdited)
+        let identity = try await fixture.fileStore.regularFileIdentity(first.relativePath)
+        let handle = try FileHandle(forWritingTo: fixture.root.appending(path: first.relativePath.value))
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: Data("notes after interruption".utf8))
+        try handle.close()
+        #expect(try await fixture.fileStore.regularFileIdentity(first.relativePath) == identity)
+        _ = try await LayoutMoveRecovery.recoverAll(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore)
+        let actual = try #require(try await reopened.baseline(rootID: fixture.rootID, remoteID: first.remoteID))
+        #expect(actual.relativePath == (moveEdited ? planned.newPath : first.relativePath))
+        #expect(fixture.contents(actual.relativePath.value) == "notes after interruption")
+        #expect(actual.sha256 == first.sha256)
+        #expect(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+    }
+
+    /// #364: moving the only resource out of a week that still exists is *your place*, even
+    /// when all the week's tracked files are now under a single new directory.
+    @Test func movingSoleWeekResourceDoesNotRenameItsFolder() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        for file in 0..<100 { fixture.upstream.setCreated(course: 1, file: file, at: Self.nextWeek) }
+        // A single-file resource makes the sole file sit directly inside its week.
+        fixture.upstream.addModule(course: 1, id: 150, section: "Lessons", name: "One", modname: "resource")
+        fixture.upstream.addFile(course: 1, file: 500, filename: "one.pdf", value: "one", revision: "1", module: 150)
+        fixture.upstream.setCreated(course: 1, file: 500, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        _ = try await organize(fixture, to: .week)
+        let id = fixture.remoteID(course: 1, file: 500, module: 150, filename: "one.pdf")
+        let before = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id))
+        let folders = try await fixture.database.weekFolders(rootID: fixture.rootID, courseID: 1)
+        try fixture.write("neighbour", to: "Course 1/\(weekFolder(Self.monday))/mine.txt")
+        let destination = try RelativePath("Course 1/My notes/one.pdf")
+        try FileManager.default.createDirectory(at: fixture.root.appending(path: "Course 1/My notes"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: fixture.root.appending(path: before.relativePath.value), to: fixture.root.appending(path: destination.value))
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id)?.userPlacement == .placed)
+        #expect(try await fixture.database.weekFolders(rootID: fixture.rootID, courseID: 1) == folders)
+        _ = try await organize(fixture, to: .webeep)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id)?.relativePath == destination)
+        #expect(fixture.contents(destination.value) == "one")
+        #expect(fixture.contents("Course 1/\(weekFolder(Self.monday))/mine.txt") == "neighbour")
+    }
+
+    /// #364: Organize must recognize a Finder rename before computing its move plan; an app
+    /// rename would update the baseline itself and cannot expose this regression.
+    @Test func organizeRecognizesFinderRenameWithoutSync() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let first = try await trackedFirst(fixture)
+        let renamed = try RelativePath((first.relativePath.components.dropLast() + ["My name.txt"]).joined(separator: "/"))
+        try FileManager.default.moveItem(at: fixture.root.appending(path: first.relativePath.value), to: fixture.root.appending(path: renamed.value))
+        _ = try await organize(fixture, to: .week)
+        let after = try await trackedFirst(fixture)
+        #expect(after.userPlacement == .renamed)
+        #expect(after.relativePath.components.last == "My name.txt")
+        #expect(after.relativePath.components[1] == weekFolder(Self.monday))
+        #expect(fixture.contents(after.relativePath.value) == "x")
+        #expect(fixture.contents(renamed.value) == nil)
+    }
+
+    /// #364: a failure after writing detected paths but before writing their week mapping must
+    /// roll back the entire recognition. A restart can then recognize the rename again.
+    @Test func weekFolderRecognitionRollsBackPathsAndMappingTogether() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        for file in 0..<100 { fixture.upstream.setCreated(course: 1, file: file, at: Self.monday) }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        _ = try await organize(fixture, to: .week)
+        let first = try await trackedFirst(fixture)
+        try FileManager.default.moveItem(at: fixture.root.appending(path: "Course 1/\(weekFolder(Self.monday))"), to: fixture.root.appending(path: "Course 1/Renamed week"))
+        let dbURL = fixture.supportDirectory.appending(path: "state.sqlite")
+        let raw = try RawSQLite(url: dbURL)
+        try raw.execute("CREATE TRIGGER fail_week_mapping BEFORE UPDATE ON week_folders BEGIN SELECT RAISE(ABORT, 'interrupted'); END")
+        await #expect(throws: SyncDatabaseError.self) { _ = try await fixture.synchronize(targets: [fixture.targets[0]]) }
+        let reopened = try SyncDatabase(url: dbURL)
+        #expect(try await reopened.baseline(rootID: fixture.rootID, remoteID: first.remoteID) == first)
+        #expect(try await reopened.weekFolders(rootID: fixture.rootID, courseID: 1)[WeekLayout.weekStart(of: Self.monday)] == weekFolder(Self.monday))
+        try raw.execute("DROP TRIGGER fail_week_mapping")
+        fixture.upstream.addFile(course: 1, file: 500, filename: "new.pdf", value: "new", revision: "1")
+        fixture.upstream.setCreated(course: 1, file: 500, at: Self.monday)
+        let transport = FixtureHTTPTransport(SyncFixtureProtocol.self)
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: transport)
+        let coordinator = try SyncCoordinator(rootID: fixture.rootID, rootURL: fixture.root, database: reopened, gate: fixture.gate, apiClient: client, downloader: RemoteDownloader(transport: transport, policy: fixture.policy), fileStore: fixture.fileStore)
+        _ = try await coordinator.synchronize(targets: [fixture.targets[0]], token: "test-token", mode: .manual, networkAccess: .unrestricted) { _ in }
+        let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore, gate: fixture.gate, apiClient: client)
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token")
+        let tracked = try await reopened.baselines(rootID: fixture.rootID)
+        #expect(tracked.count == 101)
+        #expect(tracked.values.allSatisfy { $0.relativePath.components[1] == "Renamed week" && $0.userPlacement == nil })
+    }
+
+    /// #364: legacy/rollback baselines missing their week are repaired on the no-work branch,
+    /// then normal unchanged syncs make no writes (including empty transactions).
+    @Test func unchangedSyncRepairsOnlyMissingWeeks() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        _ = try await organize(fixture, to: .week)
+        let first = try await trackedFirst(fixture)
+        let raw = try RawSQLite(url: fixture.supportDirectory.appending(path: "state.sqlite"))
+        try raw.execute("UPDATE items SET week_start = NULL WHERE remote_id = '\(first.remoteID)'")
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await fixture.database.weekStarts(rootID: fixture.rootID)[first.remoteID] == WeekLayout.weekStart(of: Self.monday))
+        let before = await fixture.database.writeCounters()
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(await fixture.database.writeCounters().since(before) == SyncDatabaseWriteCounters())
+    }
+
+    /// #364 P2: interruption at a real filesystem move sees the committed journal through an
+    /// independent SQLite connection. Cover no moves, a partial batch, and all moves before commit;
+    /// an occupied remaining destination causes safe abandonment without replacing either copy.
+    @Test(arguments: [0, 1, 100], [false, true])
+    func realOrganizeJournalsBeforeMovingAndRecovers(_ completedMoves: Int, _ occupy: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let dbURL = fixture.supportDirectory.appending(path: "state.sqlite")
+        let store = try FileStore(root: fixture.root, beforeMove: { _, _ in
+            let rows = try RawSQLite(url: dbURL).query("SELECT count(*) FROM pending_layout_move_files")
+            #expect(rows == ["100"])
+            try count.withLock { value in
+                if value == completedMoves { throw LayoutInterruption.stopped }
+                value += 1
+            }
+        })
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client, interruption: { step in
+            if completedMoves == 100 && step == .filesystemChanged { throw LayoutInterruption.stopped }
+        })
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
+        let reopened = try SyncDatabase(url: dbURL)
+        let journal = try #require(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).first)
+        var moved = 0
+        var remaining: PendingLayoutMoveFile?
+        for file in journal.files {
+            if fixture.contents(file.newPath.value) != nil { moved += 1 }
+            else { remaining = file }
+        }
+        #expect(moved == completedMoves)
+        let blocked = occupy ? remaining : nil
+        if let blocked { try fixture.write("untracked occupant", to: blocked.newPath.value) }
+        let abandoned = try await LayoutMoveRecovery.recoverAll(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore)
+        #expect(abandoned.isEmpty == (blocked == nil))
+        #expect(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+        #expect(try await reopened.scope(rootID: fixture.rootID, courseID: 1)?.layout == (blocked == nil ? .week : .webeep))
+        for file in journal.files {
+            let baseline = try #require(try await reopened.baseline(rootID: fixture.rootID, remoteID: file.remoteID))
+            #expect(fixture.contents(baseline.relativePath.value) == "x")
+            if blocked == nil { #expect(baseline.relativePath == file.newPath) }
+        }
+        if let blocked {
+            #expect(fixture.contents(blocked.newPath.value) == "untracked occupant")
+            #expect(fixture.contents(blocked.oldPath.value) == "x")
+        }
+    }
+}
+
+extension SyncCoordinatorEndToEndTests {
+    /// #364: stop exactly after the download baseline commits, before the old best-effort
+    /// recording point. Compute the chosen week in a different zone across Monday, without
+    /// mutating the process-global time zone. Restart and Organize use the current zone instead.
+    @Test(arguments: [JournalStep.journaled, .filesystemChanged, .committed])
+    func downloadWeekSurvivesInterruptionAndDifferentTimeZone(_ step: JournalStep) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let published = Date(timeIntervalSince1970: 1_759_708_800) // 2025-10-06 00:00 UTC
+        let currentWeek = WeekLayout.weekStart(of: published)
+        let choices = [TimeZone(secondsFromGMT: -12 * 3600)!, TimeZone(secondsFromGMT: 14 * 3600)!]
+        let originalWeek = try #require(choices.map { WeekLayout.weekStart(of: published, timeZone: $0) }.first { $0 != currentWeek })
+        fixture.upstream.addFile(course: 1, file: 500, filename: "new.pdf", value: "new", revision: "1")
+        fixture.upstream.setCreated(course: 1, file: 500, at: published)
+        let id = fixture.remoteID(course: 1, file: 500, filename: "new.pdf")
+        let destination = try RelativePath("Course 1/\(WeekLayout.folderName(weekStart: originalWeek))/Lezioni/new.pdf")
+        let stage = try await fixture.fileStore.createStage()
+        try await fixture.fileStore.write(Data("new".utf8), to: stage)
+        let artifact = try await fixture.fileStore.finalize(stage)
+        let transaction = SyncTransactionCoordinator(database: fixture.database, fileStore: fixture.fileStore, interruption: { actual in
+            if actual == step { throw LayoutInterruption.stopped }
+        })
+        await #expect(throws: LayoutInterruption.self) {
+            _ = try await transaction.install(rootID: fixture.rootID, remoteID: id, courseID: 1, moduleID: 100, destination: destination, expectedLocal: .missing, remote: RemoteState(sha256: artifact.sha256, revision: String(repeating: "a", count: 40)), artifact: artifact, weekStart: originalWeek)
+        }
+        let reopened = try SyncDatabase(url: fixture.supportDirectory.appending(path: "state.sqlite"))
+        let pending = try #require(try await reopened.pendingOperations(rootID: fixture.rootID).first)
+        #expect(pending.weekStart == originalWeek)
+        if step == .committed {
+            #expect(try await reopened.weekStarts(rootID: fixture.rootID)[id] == originalWeek)
+        }
+        let recovery = try await RecoveryCoordinator(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore).recover()
+        #expect(recovery.unresolved.isEmpty)
+        #expect(try await reopened.weekStarts(rootID: fixture.rootID)[id] == originalWeek)
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore, gate: fixture.gate, apiClient: client)
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token")
+        #expect(try await reopened.baseline(rootID: fixture.rootID, remoteID: id)?.relativePath == destination)
+        #expect(fixture.contents(destination.value) == "new")
+    }
+}
+
+extension SyncCoordinatorEndToEndTests {
+    /// #364: observe the baseline's INSERT itself, before any post-run recording can hide a
+    /// missing week. Covers coordinator → batch → engine → install, and batch → adoption.
+    @Test(arguments: [false, true])
+    func weeklyDownloadAndAdoptionHaveWeekAtBaselineWrite(_ adoption: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        _ = try await organize(fixture, to: .week)
+        fixture.upstream.addFile(course: 1, file: 500, filename: "new.pdf", value: "new", revision: "1")
+        fixture.upstream.setCreated(course: 1, file: 500, at: Self.nextWeek)
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let id = fixture.remoteID(course: 1, file: 500, filename: "new.pdf")
+        let file = try #require(contents.sections.flatMap(\.modules).flatMap(\.files).first { $0.id == id })
+        let week = WeekLayout.weekStart(of: Self.nextWeek)
+        let destination = try LocalPathPolicy.destination(courseFolder: "Course 1", file: file, weekFolder: WeekLayout.folderName(weekStart: week))
+        let raw = try RawSQLite(url: fixture.supportDirectory.appending(path: "state.sqlite"))
+        try raw.execute("CREATE TRIGGER require_atomic_week BEFORE INSERT ON items WHEN NEW.remote_id = '\(id)' AND NEW.week_start IS NULL BEGIN SELECT RAISE(ABORT, 'week missing at baseline commit'); END")
+        let result: SyncProgress
+        if adoption {
+            try fixture.write("new", to: destination.value)
+            let runner = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: RemoteDownloader(transport: FixtureHTTPTransport(SyncFixtureProtocol.self), policy: fixture.policy), networkAccess: .unrestricted)
+            result = try await runner.start(items: [PreparedSyncItem(remote: file, destination: destination, weekStart: week)], token: "test-token") { _ in }
+        } else {
+            result = try await fixture.synchronize(targets: [fixture.targets[0]])
+        }
+        #expect(result.failures == 0)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id)?.relativePath == destination)
+        #expect(try await fixture.database.weekStarts(rootID: fixture.rootID)[id] == week)
+        #expect(fixture.contents(destination.value) == "new")
     }
 }

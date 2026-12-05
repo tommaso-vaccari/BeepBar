@@ -3,12 +3,14 @@ import Foundation
 public struct PreparedSyncItem: Sendable, Equatable, Identifiable {
     public let remote: RemoteFileCandidate
     public let destination: RelativePath
+    public let weekStart: String?
 
     public var id: String { remote.id }
 
-    public init(remote: RemoteFileCandidate, destination: RelativePath) {
+    public init(remote: RemoteFileCandidate, destination: RelativePath, weekStart: String? = nil) {
         self.remote = remote
         self.destination = destination
+        self.weekStart = weekStart
     }
 }
 
@@ -292,7 +294,7 @@ public actor ManualSyncRun {
                 group.addTask { [rootID, database, fileStore, downloader, networkAccess] in
                     do {
                         let engine = ManualSyncEngine(rootID: rootID, database: database, fileStore: fileStore, downloader: downloader, networkAccess: networkAccess)
-                        return .item(item, try await engine.sync(file: item.remote, destination: item.destination, token: token, transferProgress: transferProgress), nil, nil)
+                        return .item(item, try await engine.sync(file: item.remote, destination: item.destination, token: token, transferProgress: transferProgress, weekStart: item.weekStart), nil, nil)
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch let error as RemoteDownloadError {

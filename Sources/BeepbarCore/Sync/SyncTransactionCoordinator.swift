@@ -47,12 +47,12 @@ public actor SyncTransactionCoordinator {
         self.interruption = interruption
     }
 
-    public func install(rootID: UUID, remoteID: String, courseID: Int64? = nil, moduleID: Int64? = nil, destination: RelativePath, expectedLocal: LocalState, remote: RemoteState, artifact: StagedArtifact) async throws -> TransactionOutcome {
+    public func install(rootID: UUID, remoteID: String, courseID: Int64? = nil, moduleID: Int64? = nil, destination: RelativePath, expectedLocal: LocalState, remote: RemoteState, artifact: StagedArtifact, weekStart: String? = nil) async throws -> TransactionOutcome {
         guard (courseID == nil) == (moduleID == nil) else { throw SyncDatabaseError.execution }
         let trace = PerformanceTrace.shared.begin("database.installTransaction", category: .database)
         defer { PerformanceTrace.shared.end("database.installTransaction", category: .database, state: trace) }
         guard artifact.sha256 == remote.sha256 else { throw FileStoreError.invalidStage }
-        let operation = PendingOperation(rootID: rootID, remoteID: remoteID, destination: destination, stagePath: artifact.stagePath, expectedLocal: expectedLocal, remoteSHA256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID)
+        let operation = PendingOperation(rootID: rootID, remoteID: remoteID, destination: destination, stagePath: artifact.stagePath, expectedLocal: expectedLocal, remoteSHA256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID, weekStart: weekStart)
         try await database.beginOperation(operation)
         try interruption?(.journaled)
         let result = try await fileStore.install(artifact, at: destination, expectedLocal: expectedLocal)

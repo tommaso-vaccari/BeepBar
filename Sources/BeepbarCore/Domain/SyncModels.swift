@@ -348,13 +348,16 @@ public struct PendingLayoutMoveFile: Sendable, Equatable {
     public let newPath: RelativePath
     public let source: FileSnapshotState
     public let weekStart: String?
+    /// Recovery must recheck contents when the edited-file toggle was off (#364).
+    public let requiresUnchangedContents: Bool
 
-    public init(remoteID: String, oldPath: RelativePath, newPath: RelativePath, source: FileSnapshotState, weekStart: String?) {
+    public init(remoteID: String, oldPath: RelativePath, newPath: RelativePath, source: FileSnapshotState, weekStart: String?, requiresUnchangedContents: Bool = true) {
         self.remoteID = remoteID
         self.oldPath = oldPath
         self.newPath = newPath
         self.source = source
         self.weekStart = weekStart
+        self.requiresUnchangedContents = requiresUnchangedContents
     }
 }
 
@@ -465,8 +468,10 @@ public struct PendingOperation: Sendable, Equatable, Identifiable {
     public let phase: PendingOperationPhase
     public let courseID: Int64?
     public let moduleID: Int64?
+    /// The chosen week travels with the download journal, including across recovery.
+    public let weekStart: String?
 
-    public init(id: UUID = UUID(), rootID: UUID, remoteID: String, destination: RelativePath, stagePath: RelativePath, expectedLocal: LocalState, remoteSHA256: String, remoteRevision: String, phase: PendingOperationPhase = .prepared, courseID: Int64? = nil, moduleID: Int64? = nil) {
+    public init(id: UUID = UUID(), rootID: UUID, remoteID: String, destination: RelativePath, stagePath: RelativePath, expectedLocal: LocalState, remoteSHA256: String, remoteRevision: String, phase: PendingOperationPhase = .prepared, courseID: Int64? = nil, moduleID: Int64? = nil, weekStart: String? = nil) {
         precondition((courseID == nil) == (moduleID == nil))
         self.id = id
         self.rootID = rootID
@@ -479,6 +484,7 @@ public struct PendingOperation: Sendable, Equatable, Identifiable {
         self.phase = phase
         self.courseID = courseID
         self.moduleID = moduleID
+        self.weekStart = weekStart
     }
 }
 

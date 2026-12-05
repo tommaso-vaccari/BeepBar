@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import BeepbarCore
 
 // Slice 3h (#345): the decisions behind the mockup's five Settings tabs, kept out of the views so
@@ -185,4 +186,26 @@ enum SettingsPrivacyCopy {
     static var openNotice: String { tr("Apri", "Open") }
     static var savedData: String { tr("Dati salvati e collegamenti esterni", "Saved data and external connections") }
     static var contact: String { tr("Contatta per la privacy", "Privacy contact") }
+}
+
+/// Shared by Settings and the View menu. Automatic clears the override so macOS can follow
+/// system changes; explicit choices apply to all current and subsequently created windows.
+@MainActor enum SettingsAppearance {
+    nonisolated static let key = "io.github.tvaccari.beepbar.appearance.v1"
+    nonisolated static var current: String { UserDefaults.standard.string(forKey: key) ?? "auto" }
+
+    static func select(_ value: String) {
+        guard ["auto", "light", "dark"].contains(value) else { return }
+        UserDefaults.standard.set(value, forKey: key)
+        apply()
+        ShellCommandCenter.shared.objectWillChange.send()
+    }
+
+    static func apply() {
+        switch current {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+    }
 }

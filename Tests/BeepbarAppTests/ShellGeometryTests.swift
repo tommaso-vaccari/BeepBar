@@ -6,6 +6,37 @@ import Testing
 
 extension ProbeHostedUI {
     @MainActor struct ShellGeometryTests {
+        /// Every point of the title bar band right of the traffic lights belongs to the page's own
+        /// views, also after the app was deactivated and activated again. AppKit lays the window's
+        /// title bar out again on activation; if its container then covers the band, whatever sits
+        /// there stops reacting to clicks (seen live on 2026-12-05 after the app was sent to the
+        /// background and reopened).
+        @Test func titleBarBandStaysClickableAfterTheAppIsReactivated() async throws {
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            try await shell.settle { shell.sidebar != nil && shell.search != nil }
+            let window = try #require(shell.window as? ConfigurationWindow)
+            let content = try #require(window.contentView)
+            func swallowed() -> [String] {
+                window.contentView?.superview?.layoutSubtreeIfNeeded()
+                window.layoutIfNeeded()
+                let top = window.frame.height
+                var result: [String] = []
+                for x in stride(from: ShellTitleBarMetrics.lightsClearance + 20, to: window.frame.width - 20, by: 40) {
+                    for y in [top - 18, top - 30, top - 45] {
+                        let hit = window.hitView(at: NSPoint(x: x, y: y))
+                        if let hit, !hit.isDescendant(of: content) { result.append("\(Int(x)),\(Int(top - y)) -> \(type(of: hit))") }
+                    }
+                }
+                return result
+            }
+            #expect(swallowed().isEmpty, "before: \(swallowed())")
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            #expect(swallowed().isEmpty, "after: \(swallowed())")
+        }
+
         /// The board has no sidebar button, so the toolbar has none (owner, #337); the Vista menu's
         /// ⌃⌘S still collapses and reopens the real split, including after AppKit collapsed it by
         /// the divider. Fails if the system toggle comes back or the shortcut stops reaching the split.

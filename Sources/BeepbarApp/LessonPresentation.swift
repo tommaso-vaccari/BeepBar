@@ -142,6 +142,13 @@ enum RecordingsPresentation {
         case unavailable
     }
 
+    /// Whether the course toolbar shows its busy spinner. A refresh behind a list already on
+    /// screen is silent: the new rows swap in when they arrive, so a slow or stuck Polimi never
+    /// shows as an endless spinner next to rows the student can already use.
+    nonisolated static func showsCourseSpinner(isLoading: Bool, hasList: Bool) -> Bool {
+        isLoading && !hasList
+    }
+
     /// Chooses `CourseContent`. A list in memory always wins, signed in or not: its saved rows
     /// are useful content even when they can't be refreshed.
     nonisolated static func courseContent(hasList: Bool, isLoading: Bool, hasProblem: Bool, access: RecordingsAccess) -> CourseContent {

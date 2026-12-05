@@ -690,6 +690,7 @@ extension RecmanBrowsing {
         let entry = Entry(mode: mode)
         self.entry = entry
         trace("entering (\(mode == .background ? "background" : "interactive"))")
+        log.notice("Archive entry started mode=\(mode == .background ? "background" : "interactive", privacy: .public)")
         entry.timers.append(Task { [weak self] in
             do { try await Task.sleep(for: RecmanEntryNavigator.deadline) } catch { return }
             self?.feed(.deadlineElapsed, to: entry)
@@ -739,6 +740,7 @@ extension RecmanBrowsing {
                 showWindow()
             case .finish(let outcome):
                 trace("entry ended: \(outcome)")
+                log.notice("Archive entry ended outcome=\(String(describing: outcome), privacy: .public)")
                 entry.timers.forEach { $0.cancel() }
                 entry.timers = []
                 self.entry = nil

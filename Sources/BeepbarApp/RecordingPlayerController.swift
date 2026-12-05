@@ -874,6 +874,22 @@ enum RecordingPlayerError: Error {
     /// a window that already closed: both call `completePendingClose()` first, which runs the
     /// same `finishClosing` now. The window is retained by the hop, so its identity cannot be
     /// reused by a new window before it runs.
+    /// In the shell, the native window only hosts the video for PiP/native controls/fullscreen.
+    /// Closing it (the red button, or AVKit's PiP restore) hands the video back to the lecture
+    /// page instead of closing the lecture: `windowWillClose` would stop playback and release the
+    /// player, leaving a black surface and the "Playback is stopped" banner.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window, Self.hostsVideoInline(prefersInline: prefersInlinePlayback, hostHasWindow: inlineHost?.window != nil,
+                                                       isFullScreen: sender.styleMask.contains(.fullScreen)) else { return true }
+        returnToInlineVideo()
+        return false
+    }
+
+    /// Whether closing the native window should return the video to the lecture page.
+    nonisolated static func hostsVideoInline(prefersInline: Bool, hostHasWindow: Bool, isFullScreen: Bool) -> Bool {
+        prefersInline && hostHasWindow && !isFullScreen
+    }
+
     nonisolated func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
         let id = ObjectIdentifier(closing)

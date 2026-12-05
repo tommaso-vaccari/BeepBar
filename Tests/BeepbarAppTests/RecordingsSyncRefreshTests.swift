@@ -239,6 +239,25 @@ struct RecordingsSyncRefreshTests {
         #expect(controller.listing(for: course)?.problem == nil, "the count started again")
     }
 
+    /// A listing step that never answers must not hold the worker, and the spinner of every course
+    /// behind it, forever: it ends at `listingDeadline`, the worker moves on and the next course
+    /// is listed. Mutation: call `browser.recordings(for:)` directly in `drain` (the refresh hangs).
+    @Test func aListingThatNeverAnswersEndsAtItsDeadlineAndTheNextCourseLoads() async throws {
+        defer { cleanUp() }
+        let controller = try launched()
+        controller.listingDeadline = .milliseconds(200)
+        let gate = FakeRecmanBrowser.Gate()
+        browser.listGates[course.courseCode] = gate
+        list(["a"])
+        list(["x"], for: other)
+        let outcome = await controller.refreshForSync([course, other], force: true)
+        #expect(controller.listing(for: course)?.isLoading != true)
+        #expect(controller.listing(for: other)?.isLoading != true)
+        #expect(controller.listing(for: other)?.recordings?.map(\.id) == ["x"])
+        _ = outcome
+        gate.release()
+    }
+
     /// A batch cut short after an earlier course published new lectures keeps their count in its
     /// outcome, so they are still announced (issue #190): they are on the page with their dots
     /// and the next sync compares against them, so dropping the count lost the "N nuove

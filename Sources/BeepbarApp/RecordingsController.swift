@@ -2007,6 +2007,40 @@ struct RecordingsListing: Equatable {
 
     private enum Outcome { case next, stop, stopWithoutSaving }
 
+    /// Longest one course listing may hold the worker. Every step inside has its own timeout
+    /// (30 s entry, 10 s per script), but a listing chains several, and a step that never answers
+    /// would otherwise keep the worker, and the spinner of every queued course, forever.
+    var listingDeadline: Duration = .seconds(120)
+
+    /// `browser.recordings(for:)` that is abandoned (cancelled, `unavailable`) at
+    /// `listingDeadline`, so the worker always moves on. The abandoned browser operation is
+    /// interrupted by the next one the worker starts.
+    private func listWithDeadline(_ key: RecmanCourseKey, browser: any RecmanBrowsing) async throws -> [RecmanRecording] {
+        let work = Task { try await browser.recordings(for: key) }
+        let deadline = listingDeadline
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[RecmanRecording], Error>) in
+                var resumed = false
+                let timer = Task { @MainActor in
+                    do { try await Task.sleep(for: deadline) } catch { return }
+                    guard !resumed else { return }
+                    resumed = true
+                    work.cancel()
+                    continuation.resume(throwing: RecmanBrowserError.unavailable)
+                }
+                Task { @MainActor in
+                    let result = await work.result
+                    timer.cancel()
+                    guard !resumed else { return }
+                    resumed = true
+                    continuation.resume(with: result)
+                }
+            }
+        } onCancel: {
+            work.cancel()
+        }
+    }
+
     private func drain(_ generation: Int) async {
         let browser = currentBrowser()
         // The same account's saved cookies, tried once if the entry with a fresh candidate is
@@ -2031,7 +2065,7 @@ struct RecordingsListing: Equatable {
                 switch job {
                 case .list(let key):
                     runningKey = key
-                    let recordings = try await browser.recordings(for: key)
+                    let recordings = try await listWithDeadline(key, browser: browser)
                     guard generation == self.generation else { return }
                     // The archive answered: this session is proven (see `armExpiryNotice`).
                     armExpiryNotice()

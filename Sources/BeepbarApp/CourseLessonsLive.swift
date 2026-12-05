@@ -132,7 +132,9 @@ struct CourseLessonsSnapshot {
                     lessons: lessons(archive: archive, manual: manual, values: values, isNew: recordings.isNew, watchlisted: watchlisted(),
                                      openingID: recordings.openingRecordingID, canPlay: recordings.access == .ready),
                     plan: plan, listingProblem: listing?.problem?.message, openingProblem: recordings.openingProblem?.message,
-                    access: recordings.access, isLoading: listing?.isLoading == true, updatedAt: listing?.updatedAt, hasKey: key != nil,
+                    access: recordings.access,
+                    isLoading: RecordingsPresentation.showsCourseSpinner(isLoading: listing?.isLoading == true, hasList: listing?.recordings != nil),
+                    updatedAt: listing?.updatedAt, hasKey: key != nil,
                     canAddLesson: recordings.canAddManualLesson,
                     bulk: key.map { bulkCache.action(for: $0, recordings: listing?.recordings.map { manual.isEmpty ? $0 : $0 + manual }, values: values) }
                         ?? RecordingsPresentation.BulkAction(allDone: false, enabled: false),

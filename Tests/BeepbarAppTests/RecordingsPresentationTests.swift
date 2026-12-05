@@ -268,6 +268,13 @@ extension RecordingsPresentationTests {
     /// header float); a list in memory is shown in every access state; signed in, a failure with
     /// nothing to show says so and a request about to start shows the spinner. Mutation: map
     /// `.needsSignIn` to `.loading`, or check access before the list, and these fail.
+    @Test func theCourseSpinnerShowsOnlyWhereThereIsNoListYet() {
+        typealias P = RecordingsPresentation
+        #expect(P.showsCourseSpinner(isLoading: true, hasList: false))
+        #expect(!P.showsCourseSpinner(isLoading: true, hasList: true), "a refresh behind rows is silent")
+        #expect(!P.showsCourseSpinner(isLoading: false, hasList: false))
+    }
+
     @Test func courseContentNeverLeavesThePaneEmpty() {
         typealias P = RecordingsPresentation
         for access in [RecordingsAccess.off, .ready, .signingIn, .needsSignIn(nil), .needsSignIn(.unavailable)] {

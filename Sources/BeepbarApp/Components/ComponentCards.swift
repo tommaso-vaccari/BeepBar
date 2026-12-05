@@ -169,7 +169,9 @@ struct ComponentStatusIcon: View {
     var body: some View {
         Group {
             switch kind {
-            case .ok: Circle().fill(BeepbarStyle.Tokens.ok.color).overlay(Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white))
+            // `.hi.ok`: the disc pops in (`ok-pop` .45 s spring) and its heavy check is drawn (`chk-draw`/`draw` .3 s after .12 s).
+            case .ok: Circle().fill(BeepbarStyle.Tokens.ok.color).overlay(DrawnCheck(size: 10, color: .white, draws: true))
+                .popInMotion(duration: 0.45)
             case .warning: Circle().fill(BeepbarStyle.Tokens.warn.color).overlay(Text("!").font(.system(size: 11, weight: .bold)).foregroundStyle(ShellMetrics.badgeWarningInk.color))
             case .offline: Circle().fill(BeepbarStyle.Tokens.tertiary.color).overlay(Image(systemName: "minus").font(.system(size: 10)).foregroundStyle(.white))
             case .progress(let value): Circle().stroke(BeepbarStyle.Tokens.fill2.color, lineWidth: 1.6)
@@ -355,7 +357,7 @@ struct ComponentMaterialChips: View {
         HStack(spacing: ComponentMetrics.materialChip.gap) {
             if newLessons > 0 {
                 HStack(spacing: 4) {
-                    Circle().fill(BeepbarStyle.Tokens.new.color).frame(width: 6, height: 6)
+                    PingDot(color: BeepbarStyle.Tokens.new.color)
                     Text(Self.newLessonsText(newLessons))
                 }.padding(.horizontal, ComponentMetrics.materialChip.horizontal).frame(height: ComponentMetrics.materialChip.height).background(BeepbarStyle.Tokens.newBackground.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.materialChip.radius))
                     .foregroundStyle(BeepbarStyle.Tokens.newInk.color)

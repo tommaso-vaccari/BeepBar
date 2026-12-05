@@ -105,8 +105,10 @@ struct MenuPanelView: View {
             PanelIconButton(glyph: .stop, label: snapshot.header.buttonLabel) { dispatch(.stopSync) }
                 .accessibilityIdentifier("menu-panel-stop")
         case .primary(let symbol):
-            IconButton(systemImage: symbol, label: snapshot.header.buttonLabel) { dispatch(.primary) }
-                .help(snapshot.header.buttonLabel).accessibilityIdentifier("menu-panel-primary")
+            // The same 28 pt round button and 16 pt glyph box as «Sincronizza ora» / «Ferma»; the action
+            // states with no glyph in the mockup (retry, sign in, settings, conflicts) pop in like «Ferma».
+            PanelIconButton(glyph: .symbol(symbol), label: snapshot.header.buttonLabel) { dispatch(.primary) }
+                .accessibilityIdentifier("menu-panel-primary")
         }
     }
 
@@ -132,16 +134,18 @@ struct MenuPanelView: View {
         if snapshot.cards.isEmpty {
             ComponentDoneSummary(title: snapshot.emptyText, muted: true)
         } else {
+            // `.rcw:has(.mk.undo)`: once one card offers «Annulla», the other cards' «In aula» glyphs tick.
+            let anyUndo = snapshot.cards.contains { if case .undo? = $0.mark { true } else { false } }
             ScrollView(.vertical) {
                 Group {
                     if snapshot.layout == .grid {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: PanelMetrics.cards.gap, alignment: .top), GridItem(.flexible(), spacing: PanelMetrics.cards.gap, alignment: .top)],
                                   spacing: PanelMetrics.cards.gap) {
-                            ForEach(Array(snapshot.cards.enumerated()), id: \.element.id) { MenuPanelCardView(card: $1, grid: true, index: $0, dispatch: dispatch) }
+                            ForEach(Array(snapshot.cards.enumerated()), id: \.element.id) { MenuPanelCardView(card: $1, grid: true, index: $0, undoShown: anyUndo, dispatch: dispatch) }
                         }
                     } else {
                         LazyVStack(spacing: PanelMetrics.cards.gap) {
-                            ForEach(Array(snapshot.cards.enumerated()), id: \.element.id) { MenuPanelCardView(card: $1, grid: false, index: $0, dispatch: dispatch) }
+                            ForEach(Array(snapshot.cards.enumerated()), id: \.element.id) { MenuPanelCardView(card: $1, grid: false, index: $0, undoShown: anyUndo, dispatch: dispatch) }
                         }
                     }
                 }
@@ -179,6 +183,8 @@ struct MenuPanelCardView: View {
     let grid: Bool
     /// Position in the list: the prototype staggers the first five cards by 35 ms each.
     var index = 0
+    /// Some card of the panel shows «Annulla»: the «In aula» glyphs of the others tick.
+    var undoShown = false
     let dispatch: @Sendable (MenuPanelAction) -> Void
 
     /// `.pcards{--k0:70ms}` plus `:nth-child(n){--k:(n-1)*35ms}`; later cards share the last delay.
@@ -260,8 +266,8 @@ struct MenuPanelCardView: View {
             }
             switch card.mark {
             case .mark(let label, let action)?:
-                if grid { ComponentCompactMark(label: label) { dispatch(action) } }
-                else { ComponentMarkButton { dispatch(action) }.help(label).accessibilityLabel(label) }
+                if grid { ComponentCompactMark(label: label, ticks: undoShown) { dispatch(action) } }
+                else { ComponentMarkButton(ticks: undoShown) { dispatch(action) }.help(label).accessibilityLabel(label) }
             case .undo(let label, let action)?:
                 if grid { ComponentCompactMark(undo: true, label: label) { dispatch(action) } }
                 else { ComponentMarkButton(undo: true) { dispatch(action) }.help(label).accessibilityLabel(label) }
@@ -442,7 +448,7 @@ private struct PanelSyncRing: View {
 /// drawn at 16 pt). SF Symbols read heavier than the stop square and the sync arrows of the
 /// boards. The sync arrows settle in turning from -180°, the stop square pops in.
 private struct PanelIconButton: View {
-    enum Glyph { case sync, stop }
+    enum Glyph: Equatable { case sync, stop, symbol(String) }
     let glyph: Glyph
     let label: String
     let action: () -> Void
@@ -466,7 +472,7 @@ private struct PanelIconButton: View {
         .animation(BeepbarStyle.Motion.hover, value: hovering)
         .help(label)
         .accessibilityLabel(label)
-        .onAppear { withAnimation(glyph == .stop ? .spring(duration: 0.3, bounce: 0.3) : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45)) { shown = true } }
+        .onAppear { withAnimation(glyph != .sync ? .spring(duration: 0.3, bounce: 0.3) : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45)) { shown = true } }
     }
 
     @ViewBuilder private var glyphView: some View {
@@ -477,6 +483,9 @@ private struct PanelIconButton: View {
         case .stop:
             RoundedRectangle(cornerRadius: 2 * 16 / 24, style: .continuous).frame(width: 10 * 16 / 24, height: 10 * 16 / 24)
                 .scaleEffect(shown || reduceMotion ? 1 : 0.4).opacity(shown ? 1 : 0)
+        case .symbol(let name):
+            Image(systemName: name).font(.system(size: 14))
+                .scaleEffect(shown || reduceMotion ? 1 : 0.4).opacity(shown || reduceMotion ? 1 : 0)
         }
     }
 }

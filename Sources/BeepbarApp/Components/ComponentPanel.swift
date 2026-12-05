@@ -93,11 +93,21 @@ struct ComponentPanelBanner: View {
 struct ComponentCompactMark: View {
     var undo = false
     let label: String
+    /// `bb-tick`: the glyph swells to 1.35 at 45 % of .42 s when `ticks` turns true (another card offers «Annulla»).
+    var ticks = false
     var action: () -> Void = {}
     @State private var hovering = false
+    @State private var swell = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
             Image(systemName: undo ? "arrow.uturn.backward" : "checkmark").font(.system(size: ComponentMetrics.mark.font, weight: .semibold))
+                .scaleEffect(swell ? 1.35 : 1)
+                .onChange(of: ticks) { _, now in
+                    guard now, !undo, !reduceMotion else { return }
+                    withAnimation(OverlayCurve.spring(0.19)) { swell = true }
+                    withAnimation(OverlayCurve.spring(0.23).delay(0.19)) { swell = false }
+                }
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .frame(width: PanelMetrics.compactMark.width, height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())

@@ -645,3 +645,111 @@ struct QuickLookMotion: ViewModifier {
             .onAppear { entered = true }
     }
 }
+
+// MARK: - Shared micro-animations (app.css "Movimento": bb-pop, bb-ping, chk-draw, ok-pop)
+
+/// `@keyframes bb-pop` / `iconpop` / `ok-pop`: appears from opacity 0 and scale .4 on the spring.
+/// Played once, when the view first appears (never repeated while it stays); no motion under Reduce Motion.
+struct PopInMotion: ViewModifier {
+    var delay: Double = 0
+    var duration: Double = 0.4
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(reduceMotion || shown ? 1 : 0)
+            .scaleEffect(reduceMotion || shown ? 1 : 0.4)
+            .onAppear {
+                guard !reduceMotion, !shown else { return }
+                withAnimation(OverlayCurve.spring(duration).delay(delay)) { shown = true }
+            }
+    }
+}
+
+extension View {
+    func popInMotion(delay: Double = 0, duration: Double = 0.4) -> some View { modifier(PopInMotion(delay: delay, duration: duration)) }
+}
+
+/// The mockup's check (`<path d="m5 12.5 4.5 4.5L19 7.5">` in a 24 unit box), drawn as a stroke so it can
+/// be revealed left to right (`chk-draw` / `draw`).
+struct CheckmarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        let ox = rect.midX - 12 * s, oy = rect.midY - 12 * s
+        var path = Path()
+        path.move(to: CGPoint(x: ox + 5 * s, y: oy + 12.5 * s))
+        path.addLine(to: CGPoint(x: ox + 9.5 * s, y: oy + 17 * s))
+        path.addLine(to: CGPoint(x: ox + 19 * s, y: oy + 7.5 * s))
+        return path
+    }
+}
+
+/// The mockup's heavy check (stroke 2.6 of 24) at `size` points. With `draws` it is revealed in
+/// `duration` seconds after `delay` (`draw` .3 s ease-out after .12 s for the OK status icon); without,
+/// or under Reduce Motion, it is simply there.
+struct DrawnCheck: View {
+    var size: CGFloat
+    var color: Color
+    var draws = false
+    var delay: Double = 0.12
+    var duration: Double = 0.3
+    var strokeWidth: CGFloat = 2.6
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress: CGFloat = 0
+    var body: some View {
+        CheckmarkShape().trim(from: 0, to: draws && !reduceMotion ? progress : 1)
+            .stroke(color, style: StrokeStyle(lineWidth: strokeWidth / 24 * size, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+            .onAppear {
+                guard draws, !reduceMotion, progress == 0 else { return }
+                withAnimation(OverlayCurve.ease(duration).delay(delay)) { progress = 1 }
+            }
+    }
+}
+
+/// `bb-ping`: a 6 pt dot sends one ring outward (`box-shadow 0 0 0 0` to `0 0 0 6px`, 55 % to
+/// transparent) in 1.1 s ease-out. One run per appearance, so it is not idle background work.
+struct PingDot: View {
+    var color: Color
+    var size: CGFloat = 6
+    var delay: Double = 0.45
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var rung = false
+    var body: some View {
+        Circle().fill(color).frame(width: size, height: size)
+            .background {
+                Circle().fill(color.opacity(rung ? 0 : 0.55))
+                    .scaleEffect(rung ? (size + 12) / size : 1)
+                    .allowsHitTesting(false)
+                    .opacity(reduceMotion ? 0 : 1)
+            }
+            .onAppear {
+                guard !reduceMotion, !rung else { return }
+                withAnimation(.easeOut(duration: 1.1).delay(delay)) { rung = true }
+            }
+    }
+}
+
+/// The mockup's play glyph (`<path d="M8 5.2v13.6…">` in a 24 unit box): a triangle with softly rounded
+/// corners, drawn at 10 pt inside the 22 pt disc (`.cta .pl .ic`), smaller than the SF Symbol.
+struct PlayGlyph: View {
+    var size: CGFloat = 10
+    var color: Color = .white
+    var body: some View {
+        PlayTriangle().fill(color)
+            .overlay(PlayTriangle().stroke(color, style: StrokeStyle(lineWidth: 1.2 / 24 * size, lineJoin: .round)))
+            .frame(width: size, height: size)
+    }
+    private struct PlayTriangle: Shape {
+        func path(in rect: CGRect) -> Path {
+            let s = min(rect.width, rect.height) / 24
+            let ox = rect.midX - 12 * s, oy = rect.midY - 12 * s
+            var path = Path()
+            path.move(to: CGPoint(x: ox + 8.3 * s, y: oy + 5.4 * s))
+            path.addLine(to: CGPoint(x: ox + 8.3 * s, y: oy + 18.6 * s))
+            path.addLine(to: CGPoint(x: ox + 19.2 * s, y: oy + 12 * s))
+            path.closeSubpath()
+            return path
+        }
+    }
+}

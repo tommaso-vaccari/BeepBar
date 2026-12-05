@@ -19,7 +19,10 @@ struct ComponentPlayButton: View {
             HStack(spacing: cover ? ComponentMetrics.coverButton.gap : ComponentMetrics.cta.gap) {
                 if !ghost {
                     // `.cta.alt .pl`: a person outline (`ic xs`) for the sign-in, not a key.
-                    Image(systemName: loginRequired ? "person" : "play.fill").font(.system(size: loginRequired ? 9 : 10, weight: loginRequired ? .semibold : .regular))
+                    Group {
+                        if loginRequired { Image(systemName: "person").font(.system(size: 9, weight: .semibold)) }
+                        else { PlayGlyph(size: 10) }   // the mockup's own 10 pt glyph, not the larger SF Symbol
+                    }
                         .frame(width: ComponentMetrics.playDisc.width, height: ComponentMetrics.playDisc.height)
                         .foregroundStyle(loginRequired ? ShellMetrics.badgeWarningInk.color : .white)
                         .background(loginRequired ? BeepbarStyle.Tokens.warn.color : CoursePalette.hues[hueIndex].light.color, in: Circle())
@@ -88,18 +91,42 @@ private struct TickPose: ViewModifier {
 /// .mk: In class and its Undo state are actions supplied by the containing page.
 struct ComponentMarkButton: View {
     var undo = false
+    /// `bb-tick` on the «In aula» glyph while another card offers «Annulla» (`.rcw:has(.mk.undo) .mk:not(.undo) .ic`).
+    var ticks = false
     var action: () -> Void = {}
     @State private var hovering = false
+    @State private var swell = false
+    /// `.mk.undo { animation: bb-grow .34s var(--ease) }`: from no width and no opacity to its own width.
+    @State private var naturalWidth: CGFloat?
+    @State private var grown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
+        if undo { button.fixedSize().onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
+                if naturalWidth == nil {
+                    naturalWidth = width
+                    withAnimation(reduceMotion ? nil : OverlayCurve.ease(0.34)) { grown = true }
+                }
+            }
+            .frame(width: grown || naturalWidth == nil ? naturalWidth : 0, alignment: .leading).clipped()
+            .opacity(grown ? 1 : 0)
+        } else { button }
+    }
+    private var button: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.mark.gap) {
                 Image(systemName: undo ? "arrow.uturn.backward" : "checkmark")
+                    .scaleEffect(swell ? 1.35 : 1)
                 Text(undo ? tr("Annulla", "Undo") : tr("In aula", "In class"))
             }.font(.system(size: ComponentMetrics.mark.font, weight: .semibold))
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .padding(undo ? ComponentMetrics.undoPadding : ComponentMetrics.markPadding).frame(height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
         }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.mark.radius)
+            .onChange(of: ticks) { _, now in
+                guard now, !undo, !reduceMotion else { return }
+                withAnimation(OverlayCurve.spring(0.19)) { swell = true }
+                withAnimation(OverlayCurve.spring(0.23).delay(0.19)) { swell = false }
+            }
     }
 }
 

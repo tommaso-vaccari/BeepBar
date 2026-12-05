@@ -78,7 +78,7 @@ Annulla (⌘Z) rimette il nome e la cartella di prima se il file è ancora lì (
 
 La cartella del corso viene letta solo quando un suo file seguito manca dal suo posto (una cartella che ora occupa quel posto non conta: il file viene saltato lì e non cercato altrove); un file che BeepBar non riesce a leggere non viene mai preso come corrispondenza. Un file già confrontato per contenuto con un file seguito da una versione precedente non viene riletto finché resta invariato.
 
-L'identità comprende il numero di dispositivo del disco, che macOS può cambiare quando un disco viene montato di nuovo (un disco esterno o di rete, un'immagine disco). Un file rinominato nel Finder prima di un nuovo montaggio può allora non essere riconosciuto: viene scaricato di nuovo al suo posto e la tua copia rinominata resta, non seguita. Non si perde nulla.
+**[non rilasciato]** L'identità comprende il numero di dispositivo del disco, che macOS può cambiare quando un disco viene montato di nuovo (un disco esterno o di rete, un'immagine disco). Un file rinominato nel Finder prima di un nuovo montaggio può allora non essere riconosciuto: viene scaricato di nuovo al suo posto e la tua copia rinominata resta, non seguita. Non si perde nulla.
 
 **Dopo**: un aggiornamento del professore sostituisce nel suo posto un file che non hai modificato, tenendo il nome tuo; uno modificato diventa un conflitto lì. Quando Moodle sposta il file, un file con il *nome tuo* va nella nuova cartella tenendo il nome, un file nel *posto tuo* resta dove l'hai messo; lo stesso vale per «Organizza cartelle» (sezione 5). Un file con nome tuo o nel posto tuo che Moodle ricarica con lo stesso contenuto resta dov'è la tua copia (sezione 4.2). Le voci sotto Da risolvere seguono il file.
 
@@ -122,7 +122,7 @@ Mentre un file è escluso:
 
 **«Scarica di nuovo»** toglie l'esclusione; il file arriva al sync successivo dove va adesso (il posto attuale su Moodle, con un numero se il nome è occupato). Se la tua copia è di nuovo al suo posto (lo stesso file, o esattamente il contenuto scaricato l'ultima volta), torna seguita e non si scarica nulla.
 
-Sul Mac il file va nel Cestino con il suo nome e il suo posto, così «Ripristina» del Finder lo rimette lì. BeepBar controlla il file subito prima; una modifica fatta proprio nell'istante dello spostamento finisce nel Cestino con lui, recuperabile, mai cancellata.
+**[non rilasciato]** Su macOS, lo spostamento ripristinabile nel Cestino usa il percorso del file, così «Ripristina» del Finder lo rimette nella posizione originale ([#185](https://github.com/tommaso-vaccari/BeepBar/issues/185)). BeepBar controlla il file subito prima; una modifica fatta proprio nell'istante dello spostamento finisce nel Cestino con lui, recuperabile, mai cancellata.
 
 Se BeepBar viene interrotto mentre sposta un file nel Cestino, all'avvio successivo guarda il disco: se un file è ancora al suo posto (anche uno che un'app ha salvato di nuovo nel frattempo) non è successo nulla; altrimenti l'esclusione viene completata, senza Annulla (rimetterlo tu è comunque riconosciuto).
 

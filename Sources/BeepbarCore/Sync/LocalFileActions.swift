@@ -173,9 +173,9 @@ public actor LocalFileActions {
     /// installs a new copy (a new identity) at the same place, and Undo must still work after it
     /// (§1.3). Being tracked at that place is not enough, though: the user may have put another
     /// file there in Finder, which Undo must not rename back and adopt. So the file must still be
-    /// the one moved (`record.identity`), the one whose identity the last sync recorded, or have
-    /// exactly the contents of the baseline, which is what an installed update has
-    /// (`isStillTrackedFile`). For a file BeepBar does not track, only its identity can tell.
+    /// the one moved (`record.identity`) or the one whose identity the last sync recorded
+    /// (`isStillTrackedFile`). Equal contents alone cannot prove identity: the user may have
+    /// installed an identical copy. For an untracked file, only the record's identity can tell.
     public func undo(_ record: LocalMoveRecord) async throws -> LocalMoveRecord {
         do {
             return try await move(from: record.to, to: record.from, expectedIdentity: record.remoteID == nil ? record.identity : nil, origin: .undo, restoring: record)
@@ -270,15 +270,11 @@ public actor LocalFileActions {
         catch { throw LocalFileActionError.changed }
     }
 
-    /// Undo of a tracked file's rename, when the file there is no longer the one moved: it is
-    /// still the tracked file if the last sync recorded this identity for it, or if it has
-    /// exactly the baseline's contents (an update from Moodle installed since, which carries a
-    /// new identity the next sync records). Anything else is a file the user put there.
+    /// Undo may follow the identity installed by a later sync, including subsequent edits to
+    /// that file. Contents alone must never authorize adopting a replacement (#362).
     private func isStillTrackedFile(_ tracked: Baseline, identity: DirectoryIdentity) async throws -> Bool {
-        if let recorded = try await database.localIdentities(rootID: rootID)[tracked.remoteID],
-           recorded.path == tracked.relativePath, recorded.identity == identity { return true }
-        guard case .present(let snapshot)? = try? await fileStore.snapshotRegularFile(tracked.relativePath) else { return false }
-        return DirectoryIdentity(device: snapshot.device, inode: snapshot.inode) == identity && snapshot.sha256 == tracked.sha256
+        guard let recorded = try await database.localIdentities(rootID: rootID)[tracked.remoteID] else { return false }
+        return recorded.path == tracked.relativePath && recorded.identity == identity
     }
 
     /// Either half of a conflict: the user's copy or Moodle's copy kept beside it.
@@ -321,17 +317,16 @@ public actor LocalFileActions {
     private func moveToTrashWithinLease(_ path: RelativePath, expectedIdentity: DirectoryIdentity?) async throws -> LocalTrashRecord {
         try Task.checkCancellation()
         try await settleJournals()
-        // The file is read once: the Trash proves it unchanged since this read by its state, not
-        // by hashing it again (`FileStore.trashRegularFile(_:verified:)`).
-        let verified: VerifiedFileSnapshot
+        // Keep the content check across database awaits: timestamps alone can miss mmap writes
+        // and same-size edits on coarse timestamp filesystems. The Trash rechecks this snapshot.
+        let snapshot: FileSnapshot
         do {
-            guard let found = try await fileStore.snapshotRegularFileForTrash(path) else { throw LocalFileActionError.changed }
-            verified = found
+            guard case .present(let found) = try await fileStore.snapshotRegularFile(path) else { throw LocalFileActionError.changed }
+            snapshot = found
         } catch FileStoreError.fileInUse { throw LocalFileActionError.fileInUse }
         catch let error as LocalFileActionError { throw error }
         catch is CancellationError { throw CancellationError() }
         catch { throw LocalFileActionError.changed }
-        let snapshot = verified.snapshot
         let identity = DirectoryIdentity(device: snapshot.device, inode: snapshot.inode)
         if let expectedIdentity, identity != expectedIdentity { throw LocalFileActionError.changed }
 
@@ -339,7 +334,7 @@ public actor LocalFileActions {
         let conflicts = try await database.conflicts(rootID: rootID)
         if Self.isPartOfAConflict(path, conflicts) { throw LocalFileActionError.pendingChoice }
         guard let tracked else {
-            let location = try await trash(path, verified: verified)
+            let location = try await trash(path, expected: snapshot)
             return LocalTrashRecord(remoteID: nil, path: path, identity: identity, location: location, wasLocallyModified: false)
         }
         if try await database.hasPendingChoice(rootID: rootID, remoteID: tracked.remoteID) { throw LocalFileActionError.pendingChoice }
@@ -353,7 +348,7 @@ public actor LocalFileActions {
         try await database.beginExclusion(rootID: rootID, item)
         let location: URL?
         do {
-            location = try await trash(path, verified: verified)
+            location = try await trash(path, expected: snapshot)
         } catch let error as LocalFileActionError {
             // Refused before anything moved: the file is where it was.
             try? await database.deleteExclusion(rootID: rootID, remoteID: tracked.remoteID)
@@ -442,9 +437,9 @@ public actor LocalFileActions {
         try await ExclusionJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
     }
 
-    private func trash(_ path: RelativePath, verified: VerifiedFileSnapshot) async throws -> URL? {
+    private func trash(_ path: RelativePath, expected: FileSnapshot) async throws -> URL? {
         do {
-            return try await fileStore.trashRegularFile(path, verified: verified)
+            return try await fileStore.trashRegularFile(path, expected: expected, restorable: true)
         } catch FileStoreError.unsupported {
             throw LocalFileActionError.trashUnavailable
         } catch FileStoreError.localChanged {

@@ -78,7 +78,7 @@ Undo (⌘Z) puts back the previous name and folder if the file is still there (t
 
 The course folder is read only when one of its tracked files is missing from its place (a folder now at that place does not count: the file is skipped there and not looked for elsewhere); a file BeepBar cannot read is never taken as a match. A file already compared by contents for a file tracked by an older version is not read again while it stays unchanged.
 
-Identity includes the disk's device number, which macOS can change when a disk is mounted again (an external or network disk, a disk image). A file renamed in Finder before such a remount may then not be recognized: it is downloaded again at its place and your renamed copy stays, untracked. Nothing is lost.
+**[unreleased]** Identity includes the disk's device number, which macOS can change when a disk is mounted again (an external or network disk, a disk image). A file renamed in Finder before such a remount may then not be recognized: it is downloaded again at its place and your renamed copy stays, untracked. Nothing is lost.
 
 **Afterwards**: an update from the teacher replaces a file you did not edit in its place, keeping your name; an edited one becomes a conflict there. When Moodle moves the file, a file with *your name* moves to the new folder keeping its name, a file in *your place* stays where you put it; the same holds for «Organizza cartelle» (section 5). A file with your name or in your place that Moodle uploads again with the same contents stays where your copy is (section 4.2). Entries under To resolve follow the file.
 
@@ -122,7 +122,7 @@ While a file is excluded:
 
 **«Scarica di nuovo»** removes the exclusion; the file arrives at the next sync where it belongs now (Moodle's current place, a number if the name is taken). If your copy is back at its place (same file, or exactly the contents downloaded last time), it is tracked again and nothing is downloaded.
 
-On the Mac the file goes to the Trash by its name and place, so Finder's «Ripristina» (Put Back) returns it there. BeepBar checks the file immediately before; a change made in the very instant of the move goes to the Trash with it, recoverable, never deleted.
+**[unreleased]** On macOS, restorable Trash uses the file's path so Finder's «Ripristina» (Put Back) returns it to its original place ([#185](https://github.com/tommaso-vaccari/BeepBar/issues/185)). BeepBar checks the file immediately before; a change made in the very instant of the move goes to the Trash with it, recoverable, never deleted.
 
 If BeepBar is interrupted while moving a file to the Trash, the next start looks at the disk: a file still at its place (even one an app saved again meanwhile) means nothing happened; otherwise the exclusion is completed, without Annulla (putting it back yourself is still recognized).
 

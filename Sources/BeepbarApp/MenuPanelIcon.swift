@@ -25,8 +25,8 @@ enum MenuBarIcon {
         return NSSize(width: ceil((19 + strokeWidth) * scale + 2), height: height)
     }()
     /// The cap's ink height: the tallest neighbouring outline icons measured in the owner's
-    /// menu bar are 16–17 pt, while the first glyph was 10.5 pt (#335).
-    nonisolated static let inkHeight: CGFloat = 17
+    /// menu bar are 16–17 pt; the owner found 17 too large and 10.5 too small (#335).
+    nonisolated static let inkHeight: CGFloat = 15
     /// A ~2.2 pt optical stroke in a 22 pt bar, matching neighbouring outline icons without
     /// letting a larger canvas turn the prototype's stroke into an overly heavy glyph.
     nonisolated static let strokeWidth: CGFloat = 1.6

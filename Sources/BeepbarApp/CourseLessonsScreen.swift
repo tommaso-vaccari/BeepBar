@@ -448,7 +448,7 @@ struct CourseToolbarActions: View {
         let bulk = key.map { bulkCache.action(for: $0, recordings: listing?.recordings.map { manual.isEmpty ? $0 : $0 + manual }, values: values) }
             ?? RecordingsPresentation.BulkAction(allDone: false, enabled: false)
         let loading = listing?.isLoading == true
-        HStack(spacing: 4) {
+        HStack(spacing: ShellTitleBarMetrics.capGap) {
             ToolbarButton(systemImage: "rectangle.3.group", title: compactLayout ? nil : tr("Organizza", "Organize"),
                           accessibilityLabel: tr("Organizza", "Organize"), action: organize)
                 .help(tr("Organizza le cartelle…", "Organize Folders…"))
@@ -468,8 +468,6 @@ struct CourseToolbarActions: View {
             .help(listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") } ?? tr("Altre azioni", "More actions"))
             .accessibilityLabel(tr("Altre azioni", "More actions"))
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, 6)
     }
 }
 

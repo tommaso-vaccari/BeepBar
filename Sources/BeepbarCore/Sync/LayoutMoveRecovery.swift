@@ -6,7 +6,10 @@ import Foundation
 enum LayoutMoveRecovery {
     /// Returns `false`, having committed nothing, when a file is neither where it was nor where
     /// it goes; `abandon` then settles the baselines from the disk.
-    static func recover(_ move: PendingLayoutMove, database: SyncDatabase, fileStore: FileStore) async throws -> Bool {
+    /// `progress` gets (files settled, files to settle) after each one (the Organize sheet's bar).
+    static func recover(_ move: PendingLayoutMove, database: SyncDatabase, fileStore: FileStore, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> Bool {
+        let total = move.files.filter { $0.oldPath != $0.newPath }.count
+        var settled = 0
         for file in move.files where file.oldPath != file.newPath {
             let source = try await fileStore.regularFileIdentity(file.oldPath)
             let destination = try await fileStore.regularFileIdentity(file.newPath)
@@ -28,6 +31,8 @@ enum LayoutMoveRecovery {
                     return false
                 }
             }
+            settled += 1
+            progress?(settled, total)
         }
         try await database.commitLayoutMove(move)
         // Old folders left empty go; never the course folder, never a folder with something in it.

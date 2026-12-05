@@ -164,7 +164,7 @@ extension BeepbarStyle {
         /// keep search visible. Using the board width avoids guessing an unverified fit point.
         static let fullToolbarMinimumWidth: CGFloat = 1280
         static let searchWidth: CGFloat = 200
-        static let compactSearchWidth: CGFloat = 120
+        static let compactSearchWidth: CGFloat = 84
     }
 
     /// Radii used by the mockup, from the 6 pt control to the 18 pt window and sheet.

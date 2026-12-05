@@ -159,6 +159,9 @@ struct BeepbarShellView: View {
             .modifier(ShellPageBirth())
             .id(pageKind)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The system toolbar is 52 pt; the mockup's `.tbar` is 60 pt (padding-top 12), so the
+            // panes start 8 pt lower than the native toolbar alone would put them (board: 68 pt).
+            .padding(.top, ShellMetrics.toolbarExtra)
             .modifier(ComponentMaterialsOverlayHost(scope: .page))
             .navigationTitle(ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false))
             .modifier(ShellSubtitleModifier(subtitle: subtitle))

@@ -3629,9 +3629,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Identity-changing user actions refuse admission just as during sync. This flag is
     /// reserved on the main actor in the same turn as the last identity check, and held until
     /// Core finishes journal recovery, including its failure path. Never clear it on sign-out.
-    private var organizeMoveInProgress: Bool { organizeAdmissionID != nil }
+    /// Read by Settings so the account and folder controls are disabled rather than enabled
+    /// and silently ignored while a move holds the reservation.
+    var organizeMoveInProgress: Bool { organizeAdmissionID != nil }
     /// Identifies the admitted apply so a rejected concurrent caller cannot release its reservation.
-    private var organizeAdmissionID: UUID?
+    /// Published so the controls that read `organizeMoveInProgress` follow its transitions.
+    @Published private(set) var organizeAdmissionID: UUID?
     private var organizeMoveWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Background identity cleanup waits asynchronously; it must not interrupt a journaled move.

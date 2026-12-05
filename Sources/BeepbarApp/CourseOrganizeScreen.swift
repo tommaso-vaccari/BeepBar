@@ -800,7 +800,7 @@ struct CourseOrganizeOverlay: View {
             ForEach(CourseOrganizeDecisions.notes(plan), id: \.italian) { paragraph($0.text) }
         } else if flow.loading {
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
+                ComponentSpinner()
                 paragraph(tr("Preparo l'anteprima…", "Preparing the preview…"))
             }.frame(maxWidth: .infinity, minHeight: 120)
         }
@@ -1012,7 +1012,7 @@ struct CourseRenameSheet: View {
             SheetScrim().onTapGesture(perform: dismiss)
             SheetBase(title: tr("Rinomina la cartella di \(course.abbreviation)", "Rename \(course.abbreviation)'s folder"),
                       message: tr("I file restano sincronizzati: BeepBar sposta la cartella e continua a usarla.", "The files stay synced: BeepBar moves the folder and keeps using it.")) {
-                TextField(tr("Nome della cartella", "Folder name"), text: $name).textFieldStyle(.roundedBorder).onSubmit(rename)
+                TextField(tr("Nome della cartella", "Folder name"), text: $name).componentFieldStyle().onSubmit(rename)
                 if let error = authentication.courseRenameErrors[course.id] {
                     Text(error).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).foregroundStyle(BeepbarStyle.Tokens.warnInk.color)
                 }

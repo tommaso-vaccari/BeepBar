@@ -86,7 +86,7 @@ struct PendingChoicesView: View {
 private struct ResolvingOverlay: ViewModifier {
     let isResolving: Bool
     func body(content: Content) -> some View {
-        content.overlay { if isResolving { ProgressView().controlSize(.small) } }
+        content.overlay { if isResolving { ComponentSpinner() } }
     }
 }
 
@@ -133,9 +133,9 @@ struct ConflictRow: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
-                Button(tr("Mantieni la mia", "Keep Mine")) { resolve(.keepLocal) }
+                Button(tr("Mantieni la mia", "Keep Mine")) { resolve(.keepLocal) }.buttonStyle(BeepbarButtonStyle())
                     .help(tr("La copia sul Mac resta com’è", "The copy on your Mac stays as it is"))
-                Button(tr("Usa la versione remota", "Use Remote")) { resolve(.useRemote) }
+                Button(tr("Usa la versione remota", "Use Remote")) { resolve(.useRemote) }.buttonStyle(BeepbarButtonStyle())
                     .help(tr("Sostituisce la copia locale", "Replaces the local copy"))
             }
             .disabled(isLocked)

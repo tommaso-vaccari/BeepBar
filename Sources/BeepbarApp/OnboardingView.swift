@@ -180,9 +180,9 @@ struct OnboardingPresentation<Recordings: View>: View {
                             subtitle: tr("Università di Padova · scegli la tua area Moodle", "Università di Padova · choose your Moodle area"),
                             selected: model.site.university == .unipd) { chooseUniversity(.unipd) }
             if model.site.university == .unipd {
-                Picker(tr("Area Moodle", "Moodle area"), selection: Binding(get: { model.site.id }, set: chooseSite)) {
-                    ForEach(MoodleSite.unipd) { Text($0.displayName).tag($0.id) }
-                }
+                ComponentPopupMenu(label: tr("Area Moodle", "Moodle area"),
+                                   options: MoodleSite.unipd.map { .init(value: $0.id, title: $0.displayName) },
+                                   selection: Binding(get: { model.site.id }, set: chooseSite))
             }
         }.disabled(!model.canChooseSite)
     }

@@ -27,7 +27,7 @@ struct ModuleDestinationsSheet: View {
             Divider()
             Group {
                 if isLoading {
-                    ProgressView(tr("Caricamento moduli Moodle…", "Loading Moodle modules…"))
+                    HStack(spacing: 6) { ComponentSpinner(); Text(tr("Caricamento moduli Moodle…", "Loading Moodle modules…")) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     content
@@ -142,30 +142,29 @@ struct ModuleDestinationsSheet: View {
                 }
                 Spacer(minLength: 8)
                 if let localFolder = row.localFolder {
-                    Menu(tr("Modifica", "Edit")) {
-                        Button(tr("Cambia destinazione…", "Change destination…"), systemImage: "pencil") { beginEditing(row, folder: localFolder) }
-                        Button(tr("Ripristina layout Moodle", "Restore Moodle layout"), systemImage: "arrow.uturn.backward") {
+                    ComponentMenuButton.pill(title: tr("Modifica", "Edit"), items: {
+                        [ComponentMenu.Item(id: "change", title: tr("Cambia destinazione…", "Change destination…"), symbol: "pencil", action: { beginEditing(row, folder: localFolder) }),
+                         ComponentMenu.Item(id: "restore", title: tr("Ripristina layout Moodle", "Restore Moodle layout"), symbol: "arrow.uturn.backward", action: {
                             requestPreview(for: row, action: .remove, folder: nil)
-                        }
-                    }
-                    .menuStyle(.button)
+                        })]
+                    })
                     .fixedSize()
                     .disabled(actionsDisabled)
                 } else if editingModuleID != row.moduleID {
-                    Button(tr("Personalizza", "Customize")) { beginEditing(row, folder: "") }
+                    Button(tr("Personalizza", "Customize")) { beginEditing(row, folder: "") }.buttonStyle(BeepbarButtonStyle())
                         .disabled(actionsDisabled)
                 }
             }
             if editingModuleID == row.moduleID {
                 HStack(spacing: 8) {
                     TextField(tr("Cartella, ad esempio materiali/slide", "Folder, for example materials/slides"), text: $folder)
-                        .textFieldStyle(.roundedBorder)
+                        .componentFieldStyle()
                         .focused($fieldFocused)
                         .onSubmit { submitPreview(for: row) }
-                    Button(tr("Annulla", "Cancel")) { editingModuleID = nil; preview = nil }
+                    Button(tr("Annulla", "Cancel")) { editingModuleID = nil; preview = nil }.buttonStyle(BeepbarButtonStyle())
                         .disabled(isWorking)
                     Button(tr("Anteprima", "Preview")) { submitPreview(for: row) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(BeepbarButtonStyle(kind: .primary))
                         .disabled(isWorking || folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.leading, 40)
@@ -213,10 +212,10 @@ struct ModuleDestinationsSheet: View {
             .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button(tr("Scarta", "Discard")) { self.preview = nil }
+                Button(tr("Scarta", "Discard")) { self.preview = nil }.buttonStyle(BeepbarButtonStyle())
                     .disabled(isWorking)
                 Button(isWorking ? tr("Applicazione…", "Applying…") : tr("Conferma anteprima", "Confirm preview")) { showApplyConfirmation = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(BeepbarButtonStyle(kind: .primary))
                     .disabled(actionsDisabled)
             }
         }
@@ -233,9 +232,9 @@ struct ModuleDestinationsSheet: View {
 
     private var footer: some View {
         HStack {
-            if isWorking { ProgressView().controlSize(.small) }
+            if isWorking { ComponentSpinner() }
             Spacer()
-            Button(tr("Chiudi", "Close")) { dismiss() }
+            Button(tr("Chiudi", "Close")) { dismiss() }.buttonStyle(BeepbarButtonStyle())
                 .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 20)

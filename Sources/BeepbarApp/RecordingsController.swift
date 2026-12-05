@@ -1427,6 +1427,9 @@ struct RecordingsListing: Equatable {
         open(recording, .play)
     }
 
+    /// The explicit «Play in a separate window» menu item: skips the shell's lecture page.
+    func playInSeparateWindow(_ recording: RecmanRecording) { open(recording, .play) }
+
     /// Set by `BeepbarShellView` while it is on screen: opens the Lecture page and starts inline playback.
     var shellLectureOpener: (@MainActor (RecmanRecording, Int64?) -> Void)?
 

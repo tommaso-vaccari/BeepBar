@@ -27,6 +27,19 @@ import BeepbarCore
         frame.origin.y += frame.height - target.height
         frame.size = NSSize(width: target.width, height: target.height)
         window.setFrame(frame, display: true)
+        center(window)
+    }
+
+    /// Settings belongs to the main window, never to its own remembered macOS placement.
+    /// Also used after the first measured layout, when the final tab height is known.
+    private func center(_ window: NSWindow) {
+        let anchor = ConfigurationWindowController.shared.settingsAnchor
+        guard let visible = anchor.visible ?? NSScreen.main?.visibleFrame else { window.center(); return }
+        let target = anchor.frame ?? visible
+        let frame = NSRect(x: (target.midX - window.frame.width / 2).rounded(),
+                           y: (target.midY - window.frame.height / 2).rounded(),
+                           width: window.frame.width, height: window.frame.height)
+        window.setFrame(ConfigurationWindowController.constrained(frame, toVisible: visible), display: true)
     }
 
     /// `--shell-preview` only: the window's content view drawn at 2x into a PNG.
@@ -40,6 +53,7 @@ import BeepbarCore
         view.cacheDisplay(in: bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
+    func close() { window?.close() }
     var isOpen: Bool { window?.isVisible == true }
     var isKey: Bool { window?.isKeyWindow == true }
 
@@ -52,6 +66,8 @@ import BeepbarCore
         AppWindowActivation.shared.opened(.settings)
         NSApp.activate()
         if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            center(window)
             window.makeKeyAndOrderFront(nil)
             return
         }
@@ -68,11 +84,8 @@ import BeepbarCore
         window.isReleasedWhenClosed = false
         window.title = tr("Impostazioni", "Settings")
         window.delegate = self
-        // The old frame name is kept so the window reopens where the user left it; only its size
-        // changes, and `fit` corrects that (keeping the top-left corner) on the first layout.
-        if !window.setFrameUsingName("BeepbarSettingsWindow") { window.center() }
-        window.setFrameAutosaveName("BeepbarSettingsWindow")
         self.window = window
+        center(window)
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -113,8 +126,11 @@ struct SettingsScreen: View {
     @State private var showSignOutConfirmation = false
     @State private var showForgetConfirmation = false
     @State private var showPrivacy = false
+    @AppStorage(SettingsAppearance.key) private var appearance = "auto"
     /// Sparkle's setting isn't observable; mirror it so the switch reflects changes immediately.
     @State private var checksForUpdates = UpdaterController.shared.automaticallyChecksForUpdates
+    @State private var installsUpdates = UpdaterController.shared.automaticallyInstallsUpdates
+    @State private var terminalFeedback: BilingualText?
     @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
     @State private var windowSize = ShellWindowSizeModel()
 
@@ -208,18 +224,16 @@ struct SettingsScreen: View {
                                    options: AppLanguage.allCases.map { .init(value: $0, title: $0.nativeName) },
                                    selection: Binding(get: { authentication.language }, set: { authentication.setLanguage($0) }))
             }.accessibilityIdentifier(SettingsFeature.language.rawValue)
-            // No appearance preference exists: the app follows the system. Shown, not editable.
             ComponentFormRow(title: tr("Aspetto", "Appearance")) {
                 ComponentSegment(items: [.init(id: "auto", title: tr("Automatico", "Automatic")),
                                          .init(id: "light", title: tr("Chiaro", "Light")),
-                                         .init(id: "dark", title: tr("Scuro", "Dark"))], selection: .constant("auto"))
-                    .disabled(true)
+                                         .init(id: "dark", title: tr("Scuro", "Dark"))], selection: Binding(get: { appearance }, set: { SettingsAppearance.select($0) }))
             }
         }
         ComponentSettingsGroup(title: tr("Cartella dei materiali", "Materials folder")) {
             ComponentFormRow(title: authentication.rootURL.map { ($0.path as NSString).abbreviatingWithTildeInPath }
                                 ?? tr("Nessuna cartella scelta", "No folder chosen"),
-                             subtitle: tr("Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla nel Finder interrompe la sincronizzazione.",
+                             subtitle: folderActionBlock ?? tr("Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla nel Finder interrompe la sincronizzazione.",
                                           "One subfolder per course. To move it use “Change…”: moving it in the Finder stops syncing."),
                              first: true,
                              leading: { ComponentFileIcon(folder: true, hueIndex: 0).grayscale(1) }) {
@@ -229,21 +243,21 @@ struct SettingsScreen: View {
                 }
                 button(authentication.rootURL == nil ? tr("Scegli cartella…", "Choose folder…") : tr("Cambia…", "Change…")) { authentication.chooseRoot() }
                     // An organize move refuses a folder change (#344): disabled, not silently ignored.
-                    .disabled(authentication.organizeMoveInProgress)
+                    .disabled(folderActionBlock != nil)
             }.accessibilityIdentifier(SettingsFeature.materialsFolder.rawValue)
         }
-        // The panel's layout and progress style have no stored setting yet (slice 4 owns the
-        // panel): shown as today's behaviour, not editable.
         ComponentSettingsGroup(title: tr("Pannello nella barra dei menu", "Menu bar panel")) {
             ComponentFormRow(title: tr("Corsi", "Courses"), first: true) {
                 ComponentSegment(items: [.init(id: "list", title: tr("Elenco", "List")), .init(id: "grid", title: tr("Griglia", "Grid"))],
-                                 selection: .constant("list")).disabled(true)
+                                 selection: Binding(get: { authentication.menuPanelLayout.rawValue },
+                                                    set: { if let value = MenuPanelLayout(rawValue: $0) { authentication.setMenuPanelLayout(value) } }))
             }
             ComponentFormRow(title: tr("Avanzamento", "Progress"),
                              subtitle: tr("Le barre e la torta usano il colore del corso; lo stato è il pallino con la parola.",
                                           "Bars and pie use the course colour; the state is the dot with its word.")) {
                 ComponentSegment(items: [.init(id: "hist", title: tr("Istogramma", "Histogram")), .init(id: "pie", title: tr("Torta", "Pie")),
-                                         .init(id: "none", title: tr("Nascosto", "Hidden"))], selection: .constant("hist")).disabled(true)
+                                         .init(id: "none", title: tr("Nascosto", "Hidden"))], selection: Binding(get: { authentication.menuPanelProgressStyle == .histogram ? "hist" : authentication.menuPanelProgressStyle == .hidden ? "none" : "pie" },
+                                                                                                      set: { authentication.setMenuPanelProgressStyle($0 == "none" ? .hidden : $0 == "pie" ? .pie : .histogram) }))
             }
         }
     }
@@ -251,6 +265,8 @@ struct SettingsScreen: View {
     /// Under «Apri BeepBar al login»: today's footer states first (an error, the app outside
     /// Applications, a macOS approval), else the mockup's line.
     private var startupDetail: String {
+        if launchAtLogin.isUpdating { return tr("Aggiornamento dell'avvio al login in corso…", "Updating login startup…") }
+        if launchAtLogin.status == nil { return tr("Controllo dell'avvio al login in corso…", "Checking login startup…") }
         if let error = launchAtLogin.errorMessage { return error.text }
         if launchAtLogin.location != .applications && !launchAtLogin.isOn {
             return tr("Sposta BeepBar nella cartella Applicazioni per aprirla al login.", "Move BeepBar to the Applications folder to open it at login.")
@@ -270,7 +286,7 @@ struct SettingsScreen: View {
                       "Checks the courses you picked on its own, even with the window closed. It never overwrites files you've changed."),
                    first: true,
                    isOn: Binding(get: { authentication.automaticSyncEnabled }, set: { authentication.setAutomaticSync(enabled: $0) }))
-            ComponentFormRow(title: tr("Controlla le novità", "Check for news"), subtitle: lastSyncLine + " " + tr("Sincronizza ora con ⌘R.", "Sync now with ⌘R.")) {
+            ComponentFormRow(title: tr("Controlla le novità", "Check for news"), subtitle: (!authentication.automaticSyncEnabled ? tr("Attiva la sincronizzazione automatica per scegliere la frequenza. ", "Turn on automatic sync to choose the frequency. ") : "") + lastSyncLine + " " + tr("Sincronizza ora con ⌘R.", "Sync now with ⌘R.")) {
                 let choices = SyncSettingsModel.intervalChoices
                 ComponentPopupMenu(label: tr("Controlla le novità", "Check for news"),
                                    options: choices.map { .init(value: $0.seconds, title: $0.title) },
@@ -282,7 +298,6 @@ struct SettingsScreen: View {
                    tr("Con l'hotspot del telefono o una rete a consumo la sincronizzazione automatica si mette in pausa e riprende sul Wi-Fi. «Sincronizza ora» scarica sempre.",
                       "On your phone's hotspot or a Low Data Mode network, automatic sync pauses and resumes on Wi-Fi. “Sync now” always downloads."),
                    isOn: Binding(get: { authentication.dataSaverEnabled }, set: { authentication.setDataSaver(enabled: $0) }))
-                .disabled(!authentication.automaticSyncEnabled)
             ComponentFormRow(title: tr("Notifiche", "Notifications"), subtitle: notificationsDetail) {
                 if authentication.notificationsEnabled && authentication.notificationAuthorization == .denied {
                     ComponentLink(title: tr("Apri Impostazioni di Sistema…", "Open System Settings…")) { Self.openNotificationSettings() }
@@ -295,12 +310,66 @@ struct SettingsScreen: View {
         }
         ComponentSettingsGroup(title: tr("Corsi", "Courses")) {
             ComponentFormRow(title: tr("Elenco dei corsi", "Course list"),
-                             subtitle: SyncLineModel.courseCounts(total: authentication.courses.count, synced: authentication.enabledCourseIDs.count),
+                             subtitle: courseRefreshBlock ?? authentication.courseLoadError?.text ?? SyncLineModel.courseCounts(total: authentication.courses.count, synced: authentication.enabledCourseIDs.count),
                              first: true) {
                 button(tr("Aggiorna i corsi", "Refresh courses")) { authentication.loadCourses() }
-                    .disabled(!authentication.hasStoredCredential || authentication.isLoadingCourses)
+                    .disabled(courseRefreshBlock != nil)
+            }
+            ComponentFormRow(title: tr("File esclusi", "Excluded files"),
+                             subtitle: settingsCourseID == nil ? tr("Sincronizza prima un corso per consultarne i file esclusi.", "Sync a course first to view its excluded files.") : tr("File spostati nel Cestino: non vengono più scaricati.", "Files moved to the Trash are no longer downloaded.")) {
+                Menu {
+                    ForEach(settingsCourses, id: \.id) { course in
+                        Button(course.displayName) { openCourseFromSettings(course.id, excluded: true) }
+                    }
+                } label: { Text(tr("Mostra…", "Show…")) }
+                    .disabled(settingsCourseID == nil)
+            }
+            ComponentFormRow(title: tr("Organizzazione delle cartelle", "Folder organization"),
+                             subtitle: organizeActionBlock ?? tr("Scegli il corso di cui organizzare le cartelle.", "Choose the course whose folders to organize.")) {
+                Menu {
+                    ForEach(settingsCourses, id: \.id) { course in
+                        Button(course.displayName) { openCourseFromSettings(course.id, excluded: false) }
+                    }
+                } label: { Text(tr("Organizza…", "Organize…")) }
+                    .disabled(organizeActionBlock != nil)
             }
         }
+    }
+
+    /// Recheck live eligibility before navigation; folder mutations remain in the existing
+    /// Organize service, with its identity and operation admission guards.
+    private func openCourseFromSettings(_ id: Int64, excluded: Bool) {
+        guard settingsCourses.contains(where: { $0.id == id }), excluded || organizeActionBlock == nil else { return }
+        let main = ConfigurationWindowController.shared
+        main.show(authentication, route: .page(.course(id)))
+        if excluded { main.router.settingsExcludedCourseID = id }
+        else { main.router.organizingCourseID = id }
+        SettingsWindowController.shared.close()
+    }
+
+    private var settingsCourses: [RemoteCourseSummary] { authentication.courses.filter { authentication.enabledCourseIDs.contains($0.id) } }
+    private var settingsCourseID: Int64? { settingsCourses.first?.id }
+
+    private var folderActionBlock: String? {
+        if authentication.organizeMoveInProgress { return tr("Attendi la fine dello spostamento delle cartelle.", "Wait for the folder move to finish.") }
+        if authentication.isSyncActive { return tr("Ferma la sincronizzazione prima di cambiare cartella.", "Stop syncing before changing folders.") }
+        return nil
+    }
+
+    private var courseRefreshBlock: String? {
+        if authentication.accountState != .connected || !authentication.hasStoredCredential { return tr("Accedi in Account per aggiornare i corsi.", "Sign in under Account to refresh courses.") }
+        if authentication.recoveryBlocked { return tr("Completa il recupero locale prima di aggiornare i corsi.", "Complete local recovery before refreshing courses.") }
+        if authentication.isLoadingCourses { return tr("Aggiornamento dei corsi in corso…", "Refreshing courses…") }
+        if authentication.isSyncActive { return tr("Attendi la fine della sincronizzazione per aggiornare i corsi.", "Wait for sync to finish before refreshing courses.") }
+        return nil
+    }
+
+    private var organizeActionBlock: String? {
+        if let folderActionBlock { return folderActionBlock }
+        if settingsCourseID == nil { return tr("Scegli prima un corso da sincronizzare.", "Choose a course to sync first.") }
+        if authentication.rootURL == nil { return tr("Scegli prima la cartella dei materiali in Generali.", "Choose the materials folder in General first.") }
+        if !CourseMenuPolicy.canChangeCourse(authentication) { return tr("Attendi un elenco dei corsi aggiornato e il completamento del recupero locale.", "Wait for a current course list and for local recovery to finish.") }
+        return nil
     }
 
     private var lastSyncLine: String {
@@ -341,9 +410,9 @@ struct SettingsScreen: View {
     @ViewBuilder private var account: some View {
         ComponentSettingsGroup(title: tr("\(authentication.selectedSite.platformName) · materiali", "\(authentication.selectedSite.platformName) · materials")) {
             if !authentication.hasStoredCredential {
-                ComponentFormRow(title: tr("Università", "University"), first: true) {
+                ComponentFormRow(title: tr("Università", "University"), subtitle: accountActionBlock, first: true) {
                     MoodleSitePicker(authentication: authentication)
-                        .disabled(authentication.isAuthenticating || authentication.isVerifying)
+                        .disabled(authentication.isAuthenticating || authentication.isVerifying || authentication.organizeMoveInProgress)
                 }.accessibilityIdentifier(SettingsFeature.moodleSite.rawValue)
             }
             accountRow(first: authentication.hasStoredCredential)
@@ -361,6 +430,15 @@ struct SettingsScreen: View {
             .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.horizontal, 4)
     }
 
+    private var accountActionBlock: String? {
+        if authentication.organizeMoveInProgress { return tr("Attendi la fine dello spostamento delle cartelle prima di modificare l'account.", "Wait for the folder move to finish before changing the account.") }
+        if authentication.isAuthenticating { return tr("Accesso in corso…", "Signing in…") }
+        if authentication.isVerifying { return tr("Verifica dell'account in corso…", "Verifying account…") }
+        if authentication.isSyncActive { return tr("Attendi la fine della sincronizzazione per uscire dall'account.", "Wait for sync to finish before signing out.") }
+        if authentication.isLoadingCourses { return tr("Attendi l'aggiornamento dei corsi per uscire dall'account.", "Wait for courses to refresh before signing out.") }
+        return nil
+    }
+
     private func accountRow(first: Bool) -> some View {
         let name = AccountPresentation.displayName(fullName: authentication.accountFullName, email: nil, siteName: authentication.selectedSite.platformName)
         let busy = authentication.isVerifying || authentication.isAuthenticating
@@ -372,7 +450,7 @@ struct SettingsScreen: View {
         case .notConnected: (subtitle, dot) = (tr("Nessun account collegato", "No account connected"), BeepbarStyle.Tokens.tertiary)
         }
         return ComponentFormRow(title: authentication.hasStoredCredential ? name : authentication.selectedSite.displayName,
-                                subtitle: subtitle, first: first, dot: dot,
+                                subtitle: accountActionBlock ?? subtitle, first: first, dot: dot,
                                 leading: { ComponentAvatar(initials: authentication.hasStoredCredential ? AccountPresentation.initials(name) : "?") }) {
             if busy { ProgressView().controlSize(.small) }
             button(tr("Verifica", "Verify")) { authentication.validateConnection() }
@@ -426,6 +504,15 @@ struct SettingsScreen: View {
             toggle(.automaticUpdates, tr("Controlla automaticamente gli aggiornamenti", "Check for updates automatically"),
                    tr("Se lo spegni, puoi sempre controllare tu con «Cerca aggiornamenti…».", "If you turn this off, you can still check yourself with “Check for updates…”."),
                    isOn: Binding(get: { checksForUpdates }, set: { checksForUpdates = $0; UpdaterController.shared.automaticallyChecksForUpdates = $0 }))
+            ComponentFormRow(title: tr("Installa gli aggiornamenti da solo", "Install updates automatically"),
+                             subtitle: checksForUpdates ? nil : tr("Attiva questo controllo per abilitare anche la ricerca automatica degli aggiornamenti.", "Turn this on to also enable automatic update checks.")) {
+                ComponentToggle(label: tr("Installa gli aggiornamenti da solo", "Install updates automatically"),
+                                isOn: Binding(get: { checksForUpdates && installsUpdates }, set: {
+                                    UpdaterController.shared.automaticallyInstallsUpdates = $0
+                                    installsUpdates = $0
+                                    checksForUpdates = UpdaterController.shared.automaticallyChecksForUpdates
+                                }))
+            }
         }
         ComponentSettingsGroup(title: tr("Terminale", "Terminal")) {
             terminalRows
@@ -453,13 +540,16 @@ struct SettingsScreen: View {
             ComponentFormRow(title: tr("Comando «beepbar»", "“beepbar” command"),
                              subtitle: tr("BeepBar include un'API da terminale per script e agenti AI. Esegui questo comando una volta per averla come «beepbar».",
                                           "BeepBar ships a terminal API for scripts and AI agents. Run this command once to have it as “beepbar”."), first: true) {
-                // Decision 4: «Copia il comando» stays; the mockup's «Installa il comando» would run
-                // it for the user, which today's app does not do.
+                button(tr("Installa il comando", "Install command")) {
+                    terminalFeedback = TerminalSettingsSection.installCommand(bundlePath: TerminalSettingsSection.effectiveBundlePath)
+                }
+                // Keep the existing manual route alongside the mockup's install action.
                 button(tr("Copia il comando", "Copy command")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(command, forType: .string)
                 }.accessibilityIdentifier(SettingsFeature.copyCommand.rawValue)
             }.accessibilityIdentifier(SettingsFeature.terminalCommand.rawValue)
+            if let terminalFeedback { ComponentFormRow(title: terminalFeedback.text) { EmptyView() } }
             ComponentFormRow(title: command) { EmptyView() }
                 .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
         } else {
@@ -498,6 +588,7 @@ private struct LessonsSettings: View {
     var body: some View {
         lessonGroups
             .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in preferencesChanged &+= 1 }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in ffmpegFound = LessonsSettingsModel.ffmpegFound() }
     }
 
     @ViewBuilder private var lessonGroups: some View {
@@ -514,7 +605,7 @@ private struct LessonsSettings: View {
             }.accessibilityIdentifier(SettingsFeature.recordings.rawValue)
             // Today's threshold (`RecordingWatchProgress.completionThreshold`), a fixed value.
             ComponentFormRow(title: tr("Segna come fatta oltre il", "Mark as done past"),
-                             subtitle: tr("Le lezioni che segni «In aula» contano sempre come fatte.", "Lessons you mark “In class” always count as done.")) {
+                             subtitle: tr("Soglia fissa al 90%. Le lezioni che segni «In aula» contano sempre come fatte.", "Fixed at 90%. Lessons you mark “In class” always count as done.")) {
                 ComponentPopupMenu(label: tr("Segna come fatta oltre il", "Mark as done past"),
                                    options: [.init(value: 0, title: "\(LessonsSettingsModel.completionPercent)%")], selection: .constant(0)).disabled(true)
             }
@@ -534,15 +625,14 @@ private struct LessonsSettings: View {
                     .disabled(!ffmpegFound)
             }.accessibilityIdentifier(SettingsFeature.audioEnhancement.rawValue)
             // Today's skip, a fixed value.
-            ComponentFormRow(title: tr("Salti con ← →", "Skip with ← →")) {
+            ComponentFormRow(title: tr("Salti con ← →", "Skip with ← →"), subtitle: tr("Intervallo fisso di 10 secondi.", "Fixed 10-second interval.")) {
                 ComponentPopupMenu(label: tr("Salti con ← →", "Skip with ← →"),
                                    options: [.init(value: 0, title: tr("\(LessonsSettingsModel.skipSeconds) secondi", "\(LessonsSettingsModel.skipSeconds) seconds"))],
                                    selection: .constant(0)).disabled(true)
             }
-            // Now Playing is always published while a lecture plays; no switch exists.
             ComponentFormRow(title: tr("Mostra nel Centro di controllo", "Show in Control Center"),
                              subtitle: tr("Play, pausa e titolo della lezione in «In riproduzione».", "Play, pause and the lecture title in “Now Playing”.")) {
-                ComponentToggle(label: tr("Mostra nel Centro di controllo", "Show in Control Center"), isOn: .constant(true)).disabled(true)
+                ComponentToggle(label: tr("Mostra nel Centro di controllo", "Show in Control Center"), isOn: Binding(get: { _ = preferencesChanged; return recordings.controlCenterEnabled }, set: { recordings.setControlCenterEnabled($0) }))
             }
         }
     }
@@ -570,7 +660,7 @@ private struct AccountPolimiSettings: View {
         }
         ComponentSettingsGroup(title: tr("Dati di studio", "Study data")) {
             ComponentFormRow(title: tr("Lezioni fatte, watchlist e posizioni nei video", "Lessons done, watchlist and positions in videos"),
-                             subtitle: tr("Restano solo su questo Mac.", "They stay on this Mac only."), first: true) {
+                             subtitle: recordings.canForgetStudyData ? tr("Restano solo su questo Mac.", "They stay on this Mac only.") : tr("Collega prima il tuo account WeBeep.", "Connect your WeBeep account first."), first: true) {
                 ComponentButton(title: tr("Dimentica…", "Forget…"), kind: .destructive) { showForget = true }
                     .disabled(!recordings.canForgetStudyData)
             }.accessibilityIdentifier(SettingsFeature.forgetStudyData.rawValue)
@@ -591,7 +681,9 @@ private struct AccountPolimiSettings: View {
                 ComponentButton(title: tr("Accedi con Polimi", "Sign in with Polimi"), kind: .primary) { recordings.signIn() }
             }.accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
         case .ready:
-            ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"), subtitle: tr("Collegato", "Connected"), first: true, dot: BeepbarStyle.Tokens.ok) { EmptyView() }
+            ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"), subtitle: tr("Collegato", "Connected"), first: true, dot: BeepbarStyle.Tokens.ok) {
+                ComponentButton(title: tr("Accedi di nuovo", "Sign in again")) { recordings.signIn() }
+            }
                 .accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
         case .off:
             ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"),
@@ -631,7 +723,7 @@ private struct AccountPolimiSettings: View {
         switch emailState {
         case .invalid: return tr("Serve un indirizzo del Politecnico (…@mail.polimi.it o …@polimi.it).", "A Polimi address is needed (…@mail.polimi.it or …@polimi.it).")
         case .confirmed where recordings.emailFromProfile: return tr("In uso, preso dal tuo profilo WeBeep. Puoi cambiarlo o rimuoverlo.", "In use, taken from your WeBeep profile. You can change or remove it.")
-        case .confirmed: return tr("Indirizzo in uso.", "Address in use.")
+        case .confirmed: return tr("Indirizzo in uso. Modificalo per confermare un nuovo indirizzo, oppure svuotalo per rimuoverlo.", "Address in use. Edit it to confirm a new address, or clear it to remove it.")
         case .empty: return tr("Serve per guardare le registrazioni dentro BeepBar: senza, quelle che richiedono l'accesso a Webex non si aprono.", "Needed to watch recordings inside BeepBar: without it, those that need a Webex sign-in won't open.")
         case .ready, .removable: return tr("Resta su questo Mac e viene cancellata con l'accesso al Politecnico.", "It stays on this Mac and is deleted with the Polimi sign-in.")
         }

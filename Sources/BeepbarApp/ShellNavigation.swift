@@ -183,6 +183,9 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// toolbar, the Vista menu and the course menu all write it. `organizeRestore` asks for
     /// «Ripristina il layout di WeBeep…», which opens on the preview of going back.
     @Published var organizingCourseID: Int64?
+    /// A Settings request to show this course's exclusions. Cleared when the materials pane
+    /// goes away, so another account/root never inherits a navigation request.
+    @Published var settingsExcludedCourseID: Int64?
     @Published var organizeRestore = false
     /// The open Organize flow. It outlives a hidden sheet («Continua in background») and the
     /// window, so a move in progress is never dropped: only `closeOrganize()` ends it.
@@ -357,6 +360,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         addingWebexLesson = false
         organizingCourseID = nil
         organizeRestore = false
+        settingsExcludedCourseID = nil
         // A move in progress goes on with its sheet hidden; any other step is dropped.
         if organizeFlow?.step == .moving { organizeFlow?.inBackground = true } else { organizeFlow = nil }
         renamingCourseID = nil

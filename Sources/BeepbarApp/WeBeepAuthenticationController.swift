@@ -490,7 +490,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // and then calls `refreshMenuBarSnapshot()` (always, since the panel's cards read the same
     // inputs even when the lines don't change).
     // The panel and the «Tocco» icon (`menuPanelInputs`, wave 4, issue #347) also read
-    // remoteChanges, automaticSyncEnabled, automaticSyncInterval, menuPanelLayout, menuPanelUndo,
+    // remoteChanges, automaticSyncEnabled, automaticSyncInterval, menuPanelLayout, menuPanelProgressStyle, menuPanelUndo,
     // panelLastSuccess (updated by syncState, cleared with rootURL),
     // panelNextAttempt (scheduler lifecycle, cleared with rootURL), panelPolimiExpiration,
     // the sync progress (`progressAccepted` refreshes) and the Recordings switch and Polimi
@@ -519,11 +519,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Set by `MenuPanelController` as it shows and hides the panel.
     var isMenuPanelShown = false
     /// The panel's course layout, the student's choice from the layout switch, saved on change.
-    private(set) var menuPanelLayout: MenuPanelLayout = .list {
+    @Published private(set) var menuPanelLayout: MenuPanelLayout = .list {
         didSet { if menuPanelLayout != oldValue { refreshMenuBarSnapshot() } }
     }
     /// How the cards show lessons. Chosen in Settings from slice 3h; read once at launch here.
-    private(set) var menuPanelProgressStyle: MenuPanelProgressStyle = .histogram
+    @Published private(set) var menuPanelProgressStyle: MenuPanelProgressStyle = .histogram {
+        didSet { if menuPanelProgressStyle != oldValue { refreshMenuBarSnapshot() } }
+    }
     /// Account- and root-scoped timing survives `.failed`, whose `lastSyncSummary` is nil (#347).
     private var panelLastSuccess: Date?
     private var panelNextAttempt: Date? {
@@ -2153,6 +2155,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard layout != menuPanelLayout else { return }
         operationDefaults.set(layout.rawValue, forKey: Self.menuPanelLayoutKey)
         menuPanelLayout = layout
+    }
+
+    /// Settings changes the same style the panel reads, and republishes an open panel immediately.
+    func setMenuPanelProgressStyle(_ style: MenuPanelProgressStyle) {
+        guard style != menuPanelProgressStyle else { return }
+        operationDefaults.set(style.rawValue, forKey: Self.menuPanelProgressKey)
+        menuPanelProgressStyle = style
     }
 
     /// Reads the saved layout and progress style; called once from `init`.

@@ -331,6 +331,19 @@ struct RecordingsListing: Equatable {
         defaults.set(kind != nil, forKey: Self.prefersEnhancedAudioKey)
     }
 
+    nonisolated static let controlCenterKey = "io.github.tvaccari.beepbar.control-center.v1"
+
+    /// Defaults to the existing publication behavior; an explicit off also stops the current
+    /// player's publisher and media commands, without interrupting playback or checkpoints.
+    var controlCenterEnabled: Bool { defaults.object(forKey: Self.controlCenterKey) as? Bool ?? true }
+
+    func setControlCenterEnabled(_ enabled: Bool) {
+        guard enabled != controlCenterEnabled else { return }
+        objectWillChange.send()
+        defaults.set(enabled, forKey: Self.controlCenterKey)
+        (player as? RecordingPlayerController)?.setControlCenterEnabled(enabled)
+    }
+
     private var preferredEnhancedAudioKind: AudioEnhancementKind {
         Self.resolveEnhancedAudioKind(defaults.string(forKey: Self.enhancedAudioKindKey))
     }

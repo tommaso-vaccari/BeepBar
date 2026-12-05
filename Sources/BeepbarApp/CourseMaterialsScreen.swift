@@ -55,9 +55,9 @@ struct CourseMaterialsScreen: View {
         #if DEBUG
         if let sampleState {
             CourseMaterialsSample.content(state: sampleState)
-        } else { CourseMaterialsContent(source: source) }
+        } else { CourseMaterialsContent(source: source, initiallyShowsExcluded: router.settingsExcludedCourseID == courseID) }
         #else
-        CourseMaterialsContent(source: source)
+        CourseMaterialsContent(source: source, initiallyShowsExcluded: router.settingsExcludedCourseID == courseID)
         #endif
     }
 
@@ -100,7 +100,10 @@ struct CourseMaterialsScreen: View {
             #endif
             await authentication.refreshCourseMaterials(courseID: courseID)
         }
-        .onDisappear { authentication.courseMaterialsPageDisappeared(courseID: courseID) }
+        .onDisappear {
+            authentication.courseMaterialsPageDisappeared(courseID: courseID)
+            if router.settingsExcludedCourseID == courseID { router.settingsExcludedCourseID = nil }
+        }
     }
 }
 
@@ -226,6 +229,9 @@ struct CourseMaterialsContent: View {
             mutate(.undo(record)); return .handled
         }
         .quickLookPreview($actions.previewURL)
+        .onChange(of: initiallyShowsExcluded) { _, value in
+            if value { showsExcluded = true }
+        }
         .onChange(of: filter) { _, _ in invalidateSelection() }
         .onChange(of: sort) { _, _ in invalidateSelection() }
         .onChange(of: ascending) { _, _ in invalidateSelection() }

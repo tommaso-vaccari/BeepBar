@@ -373,6 +373,10 @@ enum MenuCommandPolicy {
     /// the player's own versions belong to slice 3d. Anything else owned by a later slice is not.
     nonisolated static func isWired(_ command: ShellCommand, in context: MenuCommandContext) -> Bool {
         if command.owner == nil { return true }
+        switch command {
+        case .appearanceAutomatic, .appearanceLight, .appearanceDark: return true
+        default: break
+        }
         guard case .course? = context.page, context.hasWindow, context.showsRecordings, context.keyWindow != .player else { return false }
         switch command {
         case .selectAllToWatch, .lessonsToWatch, .lessonsAll: return true
@@ -522,8 +526,8 @@ enum ShellMenuCatalog {
                             item(.toggleExcluded, tr("Mostra i file esclusi", "Show Excluded Files"))]
             }
             entries += [sep(), .header(tr("Aspetto", "Appearance")),
-                        item(.appearanceAutomatic, tr("Automatico", "Automatic"), checked: true),
-                        item(.appearanceLight, tr("Chiaro", "Light")), item(.appearanceDark, tr("Scuro", "Dark"))]
+                        item(.appearanceAutomatic, tr("Automatico", "Automatic"), checked: SettingsAppearance.current == "auto"),
+                        item(.appearanceLight, tr("Chiaro", "Light"), checked: SettingsAppearance.current == "light"), item(.appearanceDark, tr("Scuro", "Dark"), checked: SettingsAppearance.current == "dark")]
             return entries
         case .lesson:
             return [.header(context.isPlayerOpen ? tr("Lezione aperta nel player", "Lesson open in the player") : tr("Apri o seleziona una lezione", "Open or select a lesson")),
@@ -658,6 +662,9 @@ enum ShellMenuCatalog {
         case .settings, .showSettings: SettingsWindowController.shared.show(authentication)
         case .privacyNotice: SettingsWindowController.shared.show(authentication, section: .privacy)
         case .checkForUpdates: UpdaterController.shared.checkForUpdates()
+        case .appearanceAutomatic: SettingsAppearance.select("auto")
+        case .appearanceLight: SettingsAppearance.select("light")
+        case .appearanceDark: SettingsAppearance.select("dark")
         // The menu bar's own quit routine, never a plain `terminate` (hard rule on quitting).
         case .quit: Task { @MainActor in await authentication.performMenuQuit() }
         case .syncNow: authentication.synchronizeNow()

@@ -68,10 +68,14 @@ struct MenuPanelView: View {
             statusIcon
             HStack(alignment: .firstTextBaseline, spacing: PanelMetrics.headerSubtitle.gap) {
                 Text(snapshot.header.title).font(.system(size: PanelMetrics.headerTitle.font, weight: .semibold))
-                    .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1).layoutPriority(1)
+                    .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1).cssLineHeight(PanelMetrics.headerTitle.font).layoutPriority(1)
                 Text(snapshot.header.subtitle).font(.system(size: PanelMetrics.headerSubtitle.font))
-                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail)
-            }.frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail).cssLineHeight(PanelMetrics.headerSubtitle.font)
+            }
+            // Measured against the boards: Chrome's baseline-aligned pair of different line boxes
+            // lands 2 pt above the centre of the 34 pt row, where SwiftUI centres it.
+            .offset(y: -2)
+            .frame(maxWidth: .infinity, alignment: .leading)
             headerButton
         }
         .padding(PanelMetrics.headerPadding)
@@ -207,9 +211,11 @@ struct MenuPanelCardView: View {
                                    cornerRadius: PanelMetrics.cardTile.radius, cornerCount: card.cornerCount)
                     VStack(alignment: .leading, spacing: PanelMetrics.cardName.gap) {
                         Text(card.title).font(.system(size: PanelMetrics.cardName.font, weight: .semibold))
-                            .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1)
+                            .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1).cssLineHeight(PanelMetrics.cardName.font)
+                            // The board's name sits 2 pt higher over its detail than a centred 1.35 line box does.
+                            .offset(y: -2)
                         Text(card.meta).font(.system(size: PanelMetrics.cardMeta.font))
-                            .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                            .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).cssLineHeight(PanelMetrics.cardMeta.font)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.contentShape(Rectangle())
             }.buttonStyle(ComponentPressStyle(scale: 0.985)).help(card.name).accessibilityLabel(card.openLabel)
@@ -218,7 +224,7 @@ struct MenuPanelCardView: View {
             if !grid, card.newLessons > 0 {
                 ComponentMaterialChips(newLessons: card.newLessons, files: 0)
             }
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+            PanelSVGGlyph.chevron(size: 12)
                 .frame(width: PanelMetrics.chevron.width, height: PanelMetrics.chevron.height)
                 .foregroundStyle(BeepbarStyle.Tokens.tertiary.color).accessibilityHidden(true)
         }
@@ -396,6 +402,10 @@ private struct PanelWipe: ViewModifier {
 }
 
 extension View {
+    /// `.mac{line-height:1.35}`: a line of text is 1.35 times its size tall, centred in that box.
+    /// SwiftUI's single line is shorter, so stacked lines (a card's name over its detail, the
+    /// header's baseline-aligned pair) sat 2 pt off the board's.
+    fileprivate func cssLineHeight(_ size: CGFloat) -> some View { frame(height: size * 1.35) }
     fileprivate func panelEntrance(delay: Double, duration: Double = 0.32) -> some View { modifier(PanelEntrance(delay: delay, duration: duration)) }
     fileprivate func panelPop(delay: Double = 0, duration: Double = 0.4) -> some View { modifier(PanelPop(delay: delay, duration: duration)) }
     fileprivate func panelFade() -> some View { modifier(PanelFade()) }

@@ -122,7 +122,7 @@ import BeepbarCore
     }
 
     private func makeView(_ snapshot: MenuPanelSnapshot) -> MenuPanelView {
-        MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button), artwork: authentication.courseArtwork, presentation: presentation)
+        MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button, banner: snapshot.banner != nil), artwork: authentication.courseArtwork, presentation: presentation)
     }
 
     /// A new snapshot while the panel is open (`onMenuPanelChange`): the view is replaced, never
@@ -237,11 +237,17 @@ import BeepbarCore
         return panel
     }
 
-    /// The cards' scroll limit: what the screen leaves under the menu bar after the header, the
-    /// label row and the footer (about 180 pt) and a margin.
-    private func maxCardsHeight(for button: NSStatusBarButton?) -> CGFloat {
+    /// The cards' scroll limit: what the screen leaves under the icon after the header, the label
+    /// row, the footer and the panel's padding and gaps (154 pt; the banner adds 52) and a
+    /// margin of 16. Five courses (644 pt of cards) fit a 900 pt screen without scrolling, as the
+    /// «Cinque corsi» board shows them; the old 240 pt reserve scrolled them.
+    nonisolated static func cardsLimit(visibleHeight: CGFloat, banner: Bool) -> CGFloat {
+        max(200, visibleHeight - 170 - (banner ? 52 : 0))
+    }
+
+    private func maxCardsHeight(for button: NSStatusBarButton?, banner: Bool) -> CGFloat {
         let screen = button?.window?.screen ?? NSScreen.main
-        return max(200, (screen?.visibleFrame.height ?? 800) - 240)
+        return Self.cardsLimit(visibleHeight: screen?.visibleFrame.height ?? 800, banner: banner)
     }
 
     private func resize(_ panel: MenuPanelWindow, anchoredTo button: NSStatusBarButton?) {

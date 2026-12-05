@@ -96,6 +96,7 @@ struct WatchlistPane: View {
     var toggleGroup: (WatchlistGroup) -> Void = { _ in }
     @State private var selection: String?
     @FocusState private var listFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ComponentSurface {
@@ -154,9 +155,12 @@ struct WatchlistPane: View {
                                     .onTapGesture(count: 2) { actions.play(lesson.id) }
                                     .onTapGesture { selection = lesson.id; listFocused = true }
                                     .contextMenu { actions.menu(lesson.id) }
+                                    .transition(.rowOut)
                             }
                         }
                     }
+                    // A lesson taken off the watchlist leaves as `row-out`, the rows below closing the gap.
+                    .animation(reduceMotion ? nil : .rowOut, value: model.rows.count)
                     .padding(.horizontal, ComponentMetrics.scrollPadding).padding(.bottom, ComponentMetrics.scrollPadding)
                 }
                 // The table's keys: arrows move the selection over the rows drawn, Return plays it.
@@ -182,7 +186,7 @@ struct WatchlistPane: View {
     /// The board's group header, made a button (collapse or expand) with the sort in its context menu.
     /// A header looks exactly as the board draws it; the disclosure is announced to VoiceOver instead.
     private func groupHeader(_ section: WatchlistSection) -> some View {
-        Button { toggleGroup(section.group) } label: {
+        Button { withAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.24)) { toggleGroup(section.group) } } label: {
             ComponentGroupHeader(title: section.group.title, note: section.note).contentShape(Rectangle())
         }
         .buttonStyle(.plain)

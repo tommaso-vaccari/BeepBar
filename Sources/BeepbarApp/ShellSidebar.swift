@@ -785,6 +785,9 @@ private struct SidebarItem<Content: View>: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        // `.it { transition: background-color .15s }`: the selection and the hover wash fade.
+        .animation(BeepbarStyle.Motion.control, value: selected)
+        .animation(BeepbarStyle.Motion.control, value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -851,7 +854,7 @@ private struct SidebarPageRow: View {
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if counts.warning > 0 { CountBadge(count: counts.warning, style: .warning) }
+            if counts.warning > 0 { CountBadge(count: counts.warning, style: .warning).popEntrance() }  // `.it .bdg { animation: bb-pop .36s var(--spring) }`
             if counts.plain > 0 {
                 Text("\(counts.plain)")
                     .font(.system(size: ShellMetrics.rowCountSize))
@@ -989,7 +992,7 @@ private struct SidebarCourseRow: View, Equatable {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
-            if course.newCount > 0 { CountBadge(count: course.newCount) }
+            if course.newCount > 0 { CountBadge(count: course.newCount).popEntrance() }
         }
         .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)
         .accessibilityElement(children: .ignore)

@@ -37,7 +37,7 @@ struct ComponentPlayButton: View {
                 .frame(height: cover ? ComponentMetrics.coverButton.height : ComponentMetrics.cta.height)
                 .background((ghost ? ComponentTokens.coverGhost : cover ? ComponentTokens.coverButton : hovering ? ComponentTokens.ctaHover : ComponentTokens.cta).color, in: RoundedRectangle(cornerRadius: cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius))
                 .overlay(Capsule().strokeBorder(ghost ? .white.opacity(0.3) : cover ? .clear : BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
-        }.buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
+        }.buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
     }
 }
 
@@ -56,7 +56,7 @@ struct ComponentVideoChip: View {
             }.font(.system(size: ComponentMetrics.videoChip.font, weight: .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, ComponentMetrics.videoChip.horizontal).frame(height: ComponentMetrics.videoChip.height)
                 .background((done ? ComponentTokens.videoDone : hovering ? ComponentTokens.videoChipHover : ComponentTokens.videoChip).color, in: Capsule())
-        }.buttonStyle(ComponentPressStyle(scale: 0.9)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.videoChip.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.9)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.videoChip.radius)
             .accessibilityAddTraits(done ? .isSelected : [])
     }
 }
@@ -75,7 +75,7 @@ struct ComponentMarkButton: View {
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .padding(undo ? ComponentMetrics.undoPadding : ComponentMetrics.markPadding).frame(height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
-        }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.mark.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.mark.radius)
     }
 }
 
@@ -91,7 +91,7 @@ struct ComponentTileButton: View {
                 .frame(width: ComponentMetrics.footerIcon.width, height: ComponentMetrics.footerIcon.height)
                 .foregroundStyle((hovering ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
                 .background(hovering ? BeepbarStyle.Tokens.fill2.color : .clear, in: Circle())
-        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).onHover { hovering = $0 }.componentFocus(16).help(label).accessibilityLabel(label)
+        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(16).help(label).accessibilityLabel(label)
     }
 }
 
@@ -126,7 +126,7 @@ struct ComponentScrubber: View {
                     .scaleEffect(hovering ? 1.15 : 1).offset(x: x - 7)
             }.frame(height: ComponentMetrics.scrubber.height).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { fraction = min(1, max(0, $0.location.x / max(1, proxy.size.width))) })
-        }.frame(height: ComponentMetrics.scrubber.height).onHover { hovering = $0 }
+        }.frame(height: ComponentMetrics.scrubber.height).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering)
             .accessibilityElement(children: .ignore).accessibilityLabel(tr("Posizione", "Position"))
             .accessibilityValue("\(Int(min(1, max(0, fraction)) * 100))%")
             .focusable().componentFocus(2)

@@ -17,6 +17,8 @@ struct ComponentCourseCover<Actions: View>: View {
     /// Native minimum-window variant (#339). The board's fixed-height cover stays unchanged.
     var compactLayout = false
     @ViewBuilder var actions: Actions
+    @State private var settled = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(alignment: .bottom, spacing: ComponentMetrics.cover.gap) {
             VStack(alignment: .leading, spacing: 4) {
@@ -58,14 +60,31 @@ struct ComponentCourseCover<Actions: View>: View {
             .frame(minHeight: ComponentMetrics.cover.height, maxHeight: compactLayout ? nil : ComponentMetrics.cover.height, alignment: .bottom)
             .background {
                 GeometryReader { proxy in
-                    CoursePalette.hues[hueIndex].light.color
-                    if let image { image.resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height).clipped() }
-                    if let artwork, let courseID {
-                        CourseArtwork(cache: artwork, slot: artwork.slot(for: courseID))
+                    ZStack {
+                        // `.cover .bg { animation: cover-a .45s var(--ease) }`: the picture settles from 1.06 (the shade does not).
+                        ZStack {
+                            CoursePalette.hues[hueIndex].light.color
+                            if let image { image.resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height).clipped() }
+                            if let artwork, let courseID {
+                                CourseArtwork(cache: artwork, slot: artwork.slot(for: courseID))
+                            }
+                        }
+                        .scaleEffect(settled || reduceMotion ? 1 : 1.06)
+                        LinearGradient(stops: [.init(color: ComponentTokens.coverShade[0].color, location: 0), .init(color: ComponentTokens.coverShade[1].color, location: 0.55), .init(color: ComponentTokens.coverShade[2].color, location: 1)], startPoint: .leading, endPoint: .trailing)
                     }
-                    LinearGradient(stops: [.init(color: ComponentTokens.coverShade[0].color, location: 0), .init(color: ComponentTokens.coverShade[1].color, location: 0.55), .init(color: ComponentTokens.coverShade[2].color, location: 1)], startPoint: .leading, endPoint: .trailing)
                 }
             }.clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.cover.radius))
+            // The picture's settle replays whenever the course changes (`nv0`/`nv1`), and on first appearance.
+            .onAppear { settle() }
+            .onChange(of: courseID) { settle() }
+    }
+
+    private func settle() {
+        guard !reduceMotion else { return }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { settled = false }
+        Task { @MainActor in withAnimation(BeepbarStyle.Motion.ease(0.45)) { settled = true } }
     }
 }
 

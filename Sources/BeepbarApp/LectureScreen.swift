@@ -145,6 +145,7 @@ struct LecturePage<Video: View, Materials: View>: View {
             ComponentButton(title: progress.isOn ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), systemImage: "checkmark") {
                 setDone(model.recording, !progress.isOn)
             }.disabled(!progress.checkboxEnabled)
+                .modifier(DonePulseModifier(done: progress.isOn))
 
             ComponentButton(title: isWatchlisted(model.recording) ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"),
                             systemImage: isWatchlisted(model.recording) ? "bookmark.fill" : "bookmark") {

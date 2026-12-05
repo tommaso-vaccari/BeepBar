@@ -22,7 +22,10 @@ extension View {
 struct StatusDot: View {
     let token: ColorToken
     var body: some View {
-        Circle().fill(token.color).frame(width: ComponentMetrics.dot.width, height: ComponentMetrics.dot.height).accessibilityHidden(true)
+        Circle().fill(token.color).frame(width: ComponentMetrics.dot.width, height: ComponentMetrics.dot.height)
+            // `.dot, .sw::before { transition: background-color .3s }`: a status changing colour fades.
+            .animation(.easeOut(duration: 0.3), value: token)
+            .accessibilityHidden(true)
     }
 }
 
@@ -54,6 +57,9 @@ struct ProgressHistogram: View {
     var height: CGFloat = ComponentMetrics.histogram.height
     var barSpacing: CGFloat = ComponentMetrics.histogram.gap
     var barRadius: CGFloat = ComponentMetrics.histogramBar.radius
+    /// `bb-wipe` (`.pcard .hist`): when set, the bars are revealed from the left after this many
+    /// seconds the first time they appear. nil draws them at once.
+    var entranceDelay: Double? = nil
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -68,6 +74,8 @@ struct ProgressHistogram: View {
                                 .fill(fill)
                                 .frame(height: proxy.size.height * lesson.barFill)
                                 .frame(maxHeight: .infinity, alignment: .bottom)
+                                // `.hb span { transition: height .45s var(--ease) }`
+                                .animation(BeepbarStyle.Motion.ease(0.45), value: lesson.barFill)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
@@ -79,6 +87,7 @@ struct ProgressHistogram: View {
             }
         }
         .frame(height: height)
+        .wipeEntrance(delay: entranceDelay)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tr("\(lessons.filter(\.isDone).count) di \(lessons.count) lezioni viste", "\(lessons.filter(\.isDone).count) of \(lessons.count) lessons watched"))
     }
@@ -109,16 +118,25 @@ struct ProgressPie: View {
     let fraction: Double
     let hueIndex: Int
     var size: CGFloat = ComponentMetrics.pie.width
+    /// `bb-pie` (`.pcard .pie`): when set, the slice grows from empty over .7 s after this many seconds.
+    var entranceDelay: Double? = nil
+    @State private var filled = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
             Circle().fill(BeepbarStyle.Tokens.fill2.color)
-            PieSlice(fraction: fraction).fill(CoursePalette.hues[hueIndex].solid(for: scheme).color)
+            PieSlice(fraction: entranceDelay == nil || filled ? fraction : 0).fill(CoursePalette.hues[hueIndex].solid(for: scheme).color)
+        }
+        .onAppear {
+            guard let entranceDelay, !filled else { return }
+            if reduceMotion { filled = true } else { withAnimation(BeepbarStyle.Motion.ease(0.7, delay: entranceDelay)) { filled = true } }
         }
         .frame(width: size, height: size * ComponentMetrics.pie.height / ComponentMetrics.pie.width)
         .overlay(Circle().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: BeepbarStyle.hairline))
-        .animation(BeepbarStyle.Motion.ease, value: fraction)
+        // `transition: --p .45s var(--ease)`
+        .animation(BeepbarStyle.Motion.ease(0.45), value: fraction)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tr("\(Int((fraction * 100).rounded()))% visto", "\(Int((fraction * 100).rounded()))% watched"))
     }
@@ -436,19 +454,27 @@ struct IconButton: View {
 }
 
 /// The 24 pt "done" checkbox (`.chk`): an 18 pt rounded square, green with a white tick once done.
+///
+/// Marking it done plays `chk-pop` (the box snaps in from .6 with the spring, empty first and green
+/// from 40 %) and `chk-draw` (the tick is drawn left to right in .24 s, 80 ms later). Only a change
+/// made while the row is on screen plays it, never the first draw of an already-done row.
 struct DoneCheckbox: View {
     let isDone: Bool
     let label: String
     let toggle: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
+    /// `chk-pop`'s scale and the green fill's progress, and `chk-draw`'s reveal, each 0...1.
+    @State private var popped = true
+    @State private var drawn = true
 
     var body: some View {
         Button(action: toggle) {
             RoundedRectangle(cornerRadius: ComponentMetrics.checkmark.radius, style: .continuous)
-                .fill(isDone ? BeepbarStyle.Tokens.ok.color : .clear)
+                .fill(isDone && popped ? BeepbarStyle.Tokens.ok.color : .clear)
                 .overlay {
-                    if !isDone {
+                    if !isDone || !popped {
                         RoundedRectangle(cornerRadius: ComponentMetrics.checkmark.radius, style: .continuous)
                             .strokeBorder((hovering ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.tertiary).color, lineWidth: 1.5)
                     }
@@ -458,8 +484,14 @@ struct DoneCheckbox: View {
                         Image(systemName: "checkmark")
                             .font(.system(size: 10, weight: .heavy))
                             .foregroundStyle(ComponentTokens.checkInk.color)
+                            .mask {
+                                GeometryReader { proxy in
+                                    Rectangle().frame(width: drawn ? proxy.size.width : 0).frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
                     }
                 }
+                .scaleEffect(popped ? 1 : 0.6)
                 .frame(width: ComponentMetrics.checkmark.width, height: ComponentMetrics.checkmark.height)
                 .frame(width: ComponentMetrics.checkbox.width, height: ComponentMetrics.checkbox.height)
                 .contentShape(Rectangle())
@@ -468,6 +500,17 @@ struct DoneCheckbox: View {
         .componentFocus(ComponentMetrics.checkbox.radius)
         .onHover { hovering = $0 }
         .animation(BeepbarStyle.Motion.control, value: isDone)
+        .animation(BeepbarStyle.Motion.control, value: hovering)
+        .onChange(of: isDone) { _, done in
+            guard done, !reduceMotion else { popped = true; drawn = true; return }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { popped = false; drawn = false }
+            Task { @MainActor in
+                withAnimation(BeepbarStyle.Motion.spring(0.38)) { popped = true }
+                withAnimation(BeepbarStyle.Motion.ease(0.24, delay: 0.08)) { drawn = true }
+            }
+        }
         .accessibilityLabel(label)
         .accessibilityValue(isDone ? tr("Fatta", "Done") : tr("Da fare", "To do"))
         .accessibilityAddTraits(.isButton)
@@ -552,6 +595,7 @@ struct LessonRow: View {
                 Text(model.title)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew && !model.isDone ? .bold : .medium))
                     .foregroundStyle((model.isDone ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
+                    .animation(.easeOut(duration: 0.25), value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
                     .lineLimit(1)
                 Text(model.subtitle)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
@@ -581,6 +625,9 @@ struct LessonRow: View {
             .padding(.trailing, 6)
             .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
             .opacity(showsActions ? 1 : 0)
+            // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
+            .offset(x: showsActions ? 0 : 6)
+            .animation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
             .allowsHitTesting(showsActions)
         }
         .onHover { hovering = $0 }

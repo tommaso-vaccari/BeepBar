@@ -283,6 +283,22 @@ struct BeepbarShellView: View {
                 ToolbarSpacer(.fixed, placement: .primaryAction)
             }
         }
+        // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
+        if case .lecture(let route) = shownPage {
+            ToolbarItem(placement: .primaryAction) {
+                HStack(spacing: 4) {
+                    Button { recordings.openInBrowser(route.recording) } label: { Image(systemName: "globe") }
+                        .help(tr("Apri nel browser", "Open in Browser"))
+                        .accessibilityLabel(tr("Apri nel browser", "Open in Browser"))
+                    Button { recordings.copyLink(route.recording) } label: { Image(systemName: "link") }
+                        .help(tr("Copia il link", "Copy Link"))
+                        .accessibilityLabel(tr("Copia il link", "Copy Link"))
+                }
+            }
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+        }
         ToolbarItem(placement: .primaryAction) {
             let presentation = presentation
             HStack(spacing: 7) {

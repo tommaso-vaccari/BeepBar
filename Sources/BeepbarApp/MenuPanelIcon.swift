@@ -17,13 +17,19 @@ import AppKit
 /// item, from AppKit's own call. Created here, outside any actor, the handler has no isolation
 /// to verify, so AppKit never enters main-actor code through it (issues #30, #31).
 enum MenuBarIcon {
-    /// The template canvas, not the SVG viewBox: the cap's ink is ~25 × 18 pt inside it.
-    /// An 18 pt canvas shrank the padded 24-unit artwork to an 11 pt tall, 1.35 pt stroke
-    /// glyph (#335). Keep the original cap proportions and give its ink menu bar dimensions.
-    nonisolated static let size = NSSize(width: 26, height: 22)
-    /// The menu bar glyph's stroke width on the 24-unit grid (`stroke-width="1.8"` on the
-    /// prototype's `.mbt .ic`; the board's big previews use 1.7).
-    nonisolated static let strokeWidth: CGFloat = 1.8
+    /// Fill the actual status bar height with 1 pt of clear space above and below the ink
+    /// (#335). Fit the stroked cap, not its padded 24-unit SVG viewBox; keep its aspect ratio.
+    nonisolated static let size: NSSize = {
+        let height = NSStatusBar.system.thickness
+        let scale = inkHeight / (13 + strokeWidth)
+        return NSSize(width: ceil((19 + strokeWidth) * scale + 2), height: height)
+    }()
+    /// The cap's ink height: the tallest neighbouring outline icons measured in the owner's
+    /// menu bar are 16–17 pt, while the first glyph was 10.5 pt (#335).
+    nonisolated static let inkHeight: CGFloat = 17
+    /// A ~2.2 pt optical stroke in a 22 pt bar, matching neighbouring outline icons without
+    /// letting a larger canvas turn the prototype's stroke into an overly heavy glyph.
+    nonisolated static let strokeWidth: CGFloat = 1.6
     /// Cap opacity while syncing (`.mbt.syncing .tocw > .ic{opacity:.3}`) and while offline or
     /// paused (`.mbt.dim .ic{opacity:.45}`).
     nonisolated static let syncingCapAlpha: CGFloat = 0.3
@@ -64,9 +70,9 @@ enum MenuBarIcon {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         defer { context.restoreGState() }
-        let scale = min(rect.width / size.width, rect.height / size.height) * 1.2
-        // The cap's stroked bounds are x 1.6…22.4, y 4.1…18.9. Centre those bounds,
-        // rather than the padded viewBox, to get 17.76 pt of ink and a 2.16 pt stroke.
+        let scale = min((rect.width - 2) / (19 + strokeWidth), min(rect.height - 2, inkHeight * rect.height / size.height) / (13 + strokeWidth))
+        // Stroked bounds: x 1.7…22.3, y 4.2…18.8. The 13-unit cap height plus its
+        // stroke fills the bar minus 2 pt. All state marks (including the halo) fit here too.
         context.translateBy(x: rect.midX - 12 * scale, y: rect.midY - 11.5 * scale)
         context.scaleBy(x: scale, y: scale)
         let alpha = capAlpha ?? CGFloat(restingCapAlpha(for: state))
@@ -84,12 +90,12 @@ enum MenuBarIcon {
         NSColor.black.set()
         for path in markPaths(state) { stroke(path) }
         if state == .attention {
-            // Preserve the dot and transparent halo. Move the badge into the enlarged
-            // canvas's top-right corner so its ink is never clipped by the 22 pt bar.
+            // Keep the entire halo within the cap's stroked bounds. Its upper-right position
+            // still reads as a badge without forcing every state to shrink to accommodate it.
             context.setBlendMode(.clear)
-            NSBezierPath(ovalIn: NSRect(x: 19.5 - 5.2, y: 5.7 - 5.2, width: 10.4, height: 10.4)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 18.5 - 3.6, y: 7.8 - 3.6, width: 7.2, height: 7.2)).fill()
             context.setBlendMode(.normal)
-            NSBezierPath(ovalIn: NSRect(x: 19.5 - 3.2, y: 5.7 - 3.2, width: 6.4, height: 6.4)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 18.5 - 2.6, y: 7.8 - 2.6, width: 5.2, height: 5.2)).fill()
         }
     }
 
@@ -127,13 +133,13 @@ enum MenuBarIcon {
         switch state {
         case .offline:
             let slash = NSBezierPath()
-            slash.move(to: NSPoint(x: 3, y: 3.5))
-            slash.line(to: NSPoint(x: 21.5, y: 19.5))
+            slash.move(to: NSPoint(x: 3, y: 5))
+            slash.line(to: NSPoint(x: 21.5, y: 18))
             return [slash]
         case .paused:
             let bars = NSBezierPath()
-            bars.move(to: NSPoint(x: 19, y: 3.5)); bars.line(to: NSPoint(x: 19, y: 8.5))
-            bars.move(to: NSPoint(x: 21.5, y: 3.5)); bars.line(to: NSPoint(x: 21.5, y: 8.5))
+            bars.move(to: NSPoint(x: 19, y: 5)); bars.line(to: NSPoint(x: 19, y: 9.5))
+            bars.move(to: NSPoint(x: 21.5, y: 5)); bars.line(to: NSPoint(x: 21.5, y: 9.5))
             return [bars]
         case .idle, .syncing, .attention:
             return []

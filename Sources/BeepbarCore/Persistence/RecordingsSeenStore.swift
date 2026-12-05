@@ -2,7 +2,7 @@ import CSQLite
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif os(Linux)
 import Glibc
 #endif
 
@@ -73,8 +73,12 @@ public struct RecordingsSeenStore: Sendable {
     }
 
     /// unlink never recursively removes a directory unexpectedly replacing a database file.
-    private static func unlinkFile(_ url: URL) throws {
+    package static func unlinkFile(_ url: URL) throws {
+#if os(Windows)
+        try PrivateFile.removeFile(at: url)
+#else
         if unlink(url.path) != 0, errno != ENOENT { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+#endif
     }
 
     /// v1 did not retain the course of each seen ID. Keep its surviving IDs in a small legacy
@@ -329,6 +333,15 @@ public struct RecordingsSeenStore: Sendable {
     }
 
     private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
+#if os(Windows)
+        // A new folder's single user-only entry is inherited by SQLite's journal (#255).
+        let folder = try directory()
+        try PrivateFile.ensureDirectory(folder)
+        let path: String
+        do {
+            path = try PrivateFile.ensureFile(at: folder.appendingPathComponent(databaseFileName))
+        } catch { throw SyncDatabaseError.invalidPath }
+#else
         let folder = try directory()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // SQLite NOFOLLOW checks every path component. Darwin realpath is required here:
@@ -340,6 +353,7 @@ public struct RecordingsSeenStore: Sendable {
         // Create privately before SQLite opens it; never chmod a newly exposed history file.
         let fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600)
         if fd >= 0 { close(fd) } else if errno != EEXIST { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+#endif
         var db: OpaquePointer?
         guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nil) == SQLITE_OK, let db else {
             if let db { sqlite3_close(db) }

@@ -1,0 +1,46 @@
+{
+  "behavior": "5. You rename a course folder",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "renameCourse": {
+        "course": 1,
+        "to": "Analisi 1"
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v2"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

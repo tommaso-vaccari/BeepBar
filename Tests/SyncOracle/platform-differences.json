@@ -1,0 +1,26 @@
+[
+  {
+    "scenario": "17-sections-swapped",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "17-sections-swapped.windows.json",
+    "reason": "Intended: NTFS cannot exchange two names in one step, and two renames through a temporary name could strand a file on a crash; per sync-behavior §4.1 one of the swapped files arrives with a number."
+  },
+  {
+    "scenario": "27-windows-reserved-names",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "27-windows-reserved-names.windows.json",
+    "reason": "Intended: Windows reserves device names (AUX), trailing dots and spaces; LocalPathPolicy adapts them with `_` on Windows only."
+  },
+  {
+    "scenario": "41-trash-edited-then-undo",
+    "platforms": [
+      "windows"
+    ],
+    "reference": "41-trash-edited-then-undo.windows.json",
+    "reason": "Intended for now: Undo of «Sposta nel Cestino» is not available on Windows (sync rules §2.3, to verify); the file stays in the Recycle Bin, still excluded, and «Ripristina» or «Scarica di nuovo» remain."
+  }
+]

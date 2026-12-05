@@ -68,10 +68,14 @@ struct MenuPanelView: View {
             statusIcon
             HStack(alignment: .firstTextBaseline, spacing: PanelMetrics.headerSubtitle.gap) {
                 Text(snapshot.header.title).font(.system(size: PanelMetrics.headerTitle.font, weight: .semibold))
-                    .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1).layoutPriority(1)
+                    .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1).cssLineHeight(PanelMetrics.headerTitle.font).layoutPriority(1)
                 Text(snapshot.header.subtitle).font(.system(size: PanelMetrics.headerSubtitle.font))
-                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail)
-            }.frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail).cssLineHeight(PanelMetrics.headerSubtitle.font)
+            }
+            // Measured against the boards: Chrome's baseline-aligned pair of different line boxes
+            // lands 2 pt above the centre of the 34 pt row, where SwiftUI centres it.
+            .offset(y: -2)
+            .frame(maxWidth: .infinity, alignment: .leading)
             headerButton
         }
         .padding(PanelMetrics.headerPadding)
@@ -187,6 +191,12 @@ struct MenuPanelCardView: View {
     var undoShown = false
     let dispatch: @Sendable (MenuPanelAction) -> Void
 
+    /// `.pca:hover .chev{translate:2px 0}`: the row (name, chips, chevron) is hovered.
+    @State private var rowHovered = false
+    /// `.pcard:has(> .pca:active){scale:.985}`: the whole card, not just the name, gives under the press.
+    @State private var namePressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     /// `.pcards{--k0:70ms}` plus `:nth-child(n){--k:(n-1)*35ms}`; later cards share the last delay.
     private var delay: Double { 0.07 + 0.035 * Double(min(index, 4)) }
 
@@ -196,6 +206,8 @@ struct MenuPanelCardView: View {
             if let progress = card.progress { progressRow(progress) }
             actionRow
         }
+        .scaleEffect(namePressed && !reduceMotion ? 0.985 : 1)
+        .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.3), value: namePressed)
         .panelEntrance(delay: delay, duration: 0.34)
     }
 
@@ -207,21 +219,26 @@ struct MenuPanelCardView: View {
                                    cornerRadius: PanelMetrics.cardTile.radius, cornerCount: card.cornerCount)
                     VStack(alignment: .leading, spacing: PanelMetrics.cardName.gap) {
                         Text(card.title).font(.system(size: PanelMetrics.cardName.font, weight: .semibold))
-                            .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1)
+                            .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1).cssLineHeight(PanelMetrics.cardName.font)
+                            // The board's name sits 2 pt higher over its detail than a centred 1.35 line box does.
+                            .offset(y: -2)
                         Text(card.meta).font(.system(size: PanelMetrics.cardMeta.font))
-                            .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                            .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).cssLineHeight(PanelMetrics.cardMeta.font)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.contentShape(Rectangle())
-            }.buttonStyle(ComponentPressStyle(scale: 0.985)).help(card.name).accessibilityLabel(card.openLabel)
+            }.buttonStyle(PanelCardPressStyle(pressed: $namePressed)).help(card.name).accessibilityLabel(card.openLabel)
             // The board splits the chips: new lessons beside the name (`.rec`), the files chip
             // at the end of the progress row (`.ppl .fl`).
             if !grid, card.newLessons > 0 {
                 ComponentMaterialChips(newLessons: card.newLessons, files: 0)
             }
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+            PanelSVGGlyph.chevron(size: 12)
                 .frame(width: PanelMetrics.chevron.width, height: PanelMetrics.chevron.height)
                 .foregroundStyle(BeepbarStyle.Tokens.tertiary.color).accessibilityHidden(true)
+                .offset(x: rowHovered && !reduceMotion ? 2 : 0)
+                .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.25), value: rowHovered)
         }
+        .onHover { rowHovered = $0 }
         .frame(height: PanelMetrics.cardHead.height)
     }
 
@@ -396,6 +413,10 @@ private struct PanelWipe: ViewModifier {
 }
 
 extension View {
+    /// `.mac{line-height:1.35}`: a line of text is 1.35 times its size tall, centred in that box.
+    /// SwiftUI's single line is shorter, so stacked lines (a card's name over its detail, the
+    /// header's baseline-aligned pair) sat 2 pt off the board's.
+    fileprivate func cssLineHeight(_ size: CGFloat) -> some View { frame(height: size * 1.35) }
     fileprivate func panelEntrance(delay: Double, duration: Double = 0.32) -> some View { modifier(PanelEntrance(delay: delay, duration: duration)) }
     fileprivate func panelPop(delay: Double = 0, duration: Double = 0.4) -> some View { modifier(PanelPop(delay: delay, duration: duration)) }
     fileprivate func panelFade() -> some View { modifier(PanelFade()) }
@@ -512,5 +533,14 @@ private struct PanelSyncGlyph: Shape {
         path.move(to: point(17.8, 3.8)); path.addLine(to: point(17.8, 7.2)); path.addLine(to: point(14.4, 7.2))
         path.move(to: point(6.2, 20.2)); path.addLine(to: point(6.2, 16.8)); path.addLine(to: point(9.6, 16.8))
         return path
+    }
+}
+
+/// The name row's press: the label itself does not scale; it reports the press to the card, which
+/// scales as a whole (`.pcard:has(> .pca:active){scale:.985}`).
+private struct PanelCardPressStyle: ButtonStyle {
+    @Binding var pressed: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onChange(of: configuration.isPressed) { _, now in pressed = now }
     }
 }

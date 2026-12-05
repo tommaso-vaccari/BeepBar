@@ -139,7 +139,7 @@ struct ComponentCalmRow: View {
                 Text(title).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)
                 Text(detail).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Text(actionTitle).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+                PanelSVGGlyph.chevron(size: 12).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
             }.font(.system(size: ComponentMetrics.calm.font)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .padding(.leading, 12).padding(.trailing, 10).frame(minHeight: ComponentMetrics.calm.height)
                 .background((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color,
@@ -172,8 +172,9 @@ struct ComponentStatusIcon: View {
             // `.hi.ok`: the disc pops in (`ok-pop` .45 s spring) and its heavy check is drawn (`chk-draw`/`draw` .3 s after .12 s).
             case .ok: Circle().fill(BeepbarStyle.Tokens.ok.color).overlay(DrawnCheck(size: 10, color: .white, draws: true))
                 .popInMotion(duration: 0.45)
-            case .warning: Circle().fill(BeepbarStyle.Tokens.warn.color).overlay(Text("!").font(.system(size: 11, weight: .bold)).foregroundStyle(ShellMetrics.badgeWarningInk.color))
-            case .offline: Circle().fill(BeepbarStyle.Tokens.tertiary.color).overlay(Image(systemName: "minus").font(.system(size: 10)).foregroundStyle(.white))
+            // `.hi.warn` / `.hi.off`: the prototype's own strokes (an exclamation mark, two pause bars), 10 pt in the 16 pt disc.
+            case .warning: Circle().fill(BeepbarStyle.Tokens.warn.color).overlay(PanelSVGGlyph(["M12 7v6", "M12 16.8v.2"].map { PanelSVGGlyph.Layer(d: $0, width: 3) }, size: 10).foregroundStyle(ShellMetrics.badgeWarningInk.color))
+            case .offline: Circle().fill(BeepbarStyle.Tokens.tertiary.color).overlay(PanelSVGGlyph(["M9.5 7v10", "M14.5 7v10"].map { PanelSVGGlyph.Layer(d: $0, width: 3) }, size: 10).foregroundStyle(.white))
             case .progress(let value): Circle().stroke(BeepbarStyle.Tokens.fill2.color, lineWidth: 1.6)
                 .overlay(Circle().trim(from: 0, to: min(1, max(0, value))).stroke(BeepbarStyle.Tokens.new.color, lineWidth: 1.6).rotationEffect(.degrees(-90)))
             }
@@ -322,21 +323,36 @@ struct ComponentSwatches: View {
 }
 
 /// .vtg: the compact list/grid switch used by course cards in the panel.
+///
+/// The selected pill is one shape that slides between the two buttons (`.vtg::before`,
+/// `translate .34s var(--spring)`, 30 pt for the grid), not a background that appears under the
+/// chosen button; the buttons only recolour (`color .2s`). Reduce Motion moves it without the slide.
 struct ComponentViewToggle: View {
     @Binding var grid: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(spacing: 2) {
             // `.vtg`: three plain lines (`M4 6h16M4 12h16M4 18h16`), no bullets.
-            button("line.3.horizontal", title: tr("Elenco", "List"), selected: !grid) { grid = false }
-            button("square.grid.2x2", title: tr("Griglia", "Grid"), selected: grid) { grid = true }
-        }.padding(2).background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: 9))
+            button(PanelSVGGlyph.list(size: 12), title: tr("Elenco", "List"), selected: !grid) { grid = false }
+            button(PanelSVGGlyph.grid(size: 12), title: tr("Griglia", "Grid"), selected: grid) { grid = true }
+        }
+        .background(alignment: .leading) {
+            RoundedRectangle(cornerRadius: ComponentMetrics.viewToggle.radius)
+                .fill(ComponentTokens.viewSelected.color)
+                .frame(width: ComponentMetrics.viewToggle.width, height: ComponentMetrics.viewToggle.height)
+                .shadow(color: .black.opacity(0.15), radius: 0.75, y: 0.5)
+                .offset(x: grid ? ComponentMetrics.viewToggle.width + 2 : 0)
+                .animation(reduceMotion ? nil : OverlayCurve.spring(0.34), value: grid)
+        }
+        .padding(2).background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: 9))
     }
-    private func button(_ symbol: String, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func button(_ glyph: PanelSVGGlyph, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 12))
+            glyph
                 .frame(width: ComponentMetrics.viewToggle.width, height: ComponentMetrics.viewToggle.height)
                 .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
-                .background(selected ? ComponentTokens.viewSelected.color : .clear, in: RoundedRectangle(cornerRadius: ComponentMetrics.viewToggle.radius))
+                .animation(.easeOut(duration: 0.2), value: selected)
+                .contentShape(RoundedRectangle(cornerRadius: ComponentMetrics.viewToggle.radius))
         }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).componentFocus(7).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -365,7 +381,7 @@ struct ComponentMaterialChips: View {
             if files > 0 {
                 Button(action: openFiles) {
                     // `.ppl .fl` draws a page glyph (the boards' «3 file»), not a folder.
-                    HStack(spacing: 4) { PageGlyph(size: 11); Text(tr("\(files) file", englishCount(files, "file", "files"))) }
+                    HStack(spacing: 4) { PanelSVGGlyph.document(size: 11); Text(tr("\(files) file", englishCount(files, "file", "files"))) }
                         .padding(.horizontal, ComponentMetrics.materialChip.horizontal).frame(height: ComponentMetrics.materialChip.height)
                         .foregroundStyle(hovering ? .white : BeepbarStyle.Tokens.label.color)
                         .background((hovering ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.surface2).color, in: Capsule())
@@ -405,7 +421,7 @@ struct ComponentDoneSummary: View {
     var muted = false
     var body: some View {
         // `.pdone.muted` («Niente di nuovo») is the words alone; only the done summary has a tick.
-        HStack(spacing: ComponentMetrics.doneSummary.gap) { if !muted { Image(systemName: "checkmark") }; Text(title) }
+        HStack(spacing: ComponentMetrics.doneSummary.gap) { if !muted { PanelSVGGlyph.check(size: 14) }; Text(title) }
             .font(.system(size: ComponentMetrics.doneSummary.font, weight: muted ? .medium : .semibold))
             .foregroundStyle((muted ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.okInk).color)
             .padding(.horizontal, ComponentMetrics.doneSummary.horizontal).frame(height: ComponentMetrics.doneSummary.height)

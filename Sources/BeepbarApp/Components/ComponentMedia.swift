@@ -20,7 +20,7 @@ struct ComponentPlayButton: View {
                 if !ghost {
                     // `.cta.alt .pl`: a person outline (`ic xs`) for the sign-in, not a key.
                     Group {
-                        if loginRequired { Image(systemName: "person").font(.system(size: 9, weight: .semibold)) }
+                        if loginRequired { PanelSVGGlyph.person(size: 10) }
                         else { PlayGlyph(size: 10) }   // the mockup's own 10 pt glyph, not the larger SF Symbol
                     }
                         .frame(width: ComponentMetrics.playDisc.width, height: ComponentMetrics.playDisc.height)
@@ -31,9 +31,11 @@ struct ComponentPlayButton: View {
                 if ghost { Image(systemName: "checkmark").frame(width: 14, height: 14) }
                 // The grid card hides the title (`.grid .cta .ct{display:none}`) and lets the
                 // detail take its place beside the disc (`.grid .cta .cp{flex:1}`).
-                if !title.isEmpty || cover { Text(title).font(.system(size: cover ? 13 : 12, weight: cover ? .semibold : .regular)).lineLimit(1) }
-                if !cover, !title.isEmpty { Spacer(minLength: 0) }
-                if !detail.isEmpty { Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                if !title.isEmpty || cover { Text(title).font(.system(size: cover ? 13 : 12, weight: cover ? .semibold : .regular))
+                    // `.cta .ct{flex:1}`: the title takes the room itself. A trailing Spacer added a second 8 pt
+                    // gap before the detail and cut «L17 · MPI collective operations» beside «38%».
+                    .lineLimit(1).frame(maxWidth: cover ? nil : .infinity, alignment: .leading) }
+                if !detail.isEmpty { Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).fixedSize() }
                 if !cover, title.isEmpty { Spacer(minLength: 0) }
             }.foregroundStyle(ghost ? .white : cover ? ComponentTokens.coverInk.color : BeepbarStyle.Tokens.label.color)
                 .padding(ghost ? ComponentMetrics.coverGhostPadding : cover ? ComponentMetrics.coverButtonPadding : ComponentMetrics.ctaPadding)
@@ -109,9 +111,9 @@ struct ComponentMarkButton: View {
     private var button: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.mark.gap) {
-                // `.mk .ic.s`: the mockup's 14 pt heavy check (stroke 2.6 of 24), not the SF Symbol.
+                // `.mk .ic.s`: the mockup's 14 pt heavy check (stroke 2.6 of 24), drawn in; undo is the mockup's SVG.
                 Group {
-                    if undo { Image(systemName: "arrow.uturn.backward") }
+                    if undo { PanelSVGGlyph.undo(size: 12) }
                     else { DrawnCheck(size: 14, color: BeepbarStyle.Tokens.okInk.color) }
                 }.confirmationPulse(ticks && !undo, amount: 1.35)
                 Text(undo ? tr("Annulla", "Undo") : lesson.map { tr("In aula · \($0)", "In class · \($0)") } ?? tr("In aula", "In class"))
@@ -131,7 +133,15 @@ struct ComponentTileButton: View {
     @State private var hovering = false
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 16))
+            Group {
+                // `.tile .ic`: the prototype's own 16 pt glyphs for the footer's three tiles.
+                switch symbol {
+                case "folder": PanelSVGGlyph.folder(size: 16)
+                case "gearshape": PanelSVGGlyph.gear(size: 16)
+                case "power": PanelSVGGlyph.power(size: 16)
+                default: Image(systemName: symbol).font(.system(size: 16))
+                }
+            }
                 .frame(width: ComponentMetrics.footerIcon.width, height: ComponentMetrics.footerIcon.height)
                 .foregroundStyle((hovering ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
                 .background(hovering ? BeepbarStyle.Tokens.fill2.color : .clear, in: Circle())

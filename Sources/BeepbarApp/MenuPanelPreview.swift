@@ -56,15 +56,17 @@ import BeepbarCore
 
     static let boardHues: [Int64: Int] = [101: 1, 102: 0, 103: 8, 104: 2, 105: 4]
 
-    static var summaries: [RecmanCourseKey: CourseWatchSummary] {
+    /// `done`: the CaughtUp board, where every lesson of every course is watched and nothing is new.
+    static func summaries(allDone done: Bool = false) -> [RecmanCourseKey: CourseWatchSummary] {
         func next(_ course: RemoteCourseSummary, _ title: String, _ minutes: Int) -> RecmanRecording? {
             guard let key = RecmanCourseKey(course: course), let url = URL(string: "https://recman.webex.com/preview/\(course.id)") else { return nil }
             return RecmanRecording(id: "next-\(course.id)", courseCode: key.courseCode, academicYear: key.academicYear, title: title,
                                    recordedAt: Date(), kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
         }
         let values: [(Int, CourseWatchSummary)] = board.enumerated().map { index, row in
-            (index, CourseWatchSummary(done: row.done, total: row.total, remainingMinutes: row.minutes, unknownDurationCount: 0,
-                                       next: row.next.flatMap { next(courses[index], $0, row.length) }, newCount: row.new == 0 ? nil : row.new))
+            done ? (index, CourseWatchSummary(done: row.total, total: row.total, remainingMinutes: 0, unknownDurationCount: 0, next: nil, newCount: nil))
+                 : (index, CourseWatchSummary(done: row.done, total: row.total, remainingMinutes: row.minutes, unknownDurationCount: 0,
+                                              next: row.next.flatMap { next(courses[index], $0, row.length) }, newCount: row.new == 0 ? nil : row.new))
         }
         return Dictionary(values.compactMap { index, summary in RecmanCourseKey(course: courses[index]).map { ($0, summary) } }, uniquingKeysWith: { first, _ in first })
     }
@@ -95,7 +97,9 @@ import BeepbarCore
         if state == "icons" {
             content = AnyView(IconsPreview())
         } else {
-            content = AnyView(MenuPanelView(snapshot: snapshot(authentication, state: ShellSyncState(rawValue: state) ?? .ok), dispatch: { _ in })
+            content = AnyView(MenuPanelView(snapshot: snapshot(authentication, state: ShellSyncState(rawValue: state) ?? .ok), dispatch: { _ in },
+                           // A 1440×900 canvas, the boards' screen: its menu bar (34 pt) leaves 866 pt.
+                           maxCardsHeight: MenuPanelController.cardsLimit(visibleHeight: 866, banner: state == "pending" || state == "polimi" || state == "webeep" || state == "nofolder"))
                 .padding(24).background(PreviewWall()))
         }
         let host = NSHostingView(rootView: content)
@@ -136,9 +140,9 @@ import BeepbarCore
         // Every course shown is synced.
         let enabled = Set(sample.map(\.id))
         authentication.setEnabledCourseIDsForTesting(enabled)
-        if count <= courses.count { authentication.setSyncStateForTesting(.synced(lastSync(enabled: enabled, failing: state == .incomplete ? 104 : nil))) }
-        authentication.setWatchSummariesForTesting(summaries)
-        authentication.watchedPercentForTesting = [101: 38]
+        if count <= courses.count { authentication.setSyncStateForTesting(.synced(lastSync(enabled: state == .caughtup ? [] : enabled, failing: state == .incomplete ? 104 : nil))) }
+        authentication.setWatchSummariesForTesting(summaries(allDone: state == .caughtup))
+        authentication.watchedPercentForTesting = [101: 62, 102: 38]
         authentication.setMenuPanelRecordingsForTesting(enabled: state != .norec, needsSignIn: state == .polimi)
         if state == .syncing {
             // The board's running sync, «7 di 11 file», through the progress store's own path.

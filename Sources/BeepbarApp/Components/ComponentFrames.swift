@@ -101,8 +101,19 @@ struct ComponentBrandTile: View {
             .frame(width: small ? ComponentMetrics.brandSmall.width : ComponentMetrics.brand.width, height: small ? ComponentMetrics.brandSmall.height : ComponentMetrics.brand.height)
             .background(LinearGradient(stops: [.init(color: ComponentTokens.brand[0].color, location: 0), .init(color: ComponentTokens.brand[1].color, location: 0.52), .init(color: ComponentTokens.brand[2].color, location: 1)], startPoint: .topLeading, endPoint: .bottomTrailing),
                         in: RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius))
-            .overlay(alignment: .top) { RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius).strokeBorder(.white.opacity(0.45), lineWidth: 1) }
-            .shadow(color: ComponentTokens.brandShadow.color, radius: 8, y: 6)
+            // `inset 0 1px 0 rgba(255,255,255,.45)`: a 1 pt highlight along the top edge only. The whole
+            // outline (a `strokeBorder`) read as a white rim round the tile, which the boards do not have.
+            .overlay {
+                let shape = RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius)
+                shape.fill(.white.opacity(0.45))
+                    .mask { shape.fill(.white).overlay { shape.fill(.black).offset(y: 1).blendMode(.destinationOut) }.compositingGroup() }
+            }
+            // `box-shadow: 0 6px 16px -6px`: a negative spread shrinks the shadow's shape by 6 pt a side
+            // before it is blurred (sigma 8), which `.shadow` cannot say; its plain version glowed far wider.
+            .background {
+                RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius)
+                    .inset(by: 6).fill(ComponentTokens.brandShadow.color).blur(radius: 8).offset(y: 6)
+            }
             .accessibilityElement()
             .accessibilityLabel(tr("BeepBar", "BeepBar"))
     }

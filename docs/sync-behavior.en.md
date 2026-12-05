@@ -62,7 +62,7 @@ These hold in every case described below.
 | A file BeepBar does not track | A plain rename or move, as in Finder; no sync effect | — |
 | A sync is running | The action waits for the sync to finish, then runs; it never writes at the same time as the sync | The new name appears once it is on disk |
 
-Undo (⌘Z) puts back the previous name and folder if the file is still there and the old place is free, otherwise it changes nothing and says why. It works after a sync too: the contents stay what they are, updates included.
+Undo (⌘Z) puts back the previous name and folder if the file is still there (the same file, or the copy an update from Moodle installed) and the old place is free, otherwise it changes nothing and says why. It works after a sync too: the contents stay what they are, updates included.
 
 **In Finder or Explorer**, BeepBar notices at the next sync, by file identity (what the disk uses to tell one file from another across renames: device and inode on the Mac, volume and file ID on NTFS):
 
@@ -76,7 +76,9 @@ Undo (⌘Z) puts back the previous name and folder if the file is still there an
 | An app saved it under another name by writing a new file | Not recognized: downloaded again | "New" |
 | A file tracked by an older version of BeepBar | Recognized only if exactly one untracked file of the course folder has exactly the contents downloaded last time; otherwise downloaded again | — |
 
-The course folder is read only when one of its tracked files is missing from its place; a file BeepBar cannot read is never taken as a match.
+The course folder is read only when one of its tracked files is missing from its place (a folder now at that place does not count: the file is skipped there and not looked for elsewhere); a file BeepBar cannot read is never taken as a match. A file already compared by contents for a file tracked by an older version is not read again while it stays unchanged.
+
+Identity includes the disk's device number, which macOS can change when a disk is mounted again (an external or network disk, a disk image). A file renamed in Finder before such a remount may then not be recognized: it is downloaded again at its place and your renamed copy stays, untracked. Nothing is lost.
 
 **Afterwards**: an update from the teacher replaces a file you did not edit in its place, keeping your name; an edited one becomes a conflict there. When Moodle moves the file, a file with *your name* moves to the new folder keeping its name, a file in *your place* stays where you put it; the same holds for «Organizza cartelle» (section 5). A file with your name or in your place that Moodle uploads again with the same contents stays where your copy is (section 4.2). Entries under To resolve follow the file.
 
@@ -116,11 +118,13 @@ While a file is excluded:
 
 **[unreleased]** Opening Materials does not make a sync fail as busy: a sync started during the folder listing waits until that consistent listing finishes. After each sync only the Materials page still on screen refreshes its folder; leaving the page or closing the window stops these reads. Refreshing rows does not cancel a queued file action. Leaving the page cancels actions still waiting; an action that has already completed keeps its Annulla record until the account or folder changes or the app quits.
 
-**Annulla** (⌘Z) brings the file back from the Trash to its place, creating missing folders, and tracks it as before: an edited file is still edited. Only if the file is still where the Trash put it and its place is free; otherwise nothing changes and BeepBar says why («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). After a sync it works the same way, and the next sync applies a Moodle update made meanwhile with the usual rules: replaced if you had not edited it, a conflict if you had. On Windows, Annulla is not available yet: put the file back from the Recycle Bin («Ripristina») or use «Scarica di nuovo».
+**Annulla** (⌘Z) brings the file back from the Trash to its place, creating missing folders, and tracks it as before: an edited file is still edited. Only if the file is still where the Trash put it and its place is free; otherwise nothing changes and BeepBar says why («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). After a sync it works the same way, and the next sync applies a Moodle update made meanwhile with the usual rules: replaced if you had not edited it, a conflict if you had. If Moodle uploaded it again meanwhile with the same contents, it comes back tracked as the new copy; if Moodle removed it, it comes back as your file, untracked. On Windows, Annulla is not available yet: put the file back from the Recycle Bin («Ripristina») or use «Scarica di nuovo».
 
 **«Scarica di nuovo»** removes the exclusion; the file arrives at the next sync where it belongs now (Moodle's current place, a number if the name is taken). If your copy is back at its place (same file, or exactly the contents downloaded last time), it is tracked again and nothing is downloaded.
 
-If BeepBar is interrupted while moving a file to the Trash, the next start looks at the disk: the file still at its place means nothing happened; otherwise the exclusion is completed, without Annulla (putting it back yourself is still recognized).
+On the Mac the file goes to the Trash by its name and place, so Finder's «Ripristina» (Put Back) returns it there. BeepBar checks the file immediately before; a change made in the very instant of the move goes to the Trash with it, recoverable, never deleted.
+
+If BeepBar is interrupted while moving a file to the Trash, the next start looks at the disk: a file still at its place (even one an app saved again meanwhile) means nothing happened; otherwise the exclusion is completed, without Annulla (putting it back yourself is still recognized).
 
 ## 3. Conflicts
 

@@ -62,7 +62,7 @@ Valgono in ogni caso descritto sotto.
 | Un file che BeepBar non segue | Una semplice rinomina o spostamento, come nel Finder; nessun effetto sulla sincronizzazione | — |
 | È in corso una sincronizzazione | L'azione aspetta che finisca, poi parte; non scrive mai insieme alla sincronizzazione | Il nuovo nome compare quando è sul disco |
 
-Annulla (⌘Z) rimette il nome e la cartella di prima se il file è ancora lì e il posto di prima è libero, altrimenti non cambia nulla e dice perché. Funziona anche dopo una sincronizzazione: il contenuto resta quello che è, aggiornamenti compresi.
+Annulla (⌘Z) rimette il nome e la cartella di prima se il file è ancora lì (lo stesso file, o la copia installata da un aggiornamento di Moodle) e il posto di prima è libero, altrimenti non cambia nulla e dice perché. Funziona anche dopo una sincronizzazione: il contenuto resta quello che è, aggiornamenti compresi.
 
 **Dal Finder o da Esplora file** BeepBar se ne accorge alla sincronizzazione successiva, dall'identità del file (quella con cui il disco distingue un file dall'altro attraverso le rinomine: dispositivo e inode sul Mac, volume e ID del file su NTFS):
 
@@ -76,7 +76,9 @@ Annulla (⌘Z) rimette il nome e la cartella di prima se il file è ancora lì e
 | Un'app l'ha salvato con un altro nome scrivendo un file nuovo | Non lo riconosce: lo riscarica | "Nuovi" |
 | Un file seguito da una versione precedente di BeepBar | Riconosciuto solo se uno e un solo file non seguito della cartella del corso ha esattamente il contenuto scaricato l'ultima volta; altrimenti lo riscarica | — |
 
-La cartella del corso viene letta solo quando un suo file seguito manca dal suo posto; un file che BeepBar non riesce a leggere non viene mai preso come corrispondenza.
+La cartella del corso viene letta solo quando un suo file seguito manca dal suo posto (una cartella che ora occupa quel posto non conta: il file viene saltato lì e non cercato altrove); un file che BeepBar non riesce a leggere non viene mai preso come corrispondenza. Un file già confrontato per contenuto con un file seguito da una versione precedente non viene riletto finché resta invariato.
+
+L'identità comprende il numero di dispositivo del disco, che macOS può cambiare quando un disco viene montato di nuovo (un disco esterno o di rete, un'immagine disco). Un file rinominato nel Finder prima di un nuovo montaggio può allora non essere riconosciuto: viene scaricato di nuovo al suo posto e la tua copia rinominata resta, non seguita. Non si perde nulla.
 
 **Dopo**: un aggiornamento del professore sostituisce nel suo posto un file che non hai modificato, tenendo il nome tuo; uno modificato diventa un conflitto lì. Quando Moodle sposta il file, un file con il *nome tuo* va nella nuova cartella tenendo il nome, un file nel *posto tuo* resta dove l'hai messo; lo stesso vale per «Organizza cartelle» (sezione 5). Un file con nome tuo o nel posto tuo che Moodle ricarica con lo stesso contenuto resta dov'è la tua copia (sezione 4.2). Le voci sotto Da risolvere seguono il file.
 
@@ -116,11 +118,13 @@ Mentre un file è escluso:
 
 **[non rilasciato]** Aprire Materiali non fa fallire un sync come occupato: un sync avviato durante la lettura della cartella attende che quell’elenco coerente sia completo. Dopo ogni sync si aggiorna la cartella solo della pagina Materiali ancora sullo schermo; lasciare la pagina o chiudere la finestra ferma queste letture. Aggiornare le righe non annulla un’azione sui file in attesa. Lasciare la pagina annulla le azioni ancora in attesa; un’azione già completata conserva il suo record di Annulla fino al cambio di account o cartella o all’uscita dall’app.
 
-**Annulla** (⌘Z) riporta il file dal Cestino al suo posto, ricreando le cartelle mancanti, e lo segue come prima: un file modificato resta modificato. Solo se il file è ancora dove l'ha messo il Cestino e il suo posto è libero; altrimenti non cambia nulla e BeepBar dice perché («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). Dopo un sync funziona allo stesso modo, e il sync successivo applica un aggiornamento di Moodle arrivato nel frattempo con le regole solite: sostituito se non l'avevi modificato, un conflitto se sì. Su Windows Annulla non è ancora disponibile: rimetti il file dal Cestino («Ripristina») o usa «Scarica di nuovo».
+**Annulla** (⌘Z) riporta il file dal Cestino al suo posto, ricreando le cartelle mancanti, e lo segue come prima: un file modificato resta modificato. Solo se il file è ancora dove l'ha messo il Cestino e il suo posto è libero; altrimenti non cambia nulla e BeepBar dice perché («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). Dopo un sync funziona allo stesso modo, e il sync successivo applica un aggiornamento di Moodle arrivato nel frattempo con le regole solite: sostituito se non l'avevi modificato, un conflitto se sì. Se nel frattempo Moodle l'ha ricaricato con lo stesso contenuto, torna seguito come la nuova copia; se Moodle l'ha tolto, torna come file tuo, non seguito. Su Windows Annulla non è ancora disponibile: rimetti il file dal Cestino («Ripristina») o usa «Scarica di nuovo».
 
 **«Scarica di nuovo»** toglie l'esclusione; il file arriva al sync successivo dove va adesso (il posto attuale su Moodle, con un numero se il nome è occupato). Se la tua copia è di nuovo al suo posto (lo stesso file, o esattamente il contenuto scaricato l'ultima volta), torna seguita e non si scarica nulla.
 
-Se BeepBar viene interrotto mentre sposta un file nel Cestino, all'avvio successivo guarda il disco: se il file è ancora al suo posto non è successo nulla; altrimenti l'esclusione viene completata, senza Annulla (rimetterlo tu è comunque riconosciuto).
+Sul Mac il file va nel Cestino con il suo nome e il suo posto, così «Ripristina» del Finder lo rimette lì. BeepBar controlla il file subito prima; una modifica fatta proprio nell'istante dello spostamento finisce nel Cestino con lui, recuperabile, mai cancellata.
+
+Se BeepBar viene interrotto mentre sposta un file nel Cestino, all'avvio successivo guarda il disco: se un file è ancora al suo posto (anche uno che un'app ha salvato di nuovo nel frattempo) non è successo nulla; altrimenti l'esclusione viene completata, senza Annulla (rimetterlo tu è comunque riconosciuto).
 
 ## 3. Conflitti
 

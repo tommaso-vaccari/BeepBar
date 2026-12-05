@@ -509,10 +509,10 @@ final class StatusItemController: NSObject {
         let window = makeWindow(content: BeepbarShellView(authentication: authentication, recordings: authentication.recordings, router: router))
         // SwiftUI bridges `.navigationTitle` to the window only once it has a change to apply (a
         // window that is not yet key keeps "Untitled"), so the first title is set here, the same
-        // one the shell computes. The app name is never the title: the page's is.
+        // one the shell computes. `NSWindow.title` stays \"BeepBar\" (the Dock menu lists it); the page's name is `pageTitle`.
         let page = ShellPage.shown(router.page, syncedCourseIDs: authentication.enabledCourseIDs, showsRecordings: authentication.recordings.isEnabled, lectureOwner: authentication.recordings.manualLessonOwner)
         let courseName: String? = if case .course(let id) = page { authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) } } else { nil }
-        window.title = ShellRouter.windowTitle(page: page, courseName: courseName, needsOnboarding: authentication.needsOnboarding)
+        window.setPageTitle(ShellRouter.windowTitle(page: page, courseName: courseName, needsOnboarding: authentication.needsOnboarding))
         return window
     }
 

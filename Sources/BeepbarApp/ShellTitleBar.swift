@@ -162,3 +162,45 @@ enum TrafficLights {
         }
     }
 }
+
+extension NSWindow {
+    /// What the Dock menu and the Window menu list every BeepBar window as: the app's name, never
+    /// the page or the lecture (`title` stays this). The page's own name lives in the custom title
+    /// bar, and here as the accessibility label, for VoiceOver and for tests.
+    nonisolated static let dockTitle = "BeepBar"
+
+    /// The page or lecture the window shows, whatever its `title` says.
+    @MainActor var pageTitle: String {
+        let label = accessibilityLabel() ?? ""
+        return label.isEmpty ? title : label
+    }
+
+    /// Fixes the title at the app's name and keeps the page's name as `pageTitle`.
+    @MainActor func setPageTitle(_ page: String) {
+        if title != Self.dockTitle { title = Self.dockTitle }
+        if accessibilityLabel() != page { setAccessibilityLabel(page) }
+    }
+}
+
+/// Replaces `.navigationTitle` for the main shell window: SwiftUI would write the page's name
+/// (or the course's, «NAML (055697 - NUMERICAL ANALYSIS …)») into `NSWindow.title`, which the Dock
+/// menu lists. The bar draws the visible title itself (`ShellTitleBlock`).
+struct WindowPageTitle: NSViewRepresentable {
+    let title: String
+
+    func makeNSView(context: Context) -> NSView { Anchor() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let anchor = view as? Anchor else { return }
+        anchor.page = title
+        anchor.window?.setPageTitle(title)
+    }
+
+    final class Anchor: NSView {
+        var page = ""
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.setPageTitle(page)
+        }
+    }
+}

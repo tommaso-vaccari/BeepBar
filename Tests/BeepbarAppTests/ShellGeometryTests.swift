@@ -33,7 +33,7 @@ extension ProbeHostedUI {
             try await requireSidebar(collapsed: false)
 
             shell.router.go(.news)
-            try await shell.settle { shell.window.title == "Novità" }
+            try await shell.settle { shell.window.pageTitle == "Novità" }
             #expect(shell.toggle == nil)
 
             func requireSidebar(collapsed: Bool) async throws {
@@ -205,13 +205,13 @@ extension ProbeHostedUI {
             #expect(onboarding.toolbar == nil)
             #expect(shell.split == nil, "onboarding shows no split view")
             shell.authentication.setNeedsOnboardingForTesting(false)
-            try await shell.settle { shell.window !== onboarding && shell.window.title == "Home" && shell.search?.placeholderString == "Cerca" && shell.split != nil }
+            try await shell.settle { shell.window !== onboarding && shell.window.pageTitle == "Home" && shell.search?.placeholderString == "Cerca" && shell.split != nil }
             #expect(shell.window !== onboarding, "Finish creates a separate main shell window")
             #expect(!onboarding.isVisible)
             #expect(shell.window.isVisible)
             #expect(shell.window.styleMask.contains(.resizable))
             try await Task.sleep(for: .milliseconds(150))
-            #expect(shell.window.title == "Home")
+            #expect(shell.window.pageTitle == "Home")
             #expect(!shell.window.subtitle.isEmpty, "Courses' subtitle")
             #expect(shell.toggle == nil, "no system sidebar toggle after onboarding either")
             #expect(shell.search?.placeholderString == "Cerca")
@@ -246,7 +246,7 @@ extension ProbeHostedUI {
             ]
             for (title, go) in pages {
                 go()
-                try await shell.settle { shell.window.title == title && shell.search != nil }
+                try await shell.settle { shell.window.pageTitle == title && shell.search != nil }
                 try await Task.sleep(for: .milliseconds(200))
                 shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
                 let search = try #require(shell.search, "\(title): the search collapsed at \(shell.window.frame.width) pt")
@@ -323,9 +323,9 @@ extension ProbeHostedUI {
             }
 
             func check(_ title: String, search prompt: String? = nil) async throws {
-                try await shell.settle { shell.window.title == title && shell.search?.placeholderString == prompt }
+                try await shell.settle { shell.window.pageTitle == title && shell.search?.placeholderString == prompt }
                 try await Task.sleep(for: .milliseconds(150))
-                #expect(shell.window.title == title)
+                #expect(shell.window.pageTitle == title)
                 #expect(shell.window.toolbar?.allowsUserCustomization == false)
                 #expect(shell.window.toolbar?.autosavesConfiguration == false)
                 let split = try #require(shell.split)
@@ -500,7 +500,7 @@ extension ProbeHostedUI {
             let key = try #require(RecmanCourseKey(course: course))
             shell.router.go(.course(course.id))
             try await shell.settle { shell.element(containing: "0 di 1000 fatte") != nil }
-            #expect(shell.window.title == CourseAbbreviation.make(course.displayName))
+            #expect(shell.window.pageTitle == CourseAbbreviation.make(course.displayName))
             #expect(shell.window.subtitle == course.displayName)
             #expect(shell.element(containing: "0 di 1000 fatte") != nil)
             let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)

@@ -212,7 +212,7 @@ struct BeepbarShellView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .modifier(ComponentMaterialsOverlayHost(scope: .page))
-        .navigationTitle(ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false))
+        .background { WindowPageTitle(title: ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false)).frame(width: 0, height: 0) }
         .modifier(ShellSubtitleModifier(subtitle: subtitle))
     }
 

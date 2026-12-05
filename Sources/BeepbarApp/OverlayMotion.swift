@@ -612,7 +612,9 @@ struct HeldPresence<Content: View, Held: View>: View {
     @State private var mounted = false
 
     var body: some View {
-        Group {
+        // Zero-size anchor: `onChange(initial:)` does not run on an empty Group (see OverlayHost).
+        ZStack {
+            Color.clear.frame(width: 0, height: 0).allowsHitTesting(false)
             if mounted {
                 let live = isPresented
                 let view: AnyView = {

@@ -381,9 +381,15 @@ enum RecordingPlayerError: Error {
         if view.superview !== host {
             window?.contentView = nil
             view.removeFromSuperview()
-            view.frame = host.bounds
-            view.autoresizingMask = [.width, .height]
+            // Pinned with constraints, not a frame: the host is still 0 x 0 on the first SwiftUI
+            // pass, and a zero frame plus autoresizing never recovers (AVKit's content view stayed
+            // 0 x 0 and the video was invisible under the controls). Removing the view from the
+            // host drops these constraints; `presentNativeVideo` restores the frame-based layout.
+            view.translatesAutoresizingMaskIntoConstraints = false
             host.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: host.leadingAnchor), view.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                view.topAnchor.constraint(equalTo: host.topAnchor), view.bottomAnchor.constraint(equalTo: host.bottomAnchor)])
         }
         if view.responds(to: NSSelectorFromString("setControlsStyle:")) { view.setValue(0, forKey: "controlsStyle") }
         window?.orderOut(nil)
@@ -397,6 +403,7 @@ enum RecordingPlayerError: Error {
         nativeVideoRequested = keepingNativeControls
         guard let view = playerView, let window else { return }
         view.removeFromSuperview()
+        view.translatesAutoresizingMaskIntoConstraints = true
         view.frame = NSRect(origin: .zero, size: window.contentLayoutRect.size)
         view.autoresizingMask = [.width, .height]
         window.contentView = view
@@ -886,6 +893,15 @@ enum RecordingPlayerError: Error {
         let announced = closingWindows.withLock { $0.remove(ObjectIdentifier(closing)) != nil }
         // Not the current window: `close()` already released it, or a Play replaced it.
         guard announced, closing === window else { return }
+        // Closing the standalone window (native controls, Picture in Picture, full screen) while
+        // the Lecture page is on screen hands the lecture back to the page and keeps playing,
+        // instead of stopping it and leaving the page with an empty video. The window object is
+        // kept (not released on close) and ordered out again by `attachInlineVideo`.
+        if prefersInlinePlayback, inlineHost?.window?.isVisible == true {
+            showNativeFullscreenControls()
+            returnToInlineVideo()
+            return
+        }
         checkpointIfMeaningful(.closed)
         stopPlayback()
         onClose?(recordingID)

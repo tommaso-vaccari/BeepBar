@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import QuickLook
 import BeepbarCore
@@ -55,9 +56,9 @@ struct CourseMaterialsScreen: View {
         #if DEBUG
         if let sampleState {
             CourseMaterialsSample.content(state: sampleState)
-        } else { CourseMaterialsContent(source: source, initiallyShowsExcluded: router.settingsExcludedCourseID == courseID) }
+        } else { CourseMaterialsContent(source: source, initiallyShowsExcluded: router.settingsExcludedCourseID == courseID, router: router) }
         #else
-        CourseMaterialsContent(source: source, initiallyShowsExcluded: router.settingsExcludedCourseID == courseID)
+        CourseMaterialsContent(source: source, initiallyShowsExcluded: router.settingsExcludedCourseID == courseID, router: router)
         #endif
     }
 
@@ -117,6 +118,8 @@ struct CourseMaterialsContent: View {
     var contextExampleID: String? = nil
     var quickLookExample = false
     var trashExample = false
+    /// The shell's router, for the Vista menu's Tutti / Nuovi / Tuoi (`materialsFilterCommand`). nil in fixtures.
+    var router: ShellRouter? = nil
     @State private var filter = "all"
     @State private var sort: CourseMaterialsModel.Sort = .name
     @State private var ascending = true
@@ -144,8 +147,9 @@ struct CourseMaterialsContent: View {
     init(source: CourseMaterialsSource, initialFilter: CourseMaterialsModel.Filter = .all,
          initiallyShowsExcluded: Bool = false, renameExampleID: String? = nil,
          contextExampleID: String? = nil, quickLookExample: Bool = false, trashExample: Bool = false,
-         actionsOwner: CourseMaterialsActions? = nil) {
+         actionsOwner: CourseMaterialsActions? = nil, router: ShellRouter? = nil) {
         self.source = source
+        self.router = router
         _actions = StateObject(wrappedValue: actionsOwner ?? CourseMaterialsActions())
         self.initialFilter = initialFilter
         self.initiallyShowsExcluded = initiallyShowsExcluded
@@ -271,7 +275,12 @@ struct CourseMaterialsContent: View {
         .onChange(of: initiallyShowsExcluded) { _, value in
             if value { showsExcluded = true }
         }
-        .onChange(of: filter) { _, _ in invalidateSelection() }
+        .onReceive(router?.$materialsFilterCommand.compactMap { $0 }.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { value in
+            router?.materialsFilterCommand = nil
+            filter = value
+            router?.materialsFilter = value
+        }
+        .onChange(of: filter) { _, new in invalidateSelection(); router?.materialsFilter = new }
         .onChange(of: sort) { _, _ in invalidateSelection() }
         .onChange(of: ascending) { _, _ in invalidateSelection() }
         .onChange(of: collapsed) { _, _ in invalidateSelection() }

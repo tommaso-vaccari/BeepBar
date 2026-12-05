@@ -388,7 +388,7 @@ nonisolated enum HomeFormat {
 
     /// «oggi 10:41», «ieri 18:20», else the day.
     static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let time = date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale).hour(.defaultDigits(amPM: .omitted)).minute())
+        let time = ClockText.time(date, calendar: calendar)
         if calendar.isDate(date, inSameDayAs: now) { return tr("oggi \(time)", "today \(time)") }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return tr("ieri \(time)", "yesterday \(time)") }
         return day(date)

@@ -279,7 +279,7 @@ struct OnboardingPresentation<Recordings: View>: View {
             Text(tr("Controlla i nuovi materiali in background, con la frequenza che scegli tu.", "It checks for new materials in the background, as often as you choose."))
             Text(tr("Nativo e leggero: vive nella barra dei menu, senza appesantire il Mac.", "Native and lightweight: it lives in the menu bar without slowing down your Mac."))
             Text(tr("Frequenza del controllo automatico e aggiornamenti dell'app: sempre modificabili da Impostazioni.", "How often to check automatically and app updates: you can change both any time in Settings."))
-            Text(tr("Se un file cambia sia sul tuo Mac sia su \(model.site.platformName), lo trovi in Attività, sotto Da risolvere: decidi tu quale versione tenere.", "If a file changes both on your Mac and on \(model.site.platformName), you'll find it under To resolve in Activity: you decide which version to keep."))
+            Text(tr("Se un file cambia sia sul tuo Mac sia su \(model.site.platformName), lo trovi in Novità, sotto Da risolvere: decidi tu quale versione tenere.", "If a file changes both on your Mac and on \(model.site.platformName), you'll find it under To Resolve in What’s New: you decide which version to keep."))
             ComponentButton(title: tr("Chiudi", "Close")) { showGuide = false }
         }.font(.system(size: OnboardingMetrics.paragraph))
             .padding(OnboardingMetrics.footerHorizontal).frame(width: OnboardingMetrics.paragraphWidth)

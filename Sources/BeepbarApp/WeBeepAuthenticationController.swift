@@ -137,7 +137,7 @@ enum AppSyncState: Equatable {
         case .syncing: tr("I file locali non vengono mai sovrascritti senza una scelta.", "Local files are never overwritten without your choice.")
         case .cancelling: tr("I file incompleti non verranno installati.", "Incomplete files won't be installed.")
         case .synced(let summary): summary.detail
-        case .conflicts(_, let summary): summary?.conflictDetail ?? tr("Scegli quale versione mantenere in Attività, sotto Da risolvere.", "Choose which version to keep under To resolve in Activity.")
+        case .conflicts(_, let summary): summary?.conflictDetail ?? tr("Scegli quale versione mantenere in Novità, sotto Da risolvere.", "Choose which version to keep under To Resolve in What’s New.")
         case .partial(let summary): summary.partialDetail
         case .failed(let failure): failure.detail
         case .recoveryBlocked: tr("Il recupero locale non è stato completato. Riprova dal menu o scegli un'altra cartella.", "Local recovery wasn't completed. Retry from the menu or choose another folder.")
@@ -235,7 +235,7 @@ struct SyncCompletionSummary: Codable, Equatable, Sendable {
         return parts.isEmpty ? tr("Nessuna novità", "Nothing new") : parts.joined(separator: " · ")
     }
 
-    var conflictDetail: String { detail + tr(" Apri Attività e scegli quale versione mantenere sotto Da risolvere.", " Open Activity and choose which version to keep under To resolve.") }
+    var conflictDetail: String { detail + tr(" Apri Novità e scegli quale versione mantenere sotto Da risolvere.", " Open What’s New and choose which version to keep under To Resolve.") }
     var partialDetail: String {
         let failedCourses = perCourse.filter { $0.courseFailure != nil }.count
         return SyncCopy.partialDetail(failedFiles: max(0, failures - failedCourses), failedCourses: failedCourses)
@@ -348,7 +348,7 @@ extension CourseSyncCount {
     var updatedLabel: String { updated == 1 ? tr("1 aggiornato", "1 updated") : tr("\(updated) aggiornati", "\(updated) updated") }
     var movedLabel: String { moved == 1 ? tr("1 spostato", "1 moved") : tr("\(moved) spostati", "\(moved) moved") }
     var keptInPlace: Int { movedItems.count - moved }
-    var keptInPlaceLabel: String { keptInPlace == 1 ? tr("1 da scegliere in Attività", "1 to decide in Activity") : tr("\(keptInPlace) da scegliere in Attività", "\(keptInPlace) to decide in Activity") }
+    var keptInPlaceLabel: String { keptInPlace == 1 ? tr("1 da scegliere in Novità", "1 to resolve in What’s New") : tr("\(keptInPlace) da scegliere in Novità", "\(keptInPlace) to resolve in What’s New") }
 }
 
 enum AccountState: Equatable {

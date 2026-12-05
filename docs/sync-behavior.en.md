@@ -1,6 +1,6 @@
 # Sync behavior
 
-This document describes what BeepBar does in every sync situation and what the user sees. It is the reference for development and code review: a PR that changes any of these behaviors updates this document (and the Italian version, [`sync-behavior.it.md`](sync-behavior.it.md)) in the same change.
+This specification describes BeepBar’s sync behavior and what the user sees. Update it in the same PR as any change to the behavior it defines.
 
 ## Guarantees
 
@@ -33,6 +33,8 @@ These hold in every case described below.
 | Material that cannot be downloaded (external file, link carrying credentials) | Does not download it | — |
 | **[unreleased]** On Windows, the file to update is marked read-only and you have not edited it | Replaces it, as on the Mac; the new copy is not read-only. A read-only file Moodle moves is moved with the attribute kept | "Updated" |
 | **[unreleased]** On Windows, the file to update is open in a program that blocks changes to it (Word, an antivirus, a sync client) | Leaves it alone and retries on the next sync | "Not updated", with the reason: the file is open in another program |
+
+**[unreleased]** On Windows, if a replacement is interrupted after the old copy is moved aside, recovery puts it back when its original path is free. If another file occupies the path and recovery cannot confirm the replacement finished, BeepBar keeps both copies and leaves recovery pending. After the replacement is committed, recovery leaves later deletions or changes at the original path alone.
 
 ## 2. Things you do on the Mac
 

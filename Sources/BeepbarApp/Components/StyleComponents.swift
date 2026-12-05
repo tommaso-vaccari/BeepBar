@@ -606,6 +606,7 @@ struct DoneCheckbox: View {
 struct CourseAbbreviationBadge: View {
     let text: String
     let hueIndex: Int
+    var accessibilityName: String? = nil
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -621,7 +622,8 @@ struct CourseAbbreviationBadge: View {
             .padding(.horizontal, ComponentMetrics.badge.horizontal)
             .frame(minWidth: ComponentMetrics.badge.width, minHeight: ComponentMetrics.badge.height)
             .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: ComponentMetrics.badge.radius, style: .continuous))
-            .accessibilityHidden(true)
+            .accessibilityLabel(accessibilityName ?? text)
+            .accessibilityHidden(accessibilityName == nil)
     }
 }
 
@@ -643,6 +645,7 @@ struct LessonRowModel: Identifiable, Equatable {
     /// disabled while a save of it is in flight (as the Recordings table's).
     var checkboxVisible = true
     var checkboxEnabled = true
+    var courseAccessibilityName: String? = nil
 }
 
 extension LessonRowModel {
@@ -691,7 +694,7 @@ struct LessonRow: View {
                 .disabled(!model.checkboxEnabled)
                 .opacity(model.checkboxVisible ? 1 : 0)
                 .accessibilityHidden(!model.checkboxVisible)
-            CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex)
+            CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex, accessibilityName: model.courseAccessibilityName)
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.title)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew && !model.isDone ? .bold : .medium))

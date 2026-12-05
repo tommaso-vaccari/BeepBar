@@ -64,7 +64,9 @@ nonisolated struct WatchlistLesson: Equatable, Identifiable {
             id: id, title: title.isEmpty ? tr("Lezione Webex", "Webex lesson") : title, subtitle: subtitle,
             courseAbbreviation: courseAbbreviation, hueIndex: hueIndex, isDone: isDone, isNew: isNew,
             progress: hasStarted ? fraction : nil, meta: WatchlistFormat.meta(self),
-            checkboxVisible: known, checkboxEnabled: known && canEdit)
+            checkboxVisible: known, checkboxEnabled: known && canEdit,
+            courseAccessibilityName: courseName.isEmpty || courseName == courseAbbreviation
+                ? courseAbbreviation : "\(courseAbbreviation), \(courseName)")
     }
 }
 

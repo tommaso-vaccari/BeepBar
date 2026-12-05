@@ -22,6 +22,10 @@ import BeepbarCore
     private var host: NSHostingView<MenuPanelView>?
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
+    /// Opening / closing motion state read by the view. Bumped on every opening and closing so a
+    /// stale delayed step (end of the entrance, end of the close) never acts on a newer state.
+    private let presentation = MenuPanelPresentation()
+    private var motionToken = 0
     /// The status item's button, set once by `StatusItemController`: the panel hangs under it.
     weak var button: NSStatusBarButton?
     private lazy var dispatch: @Sendable (MenuPanelAction) -> Void = Self.makeDispatcher { [weak self] action in
@@ -36,7 +40,7 @@ import BeepbarCore
 
     /// The status item's click: opens the panel, or closes it when it is open.
     func toggle() {
-        if isShown { close() } else { show() }
+        if isShown, !presentation.closing { close() } else { show() }
     }
 
     func show() {
@@ -44,29 +48,88 @@ import BeepbarCore
         authentication.refreshMenuPanel()
         let snapshot = authentication.menuBarSnapshot.panel
         let panel = panel ?? makePanel()
-        host?.rootView = MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button), artwork: authentication.courseArtwork)
+        let wasVisible = panel.isVisible && !presentation.closing
+        motionToken += 1
+        let token = motionToken
+        if !wasVisible { presentation.open() }
+        host?.rootView = makeView(snapshot)
         resize(panel, anchoredTo: button)
+        if !wasVisible { animateOpening(panel) }
         panel.orderFrontRegardless()
         panel.makeKey()
+        if !wasVisible {
+            // The entrance window closes after the last stagger (about 0.8 s), so cards that
+            // scroll in later do not animate.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(900))
+                if self?.motionToken == token { self?.presentation.endEntrance() }
+            }
+        }
         button?.highlight(true)
         authentication.isMenuPanelShown = true
         installMonitors(panel: panel, button: button)
     }
 
     func close() {
-        guard let panel, panel.isVisible else { return }
-        panel.orderOut(nil)
+        guard let panel, panel.isVisible, !presentation.closing else { return }
+        // State and monitors change at once; only the window's removal waits for `bb-panel-out`
+        // (0.14 s), so a click that follows already sees a closed panel.
         removeMonitors()
         button?.highlight(false)
         authentication.isMenuPanelShown = false
         authentication.clearMenuPanelUndo()
+        motionToken += 1
+        let token = motionToken
+        if Self.reduceMotion {
+            panel.orderOut(nil)
+            presentation.finishClose()
+            return
+        }
+        presentation.beginClose()
+        var frame = panel.frame
+        frame.origin.y += 4
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.14
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)
+            panel.animator().alphaValue = 0
+            panel.animator().setFrame(frame, display: true)
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self, self.motionToken == token else { return }
+            self.panel?.orderOut(nil)
+            self.panel?.alphaValue = 1
+            self.presentation.finishClose()
+        }
+    }
+
+    /// Whether the user asked for less motion; the panel then appears and disappears with no
+    /// scale or slide.
+    private static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// `bb-panel`: the window fades in over 0.28 s while sliding down 6 pt into place (the scale is
+    /// the view's, `PanelOpenEffect`). Reduce Motion keeps only a short fade.
+    private func animateOpening(_ panel: MenuPanelWindow) {
+        panel.alphaValue = 0
+        let final = panel.frame
+        if !Self.reduceMotion { panel.setFrame(final.offsetBy(dx: 0, dy: 6), display: false) }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.reduceMotion ? 0.12 : 0.28
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+            panel.animator().alphaValue = 1
+            if !Self.reduceMotion { panel.animator().setFrame(final, display: true) }
+        }
+    }
+
+    private func makeView(_ snapshot: MenuPanelSnapshot) -> MenuPanelView {
+        MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button), artwork: authentication.courseArtwork, presentation: presentation)
     }
 
     /// A new snapshot while the panel is open (`onMenuPanelChange`): the view is replaced, never
     /// observed, and the panel keeps its top edge under the icon.
     func update(_ snapshot: MenuPanelSnapshot) {
-        guard let panel, panel.isVisible else { return }
-        host?.rootView = MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button), artwork: authentication.courseArtwork)
+        guard let panel, panel.isVisible, !presentation.closing else { return }
+        host?.rootView = makeView(snapshot)
         resize(panel, anchoredTo: button)
     }
 
@@ -166,7 +229,7 @@ import BeepbarCore
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        let host = NSHostingView(rootView: MenuPanelView(snapshot: authentication.menuBarSnapshot.panel, dispatch: dispatch, artwork: authentication.courseArtwork))
+        let host = NSHostingView(rootView: makeView(authentication.menuBarSnapshot.panel))
         host.sizingOptions = [.intrinsicContentSize]
         panel.contentView = host
         self.panel = panel

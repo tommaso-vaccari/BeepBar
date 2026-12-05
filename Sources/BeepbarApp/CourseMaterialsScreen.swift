@@ -239,6 +239,9 @@ struct CourseMaterialsContent: View {
                     }.padding(.top, ComponentMaterialsMetrics.scrollTop)
                         .padding(.horizontal, ComponentMetrics.row.horizontal)
                         .padding(.bottom, ComponentMetrics.row.horizontal)
+                        // Empty space deselects. A background only receives taps the rows (which own a
+                        // contentShape and their own gestures) did not take, so a row click never deselects.
+                        .background { Color.clear.contentShape(Rectangle()).onTapGesture { actions.select(nil); focused = true } }
                 }
                 ForEach(source.excludedUpdates, id: \.remoteID) { update in
                     ComponentTableFooter(text: tr("«\(update.fileName)» (escluso) è stato aggiornato su WeBeep", "“\(update.fileName)” (excluded) was updated on WeBeep"))
@@ -252,7 +255,10 @@ struct CourseMaterialsContent: View {
                 }
             }
         }
-        .focusable().focused($focused)
+        // The mockup has no focus ring: a click inside the pane used to paint the system's thick blue ring around
+        // the whole surface. Keyboard handling (Return/Space/Esc/⌘Z), the focus state and the accessibility
+        // selected trait stay; the selected row's own highlight is the visible feedback.
+        .focusable().focusEffectDisabled().focused($focused)
         .onKeyPress(.return) {
             guard !renameFocused, let file = model.previewTarget(selection: actions.selection), canPerform(.rename, file) else { return .ignored }
             perform(.rename, file); return .handled

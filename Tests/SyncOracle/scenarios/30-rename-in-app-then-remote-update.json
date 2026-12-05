@@ -1,0 +1,49 @@
+{
+  "behavior": "1.1 Rename inside BeepBar; 1.3 the teacher updates it",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "fileAction": {
+        "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+        "to": "Appunti.pdf"
+      }
+    },
+    {
+      "sync": true
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v2"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

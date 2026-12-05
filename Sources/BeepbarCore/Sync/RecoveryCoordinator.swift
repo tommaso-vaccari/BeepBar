@@ -46,6 +46,12 @@ public actor RecoveryCoordinator {
             case .conflict: break
             }
         }
+        // Renames made from BeepBar (wave 5 sync rules §1.5). Settled from the disk without
+        // writing a file; a row that cannot be read stays for the next launch and is not
+        // reported, like the moves that follow Moodle.
+        try? await LocalMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
+        try? await ExclusionJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
+        try? await LayoutMoveRecovery.recoverAll(rootID: rootID, database: database, fileStore: fileStore)
         for move in try await database.pendingModuleMoves(rootID: rootID) {
             do {
                 if try await ModuleMoveRecovery.recover(move, database: database, fileStore: fileStore) {
@@ -63,6 +69,9 @@ public actor RecoveryCoordinator {
     private enum Outcome { case recovered, conflict, unresolved }
 
     private func recover(_ operation: PendingOperation) async throws -> Outcome {
+        // A replacement interrupted halfway (Windows only: no atomic exchange there) puts the
+        // user's copy back first, so the row reads as "not installed yet" below.
+        try await fileStore.restoreInterruptedReplacement(stagePath: operation.stagePath, destination: operation.destination)
         let stage = try await fileStore.stagedArtifact(at: operation.stagePath)
         let destination = try await fileStore.inspect(operation.destination, checksCancellation: false)
         let baseline = Baseline(remoteID: operation.remoteID, relativePath: operation.destination, sha256: operation.remoteSHA256, remoteRevision: operation.remoteRevision, courseID: operation.courseID, moduleID: operation.moduleID)

@@ -1,0 +1,299 @@
+{
+  "behavior": "3.2 Your place stays, your name is kept, edited files stay with the toggle off, your files never move; then back to Come su WeBeep",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 3,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Lab 1/Esercizi/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/Lab 1/Esercizi/b.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)"
+          },
+          {
+            "contents": "slides",
+            "path": "Analisi/Lezioni/Lezione 1.pdf",
+            "remoteID": "1:163:/:lezione 1.pdf",
+            "revision": "hash(slides)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/a.pdf": "a",
+          "Analisi/Lab 1/Esercizi/b.pdf": "b",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Lezione 1.pdf": "slides"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "moveTo Analisi/Lab 1/Esercizi/a.pdf Analisi/Mie",
+      "outcome": {
+        "path": "Analisi/Mie/a.pdf",
+        "result": "done",
+        "tracked": true
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Mie/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)",
+            "userPlacement": "placed"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/Lab 1/Esercizi/b.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)"
+          },
+          {
+            "contents": "slides",
+            "path": "Analisi/Lezioni/Lezione 1.pdf",
+            "remoteID": "1:163:/:lezione 1.pdf",
+            "revision": "hash(slides)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/b.pdf": "b",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Lezione 1.pdf": "slides",
+          "Analisi/Mie/": "",
+          "Analisi/Mie/a.pdf": "a"
+        }
+      },
+      "step": 2
+    },
+    {
+      "action": "rename Analisi/Lab 1/Esercizi/b.pdf Bi.pdf",
+      "outcome": {
+        "path": "Analisi/Lab 1/Esercizi/Bi.pdf",
+        "result": "done",
+        "tracked": true
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Mie/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)",
+            "userPlacement": "placed"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/Lab 1/Esercizi/Bi.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)",
+            "userPlacement": "renamed"
+          },
+          {
+            "contents": "slides",
+            "path": "Analisi/Lezioni/Lezione 1.pdf",
+            "remoteID": "1:163:/:lezione 1.pdf",
+            "revision": "hash(slides)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/Bi.pdf": "b",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Lezione 1.pdf": "slides",
+          "Analisi/Mie/": "",
+          "Analisi/Mie/a.pdf": "a"
+        }
+      },
+      "step": 3
+    },
+    {
+      "action": "organizeLayout 1 week",
+      "outcome": {
+        "datesDoNotSeparateWeeks": false,
+        "files": 1,
+        "keptEdited": 1,
+        "result": "applied",
+        "tracked": 3,
+        "waiting": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Mie/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)",
+            "userPlacement": "placed"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/2025-10-13 · week/Esercizi/Bi.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)",
+            "userPlacement": "renamed"
+          },
+          {
+            "contents": "slides",
+            "path": "Analisi/Lezioni/Lezione 1.pdf",
+            "remoteID": "1:163:/:lezione 1.pdf",
+            "revision": "hash(slides)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "layouts": {
+          "1": "week"
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/2025-10-13 · week/": "",
+          "Analisi/2025-10-13 · week/Esercizi/": "",
+          "Analisi/2025-10-13 · week/Esercizi/Bi.pdf": "b",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/mine.txt": "mine",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Lezione 1.pdf": "my slides",
+          "Analisi/Mie/": "",
+          "Analisi/Mie/a.pdf": "a"
+        }
+      },
+      "step": 5
+    },
+    {
+      "action": "organizeLayout 1 webeep",
+      "outcome": {
+        "datesDoNotSeparateWeeks": false,
+        "files": 1,
+        "keptEdited": 0,
+        "result": "applied",
+        "tracked": 3,
+        "waiting": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Mie/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)",
+            "userPlacement": "placed"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/Lab 1/Esercizi/Bi.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)",
+            "userPlacement": "renamed"
+          },
+          {
+            "contents": "slides",
+            "path": "Analisi/Lezioni/Lezione 1.pdf",
+            "remoteID": "1:163:/:lezione 1.pdf",
+            "revision": "hash(slides)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/Bi.pdf": "b",
+          "Analisi/Lab 1/Esercizi/mine.txt": "mine",
+          "Analisi/Lezioni/": "",
+          "Analisi/Lezioni/Lezione 1.pdf": "my slides",
+          "Analisi/Mie/": "",
+          "Analisi/Mie/a.pdf": "a"
+        }
+      },
+      "step": 6
+    }
+  ]
+}

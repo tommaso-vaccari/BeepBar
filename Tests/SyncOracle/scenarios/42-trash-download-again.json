@@ -1,0 +1,49 @@
+{
+  "behavior": "2.4 Scarica di nuovo, where the file belongs now",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "trash": "Analisi/Lab 1/Esercizi/notes.pdf"
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 2",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "downloadAgain": "Analisi/Lab 1/Esercizi/notes.pdf"
+    },
+    {
+      "sync": true
+    }
+  ]
+}

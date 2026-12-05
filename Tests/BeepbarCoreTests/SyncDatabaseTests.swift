@@ -165,6 +165,13 @@ struct SyncDatabaseTests {
         #expect(try await database.scope(rootID: otherRootID, courseID: 1)?.enabled == true)
     }
 
+    /// A write that meets another connection's write lock waits for it (the 5 s busy timeout)
+    /// instead of failing at once with SQLITE_BUSY. Without the timeout this fails with `.execution`.
+    ///
+    /// The lock is taken, held and committed on a dedicated OS thread, never on the Swift
+    /// cooperative pool: under a parallel suite the pool can stall for longer than the busy
+    /// timeout, and a COMMIT scheduled after `Task.sleep` arrived too late (#304). SQLite counts
+    /// its timeout in requested sleeps, not wall time, so a starved process alone cannot expire it.
     @Test func writeWaitsForABusyDatabaseInsteadOfFailingImmediately() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -174,13 +181,37 @@ struct SyncDatabaseTests {
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         let baseline = Baseline(remoteID: "file", relativePath: try RelativePath("Course/notes.txt"), sha256: "abc", remoteRevision: "1")
 
-        let writer = try RawSQLite(url: url)
-        try writer.execute("BEGIN IMMEDIATE")
-        let write = Task { try await database.upsertBaseline(rootID: rootID, baseline: baseline) }
-        try await Task.sleep(for: .milliseconds(300))
-        try writer.execute("COMMIT")
+        // One element when the lock is held, then the stream ends after COMMIT and close.
+        let (lockEvents, lockContinuation) = AsyncThrowingStream<Void, any Error>.makeStream()
+        let writeStarted = DispatchSemaphore(value: 0)
+        Thread {
+            do {
+                // Created here: `RawSQLite` is not Sendable, and it closes when this scope ends.
+                let writer = try RawSQLite(url: url)
+                try writer.execute("BEGIN IMMEDIATE")
+                lockContinuation.yield()
+                writeStarted.wait()
+                // Lets the write reach SQLite and start waiting; a late write still passes, just
+                // without proving the wait, so this hold never makes the test flaky.
+                Thread.sleep(forTimeInterval: 0.3)
+                try writer.execute("COMMIT")
+                lockContinuation.finish()
+            } catch {
+                lockContinuation.finish(throwing: error)
+            }
+        }.start()
+        var lock = lockEvents.makeAsyncIterator()
+        // The lock must be held before the write starts: `RawSQLite` has no busy timeout, so a
+        // write that got there first would make BEGIN IMMEDIATE fail instead of testing the wait.
+        _ = try #require(try await lock.next())
 
+        let write = Task {
+            writeStarted.signal()
+            try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        }
         try await write.value
+        // The raw connection must be committed and closed before `defer` removes the folder.
+        #expect(try await lock.next() == nil)
         #expect(try await database.baselines(rootID: rootID) == ["file": baseline])
     }
 

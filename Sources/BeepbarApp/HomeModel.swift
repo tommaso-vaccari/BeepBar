@@ -199,13 +199,13 @@ nonisolated struct HomeModel: Equatable {
             minutes += leftMinutes
             allLeft += left.map { HomeLessonRow(lesson: $0, link: course.link) }
             newFiles += course.newFiles.map { ($0, course.link) }
-            let files = course.newFiles.sorted { $0.when > $1.when }
+            let latestFile = course.newFiles.max { $0.when < $1.when }
             cards.append(HomeCard(
                 link: course.link, total: ordered.count, toWatch: left.count, hoursLeft: hours(fromMinutes: leftMinutes),
                 newLessons: left.filter(\.isNew).count, newFiles: course.newFiles.count,
                 histogram: ordered.map(\.progress), status: ProgressStatus.status(toWatch: left.count, total: ordered.count),
                 next: started ?? left.first, markTarget: left.last, hasLessons: !ordered.isEmpty,
-                needsPlaySignIn: course.needsPlaySignIn, lastFileName: files.first?.name))
+                needsPlaySignIn: course.needsPlaySignIn, lastFileName: latestFile?.name))
         }
         allLeft.sort { ($0.lesson.date, $0.lesson.number) > ($1.lesson.date, $1.lesson.number) }
         newFiles.sort { $0.file.when > $1.file.when }

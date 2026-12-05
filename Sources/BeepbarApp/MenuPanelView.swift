@@ -14,6 +14,7 @@ struct MenuPanelView: View {
     let dispatch: @Sendable (MenuPanelAction) -> Void
     /// The panel's cards scroll past this height, so twenty courses never outgrow the screen.
     var maxCardsHeight: CGFloat = 560
+    var artwork: CourseArtworkCache? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelMetrics.panel.gap) {
@@ -30,6 +31,7 @@ struct MenuPanelView: View {
             cards
             footer
         }
+        .environment(\.courseArtworkCache, artwork)
         .padding(PanelMetrics.panel.padding)
         .frame(width: PanelMetrics.panel.width)
         // `.lgm`: `--glass-menu` is 82% opaque (near white in light, graphite in dark) over the
@@ -112,7 +114,7 @@ struct MenuPanelView: View {
                             ForEach(snapshot.cards) { MenuPanelCardView(card: $0, grid: true, dispatch: dispatch) }
                         }
                     } else {
-                        VStack(spacing: PanelMetrics.cards.gap) {
+                        LazyVStack(spacing: PanelMetrics.cards.gap) {
                             ForEach(snapshot.cards) { MenuPanelCardView(card: $0, grid: false, dispatch: dispatch) }
                         }
                     }
@@ -163,7 +165,7 @@ struct MenuPanelCardView: View {
         HStack(spacing: PanelMetrics.cardHead.gap) {
             Button { dispatch(.openCourse(card.id)) } label: {
                 HStack(spacing: PanelMetrics.cardHead.gap) {
-                    CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, size: PanelMetrics.cardTile.width,
+                    CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, courseID: card.id, size: PanelMetrics.cardTile.width,
                                    cornerRadius: PanelMetrics.cardTile.radius, cornerCount: card.cornerCount)
                     VStack(alignment: .leading, spacing: PanelMetrics.cardName.gap) {
                         Text(card.title).font(.system(size: PanelMetrics.cardName.font, weight: .semibold))

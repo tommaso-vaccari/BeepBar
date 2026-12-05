@@ -1,5 +1,6 @@
 import BeepbarCore
 import SwiftUI
+import Combine
 
 /// What Home reads and does, as closures, so the same page runs on the live controllers and on
 /// the harness's sample (`HomeSample`, DEBUG) without a second view.
@@ -53,6 +54,7 @@ struct HomeScreen: View {
     var body: some View {
         HomeContent(authentication: authentication, recordings: authentication.recordings, watchProgress: authentication.recordings.watchProgress,
                     open: open, addLesson: addLesson, source: resolvedSource)
+            .environment(\.courseArtworkCache, authentication.courseArtwork)
     }
 }
 
@@ -107,6 +109,7 @@ struct HomeScreen: View {
         let added = authentication.lastSyncSummary.map { summary in
             (at: summary.completedAt, perCourse: Dictionary(summary.perCourse.map { ($0.courseID, $0.items) }, uniquingKeysWith: +))
         }
+        let byID = Dictionary(authentication.courses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return links.map { link in
             var input = HomeCourseInput(link: link)
             input.needsPlaySignIn = recordings.isEnabled && needsSignIn
@@ -117,7 +120,7 @@ struct HomeScreen: View {
                     HomeFile(id: "\(link.id)/\($0.id)", name: $0.name, courseID: link.id, when: added.at, isNew: true)
                 }
             }
-            guard recordings.isEnabled, let course = authentication.courses.first(where: { $0.id == link.id }) else { return input }
+            guard recordings.isEnabled, let course = byID[link.id] else { return input }
             // The archive's lessons and the ones added by Webex link to this course (#289) are
             // one list, as in the course page: counts, the next lesson and «Da guardare» include both.
             let archive = RecmanCourseKey(course: course).flatMap { recordings.listing(for: $0)?.recordings }
@@ -140,6 +143,27 @@ private struct HomeContent: View {
     let addLesson: (() -> Void)?
     let source: HomeSource
     @StateObject private var marks: HomeMarkCoordinator
+    @State private var revision = 0
+    private struct Inputs: Equatable {
+        let groups: ShellLiveState.GroupInputs
+        let revision: Int
+        let progress: Int
+        let live: [String: Double]
+        let canEdit: Bool
+        let pending: Int
+        let language: String
+    }
+    @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
+    private var model: HomeModel {
+#if DEBUG
+        if HomeSample.active != nil { return HomeModel.make(courses: source.courses(), toResolve: source.toResolve()) }
+#endif
+        return presentation.value(for: .init(groups: ShellLiveState.groupInputs(authentication), revision: revision,
+            progress: watchProgress.stateRevision, live: watchProgress.live, canEdit: recordings.canEditProgress,
+            pending: source.toResolve(), language: BeepbarStyle.locale.identifier)) { _ in
+            HomeModel.make(courses: source.courses(), toResolve: source.toResolve())
+        }
+    }
 
     init(authentication: WeBeepAuthenticationController, recordings: RecordingsController, watchProgress: RecordingsWatchProgressModel,
          open: @escaping (ShellRoute) -> Void, addLesson: (() -> Void)?, source: HomeSource) {
@@ -153,7 +177,7 @@ private struct HomeContent: View {
     }
 
     var body: some View {
-        let model = HomeModel.make(courses: source.courses(), toResolve: source.toResolve())
+        let model = model
         GeometryReader { proxy in
             let gap = ComponentMetrics.homeGap
             let columns = ComponentMetrics.homeColumns
@@ -169,6 +193,11 @@ private struct HomeContent: View {
                 }
             }
         }
+        .onReceive(recordings.$listings) { _ in revision &+= 1 }
+        .onReceive(recordings.$study) { _ in revision &+= 1 }
+        .onReceive(recordings.$manualLessons) { _ in revision &+= 1 }
+        .onReceive(recordings.$isEnabled) { _ in revision &+= 1 }
+        .onReceive(recordings.$access) { _ in revision &+= 1 }
         .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
         .overlay(alignment: .bottom) {
             if let mark = marks.last {
@@ -209,7 +238,7 @@ private struct HomeContent: View {
             let reserved = CGFloat(attention.count) * (ComponentMetrics.calm.height + ComponentMetrics.homeCardGap)
             let cardHeight = HomeCardLayout.height(available: proxy.size.height, reserved: reserved, count: model.cards.count)
             ScrollView {
-                VStack(spacing: ComponentMetrics.homeCardGap) {
+                LazyVStack(spacing: ComponentMetrics.homeCardGap) {
                     ForEach(attention, id: \.title) { row in
                         ComponentCalmRow(title: row.title, detail: row.detail, actionTitle: row.action) { open(HomeTarget.allCourses.route) }
                     }
@@ -407,7 +436,7 @@ private struct HomeCardView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            CourseTileIcon(abbreviation: card.link.abbreviation, hueIndex: card.link.hueIndex, size: ComponentMetrics.cardTile.width,
+            CourseTileIcon(abbreviation: card.link.abbreviation, hueIndex: card.link.hueIndex, courseID: card.link.id, size: ComponentMetrics.cardTile.width,
                            cornerRadius: ComponentMetrics.cardTile.radius)
             VStack(alignment: .leading, spacing: 1) {
                 Text(HomeFormat.courseTitle(card.link)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1)

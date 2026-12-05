@@ -145,7 +145,7 @@ struct WatchlistPane: View {
                         ForEach(model.sections) { section in
                             groupHeader(section)
                             ForEach(section.rows) { lesson in
-                                LessonRow(model: lesson.rowModel, isSelected: selection == lesson.id, isInWatchlist: true,
+                                LessonRow(model: model.rowModels[lesson.id] ?? lesson.rowModel, isSelected: selection == lesson.id, isInWatchlist: true,
                                           play: { actions.play(lesson.id) },
                                           toggleDone: { actions.toggleDone(lesson.id, !lesson.isDone) },
                                           toggleWatchlist: { actions.remove(lesson.id) })
@@ -273,6 +273,35 @@ private struct WatchlistLiveScreen: View {
     /// The date order: newest first until chosen otherwise, per page, as today's Date column.
     @State private var sort = WatchlistSort.default
 
+    @State private var contentRevision = 0
+    private struct ContentInputs: Equatable {
+        let groups: ShellLiveState.GroupInputs
+        let folders: [Int64: String]
+        let revision: Int
+        let language: String
+    }
+    private struct ContentProjection {
+        let courses: [RemoteCourseSummary]
+        let bookmarks: [RecordingsStudyState.Bookmark]
+        let toggleable: Set<String>
+        let listings: [RecmanCourseKey: RecordingsListing]
+        let numbers: [String: Int]
+        let links: [Int64: ShellCourseLink]
+        let byID: [String: RecordingsStudyState.Bookmark]
+        let isLoading: Bool
+    }
+    private struct ModelInputs: Equatable {
+        let content: ContentInputs
+        let progress: Int
+        let live: [String: Double]
+        let canEdit: Bool
+        let query: String
+        let sort: WatchlistSort
+        let collapsed: Set<String>
+    }
+    @State private var contentCache = DerivedValueCache<ContentInputs, ContentProjection>()
+    @State private var modelCache = DerivedValueCache<ModelInputs, WatchlistModel>()
+
     private var sidebar: RecmanCourseSidebar {
         sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders), compute: RecmanCourseSidebar.init)
     }
@@ -295,6 +324,7 @@ private struct WatchlistLiveScreen: View {
         Group {
             if showsBrowser { browser } else { RecordingsSignInPage(recordings: recordings) }
         }
+        .onReceive(recordings.objectWillChange) { _ in contentRevision &+= 1 }
         .onAppear {
             authentication.seedWatchSummariesIfNeeded()
             recordings.pageAppeared()
@@ -308,9 +338,47 @@ private struct WatchlistLiveScreen: View {
     }
 
     private var browser: some View {
+        let input = ContentInputs(groups: ShellLiveState.groupInputs(authentication), folders: authentication.courseFolders,
+            revision: contentRevision, language: BeepbarStyle.locale.identifier)
+        let projection = contentCache.value(for: input) { _ in makeContent() }
+        let courses = projection.courses
+        let bookmarks = projection.bookmarks
+        let listings = projection.listings
+        let toggleableLinkedIDs = projection.toggleable
+        return VStack(spacing: 0) {
+            banners(listings: Array(listings.values))
+            // Only the reader observes the progress model: a playing lecture's ~30 s tick redraws
+            // the rows through it, never the page (`WatchProgressReader`).
+            WatchProgressReader(recordings: recordings) { values in
+                let model = modelCache.value(for: ModelInputs(content: input, progress: values.stateRevision,
+                    live: values.live, canEdit: values.canEdit, query: query, sort: sort,
+                    collapsed: recordings.collapsedWatchlistSections)) { _ in
+                    let lessons = WatchlistMapping.lessons(
+                        bookmarks: bookmarks, manual: recordings.manualLessons, allCourses: authentication.courses,
+                        links: projection.links, syncedOrder: courses.map(\.id), numbers: projection.numbers,
+                        values: values, isNew: recordings.isNew)
+                    return WatchlistModel.make(lessons: lessons, query: query, sort: sort, collapsed: recordings.collapsedWatchlistSections)
+                }
+                WatchlistPane(
+                    model: model, canAdd: recordings.canAddManualLesson, addLesson: addLesson,
+                    refresh: { refresh(force: true) }, canRefresh: recordings.access == .ready && !projection.isLoading,
+                    isLoading: projection.isLoading,
+                    actions: actions(byID: projection.byID, toggleableLinkedIDs: toggleableLinkedIDs),
+                    sort: sort, setSort: { sort = $0 },
+                    toggleGroup: { WatchlistCollapse.toggle($0, in: &recordings.collapsedWatchlistSections, query: query) })
+                    .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
+                    .navigationSubtitle(model.subtitle)
+            }
+        }
+        .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }
+    }
+
+    /// Enrollment parsing, bookmark mapping and archive numbering happen only on input changes.
+    private func makeContent() -> ContentProjection {
         let courses = sidebar.courses
         let courseIDs = Set(courses.map(\.id))
-        let allLinks = ShellSidebarModel.groups(courses: ShellLiveState.courseNames(authentication), enabledIDs: Set(authentication.courses.map(\.id))).synced
+        let groups = ShellLiveState.groups(authentication)
+        let allLinks = groups.synced + groups.unsynced
         let bookmarks = recordings.study.watchlistEntries(manual: recordings.manualLessons, visibleCourseIDs: courseIDs,
                                                           fallbackCourseName: tr("Link Webex", "Webex link"), query: "")
         let toggleableLinkedIDs = Set(recordings.manualLessons.lessons.compactMap { lesson in
@@ -325,28 +393,10 @@ private struct WatchlistLiveScreen: View {
                 if let place = places[recording.id] { result[RecordingsStudyState.identity(recording)] = place }
             }
         }
-        return VStack(spacing: 0) {
-            banners(listings: Array(listings.values))
-            // Only the reader observes the progress model: a playing lecture's ~30 s tick redraws
-            // the rows through it, never the page (`WatchProgressReader`).
-            WatchProgressReader(recordings: recordings) { values in
-                let lessons = WatchlistMapping.lessons(
-                    bookmarks: bookmarks, manual: recordings.manualLessons, allCourses: authentication.courses,
-                    links: Dictionary(allLinks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
-                    syncedOrder: courses.map(\.id), numbers: numbers, values: values, isNew: recordings.isNew)
-                let model = WatchlistModel.make(lessons: lessons, query: query, sort: sort, collapsed: recordings.collapsedWatchlistSections)
-                WatchlistPane(
-                    model: model, canAdd: recordings.canAddManualLesson, addLesson: addLesson,
-                    refresh: { refresh(force: true) }, canRefresh: recordings.access == .ready && !listings.values.contains { $0.isLoading },
-                    isLoading: listings.values.contains { $0.isLoading },
-                    actions: actions(bookmarks: bookmarks, toggleableLinkedIDs: toggleableLinkedIDs),
-                    sort: sort, setSort: { sort = $0 },
-                    toggleGroup: { WatchlistCollapse.toggle($0, in: &recordings.collapsedWatchlistSections, query: query) })
-                    .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
-                    .navigationSubtitle(model.subtitle)
-            }
-        }
-        .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }
+        return ContentProjection(courses: courses, bookmarks: bookmarks, toggleable: toggleableLinkedIDs,
+            listings: listings, numbers: numbers, links: Dictionary(allLinks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            byID: Dictionary(bookmarks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            isLoading: listings.values.contains { $0.isLoading })
     }
 
     /// The slim banners above the pane, as today's: the sign-in strip over a saved Watchlist, the
@@ -367,8 +417,7 @@ private struct WatchlistLiveScreen: View {
         if let problem = recordings.openingProblem { RecordingsBanner(text: problem.message, systemImage: "play.slash") }
     }
 
-    private func actions(bookmarks: [RecordingsStudyState.Bookmark], toggleableLinkedIDs: Set<String>) -> WatchlistActions {
-        let byID = Dictionary(bookmarks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private func actions(byID: [String: RecordingsStudyState.Bookmark], toggleableLinkedIDs: Set<String>) -> WatchlistActions {
         return WatchlistActions(
             play: { id in
                 guard let bookmark = byID[id], recordings.access == .ready, !bookmark.unavailable else { return }

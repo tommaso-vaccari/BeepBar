@@ -90,8 +90,13 @@ enum CoursesTableModel {
     /// sync, which has not been synced yet: no signal in the summary tells the two apart, so
     /// it shows "up to date" until the next sync.
     nonisolated static func status(courseID: Int64, isEnabled: Bool, perCourse: [CourseSyncCount]?) -> CourseStatus {
-        guard isEnabled, let perCourse else { return .unknown }
-        guard let count = perCourse.first(where: { $0.courseID == courseID }) else { return .upToDate }
+        status(isEnabled: isEnabled, hasSummary: perCourse != nil, count: perCourse?.first { $0.courseID == courseID })
+    }
+
+    /// Table callers index a summary once, avoiding a scan of all courses for every row.
+    nonisolated static func status(isEnabled: Bool, hasSummary: Bool, count: CourseSyncCount?) -> CourseStatus {
+        guard isEnabled, hasSummary else { return .unknown }
+        guard let count else { return .upToDate }
         if count.courseFailure != nil { return .notSynced }
         if !count.failedItems.isEmpty { return .notUpdated(count.failedItems.count) }
         if count.added > 0 || count.updated > 0 || count.moved > 0 {

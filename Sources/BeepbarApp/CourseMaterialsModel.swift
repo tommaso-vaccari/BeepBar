@@ -108,8 +108,44 @@ nonisolated struct CourseMaterialsModel {
     var ascending = true
     var collapsed: Set<String> = ["Esami"]
 
-    var active: [CourseMaterialsFile] { files.filter { !$0.isExcluded } }
-    var excluded: [CourseMaterialsFile] { files.filter(\.isExcluded) }
+    init(files: [CourseMaterialsFile], syncedAt: Date? = nil, filter: Filter = .all,
+         sort: Sort = .name, ascending: Bool = true, collapsed: Set<String> = ["Esami"]) {
+        self.files = files; self.syncedAt = syncedAt; self.filter = filter
+        self.sort = sort; self.ascending = ascending; self.collapsed = collapsed
+    }
+
+    private let listingCache = DerivedValueCache<[CourseMaterialsFile], Listing>()
+    private let rowsCache = DerivedValueCache<RowInputs, [CourseMaterialsRow]>()
+    private struct Listing {
+        let active: [CourseMaterialsFile]
+        let excluded: [CourseMaterialsFile]
+        let folders: [String]
+    }
+    private struct RowInputs: Equatable {
+        let files: [CourseMaterialsFile]
+        let filter: Filter
+        let sort: Sort
+        let ascending: Bool
+        let collapsed: Set<String>
+    }
+    private var listing: Listing {
+        listingCache.value(for: files) { files in
+            var active: [CourseMaterialsFile] = [], excluded: [CourseMaterialsFile] = []
+            var folders = [""]
+            var seen: Set<String> = [""]
+            for file in files {
+                if file.isExcluded { excluded.append(file); continue }
+                active.append(file)
+                let folder = (file.path as NSString).deletingLastPathComponent
+                if seen.insert(folder).inserted { folders.append(folder) }
+            }
+            return Listing(active: active, excluded: excluded, folders: folders)
+        }
+    }
+    var active: [CourseMaterialsFile] { listing.active }
+    var excluded: [CourseMaterialsFile] { listing.excluded }
+    /// Shared by all rows; filtering out the current folder happens only when a menu opens.
+    var destinationFolders: [String] { listing.folders }
     var total: Int { active.count }
     var excludedLink: String? {
         guard !excluded.isEmpty else { return nil }
@@ -157,6 +193,12 @@ nonisolated struct CourseMaterialsModel {
     }
 
     var rows: [CourseMaterialsRow] {
+        rowsCache.value(for: RowInputs(files: files, filter: filter, sort: sort, ascending: ascending, collapsed: collapsed)) { _ in
+            makeRows()
+        }
+    }
+
+    private func makeRows() -> [CourseMaterialsRow] {
         let visible = matching
         func ordered(_ entries: [CourseMaterialsFile]) -> [CourseMaterialsFile] {
             entries.sorted { lhs, rhs in
@@ -170,18 +212,16 @@ nonisolated struct CourseMaterialsModel {
                 return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
             }
         }
-        func walk(_ prefix: String, depth: Int) -> [CourseMaterialsRow] {
-            let here = visible.filter { prefix.isEmpty || $0.path.hasPrefix(prefix + "/") }
+        func walk(_ prefix: String, depth: Int, entries: [CourseMaterialsFile]) -> [CourseMaterialsRow] {
             var folders: [String] = []
+            var children: [String: [CourseMaterialsFile]] = [:]
             var leaves: [CourseMaterialsFile] = []
-            for file in here {
+            for file in entries {
                 let rest = prefix.isEmpty ? file.path : String(file.path.dropFirst(prefix.count + 1))
-                if let slash = rest.firstIndex(of: "/") {
+                if let slash = rest.firstIndex(of: "/"), slash != rest.startIndex {
                     let folder = String(rest[..<slash])
-                    // A presentation fixture may contain a malformed leading separator. Keep
-                    // it a leaf rather than descending into the same empty prefix forever.
-                    if folder.isEmpty { leaves.append(file) }
-                    else if !folders.contains(folder) { folders.append(folder) }
+                    if children[folder] == nil { folders.append(folder) }
+                    children[folder, default: []].append(file)
                 } else { leaves.append(file) }
             }
             // Folder order follows the listing (the board uses Slide, Esercitazioni, Problem set).
@@ -189,13 +229,14 @@ nonisolated struct CourseMaterialsModel {
             var result: [CourseMaterialsRow] = []
             for folder in folders {
                 let path = prefix.isEmpty ? folder : prefix + "/" + folder
-                let count = here.filter { $0.path.hasPrefix(path + "/") }.count
+                let nested = children[folder] ?? []
+                let count = nested.count
                 result.append(CourseMaterialsRow(id: "folder:" + path, name: folder, depth: depth, count: count, file: nil))
-                if filter != .all || !collapsed.contains(path) { result += walk(path, depth: depth + 1) }
+                if filter != .all || !collapsed.contains(path) { result += walk(path, depth: depth + 1, entries: nested) }
             }
             result += ordered(leaves).map { CourseMaterialsRow(id: "file:" + $0.id, name: $0.name, depth: depth, count: 0, file: $0) }
             return result
         }
-        return walk("", depth: 0)
+        return walk("", depth: 0, entries: visible)
     }
 }

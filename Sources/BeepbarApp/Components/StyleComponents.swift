@@ -190,6 +190,8 @@ struct CourseTileIcon: View {
     let hueIndex: Int
     /// The course picture, or `nil` for the colour + abbreviation fallback.
     var image: Image? = nil
+    var courseID: Int64? = nil
+    @Environment(\.courseArtworkCache) private var artwork
     var size: CGFloat = 40
     var cornerRadius: CGFloat = BeepbarStyle.Radius.tile
     /// The grid card's `.nbg` count on the icon's corner; the list tile shows its count beside the name.
@@ -219,6 +221,11 @@ struct CourseTileIcon: View {
                         .foregroundStyle(hue.onSolid(for: scheme).color)
                         .lineLimit(1)
                         .fixedSize()
+                }
+            }
+            .overlay {
+                if let artwork, let courseID {
+                    CourseArtwork(cache: artwork, slot: artwork.slot(for: courseID)).clipShape(shape)
                 }
             }
             .overlay(alignment: .topTrailing) {

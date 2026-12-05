@@ -98,6 +98,7 @@ struct HomePage: View {
             UIBodyProbe.hit?("CourseSectionsDerived")
 #endif
             let perCourse = authentication.lastSyncSummary?.perCourse
+            let counts = Dictionary((perCourse ?? []).map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
             var result = CourseTableSections()
             for course in inputs.courses {
                 let folder = authentication.folder(for: course)
@@ -109,7 +110,7 @@ struct HomePage: View {
                     codeLine: CoursesTableModel.codeLine(of: course),
                     folder: folder,
                     isEnabled: enabled,
-                    status: CoursesTableModel.status(courseID: course.id, isEnabled: enabled, perCourse: perCourse)
+                    status: CoursesTableModel.status(isEnabled: enabled, hasSummary: perCourse != nil, count: counts[course.id])
                 )
                 if enabled { result.syncing.append(row) } else { result.notSyncing.append(row) }
             }

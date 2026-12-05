@@ -293,11 +293,10 @@ struct CourseLessonsScreen<Materials: View>: View {
                     ForEach(model.weeks) { week in
                         ComponentGroupHeader(title: week.title, note: week.note)
                             .contentShape(Rectangle())
-                            .contextMenu {
-                                Picker(tr("Ordina per data", "Sort by date"), selection: Binding(get: { currentSort(model) }, set: { sort = $0 })) {
-                                    Text(tr("Più recenti prima", "Newest first")).tag(CourseLessonSort.newestFirst)
-                                    Text(tr("Meno recenti prima", "Oldest first")).tag(CourseLessonSort.oldestFirst)
-                                }.pickerStyle(.inline)
+                            .dropdownContextMenu(heading: tr("Ordina per data", "Sort by date")) {
+                                let current = currentSort(model)
+                                return [ComponentMenu.Item(id: "newest", title: tr("Più recenti prima", "Newest first"), checked: current == .newestFirst, action: { sort = .newestFirst }),
+                                        ComponentMenu.Item(id: "oldest", title: tr("Meno recenti prima", "Oldest first"), checked: current == .oldestFirst, action: { sort = .oldestFirst })]
                             }
                         ForEach(week.rows) { row in
                             CourseLessonRow(model: row, isSelected: selection.contains(row.id),
@@ -309,8 +308,8 @@ struct CourseLessonsScreen<Materials: View>: View {
                                 // also toggle the selection a second time.
                                 .onTapGesture(count: 2) { source.play(row.id) }
                                 .onTapGesture { tap(row.id) }
-                                .contextMenu {
-                                    RecordingMenuItems(entries: source.menu(row.id), perform: { item in
+                                .dropdownContextMenu {
+                                    RecordingMenuItems.dropdownItems(source.menu(row.id), perform: { item in
                                         if item == .deleteLesson { deleting = source.recording(row.id) } else { source.perform(item, row.id) }
                                     })
                                 }

@@ -1,4 +1,5 @@
 import BeepbarCore
+import AppKit
 import SwiftUI
 
 // Motion of the overlays (docs/new-ui/design/app.css, section "Movimento": `.dd` menu-in, `.sheet`
@@ -441,6 +442,75 @@ private struct OptionalFocus: ViewModifier {
     let radius: CGFloat?
     func body(content: Content) -> some View {
         if let radius { content.componentFocus(radius) } else { content }
+    }
+}
+
+// MARK: - Right-click menus in the window
+
+/// Catches only a secondary click (or control-click) and passes every other event through to the
+/// SwiftUI content below, so an overlay of this view never blocks a left click or a drag. The callback
+/// follows the hard rule for AppKit callbacks: `rightMouseDown` is nonisolated, reads only the event
+/// and hops to the main actor before anything touches app state.
+private final class RightClickCatcherView: NSView {
+    nonisolated(unsafe) var onRightClick: (@MainActor @Sendable (CGPoint) -> Void)?
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let event = NSApp.currentEvent else { return nil }
+        switch event.type {
+        case .rightMouseDown: return super.hitTest(point)
+        case .leftMouseDown where event.modifierFlags.contains(.control): return super.hitTest(point)
+        default: return nil
+        }
+    }
+    nonisolated override func rightMouseDown(with event: NSEvent) {
+        let window = event.locationInWindow
+        nonisolated(unsafe) let view = self
+        Task { @MainActor in
+            guard let handler = view.onRightClick else { return }
+            handler(view.convert(window, from: nil))
+        }
+    }
+    override func mouseDown(with event: NSEvent) {
+        guard event.modifierFlags.contains(.control) else { return super.mouseDown(with: event) }
+        rightMouseDown(with: event)
+    }
+}
+
+private struct RightClickCatcher: NSViewRepresentable {
+    let action: @MainActor @Sendable (CGPoint) -> Void
+    func makeNSView(context: Context) -> NSView {
+        let view = RightClickCatcherView()
+        view.onRightClick = action
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) { (nsView as? RightClickCatcherView)?.onRightClick = action }
+}
+
+/// A right-click menu drawn as the mockup's `.dd` at the pointer, through the same `DropdownHost` as
+/// every other menu. `items` is read only while the menu is open.
+private struct ContextDropdown: ViewModifier {
+    var heading: String?
+    let items: () -> [ComponentMenu.Item]
+    @State private var point: CGPoint?
+    func body(content: Content) -> some View {
+        content
+            .overlay(RightClickCatcher { point = $0 })
+            .overlay(alignment: .topLeading) {
+                if let location = point {
+                    Color.clear.frame(width: 0, height: 0)
+                        .anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
+                            [DropdownRequest(anchor: anchor, heading: heading, items: items(), trailing: false, close: { point = nil })]
+                        }
+                        .padding(.leading, location.x).padding(.top, max(0, location.y - 4))
+                }
+            }
+    }
+}
+
+extension View {
+    /// Replaces `.contextMenu`: opens the `.dd` menu at the pointer on a secondary click.
+    func dropdownContextMenu(heading: String? = nil, items: @escaping () -> [ComponentMenu.Item]) -> some View {
+        modifier(ContextDropdown(heading: heading, items: items))
     }
 }
 

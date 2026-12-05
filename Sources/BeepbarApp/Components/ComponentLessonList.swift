@@ -56,6 +56,7 @@ struct CourseLessonRow: View {
                 Text(model.title)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew && !model.isDone ? .bold : .medium))
                     .foregroundStyle((model.isDone ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
+                    .animation(.easeOut(duration: 0.25), value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
                     .lineLimit(1)
                 Text(model.subtitle)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
@@ -87,6 +88,9 @@ struct CourseLessonRow: View {
             .padding(.trailing, 6)
             .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
             .opacity(showsActions ? 1 : 0)
+            // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
+            .offset(x: showsActions ? 0 : 6)
+            .animation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
             .allowsHitTesting(showsActions)
         }
         .contentShape(Rectangle())

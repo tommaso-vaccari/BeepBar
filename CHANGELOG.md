@@ -35,6 +35,7 @@
 
 ### Fixed
 
+- Home automatically loads recordings for synced courses when you open it.
 - Course pages remember the last selected lesson filter, “To do” or “All”, after navigation and restart.
 - The standalone lecture player shows playback and enhanced audio controls, with a button to reveal the native AVKit controls.
 - The course toolbar opens the displayed course's folder and lets you reopen Organize while its previous sheet closes. The course menu offers Stop Syncing, and unsynced courses show where to start syncing them.

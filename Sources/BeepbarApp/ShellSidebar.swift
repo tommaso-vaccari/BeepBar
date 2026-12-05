@@ -231,8 +231,9 @@ struct ShellSidebar: View {
             AccountFooter(authentication: authentication, recordings: recordings, router: router, openSettings: openSettings, requestSignOut: requestSignOut)
                 .padding(EdgeInsets(top: 0, leading: ShellMetrics.panelInset + ShellMetrics.panelPadding, bottom: ShellMetrics.panelInset + ShellMetrics.panelPadding, trailing: ShellMetrics.panelInset + ShellMetrics.panelPadding))
         }
-        // The board has no sidebar button: the Vista menu's «Mostra/Nascondi barra laterale»
-        // (⌃⌘S) collapses it.
+        // The sidebar button is drawn by the shell next to the traffic lights (the system's own is
+        // removed below, the title bar being custom); the Vista menu's «Mostra/Nascondi barra
+        // laterale» (⌃⌘S) does the same.
         .environment(\.courseArtworkCache, authentication.courseArtwork)
         .toolbar(removing: .sidebarToggle)
         .background { ShellSidebarPanel() }

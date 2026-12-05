@@ -691,9 +691,9 @@ enum RecordingPlayerError: Error {
         if isResuming { player.pause() }
         let shown = RecordingNowPlayingPolicy.resolved(metadata, fallbackTitle: title)
         nowPlayingMetadata = shown
-        // The title bar names the lecture and, under it, the course. The app itself stays
-        // "BeepBar" in the Dock and the app switcher: that is the app's name, not the lecture's.
-        window?.title = metadata == nil ? title : shown.title
+        // The Dock menu lists `NSWindow.title`, so it stays "BeepBar"; the lecture's name is the
+        // window's `pageTitle`, with the course under it as the subtitle.
+        window?.setPageTitle(metadata == nil ? title : shown.title)
         window?.subtitle = shown.courseName
         // Never awaited: the picture is fetched while the stream loads and shows when it lands.
         updateArtwork(shown.artworkURL)

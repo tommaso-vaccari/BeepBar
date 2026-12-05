@@ -70,7 +70,7 @@ struct RecordingPlayerControllerTests {
         let player = try #require(controller.player)
         let firstItem = try #require(player.currentItem)
         #expect(controller.isOpen)
-        #expect(window.title == "Lezione 1")
+        #expect(window.pageTitle == "Lezione 1")
         #expect(window.contentView is NSHostingView<LecturePlayerWindowContent>)
         #expect(Self.player(of: controller.playerView) === player)
         #expect(firstItem.preferredForwardBufferDuration == RecordingPlayerController.forwardBufferDuration)
@@ -80,7 +80,7 @@ struct RecordingPlayerControllerTests {
         #expect(controller.player === player)
         #expect(player.currentItem !== firstItem)
         #expect(player.currentItem != nil)
-        #expect(window.title == "Lezione 2")
+        #expect(window.pageTitle == "Lezione 2")
         controller.close()
     }
 

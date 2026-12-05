@@ -804,19 +804,8 @@ final class ConfigurationWindow: NSWindow {
     /// container is made as tall as the board's `.tbar` so the buttons stay inside their parent
     /// (outside it they would not be clickable). Skipped in full screen, where the lights are hidden.
     func placeTrafficLights() {
-        guard !styleMask.contains(.fullScreen),
-              let close = standardWindowButton(.closeButton),
-              let bar = close.superview, let container = bar.superview, let frameView = container.superview else { return }
-        let height = ShellTitleBarMetrics.height
-        let wanted = NSRect(x: 0, y: frameView.bounds.height - height, width: frameView.bounds.width, height: height)
-        if container.frame != wanted { container.frame = wanted }
-        if bar.frame != container.bounds { bar.frame = container.bounds }
-        for (index, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {
-            guard let button = standardWindowButton(kind) else { continue }
-            let x = ShellTitleBarMetrics.lightsCentreX + CGFloat(index) * ShellTitleBarMetrics.lightsSpacing - button.frame.width / 2
-            let y = height - ShellTitleBarMetrics.lightsCentreY - button.frame.height / 2
-            if button.frame.origin != NSPoint(x: x, y: y) { button.setFrameOrigin(NSPoint(x: x, y: y)) }
-        }
+        TrafficLights.place(in: self, centre: CGPoint(x: ShellTitleBarMetrics.lightsCentreX, y: ShellTitleBarMetrics.lightsCentreY),
+                            barHeight: ShellTitleBarMetrics.height)
     }
 
     override func sendEvent(_ event: NSEvent) {

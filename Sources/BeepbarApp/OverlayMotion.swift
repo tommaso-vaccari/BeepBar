@@ -1,0 +1,349 @@
+import BeepbarCore
+import SwiftUI
+
+// Motion of the overlays (docs/new-ui/design/app.css, section "Movimento": `.dd` menu-in, `.sheet`
+// sheet-in/out, `.alert` alert-in/out, `.kbs` kbs-in, `.scrim` fade, `.toast` toast-a/out, `.obw`).
+// The mockup keeps a leaving overlay on screen in an intermediate state (`.sh-out`, `.toast.out`)
+// and removes it afterwards; `OverlayHost` does the same, so closing is never a cut. Nothing here
+// runs while nothing is presented: no timers, no repeating animation.
+
+/// The mockup's curves, exact, as SwiftUI timing curves.
+nonisolated enum OverlayCurve {
+    /// `--ease` `(.2,.8,.2,1)`.
+    static func ease(_ duration: Double) -> Animation { .timingCurve(0.2, 0.8, 0.2, 1, duration: duration) }
+    /// `--ease-in` `(.4,0,1,1)`.
+    static func easeIn(_ duration: Double) -> Animation { .timingCurve(0.4, 0, 1, 1, duration: duration) }
+    /// `--spring` `(.34,1.56,.64,1)`: a quick overshoot.
+    static func spring(_ duration: Double) -> Animation { .timingCurve(0.34, 1.56, 0.64, 1, duration: duration) }
+    /// `--spring-soft` `(.3,1.3,.5,1)`.
+    static func springSoft(_ duration: Double) -> Animation { .timingCurve(0.3, 1.3, 0.5, 1, duration: duration) }
+}
+
+/// Which mockup surface an overlay is. Each has its own entrance, exit and origin.
+nonisolated enum OverlayKind: Equatable {
+    /// `.sheet`: sheet-in .34 s ease (from -14 pt, scale .98), sheet-out .18 s ease-in.
+    case sheet
+    /// `.alert`: alert-in .32 s spring (scale .92), alertout .16 s ease-in (scale .96).
+    case alert
+    /// `.kbs`: kbs-in .3 s ease (from -6 pt, scale .97), pop-out .16 s ease-in.
+    case keys
+    /// `.setw`, `.obw`: pop .22 s ease (scale .97), obout .26 s ease-in (scale .96).
+    case window
+
+    /// opacity, vertical offset and scale before the entrance.
+    var entry: (opacity: Double, dy: CGFloat, scale: CGFloat) {
+        switch self {
+        case .sheet: (0, -14, 0.98)
+        case .alert: (0, 0, 0.92)
+        case .keys: (0, -6, 0.97)
+        case .window: (0, 0, 0.97)
+        }
+    }
+
+    /// opacity, vertical offset and scale at the end of the exit.
+    var exit: (opacity: Double, dy: CGFloat, scale: CGFloat) {
+        switch self {
+        case .sheet: (0, -10, 0.98)
+        case .alert: (0, 0, 0.96)
+        case .keys: (0, 0, 0.96)
+        case .window: (0, 0, 0.96)
+        }
+    }
+
+    var enterDuration: Double {
+        switch self {
+        case .sheet: 0.34
+        case .alert: 0.32
+        case .keys: 0.30
+        case .window: 0.22
+        }
+    }
+
+    var exitDuration: Double {
+        switch self {
+        case .sheet: 0.18
+        case .alert, .keys: 0.16
+        case .window: 0.26
+        }
+    }
+
+    var enterAnimation: Animation {
+        self == .alert ? OverlayCurve.spring(enterDuration) : OverlayCurve.ease(enterDuration)
+    }
+
+    var exitAnimation: Animation { OverlayCurve.easeIn(exitDuration) }
+}
+
+/// Where in the presentation an overlay is.
+nonisolated enum OverlayPhase: Equatable { case hidden, entering, shown, leaving }
+
+/// Keeps an overlay mounted through its exit and animates it in and out like the mockup's
+/// `.scrim` + `.sheet` / `.alert` / `.kbs`: a fade for the scrim, the kind's own pose for the panel.
+///
+/// `isPresented` is the truth; the host owns only the time between the truth changing and the
+/// panel being gone. A newer change cancels the older one (`generation`), so presenting again
+/// mid-exit reverses cleanly and a late timer never removes a panel that came back. With Reduce
+/// Motion the panel only fades, for 0.12 s.
+struct OverlayHost<Panel: View>: View {
+    let isPresented: Bool
+    var kind: OverlayKind
+    /// Distance of the panel's top from the host's top; nil centres it (`.alert`).
+    var top: CGFloat?
+    var scrim = true
+    var dismiss: () -> Void = {}
+    @ViewBuilder var panel: () -> Panel
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: OverlayPhase = .hidden
+    @State private var memory = Memory()
+
+    /// The last panel shown, drawn again during the exit when the caller has already cleared its
+    /// state. A class, written from `body` without invalidating anything.
+    final class Memory { var panel: AnyView?; var generation = 0 }
+
+    var body: some View {
+        Group {
+            if phase != .hidden {
+                stage
+            }
+        }
+        .onChange(of: isPresented, initial: true) { _, presented in update(presented) }
+    }
+
+    private var stage: some View {
+        let live = isPresented
+        let content: AnyView
+        if live {
+            content = AnyView(panel())
+            memory.panel = content
+        } else {
+            content = memory.panel ?? AnyView(EmptyView())
+        }
+        let shown = phase == .shown
+        let pose = phase == .leaving ? kind.exit : kind.entry
+        let visible = shown
+        return ZStack(alignment: top == nil ? .center : .top) {
+            if scrim {
+                SheetScrim()
+                    .opacity(visible ? 1 : 0)
+                    .onTapGesture { if phase == .shown { dismiss() } }
+            }
+            content
+                .opacity(visible ? 1 : pose.opacity)
+                .scaleEffect(reduceMotion || visible ? 1 : pose.scale, anchor: .top)
+                .offset(y: reduceMotion || visible ? 0 : pose.dy)
+                .padding(.top, top ?? 0)
+                .allowsHitTesting(phase == .shown)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: top == nil ? .center : .top)
+        .allowsHitTesting(phase != .leaving)
+    }
+
+    private func update(_ presented: Bool) {
+        memory.generation += 1
+        let generation = memory.generation
+        if presented {
+            if phase == .hidden || phase == .leaving {
+                if phase == .hidden { phase = .entering }
+                // One run-loop turn at the entry pose, so the first frame is the "from" keyframe.
+                Task { @MainActor in
+                    guard memory.generation == generation else { return }
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.12) : kind.enterAnimation) { phase = .shown }
+                }
+            }
+        } else if phase != .hidden {
+            let duration = reduceMotion ? 0.12 : kind.exitDuration
+            withAnimation(reduceMotion ? .easeOut(duration: duration) : kind.exitAnimation) { phase = .leaving }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(duration + 0.04))
+                guard memory.generation == generation else { return }
+                phase = .hidden
+                memory.panel = nil
+            }
+        }
+    }
+}
+
+/// Lets a sheet's own buttons close the overlay it is drawn in, where `@Environment(\.dismiss)`
+/// would do nothing (it only knows system presentations).
+private struct OverlayDismissKey: EnvironmentKey { static let defaultValue: (@MainActor () -> Void)? = nil }
+
+extension EnvironmentValues {
+    var overlayDismiss: (@MainActor () -> Void)? {
+        get { self[OverlayDismissKey.self] }
+        set { self[OverlayDismissKey.self] = newValue }
+    }
+}
+
+/// A drop-in for `@Environment(\.dismiss)`: closes the custom overlay when there is one, the
+/// system presentation otherwise. Use as `private let dismiss = SheetDismiss()` and call `dismiss()`.
+struct SheetDismiss: DynamicProperty {
+    @Environment(\.dismiss) private var system
+    @Environment(\.overlayDismiss) private var overlay
+    @MainActor func callAsFunction() { if let overlay { overlay() } else { system() } }
+}
+
+extension View {
+    /// A sheet drawn in this view over the mockup's scrim, replacing `.sheet(isPresented:)`.
+    /// `glass` wraps content that has no surface of its own in the 18 pt menu glass.
+    func overlaySheet<Content: View>(isPresented: Binding<Bool>, kind: OverlayKind = .sheet, top: CGFloat? = 60, glass: Bool = false,
+                                     @ViewBuilder content: @escaping () -> Content) -> some View {
+        overlay {
+            OverlayHost(isPresented: isPresented.wrappedValue, kind: kind, top: top, dismiss: { isPresented.wrappedValue = false }) {
+                Group {
+                    if glass { content().componentGlass(ComponentMetrics.sheet.radius, menu: true) } else { content() }
+                }
+                .environment(\.overlayDismiss) { isPresented.wrappedValue = false }
+                .accessibilityAddTraits(.isModal)
+            }
+        }
+    }
+
+    /// `.sheet(item:)` counterpart.
+    func overlaySheet<Item: Identifiable, Content: View>(item: Binding<Item?>, kind: OverlayKind = .sheet, top: CGFloat? = 60, glass: Bool = false,
+                                                         @ViewBuilder content: @escaping (Item) -> Content) -> some View {
+        overlay {
+            OverlayHost(isPresented: item.wrappedValue != nil, kind: kind, top: top, dismiss: { item.wrappedValue = nil }) {
+                Group {
+                    if let value = item.wrappedValue {
+                        if glass { content(value).componentGlass(ComponentMetrics.sheet.radius, menu: true) } else { content(value) }
+                    }
+                }
+                .environment(\.overlayDismiss) { item.wrappedValue = nil }
+                .accessibilityAddTraits(.isModal)
+            }
+        }
+    }
+}
+
+// MARK: - Menus, toasts
+
+/// `.dd` `menu-in`: .18 s ease from opacity 0, scale .96, 3 pt up, origin at the top leading corner
+/// (the top trailing corner for `.cap .dd`). Played once when the menu appears; the exit is a cut,
+/// as in the mockup (menus have no out keyframes).
+struct MenuEntrance: ViewModifier {
+    var anchor: UnitPoint = .topLeading
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(entered ? 1 : 0)
+            .scaleEffect(reduceMotion || entered ? 1 : 0.96, anchor: anchor)
+            .offset(y: reduceMotion || entered ? 0 : -3)
+            .onAppear { withAnimation(OverlayCurve.ease(reduceMotion ? 0.12 : 0.18)) { entered = true } }
+    }
+}
+
+extension View {
+    func menuEntrance(anchor: UnitPoint = .topLeading) -> some View { modifier(MenuEntrance(anchor: anchor)) }
+}
+
+/// `.toast` `toast-a`/`toast-b` in (.38 s spring from 12 pt down, scale .94) and `toast-out`
+/// (.2 s ease-in, 8 pt down, scale .97). Drive it with `isShown` from the owner's state; the owner
+/// removes the toast after `OverlayToast.exitDuration`.
+struct ToastMotion: ViewModifier {
+    var isShown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(entered && isShown ? 1 : 0)
+            .scaleEffect(reduceMotion || (entered && isShown) ? 1 : (entered ? 0.97 : 0.94))
+            .offset(y: reduceMotion || (entered && isShown) ? 0 : (entered ? 8 : 12))
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : (isShown ? OverlayCurve.spring(0.38) : OverlayCurve.easeIn(0.2)), value: isShown)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : OverlayCurve.spring(0.38), value: entered)
+            .onAppear { entered = true }
+    }
+}
+
+nonisolated enum OverlayToast {
+    static let exitDuration = 0.2
+}
+
+extension View {
+    func toastMotion(isShown: Bool = true) -> some View { modifier(ToastMotion(isShown: isShown)) }
+}
+
+// MARK: - Entrances of rows inside an overlay
+
+/// A one-shot entrance played when the view first appears (the mockup's `animation ... both` with a
+/// `--i` stagger): `fadeUp` (`fade-up` .26-.3 s ease, 6 pt), `fadeIn` (.26 s ease-out), `flyIn`
+/// (`fly-in` .42 s ease from -56 pt, full opacity at 60 %), `slide` (`obin`/`step-in`, from `dx`).
+struct AppearMotion: ViewModifier {
+    enum Style { case fadeUp, fadeIn, flyIn, slide(CGFloat) }
+    let style: Style
+    var delay: Double = 0
+    var duration: Double = 0.26
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+
+    func body(content: Content) -> some View {
+        let from = pose
+        content
+            .opacity(entered || reduceMotion ? 1 : (flies ? 0 : from.opacity))
+            .offset(x: entered || reduceMotion ? 0 : from.dx, y: entered || reduceMotion ? 0 : from.dy)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(animation.delay(delay)) { entered = true }
+            }
+    }
+
+    private var flies: Bool { if case .flyIn = style { return true } else { return false } }
+
+    private var pose: (opacity: Double, dx: CGFloat, dy: CGFloat) {
+        switch style {
+        case .fadeUp: (0, 0, 6)
+        case .fadeIn: (0, 0, 0)
+        case .flyIn: (0, -56, 0)
+        case .slide(let dx): (0, dx, 0)
+        }
+    }
+
+    private var animation: Animation {
+        switch style {
+        case .fadeIn: .easeOut(duration: duration)
+        default: OverlayCurve.ease(duration)
+        }
+    }
+}
+
+extension View {
+    func appearMotion(_ style: AppearMotion.Style, delay: Double = 0, duration: Double = 0.26) -> some View {
+        modifier(AppearMotion(style: style, delay: delay, duration: duration))
+    }
+}
+
+// MARK: - Alerts
+
+extension View {
+    /// The mockup's `.alert` (300 pt glass dialog over the scrim, `alert-in` spring, `alertout`) in
+    /// place of a system `confirmationDialog`: icon, bold title, secondary message, a primary
+    /// (optionally destructive) button over «Annulla». Escape and a tap on the scrim cancel.
+    /// `cancel` runs for every dismissal that is not the confirmation.
+    func overlayAlert(isPresented: Binding<Bool>, title: String, message: String, symbol: String = "exclamationmark.triangle",
+                      confirmTitle: String, destructive: Bool = false, confirm: @escaping () -> Void,
+                      cancel: @escaping () -> Void = {}) -> some View {
+        overlay {
+            OverlayHost(isPresented: isPresented.wrappedValue, kind: .alert, top: nil,
+                        dismiss: { isPresented.wrappedValue = false; cancel() }) {
+                ComponentAlert(title: title, message: message) {
+                    Image(systemName: symbol).font(.system(size: 18))
+                        .foregroundStyle((destructive ? BeepbarStyle.Tokens.badInk : BeepbarStyle.Tokens.secondary).color)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background((destructive ? BeepbarStyle.Tokens.badBackground : BeepbarStyle.Tokens.fill).color)
+                } actions: {
+                    ComponentButton(title: confirmTitle, kind: destructive ? .destructive : .primary) {
+                        // Before clearing the binding: the caller's closure may read what it points at.
+                        confirm()
+                        isPresented.wrappedValue = false
+                    }.keyboardShortcut(.defaultAction)
+                    ComponentButton(title: tr("Annulla", "Cancel")) {
+                        isPresented.wrappedValue = false
+                        cancel()
+                    }.keyboardShortcut(.cancelAction)
+                }
+                .accessibilityAddTraits(.isModal)
+            }
+        }
+    }
+}

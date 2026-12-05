@@ -80,10 +80,13 @@ struct BeepbarShellView: View {
                     courses: authentication.courses, manual: recordings.manualLessons, owner: current.owner)))
             }
             .background { shortcuts }
-            .sheet(isPresented: $router.showsShortcuts) { ShortcutsSheet() }
-            .sheet(isPresented: $router.addingWebexLesson) { ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings) }
-            .sheet(item: Binding(get: { router.moduleFoldersCourseID.map(OrganizingCourse.init) }, set: { router.moduleFoldersCourseID = $0?.id })) {
+            // The ⌘/ sheet, «Aggiungi una lezione» and the module folders are drawn in the window over the
+            // mockup's scrim and animate in and out (`.kbs`, `.sheet`): see `OverlayHost`.
+            .overlaySheet(isPresented: $router.showsShortcuts, kind: .keys, top: 44) { ShortcutsSheet() }
+            .overlaySheet(isPresented: $router.addingWebexLesson) { ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings) }
+            .overlaySheet(item: Binding(get: { router.moduleFoldersCourseID.map(OrganizingCourse.init) }, set: { router.moduleFoldersCourseID = $0?.id })) {
                 CourseOrganizeSheet(authentication: authentication, courseID: $0.id)
+                    .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.sheet.radius, style: .continuous))
             }
             // Slice 3g: Organize, rename and unsync are drawn in the window, over the scrim, as
             // the boards draw them (`.sheet`/`.alert` at 60 pt from the top), not as system sheets.

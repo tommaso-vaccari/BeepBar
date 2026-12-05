@@ -143,8 +143,8 @@ struct OnboardingPresentation<Recordings: View>: View {
                 }
             }
         }
-        .sheet(isPresented: $showPrivacy) { privacyNotice }
-        .sheet(isPresented: $showGuide) { guide }
+        .overlaySheet(isPresented: $showPrivacy, top: nil, glass: true) { privacyNotice }
+        .overlaySheet(isPresented: $showGuide, top: nil, glass: true) { guide }
     }
 
     /// The privacy sheet resolves its own strings, so it must also receive language changes.

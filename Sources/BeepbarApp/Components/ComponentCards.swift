@@ -207,15 +207,36 @@ struct ComponentSteps: View {
         HStack(spacing: ComponentMetrics.steps.gap) {
             ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
                 HStack(spacing: 6) {
-                    Text("\(index + 1)")
-                        .font(.system(size: ComponentMetrics.step.font, weight: .bold))
-                        .frame(width: ComponentMetrics.step.width, height: ComponentMetrics.step.height)
-                        .foregroundStyle((index < current ? BeepbarStyle.Tokens.okInk : index == current ? BeepbarStyle.Tokens.onAccent : BeepbarStyle.Tokens.secondary).color)
-                        .background((index < current ? BeepbarStyle.Tokens.okBackground : index == current ? BeepbarStyle.Tokens.accent : BeepbarStyle.Tokens.fill2).color, in: Circle())
+                    ComponentStepDisc(number: index + 1, state: index < current ? .done : index == current ? .current : .todo)
                     Text(title).fontWeight(index == current ? .semibold : .regular)
                 }.foregroundStyle((index == current ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
             }
         }.font(.system(size: ComponentMetrics.steps.font)).padding(.bottom, 2)
+            // `.osteps span, .osteps i { transition: color .25s, background-color .25s }`
+            .animation(.easeOut(duration: 0.25), value: current)
+    }
+}
+
+/// One `.osteps i`: colours cross-fade over .25 s, and a step that becomes done pops from scale .6
+/// (`step-ok`, .36 s spring). Plays only when the state changes, never on first appearance.
+private struct ComponentStepDisc: View {
+    enum State { case todo, current, done }
+    let number: Int
+    let state: State
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @SwiftUI.State private var pop: CGFloat = 1
+    var body: some View {
+        Text("\(number)")
+            .font(.system(size: ComponentMetrics.step.font, weight: .bold))
+            .frame(width: ComponentMetrics.step.width, height: ComponentMetrics.step.height)
+            .foregroundStyle((state == .done ? BeepbarStyle.Tokens.okInk : state == .current ? BeepbarStyle.Tokens.onAccent : BeepbarStyle.Tokens.secondary).color)
+            .background((state == .done ? BeepbarStyle.Tokens.okBackground : state == .current ? BeepbarStyle.Tokens.accent : BeepbarStyle.Tokens.fill2).color, in: Circle())
+            .scaleEffect(pop)
+            .onChange(of: state) { _, new in
+                guard new == .done, !reduceMotion else { return }
+                pop = 0.6
+                withAnimation(OverlayCurve.spring(0.36)) { pop = 1 }
+            }
     }
 }
 

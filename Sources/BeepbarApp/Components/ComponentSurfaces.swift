@@ -290,10 +290,10 @@ struct ComponentKeySheet: View {
                 Image(systemName: "keyboard").frame(width: 18, height: 18)
                 Text(tr("Scorciatoie da tastiera", "Keyboard shortcuts")).font(.system(size: 17, weight: .bold))
                 Spacer()
-                IconButton(systemImage: "xmark", label: tr("Chiudi (esc)", "Close (esc)"), action: close)
+                IconButton(systemImage: "xmark", label: tr("Chiudi (esc)", "Close (esc)"), action: close).keyboardShortcut(.cancelAction)
             }
             HStack(alignment: .top, spacing: 20) {
-                ForEach(groups) { group in
+                ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(group.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.bottom, 4)
                         ForEach(group.rows) { row in
@@ -303,6 +303,8 @@ struct ComponentKeySheet: View {
                             }.font(.system(size: ComponentMetrics.keyRow.font)).frame(height: ComponentMetrics.keyRow.height)
                         }
                     }.frame(maxWidth: .infinity)
+                        // `.kbs .kg`: fade-up .3 s, the second group 40 ms and the third 80 ms later.
+                        .appearMotion(.fadeUp, delay: Double(groupIndex) * 0.04, duration: 0.3)
                 }
             }
         }.foregroundStyle(BeepbarStyle.Tokens.label.color)

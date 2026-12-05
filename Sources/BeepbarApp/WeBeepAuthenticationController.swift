@@ -491,7 +491,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // inputs even when the lines don't change).
     // The panel and the «Tocco» icon (`menuPanelInputs`, wave 4, issue #347) also read
     // remoteChanges, automaticSyncEnabled, automaticSyncInterval, menuPanelLayout, menuPanelUndo,
-    // panelLastSuccess (updated by syncState), panelNextAttempt (scheduler lifecycle), panelPolimiExpiration,
+    // panelLastSuccess (updated by syncState, cleared with rootURL),
+    // panelNextAttempt (scheduler lifecycle, cleared with rootURL), panelPolimiExpiration,
     // the sync progress (`progressAccepted` refreshes) and the Recordings switch and Polimi
     // session (`panelRecordingsEnabled`, `panelRecordingsNeedsSignIn`, fed from the Recordings
     // controller's publishers in `makeRecordings`); each of those has the same `didSet`. If you make
@@ -523,7 +524,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     /// How the cards show lessons. Chosen in Settings from slice 3h; read once at launch here.
     private(set) var menuPanelProgressStyle: MenuPanelProgressStyle = .histogram
-    /// Identity-scoped timing survives `.failed`, whose `lastSyncSummary` is nil (#347).
+    /// Account- and root-scoped timing survives `.failed`, whose `lastSyncSummary` is nil (#347).
     private var panelLastSuccess: Date?
     private var panelNextAttempt: Date? {
         didSet { if panelNextAttempt != oldValue { refreshMenuBarSnapshot() } }
@@ -696,7 +697,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var selectedSite: MoodleSite
     @Published private(set) var rootURL: URL? {
         didSet {
-            if rootURL != oldValue { clearTerminalRuns() }
+            if rootURL != oldValue {
+                clearTerminalRuns()
+                // A never-synced folder must not inherit the previous folder's success or retry
+                // while its persisted state is restored, or in later failed states (#347).
+                panelLastSuccess = nil
+                panelNextAttempt = nil
+            }
             refreshMenuBarSnapshot()
         }
     }
@@ -2015,14 +2022,19 @@ enum MaterialsRunEnd: Equatable, Sendable {
             failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(source.map { ($0.id, CourseAbbreviation.make($0.displayName)) }, uniquingKeysWith: { first, _ in first })),
             folder: rootURL.map(CoursesTableModel.displayPath(of:))
         ))
-        // A failure has no summary, but must not erase the last success or scheduled retry.
+        // The panel draws the subtitle, not `line`, which carries this text in the shared
+        // presentation. A new root must visibly say it has never been synced (#347).
+        if case .readyUnchecked = syncState, lastSync == nil, state == .ok || state == .norec {
+            presentation.subtitle = tr("Non ancora sincronizzato", "Not synced yet")
+        }
+        // A failure has no summary, but must not erase this root's last success or scheduled retry.
         // Keep this panel copy local: the shared toolbar presentation keeps its own layout (#347).
         if case .failed = syncState {
             var detail = presentation.subtitle
             if state != .webeep, let lastSync {
                 detail += tr(" · ultimo aggiornamento: \(lastSync)", " · last updated: \(lastSync)")
             }
-            if state != .incomplete, let retry {
+            if state != .incomplete, state != .offline, let retry {
                 detail += tr(" · riprovo alle \(time(retry))", " · retrying at \(time(retry))")
             }
             presentation.subtitle = detail

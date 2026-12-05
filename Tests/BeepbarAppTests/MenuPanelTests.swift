@@ -237,7 +237,7 @@ struct MenuPanelTests {
             controller.setSyncStateForTesting(.failed(failure))
             let panel = MenuPanelModel.make(controller.menuPanelInputs(now: now))
             #expect(panel.header.subtitle.contains(expectedTime))
-            #expect(panel.header.subtitle.contains("riprovo alle"))
+            #expect(panel.header.subtitle.contains("riprovo alle") == (failure != .connectivity))
             #expect(panel.polimiCountdown != nil)
         }
         controller.signOut()
@@ -249,6 +249,55 @@ struct MenuPanelTests {
         // would leak here even though login-required normally hides the retry (#347).
         controller.menuPanelStateOverride = .incomplete
         #expect(!controller.menuPanelInputs(now: now).presentation.subtitle.contains("riprovo alle"))
+    }
+
+    /// Switching from a successful root A to never-synced B must clear A's time, including
+    /// subsequent failed/offline subtitles. Removing the root timing reset leaks A's time (#347).
+    @Test func changingRootClearsPanelTiming() async throws {
+        let fixture = FileManager.default.temporaryDirectory.appending(path: "menu-panel-roots-\(UUID().uuidString)")
+        let folderA = fixture.appending(path: "A")
+        let folderB = fixture.appending(path: "B")
+        try FileManager.default.createDirectory(at: folderA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folderB, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        let database = try SyncDatabase(url: fixture.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: folderA.path)
+        let controller = WeBeepAuthenticationController(testRootURL: folderA, database: database, rootID: rootID,
+                                                       defaults: MemoryCountingDefaults.isolated())
+        controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
+        let now = ShellPreview.lastSync.completedAt.addingTimeInterval(60)
+        let previousTime = AccountPresentation.syncTimeText(ShellPreview.lastSync.completedAt, now: now, calendar: .current, locale: BeepbarStyle.locale)
+        #expect(MenuPanelModel.make(controller.menuPanelInputs(now: now)).header.subtitle.contains(previousTime))
+
+        await controller.useRootForTesting(folderB)
+        #expect(controller.rootURL == folderB.resolvingSymlinksInPath())
+        #expect(controller.syncState == .readyUnchecked)
+        controller.refreshMenuPanel()
+        #expect(controller.menuBarSnapshot.panel.header.subtitle == "Non ancora sincronizzato")
+        #expect(!controller.menuBarSnapshot.panel.header.subtitle.contains(previousTime))
+        for failure in [AppFailure.connectivity, .serviceUnavailable] {
+            controller.setSyncStateForTesting(.failed(failure))
+            let subtitle = MenuPanelModel.make(controller.menuPanelInputs(now: now)).header.subtitle
+            #expect(!subtitle.contains(previousTime))
+            #expect(!subtitle.contains("ultimo aggiornamento"))
+        }
+    }
+
+    /// Offline promises a retry on network return, even with an automatic attempt registered.
+    /// Removing the offline guard appends a second, scheduled retry promise (#347).
+    @Test func offlineSubtitleOmitsScheduledRetry() throws {
+        let controller = try makeController()
+        controller.setAutomaticSync(enabled: true, interval: 3_600)
+        controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
+        let now = ShellPreview.lastSync.completedAt.addingTimeInterval(60)
+        let previousTime = AccountPresentation.syncTimeText(ShellPreview.lastSync.completedAt, now: now, calendar: .current, locale: BeepbarStyle.locale)
+        controller.setSyncStateForTesting(.failed(.connectivity))
+        let subtitle = MenuPanelModel.make(controller.menuPanelInputs(now: now)).header.subtitle
+        #expect(subtitle == "riprovo appena torna la rete · ultimo aggiornamento: \(previousTime)")
+        #expect(!subtitle.contains("riprovo alle"))
+        controller.setSyncStateForTesting(.failed(.serviceUnavailable))
+        #expect(controller.menuPanelInputs(now: now).presentation.subtitle.contains("riprovo alle"), "the schedule is still known outside offline")
     }
 
     /// A manual run cannot postpone an already registered automatic attempt; turning automatic

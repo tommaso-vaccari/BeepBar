@@ -131,7 +131,7 @@ struct CourseLessonsScreen<Materials: View>: View {
             .onChange(of: selection.count) { router?.lessonSelectionCount = selection.count }
             .onChange(of: filter) { router?.lessonsShowAll = filter == .all }
             .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni", "Search lessons"), isShown: !_query.isShared))
-            .sheet(isPresented: $addingLesson) {
+            .overlaySheet(isPresented: $addingLesson, glass: true) {
                 AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
             }
             .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }

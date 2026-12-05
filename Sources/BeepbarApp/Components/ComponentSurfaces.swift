@@ -88,6 +88,8 @@ struct ComponentSettingsGroup<Content: View>: View {
                 .padding(.bottom, ComponentMetrics.settingsGroupTitle.bottom).accessibilityAddTraits(.isHeader)
             ComponentSurface(grouped: true) { VStack(spacing: 0) { content } }
         }
+        // `.setb .gt, .setb .grpbox`: rise .26 s ease (8 pt) whenever a tab brings its groups in.
+        .appearMotion(.rise)
     }
 }
 
@@ -292,10 +294,10 @@ struct ComponentKeySheet: View {
                 Image(systemName: "keyboard").frame(width: 18, height: 18)
                 Text(tr("Scorciatoie da tastiera", "Keyboard shortcuts")).font(.system(size: 17, weight: .bold))
                 Spacer()
-                IconButton(systemImage: "xmark", label: tr("Chiudi (esc)", "Close (esc)"), action: close)
+                IconButton(systemImage: "xmark", label: tr("Chiudi (esc)", "Close (esc)"), action: close).keyboardShortcut(.cancelAction)
             }
             HStack(alignment: .top, spacing: 20) {
-                ForEach(groups) { group in
+                ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(group.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.bottom, 4)
                         ForEach(group.rows) { row in
@@ -305,6 +307,8 @@ struct ComponentKeySheet: View {
                             }.font(.system(size: ComponentMetrics.keyRow.font)).frame(height: ComponentMetrics.keyRow.height)
                         }
                     }.frame(maxWidth: .infinity)
+                        // `.kbs .kg`: fade-up .3 s, the second group 40 ms and the third 80 ms later.
+                        .appearMotion(.fadeUp, delay: Double(groupIndex) * 0.04, duration: 0.3)
                 }
             }
         }.foregroundStyle(BeepbarStyle.Tokens.label.color)
@@ -338,25 +342,21 @@ extension View {
     }
 }
 
-/// A trigger that opens the mockup's `.dd` menu (`ComponentMenu`) instead of a native `Menu`
-/// (NSMenu chrome, system font and blue highlight differ from the mockup). Items are built when
-/// the menu opens, so a closed trigger costs nothing. Right-click context menus stay native.
+/// A trigger that opens the mockup's `.dd` menu. It is the one menu mechanism of the app: the in-window
+/// `ComponentDropdown` (drawn by `DropdownHost` above the window, with the mockup's `menu-in` entrance and
+/// no popover arrow), here with the `.btn` / `.icb` look of the trigger. Items are built when the menu
+/// opens, so a closed trigger costs nothing.
 struct ComponentMenuButton<Label: View>: View {
     let accessibilityLabel: String
     let items: () -> [ComponentMenu.Item]
     @ViewBuilder let label: () -> Label
     var buttonStyle: BeepbarButtonStyle? = nil
-    @State private var open = false
+    /// The menu's trailing edge lines up with the trigger's (`.cap .dd`); false opens it from the leading edge.
+    var trailing = true
     var body: some View {
-        Group {
-            if let buttonStyle {
-                Button { open.toggle() } label: { label() }.buttonStyle(buttonStyle)
-            } else {
-                Button { open.toggle() } label: { label() }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.icon.radius)
-            }
-        }
-        .popover(isPresented: $open) { ComponentMenu(items: items(), dismiss: { open = false }) }
-        .accessibilityLabel(accessibilityLabel)
+        ComponentDropdown(trailing: trailing, items: items, style: buttonStyle.map { AnyButtonStyle($0) } ?? AnyButtonStyle(ComponentPressStyle()),
+                          focusRadius: buttonStyle == nil ? ComponentMetrics.icon.radius : nil, label: label)
+            .accessibilityLabel(accessibilityLabel)
     }
 }
 

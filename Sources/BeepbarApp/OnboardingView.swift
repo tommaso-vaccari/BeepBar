@@ -84,12 +84,29 @@ struct OnboardingPresentation<Recordings: View>: View {
     @ViewBuilder var recordings: Recordings
     @State private var showPrivacy = false
     @State private var showGuide = false
+    /// +1 going forward, -1 going back: the step's blocks slide in from that side (`.obw.back`).
+    @State private var direction: CGFloat = 1
+    /// «Inizia a usare BeepBar» plays the window's exit (`obout`, .26 s) before it completes.
+    @State private var leaving = false
+
+    /// `.obb > *`: each block slides in (`obin` .38 s ease, 18 pt), the next one 50 ms later.
+    private func block(_ index: Int) -> AppearMotion { AppearMotion(style: .slide(18 * direction), delay: Double(index) * 0.05, duration: 0.38) }
 
     var body: some View {
+        presentationBody
+            .windowPopEntrance(leaving: leaving)
+            .onChange(of: model.step) { old, new in direction = new.rawValue >= old.rawValue ? 1 : -1 }
+    }
+
+    private var presentationBody: some View {
         ComponentOnboardingFrame {
-            if model.step == .folder { ComponentOnboardingFolder() }
-            else { ComponentBrandTile() }
+            Group {
+                if model.step == .folder { ComponentOnboardingFolder().modifier(block(0)) }
+                else { ComponentBrandTile().logoEntrance() }
+            }.id(model.step)
             Text(title)
+                .id(model.step)
+                .modifier(block(1))
                 .font(.system(size: OnboardingMetrics.title, weight: .bold))
                 .tracking(OnboardingMetrics.titleTracking)
                 .cssLineHeight(size: OnboardingMetrics.title)
@@ -100,6 +117,8 @@ struct OnboardingPresentation<Recordings: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .cssLineHeight(OnboardingMetrics.paragraphLineHeight, size: OnboardingMetrics.paragraph)
                 .frame(maxWidth: OnboardingMetrics.paragraphWidth)
+                .id(model.step)
+                .modifier(block(2))
             VStack(spacing: OnboardingMetrics.chooserGap) {
                 switch model.step {
                 case .welcome: siteChoices
@@ -107,6 +126,8 @@ struct OnboardingPresentation<Recordings: View>: View {
                 case .account: accountChoices
                 }
             }
+            .id(model.step)
+            .modifier(block(3))
         } footer: {
             VStack(spacing: OnboardingMetrics.chooserGap) {
                 HStack(spacing: OnboardingMetrics.chooserGap) {
@@ -125,7 +146,12 @@ struct OnboardingPresentation<Recordings: View>: View {
                         // Return must not bypass the account's sign-in action. Explicit completion
                         // rechecks the model at the point of action, including a root disappearing.
                         ComponentButton(title: tr("Inizia a usare BeepBar", "Start using BeepBar"), kind: .primary) {
-                            if model.canComplete { complete() }
+                            guard model.canComplete, !leaving else { return }
+                            leaving = true
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(260))
+                                if model.canComplete { complete() } else { leaving = false }
+                            }
                         }.disabled(!model.canComplete).accessibilityIdentifier("onboarding-complete")
                     }
                 }
@@ -143,8 +169,8 @@ struct OnboardingPresentation<Recordings: View>: View {
                 }
             }
         }
-        .sheet(isPresented: $showPrivacy) { privacyNotice }
-        .sheet(isPresented: $showGuide) { guide }
+        .overlaySheet(isPresented: $showPrivacy, top: nil, glass: true) { privacyNotice }
+        .overlaySheet(isPresented: $showGuide, top: nil, glass: true) { guide }
     }
 
     /// The privacy sheet resolves its own strings, so it must also receive language changes.

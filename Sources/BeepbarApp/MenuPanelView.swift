@@ -22,6 +22,10 @@ struct MenuPanelView: View {
                 ComponentPanelBanner(title: banner.title, detail: banner.subtitle, actionTitle: banner.button) { dispatch(banner.action) }
                     .accessibilityIdentifier("menu-panel-banner")
             }
+            if let countdown = snapshot.polimiCountdown {
+                Text(countdown).font(.caption).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .accessibilityIdentifier("menu-panel-polimi-countdown")
+            }
             labelRow
             cards
             footer

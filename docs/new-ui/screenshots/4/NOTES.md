@@ -38,14 +38,14 @@ Mark each row once the side-by-side capture has been compared with `docs/new-ui/
 | MenuPanelHidden | `--panel-progress=hidden` | No progress row and no files chip (as the prototype) | Style comes from the `menu-panel-progress.v1` default until the Settings control (slice 3h) exists |
 | MenuPanelSyncing | `--panel=syncing` | Ring icon with progress. «Ferma» button | No per-course progress line on the cards |
 | MenuPanelPending | `--panel=pending` | Amber banner «3 file da risolvere · Risolvi» opens To resolve. Remote changes are counted | The header icon is amber, because `ShellSyncPresentation` gives pending the warning tone (shared with the toolbar). The board shows it green |
-| MenuPanelIncomplete | `--panel=incomplete` | Banner with the failed course and «riprovo alle». Header keeps sync | «riprovo alle» exists only after a completed run (no stored last-attempt time, parity #15) |
+| MenuPanelIncomplete | `--panel=incomplete` | Banner with the failed course and «riprovo alle». Header keeps sync | Last success and the scheduler’s next-attempt estimate survive failures (parity #15); disabled schedules and macOS-chosen deferred retries have no known attempt time |
 | MenuPanelOffline | `--panel=offline` | Grey offline icon. Subtitle with the last sync | No dim on the status item |
 | MenuPanelNoFolder | `--panel=nofolder` | Banner «Scegli» opens Settings › General. Folder tile disabled without a root | — |
 | MenuPanelNoRec | `--panel=norec` | Cards show new files only: «Ultimo: …» line, «Mostra i N file nuovi» CTA, «Nessuna novità» / «Niente di nuovo» | — |
 | MenuPanelCaughtUp | `--panel=caughtup` | «Tutto fatto» in the label row. No files chips | — |
 | MenuPanelSaver | `--panel=saver` | Muted icon and pause subtitle | — |
-| MenuPanelPolimi | `--panel=polimi` | Banner «Accedi» starts the Polimi sign-in. Cards show «Accedi con Polimi per riprodurre» | No Polimi days-left line (parity #14, the session length is not known to the app) |
-| MenuPanelWebeep | `--panel=webeep` | Banner «Accedi» runs today's sign-in action | Subtitle has no last-sync time in failed states (`lastSyncSummary` is nil there) |
+| MenuPanelPolimi | `--panel=polimi` | Banner «Accedi» starts the Polimi sign-in. Cards show «Accedi con Polimi per riprodurre» | Live sessions show «Accesso Polimi scade tra N giorni» (parity #14), rounded up from the existing lifecycle expiry; hidden once expired |
+| MenuPanelWebeep | `--panel=webeep` | Banner «Accedi» runs today's sign-in action | Last-success time and next-attempt estimate survive failed states |
 | MenuPanel3 / MenuPanel5 | `--panel-courses=3` / `=5` | Card count and scroll | — |
 | MenuIcon | `--panel=icons` | idle, syncing (dot with the ring knocked out), attention (dot), offline (slash), paused (bars) | No dimming or spin animation on the status item |
 | AppPanelOpen | (real status item only) | Panel 6 pt under the icon, which sits 150 pt from the panel's right edge. Esc, an outside click and a click on the icon close it | Not capturable by the harness |
@@ -61,3 +61,11 @@ The classic menu is unchanged. It now opens on a right click or a Control-click.
 | Apri BeepBar | Footer |
 | Esci | Footer power tile, via `performMenuQuit` |
 | Recording Play | «Riprendi» CTA on the card |
+
+## Review corrections (4b9dff3, issue #347)
+
+- The borderless window's key/main getters are nonisolated, covered by the compile-time isolation guard.
+- Undo remains available after the final unfinished lecture is marked. A reversal waits for an in-flight save and retains its undo record until accepted; an identity reset refuses a suspended reversal.
+- Last-success/next-attempt estimates and Polimi expiry are held in memory and cleared with identity. A failed manual run does not postpone the registered automatic estimate; a disabled schedule or macOS-chosen deferred retry shows no invented time. Opening the panel does no session-file read. The countdown is an estimate: the server can expire access earlier.
+- Regression tests were added for these corrections, but were not compiled or executed, per the edit-only review request. Existing captures have not been regenerated or visually revalidated.
+- Independent static review completed; its findings about identity capture before Undo starts, scheduler lifecycle, and a saved session loaded before the owner is known were corrected and reviewed again. No builds, tests, app launches, commits or pushes were performed during these corrections.

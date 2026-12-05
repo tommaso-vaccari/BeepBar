@@ -193,6 +193,80 @@ struct MenuPanelTests {
         #expect(action == .openCourse(101), "no valid next lecture: the click opens the course")
     }
 
+    /// Completing the final lecture must leave Undo available in both layouts (#347).
+    /// Moving Undo back under `remaining > 0` removes the only way to reverse this mark.
+    @Test func lastLectureStillOffersUndo() {
+        let completed = course(summary: CourseWatchSummary(done: 1, total: 1, remainingMinutes: 0, unknownDurationCount: 0))
+        for layout in MenuPanelLayout.allCases {
+            let card = MenuPanelModel.card(completed, inputs: inputs(.caughtup, layout: layout, undo: 101))
+            #expect(card.mark == .undo(label: "Annulla l'ultima lezione segnata come fatta", action: .undoAttended(courseID: 101)))
+            #expect(MenuPanelModel.card(completed, inputs: inputs(.caughtup, layout: layout)).mark == nil)
+        }
+    }
+
+    /// The estimate rounds up at day boundaries, uses singular at one day, and never shows
+    /// an expired or missing session as live (#347). No global language switch is needed.
+    @Test func polimiCountdownThresholds() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        for (seconds, expected) in [(0.0, nil), (-1.0, nil), (1.0, "Accesso Polimi scade tra 1 giorno"),
+                                    (86_400.0, "Accesso Polimi scade tra 1 giorno"),
+                                    (86_401.0, "Accesso Polimi scade tra 2 giorni"),
+                                    (7 * 86_400.0, "Accesso Polimi scade tra 7 giorni"),
+                                    (10 * 86_400.0, "Accesso Polimi scade tra 10 giorni")] as [(Double, String?)] {
+            var input = inputs(.ok)
+            input.now = now
+            input.polimiExpiration = now.addingTimeInterval(seconds)
+            #expect(MenuPanelModel.make(input).polimiCountdown == expected)
+            input.state = .polimi
+            #expect(MenuPanelModel.make(input).polimiCountdown == nil, "server expiry overrides the estimate")
+        }
+        #expect(MenuPanelModel.polimiCountdown(expiration: nil, now: now) == nil)
+    }
+
+    /// A failed run keeps the prior success and retry in the drawn panel; sign-out clears both
+    /// timing and the cached session expiry, even without siteInfo ever being loaded (#347).
+    @Test func failureRetainsTimingAndSignOutClearsIdentity() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "menu-panel-\(UUID().uuidString)")
+        let controller = WeBeepAuthenticationController(testRootURL: root, deleteCredential: {}, defaults: MemoryCountingDefaults.isolated())
+        controller.setAutomaticSync(enabled: true, interval: 3_600)
+        controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
+        let now = ShellPreview.lastSync.completedAt.addingTimeInterval(60)
+        controller.setMenuPanelRecordingsForTesting(enabled: true, expiration: now.addingTimeInterval(7 * 86_400))
+        let expectedTime = AccountPresentation.syncTimeText(ShellPreview.lastSync.completedAt, now: now, calendar: .current, locale: BeepbarStyle.locale)
+        for failure in [AppFailure.connectivity, .serviceUnavailable, .authenticationExpired] {
+            controller.setSyncStateForTesting(.failed(failure))
+            let panel = MenuPanelModel.make(controller.menuPanelInputs(now: now))
+            #expect(panel.header.subtitle.contains(expectedTime))
+            #expect(panel.header.subtitle.contains("riprovo alle"))
+            #expect(panel.polimiCountdown != nil)
+        }
+        controller.signOut()
+        let cleared = controller.menuPanelInputs(now: now)
+        #expect(cleared.polimiExpiration == nil)
+        #expect(!cleared.presentation.subtitle.contains(expectedTime))
+        #expect(!cleared.presentation.subtitle.contains("riprovo alle"))
+        // Force the retry presentation without starting another run: stale cached scheduling
+        // would leak here even though login-required normally hides the retry (#347).
+        controller.menuPanelStateOverride = .incomplete
+        #expect(!controller.menuPanelInputs(now: now).presentation.subtitle.contains("riprovo alle"))
+    }
+
+    /// A manual run cannot postpone an already registered automatic attempt; turning automatic
+    /// sync off removes its estimate. Guards against deriving it from the last run (#347).
+    @Test func manualRunDoesNotRescheduleThePanelEstimate() throws {
+        let controller = try makeController()
+        controller.setAutomaticSync(enabled: true, interval: 3_600)
+        controller.menuPanelStateOverride = .incomplete
+        let before = controller.menuPanelInputs().presentation.subtitle.components(separatedBy: "riprovo alle ").last
+        #expect(controller.menuPanelInputs().presentation.subtitle.contains("riprovo alle"))
+        let futureRun = SyncCompletionSummary(completedAt: Date().addingTimeInterval(5 * 86_400), added: 0, updated: 0,
+                                              unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [])
+        controller.setSyncStateForTesting(.synced(futureRun))
+        #expect(controller.menuPanelInputs().presentation.subtitle.components(separatedBy: "riprovo alle ").last == before)
+        controller.setAutomaticSync(enabled: false)
+        #expect(!controller.menuPanelInputs().presentation.subtitle.contains("riprovo alle"))
+    }
+
     /// The label row: lessons and time, «Tutto fatto», or new files. Mutation: count done
     /// lessons, or claim «Tutto fatto» with no summary known.
     @Test func sectionDetailSumsTheCourses() {
@@ -372,7 +446,9 @@ struct MenuPanelTests {
     /// Compile-time guard, never run: what AppKit calls is callable from a nonisolated
     /// synchronous context. Marking any of these `@MainActor` (the issue #30 crash) makes this
     /// fail to compile.
-    nonisolated private static func appKitEntryPointsAreNonisolated(_ status: StatusItemController, _ panel: MenuPanelController, _ event: NSEvent) {
+    nonisolated private static func appKitEntryPointsAreNonisolated(_ status: StatusItemController, _ panel: MenuPanelController, _ event: NSEvent, _ window: MenuPanelWindow) {
+        _ = window.canBecomeKey
+        _ = window.canBecomeMain
         status.statusItemClicked(nil)
         _ = StatusItemController.isSecondaryClick(pressedButtons: 0, modifiers: [])
         _ = MenuBarIcon.image(for: .idle)

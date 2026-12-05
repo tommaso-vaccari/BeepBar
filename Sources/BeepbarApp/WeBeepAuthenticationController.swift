@@ -390,6 +390,8 @@ struct MenuBarSnapshot: Sendable {
 
 /// The lecture the panel's «In aula» just ticked, so its «Annulla» can untick it.
 struct MenuPanelUndo: Equatable {
+    /// A late accepted reversal must not clear a newer mark of the same lecture (#347).
+    let id = UUID()
     let courseID: Int64
     let recording: RecmanRecording
 }
@@ -489,6 +491,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // inputs even when the lines don't change).
     // The panel and the «Tocco» icon (`menuPanelInputs`, wave 4, issue #347) also read
     // remoteChanges, automaticSyncEnabled, automaticSyncInterval, menuPanelLayout, menuPanelUndo,
+    // panelLastSuccess (updated by syncState), panelNextAttempt (scheduler lifecycle), panelPolimiExpiration,
     // the sync progress (`progressAccepted` refreshes) and the Recordings switch and Polimi
     // session (`panelRecordingsEnabled`, `panelRecordingsNeedsSignIn`, fed from the Recordings
     // controller's publishers in `makeRecordings`); each of those has the same `didSet`. If you make
@@ -520,7 +523,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     /// How the cards show lessons. Chosen in Settings from slice 3h; read once at launch here.
     private(set) var menuPanelProgressStyle: MenuPanelProgressStyle = .histogram
-    /// The lecture the panel's «In aula» ticked, until the panel closes or «Annulla» unticks it.
+    /// Identity-scoped timing survives `.failed`, whose `lastSyncSummary` is nil (#347).
+    private var panelLastSuccess: Date?
+    private var panelNextAttempt: Date? {
+        didSet { if panelNextAttempt != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// Session expiry pushed by the existing Recordings lifecycle (#347).
+    private var panelPolimiExpiration: Date? {
+        didSet { if panelPolimiExpiration != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// The lecture «In aula» ticked, until panel close or an accepted reversal (#347).
     private var menuPanelUndo: MenuPanelUndo? {
         didSet { if menuPanelUndo != oldValue { refreshMenuBarSnapshot() } }
     }
@@ -669,7 +681,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var authenticationFeedback: BilingualText?
     @Published private(set) var status = tr("Avvio BeepBar…", "Starting BeepBar…")
     @Published private(set) var syncState: AppSyncState = .starting {
-        didSet { notificationGeneration += 1; refreshMenuBarSnapshot() }
+        didSet {
+            notificationGeneration += 1
+            // Update on state transitions, never on a panel open (#347).
+            if let summary = lastSyncSummary, summary.failures == 0 {
+                panelLastSuccess = summary.completedAt
+            }
+            refreshMenuBarSnapshot()
+        }
     }
     @Published private(set) var accountState: AccountState = .notConnected {
         didSet { refreshMenuBarSnapshot() }
@@ -777,7 +796,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // Only a controller that already exists can hold another account's session; one
             // created later checks the saved session's owner when it reads it.
             guard siteInfo?.userID != oldValue?.userID else { return }
-            if oldValue != nil { clearTerminalRuns() }
+            if oldValue != nil {
+                clearTerminalRuns()
+                clearPanelIdentity()
+            }
             // A recordings follow-up belongs to the account it started for (its owner namespace
             // and keys): another account, or none, stops it and publishes nothing.
             cancelRecordingsFollowUp()
@@ -1250,7 +1272,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     /// The Recordings switch and Polimi session as the controller's publishers would send them.
-    func setMenuPanelRecordingsForTesting(enabled: Bool, needsSignIn: Bool = false) {
+    func setMenuPanelRecordingsForTesting(enabled: Bool, needsSignIn: Bool = false, expiration: Date? = nil) {
+        panelPolimiExpiration = expiration
         panelRecordingsEnabled = enabled
         panelRecordingsNeedsSignIn = needsSignIn
     }
@@ -1683,6 +1706,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // Combine delivers on the setter's thread: the controller is `@MainActor`.
         recordingsPanelSubscriptions = [
             controller.$isEnabled.sink { [weak self] value in self?.panelRecordingsEnabled = value },
+            controller.$sessionExpiration.sink { [weak self] value in self?.panelPolimiExpiration = value },
             controller.$access.sink { [weak self] value in
                 self?.panelRecordingsNeedsSignIn = if case .needsSignIn = value { true } else { false }
             },
@@ -1977,12 +2001,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let progress = progressStore.progress
         let fraction: Double? = state == .syncing && progress.total > 0 ? Double(progress.completed) / Double(progress.total) : nil
         let time = { (date: Date) in AccountPresentation.syncTimeText(date, now: now, calendar: .current, locale: BeepbarStyle.locale) }
-        let retry = MenuPanelModel.nextAttempt(lastRun: summary?.completedAt, interval: automaticSyncInterval, automatic: automaticSyncEnabled, now: now)
-        var lastSync = summary.map { time($0.completedAt) }
+        let retry = panelNextAttempt.map { max($0, now) }
+        var lastSync = panelLastSuccess.map(time)
 #if DEBUG
         if menuPanelStateOverride != nil, lastSync == nil { lastSync = "10:42" }
 #endif
-        let presentation = ShellSyncPresentation.make(state, .init(
+        var presentation = ShellSyncPresentation.make(state, .init(
             lastSync: lastSync,
             newFiles: summary?.added ?? 0,
             pendingChoices: pending,
@@ -1991,12 +2015,25 @@ enum MaterialsRunEnd: Equatable, Sendable {
             failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(source.map { ($0.id, CourseAbbreviation.make($0.displayName)) }, uniquingKeysWith: { first, _ in first })),
             folder: rootURL.map(CoursesTableModel.displayPath(of:))
         ))
+        // A failure has no summary, but must not erase the last success or scheduled retry.
+        // Keep this panel copy local: the shared toolbar presentation keeps its own layout (#347).
+        if case .failed = syncState {
+            var detail = presentation.subtitle
+            if state != .webeep, let lastSync {
+                detail += tr(" · ultimo aggiornamento: \(lastSync)", " · last updated: \(lastSync)")
+            }
+            if state != .incomplete, let retry {
+                detail += tr(" · riprovo alle \(time(retry))", " · retrying at \(time(retry))")
+            }
+            presentation.subtitle = detail
+        }
         var inputs = MenuPanelInputs(
             state: state, presentation: presentation, syncFraction: fraction,
             menuAction: menuBarAction, menuActionTitle: menuBarActionTitle,
             canSynchronize: canSynchronize, hasRoot: rootURL != nil,
             layout: menuPanelLayout, progressStyle: menuPanelProgressStyle,
-            undoCourseID: menuPanelUndo?.courseID)
+            undoCourseID: menuPanelUndo?.courseID,
+            polimiExpiration: recordingsOn && !panelRecordingsNeedsSignIn ? panelPolimiExpiration : nil, now: now)
         guard includeCourses else { return inputs }
         let perCourse = Dictionary((summary?.perCourse ?? []).map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
         let links = ShellSidebarModel.groups(courses: source.map { (id: $0.id, name: $0.displayName) }, enabledIDs: enabledCourseIDs).synced
@@ -2019,6 +2056,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 latestFileName: counts?.items.last(where: { $0.kind == .added })?.name)
         }
         return inputs
+    }
+
+    /// None of the previous identity's timing, session or Undo may reach the next panel (#347).
+    private func clearPanelIdentity() {
+        panelLastSuccess = nil
+        panelNextAttempt = nil
+        panelPolimiExpiration = nil
+        menuPanelUndo = nil
     }
 
     /// The panel is opening: rebuild it from memory so «alle 10:42» and «riprovo alle» are
@@ -2081,7 +2126,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
               let recordings = controller.listing(for: key)?.recordings else { return false }
         let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
         guard let lecture = MenuPanelModel.attendedLecture(recordings, row: values.row(for:)) else { return false }
-        controller.setDone(lecture, true)
+        guard controller.setDone(lecture, true) else { return false }
         menuPanelUndo = MenuPanelUndo(courseID: courseID, recording: lecture)
         return true
     }
@@ -2089,8 +2134,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// «Annulla»: un-ticks the lecture «In aula» ticked, when it is still that course's.
     func undoAttendedFromMenuPanel(courseID: Int64) {
         guard let undo = menuPanelUndo, undo.courseID == courseID else { return }
-        menuPanelUndo = nil
-        recordingsStorage?.setDone(undo.recording, false)
+        guard let controller = recordingsStorage else { return }
+        let reversal = controller.undoDoneAfterPendingSave(undo.recording)
+        Task { @MainActor [weak self] in
+            let accepted = await reversal.value
+            // A refused reversal remains retryable; never clear a newer mark (#347).
+            if accepted, self?.menuPanelUndo == undo { self?.menuPanelUndo = nil }
+        }
     }
 
     /// The most recordings lines the menu shows: past ten courses the menu would outgrow its
@@ -2368,6 +2418,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// Results are keyed by reusable folder ID, so retiring an account must remove all its results.
     private func clearSavedSyncResults() {
+        clearPanelIdentity()
         lastSavedSummary = nil
         for key in operationDefaults.dictionaryRepresentation().keys where key.hasPrefix(Self.lastSuccessfulSummaryKey) || key.hasPrefix(Self.lastSuccessfulReconciliationKey) {
             operationDefaults.removeObject(forKey: key)
@@ -4034,9 +4085,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
             recoveryBlocked: recoveryBlocked
         )
         guard BackgroundSchedulePolicy.shouldSchedule(policy) else {
+            panelNextAttempt = nil
             BeepbarLog.scheduler.notice("Scheduler disabled enabled=\(configuration.enabled, privacy: .public) connected=\(configuration.connected, privacy: .public) root=\(configuration.rootConfigured, privacy: .public) courses=\(self.enabledCourseIDs.count, privacy: .public) recoveryBlocked=\(configuration.recoveryBlocked, privacy: .public)")
             return
         }
+        // A manual or failed run does not re-register this scheduler. Its next estimate
+        // belongs to registration/callback completion, never to the last run's end (#347).
+        panelNextAttempt = Date().addingTimeInterval(TimeInterval(automaticSyncInterval))
 #if DEBUG
         guard registersBackgroundActivity else { return }
 #endif
@@ -4049,6 +4104,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     completion(.finished)
                     return
                 }
+                self.panelNextAttempt = nil
                 BeepbarLog.scheduler.notice("Scheduler callback started")
                 let trace = PerformanceTrace.shared.begin("scheduler.callback", category: .scheduler)
                 defer { PerformanceTrace.shared.end("scheduler.callback", category: .scheduler, state: trace) }
@@ -4056,6 +4112,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let run = Task { @MainActor [weak self] in await self?.runAutomaticSync() ?? .finished }
                 self.schedulerCallbackTask = run
                 let outcome = await run.value
+                if self.schedulerRegistrationGeneration == registrationGeneration {
+                    // A deferred retry is chosen by macOS, so do not invent its time (#347).
+                    self.panelNextAttempt = outcome.isDeferred ? nil : Date().addingTimeInterval(TimeInterval(self.automaticSyncInterval))
+                }
                 if self.schedulerCallbackTask == run { self.schedulerCallbackTask = nil }
                 BeepbarLog.scheduler.notice("Scheduler callback completed outcome=\(outcome.diagnosticName, privacy: .public)")
                 completion(outcome.schedulerResult)

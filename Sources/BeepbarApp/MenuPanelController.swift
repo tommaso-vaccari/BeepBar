@@ -224,7 +224,8 @@ import BeepbarCore
 
 /// The panel's window: borderless and non-activating, like a menu, but able to become key so
 /// Esc and the keyboard reach its controls without bringing BeepBar's other windows forward.
+// AppKit reads these getters directly, outside a main-actor hop (#347, #30).
 final class MenuPanelWindow: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
+    nonisolated override var canBecomeKey: Bool { true }
+    nonisolated override var canBecomeMain: Bool { false }
 }

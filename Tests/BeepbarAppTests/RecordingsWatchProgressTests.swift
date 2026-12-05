@@ -957,6 +957,67 @@ struct RecordingsWatchProgressTests {
         controller.turnOff()
     }
 
+    /// The existing session lifecycle publishes the saved expiry and removes it immediately
+    /// on account change, before a stale asynchronous read can restore it (#347).
+    @Test func sessionCountdownClearsOnAccountChange() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        await controller.settleSessionFile()
+        await settle("session expiry published") { controller.sessionExpiration != nil }
+        world.owner = 7
+        controller.webBeepAccountChanged(to: 7)
+        #expect(controller.sessionExpiration == nil)
+        await drainTasks()
+        #expect(controller.sessionExpiration == nil, "old expiry cannot return after the account change")
+        controller.turnOff()
+    }
+
+    /// Undo clicked while the mark's save is suspended waits for publication, then saves the
+    /// reversal. Calling setDone(false) immediately would drop it as pending (#347).
+    @Test func panelUndoWaitsForSuspendedMarkSave() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let gate = FakeRecmanBrowser.Gate()
+        gates.after = gate
+        #expect(controller.setDone(recording("a"), true))
+        await settle("mark save suspended") { gate.isWaiting }
+        let reversal = controller.undoDoneAfterPendingSave(recording("a"))
+        var started = false
+        var accepted: Bool?
+        let undo = Task { @MainActor in
+            started = true
+            accepted = await reversal.value
+        }
+        await settle("Undo started") { started }
+        #expect(accepted == nil, "Undo must wait rather than be rejected")
+        gates.after = nil
+        gate.release()
+        await undo.value
+        await controller.settleWatchProgress()
+        #expect(accepted == true)
+        #expect(!controller.watchProgress.isCompleted(recording("a")))
+        #expect(try storedEntry("a")?.completed == nil)
+        controller.turnOff()
+    }
+
+    /// A suspended Undo belongs to its original identity; resetting during the save must not
+    /// enqueue the reversal against the new progress namespace (#347).
+    @Test func suspendedPanelUndoRejectsIdentityReset() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let gate = FakeRecmanBrowser.Gate()
+        gates.after = gate
+        controller.setDone(recording("a"), true)
+        await settle("mark save suspended") { gate.isWaiting }
+        let undo = controller.undoDoneAfterPendingSave(recording("a"))
+        // Reset before the reversal task even starts: ownership was captured at the click.
+        controller.turnOff()
+        gates.after = nil
+        gate.release()
+        #expect(await undo.value == false)
+        #expect(!controller.watchProgress.isPending(recording("a")))
+    }
+
     // MARK: Review fixes
 
     /// P1-a: a close at 95 % whose save failed, retried after the student ticked and then

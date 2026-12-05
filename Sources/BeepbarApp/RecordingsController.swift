@@ -208,9 +208,18 @@ struct RecordingsListing: Equatable {
     nonisolated static let studyDeletionPendingKey = "io.github.tvaccari.beepbar.study-deletion-pending.v1"
     @Published private(set) var sessionDeletionFailed = false
     private var sessionExpirationTask: Task<Void, Never>?
+    /// Existing lifecycle read, retained until its owner is known; never read by the panel (#347).
+    private var savedSessionExpiration: Date?
 
     @Published private(set) var isEnabled: Bool
-    @Published private(set) var access: RecordingsAccess
+    /// Pushed from the existing lifecycle read, never fetched by the panel (#347).
+    @Published private(set) var sessionExpiration: Date?
+    @Published private(set) var access: RecordingsAccess {
+        didSet {
+            if access == .ready { publishSessionExpiration() }
+            else { sessionExpiration = nil }
+        }
+    }
     /// How many course listings stay in memory (#100), the page's own included. The page's courses
     /// are pinned and never evicted, even past the bound, so reopening one stays immediate; the
     /// others (courses deselected since, bookmarked courses of other years) fill what is left and
@@ -1125,6 +1134,8 @@ struct RecordingsListing: Equatable {
     /// cost is one more "Accedi con Polimi" in that rare case. Nothing in memory, nothing done:
     /// the account becoming known at a normal launch stays free.
     func webBeepAccountChanged(to userID: Int) {
+        if sessionOwner != userID { sessionExpiration = nil }
+        else { publishSessionExpiration() }
         // Loading study data publishes the incoming account's manual progress into the same
         // model. Inspect the existing state first so that progress cannot invalidate the
         // session while its saved owner is still being read (#263).
@@ -2727,19 +2738,36 @@ struct RecordingsListing: Equatable {
     /// a failed save says so with the history banner and leaves the saved value. Un-ticking also
     /// forgets the crossing the playing session has seen, at once rather than at commit: a close
     /// queued behind the un-tick must already carry the reset session.
-    func setDone(_ recording: RecmanRecording, _ done: Bool) {
+    @discardableResult
+    func setDone(_ recording: RecmanRecording, _ done: Bool) -> Bool {
         // The key first: a recording without a valid course key can't be written, and must not
         // leave its checkbox pending forever. A manual lesson has none and is saved with the
         // lessons instead (`applyManualProgress`, which clears the pending state itself).
-        guard let owner = resumeOwner(), Self.courseKey(of: recording) != nil || ManualWebexLesson.isManual(recording) else { return }
+        guard let owner = resumeOwner(), Self.courseKey(of: recording) != nil || ManualWebexLesson.isManual(recording) else { return false }
         let identity = RecordingsStudyState.identity(recording)
-        guard !watchProgress.pending.contains(identity) else { return }
+        guard !watchProgress.pending.contains(identity) else { return false }
         if !done {
             sessions[recording.id]?.progress.resetCrossing()
             untickCounts[identity, default: 0] += 1
         }
         watchProgress.setPending(true, for: identity)
         enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0])
+        return true
+    }
+
+    /// Undo waits for the mark's durable save, otherwise setDone rejects a pending row (#347).
+    /// Capture the history as well as the owner: a sign-out and sign-in to the same account
+    /// while suspended must not apply the old panel's reversal to a new session.
+    func undoDoneAfterPendingSave(_ recording: RecmanRecording) -> Task<Bool, Never> {
+        let history = seenHistory
+        let owner = resumeOwner()
+        let previous = progressChain
+        // Capture at the click, before a Task can begin under a replacement identity (#347).
+        return Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, let owner, self.isCurrentIdentity(history, owner: owner) else { return false }
+            return self.setDone(recording, false)
+        }
     }
 
     /// One serial operation for the full course listing: one store transaction for every lecture
@@ -3965,6 +3993,7 @@ struct RecordingsListing: Equatable {
             return []
         }
         sessionOwner = snapshot.ownerUserID
+        publishSessionExpiration()
         legacyOwner = snapshot.ownerUserID
         // What the file says, unless the student has already changed it in this launch. An
         // address that isn't a Polimi one (a damaged or foreign file) is simply not an address.
@@ -4023,6 +4052,7 @@ struct RecordingsListing: Equatable {
             // The cycle's cached read now describes an older file.
             sessionLoad = nil
         case .unchanged:
+            publishSessionExpiration()
             retireCandidate(afterSavingFor: owner, epoch: epoch)
             if vault.epoch == epoch, defaults.bool(forKey: Self.sessionDiscardedKey) {
                 defaults.removeObject(forKey: Self.sessionDiscardedKey)
@@ -4037,6 +4067,16 @@ struct RecordingsListing: Equatable {
         }
     }
 
+    /// Reuse the lifecycle read when offline bootstrap finally learns the saved owner (#347).
+    /// Reading again here would add disk work to every browser opening.
+    private func publishSessionExpiration() {
+        guard isEnabled, access == .ready, let owner = sessionOwner, owner == ownerUserID() else {
+            sessionExpiration = nil
+            return
+        }
+        sessionExpiration = savedSessionExpiration
+    }
+
     private func scheduleSessionExpiration() {
         sessionExpirationTask?.cancel()
         let expiryRead = vault.expirationDate()
@@ -4044,6 +4084,12 @@ struct RecordingsListing: Equatable {
         sessionExpirationTask = Task { [weak self] in
             let expiry = await expiryRead.value
             guard let expiry, !Task.isCancelled else { return }
+            // The init also schedules expiry before the file's owner is validated. Only a
+            // lifecycle-validated session may publish its countdown to the panel (#347).
+            if let self, self.vault.epoch == epoch {
+                self.savedSessionExpiration = expiry
+                self.publishSessionExpiration()
+            }
             do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) }
             catch { return }
             guard let self, self.vault.epoch == epoch else { return }
@@ -4062,6 +4108,8 @@ struct RecordingsListing: Equatable {
     }
 
     private func discardSessionFile() {
+        savedSessionExpiration = nil
+        sessionExpiration = nil
         sessionExpirationTask?.cancel()
         defaults.set(true, forKey: Self.sessionDeletionPendingKey)
         defaults.set(true, forKey: Self.sessionDiscardedKey)

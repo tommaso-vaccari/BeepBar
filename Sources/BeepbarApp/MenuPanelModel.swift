@@ -123,6 +123,9 @@ struct MenuPanelInputs: Equatable, Sendable {
     var courses: [MenuPanelCourseInput] = []
     /// The course whose «In aula» can still be undone.
     var undoCourseID: Int64?
+    /// Supplied by the session lifecycle, never read from disk on panel opening (#347).
+    var polimiExpiration: Date?
+    var now: Date = Date()
 }
 
 /// The panel's header (`.hd`): the status icon, the title and subtitle, and one button.
@@ -225,6 +228,7 @@ struct MenuPanelSnapshot: Equatable, Sendable {
     var quitLabel: String
     /// The footer's folder tile works only with a courses folder.
     var canOpenFolder: Bool
+    var polimiCountdown: String? = nil
 
     /// The value before the first refresh; never shown (the init refreshes at once).
     static let empty = MenuPanelSnapshot(
@@ -257,8 +261,18 @@ enum MenuPanelModel {
             folderLabel: tr("Apri la cartella dei corsi (⇧⌘O)", "Open the courses folder (⇧⌘O)"),
             settingsLabel: tr("Impostazioni (⌘,)", "Settings (⌘,)"),
             quitLabel: tr("Esci da BeepBar (⌘Q)", "Quit BeepBar (⌘Q)"),
-            canOpenFolder: inputs.hasRoot
+            canOpenFolder: inputs.hasRoot,
+            polimiCountdown: inputs.state == .polimi || inputs.state == .norec ? nil : polimiCountdown(expiration: inputs.polimiExpiration, now: inputs.now)
         )
+    }
+
+    /// Estimated days left in the ten-day session; the server can expire it sooner (#347).
+    /// Round up so a live session with less than a day left never claims to be expired.
+    nonisolated static func polimiCountdown(expiration: Date?, now: Date) -> String? {
+        guard let expiration, expiration > now else { return nil }
+        let days = Int(ceil(min(RecordingsSessionStore.maximumAge, expiration.timeIntervalSince(now)) / 86_400))
+        return tr("Accesso Polimi scade tra \(italianCount(days, "giorno", "giorni"))",
+                  "Polimi sign-in expires in \(englishCount(days, "day", "days"))")
     }
 
     /// The header: the icon by the presentation's tone, and the button.
@@ -378,11 +392,12 @@ enum MenuPanelModel {
                            action: course.playTarget.map(MenuPanelAction.play) ?? .openCourse(course.id))
         }
         var mark: MenuPanelCard.Mark?
-        if remaining > 0, let key = course.key {
-            mark = inputs.undoCourseID == course.id
-                ? .undo(label: tr("Annulla l'ultima lezione segnata come fatta", "Undo the last lesson marked as done"), action: .undoAttended(courseID: course.id))
-                : .mark(label: tr("Seguita in aula: segna l'ultima lezione come fatta", "Attended in class: mark the latest lesson as done"),
-                        action: .markAttended(courseID: course.id, key: key))
+        // The last mark makes remaining zero; it must still be reversible (#347).
+        if inputs.undoCourseID == course.id {
+            mark = .undo(label: tr("Annulla l'ultima lezione segnata come fatta", "Undo the last lesson marked as done"), action: .undoAttended(courseID: course.id))
+        } else if remaining > 0, let key = course.key {
+            mark = .mark(label: tr("Seguita in aula: segna l'ultima lezione come fatta", "Attended in class: mark the latest lesson as done"),
+                         action: .markAttended(courseID: course.id, key: key))
         }
         return MenuPanelCard(
             id: course.id, abbreviation: course.abbreviation, name: course.name, hueIndex: course.hueIndex, meta: meta,

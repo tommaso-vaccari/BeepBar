@@ -270,13 +270,15 @@ struct LectureFullscreen<Video: View>: View {
                         .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)
                         .appearMotion(.slide(16), delay: 0.28, duration: 0.4)
                 }
+                // Full width, so the capped glass bar centres in the window: a VStack inside a
+                // top-leading ZStack otherwise shrinks to the bar's width and sits at the left.
                 VStack {
                     Spacer(minLength: 0)
                     LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
                                         done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility)
                         .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
                         .appearMotion(.rise, delay: 0.1, duration: 0.36)
-                }
+                }.frame(maxWidth: .infinity)
             }.foregroundStyle(ComponentTokens.white.color)
                 .appearMotion(.fadeIn, duration: 0.28)
         }
@@ -340,6 +342,9 @@ private struct LectureNativeFullscreen: View {
 /// intercepts its existing key, pinch and pan events before hit testing, as it always did.
 final class LectureFullscreenOverlay: NSHostingView<AnyView> {
     nonisolated(unsafe) var menuOpen = false
+    /// The fullscreen window may not be key right after the transition (observed in a synthetic
+    /// run); the first click on a control must act, not just focus the window.
+    nonisolated override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     nonisolated override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         let top = isFlipped ? local.y : bounds.height - local.y
@@ -435,5 +440,7 @@ extension RecordingPlayerController {
         overlay.autoresizingMask = [.width, .height]
         view.addSubview(overlay)
         lectureFullscreenOverlay = overlay
+        // Controls and key shortcuts need the key window; fullscreen can leave focus elsewhere.
+        window?.makeKey()
     }
 }

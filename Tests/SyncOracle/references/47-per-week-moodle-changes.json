@@ -126,7 +126,7 @@
         "conflicts": 0,
         "failedCourses": 0,
         "failures": 0,
-        "moved": 0,
+        "moved": 1,
         "preservedLocal": 0,
         "unchanged": 0,
         "updated": 0
@@ -147,8 +147,8 @@
           },
           {
             "contents": "slides",
-            "path": "Analisi/2025-10-06 · week/Lezione 1.pdf",
-            "remoteID": "1:163:/:lezione 1 bis.pdf",
+            "path": "Analisi/2025-10-06 · week/Lezione 1 bis.pdf",
+            "remoteID": "1:163:/:lezione 1.pdf",
             "revision": "hash(slides)"
           }
         ],
@@ -173,7 +173,7 @@
           "Analisi/2025-10-06 · week/": "",
           "Analisi/2025-10-06 · week/Esercizi/": "",
           "Analisi/2025-10-06 · week/Esercizi/a.pdf": "a",
-          "Analisi/2025-10-06 · week/Lezione 1.pdf": "slides",
+          "Analisi/2025-10-06 · week/Lezione 1 bis.pdf": "slides",
           "Analisi/2025-10-13 · week/": "",
           "Analisi/2025-10-13 · week/Esercizi/": "",
           "Analisi/2025-10-13 · week/Esercizi/b.pdf": "b"

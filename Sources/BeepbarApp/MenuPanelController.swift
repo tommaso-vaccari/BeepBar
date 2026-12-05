@@ -44,7 +44,7 @@ import BeepbarCore
         authentication.refreshMenuPanel()
         let snapshot = authentication.menuBarSnapshot.panel
         let panel = panel ?? makePanel()
-        host?.rootView = MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button))
+        host?.rootView = MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button), artwork: authentication.courseArtwork)
         resize(panel, anchoredTo: button)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -66,7 +66,7 @@ import BeepbarCore
     /// observed, and the panel keeps its top edge under the icon.
     func update(_ snapshot: MenuPanelSnapshot) {
         guard let panel, panel.isVisible else { return }
-        host?.rootView = MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button))
+        host?.rootView = MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button), artwork: authentication.courseArtwork)
         resize(panel, anchoredTo: button)
     }
 
@@ -166,7 +166,7 @@ import BeepbarCore
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        let host = NSHostingView(rootView: MenuPanelView(snapshot: authentication.menuBarSnapshot.panel, dispatch: dispatch))
+        let host = NSHostingView(rootView: MenuPanelView(snapshot: authentication.menuBarSnapshot.panel, dispatch: dispatch, artwork: authentication.courseArtwork))
         host.sizingOptions = [.intrinsicContentSize]
         panel.contentView = host
         self.panel = panel

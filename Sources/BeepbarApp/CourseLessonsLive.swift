@@ -78,17 +78,38 @@ struct CourseLessonsSnapshot {
             .searchable.first { $0.course.id == courseID }
     }
 
+    /// Reused by all menu rows. Building a dictionary or bookmark set per row made a closed
+    /// lesson menu proportional to the entire course, just like the materials hang (#335).
+    final class LookupCache {
+        struct Inputs: Equatable {
+            let archive: [RecmanRecording]
+            let manual: ManualWebexLessons
+            let bookmarks: [RecordingsStudyState.Bookmark]
+            let courseID: Int64
+        }
+        struct Value { let byID: [String: RecmanRecording]; let watchlisted: Set<String> }
+        let cache = DerivedValueCache<Inputs, Value>()
+        @MainActor func value(archive: [RecmanRecording], recordings: RecordingsController, courseID: Int64) -> Value {
+            cache.value(for: .init(archive: archive, manual: recordings.manualLessons,
+                bookmarks: recordings.study.bookmarks, courseID: courseID)) { input in
+                let linked = input.manual.recordings(courseID: courseID)
+                let byID = Dictionary((archive + linked).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let saved = Set(input.bookmarks.map(\.id) + input.manual.lessons.compactMap {
+                    $0.isWatchlisted && $0.courseID == courseID ? RecordingsStudyState.identity($0.recording) : nil
+                })
+                return Value(byID: byID, watchlisted: saved)
+            }
+        }
+    }
+
     static func source(authentication: WeBeepAuthenticationController, recordings: RecordingsController, courseID: Int64, name: String,
-                       key: RecmanCourseKey?, bulkCache: RecordingsPresentation.BulkActionCache) -> CourseLessonsSource {
-        var byID: [String: RecmanRecording] {
-            let archive = key.flatMap { recordings.listing(for: $0)?.recordings } ?? []
-            return Dictionary((archive + recordings.manualLessons.recordings(courseID: courseID)).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                       key: RecmanCourseKey?, bulkCache: RecordingsPresentation.BulkActionCache, lookupCache: LookupCache = LookupCache()) -> CourseLessonsSource {
+        func lookup() -> LookupCache.Value {
+            lookupCache.value(archive: key.flatMap { recordings.listing(for: $0)?.recordings } ?? [],
+                recordings: recordings, courseID: courseID)
         }
-        func watchlisted() -> Set<String> {
-            Set(recordings.study.bookmarks.map(\.id) + recordings.manualLessons.lessons.compactMap {
-                $0.isWatchlisted && $0.courseID == courseID ? RecordingsStudyState.identity($0.recording) : nil
-            })
-        }
+        var byID: [String: RecmanRecording] { lookup().byID }
+        func watchlisted() -> Set<String> { lookup().watchlisted }
         return CourseLessonsSource(
             snapshot: { query, observed in
                 let listing = key.flatMap { recordings.listing(for: $0) }

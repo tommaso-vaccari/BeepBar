@@ -48,6 +48,7 @@ struct CourseLessonsScreen<Materials: View>: View {
 
     @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     @State private var bulkCache = RecordingsPresentation.BulkActionCache()
+    @State private var lookupCache = CourseLessonsLive.LookupCache()
     @State private var filter: CourseLessonFilter = .todo
     /// The student's date order; nil is the filter's default (`CourseLessonSort`).
     @State private var sort: CourseLessonSort?
@@ -60,6 +61,30 @@ struct CourseLessonsScreen<Materials: View>: View {
     @State private var addingOwner: Int?
     @State private var deleting: RecmanRecording?
     @ShellSearchQuery private var query
+
+    @State private var contentRevision = 0
+    private struct SnapshotInputs: Equatable {
+        let groups: ShellLiveState.GroupInputs
+        let folders: [Int64: String]
+        let root: URL?
+        let courseID: Int64
+        let revision: Int
+        let progress: Int
+        let live: [String: Double]
+        let canEdit: Bool
+        let query: String
+        let language: String
+    }
+    private struct ModelInputs: Equatable {
+        let snapshot: SnapshotInputs
+        let filter: CourseLessonFilter
+        let sort: CourseLessonSort?
+        let pinned: Set<String>
+        let hue: Int
+        let zone: String
+    }
+    @State private var snapshotCache = DerivedValueCache<SnapshotInputs, CourseLessonsSnapshot>()
+    @State private var modelCache = DerivedValueCache<ModelInputs, CourseLessonsModel>()
 
     private var sidebar: RecmanCourseSidebar {
         sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders), compute: RecmanCourseSidebar.init)
@@ -77,7 +102,7 @@ struct CourseLessonsScreen<Materials: View>: View {
 
     private var source: CourseLessonsSource {
         if let sampleSource { return sampleSource }
-        return CourseLessonsLive.source(authentication: authentication, recordings: recordings, courseID: courseID, name: name, key: entry?.key, bulkCache: bulkCache)
+        return CourseLessonsLive.source(authentication: authentication, recordings: recordings, courseID: courseID, name: name, key: entry?.key, bulkCache: bulkCache, lookupCache: lookupCache)
     }
 
     var body: some View {
@@ -85,6 +110,8 @@ struct CourseLessonsScreen<Materials: View>: View {
         // a pending save redraws the page (progress, checkboxes locked during a save) without
         // every row observing the model (`WatchProgressReader`, #209).
         WatchProgressReader(recordings: recordings) { values in page(values) }
+            .onReceive(recordings.objectWillChange) { _ in contentRevision &+= 1 }
+            .environment(\.courseArtworkCache, authentication.courseArtwork)
             .onAppear {
                 authentication.seedWatchSummariesIfNeeded()
                 recordings.pageAppeared()
@@ -111,10 +138,16 @@ struct CourseLessonsScreen<Materials: View>: View {
 
     private func page(_ values: RecordingsPresentation.WatchValues) -> some View {
         let source = source
-        let snapshot = source.snapshot(query, values)
+        let snapshotInputs = SnapshotInputs(groups: ShellLiveState.groupInputs(authentication), folders: authentication.courseFolders,
+            root: authentication.rootURL, courseID: courseID, revision: contentRevision, progress: values.stateRevision,
+            live: values.live, canEdit: values.canEdit, query: query, language: BeepbarStyle.locale.identifier)
+        let snapshot = snapshotCache.value(for: snapshotInputs) { _ in source.snapshot(query, values) }
         let calendar = RecmanPresentation.calendar(timeZone: .current)
-        let model = CourseLessonsModel.make(lessons: snapshot.lessons, filter: filter, query: query, pinned: pinned, sort: sort, hueIndex: hue,
-                                            calendar: calendar, locale: BeepbarStyle.locale)
+        let model = modelCache.value(for: ModelInputs(snapshot: snapshotInputs, filter: filter, sort: sort,
+            pinned: pinned, hue: hue, zone: calendar.timeZone.identifier)) { _ in
+            CourseLessonsModel.make(lessons: snapshot.lessons, filter: filter, query: query, pinned: pinned, sort: sort, hueIndex: hue,
+                calendar: calendar, locale: BeepbarStyle.locale)
+        }
         return GeometryReader { proxy in
             let gap = ComponentMetrics.courseGap
             let inset = ComponentMetrics.contentPadding
@@ -156,7 +189,7 @@ struct CourseLessonsScreen<Materials: View>: View {
 
     @ViewBuilder private func cover(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
         ComponentCourseCover(
-            title: fullName, detail: "", hueIndex: hue,
+            title: fullName, detail: "", courseID: courseID, hueIndex: hue,
             status: model.countsKnown ? (model.status.word, model.status.dot) : nil,
             meta: model.coverCounts + (snapshot.folderText.map { [$0] } ?? []), compactLayout: compactLayout
         ) {
@@ -396,6 +429,7 @@ struct CourseToolbarActions: View {
     let openFolder: () -> Void
     var compactLayout = false
     @State private var bulkCache = RecordingsPresentation.BulkActionCache()
+    @State private var lookupCache = CourseLessonsLive.LookupCache()
 
     var body: some View {
         let entry = CourseLessonsLive.entry(authentication, courseID: courseID)

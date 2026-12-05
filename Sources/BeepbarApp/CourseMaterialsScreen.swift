@@ -155,10 +155,42 @@ struct CourseMaterialsContent: View {
         #endif
     }
 
+    private struct ModelInputs: Equatable {
+        let files: [CourseMaterialsFile]
+        let syncedAt: Date?
+        let filter: String
+        let sort: CourseMaterialsModel.Sort
+        let ascending: Bool
+        let collapsed: Set<String>
+        let language: String
+    }
+    @State private var modelCache = DerivedValueCache<ModelInputs, CourseMaterialsModel>()
     private var model: CourseMaterialsModel {
-        CourseMaterialsModel(files: source.files, syncedAt: source.syncedAt,
-                             filter: .init(rawValue: filter) ?? .all, sort: sort,
-                             ascending: ascending, collapsed: collapsed)
+        modelCache.value(for: ModelInputs(files: source.files, syncedAt: source.syncedAt, filter: filter,
+            sort: sort, ascending: ascending, collapsed: collapsed, language: AppLanguage.current.locale.identifier)) { input in
+            CourseMaterialsModel(files: input.files, syncedAt: input.syncedAt,
+                filter: .init(rawValue: input.filter) ?? .all, sort: input.sort,
+                ascending: input.ascending, collapsed: input.collapsed)
+        }
+    }
+
+    private struct FormatInputs: Equatable {
+        let files: [CourseMaterialsFile]
+        let reference: Date?
+        let language: String
+    }
+    private struct FileText { let date: String; let size: String }
+    @State private var formatCache = DerivedValueCache<FormatInputs, [String: FileText]>()
+    private var fileText: [String: FileText] {
+        formatCache.value(for: .init(files: source.files, reference: source.referenceDate,
+            language: AppLanguage.current.locale.identifier)) { input in
+            let formatter = DateFormatter()
+            formatter.locale = AppLanguage.current.locale
+            return Dictionary(input.files.map { file in
+                (file.id, FileText(date: file.modified == .distantPast ? "—" : Self.date(file.modified, relativeTo: input.reference, formatter: formatter),
+                    size: Self.size(file.bytes)))
+            }, uniquingKeysWith: { first, _ in first })
+        }
     }
 
     var body: some View {
@@ -186,7 +218,7 @@ struct CourseMaterialsContent: View {
                                     if file.state == .trashed { disabledButton(.restore) }
                                     ComponentButton(title: CourseMaterialsAction.include.title) { perform(.include, file) }
                                         .disabled(!canPerform(.include, file) || source.busy)
-                                }.contextMenu { menu(file) }
+                                }.contextMenu { DeferredMaterialsMenu { AnyView(menu(file)) } }
                             }
                             if model.excluded.isEmpty { ComponentTableFooter(text: tr("Nessun file escluso.", "No excluded files.")) }
                         }
@@ -303,9 +335,9 @@ struct CourseMaterialsContent: View {
         if let file = row.file {
             ComponentMaterialsRow(title: file.name, fileExtension: file.fileExtension, depth: row.depth,
                                   selected: actions.selection == file.id, fresh: file.state == .new, badge: file.badge,
-                                  modified: file.modified == .distantPast ? "—" : Self.date(file.modified, relativeTo: source.referenceDate), size: Self.size(file.bytes), hueIndex: source.hueIndex,
+                                  modified: fileText[file.id]?.date ?? "—", size: fileText[file.id]?.size ?? "", hueIndex: source.hueIndex,
                                   select: { actions.select(file.id); focused = true },
-                                  preview: { focused = true; perform(.preview, file) }, menuItems: exampleMenu(file), mutationHelp: CourseMaterialsAction.wave5Help) {
+                                  preview: { focused = true; perform(.preview, file) }, lazyMenuItems: { exampleMenu(file) }, mutationHelp: CourseMaterialsAction.wave5Help) {
                 if renaming?.id == file.id {
                     TextField(tr("Nuovo nome", "New name"), text: $newName)
                         .textFieldStyle(.plain).padding(.horizontal, 8).frame(height: 24)
@@ -326,9 +358,9 @@ struct CourseMaterialsContent: View {
             }
             .modifier(CourseMaterialsLiveActions(file: file, selected: actions.selection == file.id,
                 live: source.mutate != nil && !source.isPreviewFixture, busy: source.busy,
-                menu: AnyView(menu(file)), perform: { perform($0, file) }))
+                menu: { AnyView(menu(file)) }, perform: { perform($0, file) }))
             .contentShape(Rectangle())
-            .contextMenu { menu(file) }
+            .contextMenu { DeferredMaterialsMenu { AnyView(menu(file)) } }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("materials-file-\(file.id)")
             .accessibilityAddTraits(actions.selection == file.id ? .isSelected : [])
@@ -378,12 +410,7 @@ struct CourseMaterialsContent: View {
 
     private func destinationFolders(_ file: CourseMaterialsFile) -> [String] {
         let current = (file.path as NSString).deletingLastPathComponent
-        var result: [String] = current.isEmpty ? [] : [""]
-        for entry in source.files where !entry.isExcluded {
-            let folder = (entry.path as NSString).deletingLastPathComponent
-            if !folder.isEmpty, folder != current, !result.contains(folder) { result.append(folder) }
-        }
-        return result
+        return model.destinationFolders.filter { $0 != current }
     }
 
     private func exampleMenu(_ file: CourseMaterialsFile) -> [ComponentMenu.Item] {
@@ -474,8 +501,8 @@ struct CourseMaterialsContent: View {
         if model.previewTarget(selection: actions.selection) == nil { actions.select(nil) }
     }
 
-    private static func date(_ date: Date, relativeTo reference: Date?) -> String {
-        let format = DateFormatter(); format.locale = AppLanguage.current.locale
+    private static func date(_ date: Date, relativeTo reference: Date?, formatter: DateFormatter? = nil) -> String {
+        let format = formatter ?? DateFormatter(); format.locale = AppLanguage.current.locale
         if let reference {
             let calendar = Calendar.current
             if calendar.isDate(date, inSameDayAs: reference) {
@@ -502,7 +529,7 @@ private struct CourseMaterialsLiveActions: ViewModifier {
     let selected: Bool
     let live: Bool
     let busy: Bool
-    let menu: AnyView
+    let menu: () -> AnyView
     let perform: (CourseMaterialsAction) -> Void
     @State private var hovering = false
     func body(content: Content) -> some View {
@@ -514,7 +541,7 @@ private struct CourseMaterialsLiveActions: ViewModifier {
                         .disabled(busy || !CourseMaterialsAction.rename.enabled(for: file, live: live))
                     IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash")) { perform(.trash) }
                         .disabled(busy || !CourseMaterialsAction.trash.enabled(for: file, live: live))
-                    Menu { menu } label: { Image(systemName: "ellipsis") }
+                    Menu { DeferredMaterialsMenu(content: menu) } label: { Image(systemName: "ellipsis") }
                         .menuStyle(.borderlessButton).fixedSize()
                         .accessibilityLabel(tr("Altre azioni", "More actions"))
                 }
@@ -526,4 +553,10 @@ private struct CourseMaterialsLiveActions: ViewModifier {
             }
         }
     }
+}
+
+/// Defers the native menu's row tree until SwiftUI requests the menu content.
+private struct DeferredMaterialsMenu: View {
+    let content: () -> AnyView
+    var body: some View { content() }
 }

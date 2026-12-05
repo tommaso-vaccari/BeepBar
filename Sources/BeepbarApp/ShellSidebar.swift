@@ -16,11 +16,36 @@ import BeepbarCore
         return Dictionary(summary.perCourse.map { ($0.courseID, $0.added) }, uniquingKeysWith: +)
     }
 
-    static func groups(_ authentication: WeBeepAuthenticationController, query: String = "") -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
-        let names = courseNames(authentication)
-        return ShellSidebarModel.groups(courses: names, enabledIDs: authentication.enabledCourseIDs,
-                                        newCounts: newCounts(authentication), query: query,
-                                        chosen: authentication.chosenCourseHues(for: names.map(\.id)))
+    typealias Groups = (synced: [ShellCourseLink], unsynced: [ShellCourseLink])
+    struct GroupInputs: Equatable {
+        let courses: [RemoteCourseSummary]
+        let enabled: Set<Int64>
+        let summary: SyncSummaryIdentity?
+        let colors: Int
+        let site: String
+        let account: Int?
+    }
+    struct FilterInputs: Equatable { let base: GroupInputs; let query: String }
+    static func groupInputs(_ authentication: WeBeepAuthenticationController) -> GroupInputs {
+        .init(courses: authentication.courses, enabled: authentication.enabledCourseIDs,
+            summary: authentication.lastSyncSummary.map(SyncSummaryIdentity.init), colors: authentication.courseColorRevision,
+            site: authentication.selectedSite.id, account: authentication.recordingsOwnerUserID)
+    }
+    static func groups(_ authentication: WeBeepAuthenticationController, query: String = "") -> Groups {
+        let inputs = groupInputs(authentication)
+        let base = authentication.shellGroupsCache.value(for: inputs) { _ in
+            let names = courseNames(authentication)
+            return ShellSidebarModel.groups(courses: names, enabledIDs: authentication.enabledCourseIDs,
+                newCounts: newCounts(authentication), chosen: authentication.chosenCourseHues(for: names.map(\.id)))
+        }
+        guard !query.isEmpty else { return base }
+        return authentication.shellFilteredGroupsCache.value(for: .init(base: inputs, query: query)) { _ in
+            let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            func matches(_ link: ShellCourseLink) -> Bool {
+                needle.isEmpty || link.name.localizedStandardContains(needle) || link.abbreviation.localizedStandardContains(needle)
+            }
+            return (base.synced.filter(matches), base.unsynced.filter(matches))
+        }
     }
 
     /// Conflicts plus remote changes: «Da risolvere».
@@ -86,6 +111,12 @@ struct ShellSidebar: View {
     /// Whether the rows hold the keyboard focus: set by a click on a row and by Tab, so the arrow
     /// keys move the selection afterwards, as in the system list this panel replaced.
     @FocusState private var rowsFocused: Bool
+    private struct NavigationInputs: Equatable {
+        let groups: ShellLiveState.GroupInputs
+        let query: String
+        let recordings: Bool
+    }
+    @State private var navigationCache = DerivedValueCache<NavigationInputs, (shortcuts: [Int64: String], order: [ShellPage])>()
 
     /// The pages the Up and Down arrows step through, in the order the rows are drawn: Home,
     /// Watchlist (when Recordings is on), Novità, the synced courses, and «Non sincronizzati»
@@ -111,16 +142,20 @@ struct ShellSidebar: View {
         let groups = ShellLiveState.groups(authentication, query: query)
         // The ⌘-digits follow the unfiltered list, as the Vista menu and the window keys bind
         // them: a search must not relabel Parallel Computing ⌘4 while ⌘4 still opens NAML.
-        let shortcuts = ShellShortcutTable.sidebarGlyphs(shown: groups.synced, unfiltered: query.isEmpty ? groups.synced : ShellLiveState.groups(authentication).synced)
+        let navigation = navigationCache.value(for: .init(groups: ShellLiveState.groupInputs(authentication), query: query, recordings: showsRecordings)) { _ in
+            (ShellShortcutTable.sidebarGlyphs(shown: groups.synced, unfiltered: query.isEmpty ? groups.synced : ShellLiveState.groups(authentication).synced),
+             Self.arrowOrder(showsRecordings: showsRecordings, syncedCourseIDs: groups.synced.map(\.id), hasUnsynced: !groups.unsynced.isEmpty))
+        }
+        let shortcuts = navigation.shortcuts
         let shown = ShellPage.shown(router.page, syncedCourseIDs: Set(authentication.enabledCourseIDs), showsRecordings: showsRecordings, lectureOwner: recordings.manualLessonOwner)
         // Drawn to app.css rather than as a system List: the mockup's rows, headers and selection
         // (`.it`, `.sh`, `--sel-strong`) differ from the system sidebar's insets, symbol sizes and
         // accent selection (owner, Codex round 3 P2, #337). Every size is `ShellMetrics`.
-        let order = Self.arrowOrder(showsRecordings: showsRecordings, syncedCourseIDs: groups.synced.map(\.id), hasUnsynced: !groups.unsynced.isEmpty)
+        let order = navigation.order
         let open: (ShellPage) -> Void = { rowsFocused = true; self.open($0) }
         ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings }, id: \.self) { page in
                     SidebarItem(selected: shown == page, action: { open(page) }) {
                         SidebarPageRow(page: page, counts: counts(for: page), selected: shown == page)
@@ -165,7 +200,9 @@ struct ShellSidebar: View {
             }
             .padding(.horizontal, ShellMetrics.panelInset + ShellMetrics.panelPadding)
         }
-        .scrollIndicators(.never)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .scrollIndicators(.automatic)
         // Up and Down move the selection and the page follows (`open`, the same path as a click
         // and the ⌘-digits). The system List this panel replaced did it for free; a ScrollView of
         // buttons does not (Codex review of wave 2, P1). The rows form one list for VoiceOver,
@@ -195,6 +232,7 @@ struct ShellSidebar: View {
         }
         // The board has no sidebar button: the Vista menu's «Mostra/Nascondi barra laterale»
         // (⌃⌘S) collapses it.
+        .environment(\.courseArtworkCache, authentication.courseArtwork)
         .toolbar(removing: .sidebarToggle)
         .background { ShellSidebarPanel() }
         .navigationSplitViewColumnWidth(min: Self.columnWidth, ideal: Self.columnWidth, max: 320)
@@ -942,7 +980,7 @@ private struct SidebarCourseRow: View, Equatable {
                 // The mockup's 20 pt `.th` holds the course picture; without one the tile
                 // shows its colour and the abbreviation's initial (the whole abbreviation
                 // was cut to «N…» at this size, issue #337; it is written beside the tile).
-                CourseTileIcon(abbreviation: String(course.abbreviation.prefix(1)), hueIndex: course.hueIndex, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius)
+                CourseTileIcon(abbreviation: String(course.abbreviation.prefix(1)), hueIndex: course.hueIndex, courseID: course.id, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius)
                     .overlay(tileRing)
             }
             Text(dimmed ? course.name : course.abbreviation)

@@ -6,6 +6,8 @@ struct ComponentCourseCover<Actions: View>: View {
     let title: String
     let detail: String
     var image: Image? = nil
+    var courseID: Int64? = nil
+    @Environment(\.courseArtworkCache) private var artwork
     var hueIndex = 1
     /// `.cm`'s first item (`.sw`): a status dot with its word, in white on the shade. Optional.
     var status: (word: String, dot: ColorToken)? = nil
@@ -58,6 +60,9 @@ struct ComponentCourseCover<Actions: View>: View {
                 GeometryReader { proxy in
                     CoursePalette.hues[hueIndex].light.color
                     if let image { image.resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height).clipped() }
+                    if let artwork, let courseID {
+                        CourseArtwork(cache: artwork, slot: artwork.slot(for: courseID))
+                    }
                     LinearGradient(stops: [.init(color: ComponentTokens.coverShade[0].color, location: 0), .init(color: ComponentTokens.coverShade[1].color, location: 0.55), .init(color: ComponentTokens.coverShade[2].color, location: 1)], startPoint: .leading, endPoint: .trailing)
                 }
             }.clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.cover.radius))

@@ -68,8 +68,33 @@ struct LectureSampleView: View {
     let fullscreen: Bool
     @StateObject private var progress = RecordingsWatchProgressModel()
     @State private var bookmarked = true
-    @StateObject private var player = LecturePlayerPresentation(controller: nil, recordingID: "lecture-board-15",
-        sample: .init(state: .playing, position: 3571, duration: 5760, speed: 1.5, support: .all, audio: .on(.levelled)))
+    @State private var localPlayer: RecordingPlayerController?
+    @StateObject private var player: LecturePlayerPresentation
+
+    /// Optional local media exercises the real embedded surface without a resolver, account,
+    /// course store, system Now Playing publication or installed-app defaults.
+    init(dark: Bool, fullscreen: Bool) {
+        self.dark = dark
+        self.fullscreen = fullscreen
+        let path = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--lecture-video=") }.map { String($0.dropFirst("--lecture-video=".count)) }
+        if let path, path.hasPrefix("/"), FileManager.default.fileExists(atPath: path) {
+            let defaults = UserDefaults(suiteName: "BeepbarInlinePreview-" + UUID().uuidString)!
+            defaults.register(defaults: [RecordingsController.controlCenterKey: false])
+            let engine = RecordingPlayerController(frameAutosaveName: nil, defaults: defaults)
+            engine.prefersInlinePlayback = true
+            _localPlayer = State(initialValue: engine)
+            _player = StateObject(wrappedValue: LecturePlayerPresentation(controller: engine, recordingID: "lecture-board-15"))
+        } else {
+            _localPlayer = State(initialValue: nil)
+            _player = StateObject(wrappedValue: LecturePlayerPresentation(controller: nil, recordingID: "lecture-board-15",
+                sample: .init(state: .playing, position: 3571, duration: 5760, speed: 1.5, support: .all, audio: .on(.levelled))))
+        }
+    }
+
+    @ViewBuilder private var video: some View {
+        if let localPlayer { LectureInlineVideo(player: localPlayer, recordingID: "lecture-board-15", onWindowClose: { localPlayer.close() }) }
+        else { ComponentLectureSampleSlide() }
+    }
 
     var body: some View {
         let model = LectureSample.model
@@ -78,22 +103,39 @@ struct LectureSampleView: View {
             if fullscreen {
                 LectureFullscreen(model: model, presentation: player, progress: values.row(for: model.recording),
                                   inWatchlist: bookmarked, canEditWatchlist: true,
-                                  mark: { mark(model.recording) }, toggleWatchlist: { bookmarked.toggle() }, open: { _ in }, video: ComponentLectureSampleSlide())
+                                  mark: { mark(model.recording) }, toggleWatchlist: { bookmarked.toggle() }, open: { _ in }, video: video)
             } else {
                 LecturePage(model: model, presentation: player, values: values, canEditStudy: true,
                             isWatchlisted: { _ in bookmarked }, setDone: { recording, _ in mark(recording) },
                             toggleWatchlist: { _ in bookmarked.toggle() }, open: { _ in },
-                            video: ComponentLectureSampleSlide(), materials: sampleMaterials, showsAudioMenu: dark)
+                            video: video, materials: sampleMaterials, showsAudioMenu: dark)
             }
         }
         .preferredColorScheme(dark ? .dark : .light)
         .onAppear {
+            if let localPlayer, !localPlayer.isOpen,
+               let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lecture-video=") }) {
+                localPlayer.makeLectureFullscreenOverlay = {
+                    let overlay = LectureFullscreenOverlay(rootView: AnyView(EmptyView()))
+                    overlay.rootView = AnyView(LectureFullscreen(model: model, presentation: player,
+                        progress: values.row(for: model.recording), inWatchlist: bookmarked, canEditWatchlist: true,
+                        mark: { mark(model.recording) }, toggleWatchlist: { bookmarked.toggle() }, open: { _ in },
+                        video: EmptyView(), overlaysNativeVideo: true,
+                        menuVisibility: { [weak overlay] in overlay?.menuOpen = $0 },
+                        nativeControls: { localPlayer.showNativeFullscreenControls() }))
+                    return overlay
+                }
+                localPlayer.play(URL(fileURLWithPath: String(argument.dropFirst("--lecture-video=".count))),
+                    title: model.title, cookies: [], startAt: nil, recordingID: model.recording.id, metadata: nil)
+                player.start()
+            }
             progress.setEntries([:], for: LectureSample.lessons.map(RecordingsStudyState.identity))
             progress.setLive(0.62, for: RecordingsStudyState.identity(model.recording))
             if let key = RecmanCourseKey(courseCode: model.recording.courseCode, academicYear: model.recording.academicYear) {
                 progress.setSummary(CourseWatchSummary(done: 14, total: 24, remainingMinutes: 890, unknownDurationCount: 0, next: model.recording), for: key)
             }
         }
+        .onDisappear { player.stop(); localPlayer?.close(); localPlayer?.makeLectureFullscreenOverlay = nil }
     }
 
     private func mark(_ recording: RecmanRecording) {

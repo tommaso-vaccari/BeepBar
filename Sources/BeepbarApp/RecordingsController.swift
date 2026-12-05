@@ -1404,7 +1404,28 @@ struct RecordingsListing: Equatable {
     /// Shell-only playback, preserving the selected Moodle scope through recovery/audio changes.
     func playFromLecture(_ route: LectureRoute) {
         guard route.owner == manualLessonOwner else { return }
+        if currentLectureID != route.recording.id { player?.pause() }
+        (player as? RecordingPlayerController)?.returnToInlineVideo()
         open(route.recording, .play, lectureRoute: route)
+    }
+
+    /// Leaving the shell lecture invalidates outstanding resolution/recovery before closing the
+    /// engine, so a late sign-in or stream response cannot restart invisible playback (#335).
+    func leaveInlineLecture(_ route: LectureRoute) {
+        guard lecturePlaybackRoute == route else { return }
+        lecturePlaybackRoute = nil
+        presentedLecture = nil
+        openingRequest += 1
+        playbackIntent += 1
+        cancelScheduledRecovery()
+        runningPlay?.task.cancel()
+        queue.removeAll { job in
+            if case .open(_, .play, _) = job { return true }
+            if case .recover = job { return true }
+            return false
+        }
+        openingRecordingID = nil
+        player?.close()
     }
 
     /// Fullscreen Next retains the originating shell course, including archive twins.
@@ -1474,6 +1495,12 @@ struct RecordingsListing: Equatable {
         }
         guard resumeOwner() == owner else { return true }
         guard let key = Self.courseKey(of: recording), Self.validatedNext(recording, for: key) else { return false }
+        // An already embedded lecture belongs to its visible page; a menu re-Play must keep
+        // that route's cleanup lease instead of orphaning playback when the student leaves it.
+        if stillShowing(recording), let native = player as? RecordingPlayerController, native.prefersInlinePlayback {
+            native.bringToFront()
+            return true
+        }
         lecturePlaybackRoute = nil
         (player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self, model: nil)
         if stillShowing(recording) {
@@ -2319,6 +2346,7 @@ struct RecordingsListing: Equatable {
         pendingPlayID = recording.id
         let metadata = playbackMetadata(for: recording, stream: stream)
         playbackMetadata = (recording.id, metadata)
+        (player as? RecordingPlayerController)?.prefersInlinePlayback = LectureOverlayPolicy.installs(route: lecturePlaybackRoute, recording: recording, owner: manualLessonOwner)
         player.play(played.url, title: recording.title.isEmpty ? (stream.title ?? "") : recording.title, cookies: [], startAt: startAt, recordingID: recording.id, metadata: metadata)
         pendingPlayID = nil
         if let native = player as? RecordingPlayerController {
@@ -2388,7 +2416,10 @@ struct RecordingsListing: Equatable {
     var isPlayerOpen: Bool { player?.isOpen ?? false }
     /// Whether the player's window is the key window: the «Lezione» menu's commands act only then
     /// (issue #337), as the player's own keys do.
-    var isPlayerWindowKey: Bool { (player as? RecordingPlayerController)?.window?.isKeyWindow == true }
+    var isPlayerWindowKey: Bool {
+        guard let native = player as? RecordingPlayerController else { return false }
+        return native.window?.isKeyWindow == true || (native.prefersInlinePlayback && native.inlineHost?.window?.isKeyWindow == true)
+    }
 
     /// A «Lezione» menu command for the open player (issue #337): the same entry point as the
     /// player window's own keys (`RecordingPlayerController.performShortcut`). Nothing without an

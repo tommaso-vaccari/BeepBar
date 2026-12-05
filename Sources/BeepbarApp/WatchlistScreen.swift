@@ -103,7 +103,7 @@ struct WatchlistPane: View {
                 ComponentPaneHeader(title: tr("Watchlist", "Watchlist"), note: tr("Le lezioni che vuoi vedere, da tutti i corsi", "The lessons you want to watch, from all your courses")) {
                     if let refresh {
                         if isLoading {
-                            ProgressView().controlSize(.small).frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
+                            ComponentSpinner().frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                         } else {
                             IconButton(systemImage: "arrow.clockwise", label: tr("Aggiorna la watchlist", "Refresh watchlist"), action: refresh)
                                 .disabled(!canRefresh)
@@ -405,7 +405,7 @@ private struct WatchlistLiveScreen: View {
         if recordings.access != .ready {
             RecordingsBanner(text: tr("La watchlist è salvata. Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Your watchlist is saved. Sign in with Polimi to play and refresh lessons."),
                              systemImage: "person.badge.key", tint: .secondary) {
-                if recordings.access == .signingIn { ProgressView().controlSize(.small) }
+                if recordings.access == .signingIn { ComponentSpinner() }
                 else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() } }
             }
             if case .needsSignIn(let problem?) = recordings.access {

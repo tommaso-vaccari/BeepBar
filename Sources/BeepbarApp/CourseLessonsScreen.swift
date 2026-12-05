@@ -238,7 +238,7 @@ struct CourseLessonsScreen<Materials: View>: View {
         if CourseLessonsModel.showsSignInBanner(access: snapshot.access, fullState: snapshot.plan.fullState) {
             RecordingsBanner(text: tr("Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Sign in with Polimi to play and refresh lessons."),
                              systemImage: "person.badge.key", tint: .secondary) {
-                if snapshot.access == .signingIn { ProgressView().controlSize(.small) }
+                if snapshot.access == .signingIn { ComponentSpinner() }
                 else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() } }
             }
         }
@@ -441,35 +441,22 @@ struct CourseToolbarActions: View {
             ?? RecordingsPresentation.BulkAction(allDone: false, enabled: false)
         let loading = listing?.isLoading == true
         HStack(spacing: 4) {
-            Button(action: organize) {
-                if compactLayout {
-                    Label(tr("Organizza", "Organize"), systemImage: "rectangle.3.group").labelStyle(.iconOnly)
-                } else {
-                    Label(tr("Organizza", "Organize"), systemImage: "rectangle.3.group").labelStyle(.titleAndIcon)
-                }
-            }
+            ToolbarButton(systemImage: "rectangle.3.group", title: compactLayout ? nil : tr("Organizza", "Organize"),
+                          accessibilityLabel: tr("Organizza", "Organize"), action: organize)
                 .help(tr("Organizza le cartelle…", "Organize Folders…"))
-                .accessibilityLabel(tr("Organizza", "Organize"))
-            Button(action: openFolder) { Image(systemName: "folder") }
-                .help(tr("Apri la cartella del corso", "Open the course folder"))
-                .accessibilityLabel(tr("Apri la cartella del corso", "Open the course folder"))
-            Menu {
-                Button(tr("Aggiorna le registrazioni", "Refresh the recordings")) {
+            ToolbarButton(systemImage: "folder", accessibilityLabel: tr("Apri la cartella del corso", "Open the course folder"), action: openFolder)
+            ComponentMenuButton.icon(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), busy: loading, items: {
+                var items = [ComponentMenu.Item(id: "refresh", title: tr("Aggiorna le registrazioni", "Refresh the recordings"),
+                                                disabled: key == nil || loading || recordings.access != .ready, action: {
                     recordings.refresh(RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs,
                                                                   folders: authentication.courseFolders)).keys,
                                        selected: key, force: true, showing: true)
-                }
-                .disabled(key == nil || loading || recordings.access != .ready)
+                })]
                 if let key {
-                    Button(bulk.label.text) { recordings.toggleAllDone(key, courseID: courseID) }.disabled(!bulk.enabled)
+                    items.append(ComponentMenu.Item(id: "bulk", title: bulk.label.text, disabled: !bulk.enabled, action: { recordings.toggleAllDone(key, courseID: courseID) }))
                 }
-            } label: {
-                ZStack {
-                    ProgressView().controlSize(.small).opacity(loading ? 1 : 0)
-                    Image(systemName: "ellipsis").opacity(loading ? 0 : 1)
-                }
-            }
-            .menuIndicator(.hidden)
+                return items
+            })
             .help(listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") } ?? tr("Altre azioni", "More actions"))
             .accessibilityLabel(tr("Altre azioni", "More actions"))
         }

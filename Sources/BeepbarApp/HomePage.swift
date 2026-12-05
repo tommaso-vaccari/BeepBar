@@ -128,7 +128,7 @@ struct HomePage: View {
             automaticMenu
         } else {
             Button(tr("Accedi a \(authentication.selectedSite.platformName)", "Sign in to \(authentication.selectedSite.platformName)")) { authentication.startLogin() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BeepbarButtonStyle(kind: .primary))
                 .disabled(authentication.isAuthenticating || authentication.isVerifying)
         }
         refreshButton
@@ -137,18 +137,12 @@ struct HomePage: View {
     /// The cadence, readable at a glance and changeable in place. Independent from the sync
     /// button, so it stays usable when a sync isn't possible (no course enabled, loading…).
     private var automaticMenu: some View {
-        Menu {
-            Picker(tr("Controllo automatico", "Automatic check"), selection: automaticMode) {
-                Text(tr("Solo manuale", "Manual only")).tag(0)
-                ForEach(AutomaticSyncOption.allCases) { option in
-                    Text(option.title).tag(option.rawValue)
+        ComponentMenuButton.pill(title: automaticCaption, systemImage: "clock", items: {
+            [ComponentMenu.Item(id: "0", title: tr("Solo manuale", "Manual only"), checked: automaticMode.wrappedValue == 0, action: { automaticMode.wrappedValue = 0 })]
+                + AutomaticSyncOption.allCases.map { option in
+                    ComponentMenu.Item(id: "\(option.rawValue)", title: option.title, checked: automaticMode.wrappedValue == option.rawValue, action: { automaticMode.wrappedValue = option.rawValue })
                 }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Label(automaticCaption, systemImage: "clock")
-        }
-        .menuStyle(.button)
+        })
         .fixedSize()
         .disabled(authentication.isSyncActive)
         .help(tr("Frequenza del controllo automatico in background", "How often to check automatically in the background"))
@@ -171,12 +165,13 @@ struct HomePage: View {
     private var refreshButton: some View {
         Button { authentication.loadCourses() } label: {
             if authentication.isLoadingCourses {
-                ProgressView().controlSize(.small)
+                ComponentSpinner()
             } else {
                 Label(tr("Aggiorna corsi", "Refresh courses"), systemImage: "arrow.clockwise")
                     .labelStyle(.iconOnly)
             }
         }
+        .buttonStyle(BeepbarButtonStyle())
         .help(tr("Aggiorna l’elenco dei corsi", "Refresh the course list"))
         .accessibilityLabel(tr("Aggiorna corsi", "Refresh courses"))
         .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
@@ -194,8 +189,8 @@ struct HomePage: View {
                 InlineBanner(text: feedback.text, systemImage: "exclamationmark.triangle", tint: .orange)
             }
             if authentication.isAuthenticating || authentication.isVerifying {
-                ProgressView(tr("Accesso in corso…", "Signing in…"))
-                    .controlSize(.small)
+                HStack(spacing: 6) { ComponentSpinner(); Text(tr("Accesso in corso…", "Signing in…")) }
+                    .font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
             }
             if let pause = authentication.visibleDataSaverPause {
                 InlineBanner(text: pause.title + " · " + pause.detail, systemImage: "pause.circle", tint: .secondary)
@@ -244,7 +239,7 @@ struct HomePage: View {
                                 Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                             }
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(ComponentLinkStyle())
                         // The summary gives way, never this button: at the narrow window the text
                         // ends in "…" and Dettagli stays whole.
                         .fixedSize()
@@ -315,7 +310,7 @@ struct HomePage: View {
             } description: {
                 Text(tr("Nessun corso corrisponde a “\(query)”.", "No course matches “\(query)”."))
             } actions: {
-                Button(tr("Cancella ricerca", "Clear search")) { query = "" }
+                Button(tr("Cancella ricerca", "Clear search")) { query = "" }.buttonStyle(BeepbarButtonStyle())
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -332,13 +327,10 @@ struct HomePage: View {
         )
         return Table(of: CourseTableRow.self, selection: $selection) {
             TableColumn(tr("Sincronizza", "Sync")) { row in
-                Toggle(tr("Sincronizza \(row.course.displayName)", "Sync \(row.course.displayName)"), isOn: Binding(
+                ComponentToggle(label: tr("Sincronizza \(row.course.displayName)", "Sync \(row.course.displayName)"), isOn: Binding(
                     get: { row.isEnabled },
                     set: { authentication.setCourse(row.course, enabled: $0) }
                 ))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
                 .disabled(!availability(of: row).toggle)
             }
             .width(min: 56, ideal: 60, max: 80)
@@ -364,7 +356,7 @@ struct HomePage: View {
             .width(min: 90, ideal: 110)
             TableColumn("") { row in
                 HStack(spacing: 4) {
-                    if authentication.renamingCourseID == row.id { ProgressView().controlSize(.small) }
+                    if authentication.renamingCourseID == row.id { ComponentSpinner() }
                     Menu {
                         menuItems(for: row)
                     } label: {
@@ -459,11 +451,11 @@ struct HomePage: View {
         return ContentUnavailableView {
             Label(loading ? tr("Caricamento corsi…", "Loading courses…") : tr("Nessun corso caricato", "No courses loaded"), systemImage: "books.vertical")
         } description: {
-            if loading { ProgressView().controlSize(.small) }
+            if loading { ComponentSpinner() }
             else if let description { Text(description) }
         } actions: {
             if nextStep == .signIn {
-                Button(tr("Accedi a \(site)", "Sign in to \(site)")) { authentication.startLogin() }
+                Button(tr("Accedi a \(site)", "Sign in to \(site)")) { authentication.startLogin() }.buttonStyle(BeepbarButtonStyle())
                     .disabled(authentication.isAuthenticating || authentication.isVerifying)
             }
         }
@@ -494,7 +486,7 @@ private struct InlineBanner: View {
                         Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                     }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(ComponentLinkStyle())
                 .font(.callout)
             }
         }
@@ -512,11 +504,7 @@ private struct SyncProgressLine: View {
     var body: some View {
         let progress = progressStore.progress
         VStack(alignment: .leading, spacing: 6) {
-            if progress.total > 0 {
-                ProgressView(value: Double(progress.completed), total: Double(max(progress.total, 1)))
-            } else {
-                ProgressView().progressViewStyle(.linear)
-            }
+            ComponentProgressTrack(fraction: progress.total > 0 ? Double(progress.completed) / Double(max(progress.total, 1)) : 0)
             HStack {
                 Text(WeBeepAuthenticationController.progressDetail(progress) ?? tr("Preparazione…", "Preparing…"))
                 Spacer()
@@ -635,7 +623,7 @@ private struct CourseFolderCell: View {
     private var renameField: some View {
         HStack(spacing: 6) {
             TextField(tr("Nome cartella locale", "Local folder name"), text: $proposedFolder)
-                .textFieldStyle(.roundedBorder)
+                .componentFieldStyle()
                 .focused($fieldFocused)
                 .onAppear {
                     if proposedFolder.isEmpty { proposedFolder = row.folder }

@@ -70,7 +70,7 @@ struct NewsPendingCard: View {
                 .disabled(locked)
             }
         }
-        .overlay { if resolving { ProgressView().controlSize(.small) } }
+        .overlay { if resolving { ComponentSpinner() } }
         .contextMenu { Button(tr("Mostra nel Finder", "Show in Finder"), action: reveal) }
         .accessibilityElement(children: .contain)
     }

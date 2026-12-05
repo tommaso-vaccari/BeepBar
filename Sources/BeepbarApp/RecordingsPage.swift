@@ -586,7 +586,7 @@ struct RecordingsPage: View {
             if recordings.access != .ready {
                 RecordingsBanner(text: tr("La watchlist è salvata. Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Your watchlist is saved. Sign in with Polimi to play and refresh lessons."),
                                  systemImage: "person.badge.key", tint: .secondary) {
-                    if recordings.access == .signingIn { ProgressView().controlSize(.small) }
+                    if recordings.access == .signingIn { ComponentSpinner() }
                     else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() } }
                 }
                 if case .needsSignIn(let problem?) = recordings.access {
@@ -636,14 +636,14 @@ struct RecordingsSignInPage: View {
             } actions: {
                 if recordings.access == .signingIn {
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
+                        ComponentSpinner()
                         Text(tr("Accesso in corso… Se si apre la finestra del Politecnico, completa l'accesso lì.", "Signing in… If Polimi's window opens, finish signing in there."))
                             .foregroundStyle(.secondary)
                     }
                     .font(.callout)
                 } else {
                     Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(BeepbarButtonStyle(kind: .primary))
                         .controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                 }
@@ -785,9 +785,7 @@ struct CourseRecordings: View {
     }
 
     private var addLessonButton: some View {
-        Button(action: beginManualLesson) { Image(systemName: "plus") }
-            .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-            .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+        IconButton(systemImage: "plus", label: tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"), action: beginManualLesson)
             .disabled(!recordings.canAddManualLesson)
     }
 
@@ -797,7 +795,7 @@ struct CourseRecordings: View {
         let updated = listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") }
         return Button(action: refresh) {
             ZStack {
-                ProgressView().controlSize(.small).opacity(isLoading ? 1 : 0)
+                ComponentSpinner().opacity(isLoading ? 1 : 0)
                 Image(systemName: "arrow.clockwise").opacity(isLoading ? 0 : 1)
             }
         }
@@ -811,14 +809,9 @@ struct CourseRecordings: View {
         let bulkRecordings = listing?.recordings.map(combined)
         return WatchProgressReader(recordings: recordings) { progress in
             let action = bulkCache.action(for: key, recordings: bulkRecordings, values: progress)
-            Menu {
-                Button(action.label.text) { recordings.toggleAllDone(key, courseID: courseID) }
-                    .disabled(!action.enabled)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .accessibilityLabel(tr("Altre azioni", "More actions"))
-            }
-            .menuIndicator(.hidden)
+            ComponentMenuButton.icon(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), items: {
+                [ComponentMenu.Item(id: "bulk", title: action.label.text, disabled: !action.enabled, action: { recordings.toggleAllDone(key, courseID: courseID) })]
+            })
             .help(tr("Altre azioni", "More actions"))
         }
     }
@@ -1104,16 +1097,16 @@ private struct WatchlistRecordings: View {
         // In the page, not the window toolbar (`PageActionBar`, issue #337).
         .pageActions {
             Group {
-                Button(action: beginManualLesson) { Image(systemName: "plus") }
-                    .help(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
-                    .accessibilityLabel(tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"))
+                IconButton(systemImage: "plus", label: tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"), action: beginManualLesson)
                     .disabled(!recordings.canAddManualLesson)
                 Button(action: refresh) {
                     ZStack {
                         Image(systemName: "arrow.clockwise").opacity(isLoading ? 0 : 1)
-                        if isLoading { ProgressView().controlSize(.small) }
-                    }
+                        if isLoading { ComponentSpinner() }
+                    }.frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
+                        .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }
+                .buttonStyle(ComponentPressStyle(scale: ComponentInteraction.iconScale))
                 .help(tr("Aggiorna la watchlist", "Refresh watchlist"))
                 .accessibilityLabel(tr("Aggiorna la watchlist", "Refresh watchlist"))
                 .disabled(recordings.access != .ready || isLoading)

@@ -34,7 +34,7 @@ struct CourseArchiveState: View {
             RecordingsNoMatches(query: query)
         case .loading:
             ContentUnavailableView {
-                ProgressView().controlSize(.large)
+                ComponentSpinner(size: 24)
                     .accessibilityLabel(tr("Caricamento", "Loading"))
             } description: {
                 Text(tr("Cerco le registrazioni nell'archivio del Politecnico…", "Looking for recordings in Polimi's archive…"))
@@ -46,10 +46,10 @@ struct CourseArchiveState: View {
                 Text(tr("BeepBar non ha ancora un elenco di questo corso.", "BeepBar doesn't have this course's list yet."))
             } actions: {
                 if recordings.access == .signingIn {
-                    ProgressView().controlSize(.small)
+                    ComponentSpinner()
                 } else {
                     Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(BeepbarButtonStyle(kind: .primary))
                 }
             }
         case .unavailable:
@@ -82,14 +82,14 @@ struct CourseArchiveBanner: View {
                              systemImage: "questionmark.folder", tint: .secondary)
         case .loading:
             RecordingsBanner(text: tr("Cerco le registrazioni nell'archivio del Politecnico…", "Looking for recordings in Polimi's archive…"),
-                             systemImage: "film", tint: .secondary) { ProgressView().controlSize(.small) }
+                             systemImage: "film", tint: .secondary) { ComponentSpinner() }
         case .signIn, .signingIn:
             RecordingsBanner(text: tr("Accedi con Polimi per vedere le lezioni in archivio.", "Sign in with Polimi to see the archived lessons."),
                              systemImage: "person.badge.key", tint: .secondary) {
                 if recordings.access == .signingIn {
-                    ProgressView().controlSize(.small)
+                    ComponentSpinner()
                 } else {
-                    Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() }
+                    Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() }.buttonStyle(BeepbarButtonStyle())
                 }
             }
         case .unavailable:

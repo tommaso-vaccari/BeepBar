@@ -439,9 +439,7 @@ struct RecordingCheckboxCell: View, Equatable {
         let _ = RecordingsPageProbes.row?(row)
         #endif
         let label = tr("Fatta (vista o seguita in presenza)", "Done (watched or attended in person)")
-        Toggle(label, isOn: RecordingRow.doneBinding(watch: row.watch, setDone: row.actions.setDone))
-            .toggleStyle(.checkbox)
-            .labelsHidden()
+        DoneCheckbox(isDone: row.watch.isOn, label: label) { RecordingRow.doneBinding(watch: row.watch, setDone: row.actions.setDone).wrappedValue = !row.watch.isOn }
             .disabled(!row.watch.checkboxEnabled)
             .opacity(row.watch.checkboxVisible ? 1 : 0)
             .accessibilityHidden(row.watch.checkboxAccessibilityHidden)
@@ -480,7 +478,7 @@ struct RecordingTitleCell: View, Equatable {
         if row.isSelected {
             Button(action: row.actions.play) {
                 ZStack {
-                    ProgressView().controlSize(.mini).opacity(row.isOpening ? 1 : 0)
+                    ComponentSpinner(size: 10).opacity(row.isOpening ? 1 : 0)
                     Image(systemName: "play.fill").font(.system(size: 9)).opacity(row.isOpening ? 0 : 1)
                 }
                 .frame(width: RecordingsTableMetrics.titleSlot, height: RecordingsTableMetrics.cellHeight, alignment: .leading)

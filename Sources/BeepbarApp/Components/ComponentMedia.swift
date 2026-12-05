@@ -51,9 +51,6 @@ struct ComponentVideoChip: View {
     var done = false
     /// A changed title ticks in (`.vlab`: .26 s ease, 6 pt up and a 2 pt blur): speed and audio.
     var ticks = false
-    /// Names the lesson «In aula» marks («L24») when it is not the one shown next to the button, so
-    /// the button never reads as acting on another lesson (the Home card shows the lesson to play).
-    var lesson: String? = nil
     var action: () -> Void = {}
     @State private var hovering = false
     @State private var pulse = false
@@ -96,6 +93,9 @@ struct ComponentMarkButton: View {
     var undo = false
     /// `bb-tick` on the «In aula» glyph while another card offers «Annulla» (`.rcw:has(.mk.undo) .mk:not(.undo) .ic`).
     var ticks = false
+    /// Names the lesson «In aula» marks («L24») when it is not the one shown next to the button, so
+    /// the button never reads as acting on another lesson (the Home card shows the lesson to play).
+    var lesson: String? = nil
     var action: () -> Void = {}
     @State private var hovering = false
     @State private var swell = false

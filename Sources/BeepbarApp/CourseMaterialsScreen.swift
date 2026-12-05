@@ -30,6 +30,14 @@ struct CourseMaterialsScreen: View {
     @ObservedObject var router: ShellRouter
     let courseID: Int64
     var source: CourseMaterialsSource? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var awaitingInitialRead = true
+
+    private var isLoading: Bool {
+        authentication.courseMaterialsLoadingCourseID == courseID
+            || (awaitingInitialRead && authentication.canLoadCourseMaterials
+                && authentication.courseMaterialsProblem == nil)
+    }
     #if DEBUG
     @Environment(\.courseMaterialsPreviewState) private var previewState
 
@@ -63,9 +71,11 @@ struct CourseMaterialsScreen: View {
     }
 
     var body: some View {
-        Group {
-            if let source = resolvedSource {
+        let contentSource = resolvedSource
+        return ZStack {
+            if let source = contentSource {
                 sampleOrLive(source).id("\(source.identity)-\(courseID)")
+                    .transition(.opacity)
             } else {
                 ComponentSurface {
                     VStack(alignment: .leading, spacing: ComponentMetrics.paneHeader.gap) {
@@ -87,19 +97,28 @@ struct CourseMaterialsScreen: View {
                             }.disabled(folderURL == nil)
                             ComponentButton(title: tr("Organizza le cartelle…", "Organize Folders…")) { router.organizingCourseID = courseID }
                         }
-                        if let problem = authentication.courseMaterialsProblem { ComponentTableFooter(text: problem.message) }
+                        if isLoading {
+                            CourseListSkeleton(kind: .materials)
+                                .padding(.horizontal, -ComponentMetrics.header.horizontal)
+                                .transition(.opacity)
+                        } else if let problem = authentication.courseMaterialsProblem {
+                            ComponentTableFooter(text: problem.message)
+                        }
                         Spacer(minLength: 0)
                     }.padding(ComponentMetrics.header.horizontal)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
         }
+        .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.28), value: contentSource != nil)
         .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)") {
             guard source == nil else { return }
             #if DEBUG
             guard sampleState == nil else { return }
             #endif
+            awaitingInitialRead = true
             await authentication.refreshCourseMaterials(courseID: courseID)
+            if !Task.isCancelled { awaitingInitialRead = false }
         }
         .onDisappear {
             authentication.courseMaterialsPageDisappeared(courseID: courseID)
@@ -589,5 +608,111 @@ private struct CourseMaterialsLiveActions: ViewModifier {
                 .padding(.trailing, ComponentMaterialsMetrics.actionRight)
             }
         }
+    }
+}
+
+/// Initial list placeholders for #335. The prototype has no skeleton state: these use its
+/// .row/.frow geometry and neutral fills, with a fixed row budget independent of list size.
+/// This view exists only while loading; removing it also removes the repeating animation.
+struct CourseListSkeleton: View {
+    enum Kind { case materials, lessons }
+    let kind: Kind
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if kind == .lessons {
+                    HStack {
+                        bar(width: 92, height: 12)
+                        Spacer(minLength: 0)
+                        bar(width: 48, height: 10)
+                    }
+                    .padding(.horizontal, ComponentMetrics.row.horizontal)
+                    .padding(.top, 12).padding(.bottom, 4)
+                }
+                ForEach(0..<7, id: \.self) { index in
+                    if kind == .materials { materialsRow(index) }
+                    else { lessonRow(index) }
+                }
+            }
+            .padding(.top, kind == .materials ? ComponentMaterialsMetrics.scrollTop : 0)
+            .padding(.horizontal, ComponentMetrics.row.horizontal)
+            .padding(.bottom, ComponentMetrics.row.horizontal)
+            .opacity(pulsing ? 1 : 0.55)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tr("Caricamento", "Loading"))
+        .task(id: reduceMotion) {
+            // No timer, animation driver or repeating state change under Reduce Motion.
+            withTransaction(Transaction(animation: nil)) { pulsing = false }
+            guard !reduceMotion else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            withAnimation(BeepbarStyle.Motion.ease(0.7).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        }
+    }
+
+    private func bar(width: CGFloat, height: CGFloat = 10) -> some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(BeepbarStyle.Tokens.fill2.color)
+            .frame(maxWidth: width).frame(height: height)
+    }
+
+    /// Same disclosure column, 22 pt glyph, file indentation and metadata columns as .frow.
+    private func materialsRow(_ index: Int) -> some View {
+        let folder = index == 0 || index == 4
+        return HStack(spacing: ComponentMetrics.row.gap) {
+            if folder {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10))
+                    .foregroundStyle(BeepbarStyle.Tokens.fill2.color)
+                    .frame(width: ComponentMetrics.disclosure.width, height: 16)
+                UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 4,
+                                       bottomTrailingRadius: 4, topTrailingRadius: 3)
+                    .fill(BeepbarStyle.Tokens.fill2.color)
+                    .frame(width: 22, height: 18)
+                    .overlay(alignment: .topLeading) {
+                        UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2)
+                            .fill(BeepbarStyle.Tokens.fill2.color)
+                            .frame(width: 9, height: 5).offset(y: -3)
+                    }
+            } else {
+                UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3,
+                                       bottomTrailingRadius: 3, topTrailingRadius: 7)
+                    .fill(BeepbarStyle.Tokens.fill2.color)
+                    .frame(width: 22, height: 26)
+            }
+            bar(width: folder ? 100 : (index.isMultiple(of: 2) ? 148 : 196), height: 11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            bar(width: 58, height: 9)
+                .frame(width: ComponentMaterialsMetrics.dateWidth, alignment: .trailing)
+            bar(width: 34, height: 9)
+                .frame(width: ComponentMaterialsMetrics.sizeWidth, alignment: .trailing)
+        }
+        .padding(.leading, folder ? ComponentMetrics.row.horizontal : ComponentMaterialsMetrics.fileIndent)
+        .padding(.trailing, ComponentMetrics.row.horizontal)
+        .frame(height: ComponentMetrics.row.height)
+    }
+
+    /// Same 24 pt checkbox slot, stacked name/date, and trailing metadata as CourseLessonRow.
+    private func lessonRow(_ index: Int) -> some View {
+        HStack(spacing: ComponentMetrics.row.gap) {
+            RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(BeepbarStyle.Tokens.fill2.color, lineWidth: 1.5)
+                .frame(width: 18, height: 18).frame(width: 24, height: 24)
+            VStack(alignment: .leading, spacing: 5) {
+                bar(width: index.isMultiple(of: 2) ? 196 : 148, height: 11)
+                bar(width: 112, height: 9)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            bar(width: 34, height: 9)
+        }
+        .padding(.horizontal, ComponentMetrics.row.horizontal)
+        .frame(height: ComponentMetrics.row.height)
     }
 }

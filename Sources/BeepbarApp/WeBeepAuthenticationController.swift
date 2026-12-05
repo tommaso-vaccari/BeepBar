@@ -1338,6 +1338,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // menu panel harness sets its own five on top of this.
         courses = ShellPreview.courses.filter { $0.id != 105 }
         enabledCourseIDs = Set(courses.prefix(4).map(\.id))
+        // `--many-courses=N` (harness only): N extra synced courses, so the sidebar's list
+        // overflows and its scrolling can be captured.
+        if let extra = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--many-courses=") }).flatMap({ Int($0.dropFirst(15)) }) {
+            let more = (0..<extra).map { RemoteCourseSummary(id: Int64(300 + $0), shortName: "X\($0)", displayName: "Sample Course \($0 + 1)", isVisible: true, startDate: nil, endDate: nil) }
+            courses.insert(contentsOf: more, at: 4)
+            enabledCourseIDs.formUnion(more.map(\.id))
+        }
         // The board's folders, «~/Documents/Polimi/NAML»: a path under the home folder that is only
         // written on screen, never created or read, so no machine path (a temporary folder) ends
         // up in a committed screenshot.

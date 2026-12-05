@@ -86,6 +86,9 @@ struct ComponentMarkButton: View {
     var undo = false
     /// `bb-tick` on the «In aula» glyph while another card offers «Annulla» (`.rcw:has(.mk.undo) .mk:not(.undo) .ic`).
     var ticks = false
+    /// Names the lesson «In aula» marks («L24») when it is not the one shown next to the button, so
+    /// the button never reads as acting on another lesson (the Home card shows the lesson to play).
+    var lesson: String? = nil
     var action: () -> Void = {}
     @State private var hovering = false
     /// `.mk.undo { animation: bb-grow .34s var(--ease) }`: from no width and no opacity to its own width.
@@ -111,7 +114,7 @@ struct ComponentMarkButton: View {
                     if undo { Image(systemName: "arrow.uturn.backward") }
                     else { DrawnCheck(size: 14, color: BeepbarStyle.Tokens.okInk.color) }
                 }.confirmationPulse(ticks && !undo, amount: 1.35)
-                Text(undo ? tr("Annulla", "Undo") : tr("In aula", "In class"))
+                Text(undo ? tr("Annulla", "Undo") : lesson.map { tr("In aula · \($0)", "In class · \($0)") } ?? tr("In aula", "In class"))
             }.font(.system(size: ComponentMetrics.mark.font, weight: .semibold))
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .padding(undo ? ComponentMetrics.undoPadding : ComponentMetrics.markPadding).frame(height: ComponentMetrics.mark.height)

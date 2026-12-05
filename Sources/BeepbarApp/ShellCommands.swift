@@ -410,10 +410,16 @@ enum MenuCommandPolicy {
         case .playPause, .back10, .forward10, .faster, .slower, .fullScreen, .zoomIn, .zoomOut,
              .audioOff, .audioLeveled, .audioIsolated, .nextLesson, .openOnWebex, .copyLessonLink:
             return playerKey
+        // Two owners answer «Segna come fatta» / «Aggiungi alla Watchlist»: the shown Lecture page
+        // (slice 3d, main window key) and the course Lessons pane with lessons selected (slice 3b,
+        // any non-player key window). Integration of #339 and #341: neither may disable the other.
         case .markDone, .addToWatchlist:
-            guard navigable, context.hasWindow, context.showsRecordings,
-                  context.keyWindow == .main, case .lecture? = context.page else { return false }
-            return true
+            guard navigable, context.hasWindow, context.showsRecordings else { return false }
+            switch context.page {
+            case .lecture?: return context.keyWindow == .main
+            case .course?: return context.keyWindow != .player && context.lessonsSelected > 0
+            default: return false
+            }
         case .showPanel: return true
         case .back: return context.hasWindow && navigable && context.canGoBack
         }
@@ -680,8 +686,12 @@ enum ShellMenuCatalog {
         case .zoomIn: authentication.recordingsIfCreated?.performPlayerShortcut(.zoomIn)
         case .zoomOut: authentication.recordingsIfCreated?.performPlayerShortcut(.zoomOut)
         case .markDone, .addToWatchlist:
+            // The Lecture page acts on its lesson; a course page hands the command to its Lessons
+            // pane like the other lesson commands below (this case shadows theirs for these two).
             if case .lecture(let route)? = context.page {
                 authentication.recordingsIfCreated?.performLectureStudy(command, route: route)
+            } else if case .course? = context.page {
+                window.router.lessonCommand = Self.lessonCommand(command)
             }
         case .showMainWindow: window.show(authentication)
         case .shortcuts:
@@ -692,7 +702,7 @@ enum ShellMenuCatalog {
         case .reportProblem: NSWorkspace.shared.open(BeepbarLinks.reportProblem)
         case .back: window.goBack(authentication)
         // The open course page owns the selection and the filter: the router hands it the command.
-        case .selectAllToWatch, .deselect, .markDone, .addToWatchlist, .lessonsToWatch, .lessonsAll:
+        case .selectAllToWatch, .deselect, .lessonsToWatch, .lessonsAll:
             window.router.lessonCommand = Self.lessonCommand(command)
         default: pendingSliceAction(command)
         }

@@ -104,15 +104,15 @@ struct SettingsPage: View {
                     ProgressView().controlSize(.small)
                 }
                 Button(tr("Verifica", "Verify")) { authentication.validateConnection() }
-                    .disabled(!authentication.hasStoredCredential || authentication.isVerifying || authentication.isAuthenticating)
+                    .disabled(!authentication.hasStoredCredential || authentication.isVerifying || authentication.isAuthenticating || authentication.organizeMoveInProgress)
                 if AccountPresentation.showsSignOut(hasStoredCredential: authentication.hasStoredCredential) {
                     Button(tr("Disconnetti…", "Sign Out…")) { requestSignOut() }
-                        .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses, isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating))
+                        .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses, isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating) || authentication.organizeMoveInProgress)
                 }
                 if AccountPresentation.showsSignIn(accountState: authentication.accountState) {
                     Button(authentication.accountState == .expired ? tr("Accedi di nuovo", "Sign in again") : tr("Accedi", "Sign in")) { authentication.startLogin() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(authentication.isAuthenticating || authentication.isVerifying)
+                        .disabled(authentication.isAuthenticating || authentication.isVerifying || authentication.organizeMoveInProgress)
                 }
             }
             if let feedback = authentication.authenticationFeedback {
@@ -168,6 +168,8 @@ struct SettingsPage: View {
                     Button(tr("Mostra nel Finder", "Show in Finder")) { Finder.reveal(rootURL) }
                 }
                 Button(authentication.rootURL == nil ? tr("Scegli cartella…", "Choose folder…") : tr("Cambia…", "Change…")) { authentication.chooseRoot() }
+                    // An organize move refuses a folder change (#344): disabled, not silently ignored.
+                    .disabled(authentication.organizeMoveInProgress)
             }
         } header: {
             Text(tr("Cartella dei materiali", "Materials folder"))

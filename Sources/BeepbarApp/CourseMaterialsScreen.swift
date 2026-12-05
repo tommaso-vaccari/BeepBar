@@ -270,15 +270,13 @@ struct CourseMaterialsContent: View {
         .onChange(of: collapsed) { _, _ in invalidateSelection() }
         .onChange(of: source.files) { _, _ in invalidateSelection() }
         .onDisappear { actions.disappear(); pendingRename = nil }
-        .confirmationDialog(tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"), isPresented: $confirmsExtension) {
-            Button(tr("Cambia estensione", "Change extension")) {
-                if let (file, name) = pendingRename { submitRename(file, name: name, confirmed: true) }
-                pendingRename = nil
-            }
-            Button(tr("Annulla", "Cancel"), role: .cancel) { pendingRename = nil }
-        } message: {
-            Text(tr("Il file potrebbe aprirsi con un’app diversa o non aprirsi più.", "The file may open in a different app or stop opening."))
-        }
+        .overlayAlert(isPresented: $confirmsExtension,
+                      title: tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"),
+                      message: tr("Il file potrebbe aprirsi con un’app diversa o non aprirsi più.", "The file may open in a different app or stop opening."),
+                      confirmTitle: tr("Cambia estensione", "Change extension")) {
+            if let (file, name) = pendingRename { submitRename(file, name: name, confirmed: true) }
+            pendingRename = nil
+        } cancel: { pendingRename = nil }
         .onAppear { if samplePreview != nil { focused = true } }
         // Publish board presentations upward: the shell hosts them above its entire page,
         // outside the split view and ScrollView clips. Live files retain system Quick Look.

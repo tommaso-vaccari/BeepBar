@@ -1211,7 +1211,7 @@ struct AddWebexLessonSheet: View {
     let courses: [RemoteCourseSummary]
     var fixedCourse: (id: Int64, name: String)? = nil
     let add: (_ link: String, _ title: String, _ course: Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>
-    @Environment(\.dismiss) private var dismiss
+    private let dismiss = SheetDismiss()
     @State private var link = ""
     @State private var title = ""
     @State private var course: Int64? = nil
@@ -1368,16 +1368,12 @@ struct DeleteLessonConfirmation: ViewModifier {
                 RecordingsPageProbes.deleteRequest?(lesson, { confirm(lesson) }, { self.lesson = nil })
                 #endif
             }
-            .confirmationDialog(
-                tr("Eliminare «\(title)»?", "Delete “\(title)”?"),
+            .overlayAlert(
                 isPresented: Binding(get: { lesson != nil }, set: { if !$0 { lesson = nil } }),
-                titleVisibility: .visible, presenting: lesson
-            ) { lesson in
-                Button(tr("Elimina", "Delete"), role: .destructive) { confirm(lesson) }
-                Button(tr("Annulla", "Cancel"), role: .cancel) {}
-            } message: { _ in
-                Text(tr("La lezione e i suoi progressi vengono rimossi da BeepBar.", "The lesson and its progress are removed from BeepBar."))
-            }
+                title: tr("Eliminare «\(title)»?", "Delete “\(title)”?"),
+                message: tr("La lezione e i suoi progressi vengono rimossi da BeepBar.", "The lesson and its progress are removed from BeepBar."),
+                symbol: "trash", confirmTitle: tr("Elimina", "Delete"), destructive: true,
+                confirm: { if let lesson { confirm(lesson) } })
     }
 }
 

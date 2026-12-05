@@ -684,21 +684,21 @@ extension View {
     func popInMotion(delay: Double = 0, duration: Double = 0.4) -> some View { modifier(PopInMotion(delay: delay, duration: duration)) }
 }
 
-/// The mockup's check (`<path d="m5 12.5 4.5 4.5L19 7.5">` in a 24 unit box), drawn as a stroke so it can
+/// The mockup's check (`<path d="M6.2 12.9 10 16.7 17.9 8">` in a 24 unit box), drawn as a stroke so it can
 /// be revealed left to right (`chk-draw` / `draw`).
 struct CheckmarkShape: Shape {
     func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 24
         let ox = rect.midX - 12 * s, oy = rect.midY - 12 * s
         var path = Path()
-        path.move(to: CGPoint(x: ox + 5 * s, y: oy + 12.5 * s))
-        path.addLine(to: CGPoint(x: ox + 9.5 * s, y: oy + 17 * s))
-        path.addLine(to: CGPoint(x: ox + 19 * s, y: oy + 7.5 * s))
+        path.move(to: CGPoint(x: ox + 6.2 * s, y: oy + 12.9 * s))
+        path.addLine(to: CGPoint(x: ox + 10 * s, y: oy + 16.7 * s))
+        path.addLine(to: CGPoint(x: ox + 17.9 * s, y: oy + 8 * s))
         return path
     }
 }
 
-/// The mockup's heavy check (stroke 2.6 of 24) at `size` points. With `draws` it is revealed in
+/// The mockup's heavy check (stroke 2.8 of 24) at `size` points. With `draws` it is revealed in
 /// `duration` seconds after `delay` (`draw` .3 s ease-out after .12 s for the OK status icon); without,
 /// or under Reduce Motion, it is simply there.
 struct DrawnCheck: View {
@@ -707,7 +707,7 @@ struct DrawnCheck: View {
     var draws = false
     var delay: Double = 0.12
     var duration: Double = 0.3
-    var strokeWidth: CGFloat = 2.6
+    var strokeWidth: CGFloat = 2.8
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 0
     var body: some View {

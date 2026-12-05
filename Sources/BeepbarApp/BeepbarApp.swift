@@ -458,10 +458,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// frame, title bar included (Codex round 2 P2). `BeepbarShellView` gives SwiftUI the height
     /// below the toolbar (`toolbarHeight`), so the hosting controller's minimum lands on 600.
     nonisolated static let contentMinSize = NSSize(width: 960, height: 600)
-    /// The unified title bar with its toolbar, which the hosting controller adds as a top safe
-    /// area (52 pt on macOS 14 to 27, measured as `safeAreaInsets.top`).
+    /// The bare title bar (no toolbar: the mockup's bar is drawn in the content), which the hosting
+    /// controller adds as a top safe area (32 pt on macOS 27, measured as `safeAreaInsets.top`).
     /// `ShellGeometryTests` checks that the window's real minimum is `contentMinSize`.
-    nonisolated static let toolbarHeight: CGFloat = 52
+    nonisolated static let toolbarHeight: CGFloat = 32
 
     /// Where the window opens. Pure, so every case is tested (`WindowFrameTests`):
     /// - nothing saved (first launch, or a reset): the default size, centred on `mainVisible`
@@ -664,7 +664,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         controller.sizingOptions = [.minSize]
         // SwiftUI's `.navigationTitle`, `.navigationSubtitle`, `.toolbar` and `.searchable` reach the
         // window through scene bridging: it creates the window's NSToolbar and sets its title.
-        controller.sceneBridgingOptions = [.title, .toolbars]
+        controller.sceneBridgingOptions = [.title]
         // Configure the full-size title bar before hosting so SwiftUI registers the sidebar toolbar items.
         let window = ConfigurationWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
                                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -672,7 +672,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         window.toolbarStyle = .unified
         window.contentViewController = controller
         window.titlebarAppearsTransparent = true
-        window.titleVisibility = .visible
+        // The title bar is drawn in the content (`ShellTitleBar`): no native title, no toolbar.
+        window.titleVisibility = .hidden
+        window.customTitleBar = true
         window.setContentSize(Self.defaultContentSize)
         // With `.fullSizeContentView` content and frame are the same size, title bar included.
         window.contentMinSize = Self.contentMinSize
@@ -713,16 +715,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// and activates the shared one). Returns whether a field was found.
     @discardableResult
     static func focusSearchField(in window: NSWindow) -> Bool {
-        guard let field = searchField(in: window.toolbar) else { return false }
+        guard let field = window.contentView.flatMap(firstSearchField) else { return false }
         return window.makeFirstResponder(field)
-    }
-
-    private static func searchField(in toolbar: NSToolbar?) -> NSSearchField? {
-        for item in toolbar?.items ?? [] {
-            if let item = item as? NSSearchToolbarItem { return item.searchField }
-            if let field = item.view.flatMap(firstSearchField) { return field }
-        }
-        return nil
     }
 
     private static func firstSearchField(_ view: NSView) -> NSSearchField? {
@@ -789,6 +783,42 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 /// should keep the cursor after one of its own SwiftUI buttons (the search field's clear button)
 /// takes it back in that button's action.
 final class ConfigurationWindow: NSWindow {
+    /// Set by the shell window: its title bar is drawn in the content (`ShellTitleBar`), so the
+    /// traffic lights move to the mockup's position (`placeTrafficLights`).
+    var customTitleBar = false
+
+    /// AppKit lays the title bar out again on every resize, full screen change and activation, so
+    /// the lights are put back after each layout pass. Only window chrome is touched here, never
+    /// controller state (hard rule on AppKit callbacks).
+    override func layoutIfNeeded() {
+        super.layoutIfNeeded()
+        if customTitleBar {
+            // SwiftUI's scene bridging writes the title back as visible; the bar draws its own.
+            if titleVisibility != .hidden { titleVisibility = .hidden }
+            placeTrafficLights()
+        }
+    }
+
+    /// The mockup's lights: 12 pt circles centred 28 pt from the top and 28 pt from the left, 20 pt
+    /// apart (`.side` 8 + padding 10 + `.lights` 4 + 6; native sits at 25.5 pt). The title bar's
+    /// container is made as tall as the board's `.tbar` so the buttons stay inside their parent
+    /// (outside it they would not be clickable). Skipped in full screen, where the lights are hidden.
+    func placeTrafficLights() {
+        guard !styleMask.contains(.fullScreen),
+              let close = standardWindowButton(.closeButton),
+              let bar = close.superview, let container = bar.superview, let frameView = container.superview else { return }
+        let height = ShellTitleBarMetrics.height
+        let wanted = NSRect(x: 0, y: frameView.bounds.height - height, width: frameView.bounds.width, height: height)
+        if container.frame != wanted { container.frame = wanted }
+        if bar.frame != container.bounds { bar.frame = container.bounds }
+        for (index, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {
+            guard let button = standardWindowButton(kind) else { continue }
+            let x = ShellTitleBarMetrics.lightsCentreX + CGFloat(index) * ShellTitleBarMetrics.lightsSpacing - button.frame.width / 2
+            let y = height - ShellTitleBarMetrics.lightsCentreY - button.frame.height / 2
+            if button.frame.origin != NSPoint(x: x, y: y) { button.setFrameOrigin(NSPoint(x: x, y: y)) }
+        }
+    }
+
     override func sendEvent(_ event: NSEvent) {
         // Before dispatching, so the click still reaches its target: the switch still toggles,
         // the button still fires, and the field has already let go when it does.

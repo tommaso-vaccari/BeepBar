@@ -20,6 +20,8 @@ struct BeepbarShellView: View {
     @State private var windowSize = ShellWindowSizeModel()
     /// Only a threshold crossing invalidates the shell, rather than every live-resize frame.
     @State private var compactCourseLayout = true
+    /// The window's subtitle as a hosted page set it (`WindowSubtitleReader`), for the title bar.
+    @State private var windowSubtitle = ""
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -125,6 +127,9 @@ struct BeepbarShellView: View {
         Finder.reveal(root.appending(path: folder, directoryHint: .isDirectory))
     }
 
+    /// The subtitle of a page that sets its own through `.navigationSubtitle` (the Watchlist).
+    private var pageSubtitle: String { windowSubtitle }
+
     private var showsRecordings: Bool { recordings.isEnabled }
     private var syncedIDs: Set<Int64> { authentication.enabledCourseIDs }
     private var shownPage: ShellPage { ShellPage.shown(router.page, syncedCourseIDs: syncedIDs, showsRecordings: showsRecordings, lectureOwner: recordings.manualLessonOwner) }
@@ -154,18 +159,22 @@ struct BeepbarShellView: View {
     /// restart the Recordings page (`pageDisappeared`/`pageAppeared`, a refresh) on every click in
     /// the sidebar. The course's own content follows `RecordingsController.selectDestination`.
     @ViewBuilder private var detail: some View {
-        pageContent
-            // Resets the page's creation time, which the staggered entrances (`pageEntrance`) are keyed to.
-            .modifier(ShellPageBirth())
-            .id(pageKind)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // The system toolbar is 52 pt; the mockup's `.tbar` is 60 pt (padding-top 12), so the
-            // panes start 8 pt lower than the native toolbar alone would put them (board: 68 pt).
-            .padding(.top, ShellMetrics.toolbarExtra)
-            .modifier(ComponentMaterialsOverlayHost(scope: .page))
-            .navigationTitle(ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false))
-            .modifier(ShellSubtitleModifier(subtitle: subtitle))
-            .toolbar { toolbar }
+        // The mockup's `.tbar` (60 pt) is drawn here, not by a native toolbar; the page starts
+        // below it (the pane's own 8 pt padding then lands them at the board's 68 pt).
+        VStack(spacing: 0) {
+            titleBar
+            pageContent
+                // Resets the page's creation time, which the staggered entrances (`pageEntrance`) are keyed to.
+                .modifier(ShellPageBirth())
+                .id(pageKind)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // `.content { padding-top: 8px }`: the panes start 68 pt from the top, under the 60 pt bar.
+                .padding(.top, ShellMetrics.contentTopPadding)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .modifier(ComponentMaterialsOverlayHost(scope: .page))
+        .navigationTitle(ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false))
+        .modifier(ShellSubtitleModifier(subtitle: subtitle))
     }
 
     private var pageKind: String {
@@ -254,91 +263,71 @@ struct BeepbarShellView: View {
     }
 
     /// The mockup's toolbar (`.tbar`), the same on every page and in the board's order: «Indietro»
-    /// and «Avanti» in one capsule, the page's title and subtitle, the sync state with its words
-    /// and its button (Sincronizza ora, or Ferma while a sync runs), the search capsule «Cerca»
-    /// (`ShellSearchField`, 200 pt as `.srch`, compact on narrow course windows) and the shortcuts circle last.
+    /// and «Avanti» in one capsule, the page's title and subtitle, the course's own actions, the
+    /// sync state with its words and its button (Sincronizza ora, or Ferma while a sync runs), the
+    /// search capsule «Cerca» (`ShellSearchField`, 200 pt as `.srch`, compact on narrow course
+    /// windows) and the shortcuts button last, each in its 36 pt glass capsule (`ShellCap`).
     /// It is the window's only toolbar: today's pages keep their own actions in a bar at the top
-    /// of their content (`PageActionBar`), so nothing a page adds can push a shell control into
-    /// the toolbar's overflow menu. `ShellGeometryTests.toolbarKeepsEveryControlAtTheMinimum`
-    /// pins every control at the minimum window (`ConfigurationWindowController.contentMinSize`).
-    ///
-    /// The field is BeepBar's own toolbar item, not `.searchable`: SwiftUI always puts a
-    /// `.searchable` field last, after the shortcuts button, against the board (owner, #337).
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // One group, so macOS 26 draws both arrows in one glass capsule, as the board's `.cap`.
-        ToolbarItemGroup(placement: .navigation) {
-            Button { perform(.back) } label: { Image(systemName: "chevron.left") }
-                .disabled(!router.canGoBack)
-                .help(tr("Indietro (⌘[)", "Back (⌘[)"))
-                .accessibilityLabel(tr("Indietro", "Back"))
-            Button { goForward() } label: { Image(systemName: "chevron.right") }
-                .disabled(!router.canGoForward)
-                .help(tr("Avanti", "Forward"))
-                .accessibilityLabel(tr("Avanti", "Forward"))
-        }
-        // The course page's own actions (the board's «Organizza», folder and «…», issue #339).
-        if case .course(let id) = shownPage {
-            ToolbarItem(placement: .primaryAction) {
-                CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id, organize: { perform(.organizeFolders) },
-                                     openFolder: { perform(.openFolder) }, compactLayout: compactCourseLayout)
+    /// of their content (`PageActionBar`), so nothing a page adds can push a shell control out of
+    /// the bar. Drawn in the content, not as an `NSToolbar` (see `ShellTitleBarMetrics`).
+    /// `ShellGeometryTests.toolbarKeepsEveryControlAtTheMinimum` pins every control at the minimum window.
+    private var titleBar: some View {
+        let presentation = presentation
+        return HStack(spacing: ShellTitleBarMetrics.gap) {
+            if router.columnVisibility == .detailOnly { Color.clear.frame(width: ShellTitleBarMetrics.lightsClearance - ShellTitleBarMetrics.padding.leading) }
+            ShellCap {
+                ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Indietro (⌘[)", "Back (⌘[)"), iconSize: 11, iconWeight: .semibold) { perform(.back) }
+                    .disabled(!router.canGoBack)
+                ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Avanti (⌘])", "Forward (⌘])"), iconSize: 11, iconWeight: .semibold) { goForward() }
+                    .disabled(!router.canGoForward)
             }
-            if #available(macOS 26, *) {
-                ToolbarSpacer(.fixed, placement: .primaryAction)
-            }
-        }
-        // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
-        if case .lecture(let route) = shownPage {
-            ToolbarItem(placement: .primaryAction) {
-                HStack(spacing: 4) {
-                    Button { recordings.openInBrowser(route.recording) } label: { Image(systemName: "globe") }
-                        .help(tr("Apri nel browser", "Open in Browser"))
-                        .accessibilityLabel(tr("Apri nel browser", "Open in Browser"))
-                    Button { recordings.copyLink(route.recording) } label: { Image(systemName: "link") }
-                        .help(tr("Copia il link", "Copy Link"))
-                        .accessibilityLabel(tr("Copia il link", "Copy Link"))
+            ShellTitleBlock(title: ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false),
+                            subtitle: subtitle ?? pageSubtitle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            // The course page's own actions (the board's «Organizza», folder and «…», issue #339).
+            if case .course(let id) = shownPage {
+                ShellCap {
+                    CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id, organize: { perform(.organizeFolders) },
+                                         openFolder: { perform(.openFolder) }, compactLayout: compactCourseLayout)
                 }
             }
-            if #available(macOS 26, *) {
-                ToolbarSpacer(.fixed, placement: .primaryAction)
+            // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
+            if case .lecture(let route) = shownPage {
+                ShellCap {
+                    ToolbarButton(systemImage: "globe", accessibilityLabel: tr("Apri nel browser", "Open in Browser")) { recordings.openInBrowser(route.recording) }
+                    ToolbarButton(systemImage: "link", accessibilityLabel: tr("Copia il link", "Copy Link")) { recordings.copyLink(route.recording) }
+                }
             }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            let presentation = presentation
-            HStack(spacing: 7) {
-                ShellSyncLine(presentation: presentation, fontSize: ShellMetrics.syncLineSize)
+            ShellCap {
+                ShellSyncLine(presentation: presentation, fontSize: ShellMetrics.syncLineSize, gap: ShellTitleBarMetrics.statusGap)
                     .fixedSize()
+                    .padding(ShellTitleBarMetrics.statusPadding)
                 if presentation.showsStop {
-                    Button { perform(.stopSync) } label: { Image(systemName: "stop.fill").popEntrance(duration: 0.3) }
-                        .help(tr("Ferma (⌘.)", "Stop (⌘.)"))
-                        .accessibilityLabel(tr("Ferma la sincronizzazione", "Stop syncing"))
+                    ToolbarButton(systemImage: "stop.fill", accessibilityLabel: tr("Ferma (⌘.)", "Stop (⌘.)"), entrance: .pop) { perform(.stopSync) }
                 } else {
-                    Button { perform(.syncNow) } label: { Image(systemName: "arrow.triangle.2.circlepath").modifier(SettleEntranceModifier()) }
+                    ToolbarButton(systemImage: "arrow.triangle.2.circlepath",
+                                  accessibilityLabel: authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"),
+                                  entrance: .settle) { perform(.syncNow) }
                         .disabled(!authentication.canSynchronize)
-                        .help(authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"))
-                        .accessibilityLabel(tr("Sincronizza ora", "Sync now"))
                 }
             }
-            .buttonStyle(.borderless)
-            .padding(.leading, 10)
-            .padding(.trailing, 4)
+            ShellCap(horizontalPadding: ShellTitleBarMetrics.searchPadding, gap: ShellTitleBarMetrics.searchGap) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: ShellTitleBarMetrics.searchIcon - 2))
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .accessibilityHidden(true)
+                ShellSearchField(text: $router.searchQuery)
+            }
+            .frame(width: courseSearchWidth)
+            ShellCap {
+                ToolbarButton(systemImage: "keyboard", accessibilityLabel: tr("Scorciatoie da tastiera (⌘/)", "Keyboard shortcuts (⌘/)")) { perform(.shortcuts) }
+            }
         }
-        // Each in its own glass capsule, as the mockup's: without the spacers macOS 26 groups
-        // neighbouring items into one.
-        if #available(macOS 26, *) {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            ShellSearchField(text: $router.searchQuery)
-                .frame(width: courseSearchWidth)
-        }
-        if #available(macOS 26, *) {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button { perform(.shortcuts) } label: { Image(systemName: "keyboard") }
-                .help(tr("Scorciatoie da tastiera (⌘/)", "Keyboard shortcuts (⌘/)"))
-                .accessibilityLabel(tr("Scorciatoie da tastiera", "Keyboard shortcuts"))
-        }
+        // `align-items: center` in the 48 pt left under the 12 pt top padding.
+        .frame(height: ShellTitleBarMetrics.height - ShellTitleBarMetrics.padding.top)
+        .padding(ShellTitleBarMetrics.padding)
+        .background { TitleBarDragArea() }
+        .background { WindowSubtitleReader(subtitle: $windowSubtitle).frame(width: 0, height: 0) }
     }
 
     // MARK: Navigation
@@ -504,12 +493,17 @@ struct ShellSearchField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = Field()
-        field.placeholderString = tr("Cerca", "Search")
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: BeepbarStyle.TypeSize.body)
+        // `.srch`: the magnifier is the capsule's own 14 pt icon, the placeholder is `--sec`.
+        (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+        field.textColor = BeepbarStyle.Tokens.label.dynamicNSColor
+        field.placeholderAttributedString = NSAttributedString(string: tr("Cerca", "Search"), attributes: [
+            .foregroundColor: BeepbarStyle.Tokens.secondary.dynamicNSColor, .font: NSFont.systemFont(ofSize: BeepbarStyle.TypeSize.body)])
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.sendsSearchStringImmediately = true
         field.toolTip = tr("Cerca in corsi, lezioni e file (⌘F)", "Search courses, lessons and files (⌘F)")
         field.setAccessibilityLabel(tr("Cerca", "Search"))

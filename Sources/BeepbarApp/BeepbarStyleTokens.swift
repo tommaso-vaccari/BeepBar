@@ -72,6 +72,14 @@ nonisolated struct ColorToken: Equatable, Sendable {
 
     func value(for scheme: ColorScheme) -> RGBA { scheme == .dark ? dark : light }
 
+    /// The same dynamic colour for AppKit (`NSTextField.textColor`, placeholders).
+    var dynamicNSColor: NSColor {
+        let light = light, dark = dark
+        return NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark.nsColor : light.nsColor
+        }
+    }
+
     var color: Color {
         let light = light, dark = dark
         return Color(nsColor: NSColor(name: nil) { appearance in

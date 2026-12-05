@@ -39,10 +39,14 @@ enum ShellPage: Hashable, Sendable {
     nonisolated static func shown(_ page: ShellPage, syncedCourseIDs: Set<Int64>, showsRecordings: Bool, lectureOwner: Int? = nil) -> ShellPage {
         switch page {
         case .lecture(let route):
-            showsRecordings && route.owner == lectureOwner ? page : .home
-        case .watchlist: showsRecordings ? .watchlist : .home
-        case .course(let id): syncedCourseIDs.contains(id) ? page : .home
-        default: page
+            #if DEBUG
+            // The screenshot harness draws the lecture board without a Recordings session.
+            if ProcessInfo.processInfo.arguments.contains("--shell-preview"), ProcessInfo.processInfo.arguments.contains("--page=lecture") { return page }
+            #endif
+            return showsRecordings && route.owner == lectureOwner ? page : .home
+        case .watchlist: return showsRecordings ? .watchlist : .home
+        case .course(let id): return syncedCourseIDs.contains(id) ? page : .home
+        default: return page
         }
     }
 }
@@ -334,6 +338,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     nonisolated static func windowTitle(page: ShellPage, courseName: String?, needsOnboarding: Bool) -> String {
         if needsOnboarding { return "BeepBar" }
         if case .course = page { return courseName ?? page.title }
+        if case .lecture = page { return courseName ?? page.title }
         return page.title
     }
 

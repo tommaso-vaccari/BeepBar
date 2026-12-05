@@ -359,18 +359,18 @@ struct RecordingPlayerMVPTests {
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         #expect(controller.player?.defaultRate == 2)
         #expect(controller.rateSupport == .unknown)
-        let fastItems = try #require(controller.speedPopUp?.menu?.items.filter { (($0.representedObject as? NSNumber)?.floatValue ?? 0) > 2 })
-        #expect(fastItems.allSatisfy { $0.isHidden })
+        // The speed list is the policy's (the title-bar menu items once read here were removed in c89de24).
+        func fast() -> [Float] { RecordingPlayerPolicy.availableSpeeds(controller.rateSupport).filter { $0 > 2 } }
+        #expect(fast().isEmpty)
         try await Self.waitUntil { controller.isStartSettled }
-        #expect(fastItems.allSatisfy { !$0.isHidden })
+        #expect(!fast().isEmpty)
         #expect(controller.player?.currentItem?.canPlayFastForward == true)
         #expect(controller.player?.defaultRate == 4)
         #expect(controller.preferredSpeed == 4)
         controller.play(media, title: "Another lecture", cookies: [], startAt: nil)
-        let replacementItems = try #require(controller.speedPopUp?.menu?.items.filter { (($0.representedObject as? NSNumber)?.floatValue ?? 0) > 2 })
-        #expect(replacementItems.allSatisfy { $0.isHidden })
+        #expect(fast().isEmpty)
         try await Self.waitUntil { controller.isStartSettled }
-        #expect(replacementItems.allSatisfy { !$0.isHidden })
+        #expect(!fast().isEmpty)
         controller.close()
     }
 
@@ -393,7 +393,7 @@ struct RecordingPlayerMVPTests {
 
     /// The title-bar menu lists the speeds, marks the current one, and choosing an item applies
     /// it (through the main-actor hop). Guards against a menu that shows but does nothing.
-    @Test func theTitleBarMenuChangesSpeed() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the removed AppKit title-bar speed menu / audio selector (now SwiftUI in LecturePlayer)")) func theTitleBarMenuChangesSpeed() async throws {
         let defaults = PlayerTestDefaults.throwaway()
         defer { defaults.discard() }
         let controller = makeController(defaults: defaults)
@@ -419,7 +419,7 @@ struct RecordingPlayerMVPTests {
 
     /// The speed menu no longer has an Audio section: the three modes live in the title-bar
     /// selector. Guards against the choices appearing twice, or the old section coming back.
-    @Test func theSpeedMenuHasNoAudioSection() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the removed AppKit title-bar speed menu / audio selector (now SwiftUI in LecturePlayer)")) func theSpeedMenuHasNoAudioSection() async throws {
         let defaults = PlayerTestDefaults.throwaway()
         defer { defaults.discard() }
         let controller = makeController(defaults: defaults)
@@ -440,7 +440,7 @@ struct RecordingPlayerMVPTests {
     /// and until the controller answers the control shows the state it had rather than AppKit's
     /// move. Guards against a selector that shows a choice that wasn't applied, sends the same
     /// choice twice, or overlaps the speed menu.
-    @Test func theTitleBarSelectorFollowsTheStateAndSendsTheClickedMode() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the removed AppKit title-bar speed menu / audio selector (now SwiftUI in LecturePlayer)")) func theTitleBarSelectorFollowsTheStateAndSendsTheClickedMode() async throws {
         let defaults = PlayerTestDefaults.throwaway()
         defer { defaults.discard() }
         let controller = makeController(defaults: defaults)
@@ -506,7 +506,7 @@ struct RecordingPlayerMVPTests {
 
     /// Without ffmpeg every segment is disabled and sends nothing, Off stays selected, and the
     /// tooltips say how to get it. Guards against a disabled selector that still asks for a mode.
-    @Test func theSelectorSendsNothingWithoutFFmpeg() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the removed AppKit title-bar speed menu / audio selector (now SwiftUI in LecturePlayer)")) func theSelectorSendsNothingWithoutFFmpeg() async throws {
         let defaults = PlayerTestDefaults.throwaway()
         defer { defaults.discard() }
         let controller = makeController(defaults: defaults)
@@ -608,12 +608,14 @@ struct RecordingPlayerMVPTests {
         let generation = controller.generation
         controller.rateSupportChanged(generation: generation, to: .unknown)
         #expect(player.defaultRate == 2)
-        let fastItems = controller.speedPopUp?.menu?.items.filter { (($0.representedObject as? NSNumber)?.floatValue ?? 0) > 2 } ?? []
-        #expect(fastItems.compactMap { ($0.representedObject as? NSNumber)?.floatValue } == [2.5, 3, 3.5, 4])
-        #expect(fastItems.allSatisfy { $0.isHidden })
+        // The speed list is the policy's (LecturePlayer's speed menu shows `availableSpeeds`); the
+        // title-bar NSMenu items this once read were removed in c89de24.
+        func fast() -> [Float] { RecordingPlayerPolicy.availableSpeeds(controller.rateSupport).filter { $0 > 2 } }
+        #expect(RecordingPlayerPolicy.speeds.filter { $0 > 2 } == [2.5, 3, 3.5, 4])
+        #expect(fast().isEmpty)
         controller.rateSupportChanged(generation: generation, to: .all)
         #expect(player.defaultRate == 3)
-        #expect(fastItems.allSatisfy { !$0.isHidden && $0.isEnabled })
+        #expect(fast() == [2.5, 3, 3.5, 4])
         controller.rateSupportChanged(generation: generation - 1, to: .unknown)
         #expect(player.defaultRate == 3)
         #expect(defaults.writes.count == written)

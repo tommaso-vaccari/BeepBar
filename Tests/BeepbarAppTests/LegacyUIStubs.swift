@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import BeepbarCore
 @testable import BeepbarApp
 
 // Compile-only stand-ins for UI removed in c89de24 ("Remove the legacy interface"). Every test that
@@ -24,3 +25,18 @@ struct RecordingCheckboxCell: View { let row: RecordingRow; var body: some View 
 struct RecordingTitleCell: View { let row: RecordingRow; var body: some View { EmptyView() } }
 struct RecordingProgressCell: View { let row: RecordingRow; var body: some View { EmptyView() } }
 struct RecordingBookmarkCell: View { let row: RecordingRow; var body: some View { EmptyView() } }
+
+extension RecordingPlayerController {
+    /// The enhanced-audio segmented control that sat left of the speed menu in the title bar.
+    var audioSelector: NSSegmentedControl? { nil }
+}
+
+/// The removed course list of the Recordings page; its lessons are `CourseLessonsScreen` now.
+struct CourseRecordings: View {
+    let name: String
+    let courseID: Int64
+    let key: RecmanCourseKey?
+    let recordings: RecordingsController
+    let refresh: () -> Void
+    var body: some View { EmptyView() }
+}

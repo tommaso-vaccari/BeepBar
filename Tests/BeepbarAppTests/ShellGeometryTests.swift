@@ -23,13 +23,13 @@ extension ProbeHostedUI {
             }
             shell.window.makeKeyAndOrderFront(nil)
             for collapsed in [true, false] {
-                try #require(shell.pressSidebarShortcut())
+                try #require(try shell.pressSidebarShortcut())
                 try await requireSidebar(collapsed: collapsed)
             }
             // AppKit owns divider collapse: one press of the shortcut must reopen it.
             sidebar.isCollapsed = true
             try await requireSidebar(collapsed: true)
-            try #require(shell.pressSidebarShortcut())
+            try #require(try shell.pressSidebarShortcut())
             try await requireSidebar(collapsed: false)
 
             shell.router.go(.news)

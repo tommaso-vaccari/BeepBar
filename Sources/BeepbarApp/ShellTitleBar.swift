@@ -38,6 +38,12 @@ enum ShellTitleBarMetrics {
     static let lightsSpacing: CGFloat = 20
     /// Room the bar leaves for the lights when the sidebar is hidden and they sit over it.
     static let lightsClearance: CGFloat = 76
+    /// The sidebar button sits right after the lights, centred on their line, as the native
+    /// button of a sidebar window does (the board has none; added by request, see `ShellSidebarToggle`).
+    static let sidebarButtonLeading: CGFloat = 84
+    static let sidebarButtonSize: CGFloat = 28
+    /// Room the bar leaves for the lights and the button when the sidebar is hidden.
+    static let sidebarHiddenClearance: CGFloat = sidebarButtonLeading + sidebarButtonSize + gap
 }
 
 /// `.cap.lg`: a 36 pt glass capsule holding the bar's controls, 2 pt apart.

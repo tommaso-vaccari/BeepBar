@@ -131,7 +131,7 @@ struct ComponentMaterialsRow<Name: View>: View {
                     IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: {})
                         .disabled(true).help(mutationHelp)
                     IconButton(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), action: { menuOpen.toggle() })
-                        .popover(isPresented: $menuOpen) { ComponentMenu(items: lazyMenuItems?() ?? menuItems, dismiss: { menuOpen = false }) }
+                        .dropdownPresenting($menuOpen) { lazyMenuItems?() ?? menuItems }
                 }
                 .padding(.leading, ComponentMaterialsMetrics.actionLeading)
                 .background(LinearGradient(colors: [ComponentTokens.clear.color, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing))

@@ -1211,10 +1211,7 @@ struct AccountFooter: View {
 
     var body: some View {
         HStack(spacing: ShellMetrics.footerGap) {
-            Menu { accountMenu } label: { accountLabel }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
+            ComponentDropdown(heading: signedIn ? name : nil, trailing: false, above: true, items: { accountMenuItems }) { accountLabel }
                 .fixedSize(horizontal: false, vertical: true)
                 .help(tr("Account", "Account"))
             Button(action: openSettings) {
@@ -1250,35 +1247,37 @@ struct AccountFooter: View {
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder private var accountMenu: some View {
+    /// The account menu as `.dd` items (the in-window dropdown, opening upward from the footer).
+    private var accountMenuItems: [ComponentMenu.Item] {
+        var items: [ComponentMenu.Item] = []
         if signedIn {
-            Section {
-                Text(name)
-                if let email { Text(email) }
-                Text("\(siteName) · \(authentication.selectedSite.displayName)")
-            }
+            if let email { items.append(.init(id: "email", title: email, disabled: true)) }
+            items.append(.init(id: "site", title: "\(siteName) · \(authentication.selectedSite.displayName)", disabled: true))
         } else {
-            Text(tr("Non connesso", "Not signed in"))
+            items.append(.init(id: "signedout", title: tr("Non connesso", "Not signed in"), disabled: true))
         }
         // No shortcut here: ⌘, belongs to the app menu (`BeepbarCommands`), and a key equivalent
         // declared twice would run twice.
-        Button(tr("Impostazioni…", "Settings…"), action: openSettings)
-        Button(tr("Apri \(siteName) nel browser", "Open \(siteName) in Browser")) { NSWorkspace.shared.open(authentication.selectedSite.baseURL) }
-        Button(tr("Apri la cartella dei corsi", "Open Courses Folder")) {
-            if let root = authentication.rootURL { Finder.reveal(root) }
-        }
-        .disabled(authentication.rootURL == nil)
-        Divider()
+        items.append(.init(id: "settings", title: tr("Impostazioni…", "Settings…"), separatorBefore: true, action: openSettings))
+        items.append(.init(id: "site-open", title: tr("Apri \(siteName) nel browser", "Open \(siteName) in Browser"),
+                           action: { NSWorkspace.shared.open(authentication.selectedSite.baseURL) }))
+        items.append(.init(id: "folder", title: tr("Apri la cartella dei corsi", "Open Courses Folder"), disabled: authentication.rootURL == nil,
+                           action: { if let root = authentication.rootURL { Finder.reveal(root) } }))
+        var first = true
         if AccountPresentation.showsSignIn(accountState: authentication.accountState) {
-            Button(authentication.accountState == .expired ? tr("Accedi di nuovo…", "Sign In Again…") : tr("Accedi…", "Sign In…")) { authentication.startLogin() }
-                .disabled(authentication.isAuthenticating || authentication.isVerifying)
+            items.append(.init(id: "signin", title: authentication.accountState == .expired ? tr("Accedi di nuovo…", "Sign In Again…") : tr("Accedi…", "Sign In…"),
+                               disabled: authentication.isAuthenticating || authentication.isVerifying, separatorBefore: first,
+                               action: { authentication.startLogin() }))
+            first = false
         }
         if AccountPresentation.showsSignOut(hasStoredCredential: signedIn) {
-            Button(tr("Disconnetti…", "Sign Out…"), action: requestSignOut)
-                .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses, isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating))
+            items.append(.init(id: "signout", title: tr("Disconnetti…", "Sign Out…"),
+                               disabled: AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses, isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating),
+                               separatorBefore: first, action: requestSignOut))
+            first = false
         }
-        Divider()
-        Button(tr("Esci da BeepBar", "Quit BeepBar")) { quit() }
+        items.append(.init(id: "quit", title: tr("Esci da BeepBar", "Quit BeepBar"), separatorBefore: true, action: { quit() }))
+        return items
     }
 
     /// The menu bar's "Esci" routine, never a plain `NSApp.terminate` (hard rule in AGENTS.md:

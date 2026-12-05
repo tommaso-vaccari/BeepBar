@@ -364,6 +364,8 @@ struct DropdownRequest {
     let items: [ComponentMenu.Item]
     /// The menu's trailing edge lines up with the trigger's (`.cap .dd`, popups at a row's end).
     let trailing: Bool
+    /// Opens upward from the trigger's top edge (a trigger at the bottom of the window: the account row).
+    var above = false
     let close: () -> Void
 }
 
@@ -383,7 +385,13 @@ struct DropdownHost: ViewModifier {
                     ZStack(alignment: .topLeading) {
                         Color.clear.contentShape(Rectangle()).onTapGesture { request.close() }
                         Button("", action: request.close).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0)
-                        if request.trailing {
+                        if request.above {
+                            ComponentMenu(heading: request.heading, items: request.items, dismiss: request.close)
+                                .fixedSize()
+                                .modifier(MenuEntrance(anchor: .bottomLeading, dy: 3))
+                                .frame(height: max(0, rect.minY - 4), alignment: .bottomLeading)
+                                .offset(x: rect.minX)
+                        } else if request.trailing {
                             ComponentMenu(heading: request.heading, items: request.items, dismiss: request.close)
                                 .fixedSize()
                                 .menuEntrance(anchor: .topTrailing)
@@ -421,6 +429,7 @@ struct BareButtonStyle: ButtonStyle {
 struct ComponentDropdown<Label: View>: View {
     var heading: String?
     var trailing = true
+    var above = false
     let items: () -> [ComponentMenu.Item]
     var style: AnyButtonStyle = AnyButtonStyle(BareButtonStyle())
     var focusRadius: CGFloat? = nil
@@ -431,10 +440,21 @@ struct ComponentDropdown<Label: View>: View {
         Button { open.toggle() } label: { label() }
             .buttonStyle(style)
             .modifier(OptionalFocus(radius: focusRadius))
-            .anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
-                open ? [DropdownRequest(anchor: anchor, heading: heading, items: items(), trailing: trailing, close: { open = false })] : []
-            }
+            .dropdownPresenting($open, heading: heading, trailing: trailing, above: above, items: items)
             .accessibilityAddTraits(.isButton)
+    }
+}
+
+extension View {
+    /// Publishes the `.dd` menu for this view while `isPresented` is true, for triggers that already
+    /// own their button and their open state (a row's hover actions). Same mechanism as `ComponentDropdown`.
+    func dropdownPresenting(_ isPresented: Binding<Bool>, heading: String? = nil, trailing: Bool = true, above: Bool = false,
+                            items: @escaping () -> [ComponentMenu.Item]) -> some View {
+        anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
+            isPresented.wrappedValue
+                ? [DropdownRequest(anchor: anchor, heading: heading, items: items(), trailing: trailing, above: above, close: { isPresented.wrappedValue = false })]
+                : []
+        }
     }
 }
 

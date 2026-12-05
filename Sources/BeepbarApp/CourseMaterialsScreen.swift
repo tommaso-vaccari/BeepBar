@@ -223,7 +223,7 @@ struct CourseMaterialsContent: View {
                                     if file.state == .trashed { disabledButton(.restore) }
                                     ComponentButton(title: CourseMaterialsAction.include.title) { perform(.include, file) }
                                         .disabled(!canPerform(.include, file) || source.busy)
-                                }.contextMenu { DeferredMaterialsMenu { AnyView(menu(file)) } }
+                                }.dropdownContextMenu { exampleMenu(file) }
                             }
                             if model.excluded.isEmpty { ComponentTableFooter(text: tr("Nessun file escluso.", "No excluded files.")) }
                         }
@@ -364,9 +364,9 @@ struct CourseMaterialsContent: View {
             }
             .modifier(CourseMaterialsLiveActions(file: file, selected: actions.selection == file.id,
                 live: source.mutate != nil && !source.isPreviewFixture, busy: source.busy,
-                menu: { AnyView(menu(file)) }, perform: { perform($0, file) }))
+                items: { exampleMenu(file) }, perform: { perform($0, file) }))
             .contentShape(Rectangle())
-            .contextMenu { DeferredMaterialsMenu { AnyView(menu(file)) } }
+            .dropdownContextMenu { exampleMenu(file) }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("materials-file-\(file.id)")
             .accessibilityAddTraits(actions.selection == file.id ? .isSelected : [])
@@ -395,26 +395,6 @@ struct CourseMaterialsContent: View {
         }
     }
 
-    @ViewBuilder private func menu(_ file: CourseMaterialsFile) -> some View {
-        ForEach(CourseMaterialsAction.menu(for: file), id: \.rawValue) { action in
-            if action == .rename || action == .copyPath { Divider() }
-            if action == .move {
-                Menu(action.title) {
-                    ForEach(destinationFolders(file), id: \.self) { folder in
-                        Button(folder.isEmpty ? tr("Cartella del corso", "Course folder") : folder) { move(file, to: folder) }
-                            .disabled(!canPerform(.move, file) || source.busy)
-                    }
-                }.disabled(!canPerform(.move, file) || source.busy)
-            } else {
-                Button(action.title) { perform(action, file) }
-                    .disabled(!canPerform(action, file) || (action.changesSync && source.busy))
-                    .help(action == .exclude && source.mutate != nil
-                        ? tr("Usa «Sposta nel Cestino» per escludere questo file.", "Use “Move to Trash” to exclude this file.")
-                        : action.changesSync && source.mutate == nil ? CourseMaterialsAction.wave5Help : action.title)
-            }
-        }
-    }
-
     private func disabledButton(_ action: CourseMaterialsAction) -> some View {
         ComponentButton(title: action.title) {}.disabled(true).help(CourseMaterialsAction.wave5Help)
     }
@@ -430,7 +410,8 @@ struct CourseMaterialsContent: View {
             items.append(ComponentMenu.Item(id: action.rawValue, title: action.title, shortcut: action.shortcut,
                                             destructive: action == .trash, disabled: !canPerform(action, file) || (action.changesSync && source.busy),
                                             separatorBefore: action == .rename || action == .copyPath,
-                                            action: { perform(action, file) }))
+                                            // «Sposta in…» is only a heading for the destinations listed under it.
+                                            action: { if action != .move { perform(action, file) } }))
             if action == .move {
                 items += destinationFolders(file).map { folder in
                     .init(id: "move:" + folder, title: folder.isEmpty ? tr("Cartella del corso", "Course folder") : folder,
@@ -540,21 +521,21 @@ private struct CourseMaterialsLiveActions: ViewModifier {
     let selected: Bool
     let live: Bool
     let busy: Bool
-    let menu: () -> AnyView
+    let items: () -> [ComponentMenu.Item]
     let perform: (CourseMaterialsAction) -> Void
     @State private var hovering = false
+    @State private var menuOpen = false
     func body(content: Content) -> some View {
         content.onHover { hovering = $0 }.overlay(alignment: .trailing) {
-            if live && (hovering || selected) {
+            if live && (hovering || selected || menuOpen) {
                 HStack(spacing: ComponentMaterialsMetrics.actionGap) {
                     IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Preview (Space)")) { perform(.preview) }
                     IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename")) { perform(.rename) }
                         .disabled(busy || !CourseMaterialsAction.rename.enabled(for: file, live: live))
                     IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash")) { perform(.trash) }
                         .disabled(busy || !CourseMaterialsAction.trash.enabled(for: file, live: live))
-                    Menu { DeferredMaterialsMenu(content: menu) } label: { Image(systemName: "ellipsis") }
-                        .menuStyle(.borderlessButton).fixedSize()
-                        .accessibilityLabel(tr("Altre azioni", "More actions"))
+                    IconButton(systemImage: "ellipsis", label: tr("Altre azioni", "More actions")) { menuOpen.toggle() }
+                        .dropdownPresenting($menuOpen, items: items)
                 }
                 .padding(.leading, ComponentMaterialsMetrics.actionLeading)
                 .background(LinearGradient(colors: [ComponentTokens.clear.color,
@@ -564,10 +545,4 @@ private struct CourseMaterialsLiveActions: ViewModifier {
             }
         }
     }
-}
-
-/// Defers the native menu's row tree until SwiftUI requests the menu content.
-private struct DeferredMaterialsMenu: View {
-    let content: () -> AnyView
-    var body: some View { content() }
 }

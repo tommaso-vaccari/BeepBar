@@ -5,8 +5,7 @@ import BeepbarCore
 
 /// Cached listing plus a point-of-action resolver. The owner resolves the remote id under its
 /// current account/root and checks it with FileStore, as openActivityItem does. Never append an
-/// unvalidated display path to a root URL. No complete cached listing is currently published by
-/// authentication; nil deliberately keeps today's useful folder content (#340).
+/// unvalidated display path to a root URL. Live sources contain only memory snapshots (#348).
 @MainActor struct CourseMaterialsSource {
     let files: [CourseMaterialsFile]
     var syncedAt: Date?
@@ -16,6 +15,11 @@ import BeepbarCore
     /// Change with account/root/listing generation, rejecting stale asynchronous results.
     let identity: UUID
     var resolve: (CourseMaterialsFile) async -> ActivityFileAction
+    var mutate: ((CourseMaterialsCommand) async -> Void)? = nil
+    var busy = false
+    var failure: CourseMaterialsFailure? = nil
+    var undo: CourseMaterialsUndo? = nil
+    var excludedUpdates: [ExcludedUpdate] = []
 }
 
 /// The materials slot hosted unchanged by CourseScreen / CourseLessonsScreen. Live rendering
@@ -43,7 +47,8 @@ struct CourseMaterialsScreen: View {
         #if DEBUG
         if let sampleState { return CourseMaterialsSample.source(state: sampleState) }
         #endif
-        return nil
+        guard authentication.courseMaterialsFiles[courseID] != nil else { return nil }
+        return authentication.courseMaterialsSource(courseID: courseID)
     }
 
     @ViewBuilder private func sampleOrLive(_ source: CourseMaterialsSource) -> some View {
@@ -57,39 +62,49 @@ struct CourseMaterialsScreen: View {
     }
 
     var body: some View {
-        if let source = resolvedSource {
-            sampleOrLive(source).id(source.identity)
-        } else {
-            ComponentSurface {
-                VStack(alignment: .leading, spacing: ComponentMetrics.paneHeader.gap) {
-                    ComponentPaneHeader(title: tr("Materiali", "Materials")) { EmptyView() }
-                    if let folderURL {
-                        Label(CoursesTableModel.displayPath(of: folderURL), systemImage: "folder")
-                            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
-                            .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                            .lineLimit(2).truncationMode(.middle)
-                    }
-                    if let lastSync = authentication.lastSyncSummary?.perCourse.first(where: { $0.courseID == courseID }) {
-                        Text(tr("Ultima sincronizzazione: \(lastSync.added) nuovi, \(lastSync.updated) aggiornati",
-                                "Last sync: \(lastSync.added) new, \(lastSync.updated) updated"))
-                            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
-                    }
-                    HStack {
-                        ComponentButton(title: tr("Apri la cartella", "Open Folder")) {
-                            if let folderURL { Finder.reveal(folderURL) }
-                        }.disabled(folderURL == nil)
-                        ComponentButton(title: tr("Organizza le cartelle…", "Organize Folders…")) { router.organizingCourseID = courseID }
-                    }
-                    Spacer(minLength: 0)
-                }.padding(ComponentMetrics.header.horizontal)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        Group {
+            if let source = resolvedSource {
+                sampleOrLive(source).id("\(source.identity)-\(courseID)")
+            } else {
+                ComponentSurface {
+                    VStack(alignment: .leading, spacing: ComponentMetrics.paneHeader.gap) {
+                        ComponentPaneHeader(title: tr("Materiali", "Materials")) { EmptyView() }
+                        if let folderURL {
+                            Label(CoursesTableModel.displayPath(of: folderURL), systemImage: "folder")
+                                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                                .lineLimit(2).truncationMode(.middle)
+                        }
+                        if let lastSync = authentication.lastSyncSummary?.perCourse.first(where: { $0.courseID == courseID }) {
+                            Text(tr("Ultima sincronizzazione: \(lastSync.added) nuovi, \(lastSync.updated) aggiornati",
+                                    "Last sync: \(lastSync.added) new, \(lastSync.updated) updated"))
+                                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                        }
+                        HStack {
+                            ComponentButton(title: tr("Apri la cartella", "Open Folder")) {
+                                if let folderURL { Finder.reveal(folderURL) }
+                            }.disabled(folderURL == nil)
+                            ComponentButton(title: tr("Organizza le cartelle…", "Organize Folders…")) { router.organizingCourseID = courseID }
+                        }
+                        if let problem = authentication.courseMaterialsProblem { ComponentTableFooter(text: problem.message) }
+                        Spacer(minLength: 0)
+                    }.padding(ComponentMetrics.header.horizontal)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
             }
+        }
+        .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)") {
+            guard source == nil else { return }
+            #if DEBUG
+            guard sampleState == nil else { return }
+            #endif
+            await authentication.refreshCourseMaterials(courseID: courseID)
         }
     }
 }
 
-/// Ephemeral table state only: no action writes sync data. The resolver is supplied by the
-/// listing owner; the same UI can be exercised with fixtures without touching a real account.
+/// Ephemeral page state dispatches through the identity-scoped controller source. Fixtures
+/// omit the mutation closure so board previews never touch a real account or local files.
 struct CourseMaterialsContent: View {
     let source: CourseMaterialsSource
     var initialFilter: CourseMaterialsModel.Filter = .all
@@ -108,6 +123,14 @@ struct CourseMaterialsContent: View {
     @State private var samplePage = 0
     @State private var contextDismissed = false
     @FocusState private var focused: Bool
+    @FocusState private var renameFocused: Bool
+    @State private var renaming: CourseMaterialsFile?
+    @State private var newName = ""
+    @State private var renameProblem: LocalFileActionError?
+    @State private var confirmsExtension = false
+    @State private var pendingRename: (CourseMaterialsFile, String)?
+    @State private var mutationTask: Task<Void, Never>?
+
 
     /// Seed the isolated fixture before the first preference pass. onAppear state changes can
     /// race the shell's first layout and must not be required to make Quick Look visible (#340).
@@ -155,11 +178,12 @@ struct CourseMaterialsContent: View {
                         if showsExcluded {
                             ComponentGroupHeader(title: tr("Esclusi", "Excluded"), note: tr("non vengono più scaricati", "no longer downloaded"))
                             ForEach(model.excluded) { file in
-                                ComponentRow(title: file.name, subtitle: file.state == .trashed ? tr("Spostato nel Cestino", "Moved to Trash") : tr("Escluso dalla sincronizzazione", "Excluded from sync")) {
+                                ComponentRow(title: file.name, subtitle: excludedSubtitle(file)) {
                                     ComponentFileIcon(fileExtension: file.fileExtension)
                                 } trailing: {
                                     if file.state == .trashed { disabledButton(.restore) }
-                                    disabledButton(.include)
+                                    ComponentButton(title: CourseMaterialsAction.include.title) { perform(.include, file) }
+                                        .disabled(!canPerform(.include, file) || source.busy)
                                 }.contextMenu { menu(file) }
                             }
                             if model.excluded.isEmpty { ComponentTableFooter(text: tr("Nessun file escluso.", "No excluded files.")) }
@@ -168,6 +192,12 @@ struct CourseMaterialsContent: View {
                         .padding(.horizontal, ComponentMetrics.row.horizontal)
                         .padding(.bottom, ComponentMetrics.row.horizontal)
                 }
+                ForEach(source.excludedUpdates, id: \.remoteID) { update in
+                    ComponentTableFooter(text: tr("«\(update.fileName)» (escluso) è stato aggiornato su WeBeep", "“\(update.fileName)” (excluded) was updated on WeBeep"))
+                }
+                if source.busy { ComponentTableFooter(text: tr("Operazione in attesa o in corso…", "Operation waiting or in progress…")) }
+                if let problem = renameProblem { ComponentTableFooter(text: problem.errorDescription ?? "") }
+                if let failure = source.failure { ComponentTableFooter(text: failure.message) }
                 if let problem = actions.problem { ComponentTableFooter(text: problem.message) }
                 ComponentMaterialsFooter(text: model.footer, link: model.excludedLink.map { showsExcluded ? tr("Nascondi gli esclusi", "Hide excluded") : $0 }) {
                     showsExcluded.toggle()
@@ -175,21 +205,40 @@ struct CourseMaterialsContent: View {
             }
         }
         .focusable().focused($focused)
+        .onKeyPress(.return) {
+            guard !renameFocused, let file = model.previewTarget(selection: actions.selection), canPerform(.rename, file) else { return .ignored }
+            perform(.rename, file); return .handled
+        }
         .onKeyPress(.space) {
-            guard focused, let file = model.previewTarget(selection: actions.selection) else { return .ignored }
+            guard !renameFocused, focused, let file = model.previewTarget(selection: actions.selection) else { return .ignored }
             perform(.preview, file); return .handled
         }
         .onKeyPress(.escape) {
+            if renaming != nil { renaming = nil; renameProblem = nil; pendingRename = nil; return .handled }
             guard actions.escape(panelOpen: samplePreview != nil || (contextExampleID != nil && !contextDismissed) || showsExcluded) else { return .ignored }
             samplePreview = nil; contextDismissed = true; showsExcluded = false
             return .handled
+        }
+        .onKeyPress("z", phases: .down) { press in
+            guard press.modifiers.contains(.command), !renameFocused, let record = source.undo, !source.busy else { return .ignored }
+            mutate(.undo(record)); return .handled
         }
         .quickLookPreview($actions.previewURL)
         .onChange(of: filter) { _, _ in invalidateSelection() }
         .onChange(of: sort) { _, _ in invalidateSelection() }
         .onChange(of: ascending) { _, _ in invalidateSelection() }
         .onChange(of: collapsed) { _, _ in invalidateSelection() }
-        .onDisappear { actions.invalidate() }
+        .onChange(of: source.files) { _, _ in invalidateSelection() }
+        .onDisappear { actions.invalidate(); mutationTask?.cancel(); pendingRename = nil }
+        .confirmationDialog(tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"), isPresented: $confirmsExtension) {
+            Button(tr("Cambia estensione", "Change extension")) {
+                if let (file, name) = pendingRename { submitRename(file, name: name, confirmed: true) }
+                pendingRename = nil
+            }
+            Button(tr("Annulla", "Cancel"), role: .cancel) { pendingRename = nil }
+        } message: {
+            Text(tr("Il file potrebbe aprirsi con un’app diversa o non aprirsi più.", "The file may open in a different app or stop opening."))
+        }
         .onAppear { if samplePreview != nil { focused = true } }
         // Publish board presentations upward: the shell hosts them above its entire page,
         // outside the split view and ScrollView clips. Live files retain system Quick Look.
@@ -197,9 +246,15 @@ struct CourseMaterialsContent: View {
     }
 
     private var boardOverlays: [ComponentMaterialsOverlay] {
-        #if DEBUG
-        guard source.isPreviewFixture else { return [] }
         var overlays: [ComponentMaterialsOverlay] = []
+        if let record = source.undo {
+            overlays.append(.init(kind: .trash, content: { _ in
+                AnyView(UndoBanner(text: record.message, icon: undoIcon(record), wraps: true,
+                    undo: { mutate(.undo(record)) }).disabled(source.busy))
+            }))
+        }
+        #if DEBUG
+        guard source.isPreviewFixture else { return overlays }
         if trashExample {
             overlays.append(.init(kind: .trash, content: { _ in
                 AnyView(UndoBanner(text: tr("«Problem set 8.pdf» nel Cestino · non verrà più scaricato", "“Problem set 8.pdf” in Trash · will no longer be downloaded"), icon: .trash, wraps: true, undo: {})
@@ -221,8 +276,13 @@ struct CourseMaterialsContent: View {
         }
         return overlays
         #else
-        return []
+        return overlays
         #endif
+    }
+
+    private func undoIcon(_ record: CourseMaterialsUndo) -> UndoBanner.Icon {
+        if case .trash = record { return .trash }
+        return .done
     }
 
     private func previewSubtitle(_ file: CourseMaterialsFile) -> String {
@@ -241,16 +301,30 @@ struct CourseMaterialsContent: View {
         if let file = row.file {
             ComponentMaterialsRow(title: file.name, fileExtension: file.fileExtension, depth: row.depth,
                                   selected: actions.selection == file.id, fresh: file.state == .new, badge: file.badge,
-                                  modified: Self.date(file.modified, relativeTo: source.referenceDate), size: Self.size(file.bytes), hueIndex: source.hueIndex,
+                                  modified: file.modified == .distantPast ? "—" : Self.date(file.modified, relativeTo: source.referenceDate), size: Self.size(file.bytes), hueIndex: source.hueIndex,
                                   select: { actions.select(file.id); focused = true },
                                   preview: { focused = true; perform(.preview, file) }, menuItems: exampleMenu(file), mutationHelp: CourseMaterialsAction.wave5Help) {
-                if renameExampleID == file.id {
+                if renaming?.id == file.id {
+                    TextField(tr("Nuovo nome", "New name"), text: $newName)
+                        .textFieldStyle(.plain).padding(.horizontal, 8).frame(height: 24)
+                        .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: 6))
+                        .hairlineRing(cornerRadius: 6)
+                        .focused($renameFocused).onAppear { renameFocused = true }
+                        .onSubmit { submitRename(file, name: newName, confirmed: false) }
+                        .onChange(of: newName) { _, value in
+                            renameProblem = LocalFileActions.nameProblem(value).map { .invalidName($0) }
+                        }
+                        .accessibilityIdentifier("materials-rename")
+                } else if renameExampleID == file.id {
                     ComponentField(label: tr("Nuovo nome", "New name"), text: .constant("L23 Training in practice.pdf"), renaming: true, fillsWidth: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("materials-rename")
                         .disabled(true).help(CourseMaterialsAction.wave5Help)
                 } else { Text(file.name) }
             }
+            .modifier(CourseMaterialsLiveActions(file: file, selected: actions.selection == file.id,
+                live: source.mutate != nil && !source.isPreviewFixture, busy: source.busy,
+                menu: AnyView(menu(file)), perform: { perform($0, file) }))
             .contentShape(Rectangle())
             .contextMenu { menu(file) }
             .accessibilityElement(children: .combine)
@@ -282,13 +356,16 @@ struct CourseMaterialsContent: View {
             if action == .move {
                 Menu(action.title) {
                     ForEach(destinationFolders(file), id: \.self) { folder in
-                        Button(folder) {}.disabled(true).help(CourseMaterialsAction.wave5Help)
+                        Button(folder.isEmpty ? tr("Cartella del corso", "Course folder") : folder) { move(file, to: folder) }
+                            .disabled(!canPerform(.move, file) || source.busy)
                     }
-                }.disabled(true).help(CourseMaterialsAction.wave5Help)
+                }.disabled(!canPerform(.move, file) || source.busy)
             } else {
                 Button(action.title) { perform(action, file) }
-                    .disabled(!action.enabled(for: file))
-                    .help(action.changesSync ? CourseMaterialsAction.wave5Help : action.title)
+                    .disabled(!canPerform(action, file) || (action.changesSync && source.busy))
+                    .help(action == .exclude && source.mutate != nil
+                        ? tr("Usa «Sposta nel Cestino» per escludere questo file.", "Use “Move to Trash” to exclude this file.")
+                        : action.changesSync && source.mutate == nil ? CourseMaterialsAction.wave5Help : action.title)
             }
         }
     }
@@ -298,8 +375,8 @@ struct CourseMaterialsContent: View {
     }
 
     private func destinationFolders(_ file: CourseMaterialsFile) -> [String] {
-        var result: [String] = []
         let current = (file.path as NSString).deletingLastPathComponent
+        var result: [String] = current.isEmpty ? [] : [""]
         for entry in source.files where !entry.isExcluded {
             let folder = (entry.path as NSString).deletingLastPathComponent
             if !folder.isEmpty, folder != current, !result.contains(folder) { result.append(folder) }
@@ -311,19 +388,73 @@ struct CourseMaterialsContent: View {
         var items: [ComponentMenu.Item] = []
         for action in CourseMaterialsAction.menu(for: file) {
             items.append(ComponentMenu.Item(id: action.rawValue, title: action.title, shortcut: action.shortcut,
-                                            destructive: action == .trash, disabled: !action.enabled(for: file),
+                                            destructive: action == .trash, disabled: !canPerform(action, file) || (action.changesSync && source.busy),
                                             separatorBefore: action == .rename || action == .copyPath,
                                             action: { perform(action, file) }))
             if action == .move {
-                items += destinationFolders(file).map { .init(id: "move:" + $0, title: $0, disabled: true) }
+                items += destinationFolders(file).map { folder in
+                    .init(id: "move:" + folder, title: folder.isEmpty ? tr("Cartella del corso", "Course folder") : folder,
+                          disabled: !canPerform(.move, file) || source.busy, action: { move(file, to: folder) })
+                }
             }
         }
         return items
     }
 
-    /// Guard sync changes a second time here. Reject results from an old view lifetime/request.
+    private func canPerform(_ action: CourseMaterialsAction, _ file: CourseMaterialsFile) -> Bool {
+        action.enabled(for: file, live: source.mutate != nil && !source.isPreviewFixture)
+    }
+
+    private func excludedSubtitle(_ file: CourseMaterialsFile) -> String {
+        let note = excludedUpdateSubtitle(file)
+        return [note, file.excludedEdits].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func excludedUpdateSubtitle(_ file: CourseMaterialsFile) -> String {
+        if file.updatedOnMoodle {
+            if let date = file.remoteUpdatedAt {
+                return tr("Aggiornato su WeBeep il \(Self.date(date, relativeTo: nil))", "Updated on WeBeep on \(Self.date(date, relativeTo: nil))")
+            }
+            return tr("Aggiornato su WeBeep", "Updated on WeBeep")
+        }
+        return tr("Escluso · torna alla prossima sincronizzazione con «Scarica di nuovo»", "Excluded · returns at the next sync with “Download again”")
+    }
+
+    /// The page owns this task: disappearing cancels its gate wait and rejects its publication.
+    private func mutate(_ command: CourseMaterialsCommand) {
+        guard !source.busy, let mutate = source.mutate else { return }
+        mutationTask?.cancel()
+        mutationTask = Task { @MainActor in await mutate(command) }
+    }
+
+    private func submitRename(_ file: CourseMaterialsFile, name: String, confirmed: Bool) {
+        switch CourseMaterialsRenameDecision.resolve(from: file.name, to: name, confirmed: confirmed) {
+        case .invalid(let problem): renameProblem = .invalidName(problem)
+        case .confirmExtension: pendingRename = (file, name); confirmsExtension = true
+        case .ready: renameProblem = nil; renaming = nil; mutate(.rename(file, name, extensionConfirmed: confirmed))
+        }
+    }
+
+    private func move(_ file: CourseMaterialsFile, to folder: String) {
+        guard let rootPath = file.rootPath else { return }
+        let course = rootPath.components.dropLast(file.path.split(separator: "/").count)
+        guard let destination = try? RelativePath((Array(course) + folder.split(separator: "/").map(String.init)).joined(separator: "/")) else { return }
+        mutate(.move(file, destination))
+    }
+
+    /// Guard again at dispatch, including actions reached from keyboard or accessibility.
     private func perform(_ action: CourseMaterialsAction, _ file: CourseMaterialsFile) {
-        guard action.enabled(for: file) else { return }
+        guard canPerform(action, file) else { return }
+        if action.changesSync {
+            guard !source.busy else { return }
+            switch action {
+            case .rename: renaming = file; newName = file.name; renameProblem = nil
+            case .trash: mutate(.trash(file))
+            case .include: mutate(.downloadAgain(file.id))
+            default: break
+            }
+            return
+        }
         #if DEBUG
         if source.isPreviewFixture {
             if action == .preview { showSamplePreview(file) }
@@ -336,6 +467,7 @@ struct CourseMaterialsContent: View {
     }
 
     private func invalidateSelection() {
+        mutationTask?.cancel(); pendingRename = nil; renaming = nil; renameProblem = nil
         actions.invalidate(); samplePreview = nil
         if model.previewTarget(selection: actions.selection) == nil { actions.select(nil) }
     }
@@ -358,5 +490,38 @@ struct CourseMaterialsContent: View {
     }
     private static func size(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// Supplies live hover targets over 3c's read-only component without changing the shared board
+/// fixture. The same dispatch policy is used by these buttons and the context menu (#348).
+private struct CourseMaterialsLiveActions: ViewModifier {
+    let file: CourseMaterialsFile
+    let selected: Bool
+    let live: Bool
+    let busy: Bool
+    let menu: AnyView
+    let perform: (CourseMaterialsAction) -> Void
+    @State private var hovering = false
+    func body(content: Content) -> some View {
+        content.onHover { hovering = $0 }.overlay(alignment: .trailing) {
+            if live && (hovering || selected) {
+                HStack(spacing: ComponentMaterialsMetrics.actionGap) {
+                    IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Preview (Space)")) { perform(.preview) }
+                    IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename")) { perform(.rename) }
+                        .disabled(busy || !CourseMaterialsAction.rename.enabled(for: file, live: live))
+                    IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash")) { perform(.trash) }
+                        .disabled(busy || !CourseMaterialsAction.trash.enabled(for: file, live: live))
+                    Menu { menu } label: { Image(systemName: "ellipsis") }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        .accessibilityLabel(tr("Altre azioni", "More actions"))
+                }
+                .padding(.leading, ComponentMaterialsMetrics.actionLeading)
+                .background(LinearGradient(colors: [ComponentTokens.clear.color,
+                    (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color],
+                    startPoint: .leading, endPoint: .trailing))
+                .padding(.trailing, ComponentMaterialsMetrics.actionRight)
+            }
+        }
     }
 }

@@ -58,3 +58,249 @@ import BeepbarCore
         else if action == .open { opener.open(url) }
     }
 }
+
+/// Keep typed Core failures until rendering: resolving errorDescription here follows a language
+/// switch. Unknown I/O failures use app-owned bilingual text rather than a cached system string.
+nonisolated enum CourseMaterialsFailure: Error, Sendable, Equatable {
+    case local(LocalFileActionError)
+    case unavailable
+    case extensionConfirmation
+    init(_ error: Error) {
+        self = (error as? Self) ?? (error as? LocalFileActionError).map(Self.local) ?? .unavailable
+    }
+    var message: String {
+        switch self {
+        case .local(let error): error.errorDescription ?? Self.fallback.text
+        case .unavailable: Self.fallback.text
+        case .extensionConfirmation: tr("Conferma prima il cambio di estensione.", "Confirm the extension change first.")
+        }
+    }
+    static var fallback: BilingualText {
+        BilingualText("Impossibile completare l’operazione. Aggiorna la pagina e riprova.",
+                      "Couldn’t complete the operation. Refresh the page and try again.")
+    }
+}
+
+/// Validation is shared by the inline field and the controller, including keyboard submission.
+nonisolated enum CourseMaterialsRenameDecision: Equatable {
+    case invalid(LocalFileActionError.NameProblem), confirmExtension, ready
+    nonisolated static func resolve(from old: String, to new: String, confirmed: Bool) -> Self {
+        if let problem = LocalFileActions.nameProblem(new) { return .invalid(problem) }
+        if !confirmed && LocalFileActions.changesExtension(from: old, to: new) { return .confirmExtension }
+        return .ready
+    }
+}
+
+/// A captured user choice; extension confirmation travels with the exact submitted name.
+nonisolated enum CourseMaterialsCommand: Sendable {
+    case rename(CourseMaterialsFile, String, extensionConfirmed: Bool = false)
+    case move(CourseMaterialsFile, RelativePath)
+    case trash(CourseMaterialsFile)
+    case downloadAgain(String)
+    case undo(CourseMaterialsUndo)
+}
+
+/// Never persisted; the controller drops the complete history with the root/account epoch.
+nonisolated enum CourseMaterialsUndo: Sendable, Equatable {
+    case move(LocalMoveRecord), trash(LocalTrashRecord)
+    var message: String {
+        switch self {
+        case .move(let record):
+            let name = record.to.components.last ?? ""
+            if record.remoteID == nil {
+                return tr("Spostato in «\(name)»", "Moved to “\(name)”")
+            }
+            if record.from.components.dropLast() == record.to.components.dropLast() {
+                return tr("Rinominato in «\(name)» · resta sincronizzato", "Renamed to “\(name)” · stays synced")
+            }
+            return tr("Spostato in «\(name)» · resta sincronizzato", "Moved to “\(name)” · stays synced")
+        case .trash(let record):
+            let name = record.path.components.last ?? ""
+            if record.remoteID == nil { return tr("«\(name)» nel Cestino", "“\(name)” in Trash") }
+            return tr("«\(name)» nel Cestino · non verrà più scaricato", "“\(name)” in Trash · will no longer be downloaded")
+        }
+    }
+}
+
+/// One actor per root/account, created without I/O. All FileStore construction, directory reads
+/// and Core calls run on this actor. The gate is supplied by the controller, never created here.
+actor CourseMaterialsRepository {
+    let rootID: UUID
+    let rootURL: URL
+    private let database: SyncDatabase
+    private let gate: RootOperationGate
+    private let cleanup: Task<Void, Error>?
+    private var storage: (FileStore, LocalFileActions)?
+    private let suppliedStore: FileStore?
+
+    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate,
+         cleanup: Task<Void, Error>? = nil, fileStore: FileStore? = nil) {
+        self.suppliedStore = fileStore
+        self.rootID = rootID; self.rootURL = rootURL; self.database = database
+        self.gate = gate; self.cleanup = cleanup
+    }
+
+    /// A failed account cleanup blocks new actions; another identity must not inherit exclusions.
+    private func prepared() async throws -> (FileStore, LocalFileActions) {
+        try await cleanup?.value
+        try Task.checkCancellation()
+        if let storage { return storage }
+        let store = try suppliedStore ?? FileStore(root: rootURL)
+        let actions = LocalFileActions(rootID: rootID, rootURL: rootURL, database: database, fileStore: store, gate: gate)
+        storage = (store, actions)
+        return (store, actions)
+    }
+
+    func perform(_ command: CourseMaterialsCommand) async throws -> CourseMaterialsUndo? {
+        let (_, actions) = try await prepared()
+        switch command {
+        case .rename(let file, let name, let confirmed):
+            switch CourseMaterialsRenameDecision.resolve(from: file.name, to: name, confirmed: confirmed) {
+            case .invalid(let problem): throw LocalFileActionError.invalidName(problem)
+            case .confirmExtension: throw CourseMaterialsFailure.extensionConfirmation
+            case .ready: break
+            }
+            let (path, identity) = try target(file)
+            return .move(try await actions.rename(path, to: name, expectedIdentity: identity))
+        case .move(let file, let folder):
+            let (path, identity) = try target(file)
+            return .move(try await actions.move(path, toFolder: folder, expectedIdentity: identity))
+        case .trash(let file):
+            let (path, identity) = try target(file)
+            return .trash(try await actions.moveToTrash(path, expectedIdentity: identity))
+        case .downloadAgain(let id):
+            // Core also handles a put-back and calls restoreExcluded when appropriate.
+            try await actions.downloadAgain(remoteID: id)
+        case .undo(.trash(let record)): try await actions.undo(record)
+        case .undo(.move(let record)): _ = try await actions.undo(record)
+        }
+        return nil
+    }
+
+    private func target(_ file: CourseMaterialsFile) throws -> (RelativePath, DirectoryIdentity) {
+        guard !file.isExcluded, let path = file.rootPath, let identity = file.identity else {
+            throw LocalFileActionError.changed
+        }
+        return (path, identity)
+    }
+
+    /// Coherent listing under the same lease as sync. No hashing: personal files, tracked
+    /// files and exclusions come from a no-follow walk and the database, never from View.body.
+    func listing(courseID: Int64) async throws -> [Int64: [CourseMaterialsFile]] {
+        let (store, _) = try await prepared()
+        return try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
+            let baselines = try await self.database.baselines(rootID: self.rootID)
+            let exclusions = try await self.database.excludedItems(rootID: self.rootID)
+            let scopes = try await self.database.scopes(rootID: self.rootID)
+            var result: [Int64: [CourseMaterialsFile]] = [:]
+            for scope in scopes where scope.courseID == courseID {
+                try Task.checkCancellation()
+                let folder = try RelativePath(scope.localFolder)
+                let prefix = folder.value + "/"
+                let entries = try await store.regularFiles(under: folder)
+                let tracked = Dictionary(baselines.values.filter { $0.relativePath.value.hasPrefix(prefix) }.map {
+                    ($0.relativePath, $0.remoteID)
+                }, uniquingKeysWith: { first, _ in first })
+                var files = entries.map { entry in
+                    CourseMaterialsFile(id: tracked[entry.path] ?? "local:" + entry.path.value,
+                        path: String(entry.path.value.dropFirst(prefix.count)), modified: .distantPast,
+                        bytes: entry.size, state: tracked[entry.path] == nil ? .personal : .synced,
+                        rootPath: entry.path, identity: entry.identity)
+                }
+                files += exclusions.filter {
+                    $0.phase == .excluded && ($0.courseID == scope.courseID || ($0.courseID == nil && $0.relativePath.value.hasPrefix(prefix)))
+                }.map { item in
+                    CourseMaterialsFile(id: item.remoteID,
+                        path: item.relativePath.value.hasPrefix(prefix) ? String(item.relativePath.value.dropFirst(prefix.count)) : item.relativePath.components.last ?? "",
+                        modified: item.excludedAt, bytes: 0, state: .excluded, rootPath: item.relativePath,
+                        identity: item.identity, remoteUpdatedAt: item.remoteUpdatedAt, updatedOnMoodle: item.isUpdatedOnMoodle,
+                        isLocallyModified: item.isLocallyModified)
+                }
+                result[scope.courseID] = files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            }
+            return result
+        }
+    }
+
+    /// Re-resolves tracked ids at click time; personal files must retain their displayed identity.
+    func resolve(_ file: CourseMaterialsFile) async -> ActivityFileAction {
+        do {
+            let (store, _) = try await prepared()
+            let path: RelativePath?
+            if file.state == .personal {
+                guard let original = file.rootPath,
+                      try await store.regularFileIdentity(original) == file.identity else { return .missing }
+                path = original
+            } else { path = try await database.baseline(rootID: rootID, remoteID: file.id)?.relativePath }
+            guard let path else { return .missing }
+            return ActivityFilePolicy.action(trackedPath: path, root: rootURL, fileState: try await store.openableFileState(path))
+        } catch { return .unreadable }
+    }
+
+    /// Account cleanup waits for any atomic action already inside the lease, then removes only
+    /// the old root's exclusions. New repositories await this task before touching that root.
+    nonisolated static func forget(database: SyncDatabase, rootID: UUID, gate: RootOperationGate,
+                                   after previous: Task<Void, Error>?) -> Task<Void, Error> {
+        Task.detached {
+            // Never make a later identity usable after an earlier root failed to forget its
+            // account data. The next launch can retry cleanup without this failed task chain.
+            try await previous?.value
+            try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
+                try await database.forgetExclusions(rootID: rootID)
+            }
+        }
+    }
+}
+
+/// The last accepted credential's owner, scoped to its site. Exclusions must survive a restart
+/// followed by renewal of the same account's expired token (#348). This is an ownership record,
+/// not a credential: it contains no token, name, or course data. Version 1 had no predecessor.
+/// Missing/invalid ownership is treated conservatively as unknown before accepting an account.
+actor CourseMaterialsAcceptedAccountStore {
+    private struct Owner: Codable, Equatable {
+        let version: Int
+        let siteID: String
+        let accountID: Int
+    }
+    private let directory: @Sendable () throws -> URL
+    private static let fileName = "materials-accepted-account-v1.json"
+
+    init(directory: @escaping @Sendable () throws -> URL) { self.directory = directory }
+
+    /// The provider is invoked only on this actor, never while constructing the controller.
+    nonisolated static func installed() -> CourseMaterialsAcceptedAccountStore {
+        CourseMaterialsAcceptedAccountStore {
+            let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                       appropriateFor: nil, create: false)
+            return WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: support)
+        }
+    }
+
+    private func read() throws -> Owner? {
+        let url = try directory().appendingPathComponent(Self.fileName)
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular,
+                  let size = attributes[.size] as? NSNumber, size.intValue <= 2048 else { return nil }
+            let owner = try JSONDecoder().decode(Owner.self, from: Data(contentsOf: url))
+            return owner.version == 1 && owner.accountID > 0 ? owner : nil
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
+        catch is DecodingError { return nil }
+    }
+
+    func account(siteID: String) throws -> Int? {
+        guard let owner = try read(), owner.siteID == siteID else { return nil }
+        return owner.accountID
+    }
+
+    /// Commit the ownership record before persisting a replacement credential. PrivateFile
+    /// writes and flushes a private temporary file, then atomically replaces this record.
+    func save(accountID: Int, siteID: String) throws {
+        let owner = Owner(version: 1, siteID: siteID, accountID: accountID)
+        guard try read() != owner else { return }
+        let folder = try directory()
+        try PrivateFile.ensureDirectory(folder)
+        try PrivateFile.replace(folder.appendingPathComponent(Self.fileName),
+            with: JSONEncoder().encode(owner), temporaryName: ".materials-accepted-account-\(UUID()).tmp")
+    }
+}

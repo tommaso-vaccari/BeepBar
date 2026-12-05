@@ -1,6 +1,7 @@
 import BeepbarCore
 import SwiftUI
 import Combine
+import QuickLook
 
 /// What Home reads and does, as closures, so the same page runs on the live controllers and on
 /// the harness's sample (`HomeSample`, DEBUG) without a second view.
@@ -107,15 +108,26 @@ struct HomeScreen: View {
         let added = authentication.lastSyncSummary.map { summary in
             (at: summary.completedAt, perCourse: Dictionary(summary.perCourse.map { ($0.courseID, $0.items) }, uniquingKeysWith: +))
         }
+        let pendingIDs = Set(authentication.conflicts.filter { $0.status == .open }.map(\.remoteID)
+                             + authentication.remoteChanges.map(\.remoteID))
         let byID = Dictionary(authentication.courses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return links.map { link in
             var input = HomeCourseInput(link: link)
             input.needsPlaySignIn = recordings.isEnabled && needsSignIn
+            input.recentFiles = (authentication.courseMaterialsFiles[link.id] ?? []).filter { !$0.isExcluded && !pendingIDs.contains($0.id) }.map {
+                HomeFile(id: "\(link.id)/\($0.id)", name: $0.name, courseID: link.id, when: $0.modified,
+                         isNew: false, folder: ($0.path as NSString).deletingLastPathComponent, material: $0, materialScope: authentication.courseMaterialsIdentity)
+            }
             if let added {
                 // The sync summary names the file and the course, not a folder or a time of its
                 // own: every new file carries the sync's completion time.
-                input.newFiles = (added.perCourse[link.id] ?? []).filter { $0.kind == .added }.map {
-                    HomeFile(id: "\(link.id)/\($0.id)", name: $0.name, courseID: link.id, when: added.at, isNew: true)
+                let cached = authentication.courseMaterialsFiles[link.id]
+                let byID = Dictionary((cached ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                input.newFiles = (added.perCourse[link.id] ?? []).filter { $0.kind == .added }.compactMap { item in
+                    let material = byID[item.id]
+                    if cached != nil && (material == nil || material?.isExcluded == true) { return nil }
+                    return HomeFile(id: "\(link.id)/\(item.id)", name: material?.name ?? item.name, courseID: link.id, when: added.at, isNew: true,
+                                    folder: material.map { ($0.path as NSString).deletingLastPathComponent }, material: material, materialScope: authentication.courseMaterialsIdentity)
                 }
             }
             guard recordings.isEnabled, let course = byID[link.id] else { return input }
@@ -142,9 +154,25 @@ private struct HomeContent: View {
     let source: HomeSource
     @StateObject private var marks: HomeMarkCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ShellSearchQuery private var query
+    @StateObject private var lessonPresentation = LessonCompletionPresentation<HomeLessonRow>()
+    @StateObject private var fileActions = CourseMaterialsActions()
+    @State private var selectedFileID: String?
+    @State private var showsFileUndo = false
+    @State private var fileUndoID = UUID()
+    @State private var renamingFile: HomeFile?
+    @State private var newFileName = ""
+    @FocusState private var renameFocused: Bool
+    @State private var renameProblem: CourseMaterialsFailure?
+    @State private var confirmsFileExtension = false
     @State private var revision = 0
     @State private var showAbandonConfirmation = false
     @State private var dismissedMarkID: UUID?
+    private struct MaterialsReadKey: Hashable {
+        let identity: UUID
+        let syncedAt: Date?
+        let courses: Set<Int64>
+    }
     private struct Inputs: Equatable {
         let groups: ShellLiveState.GroupInputs
         let revision: Int
@@ -153,16 +181,17 @@ private struct HomeContent: View {
         let canEdit: Bool
         let pending: Int
         let language: String
+        let query: String
     }
     @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
     private var model: HomeModel {
 #if DEBUG
-        if HomeSample.active != nil { return HomeModel.make(courses: source.courses(), toResolve: source.toResolve()) }
+        if HomeSample.active != nil { return HomeModel.make(courses: source.courses(), toResolve: source.toResolve(), query: query) }
 #endif
         return presentation.value(for: .init(groups: ShellLiveState.groupInputs(authentication), revision: revision,
             progress: watchProgress.stateRevision, live: watchProgress.live, canEdit: recordings.canEditProgress,
-            pending: source.toResolve(), language: BeepbarStyle.locale.identifier)) { _ in
-            HomeModel.make(courses: source.courses(), toResolve: source.toResolve())
+            pending: source.toResolve(), language: BeepbarStyle.locale.identifier, query: query)) { _ in
+            HomeModel.make(courses: source.courses(), toResolve: source.toResolve(), query: query)
         }
     }
 
@@ -200,6 +229,28 @@ private struct HomeContent: View {
                       confirmTitle: tr("Abbandona spostamento", "Abandon move"), destructive: true) {
             authentication.abandonPendingModuleMoves()
         }
+        .onChange(of: model, initial: true) { _, value in
+            lessonPresentation.update(value.lessonRows, completed: value.completedLessonIDs, reduceMotion: reduceMotion, limit: HomeModel.lessonLimit)
+        }
+        .onDisappear { lessonPresentation.cancel(); fileActions.disappear() }
+        .onChange(of: authentication.courseMaterialsIdentity) { fileActions.invalidate(); renamingFile = nil; showsFileUndo = false; selectedFileID = nil }
+        .onChange(of: authentication.courseMaterialsUndo) { fileUndoID = UUID() }
+        .quickLookPreview($fileActions.previewURL)
+        .overlayAlert(isPresented: $confirmsFileExtension,
+                      title: tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"),
+                      message: tr("Il file potrebbe aprirsi con un’app diversa o non aprirsi più.", "The file may open in a different app or stop opening."),
+                      confirmTitle: tr("Cambia estensione", "Change extension")) { renameFile(confirmed: true) }
+        .onReceive(authentication.$courseMaterialsFiles) { _ in revision &+= 1 }
+        .task(id: MaterialsReadKey(identity: authentication.courseMaterialsIdentity, syncedAt: authentication.lastSyncSummary?.completedAt, courses: authentication.enabledCourseIDs)) {
+#if DEBUG
+            guard HomeSample.active == nil else { return }
+#endif
+            // On-demand, cancellable local reads; known content is already visible. No timer.
+            for id in authentication.enabledCourseIDs.sorted() {
+                guard !Task.isCancelled else { return }
+                await authentication.refreshCourseMaterials(courseID: id)
+            }
+        }
         .onReceive(recordings.$listings) { _ in revision &+= 1 }
         .onReceive(recordings.$study) { _ in revision &+= 1 }
         .onReceive(recordings.$manualLessons) { _ in revision &+= 1 }
@@ -208,7 +259,11 @@ private struct HomeContent: View {
         .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
-            if let mark = marks.last, mark.id != dismissedMarkID {
+            if showsFileUndo, let record = authentication.courseMaterialsUndo.last {
+                UndoBanner(text: record.message, wraps: true) { undoFile(record) }
+                    .id(fileUndoID).padding(.bottom, ComponentMetrics.homeGap * 2)
+                    .disabled(authentication.courseMaterialsBusy)
+            } else if let mark = marks.last, mark.id != dismissedMarkID {
                 UndoBanner(text: marks.undoFailed ? HomeMarkCoordinator.failureText(mark) : HomeMarkCoordinator.bannerText(mark)) { undo() }
                     .id(mark.id)
                     .padding(.bottom, ComponentMetrics.homeGap * 2)
@@ -226,7 +281,9 @@ private struct HomeContent: View {
         // ⌘Z takes back the last «In aula». A hidden button, present only while there is
         // something to undo, so ⌘Z is left to the text fields and the rest of the window otherwise.
         .background {
-            if marks.canUndo {
+            if showsFileUndo, let record = authentication.courseMaterialsUndo.last {
+                Button("") { undoFile(record) }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
+            } else if marks.canUndo {
                 Button("") { undo() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
             }
         }
@@ -311,18 +368,23 @@ private struct HomeContent: View {
             ScrollView {
                 VStack(spacing: 0) {
                     if model.lessonRows.isEmpty {
-                        emptyNote(recordings.isEnabled
+                        emptyNote(model.isSearching ? tr("Nessun risultato.", "No results.") : recordings.isEnabled
                                   ? tr("Nessuna lezione da guardare.", "Nothing left to watch.")
                                   : tr("Le registrazioni sono disattivate nelle Impostazioni.", "Recordings are off in Settings."))
                     }
                     // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
-                    ForEach(Array(model.lessonRows.enumerated()), id: \.element.id) { index, row in
-                        LessonRow(model: row.rowModel, isInWatchlist: row.lesson.inWatchlist,
+                    ForEach(Array(lessonPresentation.entries.enumerated()), id: \.element.id) { index, entry in
+                        let row = entry.row
+                        let visual = row.rowModel.completionVisual(entry.completing)
+                        LessonRow(model: visual, isInWatchlist: row.lesson.inWatchlist,
+                                  isCompleting: entry.completing, completionOrder: entry.order,
                                   play: { source.play(row.lesson) },
-                                  toggleDone: { source.setDone(row.lesson, !row.lesson.isDone) },
+                                  toggleDone: { showsFileUndo = false; marks.mark(row.lesson) },
                                   toggleWatchlist: { source.toggleWatchlist(row.lesson) })
+                            .onTapGesture(count: 2) { source.play(row.lesson) }
+                            .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
                             .pageEntrance(index: index)
-                            .transition(.rowOut)
+                            .transition(.opacity)
                     }
                     if model.moreLessons > 0 {
                         ComponentGroupHeader(title: model.moreLessonsNote, note: "", compact: true)
@@ -331,8 +393,8 @@ private struct HomeContent: View {
                             }
                     }
                 }.padding(.horizontal, 8).padding(.bottom, 8)
-                // `.home .scroll > .row.out { animation: row-out .3s .3s }`: a lesson marked done leaves the list.
-                .motionAnimation(reduceMotion ? nil : .rowOut, value: model.lessonRows.count)
+                // A restored lesson re-enters with the handoff’s .45 s row-back.
+                .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.45), value: lessonPresentation.entries.map(\.id))
             }
         }
     }
@@ -341,8 +403,11 @@ private struct HomeContent: View {
 
     private func filesPane(_ model: HomeModel) -> some View {
         pane {
-            ComponentPaneHeader(title: tr("Nuovi materiali", "New materials"), note: model.filesNote) {
-                ComponentLink(title: tr("Tutte le novità ›", "All news ›")) { open(HomeTarget.news.route) }
+            ComponentPaneHeader(title: model.newFilesTotal == 0 ? tr("Materiali recenti", "Recent materials") : tr("Nuovi materiali", "New materials"), note: filesNote(model)) {
+                ComponentLink(title: model.newFilesTotal == 0 ? tr("Tutti i file ›", "All files ›") : tr("Tutte le novità ›", "All updates ›")) {
+                    if model.newFilesTotal == 0, let course = model.cards.first { open(HomeTarget.course(course.link.id).route) }
+                    else { open(HomeTarget.news.route) }
+                }
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -353,15 +418,130 @@ private struct HomeContent: View {
                             .pageEntrance()
                     }
                     if model.fileRows.isEmpty && model.toResolve == 0 {
-                        emptyNote(tr("Nessun file nuovo dall'ultima sincronizzazione.", "No new files since the last sync."))
+                        emptyNote(model.isSearching ? tr("Nessun risultato.", "No results.")
+                                  : model.newFilesTotal == 0 ? tr("Nessun materiale disponibile.", "No materials available.")
+                                  : tr("Nessun file nuovo dall'ultima sincronizzazione.", "No new files since the last sync."))
                     }
                     ForEach(Array(model.fileRows.enumerated()), id: \.element.file.id) { index, entry in
-                        HomeFileRow(file: entry.file, link: entry.link)
+                        fileRow(entry.file, link: entry.link)
                             .pageEntrance(index: index + (model.toResolve > 0 ? 1 : 0))
+                    }
+                    if !model.otherFileRows.isEmpty {
+                        ComponentGroupHeader(title: tr("Altri file recenti", "Other recent files"), note: "", compact: true)
+                        ForEach(model.otherFileRows, id: \.file.id) { entry in
+                            fileRow(entry.file, link: entry.link)
+                        }
                     }
                 }.padding(.horizontal, 8).padding(.bottom, 8)
             }
         }
+    }
+
+    @ViewBuilder private func fileRow(_ file: HomeFile, link: ShellCourseLink) -> some View {
+        if renamingFile?.id == file.id {
+            HStack(spacing: 10) {
+                ComponentFileIcon(fileExtension: file.fileExtension)
+                TextField(file.name, text: $newFileName).textFieldStyle(.plain)
+                    .focused($renameFocused).onAppear { renameFocused = true }
+                    .onSubmit { renameFile(confirmed: false) }
+                    .onExitCommand { renamingFile = nil }
+                ComponentButton(title: tr("Annulla", "Cancel")) { renamingFile = nil }
+            }.padding(.horizontal, 8).frame(height: 40)
+            if let renameProblem { Text(renameProblem.message).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.bad.color) }
+        } else {
+            HomeFileRow(file: file, link: link, selected: selectedFileID == file.id,
+                        select: { selectedFileID = file.id; fileActions.select(file.id) }, perform: { performFile($0, file) })
+                .dropdownContextMenu { fileMenu(file) }
+        }
+        if selectedFileID == file.id, let problem = fileActions.problem {
+            Text(problem.message).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+        }
+    }
+
+    /// Destination enumeration is lazy: opening a menu pays for it, never a row redraw.
+    private func fileMenu(_ file: HomeFile) -> [ComponentMenu.Item] {
+        let source = authentication.courseMaterialsSource(courseID: file.courseID)
+        let live = file.materialScope == authentication.courseMaterialsIdentity && file.material != nil
+        var items: [ComponentMenu.Item] = []
+        for action in [CourseMaterialsAction.preview, .open, .reveal, .rename, .move, .copyPath, .trash] {
+            items.append(.init(id: action.rawValue, title: action.title, shortcut: action.shortcut,
+                               destructive: action == .trash, disabled: !live || authentication.courseMaterialsBusy,
+                               separatorBefore: action == .rename || action == .trash,
+                               action: { if action != .move { performFile(action, file) } }))
+            if action == .move, let source, let material = file.material {
+                let current = (material.path as NSString).deletingLastPathComponent
+                let folders = Set(source.files.filter { !$0.isExcluded }.map { ($0.path as NSString).deletingLastPathComponent }).subtracting([current]).sorted()
+                items += folders.map { folder in
+                    .init(id: "move:" + folder, title: folder.isEmpty ? tr("Cartella del corso", "Course folder") : folder,
+                          disabled: !live || source.busy, action: { moveFile(file, folder: folder) })
+                }
+            }
+        }
+        return items
+    }
+
+    private func moveFile(_ file: HomeFile, folder: String) {
+        guard file.materialScope == authentication.courseMaterialsIdentity,
+              let material = file.material, let rootPath = material.rootPath,
+              let source = authentication.courseMaterialsSource(courseID: file.courseID), !source.busy,
+              let mutate = source.mutate else { return }
+        // Same destination recipe as CourseMaterialsContent: derive the course from the
+        // validated listing identity, then let the owner re-check the action under its lease.
+        let course = rootPath.components.dropLast(material.path.split(separator: "/").count)
+        guard let destination = try? RelativePath((Array(course) + folder.split(separator: "/").map(String.init)).joined(separator: "/")) else { return }
+        dismissedMarkID = marks.last?.id; showsFileUndo = true
+        fileActions.mutate(.move(material, destination), perform: mutate)
+    }
+
+    /// The same point-of-action resolver and mutation owner as the course Finder; presentation
+    /// never constructs a path or bypasses containment, extension confirmation, or saved Undo.
+    private func performFile(_ action: CourseMaterialsAction, _ file: HomeFile) {
+        guard file.materialScope == authentication.courseMaterialsIdentity,
+              let material = file.material, let source = authentication.courseMaterialsSource(courseID: file.courseID) else { return }
+        selectedFileID = file.id
+        fileActions.select(file.id)
+        if action == .rename {
+            renamingFile = file; newFileName = material.name; renameProblem = nil
+        } else if action == .trash {
+            if !source.busy, let mutate = source.mutate {
+                dismissedMarkID = marks.last?.id; showsFileUndo = true
+                fileActions.mutate(.trash(material), perform: mutate)
+            }
+        } else {
+            Task { @MainActor in await fileActions.perform(action, file: material, resolve: source.resolve) }
+        }
+    }
+
+    private func undoFile(_ record: CourseMaterialsUndo) {
+        guard !authentication.courseMaterialsBusy else { return }
+        let identity = authentication.courseMaterialsIdentity
+        fileActions.mutate(.undo(record)) { command in await authentication.performCourseMaterials(command, identity: identity) }
+        showsFileUndo = false
+    }
+
+    private func renameFile(confirmed: Bool) {
+        guard let file = renamingFile, file.materialScope == authentication.courseMaterialsIdentity,
+              let material = file.material else { return }
+        switch CourseMaterialsRenameDecision.resolve(from: material.name, to: newFileName, confirmed: confirmed) {
+        case .invalid(let problem): renameProblem = .local(.invalidName(problem))
+        case .confirmExtension: confirmsFileExtension = true
+        case .ready:
+            guard let source = authentication.courseMaterialsSource(courseID: file.courseID), !source.busy, let mutate = source.mutate else { return }
+            dismissedMarkID = marks.last?.id; showsFileUndo = true
+            fileActions.mutate(.rename(material, newFileName, extensionConfirmed: confirmed), perform: mutate)
+            renamingFile = nil; renameProblem = nil
+        }
+    }
+
+    private func filesNote(_ model: HomeModel) -> String {
+        guard model.newFilesTotal == 0 else { return model.filesNote }
+        if model.isSearching && model.fileRows.isEmpty { return tr("nessun risultato", "no results") }
+#if DEBUG
+        if HomeSample.active != nil { return tr("niente di nuovo dalle 10:42", "nothing new since 10:42") }
+#endif
+        guard let date = authentication.lastSyncSummary?.completedAt else { return tr("niente di nuovo", "nothing new") }
+        let time = date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale).hour().minute())
+        return tr("niente di nuovo dalle \(time)", "nothing new since \(time)")
     }
 
     // MARK: Pieces
@@ -560,6 +740,10 @@ private struct HomeCardHeaderStyle: ButtonStyle {
 private struct HomeFileRow: View {
     let file: HomeFile
     let link: ShellCourseLink
+    var selected = false
+    var select: () -> Void = {}
+    var perform: (CourseMaterialsAction) -> Void = { _ in }
+    @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
@@ -580,8 +764,28 @@ private struct HomeFileRow: View {
         }
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
         .padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)
-        .background((hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color, in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
+        .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color, in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
+        .overlay(alignment: .trailing) {
+            HStack(spacing: 2) {
+                IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Quick Look (Space)")) { perform(.preview) }
+                IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename")) { perform(.rename) }
+                IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash")) { perform(.trash) }
+            }.padding(.leading, 20).padding(.trailing, 6)
+                .background(LinearGradient(colors: [.clear, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing))
+                .opacity(hovering || selected || focused ? 1 : 0)
+                .offset(x: hovering || selected || focused ? 0 : 6)
+                .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: hovering || selected || focused)
+                .allowsHitTesting(hovering || selected || focused)
+                .disabled(file.material == nil)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { select(); perform(.preview) }
+        .onTapGesture { select(); focused = true }
+        .focusable().focused($focused).focusEffectDisabled()
+        .onKeyPress(.space) { perform(.preview); return .handled }
+        .onKeyPress(.return) { perform(.rename); return .handled }
         .onHover { hovering = $0 }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text(tr("Anteprima", "Quick Look"))) { perform(.preview) }
     }
 }

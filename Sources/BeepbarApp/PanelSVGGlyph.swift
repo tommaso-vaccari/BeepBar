@@ -44,7 +44,7 @@ struct PanelSVGGlyph: View {
 
 /// The glyphs the panel uses, with the path data copied from the prototype's markup.
 extension PanelSVGGlyph {
-    static func check(size: CGFloat) -> PanelSVGGlyph { PanelSVGGlyph("m5 12.5 4.5 4.5L19 7.5", width: 2.6, size: size) }
+    static func check(size: CGFloat) -> PanelSVGGlyph { PanelSVGGlyph("M6.2 12.9 10 16.7 17.9 8", width: 2.8, size: size) }
     static func chevron(size: CGFloat) -> PanelSVGGlyph { PanelSVGGlyph("m9.5 6 6 6-6 6", width: 2.2, size: size) }
     static func list(size: CGFloat) -> PanelSVGGlyph { PanelSVGGlyph("M4 6h16M4 12h16M4 18h16", width: 2.4, size: size) }
     static func grid(size: CGFloat) -> PanelSVGGlyph {

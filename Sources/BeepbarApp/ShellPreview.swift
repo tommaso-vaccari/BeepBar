@@ -96,7 +96,7 @@ import BeepbarCore
         let dark = value("gallery-scheme") == "dark"
         // Home's prototype sample (no Polimi session here); `--home-marked` marks NAML's lesson in
         // progress once, for the AppMarked board.
-        HomeSample.start(marked: arguments.contains("--home-marked"))
+        HomeSample.start(marked: arguments.contains("--home-marked"), noNewFiles: arguments.contains("--home-no-new"))
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         if arguments.contains("--menus") {
             showMenus(authentication)

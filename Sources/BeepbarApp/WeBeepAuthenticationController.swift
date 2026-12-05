@@ -3102,7 +3102,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // Preserve that distinction so the page cannot remain in its initial loading state.
             var completed = files
             completed[requestedCourse] = files[requestedCourse] ?? []
-            courseMaterialsFiles = completed
+            // Home presents recent materials across courses. Preserve the other account-scoped
+            // listings while refreshing one; resetCourseMaterials clears them on identity change.
+            courseMaterialsFiles.merge(completed, uniquingKeysWith: { _, refreshed in refreshed })
             if courseMaterialsReadFailed { courseMaterialsProblem = nil; courseMaterialsReadFailed = false }
         } catch is CancellationError { }
         catch {

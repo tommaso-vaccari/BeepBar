@@ -653,7 +653,7 @@ extension ProbeHostedUI {
     }
 
     /// An unsearchable course still displays its manual lesson without an archive listing.
-    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: x"), .disabled("legacy UI removed in c89de24, needs rewrite: hosts the removed RecordingsPage (NSTableView table, probes on its rows)"), .timeLimit(.minutes(1))) func manualOnlyCourseShowsItsLessonWithoutAnArchiveKey() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: hosts the removed RecordingsPage and CourseRecordings (NSTableView table, probes on its rows)"), .disabled("legacy UI removed in c89de24, needs rewrite: hosts the removed RecordingsPage (NSTableView table, probes on its rows)"), .timeLimit(.minutes(1))) func manualOnlyCourseShowsItsLessonWithoutAnArchiveKey() async throws {
         let page = try await HostedPage()
         defer { page.close() }
         _ = try await page.loadedCourse()

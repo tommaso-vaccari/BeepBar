@@ -368,7 +368,41 @@ enum RecordingPlayerError: Error {
     private(set) var window: NSWindow?
     /// The `AVPlayerView`, typed as `NSView` because AVKit is loaded at runtime.
     private(set) var playerView: NSView?
-    /// Presentation-only fullscreen chrome. AVKit remains in its original window and hierarchy.
+    /// Shell playback keeps the same engine and AVKit surface, with no second player/window
+    /// presentation. The native window is retained only for explicit PiP/native controls and fullscreen.
+    var prefersInlinePlayback = false
+    weak var inlineHost: LectureInlineHost?
+    private var nativeVideoRequested = false
+
+    func attachInlineVideo() {
+        guard prefersInlinePlayback, !nativeVideoRequested, let host = inlineHost, let view = playerView,
+              window?.styleMask.contains(.fullScreen) != true else { return }
+        if view.superview !== host {
+            window?.contentView = nil
+            view.removeFromSuperview()
+            view.frame = host.bounds
+            view.autoresizingMask = [.width, .height]
+            host.addSubview(view)
+        }
+        if view.responds(to: NSSelectorFromString("setControlsStyle:")) { view.setValue(0, forKey: "controlsStyle") }
+        window?.orderOut(nil)
+        host.connect(to: self)
+        zoomGeometryChanged()
+    }
+
+    /// The mockup's fullscreen uses the existing board overlay on this very same video view.
+    /// Native controls remain an explicit escape hatch for AVKit's public PiP button.
+    func presentNativeVideo(keepingNativeControls: Bool = true) {
+        nativeVideoRequested = keepingNativeControls
+        guard let view = playerView, let window else { return }
+        view.removeFromSuperview()
+        view.frame = NSRect(origin: .zero, size: window.contentLayoutRect.size)
+        view.autoresizingMask = [.width, .height]
+        window.contentView = view
+        AVKitLoader.configureControls(of: view)
+        present(window)
+    }
+    /// Presentation-only fullscreen chrome, over the same AVKit surface while hosted fullscreen.
     var makeLectureFullscreenOverlay: (@MainActor () -> NSView)?
     weak var lectureFullscreenOverlay: NSView?
     /// Saved only while Lecture chrome hides AVKit's bar; nil means the system owns controls.
@@ -629,6 +663,7 @@ enum RecordingPlayerError: Error {
         // student's zoom, like its position.
         // The audio selector belongs to one lecture: the caller sets it again right after `play`.
         if recordingID != self.recordingID {
+            nativeVideoRequested = false
             applyZoom(.fit)
             audioState = nil
         }
@@ -737,7 +772,13 @@ enum RecordingPlayerError: Error {
         updateProgressObserver(generation: observedGeneration)
         // Title and course now, before the stream has loaded a byte.
         publishNowPlaying()
-        if let window { present(window) }
+        if prefersInlinePlayback { attachInlineVideo() }
+        else { presentNativeVideo() }
+    }
+
+    func returnToInlineVideo() {
+        nativeVideoRequested = false
+        attachInlineVideo()
     }
 
     func pause() {
@@ -755,8 +796,10 @@ enum RecordingPlayerError: Error {
         completePendingClose()
         checkpointIfMeaningful(.closed)
         let window = self.window
+        inlineHost?.disconnect()
         stopPlayback()
         guard let window else { return }
+        playerView?.removeFromSuperview()
         // Before `window.close()`: `windowWillClose` then no longer sees its window (nil
         // below), so this is the one report.
         onClose?(recordingID)
@@ -772,6 +815,10 @@ enum RecordingPlayerError: Error {
 
     func bringToFront() {
         guard isOpen, let window else { return }
+        if prefersInlinePlayback, let hostWindow = inlineHost?.window, playerView?.superview === inlineHost {
+            Self.bringToFront(hostWindow)
+            return
+        }
         // `NSApp.activate()` never restores a minimized window (probed in #193); the window
         // itself must leave the Dock before it is ordered front.
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -795,6 +842,13 @@ enum RecordingPlayerError: Error {
         guard let player else { return false }
         if isResuming { return playWhenSettled }
         return player.timeControlStatus != .paused
+    }
+
+    /// The native subtitle's transient recovery/failure notice is also visible inline.
+    var inlineProblemMessage: String? {
+        guard let subtitle = window?.subtitle, !subtitle.isEmpty,
+              subtitle != nowPlayingMetadata?.courseName else { return nil }
+        return subtitle
     }
 
     func showProblem(_ message: String) {
@@ -998,7 +1052,10 @@ enum RecordingPlayerError: Error {
                 selectSpeed(speed)
             }
         case .toggleFullScreen:
-            if let window { toggleFullScreen(window) }
+            if let window {
+                if prefersInlinePlayback, !window.styleMask.contains(.fullScreen) { presentNativeVideo(keepingNativeControls: false) }
+                toggleFullScreen(window)
+            }
         case .toggleMute:
             player.isMuted.toggle()
         case .jump(let fraction):
@@ -1067,6 +1124,7 @@ enum RecordingPlayerError: Error {
         let previous = zoom
         zoom = state
         (window as? RecordingPlayerWindow)?.isVideoZoomed = state.isZoomed
+        inlineHost?.isVideoZoomed = state.isZoomed
         guard let playerView else { return }
         if state.scale != previous.scale {
             let viewport = playerView.bounds.size

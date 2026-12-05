@@ -75,6 +75,10 @@ struct BeepbarShellView: View {
             .environment(\.shellSearchQuery, $router.searchQuery)
             .modifier(ComponentMaterialsOverlayHost(scope: .window))
             .environment(\.openLecture, openLecture)
+            .onChange(of: shownPage) { previous, next in
+                if case .lecture = previous, case .lecture = next { return }
+                if case .lecture(let route) = previous { recordings.leaveInlineLecture(route) }
+            }
             .onChange(of: recordings.presentedLecture) { _, selected in
                 guard let selected, case .lecture(let current) = router.page,
                       current.owner == recordings.manualLessonOwner, selected.owner == current.owner,
@@ -212,9 +216,7 @@ struct BeepbarShellView: View {
     @ViewBuilder private func liveLecture(_ route: LectureRoute) -> some View {
         LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
                       open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
-                      video: { let model = recordings.lectureModel(for: route)
-                          return LectureNativePlayerLink(player: recordings.lecturePlayer, recordingID: route.recording.id,
-                                                         abbreviation: model.abbreviation, title: model.title, hueIndex: model.hueIndex) },
+                      video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
                       materials: { EmptyView() })
     }
 

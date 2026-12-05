@@ -26,6 +26,7 @@ final class LectureTimeObservation: @unchecked Sendable {
         var speed: Float = 1
         var support = RateSupport.unknown
         var audio: AudioEnhancementState? = nil
+        var problem: String? = nil
     }
     @Published private(set) var snapshot: Snapshot
 #if DEBUG
@@ -50,17 +51,11 @@ final class LectureTimeObservation: @unchecked Sendable {
     /// replacement (stream recovery) stays on the same player and the same observer.
     func start() {
         guard let controller, controller.recordingID == recordingID else { return }
-        guard let player = controller.player else { refresh(); return }
+        guard let player = controller.player else { stop(); refresh(); return }
         if observedPlayer === player { refresh(); return }
         stop()
         observedPlayer = player
         let token = serial
-        timeObservation = LectureTimeObservation(player: player) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.serial == token else { return }
-                self.refresh()
-            }
-        }
         observations = [player.observe(\.rate, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.serial == token else { return }
@@ -78,6 +73,14 @@ final class LectureTimeObservation: @unchecked Sendable {
                 self.refresh()
             }
         }]
+        if let window = controller.window {
+            observations.append(window.observe(\.subtitle, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.serial == token else { return }
+                    self.refresh()
+                }
+            })
+        }
         observeItem(token: token)
         refresh()
     }
@@ -109,6 +112,7 @@ final class LectureTimeObservation: @unchecked Sendable {
     func refresh() {
         guard let controller else { return } // DEBUG sample has no live player.
         guard controller.recordingID == recordingID, let player = controller.player else {
+            stop()
             if snapshot != Snapshot() { snapshot = Snapshot() }
             return
         }
@@ -116,6 +120,16 @@ final class LectureTimeObservation: @unchecked Sendable {
         if player.currentItem?.status == .failed { state = .failed }
         else if player.currentItem?.status != .readyToPlay { state = .loading }
         else { state = controller.isPlaying ? .playing : .paused }
+        // A paused page needs KVO only; no periodic clock survives pause or teardown.
+        if state == .playing, timeObservation == nil {
+            let token = serial
+            timeObservation = LectureTimeObservation(player: player) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.serial == token else { return }
+                    self.refresh()
+                }
+            }
+        } else if state != .playing { timeObservation = nil }
         let duration = player.currentItem?.duration.seconds
         let new = Snapshot(state: state, position: controller.playbackPosition,
                            duration: duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
@@ -123,9 +137,12 @@ final class LectureTimeObservation: @unchecked Sendable {
                            // adopts it; read the actual next-play rate, not its later mirror.
                            speed: player.defaultRate,
                            support: RateSupport(fastForward: player.currentItem?.canPlayFastForward == true,
-                                                slowForward: player.currentItem?.canPlaySlowForward == true), audio: controller.audioState)
+                                                slowForward: player.currentItem?.canPlaySlowForward == true), audio: controller.audioState,
+                           problem: controller.inlineProblemMessage)
         if snapshot != new { snapshot = new }
     }
+
+    func controlsMenuChanged(_ open: Bool) { controller?.inlineHost?.controlsOpen = open }
 
     /// Recheck identity and readiness at click time, rather than trusting the last drawn state.
     func perform(_ action: LecturePlayerAction) {
@@ -138,13 +155,14 @@ final class LectureTimeObservation: @unchecked Sendable {
         refresh()
         guard let controller, controller.recordingID == recordingID,
               LectureControlPolicy.enabled(action, state: snapshot.state) else { return }
-        action.perform(on: controller)
+        if action == .nativeControls { controller.presentNativeVideo() }
+        else { action.perform(on: controller) }
         refresh()
     }
 }
 
 /// The same chrome in the lecture page and fullscreen. Every transport button goes through
-/// LecturePlayerAction; the native window retains its keyboard, PiP, pinch/pan and media keys.
+/// LecturePlayerAction; inline and fullscreen share the controller's shortcuts, zoom and media keys.
 struct LecturePlayerChrome: View {
     @ObservedObject var presentation: LecturePlayerPresentation
     var hueIndex: Int
@@ -182,7 +200,11 @@ struct LecturePlayerChrome: View {
                     .padding(.bottom, ComponentMetrics.player.height + LectureMetrics.gap)
             }
         }
-        .onChange(of: menu) { _, value in menuVisibility(value != nil) }
+        .onChange(of: menu) { _, value in
+            menuVisibility(value != nil)
+            presentation.controlsMenuChanged(value != nil)
+        }
+        .onDisappear { presentation.controlsMenuChanged(false) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Controlli del video", "Video controls"))
     }
@@ -261,6 +283,140 @@ struct LecturePlayerChrome: View {
             return RecordingPlayerPolicy.shortcutHelp().enumerated().map { index, help in
                 .init(id: String(index), title: help.action, shortcut: help.keys, disabled: true)
             }
+        }
+    }
+}
+
+/// Reparents the controller's single AVKit surface into `.video`; no native chrome and no
+/// second AVPlayer. SwiftUI replacements detach only their own host, never the next lecture.
+struct LectureInlineVideo: NSViewRepresentable {
+    let player: RecordingPlayerController?
+    let recordingID: String
+    var onWindowClose: @MainActor @Sendable () -> Void = {}
+
+    func makeNSView(context: Context) -> LectureInlineHost { LectureInlineHost() }
+    func updateNSView(_ host: LectureInlineHost, context: Context) {
+        host.onWindowClose = onWindowClose
+        host.observeWindowClose()
+        guard let player, player.recordingID == recordingID || !player.isOpen else { return }
+        player.inlineHost = host
+        player.attachInlineVideo()
+    }
+    static func dismantleNSView(_ host: LectureInlineHost, coordinator: ()) {
+        host.disconnect()
+    }
+}
+
+/// A window-scoped input lease. The callback reads only AppKit geometry and pushed snapshots;
+/// all player work crosses a Task main-actor hop, just like RecordingPlayerWindow (#30).
+final class LectureInlineEvents: @unchecked Sendable {
+    weak var host: LectureInlineHost?
+    var zoomed = false
+    var controlsOpen = false
+    var gestures = PlayerGestureTracker()
+    var shortcut: (@MainActor @Sendable (PlayerShortcut) -> Void)?
+    var zoom: (@MainActor @Sendable (PlayerZoomInput) -> Void)?
+    private var monitor: Any?
+
+    func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .magnify, .scrollWheel, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            guard let self else { return event }
+            return self.handle(event)
+        }
+    }
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        gestures = PlayerGestureTracker()
+    }
+    deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        guard let host, let window = host.window, window.isVisible,
+              event.windowNumber == window.windowNumber, !host.isHiddenOrHasHiddenAncestor,
+              !host.subviews.isEmpty else { return event }
+        // Typing in search, sheets and text fields must retain normal editing shortcuts.
+        if event.type == .keyDown {
+            guard !controlsOpen, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
+                  let shortcut, let decision = RecordingPlayerPolicy.keyDecision(for: event) else { return event }
+            if decision.perform { Task { @MainActor in shortcut(decision.shortcut) } }
+            return nil
+        }
+        guard let pointer = PlayerPointerEvent(event), let zoom else { return event }
+        let local = host.convert(pointer.location, from: nil)
+        // Custom controls float 12 pt above the bottom; gestures belong only to the slide.
+        let overVideo = !controlsOpen && host.bounds.contains(local) && local.y > 68
+        if case .take(let input) = gestures.handle(pointer, isZoomed: zoomed, isOverVideo: { overVideo }) {
+            if let input { Task { @MainActor in zoom(input) } }
+            return nil
+        }
+        return event
+    }
+}
+
+/// Holds only the visible surface and an input lease. Layout callbacks enqueue geometry work;
+/// closing its shell window checkpoints/releases playback without touching the app quit path.
+final class LectureInlineHost: NSView {
+    nonisolated(unsafe) private let events = LectureInlineEvents()
+    private weak var controller: RecordingPlayerController?
+    private var closingObserver: NSObjectProtocol?
+    var onWindowClose: (@MainActor @Sendable () -> Void)?
+    var controlsOpen: Bool {
+        get { events.controlsOpen }
+        set { events.controlsOpen = newValue }
+    }
+    var isVideoZoomed: Bool {
+        get { events.zoomed }
+        set { events.zoomed = newValue }
+    }
+
+    func connect(to controller: RecordingPlayerController) {
+        self.controller = controller
+        events.host = self
+        events.zoomed = controller.zoom.isZoomed
+        let id = controller.recordingID
+        events.shortcut = { [weak controller, weak self] shortcut in
+            guard let controller, controller.recordingID == id, controller.inlineHost === self else { return }
+            controller.performShortcut(shortcut)
+        }
+        events.zoom = { [weak controller, weak self] input in
+            guard let controller, controller.recordingID == id, controller.inlineHost === self else { return }
+            controller.handleZoomInput(input)
+        }
+        events.start()
+        observeWindowClose()
+    }
+
+    func observeWindowClose() {
+        guard closingObserver == nil, let window else { return }
+        let close = onWindowClose
+        closingObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in
+            // Capture the route action, not the view: dismantling during close must not swallow
+            // cancellation of a stream/sign-in that has not created its AVPlayer yet.
+            Task { @MainActor in close?() }
+        }
+    }
+
+    func disconnect() {
+        events.stop()
+        if let closingObserver { NotificationCenter.default.removeObserver(closingObserver) }
+        closingObserver = nil
+        if controller?.inlineHost === self { controller?.inlineHost = nil }
+        subviews.forEach { $0.removeFromSuperview() }
+    }
+
+    nonisolated override func layout() {
+        super.layout()
+        Task { @MainActor [weak self] in self?.controller?.zoomGeometryChanged() }
+    }
+
+    nonisolated override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        Task { @MainActor [weak self] in
+            guard let self, self.window != nil else { return }
+            self.observeWindowClose()
+            if let controller = self.controller { self.connect(to: controller) }
         }
     }
 }

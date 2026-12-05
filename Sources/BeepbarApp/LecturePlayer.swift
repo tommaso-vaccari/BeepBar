@@ -264,3 +264,53 @@ struct LecturePlayerChrome: View {
         }
     }
 }
+
+
+/// The standalone player uses the same video controls as AppPlayer, without legacy titlebar menus.
+/// Playback, progress, keyboard shortcuts and zoom remain owned by the existing controller.
+struct LecturePlayerWindowContent: View {
+    let controller: RecordingPlayerController
+    let video: NSView
+    @State private var presentation: LecturePlayerPresentation
+    @State private var systemControls = false
+
+    init(controller: RecordingPlayerController, video: NSView, recordingID: String) {
+        self.controller = controller
+        self.video = video
+        _presentation = State(initialValue: LecturePlayerPresentation(controller: controller, recordingID: recordingID))
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black
+            LectureWindowVideo(view: video)
+            // Preserve AVKit's volume, AirPlay and picture-in-picture affordances on request.
+            // This system surface supplements the mockup chrome, replacing no app page.
+            VStack {
+                HStack {
+                    Spacer()
+                    IconButton(systemImage: "speaker.wave.2", label: tr("Audio, AirPlay e Picture in Picture", "Audio, AirPlay and Picture in Picture")) {
+                        systemControls.toggle()
+                        if video.responds(to: NSSelectorFromString("setControlsStyle:")) {
+                            video.setValue(systemControls ? AVKitLoader.inlineControlsStyle : 0, forKey: "controlsStyle")
+                        }
+                    }
+                }
+                Spacer()
+            }.padding(20).environment(\.componentVideoControls, true).environment(\.colorScheme, .dark)
+            LecturePlayerChrome(presentation: presentation, hueIndex: 0, fullscreen: true)
+                .padding(20)
+                .padding(.bottom, systemControls ? 48 : 0)
+        }
+        .modifier(DropdownHost())
+        .onAppear { presentation.start() }
+        .onDisappear { presentation.stop() }
+    }
+}
+
+/// Hosts the controller's existing video view; it never creates another player or stream.
+private struct LectureWindowVideo: NSViewRepresentable {
+    let view: NSView
+    func makeNSView(context: Context) -> NSView { view }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}

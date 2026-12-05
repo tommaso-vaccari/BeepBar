@@ -12,8 +12,7 @@ enum ShellPage: Hashable, Sendable {
     /// A synced course, by its Moodle ID. A course that has gone (unsynced, left, another
     /// account) is never shown: `ShellPage.shown` falls back to Home.
     case course(Int64)
-    /// The courses that are not synced, where sync is turned back on. Until slice 3g it hosts
-    /// today's course table (`HomePage`), which is where that switch lives today.
+    /// Compatibility route for older callers; shown as Home. Course clicks request confirmation.
     case unsynced
 
     /// The page's name in the toolbar, the sidebar and the Vista menu.
@@ -44,6 +43,7 @@ enum ShellPage: Hashable, Sendable {
             if ProcessInfo.processInfo.arguments.contains("--shell-preview"), ProcessInfo.processInfo.arguments.contains("--page=lecture") { return page }
             #endif
             return showsRecordings && route.owner == lectureOwner ? page : .home
+        case .unsynced: return .home
         case .watchlist: return showsRecordings ? .watchlist : .home
         case .course(let id): return syncedCourseIDs.contains(id) ? page : .home
         default: return page
@@ -198,6 +198,11 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     @Published var renamingCourseID: Int64?
     /// The course whose «Non sincronizzare più…» alert is open.
     @Published var unsyncingCourseID: Int64?
+    /// A course click is a request, never implicit consent to enable its sync (#335).
+    @Published var syncingCourseID: Int64?
+    var courseNeedsSyncConfirmation: ((Int64) -> Bool)?
+    var courseConfirmationIdentity: (() -> UUID?)?
+    private(set) var syncingCourseIdentity: UUID?
     /// The course whose per-module folder editor (`ModuleDestinationsSheet`) is open.
     @Published var moduleFoldersCourseID: Int64?
     /// The file selected in Novità's table (today's Activity page), for the File menu's «Apri con
@@ -274,6 +279,11 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     }
 
     private func navigate(to target: ShellPage) {
+        if case .course(let id) = target, courseNeedsSyncConfirmation?(id) == true {
+            syncingCourseIdentity = courseConfirmationIdentity?()
+            syncingCourseID = id
+            return
+        }
         history = Self.pushed(history, leaving: page, for: target)
         if target != page { forwardHistory = [] }
         searchQuery = ""
@@ -357,6 +367,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// Back to the initial state when the window closes: the next window opens on Home, as it
     /// always did.
     func reset() {
+        syncingCourseID = nil
         columnVisibility = .all
         activityScrollRequest = nil
         openedToResolve = false

@@ -131,7 +131,7 @@ struct WatchlistPane: View {
     @ViewBuilder private var content: some View {
         switch model.empty {
         case .nothingSaved?:
-            ContentUnavailableView {
+            PagePlaceholder {
                 Label(tr("La watchlist è vuota", "Your watchlist is empty"), systemImage: "bookmark")
             } description: {
                 Text(tr("Scegli un corso e usa il segnalibro accanto a una lezione per aggiungerla qui, oppure aggiungi una lezione da un link Webex.",

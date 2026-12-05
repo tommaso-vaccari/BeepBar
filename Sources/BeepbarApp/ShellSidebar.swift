@@ -121,10 +121,10 @@ struct ShellSidebar: View {
     @State private var navigationCache = DerivedValueCache<NavigationInputs, (shortcuts: [Int64: String], order: [ShellPage])>()
 
     /// The pages the Up and Down arrows step through, in the order the rows are drawn: Home,
-    /// Watchlist (when Recordings is on), Novità, the synced courses, and «Non sincronizzati»
-    /// when there are such courses (all its rows open that one page).
-    nonisolated static func arrowOrder(showsRecordings: Bool, syncedCourseIDs: [Int64], hasUnsynced: Bool) -> [ShellPage] {
-        ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings } + syncedCourseIDs.map(ShellPage.course) + (hasUnsynced ? [.unsynced] : [])
+    /// Watchlist (when Recordings is on), Novità, then synced and unsynced courses.
+    /// Unsynced destinations request confirmation without leaving the selected page.
+    nonisolated static func arrowOrder(showsRecordings: Bool, syncedCourseIDs: [Int64], hasUnsynced: Bool, unsyncedCourseIDs: [Int64] = []) -> [ShellPage] {
+        ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings } + syncedCourseIDs.map(ShellPage.course) + unsyncedCourseIDs.map(ShellPage.course)
     }
 
     /// The page an arrow key moves to from `current`, or `nil` at either end (no wrap, as a list)
@@ -146,7 +146,7 @@ struct ShellSidebar: View {
         // them: a search must not relabel Parallel Computing ⌘4 while ⌘4 still opens NAML.
         let navigation = navigationCache.value(for: .init(groups: ShellLiveState.groupInputs(authentication), query: query, recordings: showsRecordings)) { _ in
             (ShellShortcutTable.sidebarGlyphs(shown: groups.synced, unfiltered: query.isEmpty ? groups.synced : ShellLiveState.groups(authentication).synced),
-             Self.arrowOrder(showsRecordings: showsRecordings, syncedCourseIDs: groups.synced.map(\.id), hasUnsynced: !groups.unsynced.isEmpty))
+             Self.arrowOrder(showsRecordings: showsRecordings, syncedCourseIDs: groups.synced.map(\.id), hasUnsynced: !groups.unsynced.isEmpty, unsyncedCourseIDs: groups.unsynced.map(\.id)))
         }
         let shortcuts = navigation.shortcuts
         let shown = ShellPage.shown(router.page, syncedCourseIDs: Set(authentication.enabledCourseIDs), showsRecordings: showsRecordings, lectureOwner: recordings.manualLessonOwner)
@@ -189,13 +189,12 @@ struct ShellSidebar: View {
                 if !groups.unsynced.isEmpty {
                     SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
                     ForEach(groups.unsynced) { course in
-                        // All unsynced rows open the one «Non sincronizzati» page, so all show it
-                        // as selected on it (the router does not know which one was clicked).
-                        SidebarItem(selected: shown == .unsynced, action: { open(.unsynced) }) {
-                            SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: shown == .unsynced)
+                        // Keep the current page selected until the student confirms this course's sync.
+                        SidebarItem(selected: false, action: { open(.course(course.id)) }) {
+                            SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: false)
                                 .equatable()
                         }
-                        .id(course.id == groups.unsynced.first?.id ? AnyHashable(ShellPage.unsynced) : AnyHashable(course.id))
+                        .id(ShellPage.course(course.id))
                         .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
                     }
                 }

@@ -74,6 +74,7 @@ struct BeepbarApp: App {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
         BeepbarLog.lifecycle.notice("Application launched version=\(version, privacy: .public) build=\(build, privacy: .public)")
+        if !PreviewMode.isActive { SettingsAppearance.apply() }
         _ = UpdaterController.shared
         // Once per launch, before anything else: clears the preferences the removed telemetry left
         // behind (#239). A no-op, with no write, once they are gone.
@@ -399,6 +400,32 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     private static let frameAutosaveName = "BeepbarConfigurationWindow"
+    private static let savedFrameKey = "io.github.tvaccari.beepbar.main-window-frame.v1"
+
+    /// Position Settings relative to the app window even while it is hidden or miniaturized.
+    var settingsAnchor: (frame: NSRect?, visible: NSRect?) {
+        let screen = window?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        return (window?.isVisible == true && window?.isMiniaturized == false ? window?.frame : nil, screen?.visibleFrame)
+    }
+
+    /// Save during normal interaction, so relaunch restoration never depends on closing the
+    /// window or adding work to termination. Full-screen and onboarding frames are not main frames.
+    private func rememberFrame() {
+        guard savesFrame, presentation == .main, let window, !window.isMiniaturized,
+              !window.styleMask.contains(.fullScreen) else { return }
+        let value = NSStringFromRect(window.frame)
+        if UserDefaults.standard.string(forKey: Self.savedFrameKey) != value {
+            UserDefaults.standard.set(value, forKey: Self.savedFrameKey)
+        }
+    }
+
+    nonisolated func windowDidMove(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.rememberFrame() }
+    }
+
+    nonisolated func windowDidResize(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.rememberFrame() }
+    }
     /// The mockup's window (`.win` in `docs/new-ui/design/app.css`: 1280 × 820 pt), used on the
     /// first launch and whenever no frame is saved (`initialFrame`).
     nonisolated static let defaultContentSize = NSSize(width: ShellMetrics.windowWidth, height: ShellMetrics.windowHeight)
@@ -439,20 +466,22 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let screens = visibleScreens.isEmpty ? (mainVisible.map { [$0] } ?? []) : visibleScreens
         if let saved, let screen = Self.screen(showing: saved, among: screens) {
             let grown = enlarged(saved, toAtLeast: minimum)
-            return grown == saved ? saved : constrained(grown, toVisible: screen)
+            return constrained(grown, toVisible: screen)
         }
         guard let visible = mainVisible ?? screens.first else { return NSRect(origin: .zero, size: defaultSize) }
-        let width = max(min(defaultSize.width, visible.width), minimum.width)
-        let height = max(min(defaultSize.height, visible.height), minimum.height)
+        let width = min(max(defaultSize.width, minimum.width), visible.width)
+        let height = min(max(defaultSize.height, minimum.height), visible.height)
         return NSRect(x: (visible.midX - width / 2).rounded(), y: (visible.midY - height / 2).rounded(), width: width, height: height)
     }
 
     /// The screen showing enough of `frame` to grab it again (100 × 50 pt of it), if any.
     nonisolated private static func screen(showing frame: NSRect, among screens: [NSRect]) -> NSRect? {
-        screens.first { screen in
-            let shown = screen.intersection(frame)
-            return !shown.isNull && shown.width >= 100 && shown.height >= 50
-        }
+        guard frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite,
+              frame.width > 0, frame.height > 0 else { return nil }
+        return screens.max { lhs, rhs in
+            let a = lhs.intersection(frame), b = rhs.intersection(frame)
+            return (a.isNull ? 0 : a.width * a.height) < (b.isNull ? 0 : b.width * b.height)
+        }.flatMap { $0.intersects(frame) ? $0 : nil }
     }
 
     /// `frame` grown to at least `minimum`, keeping its top-left corner (AppKit's origin is the
@@ -549,9 +578,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             // The window object is rebuilt on every open (see windowWillClose), so let AppKit
             // remember where the user left it; `initialFrame` decides what to do with it.
             if !authentication.needsOnboarding {
-                let saved: NSRect? = savesFrame && window.setFrameUsingName(Self.frameAutosaveName) ? window.frame : nil
-                let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.contentMinSize)).size
-                let defaultSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.defaultContentSize)).size
+                // Keep the AppKit autosave as a fallback for existing installs. Our explicit
+                // frame is saved on move/resize and is not subject to AppKit's restore heuristics.
+                let legacy: NSRect? = savesFrame && window.setFrameUsingName(Self.frameAutosaveName) ? window.frame : nil
+                let saved = savesFrame ? UserDefaults.standard.string(forKey: Self.savedFrameKey).map { NSRectFromString($0) } ?? legacy : nil
+                let minimum = Self.contentMinSize
+                let defaultSize = Self.defaultContentSize
                 let frame = Self.initialFrame(saved: saved, visibleScreens: NSScreen.screens.map(\.visibleFrame),
                                               mainVisible: (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame,
                                               minimum: minimum, defaultSize: defaultSize)

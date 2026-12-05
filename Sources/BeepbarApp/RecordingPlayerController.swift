@@ -1388,6 +1388,11 @@ enum RecordingPlayerError: Error {
     /// AVKit keeps publishing, and handling the media keys, as before.
     private func takeOverNowPlaying(of view: NSView, window: NSWindow) {
         let setter = NSSelectorFromString("setUpdatesNowPlayingInfoCenter:")
+        // Turning publication off must also suppress AVKit's fallback record.
+        guard defaults.object(forKey: RecordingsController.controlCenterKey) as? Bool != false else {
+            if view.responds(to: setter) { view.setValue(false, forKey: "updatesNowPlayingInfoCenter") }
+            return
+        }
         let isAVKitView = NSStringFromClass(type(of: view)) == "AVPlayerView"
         guard !isAVKitView || view.responds(to: setter),
               nowPlaying.activate(onCommand: { [weak self, weak window] command in
@@ -1397,6 +1402,26 @@ enum RecordingPlayerError: Error {
         if view.responds(to: setter) { view.setValue(false, forKey: "updatesNowPlayingInfoCenter") }
         isPublishingNowPlaying = true
         lastNowPlaying = nil
+    }
+
+    /// Settings changes publication immediately, keeping the lecture and playback intact.
+    func setControlCenterEnabled(_ enabled: Bool) {
+        guard let view = playerView, let window else { return }
+        let setter = NSSelectorFromString("setUpdatesNowPlayingInfoCenter:")
+        if enabled {
+            // Restore AVKit's fallback if MediaPlayer cannot take over on this system.
+            if view.responds(to: setter) { view.setValue(true, forKey: "updatesNowPlayingInfoCenter") }
+            takeOverNowPlaying(of: view, window: window)
+            updateArtwork(nowPlayingMetadata?.artworkURL)
+            publishNowPlaying()
+        } else {
+            if view.responds(to: setter) { view.setValue(false, forKey: "updatesNowPlayingInfoCenter") }
+            if isPublishingNowPlaying { nowPlaying.deactivate() }
+            isPublishingNowPlaying = false
+            lastNowPlaying = nil
+            cancelArtwork()
+            artworkURL = nil
+        }
     }
 
     /// A command from Control Center, the media keys or headphones, on the main actor. Each one

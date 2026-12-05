@@ -78,6 +78,28 @@ enum TerminalSettingsSection {
         let quoted = "'" + executable.replacingOccurrences(of: "'", with: "'\\''") + "'"
         return "mkdir -p ~/.local/bin && ln -sf \(quoted) ~/.local/bin/beepbar"
     }
+    /// Installs the same per-user link as the copyable command, without a shell or privilege
+    /// escalation. Existing unrelated files/links are preserved; the row reports the failure.
+    static func installCommand(bundlePath: String) -> BilingualText {
+        let manager = FileManager.default
+        let directory = manager.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin", isDirectory: true)
+        let link = directory.appendingPathComponent("beepbar")
+        let executable = bundlePath + "/Contents/MacOS/Beepbar"
+        do {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            if (try? manager.destinationOfSymbolicLink(atPath: link.path)) != executable {
+                // createSymbolicLink refuses an occupied name, including a dangling link:
+                // never remove a user's existing command without an explicit choice.
+                try manager.createSymbolicLink(atPath: link.path, withDestinationPath: executable)
+            }
+            return BilingualText("Comando installato in ~/.local/bin/beepbar. Aggiungi ~/.local/bin al PATH se il Terminale non lo trova.",
+                                 "Command installed at ~/.local/bin/beepbar. Add ~/.local/bin to PATH if Terminal cannot find it.")
+        } catch {
+            return BilingualText("Impossibile installare ~/.local/bin/beepbar: controlla i permessi o un comando già presente. Puoi copiare il comando per installarlo manualmente.",
+                                 "Could not install ~/.local/bin/beepbar: check permissions or an existing command. You can copy the command to install it manually.")
+        }
+    }
+
     /// `--ui-preview` only (set by `ShellPreview`): a fixed sample path, so screenshots never show
     /// the developer's build folder. Production never sets it and keeps `Bundle.main.bundlePath`.
     nonisolated(unsafe) static var previewBundlePath: String?

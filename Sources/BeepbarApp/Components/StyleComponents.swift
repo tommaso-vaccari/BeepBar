@@ -24,7 +24,7 @@ struct StatusDot: View {
     var body: some View {
         Circle().fill(token.color).frame(width: ComponentMetrics.dot.width, height: ComponentMetrics.dot.height)
             // `.dot, .sw::before { transition: background-color .3s }`: a status changing colour fades.
-            .animation(.easeOut(duration: 0.3), value: token)
+            .motionAnimation(.easeOut(duration: 0.3), value: token)
             .accessibilityHidden(true)
     }
 }
@@ -75,7 +75,7 @@ struct ProgressHistogram: View {
                                 .frame(height: proxy.size.height * lesson.barFill)
                                 .frame(maxHeight: .infinity, alignment: .bottom)
                                 // `.hb span { transition: height .45s var(--ease) }`
-                                .animation(BeepbarStyle.Motion.ease(0.45), value: lesson.barFill)
+                                .motionAnimation(BeepbarStyle.Motion.progress, value: lesson.barFill)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
@@ -136,7 +136,7 @@ struct ProgressPie: View {
         .frame(width: size, height: size * ComponentMetrics.pie.height / ComponentMetrics.pie.width)
         .overlay(Circle().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: BeepbarStyle.hairline))
         // `transition: --p .45s var(--ease)`
-        .animation(BeepbarStyle.Motion.ease(0.45), value: fraction)
+        .motionAnimation(BeepbarStyle.Motion.progress, value: fraction)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tr("\(Int((fraction * 100).rounded()))% visto", "\(Int((fraction * 100).rounded()))% watched"))
     }
@@ -391,7 +391,7 @@ struct CourseTile: View {
         .hairlineRing(cornerRadius: radius)
         .contentShape(shape)
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.control, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
         .accessibilityElement(children: .combine)
     }
 
@@ -437,7 +437,7 @@ struct IconButton: View {
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
                 .id(swapsSymbol ? systemImage : "")
                 .transition(swapsSymbol ? .asymmetric(insertion: .modifier(active: SwapPose(active: true), identity: SwapPose(active: false)), removal: .identity) : .identity)
-                .animation(swapsSymbol ? OverlayCurve.spring(0.26) : nil, value: systemImage)
+                .motionAnimation(swapsSymbol ? OverlayCurve.spring(0.26) : nil, value: systemImage)
                 .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .foregroundStyle(foreground)
                 .background(background, in: Circle())
@@ -445,7 +445,7 @@ struct IconButton: View {
         .buttonStyle(IconPressStyle(scale: ComponentInteraction.iconScale, rotation: pressRotation))
         .componentFocus(ComponentMetrics.icon.radius)
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.hover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover, value: hovering)
         .help(label)
         .accessibilityLabel(label)
     }
@@ -483,7 +483,7 @@ private struct IconPressStyle: ButtonStyle {
         configuration.label
             .rotationEffect(.degrees(pressed ? rotation : 0))
             .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
-            .animation(configuration.isPressed ? .easeOut(duration: 0.08) : OverlayCurve.spring(0.32), value: configuration.isPressed)
+            .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release), value: configuration.isPressed)
     }
 }
 
@@ -529,8 +529,8 @@ struct DoneCheckbox: View {
         .buttonStyle(ComponentPressStyle(scale: ComponentInteraction.checkboxScale))
         .componentFocus(ComponentMetrics.checkbox.radius)
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.control, value: isDone)
-        .animation(BeepbarStyle.Motion.control, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.control, value: isDone)
+        .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
         .onChange(of: isDone) { _, done in
             guard done, !reduceMotion else { popped = true; drawn = true; return }
             var instant = Transaction()
@@ -625,7 +625,7 @@ struct LessonRow: View {
                 Text(model.title)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew && !model.isDone ? .bold : .medium))
                     .foregroundStyle((model.isDone ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
-                    .animation(.easeOut(duration: 0.25), value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
+                    .motionAnimation(BeepbarStyle.Motion.ease, value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
                     .lineLimit(1)
                 Text(model.subtitle)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
@@ -657,11 +657,11 @@ struct LessonRow: View {
             .opacity(showsActions ? 1 : 0)
             // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
             .offset(x: showsActions ? 0 : 6)
-            .animation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
+            .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
             .allowsHitTesting(showsActions)
         }
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.hover, value: showsActions)
+        .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
         .accessibilityElement(children: .contain)
         // The buttons are hidden with opacity 0, which removes them from the VoiceOver tree, and
         // accessibility focus does not drive `focused`. The same actions are therefore exposed on
@@ -724,7 +724,7 @@ struct FileRow: View {
         .background(isSelected ? BeepbarStyle.Tokens.rowSelected.color : (hovering ? BeepbarStyle.Tokens.rowHover.color : .clear),
                     in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.hover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover, value: hovering)
         .accessibilityElement(children: .combine)
     }
 
@@ -840,7 +840,7 @@ private struct BeepbarButtonBody: View {
             }
             .contentShape(Capsule())
             .onHover { hovering = $0 }
-            .animation(BeepbarStyle.Motion.control, value: hovering)
+            .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
     }
 
     private var weight: Font.Weight {
@@ -914,7 +914,7 @@ struct ToolbarButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.hover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover, value: hovering)
         .help(accessibilityLabel)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isOn ? .isSelected : [])

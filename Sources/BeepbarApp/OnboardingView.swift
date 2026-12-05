@@ -95,7 +95,13 @@ struct OnboardingPresentation<Recordings: View>: View {
     var body: some View {
         presentationBody
             .windowPopEntrance(leaving: leaving)
-            .onChange(of: model.step) { old, new in direction = new.rawValue >= old.rawValue ? 1 : -1 }
+            .respectReducedMotion()
+    }
+
+    /// Set the direction before replacing the step, so Back never starts with a forward frame.
+    private func move(to step: OnboardingModel.Step) {
+        direction = step.rawValue >= model.step.rawValue ? 1 : -1
+        changeStep(step)
     }
 
     private var presentationBody: some View {
@@ -134,11 +140,11 @@ struct OnboardingPresentation<Recordings: View>: View {
                     Text(model.stepText).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     Spacer(minLength: 0)
                     if let previous = model.step.previous {
-                        ComponentButton(title: tr("Indietro", "Back")) { changeStep(previous) }
+                        ComponentButton(title: tr("Indietro", "Back")) { move(to: previous) }
                             .accessibilityIdentifier("onboarding-back")
                     }
                     if let next = model.step.next {
-                        ComponentButton(title: tr("Continua", "Continue"), kind: .primary) { changeStep(next) }
+                        ComponentButton(title: tr("Continua", "Continue"), kind: .primary) { move(to: next) }
                             .disabled(!model.canGoNext)
                             .keyboardShortcut(.defaultAction)
                             .accessibilityIdentifier("onboarding-next")

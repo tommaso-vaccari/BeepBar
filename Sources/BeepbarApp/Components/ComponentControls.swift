@@ -60,7 +60,7 @@ struct ComponentPressStyle: ButtonStyle {
         // `.btn:active { scale: .96; transition-duration: .06s }`, released with `scale .22s var(--spring)`.
         configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
             // `:active { transition: scale .08s ease-out }`, released with `scale .32s var(--spring)`.
-            .animation(configuration.isPressed ? .easeOut(duration: 0.08) : OverlayCurve.spring(0.32), value: configuration.isPressed)
+            .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release), value: configuration.isPressed)
     }
 }
 
@@ -132,7 +132,7 @@ struct ComponentSegment: View {
         .padding(ComponentMetrics.segment.padding)
         .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.segment.radius))
         // `.seg.sl::before`: the cursor slides .34 s on `--spring-soft`; labels change colour in .2 s.
-        .animation(reduceMotion ? nil : OverlayCurve.springSoft(0.34), value: selection)
+        .motionAnimation(reduceMotion ? nil : OverlayCurve.springSoft(0.34), value: selection)
     }
 }
 
@@ -169,7 +169,7 @@ private struct ComponentTab: View {
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.tab.radius))
         }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }
             // `.tab` transitions background and colour in .2 s.
-            .animation(.easeOut(duration: 0.2), value: selected).animation(.easeOut(duration: 0.2), value: hovering)
+            .motionAnimation(BeepbarStyle.Motion.control, value: selected).motionAnimation(BeepbarStyle.Motion.control, value: hovering)
             .componentFocus(ComponentMetrics.tab.radius).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -195,8 +195,8 @@ struct ComponentToggle: View {
             .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressing) { _, state, _ in state = true })
             // `.tg`: the thumb travels .32 s on `cubic-bezier(.3,1.35,.5,1)`, the track changes colour in
             // .25 s, and the thumb stretches to 22 pt while pressed (`width .18s ease`).
-            .animation(reduceMotion ? nil : .timingCurve(0.3, 1.35, 0.5, 1, duration: 0.32), value: isOn)
-            .animation(reduceMotion ? nil : OverlayCurve.ease(0.18), value: pressing)
+            .motionAnimation(reduceMotion ? nil : .timingCurve(0.3, 1.35, 0.5, 1, duration: 0.32), value: isOn)
+            .motionAnimation(reduceMotion ? nil : OverlayCurve.ease(0.18), value: pressing)
             .accessibilityAddTraits(.isToggle)
             .accessibilityLabel(label).accessibilityValue(isOn ? tr("Attivo", "On") : tr("Spento", "Off"))
     }
@@ -313,11 +313,16 @@ struct ComponentSpinner: View {
     var body: some View {
         Circle().trim(from: 0, to: 0.75)
             .stroke(style: StrokeStyle(lineWidth: max(1.6, size / 8), lineCap: .butt))
-            .rotationEffect(.degrees(turning ? 360 : 0))
+            .rotationEffect(.degrees(reduceMotion ? 0 : (turning ? 360 : 0)))
             .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
             .frame(width: size, height: size)
-            .onAppear {
+            .task(id: reduceMotion) {
+                // A live accessibility change cancels the spin, not only its next appearance.
+                var instant = Transaction(); instant.disablesAnimations = true
+                withTransaction(instant) { turning = false }
                 guard !reduceMotion else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
                 withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { turning = true }
             }
             .accessibilityLabel(tr("Caricamento", "Loading"))

@@ -238,7 +238,7 @@ struct CourseLessonsScreen<Materials: View>: View {
                                                 removal: .opacity))
                 }
             }
-            .animation(reduceMotion ? nil : BeepbarStyle.Motion.spring(0.4), value: selection.isEmpty)
+            .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.spring(0.4), value: selection.isEmpty)
             .frame(maxHeight: .infinity)
         }
     }

@@ -117,8 +117,8 @@ struct ComponentMaterialsRow<Name: View>: View {
         .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color,
                     in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
         // `.row { transition: background-color .12s }`
-        .animation(BeepbarStyle.Motion.hover, value: hovering)
-        .animation(BeepbarStyle.Motion.hover, value: selected)
+        .motionAnimation(BeepbarStyle.Motion.hover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover, value: selected)
         .contentShape(Rectangle())
         // Selection is delivered independently of the double-click recognizer's timeout.
         .simultaneousGesture(TapGesture(count: 1).onEnded { handleTap(count: 1) })
@@ -142,7 +142,7 @@ struct ComponentMaterialsRow<Name: View>: View {
                 .transition(.opacity.combined(with: .offset(x: 6)))
             }
         }
-        .animation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
+        .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
     }
 
     /// Selection and the open popup keep the same action presentation as pointer hover.

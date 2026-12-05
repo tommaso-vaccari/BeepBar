@@ -18,6 +18,8 @@ struct BeepbarShellView: View {
     /// The window's size, for the aura behind the sidebar column (`ShellAuraLayer`).
     /// Written on every resize frame, read only by the aura (`ShellWindowSizeModel`): not state the shell body observes.
     @State private var windowSize = ShellWindowSizeModel()
+    /// Only a threshold crossing invalidates the shell, rather than every live-resize frame.
+    @State private var compactCourseLayout = true
 
     // Strings are resolved when a body runs, and rows that take plain values wouldn't rerun on
     // their own, so a language change rebuilds the whole tree. The page lives in the router, so it
@@ -46,6 +48,9 @@ struct BeepbarShellView: View {
             // window's minimum is `contentMinSize` (Codex round 2 P2: it measured 960 × 652).
             .frame(minWidth: ConfigurationWindowController.contentMinSize.width,
                    minHeight: ConfigurationWindowController.contentMinSize.height - ConfigurationWindowController.toolbarHeight)
+            .onGeometryChange(for: Bool.self) { CourseScreen.usesCompactLayout(windowWidth: $0.size.width) } action: {
+                compactCourseLayout = $0
+            }
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
                 ShellWindowBackground(reportingSizeTo: windowSize)
@@ -78,7 +83,7 @@ struct BeepbarShellView: View {
 
     private var courseName: String? {
         guard case .course(let id) = shownPage else { return nil }
-        return authentication.courses.first { $0.id == id }?.displayName
+        return authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) }
     }
 
     // MARK: Detail
@@ -110,26 +115,26 @@ struct BeepbarShellView: View {
         case .home: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
         case .watchlist: WatchlistScreen(authentication: authentication, recordings: recordings)
         case .news: NewsScreen(authentication: authentication, router: router)
-        case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id)
+        case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id, compactLayout: compactCourseLayout)
         case .unsynced: UnsyncedScreen(authentication: authentication, open: open)
         }
     }
 
     /// The window subtitle the shell sets, or `nil` where the hosted page sets its own: today's
-    /// Recordings page (Watchlist, a course's lessons) publishes the course summary («2026 / 27 ·
-    /// … registrazioni …») and an outer subtitle, even an empty one, would hide it.
+    /// Recordings page (the Watchlist) publishes the course summary («2026 / 27 · … registrazioni
+    /// …») and an outer subtitle, even an empty one, would hide it.
     private var subtitle: String? {
         switch shownPage {
         case .watchlist: return nil
-        case .course where showsRecordings: return nil
         case .home:
             return ShellSubtitle.home(date: Date(), lessonsToWatch: lessonsToWatch, newFiles: authentication.lastSyncSummary?.added ?? 0,
                                       locale: BeepbarStyle.locale, calendar: .current)
         case .news:
             return ShellSubtitle.activity(changes: ActivityTableModel.changeCount(authentication.lastSyncSummary),
                                           pending: ShellLiveState.pendingChoices(authentication))
+        // The title is the course's short name, the subtitle its full name (the board's).
         case .course(let id):
-            return CourseAbbreviation.make(authentication.courses.first { $0.id == id }?.displayName ?? "")
+            return authentication.courses.first { $0.id == id }?.displayName ?? ""
         default: return ""
         }
     }
@@ -157,7 +162,7 @@ struct BeepbarShellView: View {
     /// The mockup's toolbar (`.tbar`), the same on every page and in the board's order: «Indietro»
     /// and «Avanti» in one capsule, the page's title and subtitle, the sync state with its words
     /// and its button (Sincronizza ora, or Ferma while a sync runs), the search capsule «Cerca»
-    /// (`ShellSearchField`, 200 pt as `.srch`) and the shortcuts circle last.
+    /// (`ShellSearchField`, 200 pt as `.srch`, compact on narrow course windows) and the shortcuts circle last.
     /// It is the window's only toolbar: today's pages keep their own actions in a bar at the top
     /// of their content (`PageActionBar`), so nothing a page adds can push a shell control into
     /// the toolbar's overflow menu. `ShellGeometryTests.toolbarKeepsEveryControlAtTheMinimum`
@@ -176,6 +181,16 @@ struct BeepbarShellView: View {
                 .disabled(!router.canGoForward)
                 .help(tr("Avanti", "Forward"))
                 .accessibilityLabel(tr("Avanti", "Forward"))
+        }
+        // The course page's own actions (the board's «Organizza», folder and «…», issue #339).
+        if case .course(let id) = shownPage {
+            ToolbarItem(placement: .primaryAction) {
+                CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id, organize: { perform(.organizeFolders) },
+                                     openFolder: { perform(.openFolder) }, compactLayout: compactCourseLayout)
+            }
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
         }
         ToolbarItem(placement: .primaryAction) {
             let presentation = presentation
@@ -204,7 +219,7 @@ struct BeepbarShellView: View {
         }
         ToolbarItem(placement: .primaryAction) {
             ShellSearchField(text: $router.searchQuery)
-                .frame(width: ShellMetrics.searchWidth)
+                .frame(width: courseSearchWidth)
         }
         if #available(macOS 26, *) {
             ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -217,6 +232,14 @@ struct BeepbarShellView: View {
     }
 
     // MARK: Navigation
+
+    /// Only course pages need the compact toolbar; other pages retain their board width.
+    private var courseSearchWidth: CGFloat {
+        if case .course = shownPage, compactCourseLayout {
+            return BeepbarStyle.CourseLayout.compactSearchWidth
+        }
+        return BeepbarStyle.CourseLayout.searchWidth
+    }
 
     /// Every way into a page from the hosted pages (Home's «Risolvi», «Dettagli»).
     private func open(_ route: ShellRoute) {
@@ -353,7 +376,8 @@ extension View {
     }
 }
 
-/// The toolbar's search capsule (`.srch`): magnifier, «Cerca», 200 pt. An `NSSearchField` without
+/// The toolbar's search capsule (`.srch`): magnifier, «Cerca», 200 pt on the board, narrowed by
+/// the shell on compact course windows (#339). An `NSSearchField` without
 /// its bezel, so the toolbar's glass is the capsule, ⌘F finds it (`focusSearch`) and the query
 /// stays the router's (`ShellRouter.searchQuery`, the hook slices 3b and 3c search with).
 ///

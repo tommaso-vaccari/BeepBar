@@ -7,15 +7,53 @@ struct ComponentCourseCover<Actions: View>: View {
     let detail: String
     var image: Image? = nil
     var hueIndex = 1
+    /// `.cm`'s first item (`.sw`): a status dot with its word, in white on the shade. Optional.
+    var status: (word: String, dot: ColorToken)? = nil
+    /// `.cm`'s items after the status, 12 pt apart (counts, folder path). When empty `detail` is
+    /// shown instead, as before this parameter existed.
+    var meta: [String] = []
+    /// Native minimum-window variant (#339). The board's fixed-height cover stays unchanged.
+    var compactLayout = false
     @ViewBuilder var actions: Actions
     var body: some View {
         HStack(alignment: .bottom, spacing: ComponentMetrics.cover.gap) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 22, weight: .bold)).tracking(-0.22).lineLimit(1)
-                Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+                Text(title).font(.system(size: BeepbarStyle.TypeSize.title, weight: .bold)).tracking(-0.22)
+                    .lineLimit(compactLayout ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: compactLayout)
+                if status == nil && meta.isEmpty {
+                    Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+                } else if compactLayout {
+                    // Counts and a long folder path share the available text width instead of
+                    // competing as single-line HStack children; the cover can grow vertically.
+                    VStack(alignment: .leading, spacing: BeepbarStyle.space(1)) {
+                        if let status {
+                            HStack(spacing: BeepbarStyle.space(1)) {
+                                StatusDot(token: status.dot)
+                                Text(status.word).fontWeight(.semibold)
+                            }.foregroundStyle(.white)
+                        }
+                        Text(meta.joined(separator: tr(" · ", " · ")))
+                    }
+                    .font(.system(size: BeepbarStyle.TypeSize.small))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    HStack(spacing: ComponentMetrics.coverMetaGap) {
+                        if let status {
+                            HStack(spacing: 5) {
+                                StatusDot(token: status.dot)
+                                Text(status.word).fontWeight(.semibold)
+                            }.foregroundStyle(.white).fixedSize()
+                        }
+                        ForEach(Array(meta.enumerated()), id: \.offset) { _, item in Text(item).lineLimit(1) }
+                    }.font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             actions
-        }.foregroundStyle(.white).padding(ComponentMetrics.cover.padding).frame(height: ComponentMetrics.cover.height, alignment: .bottom)
+        }.foregroundStyle(.white).padding(ComponentMetrics.cover.padding)
+            .frame(minHeight: ComponentMetrics.cover.height, maxHeight: compactLayout ? nil : ComponentMetrics.cover.height, alignment: .bottom)
             .background {
                 GeometryReader { proxy in
                     CoursePalette.hues[hueIndex].light.color

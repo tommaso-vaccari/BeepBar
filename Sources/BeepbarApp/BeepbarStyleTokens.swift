@@ -156,6 +156,17 @@ extension BeepbarStyle {
         .system(size: size, weight: weight)
     }
 
+    /// Course resizing tokens. CSS parity: `.win` is 1280 pt and `.srch` is 200 pt;
+    /// the 120 pt search is the native compact variant agreed on 4 Dec 2026 (#339), absent in CSS.
+    nonisolated enum CourseLayout {
+        /// The board's 1280 pt is the first specified full layout. Below it, reserve toolbar
+        /// room by dropping «Organizza»'s title and narrowing search; the 960 pt minimum must
+        /// keep search visible. Using the board width avoids guessing an unverified fit point.
+        static let fullToolbarMinimumWidth: CGFloat = 1280
+        static let searchWidth: CGFloat = 200
+        static let compactSearchWidth: CGFloat = 120
+    }
+
     /// Radii used by the mockup, from the 6 pt control to the 18 pt window and sheet.
     nonisolated enum Radius {
         static let tiny: CGFloat = 5   // course badge, key caps

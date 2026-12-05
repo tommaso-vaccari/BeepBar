@@ -8,7 +8,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --shell-preview [--gallery-scheme=dark]
 //       [--sync-state=ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup]
-//       [--page=home|watchlist|news|course|unsynced] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
+//       [--page=home|watchlist|news|course|unsynced] [--course-selection=16-18] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
 //
 // Each window prints `shell-preview-window <number>` on stderr for `screencapture -l`.
 
@@ -67,6 +67,7 @@ import BeepbarCore
             showMenus(authentication)
             return true
         }
+        CourseLessonsSample.active = CourseLessonsSample()
         let controller = ConfigurationWindowController.shared
         let page: ShellPage = switch value("page") {
         case "watchlist": .watchlist
@@ -141,6 +142,10 @@ import BeepbarCore
     static func board(_ page: ShellPage, shortcuts: Bool = false, homeMarked: Bool = false) -> some View {
         HomeSample.start(marked: homeMarked)
         let controller = sampleController()
+        // The board shows lessons 16–18 selected, with the selection bar.
+        let sample = CourseLessonsSample()
+        sample.preselected = 16...18
+        CourseLessonsSample.active = sample
         let router = ShellRouter()
         router.go(page)
         router.showsShortcuts = shortcuts

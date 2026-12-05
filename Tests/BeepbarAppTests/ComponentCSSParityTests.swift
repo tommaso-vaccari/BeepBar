@@ -21,6 +21,25 @@ import Testing
         #expect(ComponentSegment.Sizing.fill.maxWidth == .infinity)
     }
 
+    /// The course page (#339) takes every colour from `BeepbarStyle.Tokens` and every size from
+    /// `ComponentMetrics`: its sources hold no `Color(...)`, hex or named system colour. Guards against a literal
+    /// paint that would not follow dark mode, the accent or the course's colour.
+    @Test func courseLessonsSourcesHoldNoLiteralColours() throws {
+        let files = ["CourseLessonsScreen", "CourseLessonsStates", "CourseScreen", "Components/ComponentLessonList"]
+        let forbidden = try [#"Color\("#, #"Color\.(red|green|blue|orange|yellow|gray|black|white|pink|purple)\b"#, #"NSColor\."#, #"\.(red|green|orange|yellow)\b"#,
+                             #"#[0-9A-Fa-f]{6}\b"#, #"0x[0-9A-Fa-f]{6}"#, #"\.foregroundColor\("#].map { try NSRegularExpression(pattern: $0) }
+        for name in files {
+            let url = Self.root.appendingPathComponent("Sources/BeepbarApp/\(name).swift")
+            let source = try String(contentsOf: url, encoding: .utf8)
+            for line in source.split(separator: "\n") where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                let text = String(line)
+                for pattern in forbidden {
+                    #expect(pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) == nil, "\(name): literal colour in `\(text)`")
+                }
+            }
+        }
+    }
+
     /// Every size/padding/font consumed by the component recipes must follow the actual CSS.
     /// A CSS edit or a Swift metric edit fails this test, including inherited body type.
     @Test func componentDimensionsFollowCSS() throws {
@@ -241,6 +260,9 @@ import Testing
             (".cover", "border-radius", ComponentMetrics.cover.radius, -1),
             (".cover", "padding", ComponentMetrics.cover.padding, 0),
             (".cover", "gap", ComponentMetrics.cover.gap, -1),
+            // The course page (#339): cover and panes, and the cover's status and counts.
+            (".split", "gap", ComponentMetrics.courseGap, -1),
+            (".cover .cm", "gap", ComponentMetrics.coverMetaGap, -1),
             (".logo.big", "width", ComponentMetrics.brand.width, -1),
             (".logo.big", "height", ComponentMetrics.brand.height, -1),
             (".logo.big", "border-radius", ComponentMetrics.brand.radius, -1),
@@ -297,7 +319,7 @@ import Testing
             (".cbtn.gl", ComponentMetrics.coverGhostPadding), (".mk", ComponentMetrics.markPadding),
             (".mk.undo", ComponentMetrics.undoPadding), (".toast", ComponentMetrics.toastPadding),
             (".alert", ComponentMetrics.alertPadding), (".kbs", ComponentMetrics.keySheetPadding),
-            (".mi", ComponentMetrics.menuItemPadding)
+            (".mi", ComponentMetrics.menuItemPadding), (".content", ComponentMetrics.contentPadding)
         ]
         for (selector, actual) in checks {
             let raw = try #require(Self.css.value(selector, "padding"))

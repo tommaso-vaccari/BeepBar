@@ -225,9 +225,8 @@ extension ProbeHostedUI {
             let pages: [(String, () -> Void)] = [
                 ("Home", { shell.router.go(.home) }),
                 ("Novità", { shell.router.go(.news) }),
-                (RecordingsPresentation.courseName(course), {
-                    authentication.recordings.selectDestination(.course(course.id))
-                    shell.router.go(.watchlist)
+                (CourseAbbreviation.make(course.displayName), {
+                    shell.router.go(.course(course.id))
                 }),
             ]
             for (title, go) in pages {
@@ -237,7 +236,9 @@ extension ProbeHostedUI {
                 shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
                 let search = try #require(shell.search, "\(title): the search collapsed at \(shell.window.frame.width) pt")
                 let searchFrame = search.convert(search.bounds, to: nil)
-                #expect(searchFrame.width >= 150, "\(title): search field \(searchFrame.width) pt wide")
+                // #339 explicitly agreed a 120 pt compact course search; other pages keep 200.
+                let expectedSearchWidth: CGFloat = if case .course = shell.router.page { 120 } else { 200 }
+                #expect(searchFrame.width == expectedSearchWidth, "\(title): search field \(searchFrame.width) pt wide")
                 #expect(searchFrame.minX >= 0 && searchFrame.maxX <= shell.window.frame.width)
                 let items = try #require(shell.window.toolbar?.items)
                 let shown = items.compactMap { item -> (String, NSRect)? in
@@ -275,14 +276,15 @@ extension ProbeHostedUI {
                 shell.window.setContentSize(size)
                 try await check("Home", search: "Cerca")
                 authentication.recordings.selectDestination(.course(course.id))
-                shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
+                shell.router.go(.course(course.id))
                 try await shell.settle { authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
-                try await check(name, search: "Cerca")
+                try await check(CourseAbbreviation.make(course.displayName), search: "Cerca")
                 let lesson = try #require(authentication.recordings.listing(for: key)?.recordings?.first)
                 if !authentication.recordings.study.contains(lesson) {
                     authentication.recordings.toggleWatchlist(lesson, courseName: name)
                 }
                 authentication.recordings.selectDestination(.watchlist)
+                shell.router.go(.watchlist)
                 try await check("Watchlist", search: "Cerca")
                 shell.router.go(.news)
                 try await check("Novità", search: "Cerca") // The shared field filters the sidebar's courses (issue #337).
@@ -328,74 +330,6 @@ extension ProbeHostedUI {
             }
         }
 
-        /// The Recordings table at the spec's geometry, on the real window: lesson rows are 32 pt
-        /// (SwiftUI adds 4 pt around a cell's content, so a 32 pt cell gave 40 pt rows), the fixed
-        /// Type and Length leave the table at the 820 pt minimum so the Title stays readable (no horizontal scroll),
-        /// with the split view still filling the window. Mutation: size the cells at the
-        /// row height again and the row check fails; let the Title column go below its minimum and
-        /// the width check fails.
-        @Test(.timeLimit(.minutes(2))) func courseTableKeepsItsRowsAndColumnsAtTheMinimumWidth() async throws {
-            let shell = try await MeasuredShell()
-            defer { shell.close() }
-            let authentication = shell.authentication
-            let course = try #require(authentication.courses.first)
-            authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
-            shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
-            try await shell.settle { shell.window.title == RecordingsPresentation.courseName(course) && shell.detailTable()?.numberOfRows ?? 0 > 3 }
-            try await Task.sleep(for: .milliseconds(150))
-            let table = try #require(shell.detailTable())
-            let lessonRows = (0..<min(table.numberOfRows, 12)).map { table.rect(ofRow: $0).height }.filter { $0 > 0 && $0 != 28 }
-            #expect(!lessonRows.isEmpty && lessonRows.allSatisfy { $0 == RecordingsTableMetrics.rowHeight }, "lesson rows \(lessonRows)")
-            let widths = table.tableColumns.map(\.width)
-            #expect(widths.count == 5, "Type and Length are left out of a narrow pane: \(widths)")
-            #expect(table.tableColumns.map(\.title).contains { $0 == "Tipo" || $0 == "Durata" } == false)
-            #expect(widths.first == RecordingsTableMetrics.checkbox && widths.last == RecordingsTableMetrics.bookmark, "columns \(widths)")
-            // Every column fits the 820 pt window: the columns plus the system's space between them
-            // are no wider than the detail pane, so the table never scrolls sideways. Titles give
-            // way only for Type and Length, which a narrow pane leaves out so the Title stays readable.
-            let scroll = try #require(table.enclosingScrollView)
-            // The pane is the scroll view minus the inset the sidebar overlay occupies.
-            let pane = scroll.contentSize.width - scroll.contentInsets.left - scroll.contentInsets.right
-            let total = widths.reduce(0, +) + table.intercellSpacing.width * CGFloat(widths.count)
-            #expect(total <= pane + 0.5, "columns \(widths) + spacing = \(total) pt in a \(pane) pt pane")
-            #expect(widths[1] >= 220, "the title column is readable at 820 pt, \(widths[1])")
-            let split = try #require(shell.split)
-            let host = try #require(shell.window.contentView)
-            #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
-        }
-
-        /// At the default window size the columns take the board's widths (Type and Length are
-        /// only left out of narrow windows) and still fit the pane. Mutation: cap a column below its ideal
-        /// width, or drop the ideal, and the width check fails.
-        @Test(.timeLimit(.minutes(2))) func courseTableUsesTheBoardWidthsAtTheDefaultSize() async throws {
-            let shell = try await MeasuredShell()
-            defer { shell.close() }
-            let authentication = shell.authentication
-            let course = try #require(authentication.courses.first)
-            authentication.recordings.selectDestination(.course(course.id))
-            shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
-            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
-            try await shell.settle { shell.window.title == RecordingsPresentation.courseName(course) && shell.detailTable()?.numberOfRows ?? 0 > 3 }
-            try await Task.sleep(for: .milliseconds(150))
-            let table = try #require(shell.detailTable())
-            let widths = table.tableColumns.map(\.width)
-            let scroll = try #require(table.enclosingScrollView)
-            let pane = scroll.contentSize.width - scroll.contentInsets.left - scroll.contentInsets.right
-            let total = widths.reduce(0, +) + table.intercellSpacing.width * CGFloat(widths.count)
-            #expect(Array(widths[2...5]) == [RecordingsTableMetrics.type, RecordingsTableMetrics.date, RecordingsTableMetrics.length, RecordingsTableMetrics.progress], "columns \(widths)")
-            #expect(total <= pane + 0.5, "columns \(widths) + spacing = \(total) pt in a \(pane) pt pane")
-            // Shrinking the same window to the minimum switches to the compact widths and still fits.
-            shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
-            try await shell.settle { shell.detailTable()?.tableColumns.count == 5 }
-            let narrowTable = try #require(shell.detailTable())
-            let narrow = narrowTable.tableColumns.map(\.width)
-            let narrowTotal = narrow.reduce(0, +) + narrowTable.intercellSpacing.width * CGFloat(narrow.count)
-            let narrowScroll = try #require(narrowTable.enclosingScrollView)
-            let narrowPane = narrowScroll.contentSize.width - narrowScroll.contentInsets.left - narrowScroll.contentInsets.right
-            #expect(narrowTotal <= narrowPane + 0.5, "columns \(narrow) + spacing = \(narrowTotal) pt in a \(narrowPane) pt pane")
-        }
-
         /// «Non sincronizzati» is listed open, as in the mockup: its courses are drawn without
         /// any click (owner fidelity pass, #337). Fails if the section goes back to folded
         /// («Non sincronizzati 2») or stops listing its courses.
@@ -411,124 +345,131 @@ extension ProbeHostedUI {
             #expect(drawn.contains(first.abbreviation), "drew \(Set(drawn).sorted().prefix(8))")
         }
 
-        /// The Watchlist is the same table: a Course column instead of Type, lesson rows of 32 pt,
-        /// and the toolbar search of layer 1 still present.
-        ///
-        /// The Course column only exists in a roomy pane (≥ `RecordingsTableMetrics.roomyPaneWidth`):
-        /// a narrow pane builds the five-column table by design. The test used to inherit whatever
-        /// width the window came up with, so a run whose pane was narrow failed on «Corso» at both
-        /// the wave 1 tip and wave 2 (reproduced at 980 pt on 4b197f4 and 8d22c2d, #337). It now
-        /// sets the default size itself and checks the narrow table too.
-        @Test(.timeLimit(.minutes(2))) func watchlistTableUsesTheSameRowsWithACourseColumn() async throws {
+        /// The old narrow table's fit guarantee remains: #339's 40 pt lesson rows must fit
+        /// the detail pane at both supported window sizes. Exact five/seven-column layouts retired.
+        @Test(.timeLimit(.minutes(2))) func courseLessonRowsFitAtBothWindowSizes() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
             defer { shell.close() }
-            shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
-            let authentication = shell.authentication
-            let course = try #require(authentication.courses.first)
-            let key = try #require(RecmanCourseKey(course: course))
-            authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
-            try await shell.settle { authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
-            let lesson = try #require(authentication.recordings.listing(for: key)?.recordings?.first)
-            authentication.recordings.toggleWatchlist(lesson, courseName: RecordingsPresentation.courseName(course))
-            authentication.recordings.selectDestination(.watchlist)
-            try await shell.settle { shell.window.title == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 2 && shell.detailTable()?.tableColumns.count == 7 }
-            try await Task.sleep(for: .milliseconds(150))
-            let table = try #require(shell.detailTable())
-            #expect(table.tableColumns.map { $0.title } .contains("Corso"), "titles \(table.tableColumns.map(\.title))")
-            #expect(!table.tableColumns.map { $0.title }.contains("Tipo"))
-            let lessonRows = (0..<table.numberOfRows).map { table.rect(ofRow: $0).height }.filter { $0 > 0 && $0 != 28 }
-            #expect(!lessonRows.isEmpty && lessonRows.allSatisfy { $0 == RecordingsTableMetrics.rowHeight }, "rows \(lessonRows)")
-            #expect(shell.search?.placeholderString == "Cerca")
-            // At the minimum the pane is narrow: the five-column table, without Course or Type.
-            shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
-            try await shell.settle { shell.detailTable()?.tableColumns.count == 5 }
-            let narrow = try #require(shell.detailTable()).tableColumns.map(\.title)
-            #expect(narrow.count == 5 && !narrow.contains("Corso") && !narrow.contains("Tipo"), "titles \(narrow)")
+            let course = try #require(shell.authentication.courses.first)
+            shell.router.go(.course(course.id))
+            for size in [ConfigurationWindowController.defaultContentSize, ConfigurationWindowController.contentMinSize] {
+                shell.window.setContentSize(size)
+                try await shell.settle { shell.element(containing: "Synthetic lecture") != nil }
+                // CourseLessonRow explicitly labels its container; inspect that row rather than
+                // accepting a static-text child whose geometry says nothing about row height.
+                let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
+                let rows = MeasuredShell.elements(detail).filter {
+                    let label: String = ($0.accessibilityLabel?() ?? nil) ?? ""
+                    let role = $0.accessibilityRole?() ?? nil
+                    return label.contains("Synthetic lecture") && role != .staticText
+                }
+                let row = try #require(rows.first, "the course must render a lesson row")
+                let frame = try #require(row.accessibilityFrame?())
+                #expect(frame.height == ComponentMetrics.row.height)
+                try shell.expectBelowToolbar(row)
+                let split = try #require(shell.split)
+                let host = try #require(shell.window.contentView)
+                #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
+            }
         }
 
-        /// A search with no match shows the system empty state in the detail, not an empty table,
-        /// without pushing content under the title bar.
-        @Test(.timeLimit(.minutes(2))) func searchWithoutResultsShowsTheEmptyState() async throws {
+        /// #342 replaces columns with lesson rows and course chips. A saved lesson and its course
+        /// must still be readable at both supported sizes, with the shared toolbar search present.
+        @Test(.timeLimit(.minutes(2))) func watchlistKeepsTheLessonAndCourseAtBothWindowSizes() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
             defer { shell.close() }
-            let authentication = shell.authentication
-            let course = try #require(authentication.courses.first)
-            authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
-            try await shell.settle { shell.detailTable()?.numberOfRows ?? 0 > 3 }
+            let course = try #require(shell.authentication.courses.first)
+            let key = try #require(RecmanCourseKey(course: course))
+            shell.router.go(.course(course.id))
+            try await shell.settle { shell.authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
+            let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
+            shell.authentication.recordings.toggleWatchlist(lesson, courseName: RecordingsPresentation.courseName(course))
+            shell.router.go(.watchlist)
+            for size in [ConfigurationWindowController.defaultContentSize, ConfigurationWindowController.contentMinSize] {
+                shell.window.setContentSize(size)
+                try await shell.settle { shell.element(containing: RecmanPresentation.title(lesson)) != nil }
+                let title = try #require(shell.element(containing: RecmanPresentation.title(lesson)))
+                try shell.expectBelowToolbar(title)
+                let chip = CourseAbbreviation.make(course.displayName)
+                #expect(shell.element(containing: chip) != nil, "the course must remain identifiable without a Course column")
+                #expect(shell.search?.placeholderString == "Cerca")
+            }
+        }
+
+        /// Search must replace real course lessons with an explicit no-results message, then restore
+        /// the lessons when cleared. An absent table alone cannot prove this on the new page (#339).
+        @Test(.timeLimit(.minutes(2))) func searchWithoutResultsShowsTheEmptyState() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let course = try #require(shell.authentication.courses.first)
+            shell.router.go(.course(course.id))
+            try await shell.settle { shell.element(containing: "Synthetic lecture") != nil }
+            #expect(shell.element(containing: "Synthetic lecture") != nil)
             let search = try #require(shell.search)
             try shell.type("zzzz", into: search)
-            try await shell.settle { shell.detailTable() == nil }
-            try await Task.sleep(for: .milliseconds(150))
-            #expect(shell.detailTable() == nil, "the table is replaced by the empty state")
-            let split = try #require(shell.split)
-            let host = try #require(shell.window.contentView)
-            #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
+            try await shell.settle { shell.router.searchQuery == "zzzz" && shell.element(containing: "Nessun risultato") != nil }
+            let empty = try #require(shell.element(containing: "Nessun risultato"))
+            #expect(shell.element(containing: "Synthetic lecture") == nil)
+            try shell.expectBelowToolbar(empty)
+            shell.router.searchQuery = ""
+            try await shell.settle { shell.element(containing: "Synthetic lecture") != nil }
+            #expect(shell.element(containing: "Synthetic lecture") != nil)
+            #expect(shell.element(containing: "Nessun risultato") == nil)
         }
 
-        /// A banner above the table (the opening problem here) takes its own slim strip and leaves
-        /// the table and the window chrome where they were: the table stays below the toolbar and
-        /// the split view still fills the window.
-        @Test(.timeLimit(.minutes(2))) func bannerSitsAboveTheTableWithoutBreakingTheChrome() async throws {
+        /// Opening failures still occupy a slim strip above the lesson rows (#339), leaving the
+        /// same first lesson visible below it and all content below the window toolbar.
+        @Test(.timeLimit(.minutes(2))) func bannerSitsAboveLessonsWithoutBreakingTheChrome() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
             defer { shell.close() }
             let recordings = shell.authentication.recordings
             let course = try #require(shell.authentication.courses.first)
             let key = try #require(RecmanCourseKey(course: course))
-            recordings.selectDestination(.course(course.id))
-            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
-            try await shell.settle { recordings.listing(for: key)?.recordings?.isEmpty == false && shell.detailTable()?.numberOfRows ?? 0 > 3 }
-            let beforeTable = try #require(shell.detailTable())
-            let before = beforeTable.convert(beforeTable.bounds, to: nil).maxY
+            shell.router.go(.course(course.id))
+            try await shell.settle { shell.element(containing: "Synthetic lecture") != nil }
+            let row = try #require(shell.element(containing: "Synthetic lecture"))
+            let label = try #require(row.accessibilityLabel?())
+            let before = try #require(row.accessibilityFrame?()).maxY
             let lesson = try #require(recordings.listing(for: key)?.recordings?.first)
             recordings.play(lesson)
             try await shell.settle { recordings.openingProblem != nil }
-            #expect(recordings.openingProblem != nil, "the fixture's refused lookup raises the banner")
-            try await Task.sleep(for: .milliseconds(200))
-            let table = try #require(shell.detailTable())
-            let after = table.convert(table.bounds, to: nil).maxY
-            #expect(after < before, "the banner took room above the table (\(before) -> \(after))")
-            #expect(before - after <= 60, "a slim strip, not a card: \(before - after) pt")
-            #expect(table.numberOfRows > 3)
-            let split = try #require(shell.split)
-            let host = try #require(shell.window.contentView)
-            #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
-            let detail = try #require(split.splitViewItems.last?.viewController.view)
-            let firstRow = try #require(MeasuredShell.firstRow(in: detail))
-            #expect(firstRow.maxY <= shell.window.contentLayoutRect.maxY + 1)
+            let problem = try #require(recordings.openingProblem).message
+            try await shell.settle { shell.element(containing: problem) != nil && (shell.element(containing: label)?.accessibilityFrame?().maxY ?? before) < before }
+            let banner = try #require(shell.element(containing: problem))
+            let afterRow = try #require(shell.element(containing: label))
+            let after = try #require(afterRow.accessibilityFrame?()).maxY
+            #expect(after < before && before - after <= 60, "the failure is a slim strip above the same lesson")
+            try shell.expectBelowToolbar(banner)
+            try shell.expectBelowToolbar(afterRow)
         }
 
-        /// A loaded course presents its summary through the window's native metadata.
-        @Test func courseHasWindowTitleAndLiveSubtitle() async throws {
+        /// #339 moves progress to the course cover; the subtitle is now the full course name.
+        /// A committed completion must update the rendered totals, not just the controller model.
+        @Test func courseHasWindowTitleAndLiveCoverCounts() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
             defer { shell.close() }
-            let authentication = shell.authentication
-            let course = try #require(authentication.courses.first)
+            let course = try #require(shell.authentication.courses.first)
             let key = try #require(RecmanCourseKey(course: course))
-            let name = RecordingsPresentation.courseName(course)
-            authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
-            let summary = "2026 / 27 · 1000 registrazioni · 1000 h · 0/1000 fatte · ~1000 h rimanenti"
-            try await shell.settle { shell.window.title == name && shell.window.subtitle == summary }
-            #expect(shell.window.title == name)
-            #expect(shell.window.subtitle == summary)
-            let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
-            // With the fixture's loaded rows and no banners, the list starts at the top of
-            // the detail. The former title and summary would take up space above it.
-            let firstRow = try #require(MeasuredShell.firstRow(in: detail))
-            let gap = shell.window.contentLayoutRect.maxY - firstRow.maxY
-            // The page's action bar (`PageActionBar`, at least 40 pt: the page actions moved
-            // out of the toolbar, #337) and the table's column header (28 pt) sit between the
-            // toolbar and the first row; anything more is a title block come back.
-            #expect((0...80).contains(gap), "the list starts directly below the toolbar, gap \(gap)")
-
-            let progress = CourseWatchSummary(done: 3, total: 1_000, remainingMinutes: 600, unknownDurationCount: 0)
-            let progressText = try #require(RecordingsPresentation.watchSummaryText(progress)).text
-            let updated = "2026 / 27 · 1000 registrazioni · 1000 h · \(progressText)"
-            authentication.recordings.watchProgress.setSummary(progress, for: key)
-            try await shell.settle { shell.window.subtitle == updated }
-            #expect(shell.window.subtitle == updated)
+            shell.router.go(.course(course.id))
+            try await shell.settle { shell.element(containing: "0 di 1000 fatte") != nil }
+            #expect(shell.window.title == CourseAbbreviation.make(course.displayName))
+            #expect(shell.window.subtitle == course.displayName)
+            #expect(shell.element(containing: "0 di 1000 fatte") != nil)
+            let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
+            shell.authentication.recordings.setDone(lesson, true)
+            try await shell.settle { shell.element(containing: "1 di 1000 fatte") != nil }
+            #expect(shell.element(containing: "1 di 1000 fatte") != nil)
+            #expect(shell.element(containing: "0 di 1000 fatte") == nil)
         }
     }
 }
@@ -550,6 +491,37 @@ extension ProbeHostedUI {
         window.appearance = appearance
         window.alphaValue = 0
         window.orderFront(nil)
+    }
+
+    /// Finds rendered copy, including SwiftUI static text exposed through AX value attributes.
+    func element(containing text: String) -> AnyObject? {
+        guard let detail = split?.splitViewItems.last?.viewController.view else { return nil }
+        return Self.elements(detail).first { element in
+            let label: String? = element.accessibilityLabel?() ?? nil
+            let object = element as? NSObject
+            let values = [NSAccessibility.Attribute.description, .title, .value].compactMap {
+                object?.accessibilityAttributeValue($0) as? String
+            }
+            return ([label].compactMap { $0 } + values).contains { $0.contains(text) }
+        }
+    }
+
+    static func elements(_ root: Any, depth: Int = 0) -> [AnyObject] {
+        guard depth < 40 else { return [] }
+        let object = root as AnyObject
+        let children: [Any] = (object.accessibilityChildren?() ?? nil) ?? []
+        return [object] + children.flatMap { elements($0, depth: depth + 1) }
+    }
+
+    /// AX frames use screen coordinates; compare them with the actual detail pane and toolbar.
+    func expectBelowToolbar(_ element: AnyObject) throws {
+        let frame = window.convertFromScreen(try #require(element.accessibilityFrame?()))
+        #expect(frame.width > 0 && frame.height > 0)
+        #expect(frame.maxY <= window.contentLayoutRect.maxY + 1)
+        let detail = try #require(split?.splitViewItems.last?.viewController.view)
+        let bounds = detail.convert(detail.bounds, to: nil)
+        #expect(frame.minX >= bounds.minX + detail.safeAreaInsets.left - 1 && frame.maxX <= bounds.maxX + 1)
+        #expect(frame.minY >= bounds.minY - 1, "the element must be visible above the bottom edge")
     }
 
     func close() {

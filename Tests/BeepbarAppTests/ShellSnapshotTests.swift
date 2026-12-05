@@ -26,7 +26,7 @@ extension ProbeHostedUI {
                 shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             }
             shell.authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
+            shell.router.go(.watchlist)
             try await shell.settle { shell.authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
             try await capture("recordings-course")
             let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
@@ -87,7 +87,7 @@ extension ProbeHostedUI {
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             if suffix == "dark" { try await capture(shell, "courses-dark", suffix) }
             recordings.selectDestination(.course(course.id))
-            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
+            shell.router.go(.watchlist)
             try await shell.settle { recordings.listing(for: key)?.recordings?.count == 5 && shell.detailTable()?.numberOfRows ?? 0 >= 9 }
             let lessons = try #require(recordings.listing(for: key)?.recordings)
             let name = RecordingsPresentation.courseName(course)
@@ -166,7 +166,7 @@ extension ProbeHostedUI {
         let authentication = fixture.controller
         authentication.recordings.selectDestination(.watchlist)
         let router = ShellRouter()
-        router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
+        router.go(.watchlist)
         let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
         defer { window.close() }
         window.alphaValue = 0
@@ -188,9 +188,16 @@ extension ProbeHostedUI {
         } == nil, "the page's own .searchable field is gone")
         window.makeKeyAndOrderFront(nil)
         #expect(ConfigurationWindowController.focusSearchField(in: window), "⌘F's window half finds the field")
-        let editor = window.firstResponder as? NSTextView
-        #expect(editor?.isFieldEditor == true && editor?.delegate as? NSTextField === field, "⌘F gives the field the cursor")
-        editor?.insertText("lez", replacementRange: NSRange(location: NSNotFound, length: 0))
+        // Ordering the window and SwiftUI's first-key-view pass can replace the responder after
+        // makeFirstResponder returns. Wait for the actual editor before delivering text.
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(25))
+            if let editor = window.firstResponder as? NSTextView,
+               editor.isFieldEditor, editor.delegate as? NSTextField === field { break }
+        }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        try #require(editor.isFieldEditor && editor.delegate as? NSTextField === field, "⌘F gives the field the cursor")
+        editor.insertText("lez", replacementRange: NSRange(location: NSNotFound, length: 0))
         var query = router.searchQuery
         for _ in 0..<100 where query != "lez" {
             try await Task.sleep(for: .milliseconds(25))

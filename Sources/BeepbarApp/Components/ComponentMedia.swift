@@ -96,9 +96,6 @@ struct ComponentMarkButton: View {
     var undo = false
     /// `bb-tick` on the «In aula» glyph while another card offers «Annulla» (`.rcw:has(.mk.undo) .mk:not(.undo) .ic`).
     var ticks = false
-    /// Names the lesson «In aula» marks («L24») when it is not the one the card shows to play, so the
-    /// button never reads as acting on another lesson.
-    var lesson: String? = nil
     var action: () -> Void = {}
     @State private var hovering = false
     @State private var swell = false

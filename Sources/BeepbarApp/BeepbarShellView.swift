@@ -98,6 +98,7 @@ struct BeepbarShellView: View {
                                     folderName: { id in authentication.courseFolders[id] ?? "" })
             }
             .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
+            .modifier(DropdownHost())
         }
     }
 

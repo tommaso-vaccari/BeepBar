@@ -160,6 +160,7 @@ struct SettingsScreen: View {
         .navigationTitle(model.tab.title)
         .overlaySheet(isPresented: $showPrivacy, top: nil, glass: true) { PrivacyNoticeView() }
         .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
+        .modifier(DropdownHost())
         // On the root, not on one row: modifiers on a row can run once per row.
         .task {
             await launchAtLogin.refresh()
@@ -323,20 +324,20 @@ struct SettingsScreen: View {
             }
             ComponentFormRow(title: tr("File esclusi", "Excluded files"),
                              subtitle: settingsCourseID == nil ? tr("Sincronizza prima un corso per consultarne i file esclusi.", "Sync a course first to view its excluded files.") : tr("File spostati nel Cestino: non vengono più scaricati.", "Files moved to the Trash are no longer downloaded.")) {
-                Menu {
-                    ForEach(settingsCourses, id: \.id) { course in
-                        Button(course.displayName) { openCourseFromSettings(course.id, excluded: true) }
+                ComponentDropdown(items: {
+                    settingsCourses.map { course in
+                        ComponentMenu.Item(id: "excluded-\(course.id)", title: course.displayName) { openCourseFromSettings(course.id, excluded: true) }
                     }
-                } label: { Text(tr("Mostra…", "Show…")) }
+                }) { ComponentButton(title: tr("Mostra…", "Show…")).allowsHitTesting(false) }
                     .disabled(settingsCourseID == nil)
             }
             ComponentFormRow(title: tr("Organizzazione delle cartelle", "Folder organization"),
                              subtitle: organizeActionBlock ?? tr("Scegli il corso di cui organizzare le cartelle.", "Choose the course whose folders to organize.")) {
-                Menu {
-                    ForEach(settingsCourses, id: \.id) { course in
-                        Button(course.displayName) { openCourseFromSettings(course.id, excluded: false) }
+                ComponentDropdown(items: {
+                    settingsCourses.map { course in
+                        ComponentMenu.Item(id: "organize-\(course.id)", title: course.displayName) { openCourseFromSettings(course.id, excluded: false) }
                     }
-                } label: { Text(tr("Organizza…", "Organize…")) }
+                }) { ComponentButton(title: tr("Organizza…", "Organize…")).allowsHitTesting(false) }
                     .disabled(organizeActionBlock != nil)
             }
         }

@@ -241,16 +241,13 @@ struct ComponentPopupMenu<Value: Hashable>: View {
     let options: [Option]
     @Binding var selection: Value
     var body: some View {
-        Menu {
-            ForEach(options) { option in
-                Button { selection = option.value } label: {
-                    if option.value == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
-                }
+        ComponentDropdown(items: {
+            options.map { option in
+                ComponentMenu.Item(id: "\(option.value)", title: option.title, checked: option.value == selection) { selection = option.value }
             }
-        } label: {
+        }) {
             ComponentPopupLabel(title: options.first { $0.value == selection }?.title ?? "")
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .componentFocus(ComponentMetrics.popup.radius).accessibilityLabel(label)
+        }.fixedSize().componentFocus(ComponentMetrics.popup.radius).accessibilityLabel(label)
     }
 }
 

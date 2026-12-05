@@ -84,16 +84,13 @@ struct AddWebexSheet: View {
 
     /// `.pop`: the closed popup names the course by its short name; the menu lists the full labels.
     private var coursePopup: some View {
-        Menu {
-            Picker(tr("Corso", "Course"), selection: $flow.course) {
-                Text(tr("Nessuno", "None")).tag(Int64?.none)
-                ForEach(courses) { Text($0.label).tag(Optional($0.id)) }
-            }.pickerStyle(.inline).labelsHidden()
-        } label: {
-            ComponentPopup(title: courses.first { $0.id == flow.course }?.abbreviation ?? tr("Nessuno", "None"))
-                .allowsHitTesting(false)
+        ComponentDropdown(trailing: false, items: {
+            [ComponentMenu.Item(id: "none", title: tr("Nessuno", "None"), checked: flow.course == nil) { flow.course = nil }]
+                + courses.map { course in ComponentMenu.Item(id: "course-\(course.id)", title: course.label, checked: flow.course == course.id) { flow.course = course.id } }
+        }) {
+            ComponentPopupLabel(title: courses.first { $0.id == flow.course }?.abbreviation ?? tr("Nessuno", "None"))
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .fixedSize()
         .accessibilityLabel(tr("Corso (facoltativo)", "Course (optional)"))
     }
 

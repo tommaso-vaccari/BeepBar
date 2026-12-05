@@ -226,13 +226,12 @@ private struct NewsContent: View {
         .onReceive(recordings.$manualLessons) { _ in lessonRevision += 1 }
         .onReceive(recordings.$isEnabled) { _ in lessonRevision += 1 }
         .pageActions {
-            Menu {
-                ForEach(ActivityFilter.allCases) { value in
-                    Button { filter = value } label: {
-                        if filter == value { Label(value.title, systemImage: "checkmark") } else { Text(value.title) }
-                    }
+            ComponentDropdown(items: {
+                ActivityFilter.allCases.map { value in
+                    ComponentMenu.Item(id: "filter-\(value.id)", title: value.title, checked: filter == value) { filter = value }
                 }
-            } label: { Label(tr("Ultima sincronizzazione · \(filter.title)", "Last sync · \(filter.title)"), systemImage: "line.3.horizontal.decrease.circle") }
+            }) { Label(tr("Ultima sincronizzazione · \(filter.title)", "Last sync · \(filter.title)"), systemImage: "line.3.horizontal.decrease.circle")
+                .frame(minHeight: 24).contentShape(Rectangle()) }
             Button {
                 if !sample { authentication.refreshConflicts() }
             } label: { Label(tr("Aggiorna file da risolvere", "Refresh files to resolve"), systemImage: "arrow.clockwise") }

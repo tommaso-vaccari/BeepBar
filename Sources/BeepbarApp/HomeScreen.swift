@@ -292,7 +292,7 @@ private struct HomeContent: View {
             rows.append((pause.title, pause.detail, "", { open(.settings(.sync)) }))
         }
         if authentication.recoveryBlocked && authentication.hasPendingModuleMoves {
-            rows.append((tr("Spostamento interrotto", "Move interrupted"), tr("le cartelle non sono state riorganizzate", "folders were not reorganised"), tr("Gestisci", "Manage"), { showAbandonConfirmation = true }))
+            rows.append((tr("Spostamento interrotto", "Move interrupted"), tr("lo spostamento è in sospeso", "the move is pending"), tr("Gestisci", "Manage"), { showAbandonConfirmation = true }))
         }
         return rows
     }

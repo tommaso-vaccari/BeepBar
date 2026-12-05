@@ -8,7 +8,7 @@ import SwiftUI
 /// materials (slice 3c, hosted unchanged) on the right.
 ///
 /// Where today's Recordings table features went (nothing was removed):
-/// - Play: the row's hover button, a double click or Return on the selected lesson, and the
+/// - Play: the row's button, a double click or Return on the selected lesson, and the
 ///   cover's button for the lesson in progress or the next one;
 /// - the checkbox: ticks and un-ticks one lesson (hidden while its stored state is unknown,
 ///   disabled while a save is in flight), «Segna come fatte» ticks the selection, «In aula» the
@@ -49,7 +49,7 @@ struct CourseLessonsScreen<Materials: View>: View {
     @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     @State private var bulkCache = RecordingsPresentation.BulkActionCache()
     @State private var lookupCache = CourseLessonsLive.LookupCache()
-    @State private var filter: CourseLessonFilter = .all
+    @AppStorage("courseLessonsFilter") private var filter: CourseLessonFilter = .all
     /// The student's date order; nil is the filter's default (`CourseLessonSort`).
     @State private var sort: CourseLessonSort?
     @FocusState private var listFocused: Bool
@@ -62,6 +62,7 @@ struct CourseLessonsScreen<Materials: View>: View {
     @State private var addingOwner: Int?
     @State private var deleting: RecmanRecording?
     @ShellSearchQuery private var query
+    @Environment(\.openLecture) private var openLecture
 
     @State private var contentRevision = 0
     private struct SnapshotInputs: Equatable {
@@ -191,6 +192,12 @@ struct CourseLessonsScreen<Materials: View>: View {
         recordings.refresh(sidebar.keys, selected: entry?.key, force: force, showing: showsBrowser)
     }
 
+    private func play(_ id: String, _ source: CourseLessonsSource) {
+        guard sampleSource == nil, let openLecture else { source.play(id); return }
+        guard recordings.access == .ready, let recording = source.recording(id) else { return }
+        openLecture(recording, courseID)
+    }
+
     // MARK: Cover
 
     @ViewBuilder private func cover(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
@@ -201,7 +208,7 @@ struct CourseLessonsScreen<Materials: View>: View {
         ) {
             if let title = model.ctaTitle, let target = model.target {
                 if snapshot.access == .ready {
-                    ComponentPlayButton(title: title, hueIndex: hue, variant: .cover) { source.play(target.id) }
+                    ComponentPlayButton(title: title, hueIndex: hue, variant: .cover) { play(target.id, source) }
                         .help(target.title)
                 } else if snapshot.access != .signingIn {
                     // Playing needs the Polimi session: the button says so and starts the sign-in.
@@ -310,18 +317,22 @@ struct CourseLessonsScreen<Materials: View>: View {
                             }
                         ForEach(week.rows) { row in
                             CourseLessonRow(model: row, isSelected: selection.contains(row.id),
-                                            play: { source.play(row.id) },
+                                            play: { play(row.id, source) },
                                             toggleDone: { toggle(row, source) },
                                             toggleWatchlist: { source.toggleWatchlist(row.id) })
                                 .id(row.id)
                                 // A double click opens the player; the click that starts it must not
                                 // also toggle the selection a second time.
-                                .onTapGesture(count: 2) { source.play(row.id) }
+                                .onTapGesture(count: 2) { play(row.id, source) }
                                 .onTapGesture { tap(row.id) }
                                 .dropdownContextMenu {
-                                    RecordingMenuItems.dropdownItems(source.menu(row.id), perform: { item in
+                                    var items = RecordingMenuItems.dropdownItems(source.menu(row.id), perform: { item in
                                         if item == .deleteLesson { deleting = source.recording(row.id) } else { source.perform(item, row.id) }
                                     })
+                                    if sampleSource == nil, openLecture != nil {
+                                        items.insert(RecordingMenuItems.playInWindow(enabled: row.playEnabled) { source.play(row.id) }, at: 0)
+                                    }
+                                    return items
                                 }
                         }
                     }
@@ -338,7 +349,7 @@ struct CourseLessonsScreen<Materials: View>: View {
             .onKeyPress(.upArrow) { moveSelection(.up, model, proxy) }
             .onKeyPress(.return) {
                 guard let id = CourseLessonsKeyboard.playTarget(selection, in: model.shownIDs) else { return .ignored }
-                source.play(id)
+                play(id, source)
                 return .handled
             }
             .onKeyPress(.escape) {
@@ -436,15 +447,14 @@ struct CourseLessonsScreen<Materials: View>: View {
 }
 
 /// The course page's actions in the window toolbar, as the board draws them (`Organizza`, the
-/// course's folder, and «…»). «…» holds what today's Recordings page kept in its toolbar and has
-/// no other place on the board: refreshing the recordings (with the spinner while it loads and
-/// «Aggiornato …» in the tooltip) and «segna tutte come fatte / da fare» for the course.
+/// course's folder, and «…»). The menu contains recording actions and the course sync control.
 struct CourseToolbarActions: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
     let courseID: Int64
     let organize: () -> Void
     let openFolder: () -> Void
+    let stopSyncing: () -> Void
     var compactLayout = false
     @State private var bulkCache = RecordingsPresentation.BulkActionCache()
     @State private var lookupCache = CourseLessonsLive.LookupCache()
@@ -463,6 +473,7 @@ struct CourseToolbarActions: View {
                           accessibilityLabel: tr("Organizza", "Organize"), action: organize)
                 .help(tr("Organizza le cartelle…", "Organize Folders…"))
             ToolbarButton(systemImage: "folder", accessibilityLabel: tr("Apri la cartella del corso", "Open the course folder"), action: openFolder)
+                .disabled(authentication.rootURL == nil || authentication.courseFolders[courseID] == nil)
             ComponentMenuButton.icon(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), busy: loading, items: {
                 var items = [ComponentMenu.Item(id: "refresh", title: tr("Aggiorna le registrazioni", "Refresh the recordings"),
                                                 disabled: key == nil || loading || recordings.access != .ready, action: {
@@ -473,6 +484,9 @@ struct CourseToolbarActions: View {
                 if let key {
                     items.append(ComponentMenu.Item(id: "bulk", title: bulk.label.text, disabled: !bulk.enabled, action: { recordings.toggleAllDone(key, courseID: courseID) }))
                 }
+                items.append(ComponentMenu.Item(id: "stop-syncing", title: tr("Non sincronizzare più…", "Stop Syncing…"),
+                                                destructive: true, disabled: !CourseMenuPolicy.canSetSync(authentication, courseID: courseID),
+                                                separatorBefore: true, action: stopSyncing))
                 return items
             })
             .help(listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") } ?? tr("Altre azioni", "More actions"))

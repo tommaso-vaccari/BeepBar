@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 import Testing
 import BeepbarCore
 @testable import BeepbarApp
@@ -445,6 +446,18 @@ struct MenuPanelTests {
         #expect(!StatusItemController.isSecondaryClick(pressedButtons: 0b01, modifiers: .command))
     }
 
+    @Test func statusItemPressLeavesDismissalToTheToggle() {
+        let frame = NSRect(x: 1200, y: 875, width: 24, height: 24)
+        let notification = Notification(name: NSWindow.didResignKeyNotification)
+        let closeCount = OSAllocatedUnfairLock(initialState: 0)
+        let close: @Sendable () -> Void = { closeCount.withLock { $0 += 1 } }
+        MenuPanelController.makeResignObserver(buttonFrame: frame, close: close, mousePress: { NSPoint(x: 1212, y: 887) })(notification)
+        #expect(closeCount.withLock { $0 } == 0)
+        MenuPanelController.makeResignObserver(buttonFrame: frame, close: close, mousePress: { NSPoint(x: 1188, y: 887) })(notification)
+        MenuPanelController.makeResignObserver(buttonFrame: frame, close: close, mousePress: { nil })(notification)
+        #expect(closeCount.withLock { $0 } == 2)
+    }
+
     /// The panel hangs 6 pt under the icon with the icon 150 pt from its right edge, inside the
     /// screen. Mutation: drop the clamp or the offset.
     @Test func panelFrameHangsUnderTheIcon() {
@@ -542,8 +555,8 @@ struct MenuPanelTests {
         let close: @Sendable () -> Void = {}
         _ = MenuPanelController.makeLocalMonitor(panel: 0, button: 0, close: close)(event)
         MenuPanelController.makeGlobalMonitor(close: close)(event)
-        MenuPanelController.makeResignObserver(close: close)(Notification(name: NSWindow.didResignKeyNotification))
-        MenuPanelController.makeClose(panel)()
+        MenuPanelController.makeResignObserver(buttonFrame: nil, close: close)(Notification(name: NSWindow.didResignKeyNotification))
+        MenuPanelController.makeClose(panel, motionToken: 0)()
         MenuPanelController.makeDispatcher { _ in }(.openApp)
     }
 }

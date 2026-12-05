@@ -570,6 +570,11 @@ struct WatchProgressReader<Content: View>: View {
 /// The items of a recording's menus, built from `RecordingsPresentation.menuEntries` by the row's
 /// right-click menus of both pages, so they can't drift apart (#286).
 enum RecordingMenuItems {
+    static func playInWindow(enabled: Bool, action: @escaping () -> Void) -> ComponentMenu.Item {
+        ComponentMenu.Item(id: "playInWindow", title: tr("Riproduci in una finestra separata", "Play in a separate window"),
+                           disabled: !enabled, action: action)
+    }
+
     /// The same entries as `.dd` items, for the in-window dropdown (right-click menus).
     static func dropdownItems(_ entries: [RecordingsPresentation.RecordingMenuEntry],
                               perform: @escaping (RecordingsPresentation.RecordingMenuItem) -> Void) -> [ComponentMenu.Item] {

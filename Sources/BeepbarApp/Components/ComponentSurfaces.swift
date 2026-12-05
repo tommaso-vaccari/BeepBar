@@ -211,6 +211,9 @@ struct ComponentMenu: View {
     var video = false
     var opaque = false
     var dismiss: () -> Void = {}
+    @State private var hoveredItemID: String?
+    @FocusState private var focusedItemID: String?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let heading {
@@ -221,11 +224,19 @@ struct ComponentMenu: View {
                 if item.separatorBefore {
                     Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5).padding(.horizontal, 9).padding(.vertical, ComponentMetrics.menuSeparatorVertical)
                 }
-                ComponentMenuItem(item: item, video: video, readableDisabled: opaque, dismiss: dismiss)
+                ComponentMenuItem(item: item, active: (hoveredItemID ?? focusedItemID) == item.id && !item.disabled,
+                                  video: video, readableDisabled: opaque, dismiss: dismiss)
+                    .focused($focusedItemID, equals: item.id)
+                    .focusEffectDisabled()
+                    .onHover { hovering in
+                        if hovering { hoveredItemID = item.id }
+                        else if hoveredItemID == item.id { hoveredItemID = nil }
+                    }
             }
         }.padding(video ? ComponentMetrics.videoMenu.padding : ComponentMetrics.menu.padding).frame(minWidth: video ? ComponentMetrics.videoMenu.width : ComponentMetrics.menu.width)
             .modifier(ComponentMenuSurface(video: video, opaque: opaque))
             .accessibilityElement(children: .contain)
+            .onChange(of: focusedItemID) { hoveredItemID = nil }
     }
 }
 
@@ -254,14 +265,12 @@ extension ComponentMenu {
 
 private struct ComponentMenuItem: View {
     let item: ComponentMenu.Item
+    let active: Bool
     var video = false
     var readableDisabled = false
     var dismiss: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
-    @FocusState private var focused: Bool
     var body: some View {
-        let active = (hovering || focused) && !item.disabled
         let activeInk = BeepbarStyle.Tokens.onAccent.color
         let activeFill = scheme == .dark
             ? (item.destructive ? BeepbarStyle.Tokens.bad : BeepbarStyle.Tokens.new).color
@@ -283,7 +292,8 @@ private struct ComponentMenuItem: View {
                 .padding(.vertical, item.subtitle == nil ? ComponentMetrics.menuItemPadding.top : ComponentMetrics.menuSubtitlePadding).frame(minHeight: ComponentMetrics.menuItem.height)
                 .background(active ? activeFill : .clear,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.menuItem.radius))
-        }.buttonStyle(.plain).disabled(item.disabled).onHover { hovering = $0 }.focused($focused)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(item.disabled)
             .accessibilityIdentifier("component-menu-item-\(item.id)")
             .accessibilityAddTraits(item.checked == true ? .isSelected : [])
     }

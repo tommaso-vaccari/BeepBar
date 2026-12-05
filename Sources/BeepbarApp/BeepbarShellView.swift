@@ -112,7 +112,7 @@ struct BeepbarShellView: View {
                     // Recheck admission at the action: a saved list or a running sync cannot change scope.
                     guard let id = router.syncingCourseID,
                           router.syncingCourseIdentity == authentication.courseMaterialsIdentity,
-                          CourseMenuPolicy.canChangeCourse(authentication),
+                          CourseMenuPolicy.canSetSync(authentication, courseID: id),
                           let course = authentication.courses.first(where: { $0.id == id }) else { return }
                     authentication.setCourse(course, enabled: true)
                     guard authentication.enabledCourseIDs.contains(id) else { return }
@@ -137,7 +137,8 @@ struct BeepbarShellView: View {
             CourseOrganizeOverlay(flow: flow,
                                   showInFinder: { revealCourse(flow.courseID) },
                                   editModuleFolders: { router.moduleFoldersCourseID = flow.courseID },
-                                  onClosed: { router.closeOrganize() })
+                                  onClosed: { router.closeOrganize(flow) })
+                .id(ObjectIdentifier(flow))
         } else if let id = router.unsyncingCourseID, let course = courseLink(id) {
             CourseUnsyncAlert(authentication: authentication, course: course) { router.unsyncingCourseID = nil }
         } else if let id = router.renamingCourseID, let course = courseLink(id) {
@@ -317,8 +318,11 @@ struct BeepbarShellView: View {
             // The course page's own actions (the board's «Organizza», folder and «…», issue #339).
             if case .course(let id) = shownPage {
                 ShellCap {
-                    CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id, organize: { perform(.organizeFolders) },
-                                         openFolder: { perform(.openFolder) }, compactLayout: compactCourseLayout)
+                    CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id,
+                                         organize: { router.organizingCourseID = id },
+                                         openFolder: { revealCourse(id) },
+                                         stopSyncing: { router.unsyncingCourseID = id },
+                                         compactLayout: compactCourseLayout)
                 }
             }
             // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.

@@ -1004,11 +1004,17 @@ private struct SidebarCourseRow: View, Equatable {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
+            if dimmed {
+                Text(tr("Sincronizza…", "Sync…"))
+                    .font(.system(size: BeepbarStyle.TypeSize.caption, weight: .medium))
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .fixedSize()
+            }
             if course.newCount > 0 { CountBadge(count: course.newCount).popEntrance() }
         }
         .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(course.name)
+        .accessibilityLabel(dimmed ? tr("Sincronizza \(course.name)", "Sync \(course.name)") : course.name)
         .accessibilityValue(course.newCount > 0 ? tr("\(course.newCount) nuovi", "\(course.newCount) new") : "")
     }
 }

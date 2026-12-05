@@ -524,13 +524,8 @@ struct RecordingPlayerMVPTests {
         controller.close()
     }
 
-    /// Every view the window gets has the compact controls: inline style (the bar docked at the
-    /// bottom edge, not the large floating panel over the lecture) and no frame stepping, sharing,
-    /// full-screen or timecode button, AVKit's pinch off; also the view built for a Play after the
-    /// window was closed. Guards against the floating panel coming back (the owner's "too high
-    /// and too big"), against a flag left to a default that crowds the bar, and against only the
-    /// first view being configured.
-    @Test func everyPlayerViewGetsTheCompactControls() async throws {
+    /// The standalone window uses its own controls until the native mode is requested.
+    @Test func standalonePlayerCanRevealCompactNativeControls() async throws {
         var built: [ConfigurablePlayerView] = []
         let controller = makeController(makePlayerView: {
             let view = ConfigurablePlayerView()
@@ -548,12 +543,16 @@ struct RecordingPlayerMVPTests {
         }
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         let first = try #require(controller.playerView as? ConfigurablePlayerView)
+        #expect(first.controlsStyle == 0)
+        controller.presentNativeVideo()
         expectCompact(first)
         controller.close()
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         let second = try #require(controller.playerView as? ConfigurablePlayerView)
         #expect(second !== first, "a Play after closing builds a new view")
         #expect(built.count == 2)
+        #expect(second.controlsStyle == 0)
+        controller.presentNativeVideo()
         expectCompact(second)
         controller.close()
     }

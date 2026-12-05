@@ -114,8 +114,11 @@ struct ComponentMarkButton: View {
     private var button: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.mark.gap) {
-                Image(systemName: undo ? "arrow.uturn.backward" : "checkmark")
-                    .scaleEffect(swell ? 1.35 : 1)
+                // `.mk .ic.s`: the mockup's 14 pt heavy check (stroke 2.6 of 24), not the SF Symbol.
+                Group {
+                    if undo { Image(systemName: "arrow.uturn.backward") }
+                    else { DrawnCheck(size: 14, color: BeepbarStyle.Tokens.okInk.color) }
+                }.scaleEffect(swell ? 1.35 : 1)
                 Text(undo ? tr("Annulla", "Undo") : tr("In aula", "In class"))
             }.font(.system(size: ComponentMetrics.mark.font, weight: .semibold))
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)

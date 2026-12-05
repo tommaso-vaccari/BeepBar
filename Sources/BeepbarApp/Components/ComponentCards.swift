@@ -365,7 +365,7 @@ struct ComponentMaterialChips: View {
             if files > 0 {
                 Button(action: openFiles) {
                     // `.ppl .fl` draws a page glyph (the boards' «3 file»), not a folder.
-                    HStack(spacing: 4) { Image(systemName: "doc").font(.system(size: 11)); Text(tr("\(files) file", englishCount(files, "file", "files"))) }
+                    HStack(spacing: 4) { PageGlyph(size: 11); Text(tr("\(files) file", englishCount(files, "file", "files"))) }
                         .padding(.horizontal, ComponentMetrics.materialChip.horizontal).frame(height: ComponentMetrics.materialChip.height)
                         .foregroundStyle(hovering ? .white : BeepbarStyle.Tokens.label.color)
                         .background((hovering ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.surface2).color, in: Capsule())
@@ -373,6 +373,29 @@ struct ComponentMaterialChips: View {
                 }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(10)
             }
         }.font(.system(size: ComponentMetrics.materialChip.font, weight: .semibold))
+            .fixedSize()  // `.ppl { flex: none }`: the chips keep their width, the histogram gives way
+    }
+}
+
+/// The mockup's page glyph (`M7 3.5h6.5L18 8v12.5H7z` and the folded corner, stroke 1.8 of 24) at `size`
+/// points: the `.fl` chip's «3 file» icon, drawn like the SVG rather than the SF Symbol «doc».
+struct PageGlyph: View {
+    var size: CGFloat = 11
+    private struct Outline: Shape {
+        func path(in rect: CGRect) -> Path {
+            let s = min(rect.width, rect.height) / 24
+            let ox = rect.midX - 12 * s, oy = rect.midY - 12 * s
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+            var path = Path()
+            path.move(to: pt(7, 3.5)); path.addLine(to: pt(13.5, 3.5)); path.addLine(to: pt(18, 8))
+            path.addLine(to: pt(18, 20.5)); path.addLine(to: pt(7, 20.5)); path.closeSubpath()
+            path.move(to: pt(13, 3.5)); path.addLine(to: pt(13, 8)); path.addLine(to: pt(18, 8))
+            return path
+        }
+    }
+    var body: some View {
+        Outline().stroke(style: StrokeStyle(lineWidth: 1.8 / 24 * size, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
     }
 }
 

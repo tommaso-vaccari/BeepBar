@@ -14,7 +14,7 @@ enum LocalMoveRecognition {
     /// when one of its tracked files that Moodle still lists is missing, and a file is hashed
     /// only for a baseline from an older version without identity, and only when it has the
     /// expected size.
-    static func follow(rootID: UUID, database: SyncDatabase, fileStore: FileStore, fetched: [(Int, [RemoteFileCandidate])], targets: [SyncTarget], baselines: [String: Baseline], overrides: [Int64: [Int64: ModulePathOverride]], unsettled: Set<String>, reservedPaths: Set<String>) async throws -> (baselines: [String: Baseline], overrides: [Int64: [Int64: ModulePathOverride]], checkedPaths: [RelativePath: Bool]) {
+    static func follow(rootID: UUID, database: SyncDatabase, fileStore: FileStore, fetched: [(Int, [RemoteFileCandidate])], targets: [SyncTarget], baselines: [String: Baseline], overrides: [Int64: [Int64: ModulePathOverride]], unsettled: Set<String>, reservedPaths: Set<String>, rejectedContentCandidates: RejectedContentCandidates = .shared) async throws -> (baselines: [String: Baseline], overrides: [Int64: [Int64: ModulePathOverride]], checkedPaths: [RelativePath: Bool]) {
         let folders = Set(targets.map { PathKey.of($0.localFolder) })
         let remoteByID = Dictionary(fetched.flatMap { $0.1 }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let inScope = baselines.values.filter { folders.contains(PathKey.of($0.relativePath.components[0])) }
@@ -31,7 +31,15 @@ enum LocalMoveRecognition {
         }
         try await database.recordLocalIdentities(rootID: rootID, refreshed)
 
-        let missing = inScope.filter { present[$0.relativePath] == nil && remoteByID[$0.remoteID] != nil && !unsettled.contains($0.remoteID) }
+        var missing: [Baseline] = []
+        for baseline in inScope where present[baseline.relativePath] == nil && remoteByID[baseline.remoteID] != nil && !unsettled.contains(baseline.remoteID) {
+            // A folder (or anything but a regular file) now at a tracked file's place: the file
+            // is skipped there (sync rules §2), and is not looked for elsewhere. Otherwise it
+            // stays missing at every sync and every sync would list its course folder
+            // (principle 3, review of #362). One `fstatat`, only for a file already missing.
+            if (try? await fileStore.destinationIsOccupied(baseline.relativePath)) == true { continue }
+            missing.append(baseline)
+        }
         guard !missing.isEmpty else { return (baselines, overrides, checked) }
         // Paths BeepBar already accounts for: a tracked file there, an open conflict, an
         // unfinished download. None of them can be a file the user moved.
@@ -53,9 +61,14 @@ enum LocalMoveRecognition {
                 // An older baseline: exactly one untracked file with exactly the downloaded contents.
                 var equal: [LocalFileEntry] = []
                 for candidate in LocalMoveDetector.contentCandidates(for: file, untracked: untracked) where !used.contains(candidate.path) {
+                    let rejection = RejectedContentCandidate(rootID: rootID, baseline: file.baseline, entry: candidate)
+                    if let rejection, rejectedContentCandidates.contains(rejection) { continue }
                     guard case .present(let snapshot)? = try? await fileStore.snapshotRegularFile(candidate.path),
-                          snapshot.device == candidate.identity.device, snapshot.inode == candidate.identity.inode,
-                          snapshot.sha256 == file.baseline.sha256 else { continue }
+                          snapshot.device == candidate.identity.device, snapshot.inode == candidate.identity.inode else { continue }
+                    guard snapshot.sha256 == file.baseline.sha256 else {
+                        if let rejection { rejectedContentCandidates.insert(rejection) }
+                        continue
+                    }
                     equal.append(candidate)
                 }
                 if equal.count == 1 { matches[file.baseline.remoteID] = equal[0]; used.insert(equal[0].path) }
@@ -86,7 +99,9 @@ enum LocalMoveRecognition {
             guard let course = baseline.courseID, let module = baseline.moduleID, !weekCourses.contains(course) else { continue }
             moduleBaselines[course, default: [:]][module, default: []].insert(baseline.remoteID)
         }
-        var decided = LocalMoveDetector.classify(found, moduleBaselines: moduleBaselines, goneFolders: goneFolders)
+        let currentPaths = Dictionary(found.map { ($0.missing.baseline.remoteID, $0.entry.path) }, uniquingKeysWith: { first, _ in first })
+        let usedFolders = LocalMoveDetector.moduleFolderUse(baselines: baselines, currentPaths: currentPaths, overrides: overrides)
+        var decided = LocalMoveDetector.classify(found, moduleBaselines: moduleBaselines, goneFolders: goneFolders, usedFolders: usedFolders)
         var weekRenames: [(courseID: Int64, weekStart: String, name: String)] = []
         for courseID in weekCourses.sorted() {
             let folders = try await database.weekFolders(rootID: rootID, courseID: courseID)

@@ -27,10 +27,18 @@ public actor SyncCoordinator {
     private let apiClient: WeBeepAPIClient
     private let downloader: RemoteDownloader
     private let platformName: String
+    /// See `RejectedContentCandidates`. The app creates a coordinator per run, so the memory is
+    /// shared by default (keyed by root) and outlives this instance.
+    private let rejectedContentCandidates: RejectedContentCandidates
 
     /// `platformName` is how the user knows the site ("WeBeep", "Moodle"); it only appears in the
     /// reason shown for a course whose contents could not be read.
     public init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil) throws {
+        try self.init(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, fileStore: fileStore, rejectedContentCandidates: .shared)
+    }
+
+    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, rejectedContentCandidates: RejectedContentCandidates) throws {
+        self.rejectedContentCandidates = rejectedContentCandidates
         self.rootID = rootID
         self.rootURL = rootURL
         self.database = database
@@ -407,7 +415,7 @@ public actor SyncCoordinator {
             let unsettled = Set(openConflicts.map(\.remoteID)).union(pendingOperations.map(\.remoteID))
             // Before Moodle's moves are followed and before any destination is chosen: a file the
             // user renamed or moved in Finder is where its baseline must point from now on.
-            let local = try await LocalMoveRecognition.follow(rootID: rootID, database: database, fileStore: fileStore, fetched: fetched, targets: targets, baselines: currentBaselines, overrides: overridesByCourse, unsettled: unsettled.union(deferredLegacyIDs).union(deferredIDs), reservedPaths: Set(openConflicts.flatMap { [$0.relativePath.comparisonKey, $0.incomingPath.comparisonKey] } + pendingOperations.map(\.destination.comparisonKey)))
+            let local = try await LocalMoveRecognition.follow(rootID: rootID, database: database, fileStore: fileStore, fetched: fetched, targets: targets, baselines: currentBaselines, overrides: overridesByCourse, unsettled: unsettled.union(deferredLegacyIDs).union(deferredIDs), reservedPaths: Set(openConflicts.flatMap { [$0.relativePath.comparisonKey, $0.incomingPath.comparisonKey] } + pendingOperations.map(\.destination.comparisonKey)), rejectedContentCandidates: rejectedContentCandidates)
             currentBaselines = local.baselines
             overridesByCourse = local.overrides
             let weeks = try await weekFolders(fetched: fetched, targets: targets)

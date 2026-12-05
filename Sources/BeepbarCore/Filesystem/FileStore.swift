@@ -712,7 +712,10 @@ public actor FileStore {
                     if components.count < 64 { pending.append(components + [name]) }
                 case S_IFREG:
                     guard let path = try? RelativePath((components + [name]).joined(separator: "/")) else { continue }
-                    found.append(LocalFileEntry(path: path, identity: DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino)), size: Int64(metadata.st_size)))
+                    found.append(LocalFileEntry(
+                        path: path, identity: DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino)), size: Int64(metadata.st_size),
+                        modified: Int64(metadata.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_mtimespec.tv_nsec),
+                        changed: Int64(metadata.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_ctimespec.tv_nsec)))
                     if found.count >= limit { return found }
                 default:
                     continue

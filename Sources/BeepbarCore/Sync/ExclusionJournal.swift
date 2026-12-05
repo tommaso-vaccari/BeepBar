@@ -85,8 +85,12 @@ public struct ExcludedUpdate: Sendable, Equatable {
 }
 
 /// Settles moves to the Trash that a crash interrupted (§2.6), writing no file:
-/// - the file (same identity) is still at its place: the Trash did not happen, the row goes
-///   and the baseline stays;
+/// - a regular file is still at its place: the Trash did not happen, the row goes and the
+///   baseline stays. Any file there counts, not only the journaled identity: a crash before the
+///   Trash call followed by an app's safe save (which writes a new inode) leaves the user's file
+///   at its place, and completing the exclusion would drop the baseline of a file that never
+///   left (spec §2.2, review of #362). A `trashing` row never knows where the Trash put the
+///   file, so nothing tells a file that came back from one that never left;
 /// - it is not: the exclusion is completed, with no known Trash location (Undo is then not
 ///   available; putting it back by hand is still recognized by identity).
 /// A baseline found at another place (the file was moved meanwhile) wins and the row goes.
@@ -102,7 +106,7 @@ enum ExclusionJournal {
             do { there = try await LocalMoveJournal.identity(at: item.relativePath, fileStore: fileStore) }
             catch { unreadable = unreadable ?? error; continue }
             let baseline = try await database.baseline(rootID: rootID, remoteID: item.remoteID)
-            if there == item.identity || (baseline != nil && baseline?.relativePath != item.relativePath) {
+            if (there != nil && item.trashLocation == nil) || there == item.identity || (baseline != nil && baseline?.relativePath != item.relativePath) {
                 try await database.deleteExclusion(rootID: rootID, remoteID: item.remoteID)
             } else if baseline == nil {
                 try await database.completeExclusion(rootID: rootID, remoteID: item.remoteID, at: nil, trashLocation: nil)

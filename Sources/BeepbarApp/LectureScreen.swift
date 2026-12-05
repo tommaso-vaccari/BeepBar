@@ -270,13 +270,15 @@ struct LectureFullscreen<Video: View>: View {
                         .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)
                         .appearMotion(.slide(16), delay: 0.28, duration: 0.4)
                 }
+                // Full width, so the capped glass bar centres in the window: a VStack inside a
+                // top-leading ZStack otherwise shrinks to the bar's width and sits at the left.
                 VStack {
                     Spacer(minLength: 0)
                     LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
                                         done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility)
                         .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
                         .appearMotion(.rise, delay: 0.1, duration: 0.36)
-                }
+                }.frame(maxWidth: .infinity)
             }.foregroundStyle(ComponentTokens.white.color)
                 .appearMotion(.fadeIn, duration: 0.28)
         }

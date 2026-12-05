@@ -71,10 +71,10 @@ public struct PendingLocalMove: Sendable, Equatable {
 /// - it is in neither place: the baseline stays as it is and the row goes; the next sync's usual
 ///   rules apply (recognition by identity, then download again).
 ///
-/// A path that cannot be read, or a commit the database refuses while the baseline is still at
-/// `from`, keeps its row and fails recovery, so a transient error never drops a rename that
-/// happened (the same rule as `RemoteMoveJournal`, R-004). Every row is settled before that
-/// error is reported.
+/// A path that cannot be read, or a commit the database refuses without a baseline already at
+/// `to`, keeps its row and fails recovery, so a transient error never drops a rename that
+/// happened (the same rule as `RemoteMoveJournal`, R-004). Every readable row is inspected
+/// before that error is reported.
 enum LocalMoveJournal {
     static func recover(rootID: UUID, database: SyncDatabase, fileStore: FileStore) async throws {
         let pending = try await database.pendingLocalMoves(rootID: rootID)
@@ -97,18 +97,14 @@ enum LocalMoveJournal {
             if (caseOnly || atSource != move.identity), atDestination == move.identity {
                 do { try await database.commitLocalMove(rootID: rootID, move) }
                 catch {
-                    // Only a commit that cannot apply drops the row: the baseline is already at
-                    // `to` (only the row's removal was lost) or no longer at `from` (it went
-                    // with the file or elsewhere; committing could never succeed and would block
-                    // every sync). With the baseline still at `from` the failure was the
-                    // database's own (a full disk, a lock): the row stays, so the rename that
-                    // did happen is committed by the next recovery instead of the file being
-                    // downloaded again (review of #362).
+                    // Only a baseline already at the destination proves the move was committed.
+                    // A missing baseline or one at a third path is not proof: keep the evidence
+                    // and report the failure rather than silently losing this rename (#362).
                     let baseline = try await database.baseline(rootID: rootID, remoteID: move.remoteID)
-                    if baseline?.relativePath == move.from {
-                        unreadable = unreadable ?? error
-                    } else {
+                    if baseline?.relativePath == move.to {
                         try await database.discardLocalMove(rootID: rootID, remoteID: move.remoteID)
+                    } else {
+                        unreadable = unreadable ?? error
                     }
                 }
             } else {

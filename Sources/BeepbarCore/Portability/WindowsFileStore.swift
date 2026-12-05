@@ -110,19 +110,6 @@ public actor FileStore {
         return try rootDirectory.trash(path, expected: expected, using: trash)
     }
 
-    /// See the POSIX `FileStore.snapshotRegularFileForTrash`. NTFS keeps no state the Trash can
-    /// trust here, so the snapshot carries none and `trashRegularFile(_:verified:)` hashes the
-    /// file again before recycling it, as before.
-    public func snapshotRegularFileForTrash(_ path: RelativePath) throws -> VerifiedFileSnapshot? {
-        guard case .present(let snapshot) = try snapshotRegularFile(path) else { return nil }
-        return VerifiedFileSnapshot(snapshot: snapshot)
-    }
-
-    @discardableResult
-    public func trashRegularFile(_ path: RelativePath, verified: VerifiedFileSnapshot) throws -> URL? {
-        try trashRegularFile(path, expected: verified.snapshot, restorable: true)
-    }
-
     /// Undo from the Recycle Bin is not offered on Windows yet (sync rules §2.3): restoring by
     /// rename would leave the bin's own record of the item behind. «Scarica di nuovo» and the
     /// bin's own «Ripristina» remain.

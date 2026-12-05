@@ -7,8 +7,8 @@ public enum LocalFileActionError: Error, Sendable, Equatable, LocalizedError {
     /// file that is now missing from disk (it still owns its place).
     case nameTaken
     case invalidName(NameProblem)
-    /// The file has an open conflict, an entry under Da risolvere or an unfinished download
-    /// (decision D5).
+    /// An entry under Da risolvere or an unfinished operation blocks a rename or move.
+    /// Trash also refuses open conflicts; renames and moves carry their local side (#367).
     case pendingChoice
     /// The file changed or disappeared since the page showed it (guarantee 3).
     case changed
@@ -85,9 +85,9 @@ public struct LocalTrashRecord: Sendable, Equatable {
 /// Rinomina, Sposta in and their Undo, for the course page (sync rules §1.1, §1.3, §1.5).
 ///
 /// A tracked file stays the same tracked file (guarantee 5): the rename and the baseline change
-/// together, through `pending_local_moves` (journal row, rename, one transaction), so a crash
-/// between them is settled by `LocalMoveJournal`. Contents are never read or changed: an edited
-/// file stays edited. A file BeepBar does not track is renamed like Finder would, with no sync
+/// together with any open conflict, through `pending_local_moves` (journal row, rename, one
+/// transaction), so a crash between them is settled by `LocalMoveJournal`. Contents are never
+/// read or changed: an edited file stays edited. A file BeepBar does not track is renamed like Finder would, with no sync
 /// effect.
 ///
 /// The action never runs at the same time as a sync or another file operation of the root: it
@@ -217,9 +217,19 @@ public actor LocalFileActions {
             guard tracked?.remoteID == restoring.remoteID else { throw LocalFileActionError.changed }
             if let tracked, identity != restoring.identity, try await !isStillTrackedFile(tracked, identity: identity) { throw LocalFileActionError.changed }
         }
-        if let tracked, try await database.hasPendingChoice(rootID: rootID, remoteID: tracked.remoteID) { throw LocalFileActionError.pendingChoice }
+        if let tracked, try await database.hasPendingChoice(rootID: rootID, remoteID: tracked.remoteID, includingOpenConflicts: false) { throw LocalFileActionError.pendingChoice }
         let conflicts = try await database.conflicts(rootID: rootID)
-        if Self.isPartOfAConflict(source, conflicts) { throw LocalFileActionError.pendingChoice }
+        for conflict in conflicts {
+            // Only a tracked conflict's local side can move (#367). Never rename the private
+            // incoming copy, another file's choice, or a conflict already out of step with its
+            // baseline: the transaction must be able to carry every open choice to the new path.
+            if conflict.incomingPath.comparisonKey == source.comparisonKey { throw LocalFileActionError.pendingChoice }
+            if conflict.remoteID == tracked?.remoteID {
+                guard conflict.relativePath == tracked?.relativePath else { throw LocalFileActionError.pendingChoice }
+            } else if conflict.relativePath.comparisonKey == source.comparisonKey {
+                throw LocalFileActionError.pendingChoice
+            }
+        }
 
         // Only the letter case changes: the same file, on a disk that may ignore case.
         let caseOnly = source.comparisonKey == destination.comparisonKey

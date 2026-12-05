@@ -144,6 +144,7 @@ private struct HomeContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revision = 0
     @State private var showAbandonConfirmation = false
+    @State private var dismissedMarkID: UUID?
     private struct Inputs: Equatable {
         let groups: ShellLiveState.GroupInputs
         let revision: Int
@@ -206,14 +207,12 @@ private struct HomeContent: View {
         .onReceive(recordings.$access) { _ in revision &+= 1 }
         .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
         .overlay(alignment: .bottom) {
-            // `.toast`: rises with `toast-a`/`toast-b` and leaves with `toast-out` (`HeldPresence` keeps
-            // it mounted for the exit).
-            HeldPresence(isPresented: marks.last != nil, exitDuration: OverlayToast.exitDuration, token: marks.last?.lesson.id ?? "") {
-                if let mark = marks.last {
-                    UndoBanner(text: marks.undoFailed ? HomeMarkCoordinator.failureText(mark) : HomeMarkCoordinator.bannerText(mark)) { undo() }
-                        .padding(.bottom, ComponentMetrics.homeGap * 2)
-                }
-            } held: { view, shown in view.toastMotion(isShown: shown) }
+            // Each mark gets a fresh presentation lifetime, even for the same lesson.
+            if let mark = marks.last, mark.id != dismissedMarkID {
+                UndoBanner(text: marks.undoFailed ? HomeMarkCoordinator.failureText(mark) : HomeMarkCoordinator.bannerText(mark)) { undo() }
+                    .id(mark.id)
+                    .padding(.bottom, ComponentMetrics.homeGap * 2)
+            }
         }
 #if DEBUG
         .task {
@@ -233,9 +232,12 @@ private struct HomeContent: View {
         }
     }
 
-    /// «Annulla» and ⌘Z. The restore is asynchronous (it waits for the tick's own save), so the
-    /// banner stays until the store confirms it.
-    private func undo() { Task { await marks.undo() } }
+    /// Hide the toast immediately for both Undo entry points; the coordinator still owns
+    /// the asynchronous restore and its account checks. Hiding never changes study data.
+    private func undo() {
+        dismissedMarkID = marks.last?.id
+        Task { await marks.undo() }
+    }
 
     // MARK: I tuoi corsi
 

@@ -999,24 +999,26 @@ struct UndoBanner: View {
     let undo: () -> Void
 
     var body: some View {
-        HStack(spacing: ComponentMetrics.toast.gap) {
-            Image(systemName: icon.rawValue)
-                .font(.system(size: 12, weight: icon == .done ? .heavy : .regular))
-                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            Text(text)
-                .font(BeepbarStyle.font(ComponentMetrics.toast.font))
-                .foregroundStyle(BeepbarStyle.Tokens.label.color)
-                .lineLimit(wraps ? nil : 1)
-                .accessibilityIdentifier("component-undo-message")
-            Button(tr("Annulla", "Undo"), action: undo)
-                .buttonStyle(BeepbarButtonStyle()).fixedSize()
-                .help(tr("Annulla (⌘Z)", "Undo (⌘Z)"))
+        ComponentToast { dismiss in
+            HStack(spacing: ComponentMetrics.toast.gap) {
+                Image(systemName: icon.rawValue)
+                    .font(.system(size: 12, weight: icon == .done ? .heavy : .regular))
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                Text(text)
+                    .font(BeepbarStyle.font(ComponentMetrics.toast.font))
+                    .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                    .lineLimit(wraps ? nil : 1)
+                    .accessibilityIdentifier("component-undo-message")
+                Button(tr("Annulla", "Undo")) { dismiss(); undo() }
+                    .buttonStyle(BeepbarButtonStyle()).fixedSize()
+                    .help(tr("Annulla (⌘Z)", "Undo (⌘Z)"))
+            }
+            .padding(ComponentMetrics.toastPadding)
+            .frame(height: wraps ? nil : ComponentMetrics.toast.height)
+            .frame(minHeight: ComponentMetrics.toast.height)
+            .componentGlass(ComponentMetrics.toast.radius, menu: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.updatesFrequently)
         }
-        .padding(ComponentMetrics.toastPadding)
-        .frame(height: wraps ? nil : ComponentMetrics.toast.height)
-        .frame(minHeight: ComponentMetrics.toast.height)
-        .componentGlass(ComponentMetrics.toast.radius, menu: true)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.updatesFrequently)
     }
 }

@@ -243,6 +243,7 @@ nonisolated struct HomeModel: Equatable {
     }
 
     struct Mark: Equatable {
+        let id = UUID()
         let lesson: HomeLesson
         let scope: Scope
         /// The stored entry before the tick; nil when the lesson had none.

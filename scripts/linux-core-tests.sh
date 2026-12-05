@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Runs the BeepbarCore test suite on Linux, where no Mac is available (docs/team-workflow.md,
-# "Linux Core checks"). This is fast feedback for Core logic, never the gate: green means what CI
-# runs on macOS (`swift test` and the Release build), which this script cannot replace.
+# Runs the BeepbarCore tests on Linux. macOS verification uses scripts/verify.sh.
 #
 # Skipped here, and only here:
 # - Tests that rely on a permission denial, which cannot happen when the container runs as root.

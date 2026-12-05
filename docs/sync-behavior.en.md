@@ -1,6 +1,6 @@
 # Sync behavior
 
-This document describes what BeepBar does in every sync situation and what the user sees. It is the reference for development and code review: a PR that changes any of these behaviors updates this document (and the Italian version, [`sync-behavior.it.md`](sync-behavior.it.md)) in the same change.
+This specification describes BeepBar’s sync behavior and what the user sees. Update it in the same PR as any change to the behavior it defines.
 
 ## Guarantees
 

@@ -361,47 +361,6 @@ struct RecordingsMenuBarTests {
         MenuBarSnapshot(title: "Sincronizzato", detail: "3 nuovi", actionTitle: "Sincronizza ora", openTitle: "Apri BeepBar", quitTitle: "Esci da BeepBar", recordingsTitle: "Registrazioni", recordingLines: lines)
     }
 
-    /// The recordings section alone: nothing when there are no lines, otherwise a separator, the
-    /// "Registrazioni" section header and one line per course. Lines without a click target
-    /// (nothing to play) have no target or action and are disabled; the clickable kind is
-    /// covered by `aClickableLineIsWiredToThePlayAction`.
-    /// Mutations: drop the empty guard (a lone separator and header appear); drop
-    /// `isEnabled = false` (the lines look clickable and do nothing); a plain item as header.
-    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the NSMenu recordings section (StatusItemController.build/addRecordingItems/playRecording) removed with the menu in c89de24; the panel shows no recordings section")) func theMenuSectionIsDisabledTextAfterASeparator() {
-        let empty = NSMenu()
-        StatusItemController.addRecordingItems(from: snapshot([String]()), to: empty, target: nil)
-        #expect(empty.items.isEmpty)
-
-        let menu = NSMenu()
-        StatusItemController.addRecordingItems(from: snapshot(["Analisi 2 — 12/30 · ~14 h", "Fisica — 3/10 · ~45 min"]), to: menu, target: nil)
-        #expect(menu.items.count == 4)
-        #expect(menu.items.first?.isSeparatorItem == true)
-        #expect(menu.items.dropFirst().map(\.title) == ["Registrazioni", "Analisi 2 — 12/30 · ~14 h", "Fisica — 3/10 · ~45 min"])
-        #expect(menu.items[1].isSectionHeader)
-        for item in menu.items.dropFirst() {
-            #expect(item.action == nil)
-            #expect(item.target == nil)
-        }
-        for item in menu.items.dropFirst(2) { #expect(!item.isEnabled) }
-    }
-
-    /// Saved course summaries must never appear in the icon popup. Restoring the
-    /// addRecordingItems call in build makes this fail while preserving the other actions.
-    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the NSMenu recordings section (StatusItemController.build/addRecordingItems/playRecording) removed with the menu in c89de24; the panel shows no recordings section")) func theMenuOmitsRecordingsEvenWithSavedCourseSummaries() {
-        let menu = NSMenu()
-        menu.addItem(withTitle: "left over from the last opening", action: nil, keyEquivalent: "")
-        for lines in [["Analisi 2 — 12/30 · ~14 h", "Fisica — 10/10 · tutte fatte"], []] {
-            StatusItemController.build(from: snapshot(lines), into: menu, target: nil)
-            #expect(menu.items.map { $0.isSeparatorItem ? "—" : $0.title } == [
-                "Sincronizzato", "3 nuovi", "Sincronizza ora", "Apri BeepBar", "—", "Esci da BeepBar",
-            ])
-            #expect(menu.items[2].action == NSSelectorFromString("performAction"))
-            #expect(menu.items[3].action == NSSelectorFromString("openConfiguration"))
-            #expect(menu.items[5].action == NSSelectorFromString("quit"))
-            #expect(!menu.items.contains { $0.isSectionHeader || $0.representedObject is RecordingMenuTarget })
-        }
-    }
-
     // MARK: Account changes around the seed
 
     /// A Recordings controller that already exists (the window was opened before WeBeep named the
@@ -651,41 +610,6 @@ struct RecordingsMenuBarTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let (controller, _, _, _, _) = try await clickSetup(language: .english)
         #expect(controller.menuBarSnapshot.recordingLines.first?.toolTip == "Play: “Lezione a”")
-    }
-
-    /// Item shape: a line with a target points at the `StatusItemController` passed to `build`
-    /// (never NSApp or the account controller), with `playRecording:`, the payload as
-    /// `representedObject` and the tooltip, and NSMenu's autoenabling enables it; a line without
-    /// one has none of these and stays disabled; the header stays a section header.
-    /// Guards a clickable-looking line that does nothing, a grey line that does something, and a
-    /// target that crosses into the main actor. Mutations: `item.target = nil` (target missing,
-    /// the item is not enabled); give every line the action (the grey line is enabled).
-    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the NSMenu recordings section (StatusItemController.build/addRecordingItems/playRecording) removed with the menu in c89de24; the panel shows no recordings section")) func aClickableLineIsWiredToThePlayAction() async throws {
-        defer { try? FileManager.default.removeItem(at: root) }
-        let (controller, _, _, _, _) = try await clickSetup()
-        let status = StatusItemController(authentication: controller)
-        let payload = RecordingMenuTarget(owner: 7, courseID: 11, key: analisi)
-        let menu = NSMenu()
-        StatusItemController.addRecordingItems(from: snapshot([
-            RecordingMenuLine(title: "ANALISI 2 — 12/30 · ~14 h", toolTip: "Riproduci: «Lezione a»", target: payload),
-            RecordingMenuLine(title: "FISICA — 10/10 · tutte fatte", toolTip: nil, target: nil),
-        ]), to: menu, target: status)
-        menu.update()
-        // separator, header, then the lines.
-        #expect(menu.items[1].isSectionHeader)
-        let clickable = menu.items[2]
-        let grey = menu.items[3]
-        #expect(clickable.target === status)
-        #expect(clickable.action == NSSelectorFromString("playRecording:"))
-        #expect(clickable.representedObject as? RecordingMenuTarget == payload)
-        #expect(clickable.toolTip == "Riproduci: «Lezione a»")
-        #expect(clickable.isEnabled)
-        #expect(grey.target == nil)
-        #expect(grey.action == nil)
-        #expect(grey.representedObject == nil)
-        #expect(grey.toolTip == nil)
-        #expect(!grey.isEnabled)
-        #expect(controller.recordingsIfCreated == nil, "drawing the menu creates nothing")
     }
 
     /// The whole click path, from AppKit's own dispatch of the item's action: nothing happens

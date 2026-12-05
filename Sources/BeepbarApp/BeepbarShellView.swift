@@ -22,6 +22,7 @@ struct BeepbarShellView: View {
     @State private var compactCourseLayout = true
     /// The window's subtitle as a hosted page set it (`WindowSubtitleReader`), for the title bar.
     @State private var windowSubtitle = ""
+    @State private var searchFocused = false
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -350,9 +351,11 @@ struct BeepbarShellView: View {
                     .font(.system(size: ShellTitleBarMetrics.searchIcon - 2))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .accessibilityHidden(true)
-                ShellSearchField(text: $router.searchQuery)
+                ShellSearchField(text: $router.searchQuery, isFocused: $searchFocused)
             }
             .frame(width: courseSearchWidth)
+            // The capsule itself shows the focus, in the board's focus colour, not the system ring.
+            .overlay { if searchFocused { Capsule().strokeBorder(BeepbarStyle.Tokens.focus.color, lineWidth: 1.5).allowsHitTesting(false) } }
             ShellCap {
                 ToolbarButton(systemImage: "keyboard", accessibilityLabel: tr("Scorciatoie da tastiera (⌘/)", "Keyboard shortcuts (⌘/)")) { perform(.shortcuts) }
             }
@@ -477,15 +480,18 @@ private struct OrganizingCourse: Identifiable {
 /// hops to the main actor before touching the binding (hard rule, issue #30).
 struct ShellSearchField: NSViewRepresentable {
     @Binding var text: String
+    /// Whether the field holds the cursor: the toolbar capsule shows it (the system focus ring is
+    /// a rectangle that ignores the capsule's shape).
+    @Binding var isFocused: Bool
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, isFocused: $isFocused) }
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = Field()
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
-        field.focusRingType = .exterior
+        field.focusRingType = .none
         field.font = .systemFont(ofSize: BeepbarStyle.TypeSize.body)
         // `.srch`: the magnifier is the capsule's own 14 pt icon, the placeholder is `--sec`.
         (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
@@ -498,20 +504,35 @@ struct ShellSearchField: NSViewRepresentable {
         field.toolTip = tr("Cerca in corsi, lezioni e file (⌘F)", "Search courses, lessons and files (⌘F)")
         field.setAccessibilityLabel(tr("Cerca", "Search"))
         field.delegate = context.coordinator
-        context.coordinator.field = field
+        let coordinator = context.coordinator
+        field.onFocusChange = { [weak coordinator] in coordinator?.setFocused($0) }
+        coordinator.field = field
         return field
     }
 
     func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.text = $text
+        context.coordinator.isFocused = $isFocused
         if field.stringValue != text { field.stringValue = text }
     }
 
     @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>
+        var isFocused: Binding<Bool>
         weak var field: NSSearchField?
 
-        init(text: Binding<String>) { self.text = text }
+        init(text: Binding<String>, isFocused: Binding<Bool>) {
+            self.text = text
+            self.isFocused = isFocused
+        }
+
+        func setFocused(_ value: Bool) {
+            // Never while SwiftUI is updating the view that triggered the change.
+            Task { @MainActor [weak self] in
+                guard let self, self.isFocused.wrappedValue != value else { return }
+                self.isFocused.wrappedValue = value
+            }
+        }
 
         nonisolated func controlTextDidChange(_ notification: Notification) {
             Task { @MainActor [weak self] in
@@ -526,10 +547,43 @@ struct ShellSearchField: NSViewRepresentable {
     /// system field clears itself (and reports it through `controlTextDidChange`); its own field
     /// editor adds the release, which is AppKit view state alone (the window's responder), no app
     /// state. Esc reaches the field editor, not the field, so the editor is the hook.
+    ///
+    /// The field takes the cursor only when the student asks for it: a click, or ⌘F through
+    /// `focus()`. AppKit's key view loop would otherwise hand it the cursor, placeholder selected,
+    /// as soon as the window opens.
     final class Field: NSSearchField {
         override class var cellClass: AnyClass? {
             get { Cell.self }
             set {}
+        }
+        var onFocusChange: (Bool) -> Void = { _ in }
+        private var focusRequested = false
+
+        override var acceptsFirstResponder: Bool { focusRequested && super.acceptsFirstResponder }
+
+        /// ⌘F: the explicit request.
+        @discardableResult func focus() -> Bool {
+            focusRequested = true
+            let taken = window?.makeFirstResponder(self) ?? false
+            if !taken { focusRequested = false }
+            return taken
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            focusRequested = true
+            super.mouseDown(with: event)
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            let became = super.becomeFirstResponder()
+            if became { onFocusChange(true) }
+            return became
+        }
+
+        override func textDidEndEditing(_ notification: Notification) {
+            super.textDidEndEditing(notification)
+            focusRequested = false
+            onFocusChange(false)
         }
     }
 

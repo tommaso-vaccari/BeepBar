@@ -184,37 +184,6 @@ extension ProbeHostedUI {
 
     // MARK: Regression
 
-    /// Principle 6 on the real Courses page: ten thousand progress events of a sync reach the page
-    /// through the progress store (D08), which only the progress line observes. The controller,
-    /// and so the page body, the status card and every course row, is published exactly as often
-    /// as by the same run with no event at all (its own begin and end), and the page body is not
-    /// evaluated more. Mutation: publish a controller property from `progressAccepted` (as a
-    /// progress counter would if it lived on the controller) and the burst publishes more than
-    /// the empty run. The shell's sidebar sits beside the page, and its body must not run more
-    /// for the burst either (it reads the same controller; progress lives in its own store).
-    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: HomeScreen/CourseLessonsScreen emit none of the HomePage/HomeCourseRow/CourseSectionsDerived/RecordingRow body probes this asserts on"), .timeLimit(.minutes(2))) func progressEventsDoNotRerenderTheCourseList() async throws {
-        let page = try await Hosted(.courses, scenario: "courses-100", withSidebar: true)
-        defer { page.close() }
-        try await page.loaded()
-        let empty = try await Self.measure(page) { _ in await UIFixtureProgressBurst.run(page.controller, events: 0) }
-        let burst = try await Self.measure(page) { _ in await UIFixtureProgressBurst.run(page.controller) }
-        #expect(page.controller.progressStore.mainActorEntries >= 1, "the burst never reached the progress path")
-        #expect(empty.controllerPublications > 0, "the empty run published nothing: the baseline would prove nothing")
-        #expect(burst.controllerPublications == empty.controllerPublications, "\(burst.controllerPublications) controller publications for the burst against \(empty.controllerPublications) for the same run without events")
-        #expect(burst.bodies["HomePage", default: 0] <= empty.bodies["HomePage", default: 0] + 1, "HomePage body ran \(burst.bodies["HomePage", default: 0]) times against \(empty.bodies["HomePage", default: 0])")
-        // The table's cells are plain values: a progress tick builds no cell body again.
-        #expect(burst.bodies["HomeCourseRow", default: 0] <= empty.bodies["HomeCourseRow", default: 0], "course cells rebuilt \(burst.bodies["HomeCourseRow", default: 0]) times for the burst against \(empty.bodies["HomeCourseRow", default: 0])")
-        #expect(empty.bodies["ShellSidebar", default: 0] > 0, "the sidebar never rendered: the comparison would prove nothing")
-        #expect(burst.bodies["ShellSidebar", default: 0] <= empty.bodies["ShellSidebar", default: 0] + 1, "ShellSidebar body ran \(burst.bodies["ShellSidebar", default: 0]) times against \(empty.bodies["ShellSidebar", default: 0])")
-        // The row models are derived once per input change (name, code line, status, folder): a
-        // progress tick changes none of them, so the burst derives no more than the empty run.
-        // The empty run's own count may be zero (the rows were derived before the window of this
-        // measurement and cached), so the check is `<=`, with the probe proven live below.
-        #expect(burst.bodies["CourseSectionsDerived", default: 0] <= empty.bodies["CourseSectionsDerived", default: 0], "course rows were derived \(burst.bodies["CourseSectionsDerived", default: 0]) times for the burst against \(empty.bodies["CourseSectionsDerived", default: 0])")
-        // The progress line's own store is what the burst moves.
-        #expect(burst.progressPublications > empty.progressPublications)
-    }
-
     // MARK: Opt-in benchmark
 
     nonisolated static var benchmarkEnabled: Bool { ProcessInfo.processInfo.environment["BEEPBAR_UI_PUBLICATION_BENCHMARK"] == "1" }

@@ -1325,8 +1325,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// the `--shell-preview` harness and the Xcode `#Preview`s of the boards (#337). Call it only on
     /// an isolated controller (`--ui-preview` or `init(testRootURL:)`): it sets state, saves nothing.
     func loadShellPreviewSample() {
-        courses = ShellPreview.courses
-        enabledCourseIDs = Set(ShellPreview.courses.prefix(5).map(\.id))
+        // The boards' sidebar: four synced courses and two not synced (no Quantum Physics). The
+        // menu panel harness sets its own five on top of this.
+        courses = ShellPreview.courses.filter { $0.id != 105 }
+        enabledCourseIDs = Set(courses.prefix(4).map(\.id))
         // The board's folders, «~/Documents/Polimi/NAML»: a path under the home folder that is only
         // written on screen, never created or read, so no machine path (a temporary folder) ends
         // up in a committed screenshot.

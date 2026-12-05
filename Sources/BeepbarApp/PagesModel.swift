@@ -412,14 +412,13 @@ enum ShellSubtitle {
         return parts.joined(separator: " · ")
     }
 
+    /// Novità's subtitle as the board writes it (`AppNews`): «9 dall'ultima sincronizzazione ·
+    /// 3 da risolvere». Each part only when it is not zero.
     nonisolated static func activity(changes: Int, pending: Int) -> String {
-        let lastSync = changes == 0 ? "" : tr(
-            "\(italianCount(changes, "modifica", "modifiche")) nell’ultima sincronizzazione",
-            "\(englishCount(changes, "change", "changes")) in the last sync"
-        )
+        let lastSync = changes == 0 ? "" : tr("\(changes) dall’ultima sincronizzazione", "\(changes) since the last sync")
         guard pending > 0 else { return lastSync }
-        let toResolve = tr("\(pending) da risolvere", "\(englishCount(pending, "to resolve", "to resolve"))")
-        return lastSync.isEmpty ? toResolve : "\(toResolve) · \(lastSync)"
+        let toResolve = tr("\(pending) da risolvere", "\(pending) to resolve")
+        return lastSync.isEmpty ? toResolve : "\(lastSync) · \(toResolve)"
     }
 }
 

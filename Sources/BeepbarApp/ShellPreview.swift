@@ -8,7 +8,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --shell-preview [--gallery-scheme=dark]
 //       [--sync-state=ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup]
-//       [--page=home|watchlist|news|course|unsynced|onboarding-host] [--context-menu-at=x,y [--menu-snapshot=path.png]] [--language=it|en] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
+//       [--page=home|watchlist|news|course|unsynced|onboarding-host] [--course=101..107 (with --page=course)] [--unsync[=104]] [--organize=1..4] [--materials-state=normal|quicklook|rename|context|trash|new|mine|excluded|empty] [--context-menu-at=x,y [--menu-snapshot=path.png]] [--language=it|en] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
 //
 // Each window prints `shell-preview-window <number>` on stderr for `screencapture -l`.
 
@@ -24,16 +24,23 @@ import BeepbarCore
         ("Economia e organizzazione aziendale", 107),
     ].map { RemoteCourseSummary(id: $0.1, shortName: String($0.1), displayName: $0.0, isVisible: true, startDate: nil, endDate: nil) }
 
+    /// The board's last sync: Novità «9 dall'ultima sincronizzazione» (NAML 4 new + 1 updated, AMSC 2,
+    /// NMPDE 2), the sidebar's blue badges 4 · 2 · 2, Home's «5 file nuovi». Sample data only.
     static var lastSync: SyncCompletionSummary {
         let calendar = Calendar.current
         let at = calendar.date(bySettingHour: 10, minute: 42, second: 0, of: Date()) ?? Date()
-        func count(_ id: Int64, _ added: Int, _ updated: Int) -> CourseSyncCount {
+        func count(_ id: Int64, added: Int, updated: Int = 0) -> CourseSyncCount {
             CourseSyncCount(courseID: id, courseFolder: courses.first { $0.id == id }?.displayName ?? "", added: added, updated: updated,
-                            items: (0..<added).map { SyncedItem(id: "a\(id)-\($0)", name: "Lecture \($0 + 1).pdf", kind: .added) })
+                            items: (0..<added).map { SyncedItem(id: "a\(id)-\($0)", name: "Lecture \($0 + 1).pdf", kind: .added) }
+                                + (0..<updated).map { SyncedItem(id: "u\(id)-\($0)", name: "Exam \($0 + 1).pdf", kind: .updated) })
         }
-        return SyncCompletionSummary(completedAt: at, added: 6, updated: 1, unchanged: 140, preservedLocal: 0, conflicts: 0, failures: 0,
-                                     perCourse: [count(101, 3, 1), count(103, 2, 0), count(105, 1, 0)])
+        return SyncCompletionSummary(completedAt: at, added: 5, updated: 1, unchanged: 140, preservedLocal: 0, conflicts: 0, failures: 0,
+                                     perCourse: [count(101, added: 4, updated: 1), count(102, added: 2), count(104, added: 2)])
     }
+
+    /// `true` while the screenshot harness runs, so sample-only counts (the sidebar's Watchlist «5»)
+    /// can stand in for what the isolated controller has no data for.
+    static var isRunning: Bool { arguments.contains("--shell-preview") }
 
     /// The board's three files to resolve (Novità's amber «3»): files Moodle no longer lists, which
     /// the user had edited. Shown only; nothing in the harness acts on them by itself.
@@ -53,6 +60,12 @@ import BeepbarCore
 
     private static func value(_ name: String) -> String? {
         arguments.first { $0.hasPrefix("--\(name)=") }.map { String($0.dropFirst(name.count + 3)) }
+    }
+
+    /// `--unsync` or `--unsync=<id>`: the course whose «Non sincronizzare più» alert opens (NMPDE, 104, by default).
+    private static var unsyncID: Int64? {
+        if let id = value("unsync").flatMap(Int64.init) { return id }
+        return arguments.contains("--unsync") ? 104 : nil
     }
 
     /// Shows the requested preview; `false` without `--shell-preview`.
@@ -86,7 +99,7 @@ import BeepbarCore
         let page: ShellPage = switch value("page") {
         case "watchlist": .watchlist
         case "news": .news
-        case "course": .course(101)
+        case "course": .course(value("course").flatMap(Int64.init) ?? 101)
         case "unsynced": .unsynced
         default: .home
         }
@@ -96,7 +109,8 @@ import BeepbarCore
         controller.router.previewSyncState = value("sync-state").flatMap(ShellSyncState.init(rawValue:))
         if arguments.contains("--shortcuts") { controller.router.showsShortcuts = true }
         if let step = value("organize").flatMap(Int.init) { controller.router.showOrganizeForPreview(organizeFlow(step: step)) }
-        if arguments.contains("--unsync") { controller.router.unsyncingCourseID = 104 }
+        // `--unsync[=id]` (default NMPDE, AppUnsync) and `--rename[=id]` open the in-window alerts.
+        if let id = unsyncID { controller.router.unsyncingCourseID = id }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             if let window = NSApp.windows.first(where: { $0 is ConfigurationWindow }) {

@@ -40,3 +40,9 @@ struct CourseRecordings: View {
     let refresh: () -> Void
     var body: some View { EmptyView() }
 }
+
+extension StatusItemController {
+    /// The NSMenu the status item used to show; the click now opens `MenuPanelController`. No-ops.
+    nonisolated static func build(from snapshot: MenuBarSnapshot, into menu: NSMenu, target: StatusItemController?) {}
+    nonisolated static func addRecordingItems(from snapshot: MenuBarSnapshot, to menu: NSMenu, target: StatusItemController?) {}
+}

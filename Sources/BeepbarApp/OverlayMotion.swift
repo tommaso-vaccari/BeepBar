@@ -527,6 +527,12 @@ private struct ContextDropdown: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(RightClickCatcher { point = $0 })
+            .accessibilityActions {
+                ForEach(items().filter { !$0.disabled }) { item in
+                    Button(item.checked == true ? tr("\(item.title), selezionato", "\(item.title), selected") : item.title,
+                           action: item.action)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 if let location = point {
                     Color.clear.frame(width: 0, height: 0)

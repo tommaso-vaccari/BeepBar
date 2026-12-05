@@ -52,8 +52,17 @@ struct HomeScreen: View {
 
     var body: some View {
         HomeContent(authentication: authentication, recordings: authentication.recordings, watchProgress: authentication.recordings.watchProgress,
-                    open: open, addLesson: addLesson, source: resolvedSource)
+                    open: open, addLesson: addLesson, source: resolvedSource, usesLiveSource: usesLiveSource)
             .environment(\.courseArtworkCache, authentication.courseArtwork)
+    }
+
+    private var usesLiveSource: Bool {
+        guard source == nil else { return false }
+#if DEBUG
+        return HomeSample.active == nil
+#else
+        return true
+#endif
     }
 }
 
@@ -146,6 +155,7 @@ private struct HomeContent: View {
     let open: (ShellRoute) -> Void
     let addLesson: (() -> Void)?
     let source: HomeSource
+    let usesLiveSource: Bool
     @StateObject private var marks: HomeMarkCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revision = 0
@@ -160,6 +170,7 @@ private struct HomeContent: View {
         let language: String
     }
     @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
+    @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     private var model: HomeModel {
 #if DEBUG
         if HomeSample.active != nil { return HomeModel.make(courses: source.courses(), toResolve: source.toResolve()) }
@@ -172,13 +183,14 @@ private struct HomeContent: View {
     }
 
     init(authentication: WeBeepAuthenticationController, recordings: RecordingsController, watchProgress: RecordingsWatchProgressModel,
-         open: @escaping (ShellRoute) -> Void, addLesson: (() -> Void)?, source: HomeSource) {
+         open: @escaping (ShellRoute) -> Void, addLesson: (() -> Void)?, source: HomeSource, usesLiveSource: Bool) {
         self.authentication = authentication
         self.recordings = recordings
         self.watchProgress = watchProgress
         self.open = open
         self.addLesson = addLesson
         self.source = source
+        self.usesLiveSource = usesLiveSource
         _marks = StateObject(wrappedValue: HomeMarkCoordinator(setDone: source.setDone, entry: source.entry, restore: source.restore, scope: source.scope))
     }
 
@@ -210,6 +222,16 @@ private struct HomeContent: View {
         .onReceive(recordings.$manualLessons) { _ in revision &+= 1 }
         .onReceive(recordings.$isEnabled) { _ in revision &+= 1 }
         .onReceive(recordings.$access) { _ in revision &+= 1 }
+        .onAppear {
+            guard usesLiveSource else { return }
+            recordings.pageAppeared()
+            refreshLessons()
+        }
+        .onDisappear { if usesLiveSource { recordings.pageDisappeared() } }
+        .onChange(of: lessonKeys) { refreshLessons() }
+        .onChange(of: recordings.isEnabled) { refreshLessons() }
+        .onChange(of: recordings.access) { refreshLessons() }
+        .onChange(of: source.scope()) { refreshLessons() }
         .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
         .overlay(alignment: .bottom) {
             // `.toast`: rises with `toast-a`/`toast-b` and leaves with `toast-out` (`HeldPresence` keeps
@@ -237,6 +259,15 @@ private struct HomeContent: View {
                 Button("") { undo() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
             }
         }
+    }
+
+    private var lessonKeys: [RecmanCourseKey] {
+        sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs), compute: RecmanCourseSidebar.init).keys
+    }
+
+    private func refreshLessons() {
+        guard usesLiveSource else { return }
+        recordings.refresh(lessonKeys, selected: nil)
     }
 
     /// «Annulla» and ⌘Z. The restore is asynchronous (it waits for the tick's own save), so the

@@ -1386,6 +1386,7 @@ struct RecordingsListing: Equatable {
         let onPage = Set(keys + [selected].compactMap { $0 })
         if listings.pinnedKeys != onPage { listings.pin(onPage) }
         guard access == .ready else { return }
+        startInitialSessionCheckIfDue()
         // The initial check enqueues these keys itself once it knows a session exists.
         guard initialSessionCheck == nil else { return }
         enqueue(keys, selected: selected, force: force)

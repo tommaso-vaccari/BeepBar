@@ -9,6 +9,45 @@ extension ProbeHostedUI {
 /// The real Courses page hosted offscreen on a plain test controller (three synthetic courses,
 /// course 1 enabled, as the controller starts), looking at what the user could touch or see.
 @MainActor struct CoursesPageTests {
+    @Test(.timeLimit(.minutes(2))) func homeLoadsLessonsWhenCourseKeysArrive() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("HomeListings-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaults = WeBeepAuthenticationController.throwawayDefaults()
+        defaults.set(true, forKey: RecordingsController.enabledKey)
+        let store = RecordingsSessionStore { root }
+        try store.save(RecmanSessionCodec.encode([FakeRecmanBrowser.cookie("SSO_LOGIN")], ownerUserID: 1, now: Date()))
+        let browser = FakeRecmanBrowser()
+        let key = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
+        let lesson = RecmanRecording(id: "home-lesson", courseCode: key.courseCode, academicYear: key.academicYear,
+            title: "Home lesson", recordedAt: Date(), kind: "Lezione", duration: "90 min", size: nil,
+            previewURL: URL(string: "https://example.com/lesson")!)
+        browser.listResults[key.courseCode] = .success([lesson])
+        let controller = WeBeepAuthenticationController(testRootURL: root, defaults: defaults, recordingsStore: store, recordingsBrowser: { browser })
+        controller.setPreviewAccountName("Test")
+        let host = NSHostingView(rootView: HomeScreen(authentication: controller, open: { _ in }))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        #expect(browser.listCalls.isEmpty)
+        let name = "058167 - NUMERICAL LINEAR ALGEBRA [2026-27]"
+        controller.setCoursesForTesting([RemoteCourseSummary(id: 1, shortName: name, displayName: name, isVisible: true, startDate: nil, endDate: nil)])
+        for _ in 0..<250 {
+            host.layoutSubtreeIfNeeded()
+            if controller.recordings.listing(for: key)?.recordings != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(controller.recordings.listing(for: key)?.recordings?.map(\.id) == [lesson.id])
+        #expect(HomeLive.courses(controller).first?.lessons.map(\.title) == [lesson.title])
+        #expect(browser.listCalls == [key.courseCode])
+        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        #expect(browser.listCalls == [key.courseCode])
+    }
+
     @MainActor private final class Hosted {
         let controller: WeBeepAuthenticationController
         let host: NSHostingView<HomePage>

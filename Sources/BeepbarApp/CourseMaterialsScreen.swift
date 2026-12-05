@@ -8,7 +8,7 @@ import BeepbarCore
 /// current account/root and checks it with FileStore, as openActivityItem does. Never append an
 /// unvalidated display path to a root URL. Live sources contain only memory snapshots (#348).
 @MainActor struct CourseMaterialsSource {
-    let files: [CourseMaterialsFile]
+    var files: [CourseMaterialsFile]
     var syncedAt: Date?
     var hueIndex = 0
     var isPreviewFixture = false

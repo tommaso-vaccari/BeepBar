@@ -65,6 +65,15 @@ struct BeepbarShellView: View {
             .onGeometryChange(for: Bool.self) { CourseScreen.usesCompactLayout(windowWidth: $0.size.width) } action: {
                 compactCourseLayout = $0
             }
+            // The sidebar button next to the traffic lights, over both columns, so it stays where
+            // it is when the sidebar hides (⌃⌘S and the Vista menu do the same).
+            .overlay(alignment: .topLeading) {
+                ToolbarButton(systemImage: "sidebar.left", accessibilityLabel: tr("Mostra/Nascondi barra laterale (⌃⌘S)", "Show/Hide Sidebar (⌃⌘S)"),
+                              isOn: false) { perform(.toggleSidebar) }
+                    .padding(.leading, ShellTitleBarMetrics.sidebarButtonLeading)
+                    .padding(.top, ShellTitleBarMetrics.lightsCentreY - ShellTitleBarMetrics.sidebarButtonSize / 2)
+                    .ignoresSafeArea()
+            }
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
                 ShellWindowBackground(reportingSizeTo: windowSize)
@@ -204,7 +213,7 @@ struct BeepbarShellView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .modifier(ComponentMaterialsOverlayHost(scope: .page))
-        .navigationTitle(ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false))
+        .background { WindowPageTitle(title: ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false)).frame(width: 0, height: 0) }
         .modifier(ShellSubtitleModifier(subtitle: subtitle))
     }
 
@@ -239,10 +248,13 @@ struct BeepbarShellView: View {
     }
 
     @ViewBuilder private func liveLecture(_ route: LectureRoute) -> some View {
-        LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
-                      open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
-                      video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
-                      materials: { EmptyView() })
+        LectureMaterialsHost(authentication: authentication, route: route) { showsMaterials, source in
+            LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
+                          open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
+                          video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
+                          materials: { if let source { CourseMaterialsContent(source: source, router: router).id(source.identity) } },
+                          showsMaterials: showsMaterials)
+        }
     }
 
     /// Row actions enter the shell before starting today's playback flow. Neither the route
@@ -306,7 +318,7 @@ struct BeepbarShellView: View {
     private var titleBar: some View {
         let presentation = presentation
         return HStack(spacing: ShellTitleBarMetrics.gap) {
-            if router.columnVisibility == .detailOnly { Color.clear.frame(width: ShellTitleBarMetrics.lightsClearance - ShellTitleBarMetrics.padding.leading) }
+            if router.columnVisibility == .detailOnly { Color.clear.frame(width: ShellTitleBarMetrics.sidebarHiddenClearance - ShellTitleBarMetrics.padding.leading) }
             ShellCap {
                 ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Indietro (⌘[)", "Back (⌘[)"), iconSize: 11, iconWeight: .semibold) { perform(.back) }
                     .disabled(!router.canGoBack)
@@ -414,6 +426,9 @@ struct BeepbarShellView: View {
                 let synced = syncedIDs, recordingsOn = showsRecordings
                 router.back { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn, lectureOwner: recordings.manualLessonOwner) == $0 }
             }
+        case .toggleSidebar:
+            guard MenuCommandPolicy.isEnabled(command, in: context) else { return }
+            router.toggleSidebar()
         default:
             Task { @MainActor in ShellCommandCenter.shared.perform(command) }
         }
@@ -443,8 +458,6 @@ struct BeepbarShellView: View {
                         .disabled(!item.isEnabled)
                 }
             }
-            Button(tr("Mostra/Nascondi barra laterale", "Show/Hide Sidebar")) { router.toggleSidebar() }
-                .keyboardShortcut("s", modifiers: [.control, .command])
         }
         .frame(width: 0, height: 0)
         .opacity(0)

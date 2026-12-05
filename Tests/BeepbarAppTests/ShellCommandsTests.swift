@@ -220,7 +220,7 @@ struct ShellCommandsTests {
         #expect(rows.first { $0.commands == [.zoomIn, .zoomOut] }?.keys == ["⌘", "+", "−"])
         #expect(rows.first { $0.commands == [.shortcuts] }?.keys == ["⌘", "/"])
         let onSheet = Set(rows.flatMap(\.commands))
-        let menuOnly: Set<ShellCommand> = [.quit, .closeWindow, .showInFinder, .nextLesson, .copyLessonLink, .openWithDefaultApp, .selectAllToWatch]
+        let menuOnly: Set<ShellCommand> = [.quit, .toggleSidebar, .closeWindow, .showInFinder, .nextLesson, .copyLessonLink, .openWithDefaultApp, .selectAllToWatch]
         for command in ShellCommand.fixed where command.shortcut?.bindsInMenu == true {
             #expect(onSheet.contains(command) || menuOnly.contains(command), "\(command) has a ⌘ key but is not on the sheet")
         }

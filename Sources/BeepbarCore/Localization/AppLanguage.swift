@@ -70,6 +70,11 @@ public struct BilingualText: Equatable, Sendable {
     }
 
     public var text: String { tr(italian, english) }
+
+    /// Resolve a stored message without changing the process-wide UI language.
+    public func text(for language: AppLanguage) -> String {
+        language == .italian ? italian : english
+    }
 }
 
 /// Picks the variant for `AppLanguage.current`. Both are written at the call site so every phrase

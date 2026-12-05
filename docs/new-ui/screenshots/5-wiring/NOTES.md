@@ -1,5 +1,62 @@
 # Wave 5 Materials wiring — #348
 
+## Review-finding follow-up (2026-12-05)
+
+Level 1, local edits on `feature/new-ui-sync-wiring`, base/unchanged HEAD
+`1e213c69b28bfa2ce16e62143485edfb55c54e6f`. This section supersedes the older
+app-only ownership, cancellation and relaunch-only retry notes below. Issue #348
+now hands Core ownership to this side; #362 is merged into `feature/new-ui`
+(`0d807af77335c1ce42f6a0158f2a310016d48741`). Scope is the five review findings,
+with minimal Core changes; the organizer in #364 remains separate.
+
+- `SyncDatabase.forgetAllExclusions()` atomically clears exclusions across every
+  root on retirement or acceptance of a different/unknown owner. Files, root
+  registrations, scopes and baselines remain. This prevents X's exclusions on A
+  returning after X selects B, signs out there, and Y re-picks A.
+- Listings retain a coherent lease, now identified as `listingMaterials`.
+  SyncCoordinator waits specifically for that lease; other busy operations keep
+  their previous behavior. Cancellation stops the wait. No half-done move can
+  be listed; listings still do not hash file contents.
+- Page disappearance/window closure clears the post-sync subscription and
+  invalidates pending reads. Queued refreshes recheck visibility. Action completion
+  cannot re-subscribe a hidden page.
+- The page's actions owner cancels mutations only on disappearance. Selection,
+  sorting and row invalidation preserve a queued action. A completed Core action
+  retains Undo despite caller cancellation; root/account epochs still reject it.
+- Retryable cleanup coalesces callers and retains the actual operation after
+  failure. A later sync retries it (including owner-record persistence); the
+  current failed run reports a specific BilingualText reason. Repositories share
+  the same retryable barrier. No disk/database work was added to the main actor.
+- `LocalFileActionError.bilingualMessage` and `BilingualText.text(for:)` expose
+  both translations without mutating process-global AppLanguage.current.
+
+Regression coverage added/updated (all unexecuted):
+
+| Test | Proves |
+| --- | --- |
+| `forgetAllExclusionsRetiresEveryRootOnly` | Every root and pending Trash entry is retired, retries are safe, other records and bytes survive |
+| `retiredAccountForgetsPreviouslySelectedRoot` | Real A → B → sign-out/account switch → Y → existing A adoption cannot inherit X's exclusions |
+| `syncStartedDuringListingWaits` | Both real manual/automatic sync entry paths wait for a suspended listing and finish |
+| `syncWaitsForListingAndCanCancel` | Gate wait cancellation does not execute sync; unrelated mutations remain busy |
+| `disappearedPageDoesNotRefreshAfterSync` | Page exit and window closure stop post-sync reads; explicit re-entry still refreshes |
+| `rowRefreshDoesNotCancelWaitingTrash` | The actual hosted source.files onChange preserves queued Trash and its Undo |
+| `cancelledPageRetainsCompletedActionUndo` | Cancellation after commit retains usable Undo and restores original bytes |
+| `nextSyncRetriesFailedMaterialsCleanup` | A real atomic owner-record write fails; both sync paths show the localized reason, retry and persist ownership without reconstruction |
+| `failuresRemainLocalizableAndDoNotMutate` | The stored invalid-name and generic failures resolve to both languages without changing global language or bytes |
+| `taskRefreshesRequestedCourseOnEntry` | Hosting the actual screen invokes its .task refresh and onDisappear stops subsequent sync refreshes |
+
+No builds, tests, mutations, app launches, commits, pushes or CHANGELOG edits
+were performed in this follow-up. Regression tests are designed to fail without
+these fixes; failure-before-fix and passing results are not claimed. Source diff
+and whitespace inspection only. IT/EN specs describe the matching unreleased
+behavior. Independent senior source review found no P0/P1 in the fixes. Its P2 comments
+were addressed: isolate the sync/listing test from account binding, exercise
+actual hosted row onChange, and describe exclusion journals accurately. No extra
+review round was added. Runtime verification and required level-1 mutation checks
+remain for the integrating session before delivery. No new PR
+or GitHub comment was created (edit-only authorization).
+
+
 Level 1, app-only, local edits on `feature/new-ui-sync-wiring`. Started from
 `5a97c9cd07bd7aa5f038425a11d16c1812cea73d` (brief-only commit on the supplied
 `3adca38` integration base). No commits, pushes, builds, tests, app launches,
@@ -66,7 +123,7 @@ it never calls the system Trash or changes AppLanguage.current.
 | `downloadAgainRefreshesExcludedList` | Removes exclusion and obsolete Trash Undo immediately; no immediate download or Trash restoration |
 | `accountAndSignOutForgetExclusions` | Both actual account observer and sign-out clear records/list and remove persisted exclusion rows |
 | `staleActionRejected` | A completed rename held before publication cannot publish Undo/list/errors after root or account change |
-| `cancelledPageRejectsCompletedAction` | Page cancellation rejects an already completed action's publication |
+| `cancelledPageRetainsCompletedActionUndo` | Updated by the follow-up above: completed Core actions keep usable Undo after page cancellation |
 | `staleReadRejected` | A completed read held before publication cannot repopulate a retired root |
 | `actionWaitsForSyncGate` | Controller's sync lease blocks rename and leaves disk unchanged until released |
 | `failuresRemainLocalizableAndDoNotMutate` | Invalid input cannot mutate; typed Core errors remain resolvable through tr; generic errors retain bilingual text |

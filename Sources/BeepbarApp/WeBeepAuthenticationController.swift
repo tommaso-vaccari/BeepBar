@@ -816,7 +816,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var courseMaterialsUndo: [CourseMaterialsUndo] = []
     @Published private(set) var courseMaterialsUpdates: [ExcludedUpdate] = []
     private var courseMaterialsRepository: CourseMaterialsRepository?
-    private var courseMaterialsCleanup: Task<Void, Error>?
+    private var courseMaterialsCleanup: CourseMaterialsCleanup?
     private var courseMaterialsAcceptedAccountStore: CourseMaterialsAcceptedAccountStore?
     private var courseMaterialsWorker: Task<CourseMaterialsUndo?, Error>?
     private var courseMaterialsRead: Task<[Int64: [CourseMaterialsFile]], Error>?
@@ -954,13 +954,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         resetCourseMaterials(forgetExclusions: false)
         materialsFileStoreForTesting = store
     }
-    func waitForMaterialsCleanupForTesting() async throws { try await courseMaterialsCleanup?.value }
+    func waitForMaterialsCleanupForTesting() async throws { try await courseMaterialsCleanup?.run() }
     func saveMaterialsCredentialForTesting(_ token: String, accountID: Int) async throws {
         try await saveValidatedMaterialsCredential(token, accountID: accountID)
     }
     func failMaterialsCleanupForTesting() {
-        courseMaterialsCleanup = Task { throw SyncDatabaseError.execution }
+        courseMaterialsCleanup = CourseMaterialsCleanup { throw SyncDatabaseError.execution }
     }
+    func makeMaterialsRepositoryForTesting() -> CourseMaterialsRepository? { materialsRepository() }
+
     func setMaterialsAccountForTesting(_ userID: Int) {
         siteInfo = WeBeepSiteInfo(userID: userID, siteURL: selectedSite.baseURL, availableFunctions: [])
     }
@@ -2425,6 +2427,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         isWindowOpen = false
         isPreparingCourseList = false
         stopWatchingForNetworkReturn()
+        courseMaterialsPageDisappeared()
     }
 
     func setLanguage(_ newLanguage: AppLanguage) {
@@ -2496,8 +2499,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseMaterialsCourseID = nil
         courseMaterialsFiles = [:]; courseMaterialsUndo = []; courseMaterialsUpdates = []
         courseMaterialsProblem = nil; courseMaterialsBusy = false; courseMaterialsReadFailed = false
-        if forgetExclusions, let database, let rootID {
-            courseMaterialsCleanup = CourseMaterialsRepository.forget(database: database, rootID: rootID,
+        if forgetExclusions, let database {
+            courseMaterialsCleanup = CourseMaterialsRepository.forget(database: database,
                 gate: operationGate, after: courseMaterialsCleanup)
         }
     }
@@ -2522,7 +2525,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// competing for the gate. Sharing the gate alone does not order two waiting consumers.
     private func awaitMaterialsCleanup() async throws {
         let identity = courseMaterialsIdentity
-        try await courseMaterialsCleanup?.value
+        do { try await courseMaterialsCleanup?.run() }
+        catch { throw CourseMaterialsCleanupError() }
         try Task.checkCancellation()
         guard identity == courseMaterialsIdentity else { throw CancellationError() }
     }
@@ -2561,14 +2565,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let siteID = selectedSite.id
         let previous = courseMaterialsCleanup
         let database = self.database
-        let rootID = self.rootID
         let gate = operationGate
-        courseMaterialsCleanup = Task {
-            try await previous?.value
+        courseMaterialsCleanup = CourseMaterialsCleanup {
+            try await previous?.run()
             let owner = try await store.account(siteID: siteID)
-            if owner != accountID, let database, let rootID {
+            if owner != accountID, let database {
                 try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
-                    try await database.forgetExclusions(rootID: rootID)
+                    try await database.forgetAllExclusions()
                 }
             }
             try await store.save(accountID: accountID, siteID: siteID)
@@ -2621,12 +2624,22 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    /// Only the page on screen subscribes to post-sync folder reads. Invalidate an in-flight
+    /// read too, so its completion cannot restore the subscription after disappearance.
+    func courseMaterialsPageDisappeared(courseID: Int64? = nil) {
+        guard courseID == nil || courseMaterialsCourseID == courseID else { return }
+        courseMaterialsCourseID = nil
+        courseMaterialsRead?.cancel(); courseMaterialsRead = nil
+        courseMaterialsReadID = UUID()
+    }
+
     private func requestCourseMaterialsRefresh() {
         // Refresh a known listing only; background sync never scans a page nobody opened.
         guard !isTerminating, courseMaterialsRepository != nil, let courseID = courseMaterialsCourseID else { return }
         let identity = courseMaterialsIdentity
         Task { [weak self] in
-            guard let self, !self.isTerminating, self.courseMaterialsIdentity == identity else { return }
+            guard let self, !self.isTerminating, self.courseMaterialsIdentity == identity,
+                  self.courseMaterialsCourseID == courseID else { return }
             await self.refreshCourseMaterials(courseID: courseID)
         }
     }
@@ -2651,7 +2664,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             #if DEBUG
             await beforeMaterialsPublicationForTesting?()
             #endif
-            guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
+            // Core has committed. Page cancellation must not discard the only Undo record;
+            // account/root retirement still rejects results belonging to another identity.
+            guard courseMaterialsIdentity == identity else { return }
             if case .undo = command { _ = courseMaterialsUndo.popLast() }
             if let undo { courseMaterialsUndo.append(undo) }
             if case .downloadAgain(let id) = command {
@@ -2667,7 +2682,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
         // Even a refused action may have settled a recovery journal before failing.
-        await refreshCourseMaterials()
+        if let courseID = courseMaterialsCourseID { await refreshCourseMaterials(courseID: courseID) }
     }
 
     /// A click on a file in Attività (`showInFinder` for the context menu's "Mostra nel Finder").
@@ -2904,6 +2919,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.recordRunEnd(operationID, .credentialUnavailable)
                 await self.handleCredentialStorageError(error)
                 self.endOperation(operationID)
+            } catch is CourseMaterialsCleanupError {
+                await self?.failedSync(operationID, error: nil, automatic: false, materialsCleanupFailed: true)
             } catch is RootOperationGateError {
                 self?.busySync(operationID)
             } catch let error as RemoteMoveRecoveryError {
@@ -4153,6 +4170,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.recordRunEnd(operationID, .credentialUnavailable)
                 await self.handleCredentialStorageError(error)
                 self.endOperation(operationID)
+            } catch is CourseMaterialsCleanupError {
+                await self?.failedSync(operationID, error: nil, automatic: true, materialsCleanupFailed: true)
             } catch is RootOperationGateError {
                 self?.deferredAutomaticSync(operationID)
             } catch let error as RemoteMoveRecoveryError {
@@ -4611,7 +4630,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     ///
     /// `pendingFolderRename`: the run refused because a course-folder rename is unfinished
     /// (`PendingCourseFolderRenameError`, #183); the retry action recovers it before more work.
-    private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, automatic: Bool, unreadableMove: RelativePath? = nil, pendingFolderRename: Bool = false) async {
+    private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, automatic: Bool, unreadableMove: RelativePath? = nil, pendingFolderRename: Bool = false, materialsCleanupFailed: Bool = false) async {
         guard currentOperation(operationID) else { return }
         recordRunEnd(operationID, error.map(MaterialsRunEnd.serviceFailure) ?? .localFailure)
         BeepbarLog.sync.error("Synchronization failed automatic=\(automatic, privacy: .public) errorType=\(error.map { String(reflecting: type(of: $0)) } ?? (unreadableMove != nil ? "unreadableMove" : pendingFolderRename ? "pendingFolderRename" : "unknown"), privacy: .public)")
@@ -4625,6 +4644,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 recoveryBlocked = true
                 setSyncState(.recoveryBlocked)
             }
+            else if materialsCleanupFailed { setSyncState(.failed(.local(CourseMaterialsCleanupError.message))) }
             else { setSyncState(.failed(.partialSync)) }
             issue = automatic ? .partialSync : nil
         }

@@ -162,7 +162,7 @@ A `trashing` row found at start: if the file (same identity) is still in its pla
 
 ### 3.1 Which week a file belongs to
 
-- **Date of the file**: the day the teacher published it on Moodle (Moodle's `timecreated`). If Moodle does not give it (missing, zero, in the future, or before the year 2000), the last-modified date as BeepBar first saw it; if that is missing too, the day BeepBar first saw the file. A later update never counts: an updated file stays in its week.
+- **Date of the file**: **[unreleased]** The date is the day the teacher published the file on Moodle (`timecreated`). If it is missing, zero, in the future or before 2000, BeepBar uses the last-modified date Moodle reports when the file gets its week (from 2000 onwards, allowing up to one day ahead of that moment). If that date is unusable too, it uses the day BeepBar first saw the file, saved in `remote_observations.first_seen_at`, even if Organize happens later. Sightings are saved in every layout. For files with no saved sighting from an older version, the first listing with this version establishes that day; their earlier first-seen day cannot be reconstructed. Stored weeks are never rewritten.
 - **Week**: from Monday to Sunday, in the Mac's (or PC's) time zone at the moment the file gets its week. Then it is fixed and stored: a time zone change, a language change or an app update moves nothing.
 - **Folder name**: the Monday's date first, then the mockup's name: «2025-10-06 · Settimana del 6 ott», so that the Finder and Explorer, which sort by name, list weeks in order (an approved difference from the mockup). The name part is in the app's language when the folder is created; a later language change does not rename it. A week's folder is found by its week, not by its name, so renaming it in the Finder is recognized (1.2).
 - **Inside the week**: a single-file resource directly; the files of a Moodle folder in a subfolder with the module's name and their sub-paths. Names already taken get a number.
@@ -194,6 +194,7 @@ A `trashing` row found at start: if the file (same identity) is still in its pla
 | Update | In its place, with the usual rules |
 | Moodle moves the section or module | Nothing moves: in «Per settimana» the folder does not depend on it. The new placement is recorded, so «Come su WeBeep» uses Moodle's current structure |
 | Moodle renames a single-file resource | The name follows, unless it has your name (1.3) |
+| Moodle renames a folder module | **[unreleased]** Its files move into the subfolder with the new module name inside each file's stored week, keeping their sub-paths. Files in *your place* stay there; files with *your name* keep it. The usual move and conflict rules apply (4.1); no week changes |
 | Uploaded again with the same contents (4.2) | It stays where your copy is, even if the new copy's date falls in another week |
 | Removed from Moodle | As in 4.3 |
 | «Scarica di nuovo» of an excluded file | Into its week's folder |
@@ -204,10 +205,11 @@ A `trashing` row found at start: if the file (same identity) is still in its pla
 
 - `sync_scopes.layout` (`webeep` | `module` | `week`, default `webeep`).
 - `items.week_start` (the Monday, ISO date), fixed when the file first gets a week.
-- `remote_observations.created_at` (Moodle's `timecreated`): today the API client reads only `timemodified`, so it must also decode `timecreated`.
+- **[unreleased]** The API client decodes Moodle's `timecreated` into `RemoteFileCandidate.createdAt`; it is not stored in `remote_observations`. The current listing supplies publication and last-modified dates at week assignment.
+- **[unreleased]** `remote_observations.first_seen_at`, keyed by root and remote id: recorded on the first listing in any layout, including Organize previews, and never replaced by later sightings. Used only after the publication and last-modified fallbacks described in 3.1.
 - New table `week_folders` (`root_id`, `course_id`, `week_start`, `folder_name`): every week's name is decided once.
 - Moves journaled like `pending_module_moves` / `pending_module_move_files` (with the source's identity), with the same recovery.
-- `RemoteMovePolicy` and `LocalPathPolicy.destination` take the course's layout as input; under `week` the folder does not depend on section or module, so a move is possible only for a renamed single-file resource.
+- **[unreleased]** `RemoteMovePolicy` and `LocalPathPolicy.destination` use the stored week folder. Under `week`, section and module position do not affect the destination, but a folder module's name still does: renaming it moves its files into the renamed subfolder inside their stored weeks, preserving sub-paths and user names; user-placed files stay put. Renaming a single-file resource also follows the usual rules. No stored week is rewritten (#369).
 - An older version keeps tracking the files at their week places (baseline paths); the new files it downloads go to Moodle's structure and stay there when the new version returns (guarantee 4).
 
 ---

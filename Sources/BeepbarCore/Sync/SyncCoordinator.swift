@@ -146,13 +146,14 @@ public actor SyncCoordinator {
         let weekCourses = Set(try await database.scopes(rootID: rootID).filter { $0.layout == .week }.map(\.courseID))
         guard !weekCourses.isEmpty else { return ([:], [:]) }
         let stored = try await database.weekStarts(rootID: rootID)
+        let firstSeen = try await database.firstSeenDates(rootID: rootID)
         let now = Date()
         var byID: [String: String] = [:]
         var newWeeks: [String: String] = [:]
         for courseID in weekCourses.sorted() {
             var weekOf: [String: String] = [:]
             for (_, files) in fetched { for file in files where file.courseID == courseID {
-                let week = stored[file.id] ?? WeekLayout.weekStart(of: WeekLayout.date(of: file, firstSeen: now))
+                let week = stored[file.id] ?? WeekLayout.weekStart(of: WeekLayout.date(of: file, firstSeen: firstSeen[file.id] ?? now, now: now))
                 weekOf[file.id] = week
                 if stored[file.id] == nil { newWeeks[file.id] = week }
             } }
@@ -332,6 +333,7 @@ public actor SyncCoordinator {
                 switch result {
                 case .success(let contents):
                     let files = contents.sections.flatMap(\.modules).flatMap(\.files)
+                    try await database.recordFirstObservations(rootID: rootID, files: files)
                     fetched.append((index, files.filter(\.isSupported)))
                     // Files Moodle lists but Beepbar cannot download still count as listed: they are
                     // not removed (a file that became an external link stays where it is).

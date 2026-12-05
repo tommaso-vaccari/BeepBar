@@ -1000,6 +1000,49 @@ public actor SyncDatabase {
 
     // MARK: «Per settimana» (wave 5 sync rules §3)
 
+    /// First sightings in this root, independent of when a file is downloaded or organized (#370).
+    public func firstSeenDates(rootID: UUID) throws -> [String: Date] {
+        try withStatement("SELECT remote_id, first_seen_at FROM remote_observations WHERE root_id = ?") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            var dates: [String: Date] = [:]
+            while try stepRow(statement) {
+                if let id = text(statement, 0) {
+                    dates[id] = Date(timeIntervalSince1970: sqlite3_column_double(statement, 1))
+                }
+            }
+            return dates
+        }
+    }
+
+    /// Records a listing's first sightings in every layout, so a later Organize uses the original
+    /// day (#370). Existing observations are immutable here; unchanged listings write nothing.
+    /// The observation's path and revision describe Moodle at that first sighting, not a baseline.
+    public func recordFirstObservations(rootID: UUID, files: [RemoteFileCandidate], at date: Date = Date()) throws {
+        guard !files.isEmpty else { return }
+        let known = try firstSeenDates(rootID: rootID)
+        let unseen = files.filter { known[$0.id] == nil }
+        guard !unseen.isEmpty else { return }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try withStatement("INSERT OR IGNORE INTO remote_observations(root_id, course_id, remote_id, observed_revision, relative_path, size, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)") { statement in
+                for file in unseen {
+                    try withResetRow(statement) {
+                        try bind(rootID.uuidString, to: statement, index: 1)
+                        guard sqlite3_bind_int64(statement, 2, file.courseID) == SQLITE_OK else { throw SyncDatabaseError.execution }
+                        try bind(file.id, to: statement, index: 3)
+                        try bind(file.observedRevision, to: statement, index: 4)
+                        try bind(file.remoteFilePath, to: statement, index: 5)
+                        guard sqlite3_bind_int64(statement, 6, file.size) == SQLITE_OK else { throw SyncDatabaseError.execution }
+                        sqlite3_bind_double(statement, 7, date.timeIntervalSince1970)
+                        sqlite3_bind_double(statement, 8, date.timeIntervalSince1970)
+                        try stepDone(statement)
+                    }
+                }
+            }
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
+    }
+
     /// The week of every tracked file that has one, keyed by remote id.
     public func weekStarts(rootID: UUID) throws -> [String: String] {
         try withStatement("SELECT remote_id, week_start FROM items WHERE root_id = ? AND week_start IS NOT NULL") { statement in

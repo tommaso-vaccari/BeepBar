@@ -65,6 +65,7 @@ struct ShellTitleBlock: View {
                 .font(.system(size: ShellTitleBarMetrics.titleSize, weight: .bold))
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
                 .frame(height: ShellTitleBarMetrics.titleSize * ShellTitleBarMetrics.lineHeight, alignment: .leading)
+                .offset(y: -1) // SwiftUI centres the glyphs 1 pt lower in the line box than CSS does
             Text(subtitle)
                 .font(.system(size: ShellTitleBarMetrics.subtitleSize))
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)

@@ -465,4 +465,3 @@ struct ShellNavigationTests {
         #expect(router.showsShortcuts, "⌘/ opens the shortcuts sheet")
     }
 }
-

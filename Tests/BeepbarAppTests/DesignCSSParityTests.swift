@@ -252,7 +252,7 @@ import Testing
         #expect(variable(".th.off", "background") == "fill-2")       // the unsynced course's tile
         #expect(variable(".th.off", "color") == "sec")               // its crossed cloud
         #expect(variable(".who small", "color") == "sec")            // the account card's sync line
-        
+
         #expect(Self.css.declaration(".acct", "border-top") == ".5px solid var(--hair)")
         #expect(Self.css.colours(in: Self.css.declaration(".th", "box-shadow")) == [ShellMetrics.tileRing])
         #expect(variable(".dot", "background") == "ok")

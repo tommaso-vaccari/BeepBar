@@ -69,12 +69,9 @@ struct HomePage: View {
         .sheet(item: $organizingCourse) { course in
             ModuleDestinationsSheet(authentication: authentication, course: course)
         }
-        .confirmationDialog(tr("Abbandonare lo spostamento del modulo?", "Abandon the module move?"), isPresented: $showAbandonConfirmation, titleVisibility: .visible) {
-            Button(tr("Abbandona spostamento", "Abandon move"), role: .destructive) { authentication.abandonPendingModuleMoves() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("Nessun file viene spostato né eliminato: BeepBar registra dove si trova ogni file e il modulo mantiene la cartella precedente.", "No files are moved or deleted: BeepBar records where each file is and the module keeps its previous folder."))
-        }
+        .overlayAlert(isPresented: $showAbandonConfirmation, title: tr("Abbandonare lo spostamento del modulo?", "Abandon the module move?"),
+                      message: tr("Nessun file viene spostato né eliminato: BeepBar registra dove si trova ogni file e il modulo mantiene la cartella precedente.", "No files are moved or deleted: BeepBar records where each file is and the module keeps its previous folder."),
+                      confirmTitle: tr("Abbandona spostamento", "Abandon move"), destructive: true) { authentication.abandonPendingModuleMoves() }
     }
 
     // MARK: Derivation

@@ -191,16 +191,24 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// Today's menu, shown on a secondary click. Not `statusItem.menu`: a status item with a menu
     /// never sends its action, and the action is what opens the panel.
     private let secondaryMenu = NSMenu()
+    /// Owned here so it outlives `init`; touched only on the main actor.
+    private var iconAnimator: MenuBarIconAnimator?
 
     @MainActor init(authentication: WeBeepAuthenticationController) {
         self.authentication = authentication
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         panel = MenuPanelController(authentication: authentication)
         super.init()
-        Self.setIcon(authentication.menuBarSnapshot.iconState, label: authentication.menuBarSnapshot.iconLabel, on: statusItem)
+        iconAnimator = MenuBarIconAnimator(button: statusItem.button)
+        Self.setIcon(authentication.menuBarSnapshot, animated: false, animator: iconAnimator, on: statusItem)
         // Updates arrive from the main actor (see `onMenuBarIconChange`), never from an AppKit
         // callback into this class.
-        authentication.onMenuBarIconChange = { [statusItem] state, label in Self.setIcon(state, label: label, on: statusItem) }
+        // `authentication` owns this closure, so it is captured weakly (the snapshot is read on the
+        // main actor, in the same turn that pushed the change).
+        authentication.onMenuBarIconChange = { [weak authentication, statusItem, iconAnimator] _, _ in
+            guard let authentication else { return }
+            Self.setIcon(authentication.menuBarSnapshot, animated: true, animator: iconAnimator, on: statusItem)
+        }
         authentication.onMenuPanelChange = { [panel] snapshot in panel.update(snapshot) }
 #if !UI_PERFORMANCE_HARNESS
         secondaryMenu.delegate = self
@@ -212,13 +220,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         PerformanceTrace.shared.event("ui.iconReady", category: .ui)
     }
 
-    /// Draws `state` as the «Tocco» template image; `label` is what VoiceOver and the tooltip say
+    /// Shows the snapshot's «Tocco» look through the animator (fill, fades and the finished-sync
+    /// pulse; see `MenuBarIconAnimator`); the label is what VoiceOver and the tooltip say
     /// («BeepBar · sincronizzazione 40%»), so the state is never only a drawing.
-    @MainActor private static func setIcon(_ state: MenuBarIconState, label: String, on statusItem: NSStatusItem) {
-        statusItem.button?.image = MenuBarIcon.image(for: state)
-        statusItem.button?.image?.accessibilityDescription = label
-        statusItem.button?.setAccessibilityLabel(label)
-        statusItem.button?.toolTip = label
+    @MainActor private static func setIcon(_ snapshot: MenuBarSnapshot, animated: Bool, animator: MenuBarIconAnimator?, on statusItem: NSStatusItem) {
+        animator?.apply(snapshot.iconState, fill: snapshot.iconFill, animated: animated)
+        statusItem.button?.setAccessibilityLabel(snapshot.iconLabel)
+        statusItem.button?.toolTip = snapshot.iconLabel
     }
 
     /// Whether a status item click asks for the secondary menu: the right button, or the left

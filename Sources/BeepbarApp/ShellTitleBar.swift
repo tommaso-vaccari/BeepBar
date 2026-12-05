@@ -131,3 +131,28 @@ struct WindowSubtitleReader: NSViewRepresentable {
         }
     }
 }
+
+/// Places a window's close, minimise and zoom buttons with their centres at `centre` (from the
+/// window's top-left), 20 pt apart, as the mockup's `.lights` strip does; the native position is
+/// 25.5 pt from the top. AppKit lays the title bar out again on resize, full screen and
+/// activation, so the owner window calls this after every layout pass (`layoutIfNeeded`).
+///
+/// The title bar's container is made `barHeight` tall so the buttons stay inside their parent
+/// (outside it they would not be clickable); the content under it still receives clicks. Only
+/// window chrome is touched, never controller state (AGENTS.md hard rule on AppKit callbacks).
+enum TrafficLights {
+    @MainActor static func place(in window: NSWindow, centre: CGPoint, barHeight: CGFloat) {
+        guard !window.styleMask.contains(.fullScreen),
+              let close = window.standardWindowButton(.closeButton),
+              let bar = close.superview, let container = bar.superview, let frameView = container.superview else { return }
+        let wanted = NSRect(x: 0, y: frameView.bounds.height - barHeight, width: frameView.bounds.width, height: barHeight)
+        if container.frame != wanted { container.frame = wanted }
+        if bar.frame != container.bounds { bar.frame = container.bounds }
+        for (index, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {
+            guard let button = window.standardWindowButton(kind) else { continue }
+            let x = centre.x + CGFloat(index) * ShellTitleBarMetrics.lightsSpacing - button.frame.width / 2
+            let y = barHeight - centre.y - button.frame.height / 2
+            if button.frame.origin != NSPoint(x: x, y: y) { button.setFrameOrigin(NSPoint(x: x, y: y)) }
+        }
+    }
+}

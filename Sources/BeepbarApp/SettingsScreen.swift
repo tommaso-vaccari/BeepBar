@@ -78,11 +78,12 @@ import BeepbarCore
         // The mockup's window is 680 pt wide and as tall as its tab: not resizable, sized by `fit`.
         controller.sizingOptions = []
         controller.sceneBridgingOptions = [.title]
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: 520),
+        let window = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: 520),
                               styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.contentViewController = controller
         window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden // the title is the header's own centred 13 pt bold (`.seth h2`)
         window.isReleasedWhenClosed = false
         // The board's title is the tab's name («Generali»…). `.navigationTitle` only reaches a
         // window once it is key, so the title is also set here and follows every tab change.
@@ -122,7 +123,8 @@ struct SettingsScreen: View {
     /// The mockup's `.setw` width.
     static let width: CGFloat = 680
     /// The standard title bar of a titled window.
-    static let titleBarHeight: CGFloat = 28
+    /// The title is drawn in the content (`.seth`), under the transparent title bar: no extra height.
+    static let titleBarHeight: CGFloat = 0
 
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var model: SettingsScreenModel
@@ -146,6 +148,7 @@ struct SettingsScreen: View {
             header
             tabBody
         }
+        .ignoresSafeArea(.container, edges: .top)
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
         // The window is as tall as the tab (the mockup's `.setw`). The hosting controller's own
@@ -181,12 +184,20 @@ struct SettingsScreen: View {
         .environment(\.locale, authentication.language.locale)
     }
 
+    /// `.seth`: padding 10 12, the tab's name (`h2`, 13 pt bold) over the tab strip, 6 pt apart,
+    /// above a hairline.
     private var header: some View {
-        ComponentTabs(items: SettingsTab.allCases.map { .init(id: $0.rawValue, title: $0.title, symbol: $0.symbol) },
-                      selection: Binding(get: { model.tab.rawValue }, set: { model.tab = SettingsTab(rawValue: $0) ?? .general }))
-            .padding(.top, 2).padding(.bottom, 10).frame(maxWidth: .infinity)
-
-            .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5) }
+        VStack(spacing: 6) {
+            Text(model.tab.title)
+                .font(.system(size: BeepbarStyle.TypeSize.body, weight: .bold))
+                .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                .frame(height: BeepbarStyle.TypeSize.body * 1.35)
+            ComponentTabs(items: SettingsTab.allCases.map { .init(id: $0.rawValue, title: $0.title, symbol: $0.symbol) },
+                          selection: Binding(get: { model.tab.rawValue }, set: { model.tab = SettingsTab(rawValue: $0) ?? .general }))
+        }
+        .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: BeepbarStyle.hairline) }
     }
 
     @ViewBuilder private var tabBody: some View {
@@ -771,3 +782,14 @@ struct SessionDeletionWarning: View {
 #Preview("AppSettingsAccount") { settingsBoard(.account) }
 #Preview("AppSettingsAdvanced") { settingsBoard(.advanced) }
 #endif
+
+/// The Settings window: its title bar is transparent and the title is drawn in the content, so
+/// the traffic lights move to the mockup's `.seth .lights` (left 14, top 14, 12 pt circles: centres
+/// 20 pt from the left and top).
+final class SettingsWindow: NSWindow {
+    override func layoutIfNeeded() {
+        super.layoutIfNeeded()
+        if titleVisibility != .hidden { titleVisibility = .hidden }
+        TrafficLights.place(in: self, centre: CGPoint(x: 20, y: 20), barHeight: 30)
+    }
+}

@@ -178,8 +178,21 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     @Published var showsShortcuts = false
     /// The «Aggiungi lezione da link Webex» sheet (⌘N), presented by the shell over the Watchlist.
     @Published var addingWebexLesson = false
-    /// The course whose «Organizza le cartelle…» sheet is open (today's module destinations).
+    /// The course whose «Organizza le cartelle…» sheet was asked for (slice 3g). Setting it
+    /// opens the sheet (`BeepbarShellView` turns the request into `organizeFlow`); slice 3b's
+    /// toolbar, the Vista menu and the course menu all write it. `organizeRestore` asks for
+    /// «Ripristina il layout di WeBeep…», which opens on the preview of going back.
     @Published var organizingCourseID: Int64?
+    @Published var organizeRestore = false
+    /// The open Organize flow. It outlives a hidden sheet («Continua in background») and the
+    /// window, so a move in progress is never dropped: only `closeOrganize()` ends it.
+    @Published private(set) var organizeFlow: CourseOrganizeFlow?
+    /// The course whose «Rinomina la cartella…» sheet is open.
+    @Published var renamingCourseID: Int64?
+    /// The course whose «Non sincronizzare più…» alert is open.
+    @Published var unsyncingCourseID: Int64?
+    /// The course whose per-module folder editor (`ModuleDestinationsSheet`) is open.
+    @Published var moduleFoldersCourseID: Int64?
     /// The file selected in Novità's table (today's Activity page), for the File menu's «Apri con
     /// l'app predefinita» (⌘↓) and «Mostra nel Finder» (⌥⌘R). Written by the page as its
     /// selection changes and cleared when it goes; the menus read it only while Novità is shown
@@ -343,11 +356,40 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         showsShortcuts = false
         addingWebexLesson = false
         organizingCourseID = nil
+        organizeRestore = false
+        // A move in progress goes on with its sheet hidden; any other step is dropped.
+        if organizeFlow?.step == .moving { organizeFlow?.inBackground = true } else { organizeFlow = nil }
+        renamingCourseID = nil
+        unsyncingCourseID = nil
+        moduleFoldersCourseID = nil
         selectedActivityFile = nil
         lessonSelectionCount = 0
         lessonsShowAll = false
         lessonCommand = nil
     }
+
+    /// Turns `organizingCourseID` into a flow. A flow that is moving files is shown again
+    /// instead of starting another one: one Organize at a time.
+    func openOrganize(service: CourseOrganizeService, abbreviation: (Int64) -> String, folderName: (Int64) -> String) {
+        guard let courseID = organizingCourseID else { return }
+        let restore = organizeRestore
+        organizingCourseID = nil
+        organizeRestore = false
+        if let flow = organizeFlow, flow.step == .moving || flow.courseID == courseID {
+            flow.inBackground = false
+            return
+        }
+        organizeFlow = CourseOrganizeFlow(courseID: courseID, abbreviation: abbreviation(courseID), folderName: folderName(courseID),
+                                          restore: restore, service: service)
+    }
+
+    /// Drops the flow once it closed (`CourseOrganizeFlow.closed`).
+    func closeOrganize() { organizeFlow = nil }
+
+#if DEBUG
+    /// The harness only: shows a prepared flow.
+    func showOrganizeForPreview(_ flow: CourseOrganizeFlow) { organizeFlow = flow }
+#endif
 }
 
 /// A synced file the user selected (today: a row of Novità), as the File menu acts on it.
@@ -417,11 +459,11 @@ struct ShellCourseLink: Equatable, Identifiable, Sendable {
 enum ShellSidebarModel {
     /// Synced courses first (the «Corsi» group), the others in «Non sincronizzati», each in the
     /// order the courses come, filtered by `query` on the abbreviation and the full name. Colours
-    /// come from the wave 1 palette, assigned in ascending ID order (`CoursePalette.resolve`): a
-    /// course keeps its colour while the course list stays the same. Persisting the colours per
-    /// account (`CourseColorStore`) and choosing them is slice 3g.
-    nonisolated static func groups(courses: [(id: Int64, name: String)], enabledIDs: Set<Int64>, newCounts: [Int64: Int] = [:], query: String = "") -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
-        let hues = CoursePalette.resolve(courseIDs: courses.map(\.id)).indices
+    /// come from the wave 1 palette (`CoursePalette.resolve`): the colour the student chose in the
+    /// course menu (`chosen`, per account, slice 3g), else the one assigned in ascending ID order,
+    /// so a course keeps its colour while the course list stays the same.
+    nonisolated static func groups(courses: [(id: Int64, name: String)], enabledIDs: Set<Int64>, newCounts: [Int64: Int] = [:], query: String = "", chosen: [Int64: Int] = [:]) -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
+        let hues = CoursePalette.resolve(courseIDs: courses.map(\.id), chosen: chosen).indices
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var synced: [ShellCourseLink] = []
         var unsynced: [ShellCourseLink] = []

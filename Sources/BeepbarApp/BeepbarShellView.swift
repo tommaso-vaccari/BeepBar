@@ -82,11 +82,43 @@ struct BeepbarShellView: View {
             .background { shortcuts }
             .sheet(isPresented: $router.showsShortcuts) { ShortcutsSheet() }
             .sheet(isPresented: $router.addingWebexLesson) { ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings) }
-            .sheet(item: Binding(get: { router.organizingCourseID.map(OrganizingCourse.init) }, set: { router.organizingCourseID = $0?.id })) {
+            .sheet(item: Binding(get: { router.moduleFoldersCourseID.map(OrganizingCourse.init) }, set: { router.moduleFoldersCourseID = $0?.id })) {
                 CourseOrganizeSheet(authentication: authentication, courseID: $0.id)
+            }
+            // Slice 3g: Organize, rename and unsync are drawn in the window, over the scrim, as
+            // the boards draw them (`.sheet`/`.alert` at 60 pt from the top), not as system sheets.
+            .overlay { courseOverlays.ignoresSafeArea() }
+            .onChange(of: router.organizingCourseID, initial: true) { _, id in
+                guard id != nil else { return }
+                router.openOrganize(service: authentication,
+                                    abbreviation: { id in ShellLiveState.groups(authentication).synced.first { $0.id == id }?.abbreviation ?? "" },
+                                    folderName: { id in authentication.courseFolders[id] ?? "" })
             }
             .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
         }
+    }
+
+    @ViewBuilder private var courseOverlays: some View {
+        if let flow = router.organizeFlow {
+            CourseOrganizeOverlay(flow: flow,
+                                  showInFinder: { revealCourse(flow.courseID) },
+                                  editModuleFolders: { router.moduleFoldersCourseID = flow.courseID },
+                                  onClosed: { router.closeOrganize() })
+        } else if let id = router.unsyncingCourseID, let course = courseLink(id) {
+            CourseUnsyncAlert(authentication: authentication, course: course) { router.unsyncingCourseID = nil }
+        } else if let id = router.renamingCourseID, let course = courseLink(id) {
+            CourseRenameSheet(authentication: authentication, course: course) { router.renamingCourseID = nil }
+        }
+    }
+
+    private func courseLink(_ id: Int64) -> ShellCourseLink? {
+        let groups = ShellLiveState.groups(authentication)
+        return (groups.synced + groups.unsynced).first { $0.id == id }
+    }
+
+    private func revealCourse(_ id: Int64) {
+        guard let root = authentication.rootURL, let folder = authentication.courseFolders[id] else { return }
+        Finder.reveal(root.appending(path: folder, directoryHint: .isDirectory))
     }
 
     private var showsRecordings: Bool { recordings.isEnabled }

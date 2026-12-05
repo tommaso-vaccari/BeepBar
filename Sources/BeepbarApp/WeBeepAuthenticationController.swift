@@ -1456,6 +1456,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func setRootIDForTesting(_ id: UUID) { rootID = id }
 
+    /// Observes the actual preview/apply descriptor factory without opening the installed root.
+    func setOrganizeStoreFactoryForTesting(_ factory: @escaping @Sendable (URL) throws -> FileStore) {
+        organizeStoreFactory = factory
+    }
+
     /// Takes the folder lease as `operation`, as a running sync holds it.
     func acquireOperationGateForTesting(_ operation: RootOperation) async throws -> Lease {
         try await operationGate.acquire(operation)
@@ -1491,6 +1496,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// every root operation gated; otherwise the account and the persisted sync state are restored.
     private func applyBootstrap(_ result: BootstrapService.Result, launch: Bool = false) async {
         await refreshPendingModuleMoves()
+        await waitForOrganizeMove()
         // Before the blocked-recovery return: a launch without a credential deletes the saved
         // course list whether or not a pending operation blocks recovery, as documented (#98).
         // The rest of the credential handling waits for recovery, as before.
@@ -1802,7 +1808,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// The sync folder, its files and the course selection stay as they are; the Recordings
     /// feature is turned off and its Polimi session deleted, and so is the saved course list.
     func signOut(removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
-        guard hasStoredCredential, !isSyncActive, !isAuthenticating, !isVerifying, !isLoadingCourses else { return }
+        guard hasStoredCredential, !isSyncActive, !organizeMoveInProgress, !isAuthenticating, !isVerifying, !isLoadingCourses else { return }
         do {
 #if DEBUG
             if let deleteCredentialForTesting {
@@ -2534,8 +2540,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    /// Shared admission for Sync now and the course menu's temporary full-sync action (#365).
+    nonisolated static func canStartManualSync(connected: Bool, hasCredential: Bool, hasRoot: Bool,
+        hasCourses: Bool, syncing: Bool, loadingCourses: Bool, recoveryBlocked: Bool) -> Bool {
+        connected && hasCredential && hasRoot && hasCourses && !syncing && !loadingCourses && !recoveryBlocked
+    }
+
     var canSynchronize: Bool {
-        accountState == .connected && hasStoredCredential && rootURL != nil && !enabledCourseIDs.isEmpty && !isSyncActive && !isLoadingCourses && !recoveryBlocked
+        Self.canStartManualSync(connected: accountState == .connected, hasCredential: hasStoredCredential,
+            hasRoot: rootURL != nil, hasCourses: !enabledCourseIDs.isEmpty, syncing: isSyncActive,
+            loadingCourses: isLoadingCourses, recoveryBlocked: recoveryBlocked)
     }
 
     func performMenuBarAction() {
@@ -2608,6 +2622,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func chooseRoot() {
+        guard !organizeMoveInProgress else { return }
         let panel = NSOpenPanel()
         panel.title = tr("Scegli la cartella dei materiali BeepBar", "Choose the BeepBar materials folder")
         panel.message = tr("BeepBar creerà una sottocartella per ogni corso abilitato.", "BeepBar will create a subfolder for each enabled course.")
@@ -2642,7 +2657,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // itself or a parent) maps to one root instead of losing its baselines to a second record.
         let pickedURL = url.standardizedFileURL
         let selectedURL = pickedURL.resolvingSymlinksInPath()
-        guard !isSyncActive else { return }
+        guard !isSyncActive, !organizeMoveInProgress else { return }
         Task { [weak self] in await self?.useRoot(picked: pickedURL, resolved: selectedURL) }
     }
 
@@ -2669,8 +2684,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // start during them. Switching under it would hand its result to the new folder
             // (#167), so the folder stays as it was, quietly as in `chooseRoot` (and as the catch
             // below does when the sync's lease made the recovery fail). Keep no `await` between
-            // this check and the assignment below, or the window reopens.
-            guard !isSyncActive else { return }
+            // this check and the assignment below, or the window reopens. Organize's journal
+            // admission reserves this same main-actor turn against identity changes (#344).
+            guard !isSyncActive, !organizeMoveInProgress else { return }
             guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
             rootURL = selectedURL; rootID = selectedID; recoveryBlocked = false; hasPendingModuleMoves = false
             adopted = true
@@ -3300,7 +3316,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func startLogin() {
-        guard !isAuthenticating, !isVerifying else { return }
+        guard !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
         authenticationFeedback = nil
         isAuthenticating = true; status = tr("Autenticazione \(selectedSite.displayName) in corso…", "Signing in to \(selectedSite.displayName)…")
 #if DEBUG
@@ -3311,12 +3327,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func selectUniversity(_ university: MoodleUniversity) {
-        guard !hasStoredCredential, !isAuthenticating, !isVerifying else { return }
+        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
         selectSite(university == .polimi ? .polimi : MoodleSite.unipd[0])
     }
 
     func selectSite(_ site: MoodleSite) {
-        guard !hasStoredCredential, !isAuthenticating, !isVerifying, site != selectedSite else { return }
+        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, site != selectedSite else { return }
         clearSavedSyncResults()
         selectedSite = site
         operationDefaults.set(site.id, forKey: Self.selectedSiteKey)
@@ -3347,7 +3363,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     @discardableResult func validateConnection() -> Task<Void, Never>? {
-        guard !Self.isUIPreview, !isVerifying, !isAuthenticating else { return nil }
+        guard !Self.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress else { return nil }
         isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
         return Task { [weak self] in
             defer { self?.isVerifying = false }
@@ -3517,7 +3533,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard courseListEpoch == epoch else { throw CancellationError() }
         // `siteInfo` is `@Published` (the window reads `accountFullName`): an equal assignment
         // would still invalidate every view observing the controller on each sync (#94).
-        if self.siteInfo != siteInfo { self.siteInfo = siteInfo }
+        if self.siteInfo != siteInfo {
+            await waitForOrganizeMove()
+            guard courseListEpoch == epoch else { throw CancellationError() }
+            self.siteInfo = siteInfo
+        }
         return courses
     }
 
@@ -3718,6 +3738,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// arrived (empty for Unipd and when the window had none); they only become Recordings'
     /// session candidate once the token is validated and stored (#234), never before.
     @discardableResult private func completeLogin(_ result: Result<URL, LoginWindowError>, polimiCookies: [HTTPCookie] = []) -> Task<Void, Never>? {
+        guard !organizeMoveInProgress else { return nil }
         loginWindow = nil
         authenticationFeedback = nil
         // A cancelled or failed login leaves the current account and its course list untouched.
@@ -3946,6 +3967,197 @@ enum MaterialsRunEnd: Equatable, Sendable {
             throw error
         }
     }
+
+    // MARK: Organize folders (slice 3g, issue #344)
+
+    /// Identity-changing user actions refuse admission just as during sync. This flag is
+    /// reserved on the main actor in the same turn as the last identity check, and held until
+    /// Core finishes journal recovery, including its failure path. Never clear it on sign-out.
+    /// Read by Settings so the account and folder controls are disabled rather than enabled
+    /// and silently ignored while a move holds the reservation.
+    var organizeMoveInProgress: Bool { organizeAdmissionID != nil }
+    /// Identifies the admitted apply so a rejected concurrent caller cannot release its reservation.
+    /// Published so the controls that read `organizeMoveInProgress` follow its transitions.
+    @Published private(set) var organizeAdmissionID: UUID?
+    private var organizeMoveWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Background identity cleanup waits asynchronously; it must not interrupt a journaled move.
+    private func waitForOrganizeMove() async {
+        while organizeMoveInProgress {
+            await withCheckedContinuation { organizeMoveWaiters.append($0) }
+        }
+    }
+
+    /// Releases the identity reservation only after Core has finished or left a recoverable journal.
+    private func finishOrganizeMove() {
+        organizeAdmissionID = nil
+        let waiters = organizeMoveWaiters
+        organizeMoveWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
+    }
+
+#if DEBUG
+    /// Deterministic suspension boundaries around journal admission, with no disk or actor blocking.
+    var organizeBeforeJournalAdmissionForTesting: (@MainActor () async throws -> Void)?
+    var organizeAfterJournalAdmissionForTesting: (@MainActor () async throws -> Void)?
+    var organizeMoveWaiterCountForTesting: Int { organizeMoveWaiters.count }
+    var organizeAfterJournalForTesting: (@MainActor () async throws -> Void)?
+#endif
+
+    /// Captured before detached construction; never opens a descriptor on the caller's actor.
+    private var organizeStoreFactory: @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
+
+    /// Who an «Organizza le cartelle» result belongs to: the sync folder, the site and account
+    /// signed in, the course and its folder. The flow captures it when it starts and compares it
+    /// with the current one before showing results and admitting mutations. The generation also
+    /// rejects leaving and returning to the same account, site or root while a preview is open.
+    func organizeIdentity(courseID: Int64) -> OrganizeIdentity? {
+        guard let course = courses.first(where: { $0.id == courseID }) else { return nil }
+        return OrganizeIdentity(rootID: rootID, siteID: selectedSite.id, accountID: siteInfo?.userID, courseID: courseID, courseFolder: folder(for: course), generation: terminalIdentityGeneration)
+    }
+
+    /// The layout the course has on disk now, as `CourseLayoutOrganizer` last committed it
+    /// (`sync_scopes.layout`, scoped to this sync folder). A course without a scope yet follows
+    /// WeBeep, as the Core's default.
+    func courseLayout(courseID: Int64) async -> CourseLayout {
+        await bootstrapTask?.value
+        guard let database, let rootID else { return .webeep }
+        return ((try? await database.scope(rootID: rootID, courseID: courseID))?.layout) ?? .webeep
+    }
+
+    /// Rechecks the preview's admission identity after suspension and under the mutation gate.
+    func validateOrganizeIdentity(_ identity: OrganizeIdentity) throws {
+        try Task.checkCancellation()
+        guard !recoveryBlocked else { throw ModulePathMigrationError.pendingRecovery }
+        guard !isAuthenticating, !isVerifying else { throw ModulePathMigrationError.planChanged }
+        guard organizeIdentity(courseID: identity.courseID) == identity else {
+            throw ModulePathMigrationError.planChanged
+        }
+    }
+
+    /// Reads fresh Moodle contents for opening the sheet and rebuilding a changed preview.
+    func organizeContents(courseID: Int64) async throws -> RemoteCourseContents {
+        guard let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
+        await bootstrapTask?.value
+        try validateOrganizeIdentity(identity)
+        let token = try await credentialVault.load()
+        try validateOrganizeIdentity(identity)
+        let contents = try await apiClient.fetchContents(courseID: courseID, token: token)
+        try validateOrganizeIdentity(identity)
+        return contents
+    }
+
+    /// Descriptor opening belongs off the main actor as well as the organizer's later work.
+    /// Captured inputs prevent detached construction from consulting a newer account or root.
+    nonisolated static func makeCourseOrganizer(rootID: UUID, rootURL: URL, database: SyncDatabase,
+        gate: RootOperationGate, apiClient: WeBeepAPIClient,
+        makeStore: @escaping @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
+    ) async throws -> CourseLayoutOrganizer {
+        try await Task.detached {
+            CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try makeStore(rootURL), gate: gate, apiClient: apiClient)
+        }.value
+    }
+
+    /// Computes a preview using the sync's gate; no descriptor is opened on the main actor.
+    func previewCourseLayout(courseID: Int64, to layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool) async throws -> CourseLayoutPreview {
+        guard let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
+        await bootstrapTask?.value
+        try validateOrganizeIdentity(identity)
+        guard let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
+        let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
+        try validateOrganizeIdentity(identity)
+        let preview = try await organizer.preview(courseID: courseID, courseFolder: identity.courseFolder, to: layout, contents: contents, moveEditedFiles: moveEditedFiles,
+            validate: { [weak self] in
+                guard let self else { throw CancellationError() }
+                try await self.validateOrganizeIdentity(identity)
+            })
+        try validateOrganizeIdentity(identity)
+        return preview
+    }
+
+    /// Applies only the identity confirmed by the sheet. Checks repeat after credential loading,
+    /// construction, gate admission and remote revalidation, before the Core writes its journal.
+    func applyCourseLayout(_ preview: CourseLayoutPreview, identity: OrganizeIdentity, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
+        guard identity.courseID == preview.courseID, identity.rootID == preview.rootID else { throw ModulePathMigrationError.planChanged }
+        await bootstrapTask?.value
+        try validateOrganizeIdentity(identity)
+        guard let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
+        let token = try await credentialVault.load()
+        try validateOrganizeIdentity(identity)
+        let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
+        try validateOrganizeIdentity(identity)
+        // Only this apply can acquire admission: other applies are still behind the root gate.
+        // Its defer must not release another operation's reservation if it fails validation.
+        let admissionID = UUID()
+        defer {
+            if organizeAdmissionID == admissionID {
+                finishOrganizeMove()
+            }
+        }
+        try await organizer.apply(preview, courseFolder: identity.courseFolder, token: token,
+            validate: { [weak self] in
+                guard let self else { throw CancellationError() }
+                try await self.validateOrganizeIdentity(identity)
+            }, journal: { [self] move in
+                try await self.journalOrganizeMove(move, identity: identity, admissionID: admissionID, database: database)
+            }, progress: progress)
+    }
+
+    /// Last validation and reservation share a main-actor turn with sign-out/site/root/login
+    /// admission (#344). SQLite and recovery remain off the main actor; identity writers are
+    /// refused or suspended until the caller releases the reservation after Core returns.
+    private func journalOrganizeMove(_ move: PendingLayoutMove, identity: OrganizeIdentity, admissionID: UUID, database: SyncDatabase) async throws {
+#if DEBUG
+        try await organizeBeforeJournalAdmissionForTesting?()
+#endif
+        try validateOrganizeIdentity(identity)
+        guard !organizeMoveInProgress else { throw ModulePathMigrationError.planChanged }
+        organizeAdmissionID = admissionID
+#if DEBUG
+        try await organizeAfterJournalAdmissionForTesting?()
+#endif
+        try await database.beginLayoutMove(move)
+#if DEBUG
+        try await organizeAfterJournalForTesting?()
+#endif
+    }
+
+    // MARK: Course colours (slice 3g, the course menu's «Colore»)
+
+    /// Bumped after the student picks a colour, so the sidebar and the tiles redraw.
+    @Published private(set) var courseColorRevision = 0
+    /// The stored choices of `courseColorScope`, read once per scope instead of on every body.
+    private var courseColorCache: (scope: CourseColorScope, preferences: CourseColorPreferences)?
+
+    /// Colours belong to one account on one site (`CourseColorStore`): nil while nobody is
+    /// signed in, so no choice can be read for, or written to, the wrong account.
+    var courseColorScope: CourseColorScope? {
+        siteInfo.map { CourseColorScope(siteID: selectedSite.id, accountID: $0.userID) }
+    }
+
+    /// The palette index the student chose for each of `courseIDs` (courses without a choice
+    /// are absent and keep their automatic colour).
+    func chosenCourseHues(for courseIDs: [Int64]) -> [Int64: Int] {
+        guard let scope = courseColorScope else { return [:] }
+        if courseColorCache?.scope != scope {
+            courseColorCache = (scope, CourseColorStore(defaults: operationDefaults).load(scope))
+        }
+        return courseColorCache?.preferences.chosen(for: courseIDs) ?? [:]
+    }
+
+    /// «Colore» in the course menu. Writes only when the choice changes (`CourseColorStore`).
+    func chooseCourseColor(_ paletteIndex: Int, for courseID: Int64) {
+        guard let scope = courseColorScope else { return }
+        guard CourseColorStore(defaults: operationDefaults).choose(paletteIndex: paletteIndex, for: courseID, in: scope) else { return }
+        courseColorCache = nil
+        courseColorRevision += 1
+    }
+
+#if DEBUG
+    /// Tests only: the gate every root operation of this controller takes, to prove that
+    /// Organize waits for the sync's lease on the very same instance (issue #344).
+    var operationGateForTesting: RootOperationGate { operationGate }
+#endif
 
     func deleteUnavailableModuleRule(for course: RemoteCourseSummary, moduleID: Int64) async throws {
         await bootstrapTask?.value
@@ -4790,6 +5002,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private func handleCredentialStorageError(_ error: CredentialStorageError) async {
         let epoch = courseListEpoch
         await credentialVault.invalidate()
+        await waitForOrganizeMove()
         guard courseListEpoch == epoch else { return }
         switch error {
         case .absent, .corrupt:

@@ -271,4 +271,3 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, S
         Task { @MainActor in open(destination) }
     }
 }
-

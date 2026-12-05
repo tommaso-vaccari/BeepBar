@@ -2,7 +2,7 @@
 
 Every feature of the app on `dev` (2f56c86) either has a place in the mockup or is a question for the owner. **No feature is removed without an answer.** When an answer arrives it is recorded here («Decision» column) and in the slice's brief.
 
-Owner decision (3 Dec 2026): **every feature of today that the mockup does not show stays available**, where it is today or in the closest place in the new UI, and is settled at the end (wave 6), once everything is ready.
+Owner decision (3 Dec 2026): **every feature of today that the mockup does not show stays available**, where it is today or in the closest place in the new UI, with its placement recorded below.
 
 ## With a place in the mockup
 
@@ -22,22 +22,22 @@ Owner decision (3 Dec 2026): **every feature of today that the mockup does not s
 | Onboarding | 3-step onboarding | 3i |
 | Menu bar menu (compact) | SwiftUI panel | 4 |
 
-## Open and decided questions (not shown in the mockup)
+## Decisions for features outside the mockup
 
 | # | Today's feature | Where today | Question | Decision |
 |---|---|---|---|---|
-| 1 | Background activity · «Apri Impostazioni di Sistema…» | Settings | Keep it (where)? | **Deferred:** stays as today; decided at the end with the new UI ready. |
-| 2 | «Contatta per la privacy», «Dati salvati e collegamenti esterni…» | Settings | Under Advanced · Privacy next to «Informativa»? | **Deferred** (as above). |
-| 3 | «Riprova la cancellazione della cronologia» | Settings | Appears only after an error: keep in Account · Dati di studio? | **Deferred** (as above). |
-| 4 | «Copia il comando» and «Documentazione della CLI» | Settings | The mockup says «Installa il comando»: replace or add? | **Deferred** (as above). |
-| 5 | Version / Development section | Settings | The mockup shows only «BeepBar 2.4» in Advanced: enough? | **Deferred** (as above). |
-| 6 | «Controlla automaticamente gli aggiornamenti» | Settings | The mockup says «Installa gli aggiornamenti da solo», a different Sparkle setting. Which one? | **Deferred** (as above). |
-| 7 | Remove the Politecnico email | Settings | Keep as a field action? | **Deferred** (as above). |
+| 1 | Background activity · «Apri Impostazioni di Sistema…» | Settings | Keep it (where)? | **Keep** in Settings · General, when macOS requires approval for opening at login. |
+| 2 | «Contatta per la privacy», «Dati salvati e collegamenti esterni…» | Settings | Under Advanced · Privacy next to «Informativa»? | **Keep** in Settings · Advanced · Privacy. The saved-data entry opens the bundled notice and the contact opens email. |
+| 3 | «Riprova la cancellazione della cronologia» | Settings | Appears only after an error: keep in Account · Dati di studio? | **Keep** in Settings · Account · Study data, when deleting the history failed. |
+| 4 | «Copia il comando» and «Documentazione della CLI» | Settings | The mockup says «Installa il comando»: replace or add? | **Keep** the Copy command and CLI documentation in Settings · Advanced · Terminal, alongside Install command where available. |
+| 5 | Version / Development section | Settings | The mockup shows only «BeepBar 2.4» in Advanced: enough? | **Keep** the version and build in Settings · Advanced · Updates. A development build without a bundle version shows Development. |
+| 6 | «Controlla automaticamente gli aggiornamenti» | Settings | The mockup says «Installa gli aggiornamenti da solo», a different Sparkle setting. Which one? | **Keep both** controls in Settings · Advanced · Updates. Turning on automatic installation enables automatic checks as well. |
+| 7 | Remove the Politecnico email | Settings | Keep as a field action? | **Keep** Remove beside the Polimi email in Settings · Account, when there is an address to remove. |
 | 8 | Language choice in onboarding | Onboarding | Not in the mockup: keep it? | **Keep**, at the bottom of onboarding, EN / IT choice with **English as default**. Today a new user starts from the Mac's language (`AppLanguage.preferred`): the change applies only to users without a stored language; anyone who already chose keeps it. Slice 3i. |
-| 9 | «Abbandona spostamento» of a module | Home | Move into the Organize flow? | **Deferred** (as above). |
-| 10 | «Solo manuale» frequency | Home/Settings | Keep among the «Controlla le novità» choices? | **Deferred** (as above). |
-| 11 | Delete an added Webex lecture | Recordings | Into the lecture's context menu? | **Deferred** (as above). |
-| 12 | Filters of the last-sync summary | Activity | Does Novità replace or keep them? | **Deferred** (as above). |
+| 9 | «Abbandona spostamento» of a module | Home | Move into the Organize flow? | **Keep on Home.** An interrupted pending module move offers Manage and then a confirmation to abandon it. |
+| 10 | «Solo manuale» frequency | Home/Settings | Keep among the «Controlla le novità» choices? | **Keep** in Settings · Sync. Turn off automatic syncing to sync only on request. |
+| 11 | Delete an added Webex lecture | Recordings | Into the lecture's context menu? | **Keep** Delete lesson in the context menu of a lesson added by link, in the course or Watchlist, with confirmation. |
+| 12 | Filters of the last-sync summary | Activity | Does Novità replace or keep them? | **Keep** All, New, Updated and Problems in the last-sync section of What’s New. These filters leave pending choices alone. |
 | 13 | Privacy: «Nessuna statistica d'uso» | mockup copy | True given telemetry? | **True.** Telemetry was already removed in #239 (only `LegacyTelemetryCleanup` remains) and is not coming back: the mockup copy stays. |
 | 14 | «Accesso Polimi scade tra 7 giorni» | new data | Do we have the expiry? | **Yes, real count.** A saved session lasts at most 10 days (`RecordingsSessionStore.maximumAge`), so days left = 10 − file age. It is an estimate: the server may end it earlier, and then the «expired» state applies. |
 | 15 | «Materiali fermi a ieri 18:20», «riprovo alle 11:42» | new data | Last success per course and next attempt: in the Core? | **Partly. Approved.** Last success is stored per folder (`lastSuccessfulReconciliationKey`), not per course. The next-attempt time is not stored: derive it from the chosen interval. To complete in wave 4. |

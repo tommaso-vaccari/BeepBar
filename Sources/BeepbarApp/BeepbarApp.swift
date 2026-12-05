@@ -66,6 +66,9 @@ struct BeepbarApp: App {
     /// Not in a UI preview, which must not touch the installed app's notifications.
     func applicationWillFinishLaunching(_ notification: Notification) {
         guard !PreviewMode.isActive else { return }
+        // `UNUserNotificationCenter.current()` asserts when the process is not a proper app bundle
+        // (e.g. the isolated UI harness binary); the real app always has both.
+        guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else { return }
         UNUserNotificationCenter.current().delegate = notificationResponder
     }
     private var terminationPending = false
@@ -635,10 +638,21 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         window.titlebarAppearsTransparent = true
         let host = NSHostingView(rootView: content.ignoresSafeArea())
         host.safeAreaRegions = []
-        window.contentView = host
-        window.setContentSize(size)
-        window.contentMinSize = size
-        window.contentMaxSize = size
+        // The hosting view is a subview of a plain container, never the window's contentView: as
+        // contentView, SwiftUI resizes the window to the content's ideal size from inside the
+        // layout pass (`NSHostingView.updateAnimatedWindowSize`), which made the window grow
+        // (592, later 1616 pt) and crashed with "more Update Constraints passes than views".
+        // The window is a fixed 640 x 560 and nothing inside it may change that.
+        let container = NSView(frame: NSRect(origin: .zero, size: size))
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        window.contentView = container
+        // Frame sizes, not content sizes: with `.fullSizeContentView` AppKit still counts the title
+        // bar in `contentRect`, which made the window 592 pt tall around a 560 pt page.
+        window.setFrame(NSRect(origin: .zero, size: size), display: false)
+        window.minSize = size
+        window.maxSize = size
         return window
     }
 

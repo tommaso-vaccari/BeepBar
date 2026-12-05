@@ -8,7 +8,7 @@ import BeepbarCore
 // Recordings session or notifications.
 //
 //   .build/debug/Beepbar --ui-preview --panel=<state> [--gallery-scheme=dark]
-//       [--language=it|en] [--panel-layout=list|grid] [--panel-progress=histogram|pie|hidden] [--panel-courses=N]
+//       [--language=it|en] [--panel-layout=list|grid] [--panel-progress=histogram|pie|hidden] [--panel-courses=N] [--panel-lessons=N] [--panel-long-names]
 //   .build/debug/Beepbar --ui-preview --panel=icons [--gallery-scheme=dark]
 //
 // `<state>` is a `ShellSyncState` (ok, syncing, pending, polimi, webeep, offline, saver,
@@ -63,8 +63,12 @@ import BeepbarCore
             return RecmanRecording(id: "next-\(course.id)", courseCode: key.courseCode, academicYear: key.academicYear, title: title,
                                    recordedAt: Date(), kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
         }
-        let values: [(Int, CourseWatchSummary)] = board.enumerated().map { index, row in
-            done ? (index, CourseWatchSummary(done: row.total, total: row.total, remainingMinutes: 0, unknownDurationCount: 0, next: nil, newCount: nil))
+        // `--panel-lessons=N`: every course has N lessons, 60 % watched (the owner's real data has 45-80),
+        // to check how the histogram and the cards cope with many lessons.
+        let many = value("panel-lessons").flatMap(Int.init)
+        let values: [(Int, CourseWatchSummary)] = board.enumerated().map { index, original in
+            let row = many.map { (done: $0 * 6 / 10, total: $0, minutes: original.minutes, new: index == 0 ? 78 : max(original.new, 2), next: original.next, length: original.length, files: original.files) } ?? original
+            return done ? (index, CourseWatchSummary(done: row.total, total: row.total, remainingMinutes: 0, unknownDurationCount: 0, next: nil, newCount: nil))
                  : (index, CourseWatchSummary(done: row.done, total: row.total, remainingMinutes: row.minutes, unknownDurationCount: 0,
                                               next: row.next.flatMap { next(courses[index], $0, row.length) }, newCount: row.new == 0 ? nil : row.new))
         }
@@ -132,7 +136,7 @@ import BeepbarCore
             // More courses than the sample: repeat it under new ids, to check the scroll limit.
             sample = (0..<count).map { index in
                 let base = courses[index % 5]
-                return RemoteCourseSummary(id: 1000 + Int64(index), shortName: base.shortName, displayName: "\(base.displayName) \(index / 5 + 1)",
+                return RemoteCourseSummary(id: 1000 + Int64(index), shortName: base.shortName, displayName: "\(base.displayName) \(index / 5 + 1)" + (arguments.contains("--panel-long-names") ? " · Fondamenti di calcolo parallelo e sistemi distribuiti" : ""),
                                            isVisible: true, startDate: nil, endDate: nil)
             }
         }

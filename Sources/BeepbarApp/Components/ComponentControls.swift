@@ -57,7 +57,9 @@ struct ComponentPressStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
+        // `.btn:active { scale: .96; transition-duration: .06s }`, released with `scale .22s var(--spring)`.
         configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
+            .animation(configuration.isPressed ? .easeOut(duration: 0.06) : BeepbarStyle.Motion.spring(0.22), value: configuration.isPressed)
     }
 }
 

@@ -143,6 +143,7 @@ private struct HomeContent: View {
     let addLesson: (() -> Void)?
     let source: HomeSource
     @StateObject private var marks: HomeMarkCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revision = 0
     private struct Inputs: Equatable {
         let groups: ShellLiveState.GroupInputs
@@ -247,8 +248,13 @@ private struct HomeContent: View {
                                   ? tr("Nessun corso sincronizzato. Scegli quali sincronizzare dai corsi «Non sincronizzati» nella barra laterale.", "No synced courses. Choose which to sync from «Not synced» in the sidebar.")
                                   : tr("Accedi a WeBeep per vedere i tuoi corsi.", "Sign in to WeBeep to see your courses."))
                     }
-                    ForEach(model.cards) { card in
-                        HomeCardView(card: card, marks: marks, height: cardHeight, play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
+                    // `.pcards > .pcard { animation: bb-in .34s }`, 35 ms apart after `--k0: 30ms`;
+                    // the histogram wipe and pie fill follow 120 ms after their card.
+                    ForEach(Array(model.cards.enumerated()), id: \.element.id) { index, card in
+                        let delay = 0.03 + Double(min(index, 4)) * 0.035
+                        HomeCardView(card: card, marks: marks, height: cardHeight, entranceDelay: delay + 0.12,
+                                     play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
+                            .modifier(EntranceModifier(delay: delay, duration: 0.34))
                     }
                 }.padding(.horizontal, 4).padding(.bottom, 4)
             }
@@ -288,11 +294,14 @@ private struct HomeContent: View {
                                   ? tr("Nessuna lezione da guardare.", "Nothing left to watch.")
                                   : tr("Le registrazioni sono disattivate nelle Impostazioni.", "Recordings are off in Settings."))
                     }
-                    ForEach(model.lessonRows) { row in
+                    // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
+                    ForEach(Array(model.lessonRows.enumerated()), id: \.element.id) { index, row in
                         LessonRow(model: row.rowModel, isInWatchlist: row.lesson.inWatchlist,
                                   play: { source.play(row.lesson) },
                                   toggleDone: { source.setDone(row.lesson, !row.lesson.isDone) },
                                   toggleWatchlist: { source.toggleWatchlist(row.lesson) })
+                            .pageEntrance(index: index)
+                            .transition(.rowOut)
                     }
                     if model.moreLessons > 0 {
                         ComponentGroupHeader(title: model.moreLessonsNote, note: "", compact: true)
@@ -301,6 +310,8 @@ private struct HomeContent: View {
                             }
                     }
                 }.padding(.horizontal, 8).padding(.bottom, 8)
+                // `.home .scroll > .row.out { animation: row-out .3s .3s }`: a lesson marked done leaves the list.
+                .animation(reduceMotion ? nil : .rowOut, value: model.lessonRows.count)
             }
         }
     }
@@ -318,12 +329,14 @@ private struct HomeContent: View {
                         ComponentCalmRow(title: tr("\(model.toResolve) file da risolvere", englishCount(model.toResolve, "file to resolve", "files to resolve")),
                                          detail: tr("· scegli cosa tenere", "· choose what to keep"), dot: BeepbarStyle.Tokens.warn.color) { open(HomeTarget.toResolve.route) }
                             .padding(.bottom, 6)
+                            .pageEntrance()
                     }
                     if model.fileRows.isEmpty && model.toResolve == 0 {
                         emptyNote(tr("Nessun file nuovo dall'ultima sincronizzazione.", "No new files since the last sync."))
                     }
-                    ForEach(model.fileRows, id: \.file.id) { entry in
+                    ForEach(Array(model.fileRows.enumerated()), id: \.element.file.id) { index, entry in
                         HomeFileRow(file: entry.file, link: entry.link)
+                            .pageEntrance(index: index + (model.toResolve > 0 ? 1 : 0))
                     }
                 }.padding(.horizontal, 8).padding(.bottom, 8)
             }
@@ -387,11 +400,17 @@ private struct HomeCardView: View {
     @ObservedObject var marks: HomeMarkCoordinator
     /// The height the pane gives the card (`HomeCardLayout`); its rows are spread over it.
     let height: CGFloat
+    /// When the card's histogram wipe starts, after the card's own entrance (`bb-wipe`).
+    var entranceDelay: Double = 0.15
     let play: (HomeLesson) -> Void
     let signIn: () -> Void
     let open: (HomeTarget) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
+    /// The title row is hovered (`.pca:hover .chev`) or pressed (`.pcard:has(> .pca:active)`).
+    @State private var headerHovering = false
+    @State private var headerPressed = false
 
     var body: some View {
         let hue = CoursePalette.hues[card.link.hueIndex]
@@ -399,14 +418,15 @@ private struct HomeCardView: View {
         let shape = RoundedRectangle(cornerRadius: ComponentMetrics.card.radius, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             Button { open(.course(card.link.id)) } label: { header }
-                .buttonStyle(.plain)
+                .buttonStyle(HomeCardHeaderStyle(pressed: $headerPressed))
+                .onHover { headerHovering = $0 }
                 .help(tr("Apri il corso in BeepBar", "Open the course in BeepBar"))
                 .accessibilityLabel(tr("Apri \(card.link.abbreviation) in BeepBar", "Open \(card.link.abbreviation) in BeepBar"))
             // The rows are spread over the card (`justify-content:space-between`), the gap being the least between them.
             Spacer(minLength: ComponentMetrics.card.gap)
             if card.hasLessons {
                 HStack(spacing: 10) {
-                    ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex)
+                    ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex, entranceDelay: entranceDelay)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(tr("\(card.doneCount) di \(card.total) lezioni fatte", "\(card.doneCount) of \(card.total) lessons done"))
                     StatusIndicator(status: card.status)
@@ -430,8 +450,11 @@ private struct HomeCardView: View {
             shape.fill(LinearGradient(colors: [wash.0.color, wash.1.color], startPoint: .topLeading, endPoint: .bottomTrailing))
         }
         .hairlineRing(cornerRadius: ComponentMetrics.card.radius)
+        // `.pcard { transition: background-color .2s, scale .3s var(--ease) }`, `.pcard:has(> .pca:active) { scale: .985 }`
+        .scaleEffect(headerPressed && !reduceMotion ? 0.985 : 1)
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.control, value: hovering)
+        .animation(.easeOut(duration: 0.2), value: hovering)
+        .animation(BeepbarStyle.Motion.ease(0.3), value: headerPressed)
     }
 
     private var header: some View {
@@ -445,6 +468,9 @@ private struct HomeCardView: View {
             Spacer(minLength: 0)
             if card.newLessons > 0 { ComponentMaterialChips(newLessons: card.newLessons, files: 0) }
             Image(systemName: "chevron.right").font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+                // `.pca:hover .chev { translate: 2px 0 }`, `.25s var(--ease)`
+                .offset(x: headerHovering && !reduceMotion ? 2 : 0)
+                .animation(BeepbarStyle.Motion.ease(0.25), value: headerHovering)
         }
         .frame(height: ComponentMetrics.cardTile.height)
         .contentShape(Rectangle())
@@ -479,6 +505,15 @@ private struct HomeCardView: View {
                     .accessibilityLabel(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
             }
         }
+    }
+}
+
+/// The card's title button: plain, and it reports its pressed state so the whole card can shrink to
+/// .985 (`.pcard:has(> .pca:active)`).
+private struct HomeCardHeaderStyle: ButtonStyle {
+    @Binding var pressed: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onChange(of: configuration.isPressed) { _, now in pressed = now }
     }
 }
 

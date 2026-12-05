@@ -159,6 +159,17 @@ private struct NewsContent: View {
                         Text(tr("Ultima sincronizzazione: \(Self.lastSyncText(summary.completedAt))", "Last sync: \(Self.lastSyncText(summary.completedAt))"))
                             .font(.system(size: NewsMetrics.metaFont)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     }
+                    // Filter and refresh used to sit in a separate page-actions row that pushed the tabs
+                    // 38 pt below the board; they live on the tab row now, keeping both functions.
+                    ComponentMenuButton.pill(title: filter.title, systemImage: "line.3.horizontal.decrease.circle", items: {
+                        ActivityFilter.allCases.map { value in ComponentMenu.Item(id: "\(value)", title: value.title, checked: filter == value, action: { filter = value }) }
+                    })
+                    Button {
+                        if !sample { authentication.refreshConflicts() }
+                    } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(BeepbarButtonStyle())
+                        .help(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
+                        .accessibilityLabel(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: NewsMetrics.gap) {
@@ -225,16 +236,6 @@ private struct NewsContent: View {
         .onReceive(recordings.$listings) { _ in lessonRevision += 1 }
         .onReceive(recordings.$manualLessons) { _ in lessonRevision += 1 }
         .onReceive(recordings.$isEnabled) { _ in lessonRevision += 1 }
-        .pageActions {
-            ComponentMenuButton.pill(title: tr("Ultima sincronizzazione · \(filter.title)", "Last sync · \(filter.title)"), systemImage: "line.3.horizontal.decrease.circle", items: {
-                ActivityFilter.allCases.map { value in ComponentMenu.Item(id: "\(value)", title: value.title, checked: filter == value, action: { filter = value }) }
-            })
-            Button {
-                if !sample { authentication.refreshConflicts() }
-            } label: { Label(tr("Aggiorna file da risolvere", "Refresh files to resolve"), systemImage: "arrow.clockwise") }
-                .buttonStyle(BeepbarButtonStyle())
-                .help(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
-        }
         .onChange(of: key, initial: true) { _, _ in
             let ids = projection.ids
             if let selection, !ids.contains(selection) { self.selection = nil }

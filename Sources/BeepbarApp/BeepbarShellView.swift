@@ -169,7 +169,8 @@ struct BeepbarShellView: View {
                 .id(pageKind)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 // `.content { padding-top: 8px }`: the panes start 68 pt from the top, under the 60 pt bar.
-                .padding(.top, ShellMetrics.contentTopPadding)
+                // The course page, Novità and Non sincronizzati already carry that 8 pt themselves.
+                .padding(.top, pageKind == "home" || pageKind == "watchlist" || pageKind == "lecture" ? ShellMetrics.contentTopPadding : 0)
         }
         .ignoresSafeArea(.container, edges: .top)
         .modifier(ComponentMaterialsOverlayHost(scope: .page))
@@ -500,6 +501,7 @@ struct ShellSearchField: NSViewRepresentable {
         field.font = .systemFont(ofSize: BeepbarStyle.TypeSize.body)
         // `.srch`: the magnifier is the capsule's own 14 pt icon, the placeholder is `--sec`.
         (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+        (field.cell as? NSSearchFieldCell)?.cancelButtonCell = nil // `.srch input` has no clear button; Esc clears
         field.textColor = BeepbarStyle.Tokens.label.dynamicNSColor
         field.placeholderAttributedString = NSAttributedString(string: tr("Cerca", "Search"), attributes: [
             .foregroundColor: BeepbarStyle.Tokens.secondary.dynamicNSColor, .font: NSFont.systemFont(ofSize: BeepbarStyle.TypeSize.body)])

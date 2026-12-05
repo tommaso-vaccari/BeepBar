@@ -132,6 +132,10 @@ struct CourseMaterialsContent: View {
     @State private var newName = ""
     @State private var renameProblem: LocalFileActionError?
     @State private var confirmsExtension = false
+    /// Windows of a second after a user action in which new rows enter with the mockup's motion (see `RowEntry`).
+    @State private var expandAnchor: (index: Int, path: String)?
+    @State private var backWindow = false
+    @State private var flashName: String?
     @State private var pendingRename: (CourseMaterialsFile, String)?
 
 
@@ -211,8 +215,9 @@ struct CourseMaterialsContent: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if model.rows.isEmpty { ComponentTableFooter(text: model.emptyText) }
-                        ForEach(model.rows) { row in
-                            materialsRow(row).transition(.opacity.combined(with: .offset(y: -6)))
+                        ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
+                            materialsRow(row).modifier(RowEntryMotion(entry: entry(for: row, at: index)))
+                                .transition(.asymmetric(insertion: .identity, removal: .opacity))
                         }
                         if showsExcluded {
                             ComponentGroupHeader(title: tr("Esclusi", "Excluded"), note: tr("non vengono più scaricati", "no longer downloaded"))
@@ -360,8 +365,9 @@ struct CourseMaterialsContent: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("materials-rename")
                         .disabled(true).help(CourseMaterialsAction.wave5Help)
-                } else { Text(file.name) }
+                } else { Text(file.name).modifier(RenameFlashMotion(trigger: flashName == file.name, wash: false)) }
             }
+            .modifier(RenameFlashMotion(trigger: flashName == file.name))
             .modifier(CourseMaterialsLiveActions(file: file, selected: actions.selection == file.id,
                 live: source.mutate != nil && !source.isPreviewFixture, busy: source.busy,
                 items: { exampleMenu(file) }, perform: { perform($0, file) }))
@@ -385,7 +391,12 @@ struct CourseMaterialsContent: View {
                                   expanded: filter != "all" || !collapsed.contains(path),
                                   modified: tr("\(row.count) file", englishCount(row.count, "file", "files")), hueIndex: source.hueIndex,
                                   toggle: {
-                                      // The opened folder's rows enter as `row-in` (.3 s var(--ease), from 6 pt above).
+                                      // The opened folder's rows enter as `row-in` (.3 s var(--ease), from 6 pt above),
+                                      // 22 ms apart: `entry(for:at:)` reads this anchor for a second.
+                                      if collapsed.contains(path), let at = model.rows.firstIndex(where: { $0.id == row.id }) {
+                                          expandAnchor = (at, path)
+                                          clearLater { expandAnchor = nil }
+                                      }
                                       withAnimation(BeepbarStyle.Motion.ease(0.3)) {
                                           if collapsed.contains(path) { collapsed.remove(path) } else { collapsed.insert(path) }
                                       }
@@ -444,14 +455,33 @@ struct CourseMaterialsContent: View {
     /// The page owns this task: disappearing cancels its gate wait. Completed Core actions still retain Undo.
     private func mutate(_ command: CourseMaterialsCommand) {
         guard !source.busy, let mutate = source.mutate else { return }
+        // An undo brings a row back as `row-back`; a rename flashes the row under its new name.
+        if case .undo = command { backWindow = true; clearLater { backWindow = false } }
         actions.mutate(command, perform: mutate)
+    }
+
+    /// One-shot reset of an entry window; nothing keeps running afterwards.
+    private func clearLater(_ reset: @escaping @MainActor () -> Void) {
+        Task { @MainActor in try? await Task.sleep(for: .seconds(1.2)); reset() }
+    }
+
+    private func entry(for row: CourseMaterialsRow, at index: Int) -> RowEntry {
+        if backWindow { return .back }
+        if let anchor = expandAnchor, index > anchor.index {
+            let path = row.file?.path ?? String(row.id.dropFirst("folder:".count))
+            if path.hasPrefix(anchor.path + "/") { return .stagger(delay: Double(min(index - anchor.index - 1, 12)) * 0.022) }
+        }
+        return .none
     }
 
     private func submitRename(_ file: CourseMaterialsFile, name: String, confirmed: Bool) {
         switch CourseMaterialsRenameDecision.resolve(from: file.name, to: name, confirmed: confirmed) {
         case .invalid(let problem): renameProblem = .invalidName(problem)
         case .confirmExtension: pendingRename = (file, name); confirmsExtension = true
-        case .ready: renameProblem = nil; renaming = nil; mutate(.rename(file, name, extensionConfirmed: confirmed))
+        case .ready:
+            renameProblem = nil; renaming = nil
+            flashName = name; clearLater { flashName = nil }
+            mutate(.rename(file, name, extensionConfirmed: confirmed))
         }
     }
 

@@ -753,3 +753,68 @@ struct PlayGlyph: View {
         }
     }
 }
+
+// MARK: - Row motions of the Finder-like lists (rename flash, undo, folder expand)
+
+/// How a row that has just been created enters: nothing (the ordinary case), `row-in` staggered after
+/// its folder opened (`.frow.in`: .3 s ease from 6 pt above, 22 ms per row), or `row-back` after an undo
+/// brought it back (.45 s: the height opens from nothing with the selection wash fading away).
+enum RowEntry: Equatable {
+    case none
+    case stagger(delay: Double)
+    case back
+}
+
+/// Applies `RowEntry` once, when the row first appears. The owner passes a non-`none` entry only during a
+/// short window after the user's action, so rows scrolled into view later never replay it.
+struct RowEntryMotion: ViewModifier {
+    let entry: RowEntry
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown: Bool
+    init(entry: RowEntry) { self.entry = entry; _shown = State(initialValue: entry == .none) }
+    func body(content: Content) -> some View {
+        switch entry {
+        case .none:
+            content
+        case .stagger:
+            content.opacity(shown || reduceMotion ? 1 : 0).offset(y: shown || reduceMotion ? 0 : -6).onAppear(perform: play)
+        case .back:
+            content.opacity(shown || reduceMotion ? 1 : 0)
+                .frame(height: shown || reduceMotion ? ComponentMetrics.row.height : 0, alignment: .top).clipped()
+                .background(BeepbarStyle.Tokens.rowSelected.color.opacity(shown || reduceMotion ? 0 : 1))
+                .onAppear(perform: play)
+        }
+    }
+    private func play() {
+        guard !shown, !reduceMotion else { return }
+        switch entry {
+        case .none: break
+        case .stagger(let delay): withAnimation(OverlayCurve.ease(0.3).delay(delay)) { shown = true }
+        case .back: withAnimation(OverlayCurve.ease(0.45)) { shown = true }
+        }
+    }
+}
+
+/// `.row.flash` after a rename: `row-wash` (.45 s ease-out, the selection colour fading away) and
+/// `name-in` (.3 s ease, the new name settling from 3 pt below at 30 % opacity). Plays when `trigger` turns true.
+struct RenameFlashMotion: ViewModifier {
+    let trigger: Bool
+    var wash = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var level: Double = 0
+    func body(content: Content) -> some View {
+        Group {
+            if wash {
+                content.background(BeepbarStyle.Tokens.rowSelected.color.opacity(level), in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
+            } else {
+                content.opacity(1 - 0.7 * level).offset(y: 3 * level)
+            }
+        }
+        .onChange(of: trigger) { _, now in
+            guard now, !reduceMotion else { return }
+            var instant = Transaction(); instant.disablesAnimations = true
+            withTransaction(instant) { level = 1 }
+            withAnimation(wash ? .easeOut(duration: 0.45) : OverlayCurve.ease(0.3)) { level = 0 }
+        }
+    }
+}

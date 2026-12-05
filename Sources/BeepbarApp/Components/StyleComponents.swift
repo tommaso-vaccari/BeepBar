@@ -876,18 +876,38 @@ struct ToolbarButton: View {
     var title: String?
     let accessibilityLabel: String
     var isOn = false
+    /// How the glyph enters when the button appears (`bb-settle`, `bb-pop`), if it does.
+    var entrance: Entrance = .none
+    /// The glyph's point size and weight; the mockup's 16 pt `.ic` box holds strokes of 1.8
+    /// (2.2 for the chevrons, which are drawn smaller and bolder).
+    var iconSize: CGFloat = 14
+    var iconWeight: Font.Weight = .regular
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
+    enum Entrance { case none, settle, pop }
+
+    /// The glyph in the mockup's 16 pt `.ic` box.
+    @ViewBuilder private var glyph: some View {
+        let icon = Image(systemName: systemImage)
+            .font(.system(size: iconSize, weight: iconWeight))
+            .frame(width: 16, height: 16)
+        switch entrance {
+        case .none: icon
+        case .settle: icon.modifier(SettleEntranceModifier())
+        case .pop: icon.popEntrance(duration: 0.3)
+        }
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                glyph
                 if let title { Text(title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)) }
             }
             .padding(.horizontal, title == nil ? 6 : 10)
-            .frame(minWidth: 28, minHeight: 28)
+            .frame(minWidth: 28, minHeight: 28, maxHeight: 28)
             .foregroundStyle((isEnabled ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.tertiary).color)
             .background(isOn ? BeepbarStyle.Tokens.selectionStrong.color : (hovering && isEnabled ? BeepbarStyle.Tokens.fill2.color : .clear), in: Capsule())
             .contentShape(Capsule())

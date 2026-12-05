@@ -49,7 +49,7 @@ struct CourseLessonsScreen<Materials: View>: View {
     @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     @State private var bulkCache = RecordingsPresentation.BulkActionCache()
     @State private var lookupCache = CourseLessonsLive.LookupCache()
-    @State private var filter: CourseLessonFilter = .todo
+    @State private var filter: CourseLessonFilter = .all
     /// The student's date order; nil is the filter's default (`CourseLessonSort`).
     @State private var sort: CourseLessonSort?
     @FocusState private var listFocused: Bool
@@ -114,6 +114,7 @@ struct CourseLessonsScreen<Materials: View>: View {
             .onReceive(recordings.objectWillChange) { _ in contentRevision &+= 1 }
             .environment(\.courseArtworkCache, authentication.courseArtwork)
             .onAppear {
+                router?.lessonsShowAll = filter == .all
                 authentication.seedWatchSummariesIfNeeded()
                 recordings.pageAppeared()
                 refresh()
@@ -221,7 +222,7 @@ struct CourseLessonsScreen<Materials: View>: View {
                                 note: CourseScreen.lessonHeaderNote(model.lessonCountText, compactLayout: compactLayout)) {
                 ComponentSegment(items: [.init(id: CourseLessonFilter.todo.rawValue, title: tr("Da fare", "To do")),
                                          .init(id: CourseLessonFilter.all.rawValue, title: tr("Tutte", "All"))],
-                                 selection: Binding(get: { filter.rawValue }, set: { filter = CourseLessonFilter(rawValue: $0) ?? .todo; selection = [] }))
+                                 selection: Binding(get: { filter.rawValue }, set: { filter = CourseLessonFilter(rawValue: $0) ?? .all; selection = [] }))
                     // Keep both labels readable; the optional count yields first (#339).
                     .fixedSize(horizontal: true, vertical: false)
                 IconButton(systemImage: "plus", label: tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"), action: beginManualLesson)
@@ -279,10 +280,17 @@ struct CourseLessonsScreen<Materials: View>: View {
         if !query.isEmpty {
             RecordingsNoMatches(query: query)
         } else {
-            Text(model.total == 0 ? tr("Ancora nessuna lezione.", "No lessons yet.")
-                 : tr("Nessuna lezione da fare. Scegli «Tutte» per rivederle.", "Nothing left to do. Choose “All” to see every lesson."))
-                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
+            // Match the archive, News and Watchlist empty states, including their icon and layout.
+            ContentUnavailableView {
+                Label(model.total == 0 ? tr("Ancora nessuna lezione", "No lessons yet")
+                      : tr("Nessuna lezione da fare", "Nothing to watch"),
+                      systemImage: model.total == 0 ? "play.rectangle" : "checkmark.circle")
+            } description: {
+                Text(model.total == 0
+                     ? tr("Quando viene pubblicata una lezione, la trovi qui.", "When a lesson is published, you'll find it here.")
+                     : tr("Tutte le lezioni sono segnate come fatte. Le trovi in «Tutte».", "Every lesson is marked as done. Find them under “All”."))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

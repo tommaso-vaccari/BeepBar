@@ -591,7 +591,7 @@ struct ShellAuraView: View {
             // No timeline at all when still: a paused schedule did not resume reliably once the
             // window came back, and without one nothing can keep a display link alive.
             if animates {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 6)) { context in
                     let _ = counter?.renders += 1
                     blobs(at: context.date.timeIntervalSince(ShellAura.epoch), origin: origin, window: window)
                 }
@@ -608,6 +608,7 @@ struct ShellAuraView: View {
     private func blobs(at time: Double, origin: CGPoint, window: CGSize) -> some View {
         let colours = ShellAura.colours(courseHue: hue)
         let opacity = scheme == .dark ? ShellAura.opacity.dark : ShellAura.opacity.light
+        let pad = ShellAura.blurRadius * 2
         return ZStack(alignment: .topLeading) {
             ForEach(ShellAura.blobs.indices, id: \.self) { index in
                 let blob = ShellAura.blobs[index]
@@ -616,10 +617,15 @@ struct ShellAuraView: View {
                 Ellipse()
                     .fill(colours[index].value(for: scheme).color)
                     .frame(width: frame.width, height: frame.height)
+                    // Room for the blur's spread, so rasterising below does not clip it.
+                    .padding(pad)
                     .blur(radius: ShellAura.blurRadius)
                     .opacity(opacity)
+                    // Rasterised once: the drift below only moves and scales the finished bitmap,
+                    // so a frame no longer re-blurs four 600 pt ellipses (idle CPU on every page).
+                    .drawingGroup()
                     .scaleEffect(drift.scale)
-                    .offset(x: frame.minX - origin.x + drift.offset.width, y: frame.minY - origin.y + drift.offset.height)
+                    .offset(x: frame.minX - pad - origin.x + drift.offset.width, y: frame.minY - pad - origin.y + drift.offset.height)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

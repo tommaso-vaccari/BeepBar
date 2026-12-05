@@ -208,6 +208,10 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     @Published var lessonsShowAll = false
     /// A lesson command from the menus, waiting for the open course page to run and clear it.
     @Published var lessonCommand: CourseLessonCommand?
+    /// The materials filter the open course page shows («all», «new», «mine»), so the Vista menu checks the right one.
+    @Published var materialsFilter = "all"
+    /// A filter chosen in the Vista menu, waiting for the open course page to apply and clear it.
+    @Published var materialsFilterCommand: String?
 #if DEBUG
     /// `--ui-preview` only: the sync state the toolbar and footer show, so the harness can draw
     /// every state without a real sync.
@@ -369,6 +373,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         selectedActivityFile = nil
         lessonSelectionCount = 0
         lessonsShowAll = false
+        materialsFilter = "all"
         lessonCommand = nil
     }
 

@@ -249,6 +249,9 @@ struct ShellSidebar: View {
     private func counts(for page: ShellPage) -> SidebarPageRow.Counts {
         switch page {
         case .watchlist:
+            #if DEBUG
+            if ShellPreview.isRunning { return .init(plain: WatchlistSample.lessons().count) }
+            #endif
             return .init(plain: recordings.watchlistCount(visibleCourseIDs: authentication.enabledCourseIDs))
         case .news:
             return .init(plain: ActivityTableModel.changeCount(authentication.lastSyncSummary),

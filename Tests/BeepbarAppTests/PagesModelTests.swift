@@ -201,9 +201,9 @@ struct PagesModelTests {
     /// Activity keeps the last-sync count, adding pending choices only when there are any.
     @Test func subtitlesCountAndStayEmptyWhenThereIsNothing() {
         #expect(ShellSubtitle.activity(changes: 0, pending: 0) == "")
-        #expect(ShellSubtitle.activity(changes: 1, pending: 0) == "1 modifica nell’ultima sincronizzazione")
-        #expect(ShellSubtitle.activity(changes: 3, pending: 1) == "1 da risolvere · 3 modifiche nell’ultima sincronizzazione")
-        #expect(ShellSubtitle.activity(changes: 1, pending: 3) == "3 da risolvere · 1 modifica nell’ultima sincronizzazione")
+        #expect(ShellSubtitle.activity(changes: 1, pending: 0) == "1 dall’ultima sincronizzazione")
+        #expect(ShellSubtitle.activity(changes: 3, pending: 1) == "3 dall’ultima sincronizzazione · 1 da risolvere")
+        #expect(ShellSubtitle.activity(changes: 1, pending: 3) == "1 dall’ultima sincronizzazione · 3 da risolvere")
         #expect(ShellSubtitle.activity(changes: 0, pending: 2) == "2 da risolvere")
     }
 

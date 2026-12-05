@@ -176,6 +176,9 @@ struct LecturePlayerChrome: View {
         .overlay(alignment: .bottomTrailing) {
             if let menu {
                 ComponentVideoMenu(heading: heading(menu), items: items(menu))
+                    // `.vpop`: .2 s ease from scale .94 and 6 pt down, origin at its bottom right.
+                    .modifier(MenuEntrance(anchor: UnitPoint(x: 0.75, y: 1), scale: 0.94, dy: 6))
+                    .id(menu)
                     .padding(.bottom, ComponentMetrics.player.height + LectureMetrics.gap)
             }
         }
@@ -188,7 +191,8 @@ struct LecturePlayerChrome: View {
         let value = presentation.snapshot
         return HStack(spacing: ComponentMetrics.player.gap) {
             ForEach(LectureTransportControl.allCases) { transport in
-                control(transport.symbol(playing: value.state == .playing), transport.label(playing: value.state == .playing), transport.action)
+                control(transport.symbol(playing: value.state == .playing), transport.label(playing: value.state == .playing), transport.action,
+                        swaps: transport == .playPause, rotation: transport == .backward ? -30 : transport == .forward ? 30 : 0)
                     .accessibilityIdentifier("lecture-transport-\(transport.rawValue)")
             }
             ComponentPlayerTime(text: LectureModel.clock(value.position))
@@ -198,10 +202,10 @@ struct LecturePlayerChrome: View {
             }, set: { presentation.perform(.shortcut(.jump($0))) }), hueIndex: hueIndex)
                 .disabled(value.duration == nil || !LectureControlPolicy.enabled(.shortcut(.jump(0)), state: value.state))
             ComponentPlayerTime(text: LectureModel.clock(value.duration))
-            ComponentVideoChip(title: RecordingPlayerPolicy.speedLabel(value.speed)) { toggle(.speed) }
+            ComponentVideoChip(title: RecordingPlayerPolicy.speedLabel(value.speed), ticks: true) { toggle(.speed) }
                 .disabled(!LectureControlPolicy.enabled(.speed(value.speed), state: value.state))
             if let audio = RecordingPlayerPolicy.audioSelector(value.audio) {
-                ComponentVideoChip(title: audio.segments[audio.selected].label, symbol: "waveform") { toggle(.audio) }
+                ComponentVideoChip(title: audio.segments[audio.selected].label, symbol: "waveform", ticks: true) { toggle(.audio) }
                     .help(audio.segments[audio.selected].toolTip)
             }
             if fullscreen {
@@ -215,8 +219,8 @@ struct LecturePlayerChrome: View {
         }
     }
 
-    private func control(_ symbol: String, _ label: String, _ action: LecturePlayerAction) -> some View {
-        IconButton(systemImage: symbol, label: label) { presentation.perform(action) }
+    private func control(_ symbol: String, _ label: String, _ action: LecturePlayerAction, swaps: Bool = false, rotation: Double = 0) -> some View {
+        IconButton(systemImage: symbol, label: label, swapsSymbol: swaps, pressRotation: rotation) { presentation.perform(action) }
             .disabled(!LectureControlPolicy.enabled(action, state: presentation.snapshot.state))
     }
 

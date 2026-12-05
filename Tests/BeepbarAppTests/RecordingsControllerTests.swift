@@ -1447,6 +1447,28 @@ struct RecordingsControllerTests {
         #expect(controller.access == .ready)
     }
 
+    /// A failed refresh that happened within the freshness window used to hide the course from
+    /// every later automatic refresh: the "Polimi isn't responding" banner stayed up, with Polimi
+    /// answering, until the window lapsed (seen live on 2026-12-05 after a sync-time timeout).
+    /// The next ordinary refresh tries again and clears it.
+    @Test func anUnavailableCourseIsRetriedByTheNextRefreshEvenWhenItsListIsFresh() async {
+        defer { cleanUp() }
+        browser.listResults[course.courseCode] = .success([recording("a")])
+        let controller = await readyController()
+        controller.refresh([course], selected: course)
+        await settle("listed") { controller.listing(for: course)?.recordings != nil }
+
+        browser.listResults[course.courseCode] = .failure(RecmanBrowserError.unavailable)
+        controller.refresh([course], selected: course, force: true)
+        await settle("failed") { controller.listing(for: course)?.problem == .unavailable }
+        #expect(controller.listing(for: course)?.recordings?.map(\.id) == ["a"], "the earlier list stays under the warning")
+
+        browser.listResults[course.courseCode] = .success([recording("a"), recording("b")])
+        controller.refresh([course], selected: course)
+        await settle("retried") { controller.listing(for: course)?.recordings?.count == 2 }
+        #expect(controller.listing(for: course)?.problem == nil)
+    }
+
     /// Any other failure stays with its course: the rest still load, and an earlier list stays on
     /// screen under the warning.
     @Test func otherFailuresStayWithTheirCourse() async {

@@ -1813,6 +1813,10 @@ struct RecordingsListing: Equatable {
         if key == runningKey { return false }
         if force || queue.contains(.list(key)) { return true }
         if listings[key]?.problem == .historyUnavailable { return true }
+        // Polimi not answering is a verdict on one moment, not on the list: with a fresh list
+        // behind it the course would otherwise skip every refresh until `freshness` lapsed, and
+        // the banner would stay up although Polimi answers again.
+        if listings[key]?.problem == .unavailable { return true }
         guard let updatedAt = listings[key]?.updatedAt else { return true }
         return now().timeIntervalSince(updatedAt) > Self.freshness
     }

@@ -91,6 +91,57 @@ import Testing
         #expect(news.contains("padding-top: \(Int(NewsMetrics.scrollTop))px"))
     }
 
+    /// Onboarding-specific layout and aura values are checked against the real selectors,
+    /// including the dark palette. This covers the new frame, action row and folder recipe.
+    @Test func onboardingRecipesFollowCSS() throws {
+        let checks: [(String, String, CGFloat, Int)] = [
+            (".obw", "width", OnboardingMetrics.width, 0),
+            (".obw", "height", OnboardingMetrics.height, 0),
+            (".obw", "border-radius", OnboardingMetrics.radius, 0),
+            (".obb", "gap", OnboardingMetrics.gap, 0),
+            (".obb", "padding", OnboardingMetrics.top, 0),
+            (".obb", "padding", OnboardingMetrics.horizontal, 1),
+            (".obb h1", "font-size", OnboardingMetrics.title, 0),
+            (".obb p", "font-size", OnboardingMetrics.paragraph, 0),
+            (".obb p", "max-width", OnboardingMetrics.paragraphWidth, 0),
+            (".chooser", "gap", OnboardingMetrics.chooserGap, 0),
+            (".obf", "padding", OnboardingMetrics.footerVertical, 0),
+            (".obf", "padding", OnboardingMetrics.footerHorizontal, 1),
+            (".obf small", "font-size", OnboardingMetrics.footerFont, 0),
+            (".choice .ct", "gap", OnboardingMetrics.choiceTextGap, 0),
+            (".obw .aura i", "width", OnboardingPaint.blobWidth, 0),
+            (".obw .aura i", "height", OnboardingPaint.blobHeight, 0)
+        ]
+        for (selector, property, actual, index) in checks {
+            let raw = try #require(Self.css.value(selector, property))
+            let values = try Self.css.numbers(raw)
+            #expect(actual == values[index], "\(selector) \(property)")
+        }
+        #expect(Self.css.value(".choice.on", "box-shadow") == "0 0 0 2px var(--accent)")
+        #expect(OnboardingMetrics.selectedRing == 2)
+        #expect(Self.css.value(".obb p", "line-height") == "1.5")
+        #expect(OnboardingMetrics.paragraphSpacing == OnboardingMetrics.paragraph * 0.5)
+        #expect(Self.css.value(".obb h1", "letter-spacing") == "-.01em")
+        #expect(OnboardingMetrics.titleTracking == -OnboardingMetrics.title * 0.01)
+        #expect(Self.css.value(".aura i", "filter") == "blur(70px)")
+        #expect(OnboardingPaint.blur == 70)
+        #expect(Double(try Self.css.numbers(try #require(Self.css.value(".aura i", "opacity")))[0]) == OnboardingPaint.lightOpacity)
+        #expect(Double(try Self.css.numbers(try #require(Self.css.value(".mac.dark .aura i", "opacity")))[0]) == OnboardingPaint.darkOpacity)
+        for (index, token) in OnboardingPaint.aura.enumerated() {
+            for dark in [false, true] {
+                // The inherited --aN value is resolved through the corresponding blob.
+                let expected = try Self.css.colour(".aura .b\(index + 1)", "background", dark: dark)
+                #expect(token.value(for: dark ? .dark : .light) == expected)
+            }
+        }
+        let source = try String(contentsOf: Self.root.appendingPathComponent("docs/new-ui/design/Prototipo.dc.html"), encoding: .utf8)
+        let folder = try #require(source.range(of: #"<span class="fold" style="--c: #0a7aff;[^\n]+"#, options: .regularExpression))
+        let recipe = String(source[folder])
+        #expect(recipe.contains("width: \(Int(OnboardingMetrics.folderWidth))px"))
+        #expect(recipe.contains("height: \(Int(OnboardingMetrics.folderHeight))px"))
+        #expect(recipe.contains("margin-top: \(Int(OnboardingMetrics.folderTop))px"))
+    }
+
     /// CSS flex:none keeps the segment intrinsic even when its parent offers extra space.
     /// Check the policy used by the item frames without depending on system font measurements.
     @MainActor @Test func segmentsUseContentWidthByDefault() {

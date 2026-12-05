@@ -1,249 +1,297 @@
 import SwiftUI
 import BeepbarCore
 
+/// Controller adapter for onboarding. All validation and actions stay in today's controllers;
+/// the presentation reads only their already-known state (#346).
 struct OnboardingView: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
-    @State private var step: Step = .welcome
-    @State private var movingForward = true
-    @State private var showPrivacy = false
-
-    private enum Step: Int, CaseIterable { case welcome, folder, wrapUp }
+    @State private var step: OnboardingModel.Step = .welcome
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 16)
-            Group {
-                switch step {
-                case .welcome: welcomeStep
-                case .folder: folderStep
-                case .wrapUp: wrapUpStep
-                }
-            }
-            .frame(maxWidth: 440)
-            .id(step)
-            .transition(.asymmetric(
-                insertion: .move(edge: movingForward ? .trailing : .leading).combined(with: .opacity),
-                removal: .move(edge: movingForward ? .leading : .trailing).combined(with: .opacity)
-            ))
-            Spacer(minLength: 16)
-            Button(tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
-                .padding(.bottom, 12)
-            footer
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: $showPrivacy) { PrivacyNoticeView() }
-        .clipped()
-        .background(Color(nsColor: .windowBackgroundColor))
+        presentation(language: authentication.language)
     }
 
-    private func hero(_ systemImage: String) -> some View {
-        SymbolTile(systemImage: systemImage, size: 72)
-            .shadow(color: .accentColor.opacity(0.35), radius: 14, y: 6)
-            .padding(.bottom, 4)
-    }
-
-    private var welcomeStep: some View {
-        VStack(spacing: 14) {
-            // First, before any other text, so the rest of the wizard reads in the chosen language.
-            LanguagePicker(authentication: authentication)
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .padding(.bottom, 6)
-            BeepbarLogo(size: 88)
-                .shadow(color: .blue.opacity(0.35), radius: 16, y: 8)
-                .padding(.bottom, 4)
-            Text(tr("Benvenuto in BeepBar", "Welcome to BeepBar")).font(.largeTitle.weight(.bold))
-            Text(tr("Sincronizza in sicurezza i materiali universitari sul tuo Mac.", "Safely sync your university materials to your Mac."))
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            VStack(alignment: .leading, spacing: 14) {
-                onboardingPoint(systemImage: "lock.shield.fill", tint: .green, text: tr("Non sovrascrive mai il tuo lavoro: se modifichi un file in locale, quella copia resta intoccata.", "It never overwrites your work: if you edit a file locally, that copy stays untouched."))
-                onboardingPoint(systemImage: "clock.arrow.circlepath", tint: .blue, text: tr("Controlla i nuovi materiali in background, con la frequenza che scegli tu.", "It checks for new materials in the background, as often as you choose."))
-                onboardingPoint(systemImage: "bolt.fill", tint: .orange, text: tr("Nativo e leggero: vive nella barra dei menu, senza appesantire il Mac.", "Native and lightweight: it lives in the menu bar without slowing down your Mac."))
-            }
-            .card(padding: 18)
-            .padding(.top, 10)
+    /// Builds the actual child values without changing global language or controller state.
+    /// Every child resolving its own text needs this input now that onboarding keeps its identity.
+    func presentation(language: AppLanguage) -> OnboardingPresentation<OnboardingRecordingsRow> {
+        OnboardingPresentation(
+            model: OnboardingModel(step: step, site: authentication.selectedSite,
+                                   rootURL: authentication.rootURL,
+                                   busy: OnboardingModel.isBusy(authenticating: authentication.isAuthenticating,
+                                                                verifying: authentication.isVerifying,
+                                                                hasStoredCredential: authentication.hasStoredCredential)),
+            language: language,
+            connected: authentication.hasStoredCredential,
+            accountName: authentication.accountFullName,
+            signingIn: authentication.isAuthenticating || authentication.isVerifying,
+            feedback: authentication.authenticationFeedback,
+            folderError: folderError,
+            changeStep: { step = $0 },
+            chooseUniversity: { university in
+                authentication.selectSite(OnboardingModel.site(for: university, current: authentication.selectedSite))
+            },
+            chooseSite: { id in
+                if let site = OnboardingModel.validatedSite(id: id) { authentication.selectSite(site) }
+            },
+            chooseRoot: { authentication.chooseRoot() },
+            signIn: { authentication.startLogin() },
+            complete: { authentication.completeOnboarding() },
+            setLanguage: { authentication.setLanguage($0) }
+        ) {
+            OnboardingRecordingsRow(recordings: authentication.recordings, language: language)
         }
     }
 
-    private var folderStep: some View {
-        VStack(spacing: 14) {
-            hero("folder.fill.badge.gearshape")
-            Text(tr("Scegli la cartella dei materiali", "Choose the materials folder")).font(.title.weight(.bold))
-            Text(tr("Qui dentro verrà creata una sottocartella per ogni corso che abiliterai.", "A subfolder will be created in here for each course you enable."))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            if let rootURL = authentication.rootURL {
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.title3)
-                    Text((rootURL.path as NSString).abbreviatingWithTildeInPath)
-                        .font(.callout)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                    Spacer(minLength: 0)
-                }
-                .card(padding: 12)
-                .padding(.top, 4)
-                .transition(.opacity.combined(with: .scale(scale: 0.97)))
-            }
-            Button(authentication.rootURL == nil ? tr("Scegli cartella…", "Choose folder…") : tr("Cambia cartella…", "Change folder…")) {
-                authentication.chooseRoot()
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .padding(.top, 4)
-            if case .failed = authentication.syncState, authentication.rootURL == nil {
-                Text(authentication.syncState.detail)
-                    .font(.caption).foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-            }
-            Text(tr("Nessun problema, potrai cambiarla in qualsiasi momento da Impostazioni.", "No worries, you can change it any time in Settings."))
-                .font(.caption).foregroundStyle(.secondary)
-        }
-        .animation(BeepbarStyle.snappy, value: authentication.rootURL)
-    }
-
-    private var wrapUpStep: some View {
-        VStack(spacing: 14) {
-            hero("checkmark.seal.fill")
-            Text(tr("Ci siamo quasi", "Almost there")).font(.title.weight(.bold))
-            accountBox
-            VStack(alignment: .leading, spacing: 14) {
-                onboardingPoint(systemImage: "slider.horizontal.3", tint: .blue, text: tr("Frequenza del controllo automatico e aggiornamenti dell'app: sempre modificabili da Impostazioni.", "How often to check automatically and app updates: you can change both any time in Settings."))
-                onboardingPoint(systemImage: "exclamationmark.triangle.fill", tint: .orange, text: tr("Se un file cambia sia sul tuo Mac sia su \(authentication.selectedSite.platformName), lo trovi in Attività, sotto Da risolvere: decidi tu quale versione tenere.", "If a file changes both on your Mac and on \(authentication.selectedSite.platformName), you'll find it under To resolve in Activity: you decide which version to keep."))
-            }
-            .padding(.top, 6)
-        }
-    }
-
-    private var accountBox: some View {
-        VStack(spacing: 12) {
-            if !authentication.hasStoredCredential {
-                MoodleSitePicker(authentication: authentication)
-                    .disabled(authentication.isAuthenticating || authentication.isVerifying)
-            }
-            HStack(spacing: 12) {
-                SymbolTile(
-                    systemImage: authentication.hasStoredCredential ? "person.crop.circle.badge.checkmark" : "person.crop.circle.badge.plus",
-                    tint: authentication.hasStoredCredential ? .green : .accentColor,
-                    size: 34
-                )
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("Accedi a \(authentication.selectedSite.displayName)", "Sign in to \(authentication.selectedSite.displayName)")).font(.callout.weight(.medium))
-                    Text(authentication.hasStoredCredential ? tr("Account collegato.", "Account connected.") : tr("Puoi accedere anche dopo; serve per sincronizzare i corsi.", "You can sign in later; it's needed to sync courses."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if authentication.hasStoredCredential {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(.green)
-                } else {
-                    Button(tr("Accedi…", "Sign in…")) { authentication.startLogin() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(authentication.isAuthenticating || authentication.isVerifying)
-                }
-            }
-            if let feedback = authentication.authenticationFeedback {
-                Text(feedback.text)
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .card()
-    }
-
-    private func onboardingPoint(systemImage: String, tint: Color, text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            SymbolTile(systemImage: systemImage, tint: tint, size: 28, filled: false)
-            Text(text)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var footer: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 6) {
-                ForEach(Step.allCases, id: \.self) { candidate in
-                    Capsule()
-                        .fill(candidate == step ? Color.accentColor : Color.secondary.opacity(0.3))
-                        .frame(width: candidate == step ? 18 : 6, height: 6)
-                }
-            }
-            HStack {
-                if step != .welcome {
-                    Button(tr("Indietro", "Back")) { go(to: Step(rawValue: step.rawValue - 1) ?? .welcome) }
-                        .controlSize(.large)
-                }
-                Spacer()
-                if step == .wrapUp {
-                    // Not the default action: Return must not skip past the sign-in above.
-                    Button(tr("Inizia a usare BeepBar", "Start using BeepBar")) { authentication.completeOnboarding() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                } else {
-                    Button(tr("Continua", "Continue")) { go(to: Step(rawValue: step.rawValue + 1) ?? .wrapUp) }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(step == .folder && authentication.rootURL == nil)
-                }
-            }
-        }
-    }
-
-    private func go(to target: Step) {
-        movingForward = target.rawValue > step.rawValue
-        withAnimation(BeepbarStyle.snappy) { step = target }
+    private var folderError: String? {
+        if case .failed = authentication.syncState, authentication.rootURL == nil { return authentication.syncState.detail }
+        return nil
     }
 }
 
-/// Options always show their own name ("Italiano", "English") so they're findable from either
-/// language; the label is bilingual for the same reason.
+/// Pure-value three-step page shared by production, board previews and the isolated harness.
+/// Closures are explicit so a fixture cannot accidentally sign in or choose a real folder.
+struct OnboardingPresentation<Recordings: View>: View {
+    let model: OnboardingModel
+    let language: AppLanguage
+    var connected = false
+    var accountName: String? = nil
+    var signingIn = false
+    var feedback: BilingualText? = nil
+    var folderError: String? = nil
+    var folderDisplayPath: String? = nil
+    var changeStep: (OnboardingModel.Step) -> Void = { _ in }
+    var chooseUniversity: (MoodleUniversity) -> Void = { _ in }
+    var chooseSite: (String) -> Void = { _ in }
+    var chooseRoot: () -> Void = {}
+    var signIn: () -> Void = {}
+    var complete: () -> Void = {}
+    var setLanguage: (AppLanguage) -> Void = { _ in }
+    @ViewBuilder var recordings: Recordings
+    @State private var showPrivacy = false
+    @State private var showGuide = false
+
+    var body: some View {
+        ComponentOnboardingFrame {
+            if model.step == .folder { ComponentOnboardingFolder() }
+            else { ComponentBrandTile() }
+            Text(title)
+                .font(.system(size: OnboardingMetrics.title, weight: .bold))
+                .tracking(OnboardingMetrics.titleTracking)
+            Text(message)
+                .font(.system(size: OnboardingMetrics.paragraph))
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                .lineSpacing(OnboardingMetrics.paragraphSpacing)
+                .frame(maxWidth: OnboardingMetrics.paragraphWidth)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: OnboardingMetrics.chooserGap) {
+                switch model.step {
+                case .welcome: siteChoices
+                case .folder: folderChoice
+                case .account: accountChoices
+                }
+            }
+        } footer: {
+            VStack(spacing: OnboardingMetrics.chooserGap) {
+                HStack(spacing: OnboardingMetrics.chooserGap) {
+                    Text(model.stepText).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    Spacer(minLength: 0)
+                    if let previous = model.step.previous {
+                        ComponentButton(title: tr("Indietro", "Back")) { changeStep(previous) }
+                            .accessibilityIdentifier("onboarding-back")
+                    }
+                    if let next = model.step.next {
+                        ComponentButton(title: tr("Continua", "Continue"), kind: .primary) { changeStep(next) }
+                            .disabled(!model.canGoNext)
+                            .keyboardShortcut(.defaultAction)
+                            .accessibilityIdentifier("onboarding-next")
+                    } else {
+                        // Return must not bypass the account's sign-in action. Explicit completion
+                        // rechecks the model at the point of action, including a root disappearing.
+                        ComponentButton(title: tr("Inizia a usare BeepBar", "Start using BeepBar"), kind: .primary) {
+                            if model.canComplete { complete() }
+                        }.disabled(!model.canComplete).accessibilityIdentifier("onboarding-complete")
+                    }
+                }
+                HStack(spacing: OnboardingMetrics.chooserGap) {
+                    ComponentLink(title: tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
+                    ComponentLink(title: tr("Come funziona", "How it works")) { showGuide = true }
+                    Spacer(minLength: 0)
+                    ComponentSegment(items: [
+                        .init(id: AppLanguage.english.rawValue, title: tr("EN", "EN")),
+                        .init(id: AppLanguage.italian.rawValue, title: tr("IT", "IT"))
+                    ], selection: Binding(get: { language.rawValue }, set: {
+                        if let language = AppLanguage(rawValue: $0) { setLanguage(language) }
+                    }))
+                    .accessibilityLabel(tr("Lingua / Language", "Lingua / Language"))
+                }
+            }
+        }
+        .sheet(isPresented: $showPrivacy) { privacyNotice }
+        .sheet(isPresented: $showGuide) { guide }
+    }
+
+    /// The privacy sheet resolves its own strings, so it must also receive language changes.
+    var privacyNotice: PrivacyNoticeView { PrivacyNoticeView(language: language) }
+
+    private var title: String {
+        switch model.step {
+        case .welcome: tr("Benvenuto in BeepBar", "Welcome to BeepBar")
+        case .folder: tr("Dove metto i materiali?", "Where should materials go?")
+        case .account: tr("Collega il tuo account", "Connect your account")
+        }
+    }
+
+    private var message: String {
+        switch model.step {
+        case .welcome:
+            tr("Tiene sul tuo Mac i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?", "Keeps course materials and recorded lectures on your Mac, always up to date. Where do your courses come from?")
+        case .folder:
+            tr("Una cartella per corso, aggiornata da sola. Usala come qualsiasi cartella, oppure dalla finestra di BeepBar, che la tiene in ordine per te.", "A folder for each course, updated automatically. Use it like any folder, or from the BeepBar window, which keeps it organised for you.")
+        case .account:
+            model.site.university == .polimi
+                ? tr("Accedi una volta con le credenziali del Politecnico. Restano nel Portachiavi del Mac.", "Sign in once with your Polimi credentials. They stay in your Mac’s Keychain.")
+                : tr("Accedi una volta con le credenziali del tuo ateneo. Restano nel Portachiavi del Mac.", "Sign in once with your university credentials. They stay in your Mac’s Keychain.")
+        }
+    }
+
+    private var siteChoices: some View {
+        Group {
+            ComponentChoice(title: tr("Politecnico di Milano", "Politecnico di Milano"),
+                            subtitle: tr("WeBeep, più le registrazioni delle lezioni", "WeBeep, plus recorded lectures"),
+                            selected: model.site.university == .polimi) { chooseUniversity(.polimi) }
+            ComponentChoice(title: tr("Un altro ateneo con Moodle", "Another university with Moodle"),
+                            subtitle: tr("Università di Padova · scegli la tua area Moodle", "Università di Padova · choose your Moodle area"),
+                            selected: model.site.university == .unipd) { chooseUniversity(.unipd) }
+            if model.site.university == .unipd {
+                Picker(tr("Area Moodle", "Moodle area"), selection: Binding(get: { model.site.id }, set: chooseSite)) {
+                    ForEach(MoodleSite.unipd) { Text($0.displayName).tag($0.id) }
+                }
+            }
+        }.disabled(!model.canChooseSite)
+    }
+
+    private var folderChoice: some View {
+        Group {
+            ComponentOnboardingRow(
+                title: folderDisplayPath ?? model.rootURL.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? tr("Scegli la cartella dei materiali", "Choose the materials folder"),
+                subtitle: tr("Puoi cambiarla dopo in Impostazioni.", "You can change it later in Settings."),
+                selected: model.rootURL != nil
+            ) { ComponentFileIcon(folder: true, hueIndex: 0) } actions: {
+                ComponentButton(title: model.rootURL == nil ? tr("Scegli…", "Choose…") : tr("Cambia…", "Change…"), action: chooseRoot)
+            }
+            if let folderError { errorText(folderError) }
+        }
+    }
+
+    private var accountChoices: some View {
+        Group {
+            ComponentOnboardingRow(title: accountTitle, subtitle: accountSubtitle, selected: connected) {
+                Image(systemName: connected ? "checkmark.circle.fill" : "person.crop.circle")
+                    .foregroundStyle((connected ? BeepbarStyle.Tokens.ok : BeepbarStyle.Tokens.secondary).color)
+                    .font(.system(size: OnboardingMetrics.statusSize))
+            } actions: {
+                if !connected {
+                    ComponentButton(title: signingIn ? tr("Accesso in corso…", "Signing in…") : tr("Accedi…", "Sign in…"),
+                                    kind: .primary, action: signIn)
+                        .disabled(signingIn)
+                }
+            }
+            if let feedback { errorText(feedback.text) }
+            if model.site.university == .polimi { recordings }
+        }
+    }
+
+    /// Keep the selected Padova area visible, rather than reducing every account to “Moodle”.
+    var accountTitle: String { tr("Accedi a \(model.site.displayName)", "Sign in to \(model.site.displayName)") }
+
+    private var accountSubtitle: String {
+        if connected {
+            return accountName.map { tr("Collegato come \($0)", "Connected as \($0)") } ?? tr("Account collegato.", "Account connected.")
+        }
+        return tr("Puoi accedere anche dopo; serve per sincronizzare i corsi.", "You can sign in later; it’s needed to sync courses.")
+    }
+
+    private func errorText(_ text: String) -> some View {
+        Text(text).font(.system(size: OnboardingMetrics.footerFont))
+            .foregroundStyle(BeepbarStyle.Tokens.warnInk.color)
+            .fixedSize(horizontal: false, vertical: true)
+            // Identifies the error row so the hosted test can prove it appears only on failure.
+            .accessibilityIdentifier("onboarding-error")
+    }
+
+    /// Today's safety and configuration guidance stays reachable without displacing the boards.
+    private var guide: some View {
+        VStack(alignment: .leading, spacing: OnboardingMetrics.gap) {
+            Text(tr("Come funziona BeepBar", "How BeepBar works")).font(.headline)
+            Text(tr("Non sovrascrive mai il tuo lavoro: se modifichi un file in locale, quella copia resta intoccata.", "It never overwrites your work: if you edit a file locally, that copy stays untouched."))
+            Text(tr("Controlla i nuovi materiali in background, con la frequenza che scegli tu.", "It checks for new materials in the background, as often as you choose."))
+            Text(tr("Nativo e leggero: vive nella barra dei menu, senza appesantire il Mac.", "Native and lightweight: it lives in the menu bar without slowing down your Mac."))
+            Text(tr("Frequenza del controllo automatico e aggiornamenti dell'app: sempre modificabili da Impostazioni.", "How often to check automatically and app updates: you can change both any time in Settings."))
+            Text(tr("Se un file cambia sia sul tuo Mac sia su \(model.site.platformName), lo trovi in Attività, sotto Da risolvere: decidi tu quale versione tenere.", "If a file changes both on your Mac and on \(model.site.platformName), you'll find it under To resolve in Activity: you decide which version to keep."))
+            ComponentButton(title: tr("Chiudi", "Close")) { showGuide = false }
+        }.font(.system(size: OnboardingMetrics.paragraph))
+            .padding(OnboardingMetrics.footerHorizontal).frame(width: OnboardingMetrics.paragraphWidth)
+    }
+}
+
+/// Observes the optional Recordings flow; language is a separate input because switching it
+/// does not publish a Recordings change. Keep it explicit to invalidate this row's tr() text.
+struct OnboardingRecordingsRow: View {
+    @ObservedObject var recordings: RecordingsController
+    let language: AppLanguage
+    private var ready: Bool { recordings.isEnabled && recordings.access == .ready }
+    private var signingIn: Bool { recordings.access == .signingIn }
+    private var subtitle: String {
+        switch recordings.access {
+        case .ready: tr("Account collegato.", "Account connected.")
+        case .signingIn: tr("Accesso al Politecnico in corso…", "Signing in to Polimi…")
+        case .needsSignIn(let problem): problem?.message ?? tr("Serve l'accesso al Politecnico", "Polimi sign-in needed")
+        case .off: tr("Facoltativo: puoi farlo anche dopo, da Impostazioni › Account.", "Optional: you can do this later, from Settings › Account.")
+        }
+    }
+    var body: some View {
+        ComponentOnboardingRow(title: tr("Registrazioni delle lezioni", "Lecture recordings"), subtitle: subtitle, selected: ready) {
+            Image(systemName: ready ? "checkmark.circle.fill" : "play.circle.fill")
+                .foregroundStyle((ready ? BeepbarStyle.Tokens.ok : BeepbarStyle.Tokens.tertiary).color)
+                .font(.system(size: OnboardingMetrics.statusSize))
+        } actions: {
+            if !ready {
+                ComponentButton(title: tr("Accedi con Polimi", "Sign in with Polimi")) {
+                    if recordings.isEnabled { recordings.signIn() } else { recordings.setEnabled(true) }
+                }.disabled(signingIn || (!recordings.isEnabled && !recordings.canTurnOn))
+            }
+        }
+    }
+}
+
+/// Shared Settings picker: keep its original API and native names outside onboarding.
 struct LanguagePicker: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
-
     var body: some View {
-        Picker("Lingua / Language", selection: Binding(
-            get: { authentication.language },
-            set: { authentication.setLanguage($0) }
+        Picker(tr("Lingua / Language", "Lingua / Language"), selection: Binding(
+            get: { authentication.language }, set: { authentication.setLanguage($0) }
         )) {
-            ForEach(AppLanguage.allCases) { language in
-                Text(language.nativeName).tag(language)
-            }
+            ForEach(AppLanguage.allCases) { Text($0.nativeName).tag($0) }
         }
     }
 }
 
+/// Settings retains all existing university and Padova area choices.
 struct MoodleSitePicker: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: OnboardingMetrics.chooserGap) {
             Picker(tr("Università", "University"), selection: Binding(
-                get: { authentication.selectedSite.university },
-                set: { authentication.selectUniversity($0) }
+                get: { authentication.selectedSite.university }, set: { authentication.selectUniversity($0) }
             )) {
-                ForEach(MoodleUniversity.allCases) { university in
-                    Text(university.displayName).tag(university)
-                }
+                ForEach(MoodleUniversity.allCases) { Text($0.displayName).tag($0) }
             }
             if authentication.selectedSite.university == .unipd {
                 Picker(tr("Area Moodle", "Moodle area"), selection: Binding(
-                    get: { authentication.selectedSite },
-                    set: { authentication.selectSite($0) }
+                    get: { authentication.selectedSite }, set: { authentication.selectSite($0) }
                 )) {
-                    ForEach(MoodleSite.unipd) { site in
-                        Text(site.displayName).tag(site)
-                    }
+                    ForEach(MoodleSite.unipd) { Text($0.displayName).tag($0) }
                 }
             }
         }

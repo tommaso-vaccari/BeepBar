@@ -963,10 +963,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// A stored choice always wins. Without one, installs set up before the setting existed stay
     /// Italian (the only language they ever had) instead of flipping to the system language on
-    /// update; a fresh install starts from the system language, changeable in onboarding.
-    nonisolated static func resolveLanguage(stored: String?, needsOnboarding: Bool, preferredLanguages: [String]) -> AppLanguage {
+    /// update; a fresh install starts in English, changeable in onboarding (#346).
+    nonisolated static func resolveLanguage(stored: String?, needsOnboarding: Bool) -> AppLanguage {
         if let stored, let language = AppLanguage(rawValue: stored) { return language }
-        return needsOnboarding ? AppLanguage.preferred(from: preferredLanguages) : .italian
+        return needsOnboarding ? OnboardingModel.initialLanguage(stored: stored) : .italian
     }
 
     override init() {
@@ -986,7 +986,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if resolvedRootURL != nil {
             Self.markOnboardingCompletedAtLaunch(in: Self.defaults)
         }
-        let resolvedLanguage = Self.resolveLanguage(stored: Self.defaults.string(forKey: Self.languageKey), needsOnboarding: resolvedNeedsOnboarding, preferredLanguages: Locale.preferredLanguages)
+        let resolvedLanguage = Self.resolveLanguage(stored: Self.defaults.string(forKey: Self.languageKey), needsOnboarding: resolvedNeedsOnboarding)
         language = resolvedLanguage
         AppLanguage.current = resolvedLanguage
         status = tr("Avvio BeepBar…", "Starting BeepBar…")

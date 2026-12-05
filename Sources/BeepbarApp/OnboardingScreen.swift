@@ -1,13 +1,13 @@
 import SwiftUI
 import BeepbarCore
 
-/// Slice 3i (issue #337 skeleton): first launch. Until 3i lands it is today's onboarding, shown in
-/// place of the shell while `needsOnboarding` holds; the app menus keep navigation disabled
-/// meanwhile (`MenuCommandPolicy`).
+/// First-launch page (#346), shown while today's resolveNeedsOnboarding holds. It adapts the
+/// existing controller without adding authentication work or changing the shell's menu policy.
 struct OnboardingScreen: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
 
     var body: some View {
         OnboardingView(authentication: authentication)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

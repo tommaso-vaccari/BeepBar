@@ -59,6 +59,7 @@ import BeepbarCore
     static func start(_ authentication: WeBeepAuthenticationController) -> Bool {
         guard arguments.contains("--shell-preview") else { return false }
         if LectureSample.startPreviewIfRequested() { return true }
+        if OnboardingSample.start(arguments: arguments) { return true }
         let dark = value("gallery-scheme") == "dark"
         // Home's prototype sample (no Polimi session here); `--home-marked` marks NAML's lesson in
         // progress once, for the AppMarked board.

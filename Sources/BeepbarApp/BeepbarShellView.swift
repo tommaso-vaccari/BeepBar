@@ -21,21 +21,31 @@ struct BeepbarShellView: View {
     /// Only a threshold crossing invalidates the shell, rather than every live-resize frame.
     @State private var compactCourseLayout = true
 
-    // Strings are resolved when a body runs, and rows that take plain values wouldn't rerun on
-    // their own, so a language change rebuilds the whole tree. The page lives in the router, so it
-    // stays open across the switch.
+    /// Only the main shell rebuilds on a language change: onboarding owns its current step in
+    /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
+    nonisolated enum PageIdentity: Hashable {
+        case onboarding
+        case shell(AppLanguage)
+    }
+
+    /// A language-independent onboarding branch preserves navigation without persisting steps.
+    nonisolated static func pageIdentity(needsOnboarding: Bool, language: AppLanguage) -> PageIdentity {
+        needsOnboarding ? .onboarding : .shell(language)
+    }
+
     var body: some View {
         page
-            .id(authentication.language)
             .environment(\.locale, authentication.language.locale)
+            .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language))
     }
 
     @ViewBuilder private var page: some View {
-        if authentication.needsOnboarding {
+        switch Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language) {
+        case .onboarding:
             OnboardingScreen(authentication: authentication)
                 .frame(minWidth: 680, minHeight: 500)
                 .navigationTitle(ShellRouter.windowTitle(page: router.page, courseName: nil, needsOnboarding: true))
-        } else {
+        case .shell:
             NavigationSplitView(columnVisibility: $router.columnVisibility) {
                 ShellSidebar(authentication: authentication, recordings: recordings, router: router,
                              open: { router.go($0) }, openSettings: openSettings,

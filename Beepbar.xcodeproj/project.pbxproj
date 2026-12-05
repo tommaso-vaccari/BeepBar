@@ -101,6 +101,9 @@
 		C3361B0000000000000004B1 /* ComponentMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000004F1 /* ComponentMedia.swift */; };
 		C3361B0000000000000005B1 /* ComponentPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000005F1 /* ComponentPreviews.swift */; };
 		C3361B0000000000000006B1 /* ComponentFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3361B0000000000000006F1 /* ComponentFrames.swift */; };
+		C346000000000000000001B1 /* OnboardingModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C346000000000000000001F1 /* OnboardingModel.swift */; };
+		C346000000000000000002B1 /* OnboardingSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C346000000000000000002F1 /* OnboardingSample.swift */; };
+		C346000000000000000003B1 /* ComponentOnboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = C346000000000000000003F1 /* ComponentOnboarding.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -199,6 +202,9 @@
 		C3361B0000000000000004F1 /* ComponentMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentMedia.swift; sourceTree = "<group>"; };
 		C3361B0000000000000005F1 /* ComponentPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentPreviews.swift; sourceTree = "<group>"; };
 		C3361B0000000000000006F1 /* ComponentFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentFrames.swift; sourceTree = "<group>"; };
+		C346000000000000000001F1 /* OnboardingModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingModel.swift; sourceTree = "<group>"; };
+		C346000000000000000002F1 /* OnboardingSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSample.swift; sourceTree = "<group>"; };
+		C346000000000000000003F1 /* ComponentOnboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentOnboarding.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -311,6 +317,9 @@
 				C341000000000000000002F1 /* LecturePlayer.swift */,
 				C341000000000000000001F1 /* LectureModel.swift */,
 				C337000000000000000009F1 /* OnboardingScreen.swift */,
+				C346000000000000000003F1 /* ComponentOnboarding.swift */,
+				C346000000000000000002F1 /* OnboardingSample.swift */,
+				C346000000000000000001F1 /* OnboardingModel.swift */,
 				C337000000000000000010F1 /* CourseScreen.swift */,
 				C337000000000000000011F1 /* CourseLessonsScreen.swift */,
 				C337000000000000000012F1 /* CourseMaterialsScreen.swift */,
@@ -490,6 +499,9 @@
 				C341000000000000000002B1 /* LecturePlayer.swift in Sources */,
 				C341000000000000000001B1 /* LectureModel.swift in Sources */,
 				C337000000000000000009B1 /* OnboardingScreen.swift in Sources */,
+				C346000000000000000003B1 /* ComponentOnboarding.swift in Sources */,
+				C346000000000000000002B1 /* OnboardingSample.swift in Sources */,
+				C346000000000000000001B1 /* OnboardingModel.swift in Sources */,
 				C337000000000000000010B1 /* CourseScreen.swift in Sources */,
 				C337000000000000000011B1 /* CourseLessonsScreen.swift in Sources */,
 				C337000000000000000012B1 /* CourseMaterialsScreen.swift in Sources */,

@@ -172,7 +172,6 @@ enum ShellCommand: Hashable, Sendable {
         case .selectAllToWatch, .deselect, .lessonsToWatch, .lessonsAll: "3b Course · Lessons"
         case .audioOff, .audioLeveled, .audioIsolated, .nextLesson, .openOnWebex, .copyLessonLink:
             "3d Lecture and player"
-        case .appearanceAutomatic, .appearanceLight, .appearanceDark: "3h Settings"
         case .undo: "3a Home (app-level undo)"
         case .showPanel: "4 Panel"
         default: nil

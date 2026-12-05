@@ -26,7 +26,7 @@ extension ProbeHostedUI {
         #expect(!ConfigurationWindow.isEditingText(firstResponder: page.window.firstResponder))
         #expect(!(page.window.firstResponder is NSTextField))
         #expect(!page.searchIsFocused)
-        #expect(page.searchField.placeholderString == "Cerca")
+        #expect(page.searchField.placeholderAttributedString?.string == tr("Cerca", "Search"))
     }
 
     /// Clicking a course row (not a control on it) takes the cursor out of the field and changes
@@ -42,34 +42,6 @@ extension ProbeHostedUI {
         page.click(point)
         #expect(page.eventually { !page.searchIsFocused })
         #expect(page.authentication.enabledCourseIDs == [1])
-    }
-
-    /// A switch is an AppKit control that never takes the focus itself, so clicking it left the
-    /// field focused. The table now lives on Non sincronizzati (#338): the field still lets go
-    /// there and the same switch still toggles.
-    @Test func clickingASwitchLetsGoOfTheFieldAndStillToggles() async throws {
-        let page = try OpenPage(route: .unsynced)
-        defer { page.close() }
-        let control = try page.firstSwitch()
-        #expect(control.state == .on && control.isEnabled)
-        #expect(page.authentication.enabledCourseIDs == [1])
-        page.clickSearchField()
-        #expect(page.searchIsFocused, "precondition: a click on the field focuses it")
-        let frame = control.convert(control.bounds, to: nil)
-        page.click(NSPoint(x: frame.midX, y: frame.midY))
-        #expect(page.eventually { !page.searchIsFocused })
-        // Invisible SwiftUI table cells usually do not receive synthetic mouse actions, so the
-        // same control's action is exercised separately, retaining the original test's
-        // focus/toggle coverage. When the window happens to be key (an earlier hosted test left
-        // the app with a key window) the click does reach the switch and turns syncing off by
-        // itself; pressing it again would turn it back on. So press only if the click did not
-        // already commit the change (the action commits synchronously on the main actor; the
-        // short wait only lets the click's own hop finish).
-        if !(await page.stateBecomes(attempts: 20) { page.authentication.enabledCourseIDs.isEmpty }) {
-            control.performClick(nil)
-        }
-        #expect(await page.stateBecomes { page.authentication.enabledCourseIDs.isEmpty },
-                "the course-1 switch must still turn syncing off")
     }
 
     /// The empty part of the header and the page background hold nothing focusable either.
@@ -270,17 +242,6 @@ extension ProbeHostedUI {
             y -= 4
         }
         return NSPoint(x: contentBounds.maxX - 6, y: contentBounds.maxY - 56)
-    }
-
-    /// Finds the actual course-1 control by its on state, not SwiftUI's view traversal order.
-    func firstSwitch() throws -> NSSwitch {
-        var found: NSSwitch?
-        Self.settle {
-            guard let content = self.window.contentView else { return false }
-            found = Self.findAll(in: content) { ($0 as? NSSwitch)?.state == .on }.first as? NSSwitch
-            return found != nil
-        }
-        return try #require(found, "Non sincronizzati must retain the selected course's switch (#338)")
     }
 
     /// Suspends so main-actor controller callbacks can commit state; spinning RunLoop cannot

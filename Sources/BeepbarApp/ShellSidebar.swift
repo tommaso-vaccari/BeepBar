@@ -74,12 +74,16 @@ import BeepbarCore
         let state = syncState(authentication, recordings: recordings, override: override)
         let summary = authentication.lastSyncSummary
         let lastSync = summary.map { AccountPresentation.syncTimeText($0.completedAt, now: Date(), calendar: .current, locale: BeepbarStyle.locale) }
-        return ShellSyncPresentation.make(state, .init(
+        var presentation = ShellSyncPresentation.make(state, .init(
             lastSync: lastSync ?? (override != nil ? "10:42" : nil),
             newFiles: summary?.added ?? 0,
             pendingChoices: pendingChoices(authentication),
             folder: authentication.rootURL.map(CoursesTableModel.displayPath(of:))
         ))
+        // Prototipo `sync === 'ok' && resolveLeft`: files waiting for a choice (the Novità badge
+        // and the banner say so) leave the dot green. Only the explicit `pending` state is amber.
+        if state == .pending, override != .pending { presentation.tone = .ok }
+        return presentation
     }
 }
 

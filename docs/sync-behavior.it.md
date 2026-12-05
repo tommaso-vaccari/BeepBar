@@ -200,6 +200,8 @@ Al primo sync dopo l'aggiornamento, i file che il professore aveva rimosso da Mo
 | "Organizza cartelle": dai una cartella a un modulo | Anteprima, poi sposta i file del modulo; quelli modificati vengono spostati senza essere sovrascritti; una destinazione occupata blocca l'operazione. **[non rilasciato]** Un file con il *nome tuo* si sposta tenendo il nome; un file nel *posto tuo* resta dov'è |
 | "Ripristina layout Moodle" | Riporta i file del modulo nella struttura di Moodle, con la stessa anteprima |
 
+**[PR #344]** An Organize preview belongs to the account and sync folder that produced it. If either changes before the move starts, no files are moved and you must reopen Organize. If Moodle changes the plan before confirmation, BeepBar fetches the current course contents and shows a new preview; you must confirm that preview before any files move.
+
 ## 6. Corsi, rete e sync automatico
 
 **[non rilasciato]** La [CLI](cli.md) avvia la stessa sincronizzazione manuale di «Sincronizza ora». Può restituire l’esito di quella sincronizzazione oppure leggere in JSON lo stato di BeepBar, i corsi, le scelte in sospeso e le registrazioni disponibili. Se BeepBar è chiusa, la richiesta da Terminale la avvia nella barra dei menu.

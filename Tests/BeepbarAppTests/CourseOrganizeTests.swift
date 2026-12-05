@@ -12,6 +12,17 @@ import Testing
 @MainActor struct CourseOrganizeTests {
     // MARK: Pure decisions
 
+    /// Both sync menu actions require every manual admission condition. In particular neither
+    /// can offer a second sync while one runs, nor start over recovery or a course refresh.
+    @Test func manualSyncAdmissionCoversEveryDisabledCondition() {
+        for blocked in -1..<7 {
+            #expect(WeBeepAuthenticationController.canStartManualSync(
+                connected: blocked != 0, hasCredential: blocked != 1, hasRoot: blocked != 2,
+                hasCourses: blocked != 3, syncing: blocked == 4, loadingCourses: blocked == 5,
+                recoveryBlocked: blocked == 6) == (blocked == -1))
+        }
+    }
+
     /// The preselected choice follows the prototype: away from WeBeep to «Per modulo» (or «Per
     /// settimana» without modules), back to WeBeep from anything else.
     @Test func defaultTargetFollowsThePrototype() {
@@ -170,6 +181,7 @@ import Testing
         other.continueToPreview()
         await second.answerPreview(Self.plan(.week, moveEdited: true))
         other.apply()
+        try await Self.waitUntil { second.applyCalls == 1 }
         second.rootID = UUID()
         await second.finishApply()
         #expect(other.step != .done)
@@ -193,7 +205,45 @@ import Testing
         await service.failApply(ModulePathMigrationError.planChanged)
         #expect(flow.step == .preview)
         #expect(flow.error?.italian.contains("Il corso è cambiato") == true)
+        await service.answerOpen(current: .webeep, modules: ["Updated"])
         #expect(service.previewRequests.count == 3)
+        await service.answerPreview(Self.plan(.week, moveEdited: false))
+        #expect(flow.moduleNames == ["Updated"])
+        #expect(service.applied.isEmpty)
+        flow.apply()
+        await service.finishApply()
+        #expect(flow.step == .done)
+    }
+
+    /// A ready preview must be refused before calling apply, including signing out and back
+    /// into the same account. Merely discarding the eventual success is too late.
+    @Test func stalePreviewMakesZeroApplyCalls() async throws {
+        for changeAccount in [true, false] {
+            let root = FileManager.default.temporaryDirectory.appending(path: "StaleOrganize-" + UUID().uuidString)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let source = root.appending(path: "notes.txt"), destination = root.appending(path: "moved.txt")
+            let bytes = Data("student notes".utf8)
+            try bytes.write(to: source)
+            let service = FakeOrganizeService()
+            // If apply is admitted, the fake immediately moves a real file before returning.
+            // Rejecting only its eventual success cannot satisfy the disk assertions.
+            service.onApply = { try FileManager.default.moveItem(at: source, to: destination) }
+            let flow = CourseOrganizeFlow(courseID: 1, abbreviation: "C", folderName: "Course", restore: false, service: service)
+            await service.answerOpen(current: .webeep, modules: [])
+            flow.continueToPreview()
+            await service.answerPreview(Self.plan(.week, moveEdited: true))
+            if changeAccount { service.accountID = 99 } else { service.identityGeneration += 1 }
+            flow.apply()
+            try await Self.waitUntil { flow.error != nil || service.applyCalls > 0 }
+            #expect(service.applyCalls == 0)
+            #expect((try? Data(contentsOf: source)) == bytes)
+            #expect(!FileManager.default.fileExists(atPath: destination.path))
+            #expect(flow.plan == nil)
+            #expect(flow.error == CourseOrganizeDecisions.staleMessage)
+            // Also lets this test finish if a regression admitted the fake's suspended apply.
+            if service.applyCalls > 0 { await service.finishApply() }
+        }
     }
 
     /// «Ripristina il layout di WeBeep…» opens on the preview of going back.
@@ -286,6 +336,132 @@ import Testing
         #expect(try await install.database.scope(rootID: UUID(), courseID: 1) == nil)
     }
 
+    /// A stale confirmed preview cannot mutate files or create a recovery journal even when
+    /// identity changes while waiting for the same gate used by sync.
+    @Test(.timeLimit(.minutes(1))) func identityChangeDuringGateWaitLeavesDiskUntouched() async throws {
+        let install = try await Install.make(files: ["a.pdf", "b.pdf"])
+        defer { install.remove() }
+        let controller = install.controller
+        controller.synchronizeNow()
+        await controller.waitForSyncForTesting()
+        let context = try await controller.organizeOpen(courseID: 1)
+        let plan = try await controller.organizePreview(courseID: 1, context: context, layout: .week, moveEditedFiles: true)
+        let before = try install.snapshot()
+        let identity = try #require(plan.identity)
+        let originalRoot = try #require(identity.rootID)
+        let lease = try await controller.operationGateForTesting.acquire(.syncing(UUID()))
+        let started = Flag()
+        let apply = Task { @MainActor in
+            started.set()
+            try await controller.organizeApply(plan, progress: { _, _ in })
+        }
+        try await Self.waitUntil { started.value }
+        // Let credential loading and detached store construction reach the held gate.
+        try await Task.sleep(for: .milliseconds(200))
+        controller.setRootIDForTesting(UUID())
+        await lease.release()
+        do { try await apply.value; Issue.record("Stale apply was admitted") } catch {}
+        #expect(try install.snapshot() == before)
+        #expect(try await install.database.pendingLayoutMoves(rootID: originalRoot).isEmpty)
+        #expect((try await install.database.scope(rootID: originalRoot, courseID: 1))?.layout == .webeep)
+    }
+
+    /// Identity can change while Keychain loads a credential. The old operation must stop
+    /// before fetching remote contents, creating a journal or changing any user file.
+    @Test(.timeLimit(.minutes(1))) func identityChangeDuringCredentialLoadLeavesDiskUntouched() async throws {
+        let hold = CredentialReadHold()
+        let install = try await Install.make(files: ["a.pdf"], readCredential: { hold.read() })
+        defer { hold.release.signal(); install.remove() }
+        let controller = install.controller
+        controller.synchronizeNow()
+        await controller.waitForSyncForTesting()
+        let context = try await controller.organizeOpen(courseID: 1)
+        let plan = try await controller.organizePreview(courseID: 1, context: context, layout: .week, moveEditedFiles: true)
+        let identity = try #require(plan.identity)
+        let originalRoot = try #require(identity.rootID)
+        let before = try install.snapshot()
+        let requests = MoodleRecordingProtocol.requests(token: install.token)
+        await install.vault.invalidate()
+        hold.armed.set()
+        let apply = Task { @MainActor in try await controller.organizeApply(plan, progress: { _, _ in }) }
+        try await Self.waitUntil { hold.entered.value }
+        controller.setRootIDForTesting(UUID())
+        hold.release.signal()
+        do { try await apply.value; Issue.record("Stale credential admitted apply") } catch {}
+        #expect(MoodleRecordingProtocol.requests(token: install.token) == requests)
+        #expect(try install.snapshot() == before)
+        #expect(try await install.database.pendingLayoutMoves(rootID: originalRoot).isEmpty)
+    }
+
+    /// An account/root change after preview is rejected before the service apply call, leaving
+    /// the real fixture's bytes and paths untouched (the fake above also counts apply calls).
+    @Test(.timeLimit(.minutes(1))) func staleReadyPreviewLeavesDiskUntouched() async throws {
+        let install = try await Install.make(files: ["a.pdf"])
+        defer { install.remove() }
+        let controller = install.controller
+        controller.synchronizeNow()
+        await controller.waitForSyncForTesting()
+        let flow = CourseOrganizeFlow(courseID: 1, abbreviation: "C", folderName: "Course", restore: false, service: controller)
+        try await Self.waitUntil { !flow.loading }
+        flow.choose(.week)
+        flow.continueToPreview()
+        try await Self.waitUntil { flow.plan != nil }
+        let before = try install.snapshot()
+        controller.setRootIDForTesting(UUID())
+        flow.apply()
+        #expect(flow.error == CourseOrganizeDecisions.staleMessage)
+        #expect(try install.snapshot() == before)
+    }
+
+    /// Moodle removes one tracked file between preview and confirmation. A new preview must
+    /// actually refetch contents, show the remaining move, and wait for another confirmation.
+    @Test(.timeLimit(.minutes(1))) func remoteChangeRefreshesPreviewAndRequiresConfirmation() async throws {
+        let install = try await Install.make(files: ["a.pdf", "b.pdf"])
+        defer { install.remove() }
+        let controller = install.controller
+        controller.synchronizeNow()
+        await controller.waitForSyncForTesting()
+        let flow = CourseOrganizeFlow(courseID: 1, abbreviation: "C", folderName: "Course", restore: false, service: controller)
+        try await Self.waitUntil { !flow.loading }
+        flow.choose(.week)
+        flow.continueToPreview()
+        try await Self.waitUntil { flow.plan != nil }
+        #expect(flow.plan?.moves.count == 2)
+        let before = install.listing()
+        MoodleRecordingProtocol.setFiles(token: install.token, files: [1: ["b.pdf"]])
+        flow.apply()
+        try await Self.waitUntil { flow.step == .preview && flow.plan?.moves.count == 1 && !flow.loading }
+        #expect(install.listing() == before)
+        #expect(flow.error != nil)
+        let move = try #require(flow.plan?.moves.first)
+        #expect(move.from.hasSuffix("b.pdf"))
+        flow.apply()
+        try await Self.waitUntil { flow.step == .done || (flow.error != nil && !flow.loading) }
+        #expect(flow.step == .done)
+        #expect(install.listing().contains { $0.hasSuffix(move.to) })
+    }
+
+    /// Both real entry points open descriptors off the main thread. A detached helper alone
+    /// would not prove this: reverting either caller to inline construction must fail here.
+    @Test func organizerStoreConstructionIsOffMainThread() async throws {
+        let install = try await Install.make(files: ["a.pdf"])
+        defer { install.remove() }
+        let controller = install.controller
+        controller.synchronizeNow()
+        await controller.waitForSyncForTesting()
+        let probe = StoreConstructionProbe()
+        controller.setOrganizeStoreFactoryForTesting { root in
+            probe.record()
+            return try FileStore(root: root)
+        }
+        let context = try await controller.organizeOpen(courseID: 1)
+        let plan = try await controller.organizePreview(courseID: 1, context: context, layout: .week, moveEditedFiles: true)
+        #expect(probe.count == 1)
+        try await controller.organizeApply(plan, progress: { _, _ in })
+        #expect(probe.count == 2)
+        #expect(!probe.usedMainThread)
+    }
+
     /// A colour chosen in the course menu is stored for this account only and drawn by the
     /// sidebar; with nobody signed in nothing is written.
     @Test func chosenColourReachesTheSidebarForThisAccountOnly() {
@@ -318,8 +494,9 @@ import Testing
         let database: SyncDatabase
         let token: String
         let controller: WeBeepAuthenticationController
+        let vault: CredentialVault
 
-        static func make(files: [String]) async throws -> Install {
+        static func make(files: [String], readCredential: @escaping @Sendable () -> Void = {}) async throws -> Install {
             let root = FileManager.default.temporaryDirectory.appending(path: "BeepbarOrganize-" + UUID().uuidString)
             let sync = root.appending(path: "sync")
             try FileManager.default.createDirectory(at: sync, withIntermediateDirectories: true)
@@ -330,13 +507,14 @@ import Testing
             // is recorded on it, so without it there is nothing to persist.
             try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
             let token = MoodleRecordingProtocol.register(courses: [(1, "Course")], files: [1: files])
+            let vault = CredentialVault(read: { _ in readCredential(); return token }, write: { _ in })
             let controller = WeBeepAuthenticationController(testRootURL: sync, database: database, rootID: rootID,
                 apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
-                credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {},
+                credentialVault: vault, deleteCredential: {},
                 defaults: MemoryCountingDefaults.isolated())
             controller.setCoursesForTesting([RemoteCourseSummary(id: 1, shortName: "C", displayName: "Course", isVisible: true, startDate: nil, endDate: nil)])
             controller.setCourseFoldersForTesting([1: "Course"])
-            return Install(root: sync, database: database, token: token, controller: controller)
+            return Install(root: sync, database: database, token: token, controller: controller, vault: vault)
         }
 
         /// Every file under the sync folder, relative to it, sorted (BeepBar's own hidden
@@ -349,6 +527,13 @@ import Testing
                 paths.append(String(url.standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count + 1)))
             }
             return paths.sorted()
+        }
+
+        /// Paths and bytes together detect moves, deletions and overwrites.
+        func snapshot() throws -> [String: Data] {
+            try Dictionary(uniqueKeysWithValues: listing().map { path in
+                (path, try Data(contentsOf: root.appending(path: path)))
+            })
         }
 
         func remove() {
@@ -366,11 +551,37 @@ private final class Flag: @unchecked Sendable {
     var value: Bool { lock.withLock { raised } }
 }
 
+/// Records actual store construction across the detached preview/apply tasks.
+private final class StoreConstructionProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+    private var onMain = false
+    func record() { lock.withLock { calls += 1; onMain = onMain || Thread.isMainThread } }
+    var count: Int { lock.withLock { calls } }
+    var usedMainThread: Bool { lock.withLock { onMain } }
+}
+
+/// Holds a synchronous vault read on its own executor, never the main actor.
+private final class CredentialReadHold: @unchecked Sendable {
+    let armed = Flag()
+    let entered = Flag()
+    let release = DispatchSemaphore(value: 0)
+
+    func read() {
+        guard armed.value else { return }
+        entered.set()
+        _ = release.wait(timeout: .now() + 10)
+    }
+}
+
 /// A service whose every answer is released by the test, in the order it chooses.
 @MainActor private final class FakeOrganizeService: CourseOrganizeService {
     var rootID: UUID? = UUID()
     var accountID: Int? = 7
     var applied: [OrganizePlan] = []
+    var applyCalls = 0
+    var onApply: (() throws -> Void)?
+    var identityGeneration = 0
     var previewRequests: [(layout: CourseLayout, moveEdited: Bool)] = []
     var previewWasCancelled = false
     private var open: CheckedContinuation<OrganizeContext, Error>?
@@ -378,7 +589,7 @@ private final class Flag: @unchecked Sendable {
     private var applying: (plan: OrganizePlan, continuation: CheckedContinuation<Void, Error>)?
 
     func organizeIdentity(courseID: Int64) -> OrganizeIdentity? {
-        OrganizeIdentity(rootID: rootID, siteID: "polimi", accountID: accountID, courseID: courseID, courseFolder: "Course")
+        OrganizeIdentity(rootID: rootID, siteID: "polimi", accountID: accountID, courseID: courseID, courseFolder: "Course", generation: identityGeneration)
     }
 
     func organizeOpen(courseID: Int64) async throws -> OrganizeContext {
@@ -393,6 +604,8 @@ private final class Flag: @unchecked Sendable {
     }
 
     func organizeApply(_ plan: OrganizePlan, progress: @escaping @Sendable (Int, Int) -> Void) async throws {
+        applyCalls += 1
+        try onApply?()
         try await withCheckedThrowingContinuation { applying = (plan, $0) }
     }
 

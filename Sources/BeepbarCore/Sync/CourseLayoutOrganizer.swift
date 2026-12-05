@@ -63,9 +63,11 @@ public actor CourseLayoutOrganizer {
         self.apiClient = apiClient
     }
 
-    public func preview(courseID: Int64, courseFolder: String, to layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool = true) async throws -> CourseLayoutPreview {
+    public func preview(courseID: Int64, courseFolder: String, to layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool = true, validate: @escaping @Sendable () async throws -> Void = {}) async throws -> CourseLayoutPreview {
         try await gate.withLeaseWhenFree(.organizingCourse(courseID)) {
+            try await validate()
             try await self.settleJournals()
+            try await validate()
             return try await self.makePreview(courseID: courseID, courseFolder: courseFolder, layout: layout, contents: contents, moveEditedFiles: moveEditedFiles, now: Date())
         }
     }
@@ -77,16 +79,24 @@ public actor CourseLayoutOrganizer {
     /// `progress` is called with (files moved, files to move) after each file, from the
     /// organizer's executor, so the sheet's step 3 bar says how far the move really is (slice 3g).
     /// It is never called for a plan rejected before the journal is written.
-    public func apply(_ preview: CourseLayoutPreview, courseFolder: String, token: String, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
+    public func apply(_ preview: CourseLayoutPreview, courseFolder: String, token: String, validate: @escaping @Sendable () async throws -> Void = {}, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
         guard preview.rootID == rootID else { throw ModulePathMigrationError.planChanged }
         try await gate.withLeaseWhenFree(.organizingCourse(preview.courseID)) {
+            // Admission must happen inside the lease: an account can change while waiting.
+            try await validate()
             try await self.settleJournals()
+            try await validate()
             let contents = try await self.apiClient.fetchContents(courseID: preview.courseID, token: token)
+            try await validate()
             let fresh = try await self.makePreview(courseID: preview.courseID, courseFolder: courseFolder, layout: preview.layout, contents: contents, moveEditedFiles: preview.moveEditedFiles, now: Date())
+            try await validate()
             guard fresh.fingerprint == preview.fingerprint else { throw ModulePathMigrationError.planChanged }
             if preview.layout == .week {
                 _ = try await self.database.decideWeekFolders(rootID: self.rootID, courseID: preview.courseID, fresh.weekFolders)
             }
+            // Revalidate after the week-folder write suspension, before creating the journal.
+            // Once journaled, recovery must finish the atomic move even if identity changes.
+            try await validate()
             try await self.database.beginLayoutMove(fresh.move)
             guard try await LayoutMoveRecovery.recover(fresh.move, database: self.database, fileStore: self.fileStore, progress: progress) else { throw ModulePathMigrationError.unresolvedMove }
         }

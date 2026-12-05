@@ -3168,7 +3168,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(preview.files.count + preview.unmoved.count == preview.trackedCount)
         #expect(Set(preview.files.map(\.oldPath.value)).isDisjoint(with: preview.unmoved.map(\.value)))
         let calls = OSAllocatedUnfairLock(initialState: [(Int, Int)]())
-        try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") { done, total in calls.withLock { $0.append((done, total)) } }
+        try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token", progress: { done, total in calls.withLock { $0.append((done, total)) } })
         let reported = calls.withLock { $0 }
         #expect(reported.count == preview.files.count)
         #expect(reported.map(\.0) == Array(1...preview.files.count))

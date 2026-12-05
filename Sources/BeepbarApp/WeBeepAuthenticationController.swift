@@ -384,6 +384,9 @@ struct MenuBarSnapshot: Sendable {
     /// `onMenuBarIconChange` in the same main-actor turn as the state.
     var iconState: MenuBarIconState = .idle
     var iconLabel = "BeepBar"
+    /// How full the syncing icon is (0…1; `MenuBarIcon.fill(forFraction:)`). Follows the sync
+    /// progress, which already refreshes the snapshot; only read while `iconState` is `.syncing`.
+    var iconFill = MenuBarIcon.minimumFill
     /// Everything the menu bar panel draws (`MenuPanelView`), in the current language.
     var panel: MenuPanelSnapshot = .empty
 }
@@ -2008,6 +2011,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let percent = inputs.syncFraction.map { Int(($0 * 100).rounded()) }
         menuBarSnapshot.iconState = MenuBarIconState.state(for: inputs.state)
         menuBarSnapshot.iconLabel = MenuBarIconState.accessibilityLabel(for: inputs.state, percent: percent)
+        menuBarSnapshot.iconFill = MenuBarIcon.fill(forFraction: inputs.syncFraction)
         if isMenuPanelShown || lastMenuPanel == nil {
             let panel = makeMenuPanelSnapshot(inputs)
             lastMenuPanel = panel

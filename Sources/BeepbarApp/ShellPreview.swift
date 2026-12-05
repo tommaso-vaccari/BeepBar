@@ -112,6 +112,8 @@ import BeepbarCore
         if let step = value("organize").flatMap(Int.init) { controller.router.showOrganizeForPreview(organizeFlow(step: step)) }
         // `--unsync[=id]` (default NMPDE, AppUnsync) and `--rename[=id]` open the in-window alerts.
         if let id = unsyncID { controller.router.unsyncingCourseID = id }
+        // Isolated fixture for the unsynced-course confirmation, without touching a real account.
+        if let id = value("sync-course").flatMap(Int64.init) { controller.router.go(.course(id)) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             if let window = NSApp.windows.first(where: { $0 is ConfigurationWindow }) {

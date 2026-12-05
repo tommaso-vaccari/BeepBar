@@ -22,11 +22,9 @@
 		A10000000000000000000090 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000091 /* OnboardingView.swift */; };
 		A10000000000000000000092 /* CredentialStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000093 /* CredentialStorage.swift */; };
 		A100000000000000000000A0 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A1 /* DesignSystem.swift */; };
-		A100000000000000000000A2 /* HomePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A3 /* HomePage.swift */; };
 		A1000000000000000000F301 /* PagesModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F302 /* PagesModel.swift */; };
-		A100000000000000000000A4 /* SettingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A5 /* SettingsPage.swift */; };
-		A100000000000000000000A6 /* PendingChoicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A7 /* PendingChoicesView.swift */; };
-		A100000000000000000000A8 /* ActivityPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A9 /* ActivityPage.swift */; };
+		A100000000000000000000A4 /* SettingsSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A5 /* SettingsSupport.swift */; };
+		A100000000000000000000A8 /* NewsFileActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A9 /* NewsFileActions.swift */; };
 		A100000000000000000000AA /* ModuleDestinationsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000AB /* ModuleDestinationsSheet.swift */; };
 		A10000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* Assets.xcassets */; };
 		A10000000000000000000003 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* WebKit.framework */; };
@@ -35,7 +33,7 @@
 		A100000000000000000000B0 /* RecmanScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B1 /* RecmanScripts.swift */; };
 		A100000000000000000000B2 /* RecmanWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* RecmanWebSession.swift */; };
 		B148000000000000000E0001 /* WebexStreamResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = B148000000000000000E0002 /* WebexStreamResolver.swift */; };
-		A100000000000000000000B8 /* RecordingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B9 /* RecordingsPage.swift */; };
+		A100000000000000000000B8 /* LessonPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B9 /* LessonPresentation.swift */; };
 		A100000000000000000000B6 /* RecordingsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B7 /* RecordingsController.swift */; };
 		A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* RecordingsSessionStore.swift */; };
 		A100000000000000000000C0 /* UIContentReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C1 /* UIContentReadiness.swift */; };
@@ -84,7 +82,7 @@
 		C337000000000000000013B1 /* CourseOrganizeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000013F1 /* CourseOrganizeScreen.swift */; };
 		C335000000000000000051B1 /* CourseContextMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = C335000000000000000051F1 /* CourseContextMenu.swift */; };
 		C337000000000000000014B1 /* AppWindowActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000014F1 /* AppWindowActivation.swift */; };
-		B12400000000000000000F01 /* RecordingsTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12400000000000000000F02 /* RecordingsTable.swift */; };
+		B12400000000000000000F01 /* LessonRowModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12400000000000000000F02 /* LessonRowModel.swift */; };
 		B12300000000000000000F03 /* ShellSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12300000000000000000F04 /* ShellSidebar.swift */; };
 		B1230000000000000000AB01 /* ShellTitleBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1230000000000000000AB02 /* ShellTitleBar.swift */; };
 		C4A7E0000000000000000001 /* RecordingsWatchProgressModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */; };
@@ -134,11 +132,9 @@
 		A10000000000000000000091 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		A10000000000000000000093 /* CredentialStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStorage.swift; sourceTree = "<group>"; };
 		A100000000000000000000A1 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
-		A100000000000000000000A3 /* HomePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePage.swift; sourceTree = "<group>"; };
 		A1000000000000000000F302 /* PagesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagesModel.swift; sourceTree = "<group>"; };
-		A100000000000000000000A5 /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPage.swift; sourceTree = "<group>"; };
-		A100000000000000000000A7 /* PendingChoicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingChoicesView.swift; sourceTree = "<group>"; };
-		A100000000000000000000A9 /* ActivityPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityPage.swift; sourceTree = "<group>"; };
+		A100000000000000000000A5 /* SettingsSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSupport.swift; sourceTree = "<group>"; };
+		A100000000000000000000A9 /* NewsFileActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsFileActions.swift; sourceTree = "<group>"; };
 		A100000000000000000000AB /* ModuleDestinationsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleDestinationsSheet.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000015 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Signing.xcconfig; sourceTree = SOURCE_ROOT; };
@@ -147,7 +143,7 @@
 		A100000000000000000000B1 /* RecmanScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecmanScripts.swift; sourceTree = "<group>"; };
 		A100000000000000000000B3 /* RecmanWebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecmanWebSession.swift; sourceTree = "<group>"; };
 		B148000000000000000E0002 /* WebexStreamResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebexStreamResolver.swift; sourceTree = "<group>"; };
-		A100000000000000000000B9 /* RecordingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsPage.swift; sourceTree = "<group>"; };
+		A100000000000000000000B9 /* LessonPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LessonPresentation.swift; sourceTree = "<group>"; };
 		A100000000000000000000B7 /* RecordingsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsController.swift; sourceTree = "<group>"; };
 		A100000000000000000000B5 /* RecordingsSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsSessionStore.swift; sourceTree = "<group>"; };
 		A100000000000000000000C1 /* UIContentReadiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIContentReadiness.swift; sourceTree = "<group>"; };
@@ -196,7 +192,7 @@
 		C337000000000000000013F1 /* CourseOrganizeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseOrganizeScreen.swift; sourceTree = "<group>"; };
 		C335000000000000000051F1 /* CourseContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseContextMenu.swift; sourceTree = "<group>"; };
 		C337000000000000000014F1 /* AppWindowActivation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWindowActivation.swift; sourceTree = "<group>"; };
-		B12400000000000000000F02 /* RecordingsTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsTable.swift; sourceTree = "<group>"; };
+		B12400000000000000000F02 /* LessonRowModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LessonRowModel.swift; sourceTree = "<group>"; };
 		B12300000000000000000F04 /* ShellSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellSidebar.swift; sourceTree = "<group>"; };
 		B1230000000000000000AB02 /* ShellTitleBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellTitleBar.swift; sourceTree = "<group>"; };
 		C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsWatchProgressModel.swift; sourceTree = "<group>"; };
@@ -284,7 +280,6 @@
 				A10000000000000000000091 /* OnboardingView.swift */,
 				A10000000000000000000093 /* CredentialStorage.swift */,
 				A100000000000000000000A1 /* DesignSystem.swift */,
-				A100000000000000000000A3 /* HomePage.swift */,
 				A1000000000000000000F302 /* PagesModel.swift */,
 				C1A0000000000000000006A2 /* StyleGallery.swift */,
 				C3361B0000000000000006F1 /* ComponentFrames.swift */,
@@ -300,14 +295,13 @@
 				C1A0000000000000000003A2 /* CourseColorStore.swift */,
 				C1A0000000000000000002A2 /* CoursePalette.swift */,
 				C1A0000000000000000001A2 /* BeepbarStyleTokens.swift */,
-				A100000000000000000000A5 /* SettingsPage.swift */,
-				A100000000000000000000A7 /* PendingChoicesView.swift */,
-				A100000000000000000000A9 /* ActivityPage.swift */,
+				A100000000000000000000A5 /* SettingsSupport.swift */,
+				A100000000000000000000A9 /* NewsFileActions.swift */,
 				A100000000000000000000AB /* ModuleDestinationsSheet.swift */,
 				A100000000000000000000B1 /* RecmanScripts.swift */,
 				A100000000000000000000B3 /* RecmanWebSession.swift */,
 				B148000000000000000E0002 /* WebexStreamResolver.swift */,
-				A100000000000000000000B9 /* RecordingsPage.swift */,
+				A100000000000000000000B9 /* LessonPresentation.swift */,
 				A100000000000000000000B7 /* RecordingsController.swift */,
 				A100000000000000000000B5 /* RecordingsSessionStore.swift */,
 				B12300000000000000000002 /* RecordingsStudyState.swift */,
@@ -360,7 +354,7 @@
 				C337000000000000000013F1 /* CourseOrganizeScreen.swift */,
 				C335000000000000000051F1 /* CourseContextMenu.swift */,
 				C337000000000000000014F1 /* AppWindowActivation.swift */,
-				B12400000000000000000F02 /* RecordingsTable.swift */,
+				B12400000000000000000F02 /* LessonRowModel.swift */,
 				B12300000000000000000F04 /* ShellSidebar.swift */,
 				B1230000000000000000AB02 /* ShellTitleBar.swift */,
 				C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */,
@@ -477,7 +471,6 @@
 				A10000000000000000000090 /* OnboardingView.swift in Sources */,
 				A10000000000000000000092 /* CredentialStorage.swift in Sources */,
 				A100000000000000000000A0 /* DesignSystem.swift in Sources */,
-				A100000000000000000000A2 /* HomePage.swift in Sources */,
 				A1000000000000000000F301 /* PagesModel.swift in Sources */,
 				C1A0000000000000000006A1 /* StyleGallery.swift in Sources */,
 				C3361B0000000000000006B1 /* ComponentFrames.swift in Sources */,
@@ -492,14 +485,13 @@
 				C1A0000000000000000003A1 /* CourseColorStore.swift in Sources */,
 				C1A0000000000000000002A1 /* CoursePalette.swift in Sources */,
 				C1A0000000000000000001A1 /* BeepbarStyleTokens.swift in Sources */,
-				A100000000000000000000A4 /* SettingsPage.swift in Sources */,
-				A100000000000000000000A6 /* PendingChoicesView.swift in Sources */,
-				A100000000000000000000A8 /* ActivityPage.swift in Sources */,
+				A100000000000000000000A4 /* SettingsSupport.swift in Sources */,
+				A100000000000000000000A8 /* NewsFileActions.swift in Sources */,
 				A100000000000000000000AA /* ModuleDestinationsSheet.swift in Sources */,
 				A100000000000000000000B0 /* RecmanScripts.swift in Sources */,
 				A100000000000000000000B2 /* RecmanWebSession.swift in Sources */,
 				B148000000000000000E0001 /* WebexStreamResolver.swift in Sources */,
-				A100000000000000000000B8 /* RecordingsPage.swift in Sources */,
+				A100000000000000000000B8 /* LessonPresentation.swift in Sources */,
 				A100000000000000000000B6 /* RecordingsController.swift in Sources */,
 				A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */,
 				B12300000000000000000001 /* RecordingsStudyState.swift in Sources */,
@@ -553,7 +545,7 @@
 				C337000000000000000013B1 /* CourseOrganizeScreen.swift in Sources */,
 				C335000000000000000051B1 /* CourseContextMenu.swift in Sources */,
 				C337000000000000000014B1 /* AppWindowActivation.swift in Sources */,
-				B12400000000000000000F01 /* RecordingsTable.swift in Sources */,
+				B12400000000000000000F01 /* LessonRowModel.swift in Sources */,
 				B12300000000000000000F03 /* ShellSidebar.swift in Sources */,
 				B1230000000000000000AB01 /* ShellTitleBar.swift in Sources */,
 				C4A7E0000000000000000001 /* RecordingsWatchProgressModel.swift in Sources */,

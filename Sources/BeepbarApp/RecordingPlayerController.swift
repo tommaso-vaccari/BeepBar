@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 @preconcurrency import AVFoundation
 import BeepbarCore
 import OSLog
@@ -408,11 +409,6 @@ enum RecordingPlayerError: Error {
     /// Saved only while Lecture chrome hides AVKit's bar; nil means the system owns controls.
     var lectureNativeControlsStyle: Int?
     private(set) var player: AVPlayer?
-    /// The speed menu in the title bar; internal so tests can drive it.
-    private(set) var speedPopUp: NSPopUpButton?
-    /// The enhanced-audio selector to the left of `speedPopUp` (`RecordingPlayerPolicy.audioSelector`),
-    /// hidden while `audioState` is nil.
-    private(set) var audioSelector: NSSegmentedControl?
     /// Whether the current item reached `.readyToPlay`: decides which failure phase is reported.
     private(set) var isCurrentItemReady = false
     /// Whether the start of playback is settled: the item is ready and the `startAt` seek, if
@@ -513,11 +509,6 @@ enum RecordingPlayerError: Error {
     private(set) var zoom = PlayerZoomState.fit
     /// The view showing the video, cached for the pan (`PlayerVideoViews.videoHost`).
     private weak var videoHost: NSView?
-    /// The menu items' targets: an item holds its target weakly.
-    private var menuActions: [PlayerMenuAction] = []
-    /// The audio selector's target, kept apart from `menuActions`, which a menu rebuild empties:
-    /// `NSControl.target` is weak, so the selector would go dead after a language switch.
-    private var audioActions: [PlayerMenuAction] = []
     /// The audio selector's state for the lecture on screen (`showAudioEnhancement`); nil hides it.
     private(set) var audioState: AudioEnhancementState?
     var onAudioAction: ((String, PlayerAudioAction) -> Void)?
@@ -760,7 +751,6 @@ enum RecordingPlayerError: Error {
             }
         }
         player.replaceCurrentItem(with: item)
-        rebuildSpeedMenu()
         applySpeed()
         // With a resume position, playback starts only once the seek has landed
         // (`itemBecameReady`): starting now would play the first seconds of the lecture and then
@@ -770,6 +760,11 @@ enum RecordingPlayerError: Error {
         // already moving and stays so across the replacement, no report would come to add the
         // progress observer for the new item, so it is added here from the current status.
         updateProgressObserver(generation: observedGeneration)
+        // Rebind custom chrome to this lecture even when playback reuses the same player/window.
+        // Otherwise a second lecture would keep the previous recording's controls disabled.
+        if let window, let playerView {
+            window.contentView = NSHostingView(rootView: LecturePlayerWindowContent(controller: self, video: playerView, recordingID: recordingID))
+        }
         // Title and course now, before the stream has loaded a byte.
         publishNowPlaying()
         if prefersInlinePlayback { attachInlineVideo() }
@@ -807,8 +802,6 @@ enum RecordingPlayerError: Error {
         if self.window === window {
             self.window = nil
             playerView = nil
-            speedPopUp = nil
-            audioSelector = nil
         }
         window.close()
     }
@@ -828,7 +821,6 @@ enum RecordingPlayerError: Error {
     func showAudioEnhancement(_ state: AudioEnhancementState?, recordingID: String) {
         guard isOpen, recordingID == self.recordingID else { return }
         audioState = state
-        updateAudioSelector()
     }
 
     var playbackPosition: TimeInterval? {
@@ -903,8 +895,6 @@ enum RecordingPlayerError: Error {
         closing.setFrameAutosaveName("")
         window = nil
         playerView = nil
-        speedPopUp = nil
-        audioSelector = nil
         // The view and the window are released on the next main-actor turn, as
         // `ConfigurationWindowController.windowWillClose` does: AppKit (and `AVPlayerView`, which
         // watches its window to leave full screen or picture in picture) is still closing this
@@ -1421,7 +1411,6 @@ enum RecordingPlayerError: Error {
             guard let self, let window, self.window === window else { return }
             self.handleZoomInput(input)
         }
-        window.addTitlebarAccessoryViewController(makeSpeedAccessory(for: window))
         if let frameAutosaveName {
             if !window.setFrameUsingName(frameAutosaveName) { window.center() }
             window.setFrameAutosaveName(frameAutosaveName)
@@ -1581,74 +1570,6 @@ enum RecordingPlayerError: Error {
         artwork = nil
     }
 
-    /// The trailing end of the title bar: the enhanced-audio selector (shown only while the
-    /// lecture has an Audio state) and the speed menu, always visible, which shows the current
-    /// speed and lists the keyboard shortcuts, whether or not `AVPlayerView`'s own controls offer
-    /// a speed menu in this macOS version. In the title bar rather than over the video: AVKit's
-    /// control bar takes no extra buttons, and an overlay would collide with it (and with full
-    /// screen's). `window` is passed in because `self.window` is set only after the accessory is
-    /// built: the selector's action checks it is still this window's.
-    private func makeSpeedAccessory(for window: NSWindow) -> NSTitlebarAccessoryViewController {
-        let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 72, height: 22), pullsDown: true)
-        popUp.bezelStyle = .accessoryBarAction
-        popUp.controlSize = .small
-        popUp.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        // Clicking it must not steal the keyboard from the player (Space would press it).
-        popUp.refusesFirstResponder = true
-        popUp.autoenablesItems = false
-        speedPopUp = popUp
-
-        // Target-action through a `PlayerMenuAction` (nonisolated entry point, hop to the main
-        // actor), never a `@MainActor` method as the target (#30). The hop reads which segment
-        // was clicked from the control: AppKit has already moved the selection to it.
-        let selection = PlayerMenuAction { [weak self, weak window] in
-            guard let self, let window, self.window === window, let control = self.audioSelector else { return }
-            self.audioSegmentClicked(control.selectedSegment)
-        }
-        audioActions = [selection]
-        let control = NSSegmentedControl(frame: NSRect(x: 0, y: 0, width: Self.audioSelectorWidth, height: 22))
-        control.segmentCount = 3
-        control.trackingMode = .selectOne
-        control.segmentStyle = .automatic
-        control.controlSize = .small
-        for index in 0..<3 { control.setWidth(Self.audioSegmentWidth, forSegment: index) }
-        control.refusesFirstResponder = true
-        control.target = selection
-        control.action = #selector(PlayerMenuAction.invoke(_:))
-        control.isHidden = true
-        audioSelector = control
-
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: Self.accessoryWidth(showingAudio: false), height: 22))
-        container.addSubview(control)
-        container.addSubview(popUp)
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .trailing
-        accessory.view = container
-        updateAudioSelector()
-        return accessory
-    }
-
-    private static let audioSegmentWidth: CGFloat = 28
-    private static let audioSelectorWidth: CGFloat = 3 * audioSegmentWidth + 4
-    /// The gap between the selector and the speed menu.
-    private static let audioSelectorGap: CGFloat = 6
-
-    /// The accessory's width: the speed menu alone, or with the audio selector before it.
-    private static func accessoryWidth(showingAudio: Bool) -> CGFloat {
-        showingAudio ? 80 + audioSelectorGap + audioSelectorWidth : 80
-    }
-
-    /// Places the selector and the speed menu for the selector's visibility, so a hidden
-    /// selector leaves no gap before the speed menu.
-    private func layOutAccessory() {
-        guard let popUp = speedPopUp, let control = audioSelector, let container = popUp.superview else { return }
-        let showing = !control.isHidden
-        let width = Self.accessoryWidth(showingAudio: showing)
-        if container.frame.width != width { container.setFrameSize(NSSize(width: width, height: container.frame.height)) }
-        control.frame.origin = NSPoint(x: 0, y: 0)
-        popUp.frame.origin = NSPoint(x: showing ? Self.audioSelectorWidth + Self.audioSelectorGap : 0, y: 0)
-    }
-
     /// A segment was clicked: what it does is decided from `audioState` now, not from how the
     /// control looked. AppKit already moved the selection to `index`; it is set back from the
     /// state at once, and again when the controller reports the new state, so it never shows a
@@ -1656,87 +1577,15 @@ enum RecordingPlayerError: Error {
     /// segment do nothing.
     func audioSegmentClicked(_ index: Int) {
         let presentation = RecordingPlayerPolicy.audioSelector(audioState)
-        updateAudioSelector()
         guard isOpen, let presentation, presentation.segments.indices.contains(index), index != presentation.selected,
               let action = presentation.segments[index].action else { return }
         onAudioAction?(recordingID, action)
-    }
-
-    /// Rebuilds the speed menu's items in the current language (so a language switch shows at the
-    /// next play), then `updateSpeedControls` sets their state. `AVPlayerView`'s speed objects
-    /// carry labels too, so they are rebuilt at the next update as well.
-    private func rebuildSpeedMenu() {
-        installedViewSpeeds = nil
-        guard let popUp = speedPopUp, let menu = popUp.menu else { return }
-        menu.removeAllItems()
-        menuActions = []
-        // A pull-down button shows its first item as its title.
-        menu.addItem(NSMenuItem())
-        let header = NSMenuItem(title: tr("Velocità", "Speed"), action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        for speed in RecordingPlayerPolicy.speeds {
-            let window = self.window
-            let action = PlayerMenuAction { [weak self, weak window] in
-                guard let self, let window, self.window === window else { return }
-                self.selectSpeed(speed)
-            }
-            menuActions.append(action)
-            let item = NSMenuItem(title: RecordingPlayerPolicy.speedLabel(speed), action: #selector(PlayerMenuAction.invoke(_:)), keyEquivalent: "")
-            item.target = action
-            item.representedObject = NSNumber(value: speed)
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        let shortcutsHeader = NSMenuItem(title: tr("Scorciatoie da tastiera", "Keyboard shortcuts"), action: nil, keyEquivalent: "")
-        shortcutsHeader.isEnabled = false
-        menu.addItem(shortcutsHeader)
-        let help = RecordingPlayerPolicy.shortcutHelp()
-        for entry in help {
-            let item = NSMenuItem(title: "\(entry.keys)\t\(entry.action)", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-        }
-        popUp.toolTip = ([tr("Velocità di riproduzione", "Playback speed")] + help.map { "\($0.keys): \($0.action)" }).joined(separator: "\n")
-        popUp.setAccessibilityLabel(tr("Velocità di riproduzione", "Playback speed"))
-    }
-
-    /// The selector's segments for `audioState`, updated in place: selection, enabled state,
-    /// icons, tooltips (and accessibility labels, through the icons' descriptions) in the current
-    /// language, and visibility.
-    private func updateAudioSelector() {
-        guard let control = audioSelector else { return }
-        let presentation = RecordingPlayerPolicy.audioSelector(audioState)
-        let hidden = presentation == nil
-        if let presentation {
-            control.setAccessibilityLabel(presentation.label)
-            for (index, segment) in presentation.segments.enumerated() {
-                control.setImage(NSImage(systemSymbolName: segment.symbol, accessibilityDescription: segment.label), forSegment: index)
-                control.setLabel("", forSegment: index)
-                control.setToolTip(segment.toolTip, forSegment: index)
-                control.setEnabled(segment.action != nil, forSegment: index)
-            }
-            control.selectedSegment = presentation.selected
-        }
-        if control.isHidden != hidden {
-            control.isHidden = hidden
-            layOutAccessory()
-        }
     }
 
     /// Shows the applied speed in the title-bar menu and gives `AVPlayerView` the speeds the item
     /// can play, so its own speed menu (where macOS shows one) offers the same list.
     private func updateSpeedControls() {
         let available = RecordingPlayerPolicy.availableSpeeds(rateSupport)
-        if let menu = speedPopUp?.menu {
-            menu.item(at: 0)?.title = RecordingPlayerPolicy.speedLabel(appliedSpeed)
-            for item in menu.items {
-                guard let speed = (item.representedObject as? NSNumber)?.floatValue else { continue }
-                item.state = abs(speed - appliedSpeed) < 0.001 ? .on : .off
-                item.isHidden = speed > RecordingPlayerPolicy.maximumSpeedWithoutFastForward && !rateSupport.fastForward
-                item.isEnabled = available.contains(speed)
-            }
-        }
         if let playerView, installedViewSpeeds != available,
            playerView.responds(to: NSSelectorFromString("setSpeeds:")),
            let speeds = AVKitLoader.makePlaybackSpeeds(available) {
@@ -1821,8 +1670,6 @@ enum RecordingPlayerError: Error {
         player?.replaceCurrentItem(with: nil)
         playerView?.setValue(nil, forKey: "player")
         player = nil
-        menuActions = []
-        audioActions = []
         // Nothing of the lecture survives the window: no fetch, no picture, no record, no
         // remote commands.
         cancelArtwork()
@@ -1895,7 +1742,7 @@ enum RecordingPlayerError: Error {
     ///   one pinch; the player window handles every pinch itself, see
     ///   `RecordingPlayerController.zoom`.
     static let controlsConfiguration: [(key: String, value: Any)] = [
-        ("controlsStyle", inlineControlsStyle),
+        ("controlsStyle", 0),
         ("showsFrameSteppingButtons", false),
         ("showsSharingServiceButton", false),
         ("showsFullScreenToggleButton", false),

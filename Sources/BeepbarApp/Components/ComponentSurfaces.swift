@@ -100,10 +100,12 @@ struct ComponentPaneHeader<Actions: View>: View {
     @ViewBuilder var actions: Actions
     var body: some View {
         HStack(spacing: ComponentMetrics.paneHeader.gap) {
-            Text(title).font(.system(size: 15, weight: .bold))
-            if let note { Text(note).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+            // Narrow panes (the 960 pt window): the note gives way first, then the title; the
+            // actions («Da link Webex», «+») never truncate.
+            Text(title).font(.system(size: 15, weight: .bold)).lineLimit(1).layoutPriority(2)
+            if let note { Text(note).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).layoutPriority(0) }
             Spacer(minLength: 0)
-            actions
+            actions.fixedSize().layoutPriority(3)
         }.foregroundStyle(BeepbarStyle.Tokens.label.color)
             .padding(ComponentMetrics.paneHeaderPadding)
             .frame(minHeight: ComponentMetrics.paneHeader.height)

@@ -248,12 +248,12 @@ enum SyncSummaryLine {
     nonisolated static func headline(completedAt: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
         func style() -> Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone) }
         if calendar.isDate(completedAt, inSameDayAs: now) {
-            let time = completedAt.formatted(style().hour().minute())
+            let time = ClockText.time(completedAt, calendar: calendar)
             return tr("Sincronizzazione completata alle \(time)", "Sync finished at \(time)")
         }
         if calendar.component(.year, from: completedAt) == calendar.component(.year, from: now) {
             let day = completedAt.formatted(style().day().month(.abbreviated))
-            let time = completedAt.formatted(style().hour().minute())
+            let time = ClockText.time(completedAt, calendar: calendar)
             return tr("Sincronizzazione completata il \(day) alle \(time)", "Sync finished on \(day) at \(time)")
         }
         let day = completedAt.formatted(style().day().month(.abbreviated).year())

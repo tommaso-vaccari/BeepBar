@@ -100,3 +100,75 @@ hosting must be verified by the orchestrator on macOS; conditions time out into 
 rather than silently skipping missing controls. The uncommitted changes are the four test files
 and this document. Next step: orchestrator reviews and runs the focused hosted suites when
 execution is authorized. The full gate remains at an authorized push, on its final commit.
+
+## Execution pass (hosted suites run on macOS)
+
+The focused suites were built and run (`swift build --build-tests && swift test --skip-build
+--filter 'ShellGeometryTests|PagesSnapshotTests|SearchFieldFocusTests|ShellSnapshotTests'`).
+At `5e30de9` they failed deterministically with 13 issues. Causes and what each test proves now:
+
+- **Shared AX helper (`MeasuredShell.element(containing:)`, `strings(of:)`).** SwiftUI `Text` is an
+  `AccessibilityNode` that answers only the NSAccessibility protocol getters
+  (`accessibilityValue()`), not the legacy `accessibilityAttributeValue(_:)` the helper read.
+  Every static text was invisible to the tests, so «0 di 1000 fatte», «Nessun risultato», the
+  Watchlist lesson title, the opening-failure banner and the first pending card were "missing"
+  although rendered. The helper now reads label, value and title through KVC (a node may return
+  an attributed string where Swift expects `String`; direct bridging traps) plus the legacy
+  attributes. `PagesSnapshotTests.text(_:in:)` uses the same reader.
+- `choicesInsertedWhileActivityIsOpenStayBelowToolbar`: entering News reloads pending choices
+  from the (empty) fixture database (`activityScrollRequest` → `refreshConflicts`). The test
+  injected choices before that reload finished, so the reload wiped them. It now counts the
+  reload with `setBeforePendingChoicesForTesting` and injects only after it, while the page is
+  open. Choice buttons publish «title, subtitle» as one AX label (`ComponentOption`), so
+  `buttons(titled:)` matches the exact title or the title followed by «, ».
+- `pagesFitTheMinimumWindow`: same reload race; the conflict is now stored in the fixture
+  database with the fixture root, so News's own entry reload shows it, as in the app.
+- `activityFilterMenuKeepsItsLabelsAndFiltersOnlyLastSync`: the filter is a SwiftUI `Menu`
+  whose `NSMenu` exists only while open; no `NSPopUpButton`/`view.menu` carries it. The test
+  presses the real AX menu button (titled «Ultima sincronizzazione · <filtro>»), captures the
+  menu on `NSMenu.didBeginTrackingNotification`, ends tracking at once, checks the four labels
+  and drives each item's own action. After each choice the button title must name the chosen
+  filter, the added file must be visible only under Tutto/Nuovi, and pending choices stay.
+  A second AX press does not reopen a SwiftUI menu in this never-key transparent window, so the
+  menu is opened once and its items driven in turn.
+- `reopeningResolutionScrollsAndKeepsLastSync`: besides the helper, the first card is the first
+  choice *as reloaded* (database order: `detected_at DESC`, ties arbitrary), not the insertion
+  order of the test's array. The test also requires the reloaded set to equal the stored one.
+- `toolbarKeepsEveryControlAtTheMinimum`: the search width is measured on the toolbar item
+  hosting the field (the glass capsule the board sizes): exactly 200 pt, 120 pt on a compact
+  course. The borderless `NSSearchField` itself is 204/124 pt (2 pt alignment inset per side), so
+  its own frame was the wrong element. The keyboard button is found by its help text
+  («Scorciatoie da tastiera…», the item's tool tip) and must be visible in the window, after
+  the search, instead of "whichever item is rightmost".
+- `searchWithoutResultsShowsTheEmptyState`: sets the shared `router.searchQuery` (the field must
+  show it), requires «Nessun risultato» and «Nessuna corrispondenza per “zzzz”», the lessons
+  gone, then restored when cleared. Typing is covered elsewhere; synthetic keystrokes into a
+  never-key hosted window were intermittently dropped.
+- `bannerSitsAboveLessonsWithoutBreakingTheChrome`, `courseHasWindowTitleAndLiveCoverCounts`:
+  unchanged assertions, now passing through the helper. The banner test also requires the
+  matched element to be the labelled lesson row (an empty label would match anything).
+- `clickingASwitchLetsGoOfTheFieldAndStillToggles` (flaky): when an earlier hosted test leaves
+  a key window, the synthetic click reaches the switch and turns syncing off by itself; the
+  unconditional `performClick` then turned it back on. It now presses only if the click did not
+  already commit the change, and still requires syncing to end up off.
+
+### Product findings (not fixed here; reported for a decision)
+
+1. **Course page at the 960 pt minimum pushes the keyboard-shortcuts button into the toolbar
+   overflow.** Items on a course page: back, forward, «Organizza» (94.5 pt), sync line, 120 pt
+   search; the keyboard item has `isVisible == false` and no view in the window. This breaks the
+   #337 guarantee the test documents (every shell toolbar control stays in the window at the
+   minimum) and the `CourseLayout` intent. `toolbarKeepsEveryControlAtTheMinimum` keeps failing
+   on that page by design until the product is fixed (e.g. a smaller compact layout or minimum).
+2. **Watchlist rows do not expose their course to VoiceOver.** `CourseAbbreviationBadge` is
+   `accessibilityHidden(true)` and `LessonRow` has no other course text, so the course chip the
+   board shows is not in the AX tree; the old table's Course column was readable.
+   `watchlistKeepsTheLessonAndCourseAtBothWindowSizes` keeps failing on that assertion by
+   design until a decision (e.g. a row accessibility label including the course).
+
+### Known flake outside the 13 failures
+
+`WatchlistToolbarSearchTests.theWatchlistRegistersAToolbarSearch` fails intermittently (also at
+`5e30de9`, 1 run in 4, before any change here): the field editor is first responder and its
+delegate is the field, yet `insertText("lez")` leaves it empty; the window is not key. Not
+changed in this pass.

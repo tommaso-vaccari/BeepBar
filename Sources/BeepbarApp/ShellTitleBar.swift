@@ -141,11 +141,14 @@ struct WindowSubtitleReader: NSViewRepresentable {
 /// (outside it they would not be clickable); the content under it still receives clicks. Only
 /// window chrome is touched, never controller state (AGENTS.md hard rule on AppKit callbacks).
 enum TrafficLights {
-    @MainActor static func place(in window: NSWindow, centre: CGPoint, barHeight: CGFloat) {
+    /// `width` limits the container to the lights' own strip. The shell draws its whole title bar in
+    /// the content, so a full-width container would sit above the page's controls and could take
+    /// their clicks whenever AppKit re-lays the title bar out (activation).
+    @MainActor static func place(in window: NSWindow, centre: CGPoint, barHeight: CGFloat, width: CGFloat? = nil) {
         guard !window.styleMask.contains(.fullScreen),
               let close = window.standardWindowButton(.closeButton),
               let bar = close.superview, let container = bar.superview, let frameView = container.superview else { return }
-        let wanted = NSRect(x: 0, y: frameView.bounds.height - barHeight, width: frameView.bounds.width, height: barHeight)
+        let wanted = NSRect(x: 0, y: frameView.bounds.height - barHeight, width: width ?? frameView.bounds.width, height: barHeight)
         if container.frame != wanted { container.frame = wanted }
         if bar.frame != container.bounds { bar.frame = container.bounds }
         for (index, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {

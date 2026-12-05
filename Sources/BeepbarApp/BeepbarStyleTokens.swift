@@ -194,32 +194,41 @@ extension BeepbarStyle {
     /// Hairline separators are half a point in the mockup.
     static let hairline: CGFloat = 0.5
 
-    /// Motion. The mockup's cubic-bezier curves map to the closest SwiftUI equivalents:
-    /// - `spring` `(.34,1.56,.64,1)`, a quick overshoot (checkbox pop, toast): `.spring(duration: 0.38, bounce: 0.3)`;
-    /// - `spring-soft` `(.3,1.3,.5,1)`, a gentler overshoot: `.spring(duration: 0.35, bounce: 0.18)`;
-    /// - `ease` `(.2,.8,.2,1)` (sheets, rows entering) is a plain curve, kept exactly with `timingCurve`;
-    /// - `ease-in` `(.4,0,1,1)` (things leaving) likewise.
-    /// Animations only run on discrete state changes, never as a loop, so none of this costs
-    /// anything at rest.
-    enum Motion {
-        static let spring = Animation.spring(duration: 0.38, bounce: 0.3)
-        static let springSoft = Animation.spring(duration: 0.35, bounce: 0.18)
-        static let ease = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.25)
-        static let easeIn = Animation.timingCurve(0.4, 0, 1, 1, duration: 0.2)
-        /// 0.12 s hover wash on rows, 0.15 s on buttons and checkboxes.
-        static let hover = Animation.easeOut(duration: 0.12)
-        static let control = Animation.easeOut(duration: 0.15)
+    /// One motion vocabulary for pages, controls and overlays (#335). The four curves are
+    /// copied from app.css; hover and press get a slightly longer native settling time.
+    /// Nothing repeats: these tokens describe discrete changes only.
+    nonisolated enum Motion {
+        static let pageDuration = 0.34
+        static let windowResizeDuration = 0.3
+        static let reducedDuration = 0.12
+        static let spring = spring(0.38)
+        static let springSoft = springSoft(0.35)
+        static let ease = ease(0.25)
+        static let easeIn = easeIn(0.2)
+        static let hover = ease(0.18)
+        static let control = ease(0.2)
+        static let press = ease(0.1)
+        static let release = spring(0.36)
+        static let page = ease(pageDuration)
+        static let progress = ease(0.45)
+        static let reduced = ease(reducedDuration)
 
-        /// `var(--ease)` at an arbitrary duration (the mockup's entrances are .28 to .6 s on it).
+        /// `--ease`: content arrives without overshooting its layout.
         static func ease(_ duration: Double, delay: Double = 0) -> Animation {
             Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: duration).delay(delay)
         }
-        /// `var(--spring)` at an arbitrary duration (`bb-pop`, `selbar-in`).
-        static func spring(_ duration: Double, delay: Double = 0) -> Animation {
-            Animation.spring(duration: duration, bounce: 0.3).delay(delay)
+        /// `--ease-in`: an outgoing surface accelerates away.
+        static func easeIn(_ duration: Double) -> Animation {
+            Animation.timingCurve(0.4, 0, 1, 1, duration: duration)
         }
-        /// Page entrance of the course page (`page-a`, .34 s).
-        static let page = ease(0.34)
+        /// `--spring`: the CSS overshoot, shared by badges, checkmarks and toasts.
+        static func spring(_ duration: Double, delay: Double = 0) -> Animation {
+            Animation.timingCurve(0.34, 1.56, 0.64, 1, duration: duration).delay(delay)
+        }
+        /// `--spring-soft`: a smaller overshoot for sliding selections.
+        static func springSoft(_ duration: Double) -> Animation {
+            Animation.timingCurve(0.3, 1.3, 0.5, 1, duration: duration)
+        }
     }
 }
 
@@ -265,9 +274,9 @@ struct EntranceModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(shown ? 1 : 0)
-            .scaleEffect(shown ? 1 : scale)
-            .offset(x: shown ? 0 : offset.width, y: shown ? 0 : offset.height)
+            .opacity(shown || reduceMotion ? 1 : 0)
+            .scaleEffect(shown || reduceMotion ? 1 : scale)
+            .offset(x: shown || reduceMotion ? 0 : offset.width, y: shown || reduceMotion ? 0 : offset.height)
             .onAppear {
                 guard !shown else { return }
                 let fresh = !pageOnly || born.map { Date().timeIntervalSince($0) < Self.pageWindow } ?? true
@@ -288,26 +297,25 @@ struct ReplayEntranceModifier<Token: Hashable>: ViewModifier {
     var duration: Double = 0.34
     var offset: CGFloat = 6
     var scale: CGFloat = 1
-    @State private var shown = true
+    @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .opacity(shown ? 1 : 0)
-            .scaleEffect(shown ? 1 : scale, anchor: .top)
-            .offset(y: shown ? 0 : offset)
-            .onChange(of: token) { replay() }
-            .onAppear { replay() }
+            .opacity(shown || reduceMotion ? 1 : 0)
+            .scaleEffect(shown || reduceMotion ? 1 : scale, anchor: .top)
+            .offset(y: shown || reduceMotion ? 0 : offset)
+            .task(id: token) { await replay() }
     }
 
-    private func replay() {
+    @MainActor private func replay() async {
         guard !reduceMotion else { shown = true; return }
         var instant = Transaction()
         instant.disablesAnimations = true
         withTransaction(instant) { shown = false }
-        Task { @MainActor in
-            withAnimation(BeepbarStyle.Motion.ease(duration, delay: delay)) { shown = true }
-        }
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+        withAnimation(BeepbarStyle.Motion.ease(duration, delay: delay)) { shown = true }
     }
 }
 
@@ -413,5 +421,67 @@ struct SettleEntranceModifier: ViewModifier {
             .rotationEffect(.degrees(settled || reduceMotion ? 0 : -180))
             .opacity(settled || reduceMotion ? 1 : 0)
             .onAppear { if !settled { withAnimation(BeepbarStyle.Motion.ease(0.45)) { settled = true } } }
+    }
+}
+
+
+/// Accessibility is applied at the animation site as well as window roots, so standalone
+/// components and the isolated harness behave the same. No observer, task or timer is needed.
+private struct AccessibleMotion<Value: Equatable>: ViewModifier {
+    let animation: Animation?
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : animation, value: value)
+    }
+}
+
+/// Stops explicit animation transactions from crossing into a reduced-motion window.
+private struct ReducedMotionPolicy: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.transaction {
+            if reduceMotion { $0.animation = nil; $0.disablesAnimations = true }
+        }
+    }
+}
+
+extension View {
+    /// A discrete value change, animated only while the accessibility setting allows it.
+    func motionAnimation<Value: Equatable>(_ animation: Animation?, value: Value) -> some View {
+        modifier(AccessibleMotion(animation: animation, value: value))
+    }
+
+    /// Apply to a window root to cover explicit `withAnimation` in its descendants too.
+    func respectReducedMotion() -> some View { modifier(ReducedMotionPolicy()) }
+}
+
+
+/// A finite confirmation pulse. Two `withAnimation` writes in the same turn can coalesce
+/// straight back to the resting value; keyframes retain both halves without a delayed task.
+private struct ConfirmationPulse: ViewModifier {
+    let active: Bool
+    let amount: Double
+    @State private var count = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .keyframeAnimator(initialValue: 1.0, trigger: count) { view, scale in
+                view.scaleEffect(reduceMotion ? 1 : scale)
+            } keyframes: { _ in
+                CubicKeyframe(amount, duration: 0.18)
+                SpringKeyframe(1, duration: 0.28, spring: .init(duration: 0.36, bounce: 0.18))
+            }
+            .onChange(of: active) { _, value in
+                if value && !reduceMotion { count += 1 }
+            }
+    }
+}
+
+extension View {
+    /// A one-shot response to a confirmation observed on screen; existing state never pulses.
+    func confirmationPulse(_ active: Bool, amount: Double) -> some View {
+        modifier(ConfirmationPulse(active: active, amount: amount))
     }
 }

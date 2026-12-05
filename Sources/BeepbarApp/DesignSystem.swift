@@ -10,7 +10,7 @@ import SwiftUI
 enum BeepbarStyle {
     static let cardRadius: CGFloat = 12
     static let pagePadding: CGFloat = 24
-    static let snappy = Animation.snappy(duration: 0.28)
+    static let snappy = Motion.ease(0.34)
     /// Dates follow the app language chosen in Settings, not the system one, to match the copy.
     static var locale: Locale { AppLanguage.current.locale }
 }

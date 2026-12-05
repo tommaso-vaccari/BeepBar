@@ -37,6 +37,7 @@ struct BeepbarShellView: View {
 
     var body: some View {
         page
+            .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
             .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language))
     }
@@ -194,6 +195,7 @@ struct BeepbarShellView: View {
         case .home: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
         case .watchlist: WatchlistScreen(authentication: authentication, recordings: recordings, addLesson: { router.addingWebexLesson = true })
         case .news: NewsScreen(authentication: authentication, router: router)
+                .pageEntrance(duration: BeepbarStyle.Motion.pageDuration)
         case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id, compactLayout: compactCourseLayout)
         case .unsynced: UnsyncedScreen(authentication: authentication, open: open)
         case .lecture(let route):

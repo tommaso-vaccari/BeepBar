@@ -40,7 +40,7 @@ struct ComponentPlayButton: View {
                 .frame(height: cover ? ComponentMetrics.coverButton.height : ComponentMetrics.cta.height)
                 .background((ghost ? ComponentTokens.coverGhost : cover ? ComponentTokens.coverButton : hovering ? ComponentTokens.ctaHover : ComponentTokens.cta).color, in: RoundedRectangle(cornerRadius: cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius))
                 .overlay(Capsule().strokeBorder(ghost ? .white.opacity(0.3) : cover ? .clear : BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
-        }.buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
+        }.buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
     }
 }
 
@@ -53,8 +53,6 @@ struct ComponentVideoChip: View {
     var ticks = false
     var action: () -> Void = {}
     @State private var hovering = false
-    @State private var pulse = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.videoChip.gap) {
@@ -62,20 +60,15 @@ struct ComponentVideoChip: View {
                 Text(title)
                     .id(ticks ? title : "")
                     .transition(ticks ? .asymmetric(insertion: .modifier(active: TickPose(active: true), identity: TickPose(active: false)), removal: .identity) : .identity)
-                    .animation(ticks ? OverlayCurve.ease(0.26) : nil, value: title)
+                    .motionAnimation(ticks ? OverlayCurve.ease(0.26) : nil, value: title)
             }.font(.system(size: ComponentMetrics.videoChip.font, weight: .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, ComponentMetrics.videoChip.horizontal).frame(height: ComponentMetrics.videoChip.height)
                 .background((done ? ComponentTokens.videoDone : hovering ? ComponentTokens.videoChipHover : ComponentTokens.videoChip).color, in: Capsule())
         }.buttonStyle(ComponentPressStyle(scale: 0.9)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.videoChip.radius)
             // `.vchip.donechip.just`: `donepulse` (.42 s spring, 6 % at 40 %) when the lesson becomes done.
-            .scaleEffect(pulse ? 1.06 : 1)
-            .onChange(of: done) { _, now in
-                guard now, !reduceMotion else { return }
-                withAnimation(OverlayCurve.spring(0.17)) { pulse = true }
-                withAnimation(OverlayCurve.spring(0.25).delay(0.17)) { pulse = false }
-            }
-            .animation(.easeOut(duration: 0.2), value: done)
-            .animation(.easeOut(duration: 0.2), value: hovering)
+            .confirmationPulse(done, amount: 1.06)
+            .motionAnimation(BeepbarStyle.Motion.control, value: done)
+            .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
             .accessibilityAddTraits(done ? .isSelected : [])
     }
 }
@@ -95,7 +88,6 @@ struct ComponentMarkButton: View {
     var ticks = false
     var action: () -> Void = {}
     @State private var hovering = false
-    @State private var swell = false
     /// `.mk.undo { animation: bb-grow .34s var(--ease) }`: from no width and no opacity to its own width.
     @State private var naturalWidth: CGFloat?
     @State private var grown = false
@@ -118,18 +110,13 @@ struct ComponentMarkButton: View {
                 Group {
                     if undo { Image(systemName: "arrow.uturn.backward") }
                     else { DrawnCheck(size: 14, color: BeepbarStyle.Tokens.okInk.color) }
-                }.scaleEffect(swell ? 1.35 : 1)
+                }.confirmationPulse(ticks && !undo, amount: 1.35)
                 Text(undo ? tr("Annulla", "Undo") : tr("In aula", "In class"))
             }.font(.system(size: ComponentMetrics.mark.font, weight: .semibold))
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .padding(undo ? ComponentMetrics.undoPadding : ComponentMetrics.markPadding).frame(height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
-        }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.mark.radius)
-            .onChange(of: ticks) { _, now in
-                guard now, !undo, !reduceMotion else { return }
-                withAnimation(OverlayCurve.spring(0.19)) { swell = true }
-                withAnimation(OverlayCurve.spring(0.23).delay(0.19)) { swell = false }
-            }
+        }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.mark.radius)
     }
 }
 
@@ -145,7 +132,7 @@ struct ComponentTileButton: View {
                 .frame(width: ComponentMetrics.footerIcon.width, height: ComponentMetrics.footerIcon.height)
                 .foregroundStyle((hovering ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
                 .background(hovering ? BeepbarStyle.Tokens.fill2.color : .clear, in: Circle())
-        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(16).help(label).accessibilityLabel(label)
+        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(16).help(label).accessibilityLabel(label)
     }
 }
 
@@ -183,8 +170,8 @@ struct ComponentScrubber: View {
             }.frame(height: ComponentMetrics.scrubber.height).contentShape(Rectangle())
                 // `.scrub i/b` grow .18 s ease; `.scrub b` and the thumb follow the position in .5 s ease
                 // (not while it is dragged, which must stay under the pointer); the thumb scales on a spring.
-                .animation(reduceMotion || dragging ? nil : OverlayCurve.ease(0.5), value: fraction)
-                .animation(reduceMotion ? nil : OverlayCurve.ease(0.18), value: hovering)
+                .motionAnimation(reduceMotion || dragging ? nil : OverlayCurve.ease(0.5), value: fraction)
+                .motionAnimation(reduceMotion ? nil : OverlayCurve.ease(0.18), value: hovering)
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { dragging = true; fraction = min(1, max(0, $0.location.x / max(1, proxy.size.width))) }
                     .onEnded { _ in dragging = false })

@@ -11,13 +11,13 @@ import SwiftUI
 /// The mockup's curves, exact, as SwiftUI timing curves.
 nonisolated enum OverlayCurve {
     /// `--ease` `(.2,.8,.2,1)`.
-    static func ease(_ duration: Double) -> Animation { .timingCurve(0.2, 0.8, 0.2, 1, duration: duration) }
+    static func ease(_ duration: Double) -> Animation { BeepbarStyle.Motion.ease(duration) }
     /// `--ease-in` `(.4,0,1,1)`.
-    static func easeIn(_ duration: Double) -> Animation { .timingCurve(0.4, 0, 1, 1, duration: duration) }
+    static func easeIn(_ duration: Double) -> Animation { BeepbarStyle.Motion.easeIn(duration) }
     /// `--spring` `(.34,1.56,.64,1)`: a quick overshoot.
-    static func spring(_ duration: Double) -> Animation { .timingCurve(0.34, 1.56, 0.64, 1, duration: duration) }
+    static func spring(_ duration: Double) -> Animation { BeepbarStyle.Motion.spring(duration) }
     /// `--spring-soft` `(.3,1.3,.5,1)`.
-    static func springSoft(_ duration: Double) -> Animation { .timingCurve(0.3, 1.3, 0.5, 1, duration: duration) }
+    static func springSoft(_ duration: Double) -> Animation { BeepbarStyle.Motion.springSoft(duration) }
 }
 
 /// Which mockup surface an overlay is. Each has its own entrance, exit and origin.
@@ -149,11 +149,14 @@ struct OverlayHost<Panel: View>: View {
         let generation = memory.generation
         if presented {
             if phase == .hidden || phase == .leaving {
-                if phase == .hidden { phase = .entering }
+                if phase == .hidden {
+                    var instant = Transaction(); instant.disablesAnimations = true
+                    withTransaction(instant) { phase = .entering }
+                }
                 // One run-loop turn at the entry pose, so the first frame is the "from" keyframe.
                 Task { @MainActor in
                     guard memory.generation == generation else { return }
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.12) : kind.enterAnimation) { phase = .shown }
+                    withAnimation(reduceMotion ? BeepbarStyle.Motion.reduced : kind.enterAnimation) { phase = .shown }
                 }
             }
         } else if phase != .hidden {
@@ -162,8 +165,8 @@ struct OverlayHost<Panel: View>: View {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(duration + 0.04))
                 guard memory.generation == generation else { return }
-                phase = .hidden
-                memory.panel = nil
+                var instant = Transaction(); instant.disablesAnimations = true
+                withTransaction(instant) { phase = .hidden; memory.panel = nil }
             }
         }
     }
@@ -225,12 +228,13 @@ extension View {
 
 /// `.dd` `menu-in`: .18 s ease from opacity 0, scale .96, 3 pt up, origin at the top leading corner
 /// (the top trailing corner for `.cap .dd`). Played once when the menu appears; the exit is a cut,
-/// as in the mockup (menus have no out keyframes).
+/// as in the mockup (menus have no out keyframes). The native entrance settles over .2 s.
 struct MenuEntrance: ViewModifier {
     var anchor: UnitPoint = .topLeading
     /// `.dd` starts at scale .96, 3 pt up; `.vpop` at .94, 6 pt down.
     var scale: CGFloat = 0.96
     var dy: CGFloat = -3
+    var duration: Double = 0.2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
     func body(content: Content) -> some View {
@@ -238,7 +242,7 @@ struct MenuEntrance: ViewModifier {
             .opacity(entered ? 1 : 0)
             .scaleEffect(reduceMotion || entered ? 1 : scale, anchor: anchor)
             .offset(y: reduceMotion || entered ? 0 : dy)
-            .onAppear { withAnimation(OverlayCurve.ease(reduceMotion ? 0.12 : 0.18)) { entered = true } }
+            .onAppear { withAnimation(reduceMotion ? BeepbarStyle.Motion.reduced : OverlayCurve.ease(duration)) { entered = true } }
     }
 }
 
@@ -258,8 +262,8 @@ struct ToastMotion: ViewModifier {
             .opacity(entered && isShown ? 1 : 0)
             .scaleEffect(reduceMotion || (entered && isShown) ? 1 : (entered ? 0.97 : 0.94))
             .offset(y: reduceMotion || (entered && isShown) ? 0 : (entered ? 8 : 12))
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : (isShown ? OverlayCurve.spring(0.38) : OverlayCurve.easeIn(0.2)), value: isShown)
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : OverlayCurve.spring(0.38), value: entered)
+            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : (isShown ? OverlayCurve.spring(0.38) : OverlayCurve.easeIn(0.2)), value: isShown)
+            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : OverlayCurve.spring(0.38), value: entered)
             .onAppear { entered = true }
     }
 }
@@ -584,8 +588,8 @@ struct WindowPopEntrance: ViewModifier {
         content
             .opacity(entered && !leaving ? 1 : 0)
             .scaleEffect(reduceMotion ? 1 : (leaving ? 0.96 : (entered ? 1 : 0.97)))
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : (leaving ? OverlayCurve.easeIn(0.26) : OverlayCurve.ease(0.34)), value: leaving)
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : OverlayCurve.ease(0.34), value: entered)
+            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : (leaving ? OverlayCurve.easeIn(0.26) : OverlayCurve.ease(0.34)), value: leaving)
+            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : OverlayCurve.ease(0.34), value: entered)
             .onAppear { entered = true }
     }
 }
@@ -651,7 +655,7 @@ struct QuickLookMotion: ViewModifier {
         content
             .opacity(visible ? 1 : 0)
             .scaleEffect(reduceMotion || visible ? 1 : (entered ? 0.4 : 0.3), anchor: origin)
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : (visible || !entered ? OverlayCurve.ease(0.32) : OverlayCurve.easeIn(0.16)), value: visible)
+            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : (visible || !entered ? OverlayCurve.ease(0.32) : OverlayCurve.easeIn(0.16)), value: visible)
             .onAppear { entered = true }
     }
 }

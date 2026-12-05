@@ -606,6 +606,7 @@ final class StatusItemController: NSObject {
     @discardableResult
     static func focusSearchField(in window: NSWindow) -> Bool {
         guard let field = window.contentView.flatMap(firstSearchField) else { return false }
+        if let search = field as? ShellSearchField.Field { return search.focus() }
         return window.makeFirstResponder(field)
     }
 

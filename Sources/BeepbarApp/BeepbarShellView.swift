@@ -247,10 +247,13 @@ struct BeepbarShellView: View {
     }
 
     @ViewBuilder private func liveLecture(_ route: LectureRoute) -> some View {
-        LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
-                      open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
-                      video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
-                      materials: { EmptyView() })
+        LectureMaterialsHost(authentication: authentication, route: route) { showsMaterials, source in
+            LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
+                          open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
+                          video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
+                          materials: { if let source { CourseMaterialsContent(source: source, router: router).id(source.identity) } },
+                          showsMaterials: showsMaterials)
+        }
     }
 
     /// Row actions enter the shell before starting today's playback flow. Neither the route

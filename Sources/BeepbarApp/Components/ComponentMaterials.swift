@@ -26,7 +26,9 @@ nonisolated enum ComponentMaterialsMetrics {
 struct ComponentMaterialsNameLayout: Layout {
     nonisolated static func nameWidth(available: CGFloat, badge: CGFloat, gap: CGFloat) -> CGFloat {
         guard badge > 0 else { return max(0, available) }
-        return max(0, available - badge - gap)
+        // The name keeps at least 96 pt: in a narrow pane (the 960 pt window) a full-width badge
+        // used to take the whole column and leave «Lecture 15 …» with no name at all.
+        return max(min(max(0, available), 96), available - badge - gap)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -44,7 +46,7 @@ struct ComponentMaterialsNameLayout: Layout {
                    proposal: ProposedViewSize(width: width, height: bounds.height))
         if subviews.count > 1 {
             subviews[1].place(at: CGPoint(x: bounds.minX + width + ComponentMetrics.row.gap, y: bounds.midY), anchor: .leading,
-                              proposal: ProposedViewSize(width: badge.width, height: badge.height))
+                              proposal: ProposedViewSize(width: min(badge.width, max(0, bounds.width - width - ComponentMetrics.row.gap)), height: badge.height))
         }
     }
 }

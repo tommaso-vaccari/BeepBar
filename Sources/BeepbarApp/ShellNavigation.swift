@@ -467,7 +467,13 @@ enum ShellSidebarModel {
     /// course menu (`chosen`, per account, slice 3g), else the one assigned in ascending ID order,
     /// so a course keeps its colour while the course list stays the same.
     nonisolated static func groups(courses: [(id: Int64, name: String)], enabledIDs: Set<Int64>, newCounts: [Int64: Int] = [:], query: String = "", chosen: [Int64: Int] = [:]) -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
-        let hues = CoursePalette.resolve(courseIDs: courses.map(\.id), chosen: chosen).indices
+        var hues = CoursePalette.resolve(courseIDs: courses.map(\.id), chosen: chosen).indices
+#if DEBUG
+        // The harness shows the prototype's colours (NAML violet, AMSC blue, PC teal, NMPDE
+        // magenta) in the sidebar, Home, the course page and its toolbar alike: this list is the one
+        // source every screen reads, so a course is never a different colour in two places.
+        if PreviewMode.isActive { for (id, hue) in [101: 1, 102: 0, 103: 8, 104: 2] as [Int64: Int] where hues[id] != nil { hues[id] = hue } }
+#endif
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var synced: [ShellCourseLink] = []
         var unsynced: [ShellCourseLink] = []
@@ -572,9 +578,9 @@ enum AccountPresentation {
     /// one) so this stays pure.
     nonisolated static func syncTimeText(_ completedAt: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
         func style() -> Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone) }
-        if calendar.isDate(completedAt, inSameDayAs: now) { return completedAt.formatted(style().hour().minute()) }
+        if calendar.isDate(completedAt, inSameDayAs: now) { return ClockText.time(completedAt, calendar: calendar) }
         if calendar.component(.year, from: completedAt) == calendar.component(.year, from: now) {
-            return completedAt.formatted(style().day().month(.abbreviated).hour().minute())
+            return completedAt.formatted(style().day().month(.abbreviated)) + ", " + ClockText.time(completedAt, calendar: calendar)
         }
         return completedAt.formatted(style().day().month(.abbreviated).year())
     }
@@ -602,5 +608,18 @@ struct ToolbarSearch: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The clock as the boards print it, in both languages: 24-hour, hour not zero-padded
+/// («9:58», «10:42», `H:mm`). The system's Italian style pads («09:58»).
+nonisolated enum ClockText {
+    static func time(_ date: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "H:mm"
+        return formatter.string(from: date)
     }
 }

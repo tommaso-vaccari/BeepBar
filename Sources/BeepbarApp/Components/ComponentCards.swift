@@ -1,0 +1,318 @@
+import BeepbarCore
+import SwiftUI
+
+/// .choice: a radio choice with optional supporting text, shared by onboarding and Organize.
+struct ComponentChoice: View {
+    let title: String
+    let subtitle: String
+    var selected = false
+    var action: () -> Void = {}
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: ComponentMetrics.choice.gap) {
+                ComponentRadio(selected: selected)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13, weight: .semibold))
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.foregroundStyle(BeepbarStyle.Tokens.label.color)
+                .padding(.horizontal, ComponentMetrics.choice.horizontal).padding(.vertical, ComponentMetrics.choice.vertical)
+                .background(BeepbarStyle.Tokens.surface.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius))
+                .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius)
+                    .stroke(selected ? BeepbarStyle.Tokens.accent.color : BeepbarStyle.Tokens.hair.color, lineWidth: selected ? 2 : 0.5))
+        }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.choice.radius)
+            .opacity(enabled ? 1 : ComponentInteraction.choiceDisabledOpacity).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// .opt: a resolution action. Recommended choices use graphite, never the course's hue.
+struct ComponentOption: View {
+    let title: String
+    let subtitle: String
+    var recommended = false
+    var action: () -> Void = {}
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: ComponentMetrics.option.gap) {
+                Text(title).font(.system(size: 12, weight: .semibold))
+                Text(subtitle).font(.system(size: 11))
+                    .foregroundStyle(recommended ? BeepbarStyle.Tokens.onAccent.color.opacity(0.75) : BeepbarStyle.Tokens.secondary.color)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle((recommended ? BeepbarStyle.Tokens.onAccent : BeepbarStyle.Tokens.label).color)
+                .padding(.horizontal, ComponentMetrics.option.horizontal).padding(.vertical, ComponentMetrics.option.vertical)
+                .background((recommended ? BeepbarStyle.Tokens.accent : hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color,
+                            in: RoundedRectangle(cornerRadius: ComponentMetrics.option.radius))
+                .opacity(recommended && hovering ? 0.92 : 1)
+        }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }.componentFocus(ComponentMetrics.option.radius)
+    }
+}
+
+/// .rc: a file that needs a decision. Rendering it performs no file or sync operation.
+struct ComponentResolutionCard<Actions: View>: View {
+    let title: String
+    let subtitle: String
+    let message: String
+    var fileExtension = "pdf"
+    @ViewBuilder var actions: Actions
+    var body: some View {
+        VStack(alignment: .leading, spacing: ComponentMetrics.resolve.gap) {
+            HStack(spacing: 10) {
+                ComponentFileIcon(fileExtension: fileExtension)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                }
+            }
+            Text(message).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                .lineSpacing(2).frame(minHeight: 34, alignment: .topLeading)
+            VStack(spacing: 6) { actions }
+        }.foregroundStyle(BeepbarStyle.Tokens.label.color).padding(ComponentMetrics.resolve.padding)
+            .background(BeepbarStyle.Tokens.surface.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.resolve.radius))
+            .hairlineRing(cornerRadius: ComponentMetrics.resolve.radius)
+    }
+}
+
+/// .fr: a settings row; only rows after the first have a top separator.
+struct ComponentFormRow<Controls: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    var first = false
+    @ViewBuilder var controls: Controls
+    var body: some View {
+        HStack(spacing: ComponentMetrics.formRow.gap) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13))
+                if let subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            controls
+        }.foregroundStyle(BeepbarStyle.Tokens.label.color)
+            .padding(.horizontal, ComponentMetrics.formRow.horizontal).padding(.vertical, ComponentMetrics.formRow.vertical)
+            .frame(minHeight: ComponentMetrics.formRow.height)
+            .overlay(alignment: .top) { if !first { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5) } }
+    }
+}
+
+/// .calm: the quiet attention row used on Home and in the panel.
+struct ComponentCalmRow: View {
+    let title: String
+    let detail: String
+    var actionTitle: String = ""
+    var action: () -> Void = {}
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: ComponentMetrics.calm.gap) {
+                Text(title).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)
+                Text(detail).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(actionTitle).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)
+                Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+            }.font(.system(size: ComponentMetrics.calm.font)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                .padding(.leading, 12).padding(.trailing, 10).frame(minHeight: ComponentMetrics.calm.height)
+                .background((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color,
+                            in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius))
+        }.buttonStyle(ComponentPressStyle(scale: 0.985)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.calm.radius)
+    }
+}
+
+/// .selbar: a floating selection bar, with selection and actions entirely owned by the caller.
+struct ComponentSelectionBar<Actions: View>: View {
+    let title: String
+    @ViewBuilder var actions: Actions
+    var body: some View {
+        HStack(spacing: ComponentMetrics.selection.gap) {
+            Text(title).font(.system(size: 13, weight: .semibold))
+            Spacer(minLength: 0)
+            actions
+        }.foregroundStyle(BeepbarStyle.Tokens.label.color).padding(.leading, 16).padding(.trailing, 6)
+            .frame(height: ComponentMetrics.selection.height).componentGlass(ComponentMetrics.selection.radius)
+    }
+}
+
+/// .hi: a status icon always paired with caller-supplied words by its containing component.
+struct ComponentStatusIcon: View {
+    enum Kind { case ok, warning, offline, progress(Double) }
+    let kind: Kind
+    var body: some View {
+        Group {
+            switch kind {
+            case .ok: Circle().fill(BeepbarStyle.Tokens.ok.color).overlay(Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white))
+            case .warning: Circle().fill(BeepbarStyle.Tokens.warn.color).overlay(Text("!").font(.system(size: 11, weight: .bold)).foregroundStyle(ShellMetrics.badgeWarningInk.color))
+            case .offline: Circle().fill(BeepbarStyle.Tokens.tertiary.color).overlay(Image(systemName: "minus").font(.system(size: 10)).foregroundStyle(.white))
+            case .progress(let value): Circle().stroke(BeepbarStyle.Tokens.fill2.color, lineWidth: 1.6)
+                .overlay(Circle().trim(from: 0, to: min(1, max(0, value))).stroke(BeepbarStyle.Tokens.new.color, lineWidth: 1.6).rotationEffect(.degrees(-90)))
+            }
+        }.frame(width: ComponentMetrics.statusIcon.width, height: ComponentMetrics.statusIcon.height).accessibilityHidden(true)
+    }
+}
+
+/// .bn: the panel's warning banner, also useful above page content.
+struct ComponentWarningBanner<Actions: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder var actions: Actions
+    var body: some View {
+        HStack(spacing: ComponentMetrics.banner.gap) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 17)).foregroundStyle(BeepbarStyle.Tokens.warnInk.color)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 12, weight: .semibold))
+                Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            actions
+        }.foregroundStyle(BeepbarStyle.Tokens.label.color).padding(.leading, 12).padding([.vertical, .trailing], 6)
+            .frame(minHeight: ComponentMetrics.banner.height)
+            .background(BeepbarStyle.Tokens.warnBackground.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.banner.radius))
+    }
+}
+
+/// .osteps: the Organize wizard's progress, including completed and current step states.
+struct ComponentSteps: View {
+    let titles: [String]
+    let current: Int
+    var body: some View {
+        HStack(spacing: ComponentMetrics.steps.gap) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                HStack(spacing: 6) {
+                    Text(index < current ? "✓" : "\(index + 1)")
+                        .font(.system(size: ComponentMetrics.step.font, weight: .bold))
+                        .frame(width: ComponentMetrics.step.width, height: ComponentMetrics.step.height)
+                        .foregroundStyle((index < current ? BeepbarStyle.Tokens.okInk : index == current ? BeepbarStyle.Tokens.onAccent : BeepbarStyle.Tokens.secondary).color)
+                        .background((index < current ? BeepbarStyle.Tokens.okBackground : index == current ? BeepbarStyle.Tokens.accent : BeepbarStyle.Tokens.fill2).color, in: Circle())
+                    Text(title).fontWeight(index == current ? .semibold : .regular)
+                }.foregroundStyle((index == current ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
+            }
+        }.font(.system(size: ComponentMetrics.steps.font)).padding(.bottom, 2)
+    }
+}
+
+/// .tree/.otree and .tr/.ofl: a presentation-only folder preview, never a filesystem traversal.
+struct ComponentTree: View {
+    struct Entry: Identifiable { let id: String; let title: String; var folder = false; var moved = false; var count: String = "" }
+    var heading: String? = nil
+    let entries: [Entry]
+    var organize = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: ComponentMetrics.tree.gap) {
+            if let heading { Text(heading).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.bottom, 4) }
+            ForEach(entries) { entry in
+                HStack(spacing: 6) {
+                    if entry.folder { Image(systemName: "folder").foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                    Text(entry.title).fontWeight(entry.folder ? .semibold : .regular).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(entry.count).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                }.font(.system(size: organize && !entry.folder ? 11 : ComponentMetrics.tree.font))
+                    .foregroundStyle((entry.moved ? BeepbarStyle.Tokens.newInk : entry.folder ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
+                    .padding(.leading, entry.folder ? 0 : 18)
+            }
+        }.padding(.horizontal, organize ? 12 : ComponentMetrics.tree.horizontal)
+            .padding(.vertical, organize ? 10 : ComponentMetrics.tree.vertical)
+            .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.tree.radius))
+    }
+}
+
+/// .row/.ttl2/.m: a neutral row for News and excluded files, sharing the lesson row's dimensions.
+struct ComponentRow<Leading: View, Trailing: View>: View {
+    let title: String
+    let subtitle: String
+    var selected = false
+    var fresh = false
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+    @State private var hovering = false
+    var body: some View {
+        HStack(spacing: ComponentMetrics.row.gap) {
+            leading
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.system(size: 13, weight: fresh ? .bold : .medium)).lineLimit(1)
+                Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }.foregroundStyle(BeepbarStyle.Tokens.label.color)
+            .padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)
+            .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color,
+                        in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
+            .onHover { hovering = $0 }
+    }
+}
+
+/// .swr: the ten palette choices, without persistence or account access.
+struct ComponentSwatches: View {
+    let selected: Int
+    var choose: (Int) -> Void = { _ in }
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        HStack(spacing: ComponentMetrics.swatches.gap) {
+            ForEach(Array(CoursePalette.hues.enumerated()), id: \.offset) { index, hue in
+                Button { choose(index) } label: {
+                    Circle().fill(hue.solid(for: scheme).color).frame(width: ComponentMetrics.swatch.width, height: ComponentMetrics.swatch.height)
+                        .overlay(Circle().strokeBorder(.black.opacity(0.2), lineWidth: 0.5))
+                        .overlay { if selected == index {
+                            Circle().stroke(BeepbarStyle.Tokens.surface2.color, lineWidth: 2).padding(-1)
+                            Circle().stroke(BeepbarStyle.Tokens.label.color, lineWidth: 1.5).padding(-2.75)
+                        } }
+                }.buttonStyle(ComponentPressStyle()).componentFocus(8).accessibilityLabel(hue.name)
+                    .accessibilityAddTraits(selected == index ? .isSelected : [])
+            }
+        }.padding(.horizontal, 9).padding(.top, 4).padding(.bottom, 6)
+    }
+}
+
+/// .vtg: the compact list/grid switch used by course cards in the panel.
+struct ComponentViewToggle: View {
+    @Binding var grid: Bool
+    var body: some View {
+        HStack(spacing: 2) {
+            button("list.bullet", title: tr("Elenco", "List"), selected: !grid) { grid = false }
+            button("square.grid.2x2", title: tr("Griglia", "Grid"), selected: grid) { grid = true }
+        }.padding(2).background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: 9))
+    }
+    private func button(_ symbol: String, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12))
+                .frame(width: ComponentMetrics.viewToggle.width, height: ComponentMetrics.viewToggle.height)
+                .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
+                .background(selected ? ComponentTokens.viewSelected.color : .clear, in: RoundedRectangle(cornerRadius: ComponentMetrics.viewToggle.radius))
+        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).componentFocus(7).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// .ppl: new-lesson and file chips, with the file action supplied by the caller.
+struct ComponentMaterialChips: View {
+    let newLessons: Int
+    let files: Int
+    var openFiles: () -> Void = {}
+    @State private var hovering = false
+    var body: some View {
+        HStack(spacing: ComponentMetrics.materialChip.gap) {
+            if newLessons > 0 {
+                HStack(spacing: 4) {
+                    Circle().fill(BeepbarStyle.Tokens.new.color).frame(width: 6, height: 6)
+                    Text(tr("\(newLessons) nuove", englishCount(newLessons, "new", "new")))
+                }.padding(.horizontal, ComponentMetrics.materialChip.horizontal).frame(height: ComponentMetrics.materialChip.height).background(BeepbarStyle.Tokens.newBackground.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.materialChip.radius))
+                    .foregroundStyle(BeepbarStyle.Tokens.newInk.color)
+            }
+            if files > 0 {
+                Button(action: openFiles) {
+                    HStack(spacing: 4) { Image(systemName: "folder").font(.system(size: 11)); Text(tr("\(files) file", englishCount(files, "file", "files"))) }
+                        .padding(.horizontal, ComponentMetrics.materialChip.horizontal).frame(height: ComponentMetrics.materialChip.height)
+                        .foregroundStyle(hovering ? .white : BeepbarStyle.Tokens.label.color)
+                        .background((hovering ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.surface2).color, in: Capsule())
+                        .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
+                }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.componentFocus(10)
+            }
+        }.font(.system(size: ComponentMetrics.materialChip.font, weight: .semibold))
+    }
+}
+
+/// .pdone: a completed or muted course summary in place of its play action.
+struct ComponentDoneSummary: View {
+    let title: String
+    var muted = false
+    var body: some View {
+        HStack(spacing: ComponentMetrics.doneSummary.gap) { Image(systemName: muted ? "minus" : "checkmark"); Text(title) }
+            .font(.system(size: ComponentMetrics.doneSummary.font, weight: muted ? .medium : .semibold))
+            .foregroundStyle((muted ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.okInk).color)
+            .padding(.horizontal, ComponentMetrics.doneSummary.horizontal).frame(height: ComponentMetrics.doneSummary.height)
+    }
+}

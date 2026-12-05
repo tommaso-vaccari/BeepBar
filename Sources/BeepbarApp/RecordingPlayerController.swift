@@ -271,8 +271,24 @@ enum RecordingPlayerError: Error {
     var current: @MainActor () -> NSApplication.ActivationPolicy
     var set: @MainActor (NSApplication.ActivationPolicy) -> Void
 
+    /// The player's control: a demotion is refused while the main window or Settings is open
+    /// (`AppWindowActivation`, #337), so closing a lecture never takes the menu bar and the Dock
+    /// icon from under them; the last of those windows to close demotes instead.
     static var application: ActivationPolicyControl {
+        guarded(.raw, allowsDemotion: { AppWindowActivation.shared.allowsDemotion })
+    }
+
+    /// The application's policy, unfiltered. Only `AppWindowActivation` uses it directly.
+    static var raw: ActivationPolicyControl {
         ActivationPolicyControl(current: { NSApp.activationPolicy() }, set: { NSApp.setActivationPolicy($0) })
+    }
+
+    /// `base`, except that leaving `.regular` is skipped while `allowsDemotion` says no.
+    static func guarded(_ base: ActivationPolicyControl, allowsDemotion: @escaping @MainActor () -> Bool) -> ActivationPolicyControl {
+        ActivationPolicyControl(current: base.current, set: { policy in
+            if policy != .regular, base.current() == .regular, !allowsDemotion() { return }
+            base.set(policy)
+        })
     }
 }
 

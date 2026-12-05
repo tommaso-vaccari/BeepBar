@@ -911,13 +911,11 @@ extension ProbeHostedUI {
         #expect(!WatchProgressReader(recordings: recordings) { _ in EmptyView() }.values.canEdit)
     }
 
-    /// The sidebar row in the real `ShellSidebar`: it shows the sidebar name (renamed folder),
-    /// carries the lectures left as its badge for a saved summary (read from the account
-    /// controller's committed summaries, not from the Recordings controller), redraws when the
-    /// commit changes or the folder is renamed, and does NOT run its body on a playback tick.
-    /// Mutations: show `entry.name` instead of `entry.sidebarName`; never pass the summary;
-    /// drop `folders` from the sidebar cache key (the rename never arrives); read the window's
-    /// live summaries or wrap the rows in the progress reader (the tick reaches the row).
+    /// The course row in the real `ShellSidebar` (issue #337): it shows the course's short name
+    /// (`CourseAbbreviation`) and does NOT run its body on a playback tick. The lectures-left
+    /// badge of the old Recordings section is gone from the sidebar (the lessons page keeps it);
+    /// the row's badge is the last sync's new files.
+    /// Mutations: drop `.equatable()` or read the live progress in the row (the tick reaches it).
     @Test(.timeLimit(.minutes(1))) func theSidebarRowShowsItsNameAndLecturesLeftAndIgnoresTicks() async throws {
         let page = try await HostedPage()
         defer { RecordingsPageProbes.sidebarRow = nil; page.close() }
@@ -926,7 +924,7 @@ extension ProbeHostedUI {
         var drawn: [(name: String, subtitle: String)] = []
         RecordingsPageProbes.sidebarRow = { drawn.append(($0, $1)) }
         let auth = page.fixture.controller
-        let sidebarHost = NSHostingView(rootView: ShellSidebar(authentication: auth, recordings: page.recordings, router: ShellRouter(), open: { _ in }, select: { _ in }, closeSettings: {}, requestSignOut: {}))
+        let sidebarHost = NSHostingView(rootView: ShellSidebar(authentication: auth, recordings: page.recordings, router: ShellRouter(), open: { _ in }, openSettings: {}, requestSignOut: {}))
         let sidebarWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 260, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         sidebarWindow.isReleasedWhenClosed = false
         sidebarWindow.contentView = sidebarHost
@@ -934,20 +932,9 @@ extension ProbeHostedUI {
         sidebarWindow.orderFront(nil)
         defer { sidebarWindow.close() }
 
-        auth.setWatchSummariesForTesting([key: CourseWatchSummary(done: 1, total: 4, remainingMinutes: 10, unknownDurationCount: 0)])
-        try await page.settle { drawn.last?.subtitle == "3" }
-        #expect(drawn.last?.subtitle == "3", "a saved summary with lectures left is the badge, was \(drawn.last?.subtitle ?? "never drawn")")
-
-        let cleaned = RecordingsPresentation.courseName(course)
-        auth.setCourseFoldersForTesting([course.id: "GAL"])
-        let expected = RecordingsPresentation.sidebarName(courseName: cleaned, courseDisplayName: course.displayName, courseID: course.id, localFolderName: "GAL")
-        #expect(expected != cleaned)
-        try await page.settle { drawn.last?.name == expected }
-        #expect(drawn.last?.name == expected, "the row follows the renamed folder, was \(drawn.last?.name ?? "never drawn")")
-
-        auth.setWatchSummariesForTesting([key: CourseWatchSummary(done: 4, total: 4, remainingMinutes: 0, unknownDurationCount: 0)])
-        try await page.settle { drawn.last?.subtitle == "0" }
-        #expect(drawn.last?.subtitle == "0", "all done: the badge is 0 (hidden)")
+        let expected = CourseAbbreviation.make(course.displayName)
+        try await page.settle { drawn.contains { $0.name == expected } }
+        #expect(drawn.contains { $0.name == expected }, "the synced course is drawn by its short name, drew \(drawn.map(\.name))")
 
         drawn = []
         page.recordings.watchProgress.setLive(0.4, for: RecordingsStudyState.identity(playing))

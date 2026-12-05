@@ -26,7 +26,7 @@ extension ProbeHostedUI {
                 shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             }
             shell.authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             try await shell.settle { shell.authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
             try await capture("recordings-course")
             let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
@@ -34,16 +34,13 @@ extension ProbeHostedUI {
             shell.authentication.recordings.selectDestination(.watchlist)
             try await shell.settle { shell.window.title == "Watchlist" }
             try await capture("watchlist")
-            shell.router.go(.activity)
-            try await shell.settle { shell.window.title == "Attività" }
+            shell.router.go(.news)
+            try await shell.settle { shell.window.title == "Novità" }
             try await capture("activity")
-            shell.router.go(.resolveActivity)
+            shell.router.goToResolve()
             try await shell.settle { shell.router.activityScrollRequest == nil }
-            shell.router.go(.settings, section: .general)
-            try await shell.settle { shell.window.title == "Generali" }
-            try await capture("settings-general")
             shell.router.go(.home)
-            try await shell.settle { shell.toggle != nil && shell.window.title == "Corsi" }
+            try await shell.settle { shell.toggle != nil && shell.window.title == "Home" }
             try shell.clickToggle()
             try await shell.settle { sidebarCollapseLaidOut() }
             try #require(sidebarCollapseLaidOut())
@@ -90,7 +87,7 @@ extension ProbeHostedUI {
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             if suffix == "dark" { try await capture(shell, "courses-dark", suffix) }
             recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
             try await shell.settle { recordings.listing(for: key)?.recordings?.count == 5 && shell.detailTable()?.numberOfRows ?? 0 >= 9 }
             let lessons = try #require(recordings.listing(for: key)?.recordings)
             let name = RecordingsPresentation.courseName(course)
@@ -154,11 +151,12 @@ extension ProbeHostedUI {
     }
 }
 
-/// The Recordings Watchlist registers its search in the window's toolbar (it once sat inside
-/// `#if DEBUG`, so release builds had none). Hosted in a real invisible configuration window,
-/// because only a window has a toolbar to receive it. Fails if the `.searchable` modifier is
-/// removed; the Debug-only gating itself cannot be seen from a Debug test run, the modifier now
-/// being outside `#if DEBUG` is what fixes that.
+/// The Watchlist is searched with the shell's own toolbar field, «Cerca» (`ShellSearchField`,
+/// which replaced the page's `.searchable` in wave 2). Hosted in a real invisible configuration
+/// window, because only a window has a toolbar. The field must exist on the Watchlist (and not
+/// the old «Cerca lezioni o corsi» one), ⌘F's window half must focus it, and typing must reach
+/// the router's query, which the Watchlist list reads (`shellSearchQuery`). Fails if the field is
+/// missing, is not the one ⌘F focuses, or is not bound to the router.
 @MainActor @Suite(.serialized) struct WatchlistToolbarSearchTests {
     @Test(.timeLimit(.minutes(2))) func theWatchlistRegistersAToolbarSearch() async throws {
         _ = NSApplication.shared
@@ -168,14 +166,14 @@ extension ProbeHostedUI {
         let authentication = fixture.controller
         authentication.recordings.selectDestination(.watchlist)
         let router = ShellRouter()
-        router.go(.recordings)
+        router.go(.watchlist) // Today's Recordings page on the stored destination (the router here has no `didNavigate`).
         let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
         defer { window.close() }
         window.alphaValue = 0
         window.setContentSize(ConfigurationWindowController.defaultContentSize)
         window.orderFront(nil)
         func find(_ view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable, field.placeholderString == "Cerca lezioni o corsi" { return field }
+            if let field = view as? NSTextField, field.isEditable, field.placeholderString == "Cerca" { return field }
             return view.subviews.lazy.compactMap(find).first
         }
         var found: NSTextField?
@@ -183,7 +181,22 @@ extension ProbeHostedUI {
             try await Task.sleep(for: .milliseconds(50))
             if let frame = window.contentView?.superview { found = find(frame) }
         }
-        #expect(found != nil, "the Watchlist must put its search in the toolbar")
+        let field = try #require(found, "the Watchlist must show the shell's «Cerca» field in the toolbar")
+        #expect(window.contentView?.superview.flatMap { frame -> NSView? in
+            func old(_ v: NSView) -> NSView? { if (v as? NSTextField)?.placeholderString == "Cerca lezioni o corsi" { return v }; return v.subviews.lazy.compactMap(old).first }
+            return old(frame)
+        } == nil, "the page's own .searchable field is gone")
+        window.makeKeyAndOrderFront(nil)
+        #expect(ConfigurationWindowController.focusSearchField(in: window), "⌘F's window half finds the field")
+        let editor = window.firstResponder as? NSTextView
+        #expect(editor?.isFieldEditor == true && editor?.delegate as? NSTextField === field, "⌘F gives the field the cursor")
+        editor?.insertText("lez", replacementRange: NSRange(location: NSNotFound, length: 0))
+        var query = router.searchQuery
+        for _ in 0..<100 where query != "lez" {
+            try await Task.sleep(for: .milliseconds(25))
+            query = router.searchQuery
+        }
+        #expect(query == "lez", "typing reaches the query the Watchlist reads, got \"\(query)\"")
     }
 }
 }

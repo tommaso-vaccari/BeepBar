@@ -1,0 +1,108 @@
+import BeepbarCore
+import SwiftUI
+
+/// .cover: course artwork is provided as an Image; the fallback remains the course identity hue.
+struct ComponentCourseCover<Actions: View>: View {
+    let title: String
+    let detail: String
+    var image: Image? = nil
+    var hueIndex = 1
+    @ViewBuilder var actions: Actions
+    var body: some View {
+        HStack(alignment: .bottom, spacing: ComponentMetrics.cover.gap) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 22, weight: .bold)).tracking(-0.22).lineLimit(1)
+                Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            actions
+        }.foregroundStyle(.white).padding(ComponentMetrics.cover.padding).frame(height: ComponentMetrics.cover.height, alignment: .bottom)
+            .background {
+                GeometryReader { proxy in
+                    CoursePalette.hues[hueIndex].light.color
+                    if let image { image.resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height).clipped() }
+                    LinearGradient(stops: [.init(color: ComponentTokens.coverShade[0].color, location: 0), .init(color: ComponentTokens.coverShade[1].color, location: 0.55), .init(color: ComponentTokens.coverShade[2].color, location: 1)], startPoint: .leading, endPoint: .trailing)
+                }
+            }.clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.cover.radius))
+    }
+}
+
+/// .logo: reusable brand tile, separate from the installed app's existing asset catalog.
+struct ComponentBrandTile: View {
+    var small = false
+    var body: some View {
+        Image(systemName: "graduationcap.fill").font(.system(size: small ? 15 : 44))
+            .foregroundStyle(.white).frame(width: small ? ComponentMetrics.brandSmall.width : ComponentMetrics.brand.width, height: small ? ComponentMetrics.brandSmall.height : ComponentMetrics.brand.height)
+            .background(LinearGradient(stops: [.init(color: ComponentTokens.brand[0].color, location: 0), .init(color: ComponentTokens.brand[1].color, location: 0.52), .init(color: ComponentTokens.brand[2].color, location: 1)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius))
+            .overlay(alignment: .top) { RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius).strokeBorder(.white.opacity(0.45), lineWidth: 1) }
+            .shadow(color: ComponentTokens.brandShadow.color, radius: 8, y: 6)
+            .accessibilityLabel(tr("BeepBar", "BeepBar"))
+    }
+}
+
+/// .ql/.qlh/.qlb/.thumbs/.page: visual Quick Look frame only. Its owner supplies document content.
+struct ComponentQuickLook<Document: View>: View {
+    let title: String
+    let subtitle: String
+    let pages: Int
+    @Binding var selectedPage: Int
+    var close: () -> Void = {}
+    var open: () -> Void = {}
+    @ViewBuilder var document: Document
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: ComponentMetrics.quickHeader.gap) {
+                IconButton(systemImage: "xmark", label: tr("Chiudi", "Close"), action: close)
+                VStack(spacing: 0) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                }.frame(maxWidth: .infinity)
+                ComponentButton(title: tr("Apri", "Open"), action: open).accessibilityIdentifier("component-quicklook-open")
+            }.padding(.horizontal, ComponentMetrics.quickHeader.horizontal).frame(height: ComponentMetrics.quickHeader.height)
+                .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5) }
+            HStack(alignment: .top, spacing: ComponentMetrics.quickBody.gap) {
+                VStack(spacing: ComponentMetrics.quickThumbs.gap) {
+                    ForEach(0..<max(0, pages), id: \.self) { page in
+                        Button { selectedPage = page } label: {
+                            VStack(spacing: 4) {
+                                RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).fill(.white).frame(height: ComponentMetrics.quickThumb.height)
+                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selectedPage == page ? BeepbarStyle.Tokens.new.color : BeepbarStyle.Tokens.hair.color, lineWidth: selectedPage == page ? 2.5 : 0.5))
+                                Text("\(page + 1)").font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                            }
+                        }.buttonStyle(.plain).componentFocus(6)
+                    }
+                }.frame(width: ComponentMetrics.quickThumbs.width)
+                document.frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 8)).hairlineRing(cornerRadius: 8)
+            }.padding(ComponentMetrics.quickBody.padding).background(BeepbarStyle.Tokens.fill.color)
+        }.foregroundStyle(BeepbarStyle.Tokens.label.color).frame(width: ComponentMetrics.quickLook.width, height: ComponentMetrics.quickLook.height)
+            .componentGlass(ComponentMetrics.quickLook.radius, menu: true)
+    }
+}
+
+/// .vpop: a player menu remains dark in either app appearance.
+struct ComponentVideoMenu: View {
+    let heading: String
+    let items: [ComponentMenu.Item]
+    var body: some View {
+        ComponentMenu(heading: heading, items: items, video: true).frame(width: 248).environment(\.colorScheme, .dark)
+    }
+}
+
+/// .nxt: a fullscreen player's next-lesson suggestion, with no playback ownership.
+struct ComponentNextCard: View {
+    let title: String
+    let subtitle: String
+    var action: () -> Void = {}
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: ComponentMetrics.nextCard.gap) {
+                Image(systemName: "play.fill").frame(width: 22, height: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66))
+                    Text(title).font(.system(size: 13)).lineLimit(2)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.foregroundStyle(.white).padding(ComponentMetrics.nextCard.padding).frame(width: ComponentMetrics.nextCard.width)
+                .background(LinearGradient(colors: [ComponentTokens.nextCardTop.color, ComponentTokens.nextCardBottom.color], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: ComponentMetrics.nextCard.radius))
+        }.buttonStyle(ComponentPressStyle()).componentFocus(14)
+    }
+}

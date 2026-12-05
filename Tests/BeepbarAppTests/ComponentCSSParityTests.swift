@@ -1,0 +1,589 @@
+import AppKit
+import BeepbarCore
+import SwiftUI
+import Foundation
+import Testing
+@testable import BeepbarApp
+
+/// Reads the design on every test run. This is separate from the shell parser and never edits
+/// DesignCSSParityTests. Missing selectors/properties fail rather than silently skipping a check.
+@Suite struct ComponentCSSParityTests {
+    private static let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let css = ComponentCSS(try! String(contentsOf: root.appendingPathComponent("docs/new-ui/design/app.css"), encoding: .utf8))
+
+    /// CSS flex:none keeps the segment intrinsic even when its parent offers extra space.
+    /// Check the policy used by the item frames without depending on system font measurements.
+    @MainActor @Test func segmentsUseContentWidthByDefault() {
+        let segment = ComponentSegment(items: [], selection: .constant(""))
+        #expect(Self.css.value(".seg", "flex") == "none")
+        #expect(segment.sizing.maxWidth == nil)
+        #expect(ComponentSegment.Sizing.fill.maxWidth == .infinity)
+    }
+
+    /// Every size/padding/font consumed by the component recipes must follow the actual CSS.
+    /// A CSS edit or a Swift metric edit fails this test, including inherited body type.
+    @Test func componentDimensionsFollowCSS() throws {
+        let checks: [(String, String, CGFloat, Int)] = [
+            (".btn", "height", ComponentMetrics.button.height, -1),
+            (".btn", "border-radius", ComponentMetrics.button.radius, -1),
+            (".btn", "padding", ComponentMetrics.button.horizontal, 1),
+            (".btn", "gap", ComponentMetrics.button.gap, -1),
+            (".mac", "font-size", ComponentMetrics.button.font, -1),
+            (".btn.lg2", "height", ComponentMetrics.largeButton.height, -1),
+            (".btn.lg2", "border-radius", ComponentMetrics.largeButton.radius, -1),
+            (".btn.lg2", "padding", ComponentMetrics.largeButton.horizontal, 1),
+            (".icb", "width", ComponentMetrics.icon.width, -1),
+            (".icb", "height", ComponentMetrics.icon.height, -1),
+            (".icb", "border-radius", ComponentMetrics.icon.radius, -1),
+            (".tile", "width", ComponentMetrics.footerIcon.width, -1),
+            (".tile", "height", ComponentMetrics.footerIcon.height, -1),
+            (".seg", "border-radius", ComponentMetrics.segment.radius, -1),
+            (".seg", "padding", ComponentMetrics.segment.padding, 0),
+            (".seg", "gap", ComponentMetrics.segment.gap, -1),
+            (".seg button", "height", ComponentMetrics.segmentItem.height, -1),
+            (".seg button", "padding", ComponentMetrics.segmentItem.horizontal, 1),
+            (".seg button", "border-radius", ComponentMetrics.segmentItem.radius, -1),
+            (".seg button", "font-size", ComponentMetrics.segmentItem.font, -1),
+            (".seg button", "gap", ComponentMetrics.segmentItem.gap, -1),
+            (".bdg", "padding", ComponentMetrics.segBadge.horizontal, 1),
+            (".seg .bdg", "height", ComponentMetrics.segBadge.height, -1),
+            (".seg .bdg", "min-width", ComponentMetrics.segBadge.width, -1),
+            (".seg .bdg", "font-size", ComponentMetrics.segBadge.font, -1),
+            (".tabs", "padding", ComponentMetrics.tabs.padding, 0),
+            (".tabs", "border-radius", ComponentMetrics.tabs.radius, -1),
+            (".tabs", "gap", ComponentMetrics.tabs.gap, -1),
+            (".tab", "width", ComponentMetrics.tab.width, -1),
+            (".tab", "height", ComponentMetrics.tab.height, -1),
+            (".tab", "border-radius", ComponentMetrics.tab.radius, -1),
+            (".tab", "gap", ComponentMetrics.tab.gap, -1),
+            (".tab", "font-size", ComponentMetrics.tab.font, -1),
+            (".chk", "width", ComponentMetrics.checkbox.width, -1),
+            (".chk", "height", ComponentMetrics.checkbox.height, -1),
+            (".chk", "border-radius", ComponentMetrics.checkbox.radius, -1),
+            (".chk i", "width", ComponentMetrics.checkmark.width, -1),
+            (".chk i", "height", ComponentMetrics.checkmark.height, -1),
+            (".chk i", "border-radius", ComponentMetrics.checkmark.radius, -1),
+            (".radio", "width", ComponentMetrics.radio.width, -1),
+            (".radio", "height", ComponentMetrics.radio.height, -1),
+            (".tg", "width", ComponentMetrics.toggle.width, -1),
+            (".tg", "height", ComponentMetrics.toggle.height, -1),
+            (".tg", "border-radius", ComponentMetrics.toggle.radius, -1),
+            (".tg::after", "width", ComponentMetrics.thumb.width, -1),
+            (".tg::after", "height", ComponentMetrics.thumb.height, -1),
+            (".tg::after", "top", ComponentMetrics.thumb.top, -1),
+            (".tg::after", "left", ComponentMetrics.thumb.left, -1),
+            (".pop", "height", ComponentMetrics.popup.height, -1),
+            (".pop", "border-radius", ComponentMetrics.popup.radius, -1),
+            (".pop", "gap", ComponentMetrics.popup.gap, -1),
+            (".pop", "font-size", ComponentMetrics.popup.font, -1),
+            (".fld", "height", ComponentMetrics.field.height, -1),
+            (".fld", "border-radius", ComponentMetrics.field.radius, -1),
+            (".fld", "padding", ComponentMetrics.field.horizontal, 1),
+            (".pill", "height", ComponentMetrics.pill.height, -1),
+            (".pill", "border-radius", ComponentMetrics.pill.radius, -1),
+            (".pill", "padding", ComponentMetrics.pill.horizontal, 1),
+            (".pill", "font-size", ComponentMetrics.pill.font, -1),
+            (".k", "min-width", ComponentMetrics.keycap.width, -1),
+            (".k", "height", ComponentMetrics.keycap.height, -1),
+            (".k", "border-radius", ComponentMetrics.keycap.radius, -1),
+            (".k", "padding", ComponentMetrics.keycap.horizontal, 1),
+            (".k", "font-size", ComponentMetrics.keycap.font, -1),
+            (".kk", "gap", ComponentMetrics.keys.gap, -1),
+            (".row", "height", ComponentMetrics.row.height, -1),
+            (".row", "border-radius", ComponentMetrics.row.radius, -1),
+            (".row", "padding", ComponentMetrics.row.horizontal, 1),
+            (".row", "gap", ComponentMetrics.row.gap, -1),
+            (".cab", "height", ComponentMetrics.badge.height, -1),
+            (".cab", "min-width", ComponentMetrics.badge.width, -1),
+            (".cab", "border-radius", ComponentMetrics.badge.radius, -1),
+            (".cab", "padding", ComponentMetrics.badge.horizontal, 1),
+            (".cab", "font-size", ComponentMetrics.badge.font, -1),
+            (".prog", "width", ComponentMetrics.progress.width, -1),
+            (".prog", "height", ComponentMetrics.progress.height, -1),
+            (".prog", "border-radius", ComponentMetrics.progress.radius, -1),
+            (".fi", "width", ComponentMetrics.file.width, -1),
+            (".fi", "height", ComponentMetrics.file.height, -1),
+            (".fi", "padding-bottom", ComponentMetrics.file.bottom, -1),
+            (".fi b", "font-size", ComponentMetrics.fileLabel.font, -1),
+            (".fi b", "border-radius", ComponentMetrics.fileLabel.radius, -1),
+            (".fi b", "padding", ComponentMetrics.fileLabel.horizontal, 1),
+            (".fold", "width", ComponentMetrics.folder.width, -1),
+            (".fold", "height", ComponentMetrics.folder.height, -1),
+            (".disc", "width", ComponentMetrics.disclosure.width, -1),
+            (".disc", "height", ComponentMetrics.disclosure.height, -1),
+            (".thead", "height", ComponentMetrics.header.height, -1),
+            (".thead", "padding", ComponentMetrics.header.horizontal, 1),
+            (".thead", "font-size", ComponentMetrics.header.font, -1),
+            (".thead", "gap", ComponentMetrics.header.gap, -1),
+            (".tfoot", "height", ComponentMetrics.footer.height, -1),
+            (".tfoot", "padding", ComponentMetrics.footer.horizontal, 1),
+            (".tfoot", "font-size", ComponentMetrics.footer.font, -1),
+            (".tfoot", "gap", ComponentMetrics.footer.gap, -1),
+            (".grp", "font-size", ComponentMetrics.group.font, -1),
+            (".pane", "border-radius", ComponentMetrics.pane.radius, -1),
+            (".ph", "min-height", ComponentMetrics.paneHeader.height, -1),
+            (".ph", "gap", ComponentMetrics.paneHeader.gap, -1),
+            (".cbtn", "height", ComponentMetrics.coverButton.height, -1),
+            (".cbtn", "border-radius", ComponentMetrics.coverButton.radius, -1),
+            (".cbtn", "gap", ComponentMetrics.coverButton.gap, -1),
+            (".cbtn .pl", "width", ComponentMetrics.playDisc.width, -1),
+            (".cbtn .pl", "height", ComponentMetrics.playDisc.height, -1),
+            (".vchip", "height", ComponentMetrics.videoChip.height, -1),
+            (".vchip", "border-radius", ComponentMetrics.videoChip.radius, -1),
+            (".vchip", "padding", ComponentMetrics.videoChip.horizontal, 1),
+            (".vchip", "font-size", ComponentMetrics.videoChip.font, -1),
+            (".vchip", "gap", ComponentMetrics.videoChip.gap, -1),
+            (".sheet", "border-radius", ComponentMetrics.sheet.radius, -1),
+            (".sheet", "padding", ComponentMetrics.sheet.padding, 0),
+            (".sheet", "gap", ComponentMetrics.sheet.gap, -1),
+            (".alert", "width", ComponentMetrics.alert.width, -1),
+            (".alert", "border-radius", ComponentMetrics.alert.radius, -1),
+            (".alert", "gap", ComponentMetrics.alert.gap, -1),
+            (".alert .ai", "width", ComponentMetrics.alertIcon.width, -1),
+            (".alert .ai", "height", ComponentMetrics.alertIcon.height, -1),
+            (".alert .ai", "border-radius", ComponentMetrics.alertIcon.radius, -1),
+            (".alert h2", "font-size", ComponentMetrics.alertTitle.font, -1),
+            (".alert p", "font-size", ComponentMetrics.alertMessage.font, -1),
+            (".toast", "height", ComponentMetrics.toast.height, -1),
+            (".toast", "border-radius", ComponentMetrics.toast.radius, -1),
+            (".toast", "gap", ComponentMetrics.toast.gap, -1),
+            (".toast", "font-size", ComponentMetrics.toast.font, -1),
+            (".dd", "min-width", ComponentMetrics.menu.width, -1),
+            (".dd", "padding", ComponentMetrics.menu.padding, 0),
+            (".dd", "border-radius", ComponentMetrics.menu.radius, -1),
+            (".mi", "min-height", ComponentMetrics.menuItem.height, -1),
+            (".mi", "border-radius", ComponentMetrics.menuItem.radius, -1),
+            (".mi", "gap", ComponentMetrics.menuItem.gap, -1),
+            (".mi", "font-size", ComponentMetrics.menuItem.font, -1),
+            (".mi .ks", "font-size", ComponentMetrics.menuKey.font, -1),
+            (".av", "width", ComponentMetrics.avatar.width, -1),
+            (".av", "height", ComponentMetrics.avatar.height, -1),
+            (".av", "font-size", ComponentMetrics.avatar.font, -1),
+            (".pcard", "border-radius", ComponentMetrics.card.radius, -1),
+            (".pcard", "padding", ComponentMetrics.card.padding, 0),
+            (".pcard", "gap", ComponentMetrics.card.gap, -1),
+            (".hist", "height", ComponentMetrics.histogram.height, -1),
+            (".hist", "gap", ComponentMetrics.histogram.gap, -1),
+            (".hb", "border-radius", ComponentMetrics.histogramBar.radius, -1),
+            (".pie", "width", ComponentMetrics.pie.width, -1),
+            (".pie", "height", ComponentMetrics.pie.height, -1),
+            (".dot", "width", ComponentMetrics.dot.width, -1),
+            (".dot", "height", ComponentMetrics.dot.height, -1),
+            (".cta", "height", ComponentMetrics.cta.height, -1),
+            (".cta", "border-radius", ComponentMetrics.cta.radius, -1),
+            (".cta", "gap", ComponentMetrics.cta.gap, -1),
+            (".mk", "height", ComponentMetrics.mark.height, -1),
+            (".mk", "border-radius", ComponentMetrics.mark.radius, -1),
+            (".mk", "font-size", ComponentMetrics.mark.font, -1),
+            (".mk", "gap", ComponentMetrics.mark.gap, -1),
+            (".opt", "border-radius", ComponentMetrics.option.radius, -1),
+            (".opt", "padding", ComponentMetrics.option.vertical, 0),
+            (".opt", "padding", ComponentMetrics.option.horizontal, 1),
+            (".opt", "gap", ComponentMetrics.option.gap, -1),
+            (".choice", "border-radius", ComponentMetrics.choice.radius, -1),
+            (".choice", "padding", ComponentMetrics.choice.vertical, 0),
+            (".choice", "padding", ComponentMetrics.choice.horizontal, 1),
+            (".choice", "gap", ComponentMetrics.choice.gap, -1),
+            (".rc", "border-radius", ComponentMetrics.resolve.radius, -1),
+            (".rc", "padding", ComponentMetrics.resolve.padding, 0),
+            (".rc", "gap", ComponentMetrics.resolve.gap, -1),
+            (".grpbox", "border-radius", ComponentMetrics.groupBox.radius, -1),
+            (".fr", "min-height", ComponentMetrics.formRow.height, -1),
+            (".fr", "padding", ComponentMetrics.formRow.vertical, 0),
+            (".fr", "padding", ComponentMetrics.formRow.horizontal, 1),
+            (".fr", "gap", ComponentMetrics.formRow.gap, -1),
+            (".calm", "min-height", ComponentMetrics.calm.height, -1),
+            (".calm", "border-radius", ComponentMetrics.calm.radius, -1),
+            (".calm", "font-size", ComponentMetrics.calm.font, -1),
+            (".calm", "gap", ComponentMetrics.calm.gap, -1),
+            (".selbar", "height", ComponentMetrics.selection.height, -1),
+            (".selbar", "border-radius", ComponentMetrics.selection.radius, -1),
+            (".selbar", "gap", ComponentMetrics.selection.gap, -1),
+            (".kbs", "width", ComponentMetrics.keySheet.width, -1),
+            (".kbs", "border-radius", ComponentMetrics.keySheet.radius, -1),
+            (".kbs", "gap", ComponentMetrics.keySheet.gap, -1),
+            (".kr", "height", ComponentMetrics.keyRow.height, -1),
+            (".kr", "font-size", ComponentMetrics.keyRow.font, -1),
+            (".kr", "gap", ComponentMetrics.keyRow.gap, -1),
+            (".srch", "width", ComponentMetrics.search.width, -1),
+            (".srch", "gap", ComponentMetrics.search.gap, -1),
+            (".srch", "padding", ComponentMetrics.search.horizontal, 1),
+            (".cap", "height", ComponentMetrics.capsule.height, -1),
+            (".cap", "border-radius", ComponentMetrics.capsule.radius, -1),
+            (".vtg button", "width", ComponentMetrics.viewToggle.width, -1),
+            (".vtg button", "height", ComponentMetrics.viewToggle.height, -1),
+            (".vtg button", "border-radius", ComponentMetrics.viewToggle.radius, -1),
+            (".bn", "min-height", ComponentMetrics.banner.height, -1),
+            (".bn", "border-radius", ComponentMetrics.banner.radius, -1),
+            (".bn", "gap", ComponentMetrics.banner.gap, -1),
+            (".hi", "width", ComponentMetrics.statusIcon.width, -1),
+            (".hi", "height", ComponentMetrics.statusIcon.height, -1),
+            (".resume", "padding", ComponentMetrics.resume.padding, 0),
+            (".resume", "border-radius", ComponentMetrics.resume.radius, -1),
+            (".resume", "gap", ComponentMetrics.resume.gap, -1),
+            (".vctl", "height", ComponentMetrics.player.height, -1),
+            (".vctl", "border-radius", ComponentMetrics.player.radius, -1),
+            (".vctl", "gap", ComponentMetrics.player.gap, -1),
+            (".vctl", "padding", ComponentMetrics.player.horizontal, 1),
+            (".scrub", "height", ComponentMetrics.scrubber.height, -1),
+            (".osteps", "gap", ComponentMetrics.steps.gap, -1),
+            (".osteps", "font-size", ComponentMetrics.steps.font, -1),
+            (".osteps i", "width", ComponentMetrics.step.width, -1),
+            (".osteps i", "height", ComponentMetrics.step.height, -1),
+            (".osteps i", "font-size", ComponentMetrics.step.font, -1),
+            (".tree", "border-radius", ComponentMetrics.tree.radius, -1),
+            (".tree", "padding", ComponentMetrics.tree.vertical, 0),
+            (".tree", "padding", ComponentMetrics.tree.horizontal, 1),
+            (".tree", "gap", ComponentMetrics.tree.gap, -1),
+            (".tree", "font-size", ComponentMetrics.tree.font, -1),
+            (".cover", "height", ComponentMetrics.cover.height, -1),
+            (".cover", "border-radius", ComponentMetrics.cover.radius, -1),
+            (".cover", "padding", ComponentMetrics.cover.padding, 0),
+            (".cover", "gap", ComponentMetrics.cover.gap, -1),
+            (".logo.big", "width", ComponentMetrics.brand.width, -1),
+            (".logo.big", "height", ComponentMetrics.brand.height, -1),
+            (".logo.big", "border-radius", ComponentMetrics.brand.radius, -1),
+            (".logo.sm", "width", ComponentMetrics.brandSmall.width, -1),
+            (".logo.sm", "height", ComponentMetrics.brandSmall.height, -1),
+            (".logo.sm", "border-radius", ComponentMetrics.brandSmall.radius, -1),
+            (".ql", "width", ComponentMetrics.quickLook.width, -1),
+            (".ql", "height", ComponentMetrics.quickLook.height, -1),
+            (".ql", "border-radius", ComponentMetrics.quickLook.radius, -1),
+            (".qlh", "height", ComponentMetrics.quickHeader.height, -1),
+            (".qlh", "padding", ComponentMetrics.quickHeader.horizontal, 1),
+            (".qlh", "gap", ComponentMetrics.quickHeader.gap, -1),
+            (".qlb", "padding", ComponentMetrics.quickBody.padding, 0),
+            (".qlb", "gap", ComponentMetrics.quickBody.gap, -1),
+            (".thumbs", "width", ComponentMetrics.quickThumbs.width, -1),
+            (".thumbs", "gap", ComponentMetrics.quickThumbs.gap, -1),
+            (".thumbs button", "height", ComponentMetrics.quickThumb.height, -1),
+            (".thumbs button", "border-radius", ComponentMetrics.quickThumb.radius, -1),
+            (".vpop", "width", ComponentMetrics.videoMenu.width, -1),
+            (".vpop", "padding", ComponentMetrics.videoMenu.padding, 0),
+            (".vpop", "border-radius", ComponentMetrics.videoMenu.radius, -1),
+            (".nxt", "width", ComponentMetrics.nextCard.width, -1),
+            (".nxt", "padding", ComponentMetrics.nextCard.padding, 0),
+            (".nxt", "border-radius", ComponentMetrics.nextCard.radius, -1),
+            (".nxt", "gap", ComponentMetrics.nextCard.gap, -1),
+            (".swr", "gap", ComponentMetrics.swatches.gap, -1),
+            (".swr button", "width", ComponentMetrics.swatch.width, -1),
+            (".swr button", "height", ComponentMetrics.swatch.height, -1),
+            (".ppl button", "height", ComponentMetrics.materialChip.height, -1),
+            (".ppl button", "padding", ComponentMetrics.materialChip.horizontal, 1),
+            (".ppl button", "border-radius", ComponentMetrics.materialChip.radius, -1),
+            (".ppl button", "font-size", ComponentMetrics.materialChip.font, -1),
+            (".ppl button", "gap", ComponentMetrics.materialChip.gap, -1),
+            (".pdone", "height", ComponentMetrics.doneSummary.height, -1),
+            (".pdone", "padding", ComponentMetrics.doneSummary.horizontal, 1),
+            (".pdone", "font-size", ComponentMetrics.doneSummary.font, -1),
+            (".pdone", "gap", ComponentMetrics.doneSummary.gap, -1),
+        ]
+        for (selector, property, actual, index) in checks {
+            let declaration = try #require(Self.css.value(selector, property), "Missing \(selector) { \(property) }")
+            let values = try Self.css.numbers(declaration)
+            let expected = try #require(values.indices.contains(max(0, index)) ? values[max(0, index)] : nil,
+                                        "Unreadable \(selector) { \(property): \(declaration) }")
+            #expect(actual == expected, "\(selector) { \(property) } CSS \(expected), Swift \(actual)")
+        }
+    }
+
+    /// Expand CSS's one-to-four padding shorthand so every asymmetric edge is checked.
+    /// A change to either the prototype or the metric fails, including inherited zero edges.
+    @Test func asymmetricPaddingAndToggleMotionFollowCSS() throws {
+        let checks: [(String, EdgeInsets)] = [
+            (".pop", ComponentMetrics.popupPadding), (".ph", ComponentMetrics.paneHeaderPadding),
+            (".cta", ComponentMetrics.ctaPadding), (".cbtn", ComponentMetrics.coverButtonPadding),
+            (".cbtn.gl", ComponentMetrics.coverGhostPadding), (".mk", ComponentMetrics.markPadding),
+            (".mk.undo", ComponentMetrics.undoPadding), (".toast", ComponentMetrics.toastPadding),
+            (".alert", ComponentMetrics.alertPadding), (".kbs", ComponentMetrics.keySheetPadding),
+            (".mi", ComponentMetrics.menuItemPadding)
+        ]
+        for (selector, actual) in checks {
+            let raw = try #require(Self.css.value(selector, "padding"))
+            let values = try Self.css.numbers(raw)
+            try #require((1...4).contains(values.count))
+            let top = values[0]
+            let right = values.count > 1 ? values[1] : top
+            let bottom = values.count > 2 ? values[2] : top
+            let left = values.count > 3 ? values[3] : right
+            #expect(actual.top == top && actual.trailing == right && actual.bottom == bottom && actual.leading == left,
+                    "\(selector) padding differs from \(raw)")
+        }
+        let width = try #require(Self.css.value(".tg:active::after", "width"))
+        #expect(ComponentMetrics.togglePressedWidth == (try Self.css.numbers(width))[0])
+        for (selector, travel) in [(".tg.on::after", ComponentMetrics.toggleTravel), (".tg.on:active::after", ComponentMetrics.togglePressedTravel)] {
+            let transform = try #require(Self.css.value(selector, "transform"))
+            try #require(transform.hasPrefix("translateX(") && transform.hasSuffix(")"))
+            #expect(travel == (try Self.css.numbers(String(transform.dropFirst(11).dropLast())))[0])
+        }
+    }
+
+    /// Component-specific literal paints and semantic references, including dark overrides.
+    /// Guards against accidentally using the light switch thumb or an opaque video chip.
+    @Test func componentColoursAndStatesFollowCSS() throws {
+        let checks: [(String, String, ColorToken)] = [
+            (".btn", "background", BeepbarStyle.Tokens.fill2),
+            (".btn:hover", "background", BeepbarStyle.Tokens.selectionStrong),
+            (".btn.prim", "background", BeepbarStyle.Tokens.accent),
+            (".btn.prim", "color", BeepbarStyle.Tokens.onAccent),
+            (".btn.bad", "color", BeepbarStyle.Tokens.badInk),
+            (".btn.ghost:hover", "background", BeepbarStyle.Tokens.fill),
+            (".icb", "color", BeepbarStyle.Tokens.secondary),
+            (".icb:hover", "color", BeepbarStyle.Tokens.label),
+            (".icb:hover", "background", BeepbarStyle.Tokens.fill2),
+            (".icb.bad:hover", "color", BeepbarStyle.Tokens.badInk),
+            (".icb.bad:hover", "background", BeepbarStyle.Tokens.badBackground),
+            (".seg", "background", BeepbarStyle.Tokens.fill2),
+            (".seg button", "color", BeepbarStyle.Tokens.secondary),
+            (".seg button.on", "color", BeepbarStyle.Tokens.label),
+            (".tab:hover", "background", BeepbarStyle.Tokens.fill),
+            (".tab.on", "background", BeepbarStyle.Tokens.selectionStrong),
+            (".tg.on", "background", BeepbarStyle.Tokens.accent),
+            (".pop", "background", BeepbarStyle.Tokens.surface2),
+            (".fld", "background", BeepbarStyle.Tokens.field),
+            (".pill.new", "background", BeepbarStyle.Tokens.newBackground),
+            (".pill.new", "color", BeepbarStyle.Tokens.newInk),
+            (".pill.warn", "background", BeepbarStyle.Tokens.warnBackground),
+            (".pill.warn", "color", BeepbarStyle.Tokens.warnInk),
+            (".pill.upd", "background", BeepbarStyle.Tokens.fill2),
+            (".k", "background", BeepbarStyle.Tokens.surface2),
+            (".row:hover", "background", BeepbarStyle.Tokens.rowHover),
+            (".row.sel", "background", BeepbarStyle.Tokens.rowSelected),
+            (".chk.on i", "background", BeepbarStyle.Tokens.ok),
+            (".chk.on i", "color", ComponentTokens.checkInk),
+            (".prog", "background", BeepbarStyle.Tokens.fill2),
+            (".fi", "background", BeepbarStyle.Tokens.surface2),
+            (".pane", "background", BeepbarStyle.Tokens.surface),
+            (".pcard", "background-color", BeepbarStyle.Tokens.fill),
+            (".pcard:hover", "background-color", BeepbarStyle.Tokens.fill2),
+            (".hb", "background", BeepbarStyle.Tokens.fill2),
+            (".vchip", "background", ComponentTokens.videoChip),
+            (".vchip:hover", "background", ComponentTokens.videoChipHover),
+            (".cbtn", "background", ComponentTokens.coverButton),
+            (".cbtn", "color", ComponentTokens.coverInk),
+            (".cbtn.gl", "background", ComponentTokens.coverGhost),
+            (".cta", "background", ComponentTokens.cta),
+            (".mi .ic", "color", BeepbarStyle.Tokens.secondary),
+            (".mi:hover .ic", "color", ComponentTokens.white),
+            (".mk", "background", BeepbarStyle.Tokens.okBackground),
+            (".mk", "color", BeepbarStyle.Tokens.okInk),
+            (".mk.undo", "background", BeepbarStyle.Tokens.fill2),
+            (".opt", "background", BeepbarStyle.Tokens.fill),
+            (".opt:hover", "background", BeepbarStyle.Tokens.fill2),
+            (".opt.def", "background", BeepbarStyle.Tokens.accent),
+            (".choice", "background", BeepbarStyle.Tokens.surface),
+            (".grpbox", "background", BeepbarStyle.Tokens.surface),
+            (".calm", "background", BeepbarStyle.Tokens.fill),
+            (".calm:hover", "background", BeepbarStyle.Tokens.fill2),
+            (".bn", "background", BeepbarStyle.Tokens.warnBackground),
+            (".tree", "background", BeepbarStyle.Tokens.fill),
+            (".mi:hover", "background", BeepbarStyle.Tokens.new),
+            (".mi.bad:hover", "background", BeepbarStyle.Tokens.bad),
+            (".mi.dis", "color", BeepbarStyle.Tokens.tertiary),
+            (".lnk", "color", BeepbarStyle.Tokens.newInk),
+            (".lgm", "background", ComponentTokens.glassMenu),
+            (".vctl .icb", "color", ComponentTokens.white),
+            (".vctl .icb:hover", "background", ComponentTokens.videoIconHover),
+            (".vpop", "background", ComponentTokens.videoMenu),
+        ]
+        for (selector, property, token) in checks {
+            for dark in [false, true] {
+                let expected = try Self.css.colour(selector, property, dark: dark)
+                let actual = token.value(for: dark ? .dark : .light)
+                #expect(actual == expected, "\(selector) \(property), dark \(dark): \(actual) vs \(expected)")
+            }
+        }
+        // The helper resolves exact selectors, not arbitrary CSS specificity. Assert dark
+        // hover against the higher-specificity .mac.dark .cta rule explicitly (#336).
+        #expect(try Self.css.colour(".cta:hover", "background", dark: false) == ComponentTokens.ctaHover.light)
+        #expect(try Self.css.colour(".mac.dark .cta", "background", dark: true) == ComponentTokens.ctaHover.dark)
+        #expect(try Self.css.colour(".mac.dark .tg.on::after", "background", dark: true) == ComponentTokens.toggleThumb.dark)
+        #expect(try Self.css.colour(".mac.dark .seg button.on", "background", dark: true) == ComponentTokens.segmentSelected.dark)
+        #expect(try Self.css.colour(".seg button.on", "background", dark: false) == ComponentTokens.segmentSelected.light)
+        #expect(Self.css.value(".btn:disabled", "opacity") == String(ComponentInteraction.disabledOpacity).replacingOccurrences(of: "0.", with: "."))
+        #expect(Self.css.value(".choice:disabled", "opacity") == String(ComponentInteraction.choiceDisabledOpacity).replacingOccurrences(of: "0.", with: "."))
+        #expect(Self.css.value(".btn:active:not(:disabled)", "scale") == String(Double(ComponentInteraction.buttonScale)).replacingOccurrences(of: "0.", with: "."))
+        #expect(Self.css.value(".chk:active i", "scale") == String(Double(ComponentInteraction.checkboxScale)).replacingOccurrences(of: "0.", with: "."))
+        let outline = try #require(Self.css.value(":where(.mac) button:focus-visible", "outline"))
+        let width = try #require(outline.split(separator: " ").first)
+        #expect(ComponentMetrics.focusWidth == (try Self.css.numbers(String(width)))[0])
+        let offset = try #require(Self.css.value(":where(.mac) button:focus-visible", "outline-offset"))
+        #expect(ComponentMetrics.focusOffset == (try Self.css.numbers(offset))[0])
+        #expect(ComponentMetrics.focusInset == (try Self.css.numbers(offset))[0] + (try Self.css.numbers(String(width)))[0] / 2)
+    }
+
+    /// Presses cannot alter disabled controls or override the user's Reduce Motion preference.
+    @Test func pressFeedbackIsBoundedByAccessibilityAndEnabledState() {
+        #expect(ComponentInteraction.scale(pressed: true, enabled: true, reduceMotion: false, amount: 0.97) == 0.97)
+        #expect(ComponentInteraction.scale(pressed: true, enabled: false, reduceMotion: false, amount: 0.97) == 1)
+        #expect(ComponentInteraction.scale(pressed: true, enabled: true, reduceMotion: true, amount: 0.97) == 1)
+        #expect(ComponentInteraction.scale(pressed: false, enabled: true, reduceMotion: false, amount: 0.97) == 1)
+    }
+
+    /// The prototype ext() helper uses document colours, not the semantic red/green palette.
+    /// A PDF using --bad, a violet ZIP using the old hue, or a missing notebook label fails here.
+    @Test func documentColoursMatchPrototypeExamples() throws {
+        let source = try String(contentsOf: Self.root.appendingPathComponent("docs/new-ui/design/Prototipo.dc.html"), encoding: .utf8)
+        // Extract just ext(name), so unrelated prototype code cannot satisfy these assertions.
+        let helper = try #require(source.range(of: #"ext\(name\)\s*\{[^\n]+"#, options: .regularExpression))
+        let mapping = String(source[helper])
+        let entries = try NSRegularExpression(pattern: #"(\w+):\s*\['([^']+)',\s*'#([0-9a-fA-F]{6})'\]"#)
+        let matches = entries.matches(in: mapping, range: NSRange(mapping.startIndex..., in: mapping))
+        try #require(matches.count == 4)
+        for match in matches {
+            let ext = String(mapping[try #require(Range(match.range(at: 1), in: mapping))])
+            let label = String(mapping[try #require(Range(match.range(at: 2), in: mapping))])
+            let hex = String(mapping[try #require(Range(match.range(at: 3), in: mapping))])
+            let colour = RGBA(hex: try #require(UInt32(hex, radix: 16)))
+            for spelling in [ext, ext.uppercased()] {
+                #expect(FileKindColor.label(for: spelling) == label)
+                #expect(FileKindColor.rgba(for: spelling) == colour)
+            }
+        }
+        let fallbackPattern = try NSRegularExpression(pattern: #"\|\|\s*\['([^']+)',\s*'#([0-9a-fA-F]{6})'\]"#)
+        let fallback = try #require(fallbackPattern.firstMatch(in: mapping, range: NSRange(mapping.startIndex..., in: mapping)))
+        let label = String(mapping[try #require(Range(fallback.range(at: 1), in: mapping))])
+        let hex = String(mapping[try #require(Range(fallback.range(at: 2), in: mapping))])
+        #expect(FileKindColor.label(for: "unknown") == label)
+        #expect(FileKindColor.rgba(for: "unknown") == RGBA(hex: try #require(UInt32(hex, radix: 16))))
+    }
+
+    /// Repeated declarations, comma lists, and dark inheritance are real CSS behaviours.
+    /// Nested animation/media blocks must not overwrite base metrics or be read as selectors.
+    @Test func parserFailsClosedAndHandlesTheCascade() throws {
+        let css = ComponentCSS(".mac{--fill:#fff}.mac.dark{--fill:rgba(1,2,3,.5)}.a,.b{height:20px;background:var(--fill)}@media(x){.a{height:999px}}.a{height:24px}")
+        #expect(css.value(".a", "height") == "24px")
+        #expect(css.value(".b", "height") == "20px")
+        #expect(try css.colour(".a", "background", dark: true) == RGBA(1,2,3,0.5))
+        #expect(css.value(".missing", "height") == nil)
+        #expect(throws: ComponentCSS.ParseError.self) { try css.numbers("invalid") }
+        #expect(throws: ComponentCSS.ParseError.self) { try css.colour(".missing", "color", dark: false) }
+    }
+}
+
+/// A balanced, top-level CSS reader for metrics and colours, independent of production code.
+private struct ComponentCSS {
+    enum ParseError: Error { case unreadable(String) }
+    private var rules: [String: [String: String]] = [:]
+    init(_ source: String) {
+        let source = source.replacingOccurrences(of: #"/\*[\s\S]*?\*/"#, with: "", options: .regularExpression)
+        var cursor = source.startIndex
+        while cursor < source.endIndex, let open = source[cursor...].firstIndex(of: "{") {
+            let selector = source[cursor..<open].trimmingCharacters(in: .whitespacesAndNewlines)
+            var end = source.index(after: open), depth = 1
+            while end < source.endIndex && depth > 0 {
+                if source[end] == "{" { depth += 1 }
+                if source[end] == "}" { depth -= 1 }
+                if depth > 0 { end = source.index(after: end) }
+            }
+            guard depth == 0 else { break }
+            if !selector.hasPrefix("@") {
+                var declarations: [String: String] = [:]
+                for part in source[source.index(after: open)..<end].split(separator: ";") {
+                    guard let colon = part.firstIndex(of: ":") else { continue }
+                    declarations[part[..<colon].trimmingCharacters(in: .whitespacesAndNewlines)] = part[part.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                for item in selector.split(separator: ",") {
+                    rules[item.trimmingCharacters(in: .whitespacesAndNewlines), default: [:]].merge(declarations) { _, last in last }
+                }
+            }
+            cursor = source.index(after: end)
+        }
+    }
+    func value(_ selector: String, _ property: String) -> String? { rules[selector]?[property] }
+    func numbers(_ value: String) throws -> [CGFloat] {
+        try value.split(separator: " ").map { part in
+            let raw = part.hasSuffix("px") ? String(part.dropLast(2)) : String(part)
+            guard let number = Double(raw) else { throw ParseError.unreadable(value) }
+            return CGFloat(number)
+        }
+    }
+    func colour(_ selector: String, _ property: String, dark: Bool) throws -> RGBA {
+        guard var raw = (dark ? value(".mac.dark " + selector, property) : nil) ?? value(selector, property) else { throw ParseError.unreadable(selector + property) }
+        if raw.hasPrefix("var(--"), raw.hasSuffix(")") {
+            let name = String(raw.dropFirst(4).dropLast())
+            guard let resolved = (dark ? value(".mac.dark", name) : nil) ?? value(".mac", name) else { throw ParseError.unreadable(raw) }
+            raw = resolved
+        }
+        if raw == "#fff" { raw = "#ffffff" }
+        if raw.hasPrefix("#"), let hex = UInt32(raw.dropFirst(), radix: 16) { return RGBA(hex: hex) }
+        if raw.hasPrefix("rgba("), raw.hasSuffix(")") {
+            let numbers = raw.dropFirst(5).dropLast().split(separator: ",").compactMap { Double($0) }
+            if numbers.count == 4 { return RGBA(numbers[0], numbers[1], numbers[2], numbers[3]) }
+        }
+        throw ParseError.unreadable(raw)
+    }
+}
+
+extension ComponentCSSParityTests {
+    /// A page must be able to wire Quick Look's visible Open action; a decorative empty button fails.
+    @MainActor @Test func quickLookOpenDispatchesTheCallersAction() async throws {
+        var opened = 0
+        let host = NSHostingView(rootView: ComponentQuickLook(title: "Lecture 15.pdf", subtitle: "1 / 3", pages: 3,
+            selectedPage: .constant(0), open: { opened += 1 }) { Color.white })
+        let window = componentTestWindow(host: host, size: NSSize(width: 780, height: 640))
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        var button: AnyObject?
+        for _ in 0..<50 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            button = componentAccessibilityElements(window).first { $0.accessibilityIdentifier?() == "component-quicklook-open" }
+            if button != nil { break }
+        }
+        let open = try #require(button)
+        #expect(open.accessibilityPerformPress?() == true)
+        #expect(opened == 1)
+    }
+
+    /// .alert .ab .btn spans the 268 pt inner width, including primary and secondary actions.
+    /// This catches a full-width stack whose buttons still have their intrinsic widths.
+    @MainActor @Test func alertButtonsFillTheDialog() async throws {
+        let host = NSHostingView(rootView: ComponentAlert(title: tr("Non sincronizzare più NAML?", "Stop syncing NAML?"),
+            message: tr("I file restano sul Mac.", "Files stay on your Mac.")) {
+                Color.clear
+            } actions: {
+                ComponentButton(title: tr("Non sincronizzare", "Stop syncing"), kind: .primary).accessibilityIdentifier("alert-primary")
+                ComponentButton(title: tr("Annulla", "Cancel")).accessibilityIdentifier("alert-cancel")
+            })
+        let window = componentTestWindow(host: host, size: host.fittingSize)
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        var buttons: [AnyObject] = []
+        for _ in 0..<50 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            buttons = componentAccessibilityElements(window).filter { ($0.accessibilityIdentifier?() ?? "").hasPrefix("alert-") }
+            if buttons.count == 2 { break }
+        }
+        try #require(buttons.count == 2)
+        for button in buttons {
+            let frame = try #require(button.accessibilityFrame?())
+            #expect(abs(frame.width - 268) < 1, "Alert button width \(frame.width), expected 268")
+        }
+    }
+
+    /// The rendered card's intrinsic height uses the same dimensions the CSS reader checks.
+    @MainActor @Test func renderedGridCardUsesItsCSSMetrics() {
+        let host = NSHostingView(rootView: CourseTile(model: StyleGallerySamples.courses[0], variant: .grid).frame(width: 360))
+        #expect(host.fittingSize.height == 34 + ComponentMetrics.card.gap + ComponentMetrics.histogram.height + 2 * ComponentMetrics.card.padding)
+        #expect(CourseTile.metrics(for: .grid).radius == ComponentMetrics.card.radius)
+    }
+}
+
+@MainActor private func componentTestWindow<Content: View>(host: NSHostingView<Content>, size: NSSize) -> NSWindow {
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.alphaValue = 0
+    window.orderFront(nil)
+    return window
+}
+
+@MainActor private func componentAccessibilityElements(_ element: Any, depth: Int = 0) -> [AnyObject] {
+    guard depth < 40 else { return [] }
+    let object = element as AnyObject
+    let children: [Any] = (object.accessibilityChildren?() ?? nil) ?? []
+    return [object] + children.flatMap { componentAccessibilityElements($0, depth: depth + 1) }
+}

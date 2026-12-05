@@ -121,6 +121,7 @@ struct BeepbarShellView: View {
                 }
             .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
             .onAppear { [authentication] in
+                recordings.shellLectureOpener = { openLecture($0, $1) }
                 router.courseConfirmationIdentity = { [weak authentication] in authentication?.courseMaterialsIdentity }
                 router.courseNeedsSyncConfirmation = { [weak authentication] id in
                     guard let authentication else { return false }

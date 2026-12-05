@@ -44,8 +44,11 @@ enum CourseOrganizeScreen {
         Divider()
         Button(tr("Rinomina la cartella…", "Rename Folder…")) { router.renamingCourseID = course.id }
             .disabled(!CourseMenuPolicy.canChangeCourse(authentication))
-        CourseColorMenuPicker(course: course, authentication: authentication)
-        .disabled(authentication.courseColorScope == nil)
+        // AppCourseMenu titles the swatch row with a «Colore» header (`app.css` `.mhd`).
+        Section(tr("Colore", "Colour")) {
+            CourseColorMenuPicker(course: course, authentication: authentication)
+                .disabled(authentication.courseColorScope == nil)
+        }
         Divider()
         Button(tr("Non sincronizzare più…", "Stop Syncing…")) { router.unsyncingCourseID = course.id }
             .disabled(!CourseMenuPolicy.canChangeCourse(authentication))

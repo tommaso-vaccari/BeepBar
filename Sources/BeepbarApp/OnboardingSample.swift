@@ -30,9 +30,7 @@ import SwiftUI
                 title: tr("Registrazioni delle lezioni", "Lecture recordings"),
                 subtitle: tr("Facoltativo: puoi farlo anche dopo, da Impostazioni › Account.", "Optional: you can do this later, from Settings › Account.")
             ) {
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: OnboardingMetrics.statusSize))
-                    .foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+                OnboardingStatusDisc(connected: false)
             } actions: {
                 ComponentButton(title: tr("Accedi con Polimi", "Sign in with Polimi"))
             }
@@ -63,7 +61,12 @@ import SwiftUI
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.appearance = NSAppearance(named: requested == .dark ? .darkAqua : .aqua)
-        window.contentView = NSHostingView(rootView: board(requested).ignoresSafeArea())
+        let host = NSHostingView(rootView: board(requested).ignoresSafeArea())
+        // The board's window is 640 × 560 overall, title bar included: without dropping the
+        // safe area the hosting view grew the window by the 32 pt title bar, leaving a blank
+        // strip under the footer.
+        host.safeAreaRegions = []
+        window.contentView = host
         window.center()
         window.makeKeyAndOrderFront(nil)
         previewWindow = window

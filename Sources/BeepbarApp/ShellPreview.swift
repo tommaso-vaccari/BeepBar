@@ -8,7 +8,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --shell-preview [--gallery-scheme=dark]
 //       [--sync-state=ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup]
-//       [--page=home|watchlist|news|course|unsynced] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
+//       [--page=home|watchlist|news|course|unsynced|onboarding-host] [--context-menu-at=x,y [--menu-snapshot=path.png]] [--language=it|en] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
 //
 // Each window prints `shell-preview-window <number>` on stderr for `screencapture -l`.
 
@@ -58,7 +58,15 @@ import BeepbarCore
     /// Shows the requested preview; `false` without `--shell-preview`.
     static func start(_ authentication: WeBeepAuthenticationController) -> Bool {
         guard arguments.contains("--shell-preview") else { return false }
+        // `--language=it|en`: the preview controller resolves English when it starts in onboarding,
+        // so captures compared with the Italian boards set the language explicitly. It writes only
+        // the isolated preview defaults, as the EN/IT control does.
+        if let language = value("language").flatMap(AppLanguage.init(rawValue:)) { authentication.setLanguage(language) }
         if LectureSample.startPreviewIfRequested() { return true }
+        if value("page") == "onboarding-host" {
+            showOnboardingHost(authentication)
+            return true
+        }
         if OnboardingSample.start(arguments: arguments) { return true }
         let dark = value("gallery-scheme") == "dark"
         // Home's prototype sample (no Polimi session here); `--home-marked` marks NAML's lesson in
@@ -107,9 +115,90 @@ import BeepbarCore
                 // `contentMinSize` in the screenshots' notes.
                 fputs("shell-preview-minimum \(Int(window.contentMinSize.width))x\(Int(window.contentMinSize.height)) frame \(Int(window.frame.width))x\(Int(window.frame.height))\n", stderr)
                 fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+                if let point = value("context-menu-at") { openContextMenu(in: window, at: point) }
             }
         }
         return true
+    }
+
+    /// `--context-menu-at=x,y` (points from the window's top-left): right-clicks there inside the
+    /// harness window, so the real `.contextMenu` (e.g. `CourseOrganizeScreen.courseMenu` on a
+    /// sidebar course) opens as AppKit draws it, for the AppCourseMenu board. Nothing is clicked
+    /// outside this process. While the menu tracks, a common-mode timer prints the menu window's
+    /// number and both windows' screen bounds (`shell-preview-menu <n> x y w h`,
+    /// `shell-preview-frame x y w h`) so the two captures can be composed.
+    /// Draws `window`'s own views into a PNG in this process (no screen capture): AppKit's menus
+    /// cannot be captured with `screencapture -l`.
+    private static func writeSnapshot(of window: NSWindow, to path: String) {
+        guard let view = window.contentView?.superview ?? window.contentView else { return }
+        let bounds = view.bounds
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        view.cacheDisplay(in: bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    private static func openContextMenu(in window: NSWindow, at spec: String) {
+        let parts = spec.split(separator: ",").compactMap { Double($0) }
+        guard parts.count == 2, let content = window.contentView else { return }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let windowNumber = window.windowNumber
+        let timer = Timer(timeInterval: 1.5, repeats: false) { _ in
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            for info in list where (info[kCGWindowOwnerPID as String] as? Int32) == pid {
+                guard let number = info[kCGWindowNumber as String] as? Int,
+                      let bounds = info[kCGWindowBounds as String] as? [String: Double] else { continue }
+                let rect = "\(Int(bounds["X"] ?? 0)) \(Int(bounds["Y"] ?? 0)) \(Int(bounds["Width"] ?? 0)) \(Int(bounds["Height"] ?? 0))"
+                if number == windowNumber {
+                    fputs("shell-preview-frame \(rect)\n", stderr)
+                } else if (info[kCGWindowLayer as String] as? Int ?? 0) > 0 {
+                    fputs("shell-preview-menu \(number) \(rect)\n", stderr)
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        let snapshot = Timer(timeInterval: 2, repeats: false) { _ in
+            // The menu's tracking loop runs on the main thread in event-tracking mode, where a
+            // `Task { @MainActor in }` hop would wait until the menu closes; the timer already
+            // runs on the main thread, so this DEBUG-only harness asserts that instead.
+            MainActor.assumeIsolated {
+                for other in NSApp.windows where other !== window && other.isVisible {
+                    fputs("shell-preview-appwindow \(type(of: other)) level \(other.level.rawValue) \(other.frame)\n", stderr)
+                    // Only the popup menu itself: other visible windows would overwrite the file.
+                    if let path = value("menu-snapshot"), other.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
+                        writeSnapshot(of: other, to: path)
+                    }
+                }
+            }
+        }
+        RunLoop.main.add(snapshot, forMode: .common)
+        let location = NSPoint(x: parts[0], y: content.bounds.height - parts[1])
+        if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+            window.sendEvent(event)
+        }
+    }
+
+    /// `--page=onboarding-host [--onboarding-step=1|2|3] [--switch-language=en|it]`: the real
+    /// onboarding in the real window (`ConfigurationWindowController`, `BeepbarShellView`), on the
+    /// isolated preview controller. `--switch-language` changes the language 3 s after opening,
+    /// as the EN/IT segment does, so a capture shows whether the step survives the switch (#346).
+    private static func showOnboardingHost(_ authentication: WeBeepAuthenticationController) {
+        NSApp.appearance = NSAppearance(named: value("gallery-scheme") == "dark" ? .darkAqua : .aqua)
+        OnboardingView.previewInitialStep = value("onboarding-step").flatMap(Int.init).flatMap { OnboardingModel.Step(rawValue: $0 - 1) }
+        authentication.setNeedsOnboardingForTesting(true)
+        let controller = ConfigurationWindowController.shared
+        controller.show(authentication)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            if let window = NSApp.windows.first(where: { $0 is ConfigurationWindow }) {
+                fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+            }
+            if let language = value("switch-language").flatMap(AppLanguage.init(rawValue:)) {
+                try? await Task.sleep(for: .seconds(3))
+                authentication.setLanguage(language)
+                fputs("shell-preview-language \(language.rawValue)\n", stderr)
+            }
+        }
     }
 
     /// `--page=settings [--tab=general|sync|lessons|account|advanced] [--forget]`: the Settings window (3h).

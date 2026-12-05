@@ -124,13 +124,15 @@ struct OnboardingModelTests {
 /// Checks the production child values directly; no hosting, static Text accessibility walk,
 /// controller language mutation or process-global language write is involved.
 @MainActor struct OnboardingChildInputTests {
-    /// The account row must retain today's sign-in wording and the selected Padova area's name.
+    /// The account row names WeBeep for Polimi (the board) and the selected Padova area otherwise.
     @Test func accountRowNamesEveryMoodleArea() {
         for site in MoodleSite.all {
             let presentation = OnboardingPresentation(
                 model: OnboardingModel(step: .account, site: site, rootURL: nil), language: .italian
             ) { EmptyView() }
-            #expect(presentation.accountTitle == tr("Accedi a \(site.displayName)", "Sign in to \(site.displayName)"))
+            // Polimi's row is «WeBeep», as AppOnboarding3 draws it; every Padova area keeps its name.
+            let expected = site.university == .polimi ? "WeBeep" : tr("Accedi a \(site.displayName)", "Sign in to \(site.displayName)")
+            #expect(presentation.accountTitle == expected)
         }
     }
 

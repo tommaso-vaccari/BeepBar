@@ -16,10 +16,10 @@ struct ComponentChoice: View {
                 ComponentRadio(selected: selected)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        Text(title).font(.system(size: 13, weight: .semibold))
+                        Text(title).font(.system(size: 13, weight: .semibold)).cssLineHeight(size: 13)
                         ForEach(badges, id: \.self) { Pill(text: $0) }
                     }
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(size: 12)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.foregroundStyle(BeepbarStyle.Tokens.label.color)
                 .padding(.horizontal, ComponentMetrics.choice.horizontal).padding(.vertical, ComponentMetrics.choice.vertical)

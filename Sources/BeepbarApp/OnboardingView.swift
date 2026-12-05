@@ -5,7 +5,22 @@ import BeepbarCore
 /// the presentation reads only their already-known state (#346).
 struct OnboardingView: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
-    @State private var step: OnboardingModel.Step = .welcome
+    @State private var step: OnboardingModel.Step
+
+    init(authentication: WeBeepAuthenticationController) {
+        self.authentication = authentication
+#if DEBUG
+        _step = State(initialValue: Self.previewInitialStep ?? .welcome)
+#else
+        _step = State(initialValue: .welcome)
+#endif
+    }
+
+#if DEBUG
+    /// `--shell-preview --page=onboarding-host --onboarding-step=N` only: the step the hosted
+    /// onboarding opens on, so the harness can check that a language switch keeps it (#346).
+    static var previewInitialStep: OnboardingModel.Step?
+#endif
 
     var body: some View {
         presentation(language: authentication.language)
@@ -77,13 +92,14 @@ struct OnboardingPresentation<Recordings: View>: View {
             Text(title)
                 .font(.system(size: OnboardingMetrics.title, weight: .bold))
                 .tracking(OnboardingMetrics.titleTracking)
+                .cssLineHeight(size: OnboardingMetrics.title)
             Text(message)
                 .font(.system(size: OnboardingMetrics.paragraph))
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                .lineSpacing(OnboardingMetrics.paragraphSpacing)
-                .frame(maxWidth: OnboardingMetrics.paragraphWidth)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .cssLineHeight(OnboardingMetrics.paragraphLineHeight, size: OnboardingMetrics.paragraph)
+                .frame(maxWidth: OnboardingMetrics.paragraphWidth)
             VStack(spacing: OnboardingMetrics.chooserGap) {
                 switch model.step {
                 case .welcome: siteChoices
@@ -177,7 +193,7 @@ struct OnboardingPresentation<Recordings: View>: View {
                 title: folderDisplayPath ?? model.rootURL.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? tr("Scegli la cartella dei materiali", "Choose the materials folder"),
                 subtitle: tr("Puoi cambiarla dopo in Impostazioni.", "You can change it later in Settings."),
                 selected: model.rootURL != nil
-            ) { ComponentFileIcon(folder: true, hueIndex: 0) } actions: {
+            ) { ComponentFileIcon(folder: true, folderBase: OnboardingMetrics.rowFolderBase) } actions: {
                 ComponentButton(title: model.rootURL == nil ? tr("Scegli…", "Choose…") : tr("Cambia…", "Change…"), action: chooseRoot)
             }
             if let folderError { errorText(folderError) }
@@ -187,9 +203,7 @@ struct OnboardingPresentation<Recordings: View>: View {
     private var accountChoices: some View {
         Group {
             ComponentOnboardingRow(title: accountTitle, subtitle: accountSubtitle, selected: connected) {
-                Image(systemName: connected ? "checkmark.circle.fill" : "person.crop.circle")
-                    .foregroundStyle((connected ? BeepbarStyle.Tokens.ok : BeepbarStyle.Tokens.secondary).color)
-                    .font(.system(size: OnboardingMetrics.statusSize))
+                OnboardingStatusDisc(connected: connected)
             } actions: {
                 if !connected {
                     ComponentButton(title: signingIn ? tr("Accesso in corso…", "Signing in…") : tr("Accedi…", "Sign in…"),
@@ -202,8 +216,13 @@ struct OnboardingPresentation<Recordings: View>: View {
         }
     }
 
-    /// Keep the selected Padova area visible, rather than reducing every account to “Moodle”.
-    var accountTitle: String { tr("Accedi a \(model.site.displayName)", "Sign in to \(model.site.displayName)") }
+    /// AppOnboarding3 names the platform for Polimi («WeBeep»). A Padova area keeps
+    /// «Accedi a <area>», so the chosen area stays visible rather than a generic «Moodle».
+    var accountTitle: String {
+        model.site.university == .polimi
+            ? model.site.platformName
+            : tr("Accedi a \(model.site.displayName)", "Sign in to \(model.site.displayName)")
+    }
 
     private var accountSubtitle: String {
         if connected {
@@ -252,9 +271,7 @@ struct OnboardingRecordingsRow: View {
     }
     var body: some View {
         ComponentOnboardingRow(title: tr("Registrazioni delle lezioni", "Lecture recordings"), subtitle: subtitle, selected: ready) {
-            Image(systemName: ready ? "checkmark.circle.fill" : "play.circle.fill")
-                .foregroundStyle((ready ? BeepbarStyle.Tokens.ok : BeepbarStyle.Tokens.tertiary).color)
-                .font(.system(size: OnboardingMetrics.statusSize))
+            OnboardingStatusDisc(connected: ready)
         } actions: {
             if !ready {
                 ComponentButton(title: tr("Accedi con Polimi", "Sign in with Polimi")) {

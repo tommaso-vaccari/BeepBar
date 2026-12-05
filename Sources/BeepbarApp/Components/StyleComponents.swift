@@ -671,6 +671,8 @@ struct LessonRow: View {
     var isInWatchlist = false
     var isCompleting = false
     var completionOrder = 0
+    var playInRow = false
+    var playEnabled = true
     var play: () -> Void = {}
     var toggleDone: () -> Void = {}
     var toggleWatchlist: () -> Void = {}
@@ -715,27 +717,33 @@ struct LessonRow: View {
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .lineLimit(1)
+            if playInRow {
+                HStack(spacing: 2) {
+                    playButton
+                    watchlistButton
+                        .opacity(showsActions ? 1 : 0)
+                        .allowsHitTesting(showsActions)
+                }
+            }
         }
         .padding(.horizontal, ComponentMetrics.row.horizontal)
         .frame(height: ComponentMetrics.row.height)
         .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .overlay(alignment: .trailing) {
-            HStack(spacing: 2) {
-                IconButton(systemImage: "play.fill", label: Self.playActionLabel, action: play)
-                    .focused($focused, equals: .play)
-                IconButton(systemImage: isInWatchlist ? "bookmark.fill" : "bookmark",
-                           label: Self.watchlistActionLabel(isInWatchlist: isInWatchlist),
-                           isOn: isInWatchlist, action: toggleWatchlist)
-                    .focused($focused, equals: .watchlist)
+            if !playInRow {
+                HStack(spacing: 2) {
+                    playButton
+                    watchlistButton
+                }
+                .padding(.leading, 20)
+                .padding(.trailing, 6)
+                .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
+                .opacity(showsActions ? 1 : 0)
+                // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
+                .offset(x: showsActions ? 0 : 6)
+                .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
+                .allowsHitTesting(showsActions)
             }
-            .padding(.leading, 20)
-            .padding(.trailing, 6)
-            .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
-            .opacity(showsActions ? 1 : 0)
-            // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
-            .offset(x: showsActions ? 0 : 6)
-            .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
-            .allowsHitTesting(showsActions)
         }
         .onHover { hovering = $0 }
         .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
@@ -743,8 +751,21 @@ struct LessonRow: View {
         // The buttons are hidden with opacity 0, which removes them from the VoiceOver tree, and
         // accessibility focus does not drive `focused`. The same actions are therefore exposed on
         // the row itself, always, so VoiceOver users never depend on hover (review of #336, P1-2).
-        .accessibilityAction(named: Text(Self.playActionLabel)) { play() }
+        .accessibilityAction(named: Text(Self.playActionLabel)) { if playEnabled { play() } }
         .accessibilityAction(named: Text(Self.watchlistActionLabel(isInWatchlist: isInWatchlist))) { toggleWatchlist() }
+    }
+
+    private var playButton: some View {
+        IconButton(systemImage: "play.fill", label: Self.playActionLabel, action: play)
+            .focused($focused, equals: .play)
+            .disabled(!playEnabled)
+    }
+
+    private var watchlistButton: some View {
+        IconButton(systemImage: isInWatchlist ? "bookmark.fill" : "bookmark",
+                   label: Self.watchlistActionLabel(isInWatchlist: isInWatchlist),
+                   isOn: isInWatchlist, action: toggleWatchlist)
+            .focused($focused, equals: .watchlist)
     }
 
     nonisolated static var playActionLabel: String { tr("Riproduci", "Play") }

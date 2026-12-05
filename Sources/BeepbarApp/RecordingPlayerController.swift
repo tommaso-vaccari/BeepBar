@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 @preconcurrency import AVFoundation
 import BeepbarCore
@@ -517,7 +518,7 @@ enum RecordingPlayerError: Error {
     /// The view showing the video, cached for the pan (`PlayerVideoViews.videoHost`).
     private weak var videoHost: NSView?
     /// The audio selector's state for the lecture on screen (`showAudioEnhancement`); nil hides it.
-    private(set) var audioState: AudioEnhancementState?
+    @Published private(set) var audioState: AudioEnhancementState?
     var onAudioAction: ((String, PlayerAudioAction) -> Void)?
     /// See `RecordingPlaying.onClose`.
     var onClose: ((String) -> Void)?
@@ -660,7 +661,8 @@ enum RecordingPlayerError: Error {
         // A different lecture starts at fit; the same one (a recovery, Play again) keeps the
         // student's zoom, like its position.
         // The audio selector belongs to one lecture: the caller sets it again right after `play`.
-        if recordingID != self.recordingID {
+        let recordingChanged = recordingID != self.recordingID
+        if recordingChanged {
             nativeVideoRequested = false
             applyZoom(.fit)
             audioState = nil
@@ -696,9 +698,9 @@ enum RecordingPlayerError: Error {
         if isResuming { player.pause() }
         let shown = RecordingNowPlayingPolicy.resolved(metadata, fallbackTitle: title)
         nowPlayingMetadata = shown
-        // The title bar names the lecture and, under it, the course. The app itself stays
-        // "BeepBar" in the Dock and the app switcher: that is the app's name, not the lecture's.
-        window?.title = metadata == nil ? title : shown.title
+        // The Dock menu lists `NSWindow.title`, so it stays "BeepBar"; the lecture's name is the
+        // window's `pageTitle`, with the course under it as the subtitle.
+        window?.setPageTitle(metadata == nil ? title : shown.title)
         window?.subtitle = shown.courseName
         // Never awaited: the picture is fetched while the stream loads and shows when it lands.
         updateArtwork(shown.artworkURL)
@@ -767,15 +769,19 @@ enum RecordingPlayerError: Error {
         // already moving and stays so across the replacement, no report would come to add the
         // progress observer for the new item, so it is added here from the current status.
         updateProgressObserver(generation: observedGeneration)
-        // Rebind custom chrome to this lecture even when playback reuses the same player/window.
-        // Otherwise a second lecture would keep the previous recording's controls disabled.
-        if let window, let playerView {
-            window.contentView = NSHostingView(rootView: LecturePlayerWindowContent(controller: self, video: playerView, recordingID: recordingID))
-        }
         // Title and course now, before the stream has loaded a byte.
         publishNowPlaying()
-        if prefersInlinePlayback { attachInlineVideo() }
-        else { presentNativeVideo() }
+        if prefersInlinePlayback {
+            attachInlineVideo()
+        } else if let window, let playerView {
+            if recordingChanged || !(window.contentView is NSHostingView<LecturePlayerWindowContent>) {
+                playerView.removeFromSuperview()
+                AVKitLoader.configureControls(of: playerView, style: 0)
+                window.contentView = NSHostingView(rootView: LecturePlayerWindowContent(controller: self, video: playerView, recordingID: recordingID))
+                window.layoutIfNeeded()
+            }
+            present(window)
+        }
     }
 
     func returnToInlineVideo() {
@@ -875,6 +881,22 @@ enum RecordingPlayerError: Error {
     /// a window that already closed: both call `completePendingClose()` first, which runs the
     /// same `finishClosing` now. The window is retained by the hop, so its identity cannot be
     /// reused by a new window before it runs.
+    /// In the shell, the native window only hosts the video for PiP/native controls/fullscreen.
+    /// Closing it (the red button, or AVKit's PiP restore) hands the video back to the lecture
+    /// page instead of closing the lecture: `windowWillClose` would stop playback and release the
+    /// player, leaving a black surface and the "Playback is stopped" banner.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window, Self.hostsVideoInline(prefersInline: prefersInlinePlayback, hostHasWindow: inlineHost?.window != nil,
+                                                       isFullScreen: sender.styleMask.contains(.fullScreen)) else { return true }
+        returnToInlineVideo()
+        return false
+    }
+
+    /// Whether closing the native window should return the video to the lecture page.
+    nonisolated static func hostsVideoInline(prefersInline: Bool, hostHasWindow: Bool, isFullScreen: Bool) -> Bool {
+        prefersInline && hostHasWindow && !isFullScreen
+    }
+
     nonisolated func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
         let id = ObjectIdentifier(closing)
@@ -1418,6 +1440,7 @@ enum RecordingPlayerError: Error {
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.contentView = view
+        window.playbackView = view
         window.delegate = self
         window.shortcutHandler = { [weak self, weak window] shortcut in
             guard let self, let window, self.window === window else { return }
@@ -1758,7 +1781,6 @@ enum RecordingPlayerError: Error {
     ///   one pinch; the player window handles every pinch itself, see
     ///   `RecordingPlayerController.zoom`.
     static let controlsConfiguration: [(key: String, value: Any)] = [
-        ("controlsStyle", 0),
         ("showsFrameSteppingButtons", false),
         ("showsSharingServiceButton", false),
         ("showsFullScreenToggleButton", false),
@@ -1787,7 +1809,10 @@ enum RecordingPlayerError: Error {
     /// Applies `controlsConfiguration` to `view`, skipping each key whose setter the view lacks
     /// (a test view, or a future AVKit without it): key-value coding on a missing key raises an
     /// Objective-C exception Swift cannot catch.
-    static func configureControls(of view: NSView) {
+    static func configureControls(of view: NSView, style: Int = inlineControlsStyle) {
+        if view.responds(to: NSSelectorFromString("setControlsStyle:")) {
+            view.setValue(style, forKey: "controlsStyle")
+        }
         for (key, value) in controlsConfiguration {
             let setter = "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
             if view.responds(to: NSSelectorFromString(setter)) { view.setValue(value, forKey: key) }

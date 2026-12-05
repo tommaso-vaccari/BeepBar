@@ -142,6 +142,13 @@ enum RecordingsPresentation {
         case unavailable
     }
 
+    /// Whether the course toolbar shows its busy spinner. A refresh behind a list already on
+    /// screen is silent: the new rows swap in when they arrive, so a slow or stuck Polimi never
+    /// shows as an endless spinner next to rows the student can already use.
+    nonisolated static func showsCourseSpinner(isLoading: Bool, hasList: Bool) -> Bool {
+        isLoading && !hasList
+    }
+
     /// Chooses `CourseContent`. A list in memory always wins, signed in or not: its saved rows
     /// are useful content even when they can't be refreshed.
     nonisolated static func courseContent(hasList: Bool, isLoading: Bool, hasProblem: Bool, access: RecordingsAccess) -> CourseContent {
@@ -570,6 +577,11 @@ struct WatchProgressReader<Content: View>: View {
 /// The items of a recording's menus, built from `RecordingsPresentation.menuEntries` by the row's
 /// right-click menus of both pages, so they can't drift apart (#286).
 enum RecordingMenuItems {
+    static func playInWindow(enabled: Bool, action: @escaping () -> Void) -> ComponentMenu.Item {
+        ComponentMenu.Item(id: "playInWindow", title: tr("Riproduci in una finestra separata", "Play in a separate window"),
+                           disabled: !enabled, action: action)
+    }
+
     /// The same entries as `.dd` items, for the in-window dropdown (right-click menus).
     static func dropdownItems(_ entries: [RecordingsPresentation.RecordingMenuEntry],
                               perform: @escaping (RecordingsPresentation.RecordingMenuItem) -> Void) -> [ComponentMenu.Item] {

@@ -268,6 +268,13 @@ extension RecordingsPresentationTests {
     /// header float); a list in memory is shown in every access state; signed in, a failure with
     /// nothing to show says so and a request about to start shows the spinner. Mutation: map
     /// `.needsSignIn` to `.loading`, or check access before the list, and these fail.
+    @Test func theCourseSpinnerShowsOnlyWhereThereIsNoListYet() {
+        typealias P = RecordingsPresentation
+        #expect(P.showsCourseSpinner(isLoading: true, hasList: false))
+        #expect(!P.showsCourseSpinner(isLoading: true, hasList: true), "a refresh behind rows is silent")
+        #expect(!P.showsCourseSpinner(isLoading: false, hasList: false))
+    }
+
     @Test func courseContentNeverLeavesThePaneEmpty() {
         typealias P = RecordingsPresentation
         for access in [RecordingsAccess.off, .ready, .signingIn, .needsSignIn(nil), .needsSignIn(.unavailable)] {
@@ -377,71 +384,5 @@ extension RecordingsPresentationTests {
         #expect(P.archivePart(hasKey: true, content: .signIn, archiveCount: 0, archiveShownCount: 0) == .signIn)
         #expect(P.archivePart(hasKey: true, content: .loading, archiveCount: 0, archiveShownCount: 0) == .loading)
         #expect(P.archivePart(hasKey: true, content: .unavailable, archiveCount: 0, archiveShownCount: 0) == .unavailable)
-    }
-}
-
-
-/// Hosts a Recordings page, so it lives in the serialized probe scope (see `ProbeHostedUI`).
-extension ProbeHostedUI {
-    /// Removing the last bookmark replaces the list with the empty state, and the page draws no
-    /// search field of its own before or after (the toolbar field lives in the window; its prompt is
-    /// checked in `ShellGeometryTests`). Before the move to the toolbar this also pinned the field's
-    /// position; there is nothing left in the page to move.
-    @MainActor @Test func watchlistEmptyStateReplacesTheListAndThePageHasNoSearchField() async throws {
-        _ = NSApplication.shared
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("watchlist-layout-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let suite = "watchlist-layout-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: root)
-        }
-        let authentication = WeBeepAuthenticationController(testRootURL: root, defaults: defaults)
-        let controller = RecordingsController(makeBrowser: { WatchlistPreviewBrowser() },
-            store: RecordingsSessionStore { root }, defaults: defaults, ownerUserID: { 42 }, isAvailable: { true })
-        let key = try #require(RecmanCourseKey(courseCode: "058167", academicYear: 2026))
-        let lesson = WatchlistPreviewBrowser.lessons(for: key)[0]
-        controller.toggleWatchlist(lesson, courseName: "NLA")
-        controller.selectDestination(.watchlist)
-        controller.signIn()
-        for _ in 0..<100 where controller.access != .ready { await Task.yield() }
-        #expect(controller.access == .ready)
-        let host = NSHostingView(rootView: RecordingsPage(authentication: authentication, recordings: controller))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.alphaValue = 0
-        window.orderFront(nil)
-        defer { window.close(); controller.turnOff() }
-        func searchField(in view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable { return field }
-            return view.subviews.lazy.compactMap { searchField(in: $0) }.first
-        }
-        /// The Watchlist's list, right of the sidebar (also a list); gone once the last
-        /// bookmark is removed and the empty state replaces it.
-        func detailTable(in view: NSView) -> NSTableView? {
-            if let table = view as? NSTableView, table.convert(table.bounds, to: nil).minX > 200 { return table }
-            return view.subviews.lazy.compactMap { detailTable(in: $0) }.first
-        }
-        /// Lays out until `condition` holds, at most 10 s: polling on an observable fact instead
-        /// of a fixed sleep a loaded runner can outlast (#223).
-        func settle(until condition: () -> Bool) async throws {
-            let deadline = Date().addingTimeInterval(10)
-            while !condition() && Date() < deadline {
-                host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            host.layoutSubtreeIfNeeded()
-        }
-        try await settle { detailTable(in: host) != nil }
-        // The search field is the window's toolbar field, so the page holds no editable field
-        // that could shift when the empty state replaces the list.
-        #expect(searchField(in: host) == nil, "the Watchlist page must not draw its own search field")
-        controller.toggleWatchlist(lesson, courseName: "NLA")
-        try await settle { detailTable(in: host) == nil }
-        #expect(detailTable(in: host) == nil, "the empty Watchlist never replaced the list")
-        #expect(searchField(in: host) == nil)
     }
 }

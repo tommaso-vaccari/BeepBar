@@ -12,7 +12,8 @@ import BeepbarCore
 @Suite(.serialized) @MainActor struct CourseLessonsObservationTests {
     private final class Calls { var values: [RecordingsPresentation.WatchValues?] = [] }
 
-    private func host(_ controller: WeBeepAuthenticationController, calls: Calls) -> (NSWindow, NSHostingView<some View>) {
+    private func host(_ controller: WeBeepAuthenticationController, calls: Calls, router: ShellRouter? = nil,
+                      defaults: UserDefaults = .standard) -> (NSWindow, NSHostingView<some View>) {
         let source = CourseLessonsSource(
             snapshot: { _, values in
                 calls.values.append(values)
@@ -21,8 +22,9 @@ import BeepbarCore
                                              bulk: .init(allDone: false, enabled: false), folderText: nil)
             },
             play: { _ in }, setDone: { _, _ in }, toggleWatchlist: { _ in }, menu: { _ in [] }, perform: { _, _ in }, recording: { _ in nil })
-        let view = CourseLessonsScreen(authentication: controller, recordings: controller.recordings, router: nil, link: nil, courseID: 101,
+        let view = CourseLessonsScreen(authentication: controller, recordings: controller.recordings, router: router, link: nil, courseID: 101,
                                        materials: { Color.clear }, sampleSource: source)
+            .defaultAppStorage(defaults)
         let hosting = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -34,6 +36,31 @@ import BeepbarCore
 
     private func settle() async {
         for _ in 0..<8 { try? await Task.sleep(for: .milliseconds(60)) }
+    }
+
+    @Test func lessonFilterSurvivesReopeningThePage() async throws {
+        let suite = "BeepbarTests.courseLessons.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = ShellPreview.sampleController()
+        let router = ShellRouter()
+        let (first, _) = host(controller, calls: Calls(), router: router, defaults: defaults)
+        defer { first.close() }
+        await settle()
+        try #require(router.lessonsShowAll)
+        router.lessonCommand = .showToDo
+        await settle()
+        #expect(!router.lessonsShowAll)
+        #expect(defaults.string(forKey: "courseLessonsFilter") == CourseLessonFilter.todo.rawValue)
+        first.contentView = nil
+        first.orderOut(nil)
+
+        let freshRouter = ShellRouter()
+        freshRouter.lessonsShowAll = true
+        let (second, _) = host(controller, calls: Calls(), router: freshRouter, defaults: defaults)
+        defer { second.close() }
+        await settle()
+        #expect(!freshRouter.lessonsShowAll)
     }
 
     /// A playback tick (`setLive`) and a pending-save change reach the page as new watch values.

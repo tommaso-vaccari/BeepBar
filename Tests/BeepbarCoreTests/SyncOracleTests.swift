@@ -590,6 +590,20 @@ private final class OracleRun: @unchecked Sendable {
         var extra: [String: OracleValue] = [:]
         let layouts = try await database.scopes(rootID: rootID).filter { $0.layout != .webeep }
         if !layouts.isEmpty { extra["layouts"] = .object(Dictionary(uniqueKeysWithValues: layouts.map { ("\($0.courseID)", .string($0.layout.rawValue)) })) }
+        let weeks = try await database.weekStarts(rootID: rootID)
+        if !weeks.isEmpty { extra["weeks"] = .object(weeks.mapValues { .string($0) }) }
+        // Include pending layout plans without UUIDs or inode numbers, which differ by run.
+        let layoutJournals = try await database.pendingLayoutMoves(rootID: rootID)
+        if !layoutJournals.isEmpty {
+            extra["layoutJournals"] = .array(layoutJournals.map { move in
+                .object(["course": .int(Int(move.courseID)), "layout": .string(move.layout.rawValue),
+                         "files": .array(move.files.map { file in
+                             .object(["remoteID": .string(file.remoteID), "from": .string(Self.neutral(file.oldPath.value)),
+                                      "to": .string(Self.neutral(file.newPath.value)), "week": .string(file.weekStart ?? ""),
+                                      "requiresUnchangedContents": .bool(file.requiresUnchangedContents)])
+                         })])
+            })
+        }
         let items = try await database.excludedItems(rootID: rootID)
         guard !items.isEmpty else { return extra }
         return extra.merging(["excluded": .array(items.sorted { $0.relativePath.value < $1.relativePath.value }.map { item in

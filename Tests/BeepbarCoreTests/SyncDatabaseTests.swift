@@ -539,3 +539,64 @@ private final class SQLiteCloseProbe: @unchecked Sendable {
     var result: Int32? { lock.withLock { value } }
     func record(_ result: Int32) { lock.withLock { value = result } }
 }
+
+extension SyncDatabaseTests {
+    /// #364: schema 10 predates the new journal columns. Reopen upgrades its existing rows,
+    /// conservatively recovers old toggle-less journals, and preserves both kinds of new value.
+    /// The second case skips the entire weekly-layout release, with none of its tables present.
+    @Test(arguments: [false, true])
+    func weekJournalColumnsMigrateSchema10AndSkippedReleases(_ skippedWeekRelease: Bool) async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        let rootID = UUID()
+        let database = try SyncDatabase(url: url)
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+        let path = try RelativePath("Course/a.pdf")
+        let baseline = Baseline(remoteID: "a", relativePath: path, sha256: "hash", remoteRevision: "1", courseID: 1, moduleID: 100)
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let operation = PendingOperation(rootID: rootID, remoteID: "download", destination: try RelativePath("Course/b.pdf"), stagePath: try RelativePath(internal: ".beepbar-staging/test"), expectedLocal: .missing, remoteSHA256: "hash", remoteRevision: "1")
+        try await database.beginOperation(operation)
+        let move = PendingLayoutMove(rootID: rootID, courseID: 1, layout: .week, files: [PendingLayoutMoveFile(remoteID: "a", oldPath: path, newPath: try RelativePath("Course/Week/a.pdf"), source: .present(FileSnapshot(device: 1, inode: 2, sha256: "hash")), weekStart: "2025-10-06", requiresUnchangedContents: false)])
+        try await database.beginLayoutMove(move)
+        await database.clearStatementCache()
+        let raw = try RawSQLite(url: url)
+        try raw.execute("ALTER TABLE pending_operations DROP COLUMN week_start")
+        try raw.execute("ALTER TABLE pending_layout_move_files DROP COLUMN requires_unchanged_contents")
+        if skippedWeekRelease {
+            try raw.execute("DROP TABLE pending_layout_move_files; DROP TABLE pending_layout_moves; DROP TABLE week_folders; ALTER TABLE items DROP COLUMN week_start; ALTER TABLE sync_scopes DROP COLUMN layout")
+        }
+        let reopened = try SyncDatabase(url: url)
+        #expect(try await reopened.baseline(rootID: rootID, remoteID: "a") == baseline)
+        #expect(try await reopened.pendingOperations(rootID: rootID).first?.weekStart == nil)
+        if !skippedWeekRelease {
+            #expect(try await reopened.pendingLayoutMoves(rootID: rootID).first?.files.first?.requiresUnchangedContents == true)
+        }
+        try await reopened.markCommitted(id: operation.id, baseline: Baseline(remoteID: "download", relativePath: operation.destination, sha256: "hash", remoteRevision: "1"))
+        try await reopened.recordWeekStarts(rootID: rootID, ["a": "2025-10-06"])
+        try await reopened.migrate() // idempotent and preserves the stored week
+        #expect(try await reopened.weekStarts(rootID: rootID)["a"] == "2025-10-06")
+    }
+
+    /// #364: adoption stores its first week in the same SQL statement as its baseline. Later
+    /// upserts preserve it, and re-uploads transfer the old week rather than the new Moodle date.
+    @Test func adoptionAndReuploadCommitWeeksWithBaselines() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        let rootID = UUID()
+        let database = try SyncDatabase(url: url)
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let path = try RelativePath("Course/a.pdf")
+        let baseline = Baseline(remoteID: "a", relativePath: path, sha256: "hash", remoteRevision: "1", courseID: 1, moduleID: 100)
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline, weekStart: "2025-10-06")
+        let reopened = try SyncDatabase(url: url)
+        #expect(try await reopened.weekStarts(rootID: rootID) == ["a": "2025-10-06"])
+        try await reopened.upsertBaseline(rootID: rootID, baseline: baseline, weekStart: "2025-10-13")
+        let replacement = Baseline(remoteID: "b", relativePath: path, sha256: "hash", remoteRevision: "2", courseID: 1, moduleID: 100)
+        let placement = RemotePlacement(sectionName: "", moduleName: "", isSingleFileResource: false)
+        #expect(try await reopened.transferBaseline(rootID: rootID, from: "a", at: path, to: replacement, placement: placement, weekStart: "2025-10-20"))
+        #expect(try await reopened.weekStarts(rootID: rootID) == ["b": "2025-10-06"])
+    }
+}

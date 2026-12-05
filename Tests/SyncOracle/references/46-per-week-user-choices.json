@@ -231,6 +231,11 @@
           "Analisi/Lezioni/Lezione 1.pdf": "my slides",
           "Analisi/Mie/": "",
           "Analisi/Mie/a.pdf": "a"
+        },
+        "weeks": {
+          "1:150:/:a.pdf": "2025-10-06",
+          "1:150:/:b.pdf": "2025-10-13",
+          "1:163:/:lezione 1.pdf": "2025-10-06"
         }
       },
       "step": 5
@@ -291,6 +296,11 @@
           "Analisi/Lezioni/Lezione 1.pdf": "my slides",
           "Analisi/Mie/": "",
           "Analisi/Mie/a.pdf": "a"
+        },
+        "weeks": {
+          "1:150:/:a.pdf": "2025-10-06",
+          "1:150:/:b.pdf": "2025-10-13",
+          "1:163:/:lezione 1.pdf": "2025-10-06"
         }
       },
       "step": 6

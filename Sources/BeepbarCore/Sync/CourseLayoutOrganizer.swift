@@ -48,8 +48,15 @@ public actor CourseLayoutOrganizer {
     private let fileStore: FileStore
     private let gate: RootOperationGate
     private let apiClient: WeBeepAPIClient
+    private let interruption: (@Sendable (JournalStep) throws -> Void)?
 
     public init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, apiClient: WeBeepAPIClient) {
+        self.init(rootID: rootID, database: database, fileStore: fileStore, gate: gate, apiClient: apiClient, interruption: nil)
+    }
+
+    /// Tests interrupt real apply after durable steps; never fabricate the journal being tested.
+    init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, apiClient: WeBeepAPIClient, interruption: (@Sendable (JournalStep) throws -> Void)?) {
+        self.interruption = interruption
         self.rootID = rootID
         self.database = database
         self.fileStore = fileStore
@@ -78,7 +85,7 @@ public actor CourseLayoutOrganizer {
                 _ = try await self.database.decideWeekFolders(rootID: self.rootID, courseID: preview.courseID, fresh.weekFolders)
             }
             try await self.database.beginLayoutMove(fresh.move)
-            guard try await LayoutMoveRecovery.recover(fresh.move, database: self.database, fileStore: self.fileStore) else { throw ModulePathMigrationError.unresolvedMove }
+            guard try await LayoutMoveRecovery.recover(fresh.move, database: self.database, fileStore: self.fileStore, interruption: self.interruption) else { throw ModulePathMigrationError.unresolvedMove }
         }
     }
 
@@ -93,15 +100,25 @@ public actor CourseLayoutOrganizer {
     func makePreview(courseID: Int64, courseFolder: String, layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool, now: Date) async throws -> CourseLayoutPreview {
         let listed = contents.sections.flatMap(\.modules).flatMap(\.files).filter(\.isSupported)
         let byID = Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let baselines = try await database.baselines(rootID: rootID)
+        let initialBaselines = try await database.baselines(rootID: rootID)
+        let conflicts = try await database.conflicts(rootID: rootID)
+        let pending = try await database.pendingOperations(rootID: rootID)
+        let changes = try await database.remoteChanges(rootID: rootID)
+        let initialOverrides = try await database.modulePathOverrides(rootID: rootID, courseID: courseID)
+        // Recognize Finder renames before planning, including Organize before the next sync.
+        let recognized = try await LocalMoveRecognition.follow(rootID: rootID, database: database, fileStore: fileStore,
+            fetched: [(0, listed)], targets: [SyncTarget(courseID: courseID, localFolder: courseFolder)],
+            baselines: initialBaselines, overrides: [courseID: initialOverrides],
+            unsettled: Set(conflicts.map(\.remoteID) + pending.map(\.remoteID) + changes.map(\.remoteID)),
+            reservedPaths: Set(conflicts.flatMap { [$0.relativePath.comparisonKey, $0.incomingPath.comparisonKey] } + pending.map(\.destination.comparisonKey)))
+        let baselines = recognized.baselines
         let course = try? LocalPathPolicy.courseDirectoryComponent(courseFolder)
         let tracked = baselines.values
             .filter { $0.courseID == courseID || ($0.courseID == nil && course.map { PathKey.of($0) } == $0.relativePath.components.first.map(PathKey.of)) }
             .sorted { $0.remoteID < $1.remoteID }
-        let overrides = try await database.modulePathOverrides(rootID: rootID, courseID: courseID)
+        let overrides = recognized.overrides[courseID] ?? [:]
         let storedWeeks = try await database.weekStarts(rootID: rootID)
         var weekFolders = try await database.weekFolders(rootID: rootID, courseID: courseID)
-        let conflicts = try await database.conflicts(rootID: rootID)
 
         var weekOf: [String: String] = [:]
         var waiting: [RelativePath] = []
@@ -158,10 +175,12 @@ public actor CourseLayoutOrganizer {
                 guard suffix < 1000, let next = try? LocalPathPolicy.destinationByAddingSuffix(suffix, to: preferred) else { throw ModulePathMigrationError.normalizedPathCollision(preferred.value) }
                 destination = next
             }
+            // Validate the final path, after collision numbering, before any journal or move.
+            try await fileStore.validateLayoutDestination(destination)
             if try await fileStore.migrationDestinationIsOccupied(destination) { throw ModulePathMigrationError.destinationOccupied(destination.value) }
             reserved.insert(destination.comparisonKey)
             files.append(.init(remoteID: baseline.remoteID, oldPath: baseline.relativePath, newPath: destination, isEdited: edited))
-            moveFiles.append(PendingLayoutMoveFile(remoteID: baseline.remoteID, oldPath: baseline.relativePath, newPath: destination, source: source, weekStart: weekOf[baseline.remoteID]))
+            moveFiles.append(PendingLayoutMoveFile(remoteID: baseline.remoteID, oldPath: baseline.relativePath, newPath: destination, source: source, weekStart: weekOf[baseline.remoteID], requiresUnchangedContents: !moveEditedFiles))
         }
         // Files that keep their place still get their week now, so it is fixed from here on.
         for (remoteID, week) in weekOf.sorted(by: { $0.key < $1.key }) where !moving.contains(remoteID) && storedWeeks[remoteID] == nil {
@@ -184,7 +203,7 @@ public actor CourseLayoutOrganizer {
     static func fingerprint(layout: CourseLayout, files: [PendingLayoutMoveFile], waiting: [RelativePath], kept: [RelativePath]) -> String {
         var text = layout.rawValue
         for file in files {
-            text += "\n\(file.remoteID)|\(file.oldPath.value)|\(file.newPath.value)|\(file.weekStart ?? "")|"
+            text += "\n\(file.remoteID)|\(file.oldPath.value)|\(file.newPath.value)|\(file.weekStart ?? "")|\(file.requiresUnchangedContents)|"
             if case .present(let snapshot) = file.source { text += "\(snapshot.device):\(snapshot.inode):\(snapshot.sha256)" }
         }
         text += "\n" + waiting.map(\.value).sorted().joined(separator: "|") + "\n" + kept.map(\.value).sorted().joined(separator: "|")

@@ -8,6 +8,7 @@ import ucrt
 /// anything changes. Exchanging two files has no NTFS primitive (`swapRegularFiles`).
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
+    private let layoutRootURL: URL
     private let trash: @Sendable (URL) throws -> Void
     private var activeDownloads: [RelativePath: WindowsNTFSRoot.DownloadPins] = [:]
 
@@ -27,6 +28,7 @@ public actor FileStore {
     }
 
     public init(root: URL, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash) throws {
+        layoutRootURL = root.standardizedFileURL
         rootDirectory = try WindowsNTFSRoot(root)
         self.trash = trash
     }
@@ -81,6 +83,13 @@ public actor FileStore {
     public func migrationDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
         try requireMovablePath(path)
         return try rootDirectory.migrationDestinationIsOccupied(path)
+    }
+
+    /// Keep organized files usable by Explorer and the Recycle Bin (sync rules §4).
+    func validateLayoutDestination(_ destination: RelativePath) throws {
+        guard layoutRootURL.path.utf16.count + 1 + destination.value.utf16.count <= 259 else {
+            throw LocalFileActionError.invalidName(.tooLong)
+        }
     }
 
     public func moveRegularFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {

@@ -559,6 +559,11 @@ import Testing
         await harness.controller.waitForCourseLoadForTesting()
         #expect(harness.controller.accountState == .expired)
         #expect(harness.controller.dataSaverPause == nil)
+        // Credential expiry disables the scheduler: no stale next-attempt time may survive
+        // in the menu panel, even if its presentation asks for the retry line (#347).
+        harness.controller.menuPanelStateOverride = .incomplete
+        #expect(!harness.controller.menuPanelInputs().presentation.subtitle.contains("riprovo alle"))
+        harness.controller.menuPanelStateOverride = nil
 
         let renewed = MoodleRecordingProtocol.register(courses: [(1, "Course")], files: [1: ["a.txt"]])
         await harness.controller.completeLoginForTesting(moodleLoginCallback(token: renewed))

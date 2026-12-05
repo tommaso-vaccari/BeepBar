@@ -51,6 +51,12 @@
 		C339B00000000000000004B1 /* CourseLessonsSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C339B00000000000000004F1 /* CourseLessonsSample.swift */; };
 		C339B00000000000000005B1 /* ComponentLessonList.swift in Sources */ = {isa = PBXBuildFile; fileRef = C339B00000000000000005F1 /* ComponentLessonList.swift */; };
 		C337000000000000000003B1 /* ShellPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000003F1 /* ShellPreview.swift */; };
+		C347000000000000000001B1 /* MenuPanelModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000001F1 /* MenuPanelModel.swift */; };
+		C347000000000000000002B1 /* MenuPanelIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000002F1 /* MenuPanelIcon.swift */; };
+		C347000000000000000003B1 /* MenuPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000003F1 /* MenuPanelView.swift */; };
+		C347000000000000000004B1 /* MenuPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000004F1 /* MenuPanelController.swift */; };
+		C347000000000000000005B1 /* MenuPanelPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000005F1 /* MenuPanelPreview.swift */; };
+		C347000000000000000006B1 /* ComponentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000006F1 /* ComponentPanel.swift */; };
 		C337000000000000000004B1 /* SettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000004F1 /* SettingsScreen.swift */; };
 		C3380000000000000000B0A1 /* HomeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000A1 /* HomeModel.swift */; };
 		C3380000000000000000B0A2 /* HomeSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000A2 /* HomeSample.swift */; };
@@ -152,6 +158,12 @@
 		C339B00000000000000004F1 /* CourseLessonsSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseLessonsSample.swift; sourceTree = "<group>"; };
 		C339B00000000000000005F1 /* ComponentLessonList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentLessonList.swift; sourceTree = "<group>"; };
 		C337000000000000000003F1 /* ShellPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellPreview.swift; sourceTree = "<group>"; };
+		C347000000000000000001F1 /* MenuPanelModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelModel.swift; sourceTree = "<group>"; };
+		C347000000000000000002F1 /* MenuPanelIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelIcon.swift; sourceTree = "<group>"; };
+		C347000000000000000003F1 /* MenuPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelView.swift; sourceTree = "<group>"; };
+		C347000000000000000004F1 /* MenuPanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelController.swift; sourceTree = "<group>"; };
+		C347000000000000000005F1 /* MenuPanelPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelPreview.swift; sourceTree = "<group>"; };
+		C347000000000000000006F1 /* ComponentPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentPanel.swift; sourceTree = "<group>"; };
 		C337000000000000000004F1 /* SettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScreen.swift; sourceTree = "<group>"; };
 		C338000000000000000000A1 /* HomeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeModel.swift; sourceTree = "<group>"; };
 		C338000000000000000000A2 /* HomeSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSample.swift; sourceTree = "<group>"; };
@@ -299,6 +311,12 @@
 				C339B00000000000000004F1 /* CourseLessonsSample.swift */,
 				C339B00000000000000005F1 /* ComponentLessonList.swift */,
 				C337000000000000000003F1 /* ShellPreview.swift */,
+				C347000000000000000001F1 /* MenuPanelModel.swift */,
+				C347000000000000000002F1 /* MenuPanelIcon.swift */,
+				C347000000000000000003F1 /* MenuPanelView.swift */,
+				C347000000000000000004F1 /* MenuPanelController.swift */,
+				C347000000000000000005F1 /* MenuPanelPreview.swift */,
+				C347000000000000000006F1 /* ComponentPanel.swift */,
 				C337000000000000000004F1 /* SettingsScreen.swift */,
 				C338000000000000000000A1 /* HomeModel.swift */,
 				C338000000000000000000A2 /* HomeSample.swift */,
@@ -480,6 +498,12 @@
 				C339B00000000000000004B1 /* CourseLessonsSample.swift in Sources */,
 				C339B00000000000000005B1 /* ComponentLessonList.swift in Sources */,
 				C337000000000000000003B1 /* ShellPreview.swift in Sources */,
+				C347000000000000000001B1 /* MenuPanelModel.swift in Sources */,
+				C347000000000000000002B1 /* MenuPanelIcon.swift in Sources */,
+				C347000000000000000003B1 /* MenuPanelView.swift in Sources */,
+				C347000000000000000004B1 /* MenuPanelController.swift in Sources */,
+				C347000000000000000005B1 /* MenuPanelPreview.swift in Sources */,
+				C347000000000000000006B1 /* ComponentPanel.swift in Sources */,
 				C337000000000000000004B1 /* SettingsScreen.swift in Sources */,
 				C3380000000000000000B0A1 /* HomeModel.swift in Sources */,
 				C3380000000000000000B0A2 /* HomeSample.swift in Sources */,

@@ -1134,3 +1134,70 @@ private extension NSView {
         return window.convertToScreen(convert(bounds, to: nil))
     }
 }
+
+// The menu bar panel's measures (wave 4, issue #347): every `PanelMetrics` value read back from
+// app.css, so a change to either side fails. Mutation: change any `PanelMetrics` number.
+extension ComponentCSSParityTests {
+    @Test func panelDimensionsFollowCSS() throws {
+        let checks: [(String, String, CGFloat, Int)] = [
+            (".pnl", "width", PanelMetrics.panel.width, -1),
+            (".pnl", "border-radius", PanelMetrics.panel.radius, -1),
+            (".pnl", "padding", PanelMetrics.panel.padding, -1),
+            (".pnl", "gap", PanelMetrics.panel.gap, -1),
+            (".pnl .hd", "height", PanelMetrics.header.height, -1),
+            (".pnl .hd", "gap", PanelMetrics.header.gap, -1),
+            (".pnl .ht b", "font-size", PanelMetrics.headerTitle.font, -1),
+            (".pnl .ht", "gap", PanelMetrics.headerSubtitle.gap, -1),
+            (".pnl .ht small", "font-size", PanelMetrics.headerSubtitle.font, -1),
+            (".lb", "height", PanelMetrics.label.height, -1),
+            (".lb", "gap", PanelMetrics.label.gap, -1),
+            (".lb", "font-size", PanelMetrics.label.font, -1),
+            (".pcards", "gap", PanelMetrics.cards.gap, -1),
+            (".pca", "height", PanelMetrics.cardHead.height, -1),
+            (".pca", "gap", PanelMetrics.cardHead.gap, -1),
+            (".pca .th", "width", PanelMetrics.cardTile.width, -1),
+            (".pca .th", "height", PanelMetrics.cardTile.height, -1),
+            (".pca .th", "border-radius", PanelMetrics.cardTile.radius, -1),
+            (".pca .nm", "gap", PanelMetrics.cardName.gap, -1),
+            (".pca .nm b", "font-size", PanelMetrics.cardName.font, -1),
+            (".pca .nm small", "font-size", PanelMetrics.cardMeta.font, -1),
+            (".rbw", "height", PanelMetrics.progressRow.height, -1),
+            (".rbw", "gap", PanelMetrics.progressRow.gap, -1),
+            (".rcw", "gap", PanelMetrics.actionRow.gap, -1),
+            (".chev", "width", PanelMetrics.chevron.width, -1),
+            (".chev", "height", PanelMetrics.chevron.height, -1),
+            (".pft", "height", PanelMetrics.footer.height, -1),
+            (".pft", "gap", PanelMetrics.footer.gap, -1),
+            (".open", "height", PanelMetrics.open.height, -1),
+            (".open", "border-radius", PanelMetrics.open.radius, -1),
+            (".open", "gap", PanelMetrics.open.gap, -1),
+            (".grid .mk", "width", PanelMetrics.compactMark.width, -1),
+            // The card is `.pcard`, drawn with the shared card metrics.
+            (".pcard", "padding", ComponentMetrics.card.padding, -1),
+            (".pcard", "border-radius", ComponentMetrics.card.radius, -1),
+            (".pcard", "gap", ComponentMetrics.card.gap, -1),
+        ]
+        for (selector, property, actual, index) in checks {
+            let declaration = try #require(Self.css.value(selector, property), "Missing \(selector) { \(property) }")
+            let values = try Self.css.numbers(declaration)
+            let expected = try #require(values.indices.contains(max(0, index)) ? values[max(0, index)] : nil, "Unreadable \(selector) { \(property): \(declaration) }")
+            #expect(actual == expected, "\(selector) { \(property) } CSS \(expected), Swift \(actual)")
+        }
+        // The asymmetric paddings, every edge (CSS shorthand: top right bottom left).
+        let paddings: [(String, EdgeInsets)] = [
+            (".pnl .hd", PanelMetrics.headerPadding), (".lb", PanelMetrics.labelPadding),
+            (".pft", PanelMetrics.footerPadding), (".open", PanelMetrics.openPadding),
+        ]
+        for (selector, insets) in paddings {
+            let declaration = try #require(Self.css.value(selector, "padding"), "Missing \(selector) { padding }")
+            let v = try Self.css.numbers(declaration)
+            let edges: [CGFloat] = switch v.count {
+            case 1: [v[0], v[0], v[0], v[0]]
+            case 2: [v[0], v[1], v[0], v[1]]
+            case 3: [v[0], v[1], v[2], v[1]]
+            default: [v[0], v[1], v[2], v[3]]
+            }
+            #expect([insets.top, insets.trailing, insets.bottom, insets.leading] == edges, "\(selector) { padding: \(declaration) }")
+        }
+    }
+}

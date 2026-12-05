@@ -156,7 +156,7 @@ private struct NewsContent: View {
                     }, selection: $tab)
                     Spacer(minLength: 0)
                     if let summary {
-                        Text(tr("Ultima sincronizzazione: \(summary.completedAt.shortText)", "Last sync: \(summary.completedAt.shortText)"))
+                        Text(tr("Ultima sincronizzazione: \(Self.lastSyncText(summary.completedAt))", "Last sync: \(Self.lastSyncText(summary.completedAt))"))
                             .font(.system(size: NewsMetrics.metaFont)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     }
                 }
@@ -242,6 +242,15 @@ private struct NewsContent: View {
         }
         .onChange(of: selection) { _, _ in reportSelection(in: visible) }
         .onDisappear { router.selectedActivityFile = nil }
+    }
+
+    /// «oggi alle 10:42» / «ieri alle 10:42» as the board writes it, the abbreviated date after that.
+    private static func lastSyncText(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(BeepbarStyle.locale))
+        if calendar.isDateInToday(date) { return tr("oggi alle \(time)", "today at \(time)") }
+        if calendar.isDateInYesterday(date) { return tr("ieri alle \(time)", "yesterday at \(time)") }
+        return date.shortText
     }
 
     private func count(_ tab: NewsTab, projection: Projection) -> Int? {

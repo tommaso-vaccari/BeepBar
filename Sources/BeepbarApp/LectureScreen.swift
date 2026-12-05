@@ -430,7 +430,7 @@ extension RecordingPlayerController {
         Task { @MainActor [weak self] in
             guard let self, self.window === exited, !exited.styleMask.contains(.fullScreen) else { return }
             self.showNativeFullscreenControls()
-            self.returnToInlineVideo()
+            self.sessionEvent(.fullscreenExited)
         }
     }
 

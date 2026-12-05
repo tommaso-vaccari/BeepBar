@@ -2,11 +2,10 @@ name: CI
 
 on:
   pull_request:
+    branches: [main]
   push:
-    # `dev` collects every PR and is only tested; a push to `main` (a dev → main merge) is what
-    # publishes a release, see the `release-artifact` job condition.
-    branches: [main, dev]
-  workflow_dispatch:
+    # Pushes to main only publish releases; online validation runs on dev → main PRs.
+    branches: [main]
 
 permissions:
   contents: read
@@ -38,9 +37,9 @@ jobs:
   test:
     name: Test
     runs-on: xcode-27
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
     concurrency:
-      # Release and manual runs get unique groups so no validation prerequisite is dropped.
-      group: ${{ github.workflow }}-test-${{ github.event_name }}-${{ (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && github.run_id || github.ref }}
+      group: ${{ github.workflow }}-test-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -59,34 +58,25 @@ jobs:
             .build/repositories
             build/SourcePackages
           key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      # Tooling tests that need no Swift build (#215, #222): cheap, so they run before `swift test`.
-      # `scripts/recordings-seen-isolated-tests.py` is not here: it builds a temporary Swift package.
-      - name: Benchmark comparison tests
-        run: python3 scripts/test_benchmark_compare.py
-      - name: UI benchmark driver tests
-        run: python3 scripts/test_ui_benchmark.py
-      - name: Linux test wrapper tests
-        run: bash scripts/test-linux-core-tests.sh
-      - name: Swift tests
-        run: swift test
-      - name: Verify readable release notes
-        run: bash scripts/test-release-notes.sh
-      - name: Verify release version numbering
-        run: bash scripts/test-build-version.sh
-      - name: Build and verify Release app
-        run: |
-          xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO
-          file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
-          plutil -lint build/Release/Beepbar.app/Contents/Info.plist
-          test -f build/Release/Beepbar.app/Contents/Resources/Assets.car
-          test -d build/Release/Beepbar.app/Contents/Frameworks/Sparkle.framework
-          codesign --force --deep --sign - --identifier io.github.tvaccari.beepbar build/Release/Beepbar.app
-          codesign --verify --deep --strict --verbose=2 build/Release/Beepbar.app
+      - name: Verify tests and Release app
+        run: bash scripts/verify.sh
+
+  linux-core:
+    name: Linux Core
+    runs-on: ubuntu-latest
+    container: swift:6.2.1-jammy@sha256:6e33c70a59180c9b518f67728538312975cb3891177d20215cd2e31bdfe70791
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SQLite headers
+        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev
+      - name: Verify Linux Core
+        run: bash scripts/linux-core-tests.sh
 
   release-artifact:
     name: Release DMG
     runs-on: xcode-27
-    needs: [test, changes]
+    needs: [changes]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.production == 'true'
     permissions:
       contents: write
@@ -132,8 +122,8 @@ jobs:
       - name: Verify app
         run: |
           file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
-          codesign --force --deep --sign - --identifier io.github.tvaccari.beepbar build/Release/Beepbar.app
-          codesign --verify --deep --strict --verbose=2 build/Release/Beepbar.app
+          bash scripts/build-ffmpeg.sh --output build/FFmpeg
+          bash scripts/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
       - name: Create DMG
         run: scripts/create-dmg.sh build/Release/Beepbar.app build/00-Beepbar.dmg
       - uses: actions/upload-artifact@v4
@@ -160,6 +150,8 @@ jobs:
           Built automatically from \`main\` on every push. The link above always resolves to the newest release.
 
           Built from commit [\`${GITHUB_SHA}\`](https://github.com/${{ github.repository }}/commit/${GITHUB_SHA}). Ad-hoc signed, not notarized — see the [README](https://github.com/${{ github.repository }}#tldr--install) for the first-launch Gatekeeper step.
+
+          Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later. [Corresponding FFmpeg source and build script](https://github.com/${{ github.repository }}/releases/download/v$FULL_VERSION/ffmpeg-source.tar.gz).
 
           ## What’s new in BeepBar $SHORT_VERSION
 
@@ -194,8 +186,10 @@ jobs:
           body_path: release-body.md
           prerelease: false
           make_latest: true
+          fail_on_unmatched_files: true
           files: |
             build/00-Beepbar.dmg
+            build/FFmpeg/ffmpeg-source.tar.gz
             appcast.xml
       # The `latest` tag and its "Legacy update feed" release are frozen at v2.2.35 and must stay
       # published, together with the `v2.2.35` release and its `00-Beepbar.dmg`: the frozen

@@ -1,0 +1,68 @@
+{
+  "behavior": "2. A folder now sits where a tracked file was",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "other.pdf",
+          "contents": "other v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "delete": [
+          "Analisi/Dispense/notes.pdf"
+        ],
+        "mkdir": [
+          "Analisi/Dispense/notes.pdf"
+        ]
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v2"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "other.pdf",
+          "contents": "other v2"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

@@ -96,6 +96,243 @@ import os
         return controller
     }
 
+    /// An encoded result or failure for account A cannot replace account B after sign-in.
+    @Test(arguments: [false, true]) func newAccountDuringSyncCannotReceiveOldResult(_ oldFailure: Bool) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let a = MoodleRecordingProtocol.register(courses: [], userID: 11)
+        let b = MoodleRecordingProtocol.register(courses: [], userID: 22)
+        defer { MoodleRecordingProtocol.revoke(token: a); MoodleRecordingProtocol.revoke(token: b) }
+        let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
+        defer { removeTestDefaults(suite) }
+        let defaults = CountingDefaults(suiteName: suite)!
+        let controller = WeBeepAuthenticationController(testRootURL: install.root, database: install.database, rootID: install.rootID,
+            apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
+            credentialVault: CredentialVault(read: { _ in a }, write: { _ in }), deleteCredential: {}, defaults: defaults,
+            courseListStore: install.store())
+        await controller.refreshOnWindowOpen().value
+        let operation = UUID()
+        controller.setOperationForTesting(operation)
+        controller.setSyncStateForTesting(.syncing)
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        controller.setBeforeReconciliationStateForTesting {
+            started.continuation.yield()
+            for await _ in release.stream { break }
+        }
+        let completion = Task { await controller.completeSyncForTesting(operation, summary: SyncProgress(completed: 1, total: 1, added: 7, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)) }
+        var iterator = started.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        await controller.completeLoginForTesting(moodleLoginCallback(token: b))
+        let state = controller.syncState
+        if oldFailure { await controller.failSyncForTesting(operation) }
+        release.continuation.yield()
+        await completion.value
+        #expect(controller.syncState == state)
+        #expect(!controller.isSyncActive)
+        #expect(defaults.data(forKey: "io.github.tvaccari.beepbar.last-successful-summary.v1." + install.rootID.uuidString) == nil)
+        #expect(defaults.object(forKey: "io.github.tvaccari.beepbar.last-successful-reconciliation.v1." + install.rootID.uuidString) == nil)
+    }
+
+    /// An old automatic run held before transfer must not start after another account signs in.
+    @Test func newAccountDuringEnrollmentStopsOldAutomaticRun() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let a = MoodleRecordingProtocol.register(courses: [(1, "Analisi")], userID: 11)
+        let b = MoodleRecordingProtocol.register(courses: [(2, "Fisica")], userID: 22)
+        defer { MoodleRecordingProtocol.releaseCourseLists(token: a); MoodleRecordingProtocol.revoke(token: a); MoodleRecordingProtocol.revoke(token: b) }
+        let controller = install.launch(token: a)
+        await controller.refreshOnWindowOpen().value
+        let selected = try #require(controller.courses.first { $0.id == 1 })
+        controller.setCourse(selected, enabled: true)
+        MoodleRecordingProtocol.holdCourseLists(token: a)
+        let run = Task { await controller.runAutomaticSyncForTesting() }
+        try await waitUntil { MoodleRecordingProtocol.heldCourseListCount(token: a) == 1 }
+        var states: [AppSyncState] = []
+        let subscription = controller.$syncState.dropFirst().sink { states.append($0) }
+        defer { subscription.cancel() }
+        await controller.completeLoginForTesting(moodleLoginCallback(token: b))
+        let newState = controller.syncState
+        MoodleRecordingProtocol.releaseCourseLists(token: a)
+        _ = await run.value
+        #expect(controller.syncState == newState)
+        #expect(!controller.isSyncActive)
+        #expect(!states.contains(.syncing))
+        #expect(!MoodleRecordingProtocol.requests(token: a).contains { $0.function == "core_course_get_contents" || $0.function == MoodleRecordingProtocol.downloadFunction })
+    }
+
+    /// The validated name disappears with the account and a replacement cannot inherit it.
+    @Test func accountNamesFollowIdentity() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let a = MoodleRecordingProtocol.register(courses: [], userID: 11, fullName: " Ada  Lovelace ")
+        let b = MoodleRecordingProtocol.register(courses: [], userID: 22)
+        defer { MoodleRecordingProtocol.revoke(token: a); MoodleRecordingProtocol.revoke(token: b) }
+        let controller = install.launch(token: a)
+        await controller.refreshOnWindowOpen().value
+        #expect(controller.accountFullName == "Ada Lovelace")
+        await controller.completeLoginForTesting(moodleLoginCallback(token: b))
+        #expect(controller.accountFullName == nil)
+        await controller.completeLoginForTesting(moodleLoginCallback(token: a))
+        #expect(controller.accountFullName == "Ada Lovelace")
+        controller.signOut()
+        #expect(controller.accountFullName == nil)
+    }
+
+    /// A missing or corrupt credential must not leave the validated name visible.
+    @Test(arguments: [CredentialStorageError.absent, .corrupt])
+    func accountNameClearsWhenCredentialDisappears(_ error: CredentialStorageError) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [], fullName: "Ada Lovelace")
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        #expect(controller.accountFullName == "Ada Lovelace")
+        await controller.handleCredentialStorageErrorForTesting(error)
+        #expect(controller.accountFullName == nil)
+    }
+
+    /// Switching site clears a previously validated account, even without signing out first.
+    @Test func accountNameClearsWhenSiteChanges() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [], fullName: "Ada Lovelace")
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        #expect(controller.accountFullName == "Ada Lovelace")
+        controller.setDisconnectedForTesting()
+        controller.selectSite(try #require(MoodleSite.unipd.first))
+        #expect(controller.accountFullName == nil)
+    }
+
+    /// Full name wins; otherwise the nonempty parts are joined with normalized whitespace.
+    @Test func accountNameNormalization() {
+        let resolve = WeBeepAuthenticationController.normalizedAccountFullName
+        #expect(resolve("  Ada   Lovelace ", "ignored", "ignored") == "Ada Lovelace")
+        #expect(resolve(" ", " Ada\nMaria ", "  Lovelace ") == "Ada Maria Lovelace")
+        #expect(resolve(nil, nil, " Lovelace ") == "Lovelace")
+        #expect(resolve(nil, " Ada ", nil) == "Ada")
+        #expect(resolve(nil, " ", nil) == nil)
+    }
+
+    /// Requests that fetch the course list, so a test counts fetches and not the other calls a load makes.
+    private func courseListRequests(token: String) -> Int {
+        MoodleRecordingProtocol.requests(token: token).filter { $0.function == "core_enrol_get_users_courses" }.count
+    }
+
+    /// #277 main path: a list Moodle confirmed seconds ago is not fetched again when the window is
+    /// reopened, and the cached list stays on screen. Fails on the code before #277, which fetched
+    /// at every open.
+    @Test func reopeningTheWindowWithinFiveMinutesDoesNotFetchTheCourseList() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi"), (2, "Fisica")])
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let start = ContinuousClock.now
+        let controller = install.launch(token: token)
+        controller.setCourseListClockForTesting { start }
+        await controller.refreshOnWindowOpen().value
+        try #require(controller.courseListFreshness == .current)
+        let fetches = courseListRequests(token: token)
+        try #require(fetches >= 1)
+        controller.windowClosed()
+        controller.setCourseListClockForTesting { start.advanced(by: .seconds(299)) }
+
+        await controller.refreshOnWindowOpen().value
+        #expect(courseListRequests(token: token) == fetches, "a list confirmed 299 s ago was fetched again at open")
+        #expect(controller.courses.map(\.id) == [1, 2])
+        #expect(!controller.isPreparingCourseList)
+    }
+
+    /// The freshness ends at five minutes: the same reopen after 300 s fetches. Guards against a
+    /// confirmation that never expires.
+    @Test func reopeningTheWindowAfterFiveMinutesFetchesTheCourseList() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let start = ContinuousClock.now
+        let controller = install.launch(token: token)
+        controller.setCourseListClockForTesting { start }
+        await controller.refreshOnWindowOpen().value
+        let fetches = courseListRequests(token: token)
+        controller.windowClosed()
+        controller.setCourseListClockForTesting { start.advanced(by: .seconds(300)) }
+
+        await controller.refreshOnWindowOpen().value
+        #expect(courseListRequests(token: token) == fetches + 1)
+    }
+
+    /// A failed fetch keeps the five-minute exemption from applying: with the list confirmed 100 s
+    /// ago but the last fetch (the refresh button's) failed and the error still shown, reopening the
+    /// window asks Moodle again instead of leaving the error on screen. Guards against the exemption
+    /// ignoring `courseLoadError` (#277 review).
+    @Test func reopeningTheWindowOverAFailedFetchFetchesTheCourseListAgain() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let start = ContinuousClock.now
+        let controller = install.launch(token: token)
+        controller.setCourseListClockForTesting { start }
+        await controller.refreshOnWindowOpen().value
+        try #require(controller.courseListFreshness == .current)
+
+        MoodleRecordingProtocol.setOffline(token: token, true)
+        controller.loadCourses()
+        await controller.waitForCourseLoadForTesting()
+        try #require(controller.courseLoadError != nil)
+        controller.windowClosed()
+        MoodleRecordingProtocol.setOffline(token: token, false)
+        controller.setCourseListClockForTesting { start.advanced(by: .seconds(100)) }
+        let fetches = courseListRequests(token: token)
+
+        await controller.refreshOnWindowOpen().value
+        #expect(courseListRequests(token: token) == fetches + 1, "the window reopened over a failed fetch did not ask Moodle")
+        #expect(controller.courseLoadError == nil)
+    }
+
+    /// A new account (here: the credential gone and signed in again) never inherits the previous
+    /// account's confirmation (principle 8): the open right after fetches. Guards against a
+    /// confirmation that survives `forgetCourseList`.
+    @Test func anAccountChangeDiscardsTheConfirmationOfTheOldList() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let start = ContinuousClock.now
+        let controller = install.launch(token: token)
+        controller.setCourseListClockForTesting { start }
+        await controller.refreshOnWindowOpen().value
+        let fetches = courseListRequests(token: token)
+        controller.windowClosed()
+        controller.forgetCourseListForTesting()
+
+        await controller.refreshOnWindowOpen().value
+        #expect(courseListRequests(token: token) == fetches + 1)
+    }
+
+    /// The decision itself, case by case: only a current list, without error, confirmed under the
+    /// same epoch and site less than five minutes ago, is spared. Guards each condition separately.
+    @Test func theOpenRefreshDecisionSparesOnlyAFreshConfirmedListOfTheSameAccount() {
+        let now = ContinuousClock.now
+        let fresh = WeBeepAuthenticationController.CourseListConfirmation(at: now.advanced(by: .seconds(-10)), epoch: 3, siteID: "a")
+        func refreshes(freshness: CourseListFreshness = .current, error: Bool = false, _ confirmation: WeBeepAuthenticationController.CourseListConfirmation? = fresh, epoch: Int = 3, site: String = "a", at: ContinuousClock.Instant = now) -> Bool {
+            WeBeepAuthenticationController.shouldRefreshCourseListOnOpen(freshness: freshness, hasLoadError: error, confirmation: confirmation, epoch: epoch, siteID: site, now: at)
+        }
+        #expect(!refreshes())
+        #expect(refreshes(error: true), "an errored list must refresh")
+        #expect(refreshes(freshness: .saved(Date())), "a saved list is not confirmed")
+        #expect(refreshes(freshness: .unknown))
+        #expect(refreshes(nil), "no confirmation")
+        #expect(refreshes(epoch: 4), "another account")
+        #expect(refreshes(site: "b"), "another university")
+        #expect(refreshes(at: now.advanced(by: .seconds(290))), "stale (300 s after the confirmation)")
+        #expect(refreshes(at: now.advanced(by: .seconds(-60))), "a confirmation from the future never counts")
+    }
+
     /// A hang detector, not a timing bound: on the 3-core CI runner an actor hop can wait behind a
     /// busy cooperative pool for well over 10 s, which failed two tests after #138 merged (as in
     /// 02b7dad). Locally these conditions hold within milliseconds.

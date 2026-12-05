@@ -116,23 +116,16 @@ struct RecordingsSidebarNamesTests {
         #expect(name("AN2", cleaned: "ANALISI 2 (sezione B)", raw: "058167 - ANALISI 2 (sezione B) [2026-27]") == "AN2 (sezione B)")
     }
 
-    // MARK: Orange marker
+    // MARK: Lectures left to watch
 
-    /// The marker shows only when something is left; unknown claims nothing, finished and empty
-    /// courses show nothing. `next` is irrelevant (old data has counts without it).
-    @Test func theMarkerShowsOnlyWhenKnownAndNotAllDone() {
-        #expect(RecordingsPresentation.hasLecturesToWatch(summary: summary(done: 3, total: 10)))
-        #expect(RecordingsPresentation.hasLecturesToWatch(summary: summary(done: 0, total: 1)))
-        #expect(!RecordingsPresentation.hasLecturesToWatch(summary: summary(done: 10, total: 10)))
-        #expect(!RecordingsPresentation.hasLecturesToWatch(summary: summary(done: 0, total: 0)))
-        #expect(!RecordingsPresentation.hasLecturesToWatch(summary: nil))
-    }
-
-    /// VoiceOver reads the label and the number left in both languages.
-    @Test func theMarkerSpeaksInBothLanguages() {
-        #expect(RecordingsPresentation.lecturesToWatchLabel == BilingualText("Lezioni da guardare", "Lectures to watch"))
-        let value = RecordingsPresentation.lecturesToWatchValue(summary(done: 7, total: 10))
-        #expect(value.italian == "3 da guardare")
-        #expect(value.english == "3 left")
+    /// The lectures left are said only when something is left; an unknown summary claims
+    /// nothing, finished and empty courses say nothing. `next` is irrelevant (old data has
+    /// counts without it). Mutation: drop the `done < total` guard and "0 da guardare" appears.
+    @Test func theLecturesLeftAreSaidOnlyWhenKnownAndNotAllDone() {
+        #expect(RecordingsPresentation.lecturesToWatchText(summary: summary(done: 7, total: 10)) == BilingualText("3 da guardare", "3 to watch"))
+        #expect(RecordingsPresentation.lecturesToWatchText(summary: summary(done: 0, total: 1)) == BilingualText("1 da guardare", "1 to watch"))
+        #expect(RecordingsPresentation.lecturesToWatchText(summary: summary(done: 10, total: 10)) == nil)
+        #expect(RecordingsPresentation.lecturesToWatchText(summary: summary(done: 0, total: 0)) == nil)
+        #expect(RecordingsPresentation.lecturesToWatchText(summary: nil) == nil)
     }
 }

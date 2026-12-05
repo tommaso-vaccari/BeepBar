@@ -1272,4 +1272,329 @@ struct RecordingsWatchProgressTests {
         #expect(try storedEntry("r\(count)") != nil)
         controller.turnOff()
     }
+
+    // MARK: Lessons added by their Webex link
+
+    private let manualLink = "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback"
+
+    /// What `recording`'s row shows, read as the page reads it.
+    private func row(_ recording: RecmanRecording, in controller: RecordingsController) -> RecordingsPresentation.WatchRow {
+        RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress).row(for: recording)
+    }
+
+    /// "Mark all" covers the whole course (#289): the archive's rows and the lessons added by link
+    /// and assigned to it, in both directions; the saved summary (menu bar, notifications) keeps
+    /// counting the archive only. Guards against a linked lesson left unticked by the course button.
+    @Test func markAllCoversLinkedLessonsButNotTheSavedSummary() async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a", "b"])
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        let all = (controller.listing(for: course)?.recordings ?? []) + [lesson.recording]
+        let values = { RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress).bulkAction(for: self.course, recordings: all) }
+        #expect(values().enabled && !values().allDone)
+        controller.toggleAllDone(course, courseID: 42)
+        await controller.settleWatchProgress()
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == .manual)
+        #expect(try storedEntry("a")?.completed == .manual)
+        #expect(controller.watchSummaries[course]?.total == 2, "the saved summary stays archive-only")
+        #expect(values().allDone)
+        #expect(controller.watchProgress.pending.isEmpty)
+        controller.toggleAllDone(course, courseID: 42)
+        await controller.settleWatchProgress()
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == nil)
+        #expect(try storedEntry("a")?.completed == nil)
+        controller.turnOff()
+    }
+
+    /// The two stores change together: when the archive's transaction is refused the linked lesson
+    /// goes back to what it was, the history banner shows, and a retry works. Guards against a
+    /// course half marked, with the linked lesson done and the archive not.
+    @Test func aRefusedArchiveWritePutsTheLinkedLessonBack() async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a", "b"])
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        try executeSQL("CREATE TRIGGER refuse BEFORE INSERT ON progress BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        controller.toggleAllDone(course, courseID: 42)
+        await controller.settleWatchProgress()
+        await drainTasks()
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == nil, "rolled back")
+        #expect(try storedEntry("a") == nil)
+        #expect(controller.listing(for: course)?.problem == .historyUnavailable)
+        #expect(controller.watchProgress.pending.isEmpty)
+        let restored = makeController()
+        restored.pageAppeared()
+        #expect(restored.manualLessons.lesson(id: lesson.id)?.progress?.completed == nil, "also in what is saved")
+        try executeSQL("DROP TRIGGER refuse")
+        controller.toggleAllDone(course, courseID: 42)
+        await controller.settleWatchProgress()
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == .manual)
+        #expect(try storedEntry("b")?.completed == .manual)
+        controller.turnOff()
+    }
+
+    /// An identity boundary (the feature turned off, the WeBeep account changed) overtakes the
+    /// held archive transaction: nothing of the archive commits and the linked lesson's saved mark
+    /// is gone too, so the course is never left half marked. At such a boundary this is the
+    /// existing forgetting of all progress (`forgetManualProgress`), not `restoreLinkedMarks`
+    /// (which only the refused-transaction test above exercises); the test pins the outcome.
+    @Test(arguments: ["turn off", "account change"])
+    func bulkOvertakenByAnIdentityBoundaryPutsTheLinkedLessonBack(change: String) async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a", "b"])
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        let gate = FakeRecmanBrowser.Gate()
+        gates.before = gate
+        controller.toggleAllDone(course, courseID: 42)
+        await settle("bulk held") { gate.isWaiting }
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == .manual, "saved first")
+        if change == "turn off" { controller.setEnabled(false) }
+        else { world.owner = 7; controller.webBeepAccountChanged(to: 7) }
+        gate.release()
+        await controller.settleWatchProgress()
+        await drainTasks()
+        #expect(try storedEntry("a", owner: 42) == nil)
+        world.owner = 42
+        let again = makeController()
+        again.setEnabled(true)
+        again.pageAppeared()
+        #expect(again.manualLessons.lesson(id: lesson.id) != nil, "the lesson itself is still there")
+        #expect(again.manualLessons.lesson(id: lesson.id)?.progress?.completed == nil, "not left half marked")
+        again.turnOff()
+    }
+
+    /// The restore gives back what the lesson held before, not just "nothing": a lesson already
+    /// watched to 20 % goes back to 20 %, not done and not blocked, and the furthest point a
+    /// playing lecture reached while the archive's write was held is kept (60 %). Guards against a
+    /// restore that drops progress or rewinds the furthest point.
+    @Test func restoreKeepsThePreviousProgressAndTheFurthestPointReachedMeanwhile() async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a", "b"])
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        await play(lesson.id, on: controller, lesson.recording)
+        world.player.pause(at: 1_200)
+        #expect(try #require(controller.manualLessons.lesson(id: lesson.id)?.progress).furthest == 0.2)
+        try executeSQL("CREATE TRIGGER refuse BEFORE INSERT ON progress BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        let gate = FakeRecmanBrowser.Gate()
+        gates.before = gate
+        controller.toggleAllDone(course, courseID: 42)
+        await settle("bulk held") { gate.isWaiting }
+        world.player.pause(at: 3_600)
+        gate.release()
+        await controller.settleWatchProgress()
+        await drainTasks()
+        let restored = try #require(controller.manualLessons.lesson(id: lesson.id)?.progress)
+        #expect(restored.completed == nil && !restored.autoCompletionBlocked, "not done, as before")
+        #expect(restored.furthest == 0.6, "the furthest point reached meanwhile is kept")
+        controller.turnOff()
+    }
+
+    /// Un-marking, refused: the lesson that was done is done again (a manual mark, no block), and a
+    /// lesson that completed by itself while the archive's write was held keeps that completion
+    /// instead of being reverted. Guards against the restore undoing a completion it didn't make.
+    @Test func aRefusedUnmarkPutsTheLinkedLessonBackAndKeepsACompletionThatAppeared() async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a"])
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        controller.toggleAllDone(course, courseID: 42)
+        await controller.settleWatchProgress()
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == .manual)
+        try executeSQL("CREATE TRIGGER refuse BEFORE UPDATE ON progress BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        controller.toggleAllDone(course, courseID: 42)
+        await controller.settleWatchProgress()
+        await drainTasks()
+        #expect(controller.listing(for: course)?.problem == .historyUnavailable)
+        let back = try #require(controller.manualLessons.lesson(id: lesson.id)?.progress)
+        #expect(back.completed == .manual && !back.autoCompletionBlocked, "done again, as before the un-mark")
+        // Held this time, and the lesson completes by playback while the un-mark is pending.
+        let gate = FakeRecmanBrowser.Gate()
+        gates.before = gate
+        controller.toggleAllDone(course, courseID: 42)
+        await settle("un-mark held") { gate.isWaiting }
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == nil, "un-marked first")
+        await play(lesson.id, on: controller, lesson.recording)
+        world.player.pause(at: 5_900)
+        world.player.close()
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == .playback, "completed by playback meanwhile")
+        gate.release()
+        await controller.settleWatchProgress()
+        await drainTasks()
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.completed == .playback, "not reverted")
+        controller.turnOff()
+    }
+
+    /// The account that clicked is the one restored: when the WeBeep account turns out different
+    /// before the archive's write runs (no reset, so the history is the same), the old account's
+    /// linked lesson is put back in its own saved list, not left marked while its archive isn't.
+    /// Guards against a restore that looks only at the current account.
+    @Test func anAccountChangeBeforeTheArchiveWriteRestoresTheClickersLessons() async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a", "b"])
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        controller.toggleAllDone(course, courseID: 42)
+        world.owner = 7
+        await controller.settleWatchProgress()
+        await drainTasks()
+        #expect(try storedEntry("a", owner: 42) == nil, "the archive part did not run")
+        let saved = try #require(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)))
+        let old = try PropertyListDecoder().decode(ManualWebexLessons.self, from: saved)
+        #expect(old.lesson(id: lesson.id)?.progress?.completed == nil, "the clicker's own list was restored")
+        controller.turnOff()
+    }
+
+    /// While the batch is held, the linked lesson's checkbox is locked with the archive's.
+    @Test func markAllLocksLinkedLessonsWhilePending() async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a"])
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        let gate = FakeRecmanBrowser.Gate()
+        gates.before = gate
+        controller.toggleAllDone(course, courseID: 42)
+        await settle("bulk write held") { gate.isWaiting }
+        #expect(controller.watchProgress.pending.contains(RecordingsStudyState.identity(lesson.recording)))
+        gate.release()
+        await controller.settleWatchProgress()
+        #expect(controller.watchProgress.pending.isEmpty)
+        controller.turnOff()
+    }
+
+    /// Assigned rows remain manual, survive reload and disappear from both views on removal.
+    @Test func anAssignedManualLessonSurvivesReloadAndRemoval() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        #expect(controller.manualLessons.recordings(courseID: 42) == [lesson.recording])
+        #expect(controller.watchlistCount() == 1)
+        let restored = makeController()
+        restored.pageAppeared()
+        #expect(restored.manualLessons.recordings(courseID: 42) == [lesson.recording])
+        // The bookmark toggle never deletes a linked lesson (#286); only the explicit delete does.
+        restored.toggleWatchlist(lesson.recording, courseName: "Synthetic")
+        #expect(restored.manualLessons.recordings(courseID: 42) == [lesson.recording])
+        restored.deleteManualLesson(lesson.recording)
+        #expect(restored.manualLessons.recordings(courseID: 42).isEmpty)
+        #expect(restored.watchlistCount() == 0)
+    }
+
+    /// The sidebar's Watchlist count includes lessons added by link, not only bookmarks:
+    /// a Watchlist holding one of each reads 2. Guards against the count of bookmarks alone
+    /// (the reported "0" beside a Watchlist of added lessons).
+    @Test func theWatchlistCountIncludesAddedLessons() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        #expect(controller.watchlistCount() == 0)
+        _ = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "").get()
+        #expect(controller.watchlistCount() == 1)
+        let recording = try #require(controller.listing(for: course)?.recordings?.first)
+        controller.toggleWatchlist(recording, courseName: "Synthetic")
+        #expect(controller.watchlistCount() == 2)
+    }
+
+    /// A lesson added by its link gets the bar and the checkbox an archive lecture has: known
+    /// (0 %) as soon as it is added, moved by ticks in memory only, saved at a pause, ticked and
+    /// un-ticked by the student, and all of it back after a restart. Saved with the lessons,
+    /// never in the store's course-keyed table (no progress write reaches the history actor).
+    /// Guards against the row staying "unknown" (no bar, no checkbox, the reported bug), a
+    /// checkpoint or tick dropped for want of a course key, a write on every tick, and progress
+    /// that lives only in memory.
+    @Test func aManualLessonShowsAndKeepsItsProgress() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let storeWrites = gates.calls
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "").get()
+        #expect(row(lesson.recording, in: controller) == RecordingsPresentation.WatchRow(known: true, fraction: 0, completed: false, pending: false, canEdit: true))
+
+        await play(lesson.id, on: controller, lesson.recording)
+        let saved = try #require(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)))
+        defaults.resetWrites()
+        world.player.tick(at: 1_500)
+        #expect(row(lesson.recording, in: controller).barValue == 0.25)
+        #expect(defaults.writes.isEmpty, "a tick must not write: \(defaults.writes)")
+        #expect(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)) == saved)
+        world.player.pause(at: 3_000)
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.furthest == 0.5)
+        #expect(row(lesson.recording, in: controller).barValue == 0.5)
+        world.player.close()
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.isCompleted == false, "closed at 50 %: not done")
+
+        controller.setDone(lesson.recording, true)
+        #expect(row(lesson.recording, in: controller).isOn)
+        #expect(!controller.watchProgress.isPending(lesson.recording), "the checkbox must not stay disabled")
+        await controller.settleWatchProgress()
+        #expect(gates.calls == storeWrites, "a manual lesson's progress must stay out of the course-keyed store")
+
+        let restored = makeController()
+        restored.pageAppeared()
+        #expect(row(lesson.recording, in: restored) == RecordingsPresentation.WatchRow(known: true, fraction: 0.5, completed: true, pending: false, canEdit: true))
+        restored.setDone(lesson.recording, false)
+        let unticked = try #require(restored.manualLessons.lesson(id: lesson.id)?.progress)
+        #expect(!unticked.isCompleted && unticked.autoCompletionBlocked && unticked.furthest == 0.5)
+
+        // Turning Recordings off removes progress (the specification), this lesson's too; the
+        // lesson stays in the Watchlist like the bookmarks.
+        restored.turnOff(preservingResumePoints: true)
+        #expect(restored.manualLessons.lesson(id: lesson.id)?.progress == nil)
+        defaults.set(true, forKey: RecordingsController.enabledKey)
+        let again = makeController()
+        again.pageAppeared()
+        #expect(again.manualLessons.lesson(id: lesson.id)?.progress == nil, "turning off left the lesson's progress on disk")
+        #expect(row(lesson.recording, in: again) == RecordingsPresentation.WatchRow(known: true, fraction: 0, completed: false, pending: false, canEdit: true))
+        again.turnOff()
+        controller.turnOff()
+    }
+
+    /// Forgetting the history clears the progress inside every account's lessons added by
+    /// link, as the history it mirrors is cleared for every account, and leaves alone what
+    /// it can't read and lists with no progress (no write). Mutation: clear only the current
+    /// account's key, or rewrite unchanged lists, and this fails.
+    @Test func forgettingManualProgressCoversEveryAccount() throws {
+        defer { cleanUp() }
+        var mine = ManualWebexLessons()
+        var lesson = try mine.add(link: manualLink, title: "Mine", courseName: "")
+        lesson.progress = RecordingWatchEntry(furthest: 0.5, completed: .manual)
+        _ = lesson.learn(title: nil, duration: 5_400)
+        mine.replace(lesson)
+        let theirs = mine
+        let untouched = mine.forgettingProgress()
+        defaults.set(try PropertyListEncoder().encode(mine), forKey: RecordingsController.manualLessonsKey(owner: 42))
+        defaults.set(try PropertyListEncoder().encode(theirs), forKey: RecordingsController.manualLessonsKey(owner: 99))
+        defaults.set(try PropertyListEncoder().encode(untouched), forKey: RecordingsController.manualLessonsKey(owner: 7))
+        defaults.set(Data([1, 2, 3]), forKey: RecordingsController.manualLessonsKey(owner: 8))
+        defaults.resetWrites()
+
+        RecordingsController.forgetManualProgress(in: defaults)
+        for owner in [42, 99] {
+            let data = try #require(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: owner)))
+            let stored = try PropertyListDecoder().decode(ManualWebexLessons.self, from: data)
+            #expect(stored.lessons.count == 1 && stored.lessons[0].progress == nil, "account \(owner) kept its progress")
+            #expect(stored.lessons[0].durationSeconds == 5_400 && stored.lessons[0].title == "Mine", "the lesson itself must stay")
+        }
+        #expect(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 8)) == Data([1, 2, 3]))
+        #expect(Set(defaults.writes) == [RecordingsController.manualLessonsKey(owner: 42), RecordingsController.manualLessonsKey(owner: 99)])
+    }
+
+    /// Another account sees neither the lesson nor its progress: the rows' identities become
+    /// known only for the lessons' owner. The account change also removes the progress (as it
+    /// does every account's history) but keeps the lesson. Guards against publishing manual
+    /// progress for whoever is signed in, another account writing it, or keeping it across an
+    /// account change.
+    @Test func manualProgressStaysWithItsAccount() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let lesson = try controller.addManualLesson(link: manualLink, title: "", courseName: "").get()
+        controller.setDone(lesson.recording, true)
+        #expect(row(lesson.recording, in: controller).isOn)
+
+        world.owner = 99
+        controller.webBeepAccountChanged(to: 99)
+        #expect(!row(lesson.recording, in: controller).checkboxVisible, "the old account's mark is still on screen")
+        #expect(controller.manualLessons.lessons.isEmpty)
+        controller.setDone(lesson.recording, false)
+        world.owner = 42
+        let back = makeController()
+        back.pageAppeared()
+        let kept = try #require(back.manualLessons.lesson(id: lesson.id), "the account change removed the lesson")
+        #expect(kept.progress == nil, "kept across the account change, or written by another account: \(String(describing: kept.progress))")
+        back.turnOff()
+        controller.turnOff()
+    }
 }

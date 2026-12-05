@@ -12,6 +12,20 @@ enum BeepbarLog {
 
 #if !UI_PERFORMANCE_HARNESS
 @main
+enum BeepbarEntryPoint {
+    @MainActor static func main() {
+        let arguments = CommandLine.arguments
+        let command = URL(fileURLWithPath: arguments[0]).lastPathComponent
+        if arguments.dropFirst().first == "--cli" {
+            exit(TerminalClient.run(arguments: Array(arguments.dropFirst(2))))
+        }
+        if command == "beepbar" || arguments.dropFirst().first.map(TerminalCommand.names.contains) == true {
+            exit(TerminalClient.run(arguments: Array(arguments.dropFirst())))
+        }
+        BeepbarApp.main()
+    }
+}
+
 struct BeepbarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
@@ -22,6 +36,10 @@ struct BeepbarApp: App {
         // when @Published state mutated during menu tracking (issue #30). `Settings` is the
         // lightest scene that satisfies `App`'s requirement without creating any UI on launch.
         Settings { EmptyView() }
+            // This scene adds a "Settings…" item with ⌘, to the app menu, which would open its
+            // empty window. Settings is a destination of the configuration window instead
+            // (`BeepbarShellView`), so the item goes and ⌘, belongs to the window.
+            .commands { CommandGroup(replacing: .appSettings) {} }
     }
 }
 
@@ -35,6 +53,7 @@ struct BeepbarApp: App {
     // removes the race entirely.
     let authentication = WeBeepAuthenticationController()
     private var statusItemController: StatusItemController?
+    private var terminalServer: TerminalServer?
     /// Kept here because `UNUserNotificationCenter.delegate` is weak.
     private lazy var notificationResponder = NotificationResponder { [weak self] destination in
         guard let self else { return }
@@ -54,29 +73,29 @@ struct BeepbarApp: App {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
         BeepbarLog.lifecycle.notice("Application launched version=\(version, privacy: .public) build=\(build, privacy: .public)")
         _ = UpdaterController.shared
+        // Once per launch, before anything else: clears the preferences the removed telemetry left
+        // behind (#239). A no-op, with no write, once they are gone.
+        if !PreviewMode.isActive { LegacyTelemetryCleanup.removeLeftovers(from: .standard) }
         // Once per install: on by default, never re-applied after the user turns it off.
-        // Telemetry starts after it, so the day's first signal reports the login item's real state.
-        Task { [authentication] in
+        Task {
             await LaunchAtLoginController.shared.applyDefaultOnLaunch()
-            await DailyTelemetryController.shared.startForApplication(context: {
-                DailyTelemetryContext(
-                    language: .current,
-                    systemMajorVersion: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
-                    automaticSyncEnabled: authentication.automaticSyncEnabled,
-                    automaticSyncInterval: authentication.automaticSyncInterval,
-                    dataSaverEnabled: authentication.dataSaverEnabled,
-                    recordingsEnabled: authentication.recordingsEnabledWithoutCreating,
-                    launchAtLogin: LaunchAtLoginController.shared.status.map(LaunchAtLoginPolicy.isOn))
-            })
         }
         statusItemController = StatusItemController(authentication: authentication)
+        if !PreviewMode.isActive {
+            terminalServer = TerminalServer { [weak self] arguments in
+                guard let self, !self.terminationPending else {
+                    return TerminalOutput.error("shutting_down", tr("Attendi la chiusura di BeepBar e riprova.", "Wait for BeepBar to quit and retry."))
+                }
+                return await self.authentication.terminalResponse(arguments)
+            }
+        }
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--ui-preview") {
             ConfigurationWindowController.shared.show(authentication, page: ProcessInfo.processInfo.arguments.contains("--watchlist-preview") ? .recordings : .home)
             return
         }
 #endif
-        guard authentication.needsOnboarding else { return }
+        guard authentication.needsOnboarding, !CommandLine.arguments.contains("--terminal-launch") else { return }
         ConfigurationWindowController.shared.show(authentication)
     }
 
@@ -289,10 +308,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func quit() {
         BeepbarLog.lifecycle.notice("Menu quit selected")
         let authentication = authentication
-        Task { @MainActor in
-            guard await authentication.prepareForMenuQuit() else { return }
-            NSApp.terminate(nil)
-        }
+        Task { @MainActor in await authentication.performMenuQuit() }
     }
 }
 
@@ -304,8 +320,30 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// The controller the window shows, to tell Recordings when the window is gone.
     private weak var authentication: WeBeepAuthenticationController?
     private static let frameAutosaveName = "BeepbarConfigurationWindow"
+    /// The sidebar plus the narrowest table must fit without overlap below the minimum.
+    nonisolated static let defaultContentSize = NSSize(width: 1100, height: 700)
+    nonisolated static let contentMinSize = NSSize(width: 820, height: 520)
 
-    func show(_ authentication: WeBeepAuthenticationController, page: ShellPage? = nil) {
+    /// `frame` grown to at least `minimum`, keeping its top-left corner (AppKit's origin is the
+    /// bottom-left, so growing in height moves it down).
+    nonisolated static func enlarged(_ frame: NSRect, toAtLeast minimum: NSSize) -> NSRect {
+        let width = max(frame.width, minimum.width)
+        let height = max(frame.height, minimum.height)
+        return NSRect(x: frame.minX, y: frame.maxY - height, width: width, height: height)
+    }
+
+    /// `frame` moved (and, if it is larger than the screen, shrunk) to lie inside `visible`, the
+    /// screen's usable area. Growing an old saved frame keeps its top-left corner, which can push
+    /// its right or bottom edge past the screen; the title bar stays reachable this way.
+    nonisolated static func constrained(_ frame: NSRect, toVisible visible: NSRect) -> NSRect {
+        let width = min(frame.width, visible.width)
+        let height = min(frame.height, visible.height)
+        let x = min(max(frame.minX, visible.minX), visible.maxX - width)
+        let y = min(max(frame.minY, visible.minY), visible.maxY - height)
+        return NSRect(x: x, y: y, width: width, height: height)
+    }
+
+    func show(_ authentication: WeBeepAuthenticationController, page: ShellPage? = nil, section: SettingsSection? = nil) {
         BeepbarLog.lifecycle.notice("Configuration window requested")
         self.authentication = authentication
         if window?.isKeyWindow != true {
@@ -315,8 +353,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             appearanceTrace = PerformanceTrace.shared.begin("ui.configurationWindow", category: .ui)
         }
         // Onboarding ignores the page (it shows onboarding anyway), and keeping it would land the user
-        // on, say, Conflitti once onboarding ends instead of Corsi.
-        if let page, !authentication.needsOnboarding { router.page = page }
+        // on, say, Activity once onboarding ends instead of Corsi.
+        router.apply(page: page, section: section, needsOnboarding: authentication.needsOnboarding)
+        // An Activity route owns its refresh, and window layout can consume it before we return.
+        let refreshPendingChoices = router.activityScrollRequest == nil
         // Activate before ordering the window in: with macOS 14+ cooperative activation the
         // deprecated `activate(ignoringOtherApps:)` is ignored, which left the window open but
         // inactive, so the first click only activated the app and seemed to do nothing.
@@ -328,18 +368,43 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             window.delegate = self
             // The window object is rebuilt on every open (see windowWillClose), so let AppKit
             // remember where the user left it.
-            if !window.setFrameUsingName(Self.frameAutosaveName) { window.center() }
+            if window.setFrameUsingName(Self.frameAutosaveName) {
+                // Saved by an older build with a narrower window (about 780 wide): the sidebar
+                // needs more room, so a frame below the new minimum is enlarged, keeping its
+                // top-left corner. The autosave name stays the same.
+                let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.contentMinSize)).size
+                var enlarged = Self.enlarged(window.frame, toAtLeast: minimum)
+                if enlarged != window.frame {
+                    // Growing may push an edge off the screen: only a frame that had to grow is
+                    // moved, one that already fit stays where AppKit restored it.
+                    if let visible = (window.screen ?? NSScreen.main)?.visibleFrame { enlarged = Self.constrained(enlarged, toVisible: visible) }
+                    window.setFrame(enlarged, display: false)
+                }
+            } else {
+                window.center()
+            }
             window.setFrameAutosaveName(Self.frameAutosaveName)
             self.window = window
             window.makeKeyAndOrderFront(nil)
         }
-        authentication.refreshOnWindowOpen()
+        authentication.refreshOnWindowOpen(refreshPendingChoices: refreshPendingChoices)
     }
 
     /// Builds the window `show` opens, apart from its delegate and saved frame, so tests can host
     /// the real shell in exactly this window.
     static func makeWindow(authentication: WeBeepAuthenticationController, router: ShellRouter) -> ConfigurationWindow {
-        makeWindow(content: BeepbarShellView(authentication: authentication, recordings: authentication.recordings, router: router))
+        let window = makeWindow(content: BeepbarShellView(authentication: authentication, recordings: authentication.recordings, router: router))
+        // SwiftUI bridges `.navigationTitle` to the window only once it has a change to apply (a
+        // window that is not yet key keeps "Untitled"), so the first title is set here, the same
+        // one the shell computes. The app name is never the title: the page's is.
+        let showsRecordings = authentication.recordings.isEnabled
+        if !authentication.needsOnboarding && ShellPage.shown(router.page, showsRecordings: showsRecordings) == .recordings {
+            window.title = RecordingsPage.initialWindowTitle(authentication: authentication)
+        } else {
+            window.title = router.windowTitle(isPolimi: authentication.selectedSite.university == .polimi,
+                                              showsRecordings: showsRecordings, needsOnboarding: authentication.needsOnboarding)
+        }
+        return window
     }
 
     /// Shared window chrome and hosting options for the real app and isolated performance shell.
@@ -348,13 +413,20 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // Only let SwiftUI enforce the minimum size; otherwise the window keeps resizing
         // itself to the content's ideal size on every page switch.
         controller.sizingOptions = [.minSize]
-        let window = ConfigurationWindow(contentViewController: controller)
-        window.title = "BeepBar"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        // SwiftUI's `.navigationTitle`, `.navigationSubtitle`, `.toolbar` and `.searchable` reach the
+        // window through scene bridging: it creates the window's NSToolbar and sets its title.
+        controller.sceneBridgingOptions = [.title, .toolbars]
+        // Configure the full-size title bar before hosting so SwiftUI registers the sidebar toolbar items.
+        let window = ConfigurationWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
+                                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                         backing: .buffered, defer: false)
+        window.toolbarStyle = .unified
+        window.contentViewController = controller
         window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.setContentSize(NSSize(width: 780, height: 680))
-        window.minSize = NSSize(width: 680, height: 520)
+        window.titleVisibility = .visible
+        window.setContentSize(Self.defaultContentSize)
+        // Content, not frame, size: the frame adds the title bar.
+        window.contentMinSize = Self.contentMinSize
         window.isReleasedWhenClosed = false
         // With no initial first responder, AppKit picks the first key view when the window is
         // ordered in, which in SwiftUI is its `KeyViewProxy`: once the window is key, that proxy
@@ -367,21 +439,26 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         return window
     }
 
-    func windowWillClose(_ notification: Notification) {
-        if let appearanceTrace {
-            PerformanceTrace.shared.end("ui.configurationWindow", category: .ui, state: appearanceTrace)
-        }
-        appearanceTrace = nil
-        // Drop the whole SwiftUI hierarchy once the window is gone, so that a closed window keeps
-        // no view graph subscribed to the controller's @Published state: background syncs then
-        // cost exactly what they cost without any UI. Deferred to the next main-actor turn so
-        // AppKit finishes closing first; skipped if the window was reopened in the meantime.
-        // This reuses the pre-existing delegate callback — no new AppKit→@MainActor entry point.
+    /// `nonisolated` with the whole body behind the main-actor hop (#241, #30): this class is
+    /// `@MainActor`, and an isolated delegate method's Objective-C thunk verifies the main
+    /// executor before the body runs, the check that crashed with SIGBUS on the first AppKit
+    /// callback after a wake from sleep (`StatusItemController`). The configuration window is
+    /// often the one left open across sleep.
+    nonisolated func windowWillClose(_ notification: Notification) {
         Task { @MainActor [weak self] in
-            guard let self, let window = self.window, !window.isVisible else { return }
+            guard let self else { return }
+            if let appearanceTrace {
+                PerformanceTrace.shared.end("ui.configurationWindow", category: .ui, state: appearanceTrace)
+            }
+            appearanceTrace = nil
+            // Drop the whole SwiftUI hierarchy once the window is gone, so that a closed window keeps
+            // no view graph subscribed to the controller's @Published state: background syncs then
+            // cost exactly what they cost without any UI. This hop is after AppKit finished closing
+            // (the callback itself only schedules it); skipped if the window was reopened meanwhile.
+            guard let window = self.window, !window.isVisible else { return }
             window.delegate = nil
             self.window = nil
-            self.router.page = .home
+            self.router.reset()
             // Dropping the hierarchy doesn't reliably report the Recordings page as gone, and its
             // browser must not outlive the window (quiet at rest).
             self.authentication?.recordingsIfCreated?.windowClosed()
@@ -390,10 +467,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
-    func windowDidBecomeKey(_ notification: Notification) {
-        guard let appearanceTrace else { return }
-        PerformanceTrace.shared.end("ui.configurationWindow", category: .ui, state: appearanceTrace)
-        self.appearanceTrace = nil
+    /// `nonisolated`, hop only: see `windowWillClose`.
+    nonisolated func windowDidBecomeKey(_ notification: Notification) {
+        Task { @MainActor [weak self] in
+            guard let self, let appearanceTrace else { return }
+            PerformanceTrace.shared.end("ui.configurationWindow", category: .ui, state: appearanceTrace)
+            self.appearanceTrace = nil
+        }
     }
 }
 
@@ -417,10 +497,19 @@ final class ConfigurationWindow: NSWindow {
         // Before dispatching, so the click still reaches its target: the switch still toggles,
         // the button still fires, and the field has already let go when it does.
         if event.type == .leftMouseDown,
-           Self.clickEndsTextEditing(firstResponder: firstResponder, clickedView: contentView?.hitTest(event.locationInWindow)) {
+           Self.clickEndsTextEditing(firstResponder: firstResponder, clickedView: hitView(at: event.locationInWindow)) {
             makeFirstResponder(nil)
         }
         super.sendEvent(event)
+    }
+
+    /// The view under `point`, searched from the theme frame so the toolbar's search field (outside
+    /// the content view) counts as text: a click inside it must not end its editing.
+    func hitView(at point: NSPoint) -> NSView? { contentView?.superview?.hitTest(point) }
+
+    /// Whether `firstResponder` is the shared field editor, that is a text field is being edited.
+    static func isEditingText(firstResponder: NSResponder?) -> Bool {
+        (firstResponder as? NSTextView)?.isFieldEditor == true
     }
 
     /// Whether a click on `clickedView` should end the text editing going on in `firstResponder`.

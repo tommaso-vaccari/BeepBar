@@ -72,6 +72,41 @@ import Testing
         #expect(schedule.registrations == 1 && schedule.deadline == deadline)
     }
 
+    /// An offline automatic run must request a system retry and recover on its next callback.
+    @Test func offlineAutomaticRunRequestsRetry() async throws {
+        let schedule = TestSchedule()
+        let harness = try await Harness(networks: [.unrestricted], schedule: schedule)
+        defer { harness.remove() }
+        MoodleRecordingProtocol.setOffline(token: harness.token, true)
+        #expect(await schedule.fire(0) == .deferred)
+        #expect(harness.controller.syncState == .failed(.connectivity))
+        MoodleRecordingProtocol.setOffline(token: harness.token, false)
+        #expect(await schedule.fire(0) == .finished)
+        #expect(harness.downloaded("a.txt"))
+    }
+
+    /// Cancellation after delivery of a network error must not schedule a retry or show failure.
+    @Test func cancellingAfterNetworkErrorWasDeliveredDoesNotRetry() async throws {
+        let schedule = TestSchedule()
+        let harness = try await Harness(networks: [.unrestricted], schedule: schedule)
+        defer { harness.remove() }
+        MoodleRecordingProtocol.setOffline(token: harness.token, true)
+        harness.controller.setBeforeAutomaticFailureForTesting { [weak controller = harness.controller] in controller?.cancelSynchronization() }
+        #expect(await schedule.fire(0) == .finished)
+        #expect(harness.controller.syncState == .readyUnchecked)
+        #expect(!harness.controller.isSyncActive)
+    }
+
+    /// A malformed response is not an outage and must retain the normal schedule.
+    @Test func automaticServiceFailureDoesNotRequestRetry() async throws {
+        let schedule = TestSchedule()
+        let harness = try await Harness(networks: [.unrestricted], schedule: schedule)
+        defer { harness.remove() }
+        MoodleRecordingProtocol.setMalformedCourseLists(token: harness.token, true)
+        #expect(await schedule.fire(0) == .finished)
+        #expect(harness.controller.syncState == .failed(.incompatibleResponse))
+    }
+
     // MARK: Before a run
 
     /// Proves that with Data Saver on, an automatic run on a hotspot or a Low Data Mode network
@@ -224,12 +259,13 @@ import Testing
     /// connection failure of a Data Saver run being hidden behind the pause.
     @Test(arguments: [NetworkPathConditions.unrestricted, .offline])
     func aRealOutageMidwayStillSaysNoConnection(_ networkAfterwards: NetworkPathConditions) async throws {
-        let harness = try await Harness(networks: [.unrestricted, networkAfterwards])
+        let schedule = TestSchedule()
+        let harness = try await Harness(networks: [.unrestricted, networkAfterwards], schedule: schedule)
         defer { harness.remove() }
         harness.controller.setDataSaver(enabled: true)
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
 
-        _ = await harness.controller.runAutomaticSyncForTesting()
+        #expect(await schedule.fire(0) == .deferred)
 
         #expect(!harness.downloads.isEmpty)
         #expect(harness.controller.syncState == .failed(.connectivity))
@@ -258,8 +294,7 @@ import Testing
         #expect(!harness.controller.isSyncActive)
     }
 
-    /// Proves that "Annulla" while a refused run reads the network ends the run as cancelled:
-    /// "Pronto", like any cancelled sync, with no pause and no failure. Guards against the
+    /// Cancellation while checking a refusal restores the prior result, with no pause or failure. Guards against the
     /// cancellation being lost and the run reported as paused, or as "Connessione assente".
     @Test func cancellingWhileTheRefusalIsCheckedCancels() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
@@ -272,9 +307,47 @@ import Testing
         await harness.controller.runAutomaticSyncForTesting()
 
         #expect(harness.networkReads == 2)
-        #expect(harness.controller.syncState == .readyUnchecked)
+        #expect(harness.controller.syncState == .synced(Self.lastResult))
         #expect(harness.controller.dataSaverPause == nil)
         #expect(!harness.controller.isSyncActive)
+    }
+
+    /// A manual run with no enabled course retains the previous result instead of saying Ready.
+    @Test(arguments: [(AppSyncState.synced(lastResult), AppSyncState.synced(lastResult)), (.partial(lastResult), .partial(lastResult)), (.conflicts(2, lastResult), .conflicts(2, lastResult)), (.failed(.connectivity), .readyUnchecked)])
+    func manualRunWithoutCoursesRestoresPreviousState(_ previous: AppSyncState, _ expected: AppSyncState) async throws {
+        let harness = try await Harness(networks: [.unrestricted])
+        defer { harness.remove() }
+        harness.controller.setCourse(harness.controller.courses[0], enabled: false)
+        harness.controller.setSyncStateForTesting(previous)
+        harness.controller.synchronizeNow()
+        await harness.controller.waitForSyncForTesting()
+        #expect(harness.controller.syncState == expected)
+    }
+
+    /// Cancelling a manual run restores its exact previous result, or Ready for an old error.
+    @Test(arguments: [(AppSyncState.synced(lastResult), AppSyncState.synced(lastResult)), (.partial(lastResult), .partial(lastResult)), (.conflicts(2, lastResult), .conflicts(2, lastResult)), (.failed(.connectivity), .readyUnchecked)])
+    func cancellingManualRunRestoresPreviousState(_ previous: AppSyncState, _ expected: AppSyncState) async throws {
+        let harness = try await Harness(networks: [.unrestricted])
+        defer { harness.remove() }
+        harness.controller.setSyncStateForTesting(previous)
+        harness.controller.synchronizeNow()
+        harness.controller.cancelSynchronization()
+        await harness.controller.waitForSyncForTesting()
+        #expect(harness.controller.syncState == expected)
+        #expect(!harness.controller.isSyncActive)
+    }
+
+    /// A folder lease defers an automatic run without erasing its previous result.
+    @Test func busyFolderDeferralRestoresPreviousState() async throws {
+        let harness = try await Harness(networks: [.unrestricted])
+        defer { harness.remove() }
+        harness.controller.setSyncStateForTesting(synced: await EncodedSyncSummary.encode(Self.lastResult))
+        let lease = try await harness.controller.acquireOperationGateForTesting(.renaming(1))
+        let outcome = await harness.controller.runAutomaticSyncForTesting()
+        await lease.release()
+        #expect(outcome == .deferred)
+        #expect(harness.controller.syncState == .synced(Self.lastResult))
+        #expect(harness.controller.summaryEncodedOnMainThreadForTesting == nil)
     }
 
     /// Proves that a run whose operation was replaced while it read the network leaves the new
@@ -299,7 +372,7 @@ import Testing
 
     /// Proves that a run paused midway still shows what waits in Conflicts, as a finished run
     /// would: files handled before the refusal may have opened conflicts. Guards against the
-    /// Conflicts notice staying hidden until some later run.
+    /// Conflicts notice staying hidden until some later run or losing the last sync in Activity.
     @Test func aPauseMidwayStillShowsConflicts() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
         defer { harness.remove() }
@@ -316,7 +389,8 @@ import Testing
 
         #expect(outcome == .deferred)
         #expect(harness.controller.conflicts.count == 1)
-        #expect(harness.controller.syncState == .conflicts(1, nil))
+        #expect(harness.controller.syncState == .conflicts(1, Self.lastResult))
+        #expect(harness.controller.lastSyncSummary == Self.lastResult)
     }
 
     /// Proves that a run paused midway does not bring back an error from before it: it got as far
@@ -506,14 +580,14 @@ import Testing
         harness.controller.onMenuBarSymbolChange = { pushed.symbols.append($0) }
         harness.controller.setDataSaver(enabled: true)
         harness.controller.setSyncStateForTesting(.failed(.connectivity))
-        #expect(pushed.symbols.last == "exclamationmark.triangle")
+        #expect(pushed.symbols.last == "wifi.slash")
 
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.visibleDataSaverPause == .hotspot)
         #expect(pushed.symbols.last == "pause.circle")
 
         harness.controller.setDataSaver(enabled: false)
-        #expect(pushed.symbols.last == "exclamationmark.triangle")
+        #expect(pushed.symbols.last == "wifi.slash")
     }
 
     /// Proves the icon for each case: the pause the user sees wins over the state underneath, and
@@ -521,7 +595,7 @@ import Testing
     @Test(arguments: [
         (AppSyncState.failed(.connectivity), DataSaverPause?.some(.hotspot), "pause.circle"),
         (.synced(lastResult), .lowDataMode, "pause.circle"),
-        (.failed(.connectivity), nil, "exclamationmark.triangle"),
+        (.failed(.connectivity), nil, "wifi.slash"),
         (.synced(lastResult), nil, "arrow.triangle.2.circlepath")
     ])
     func iconForEachCase(_ state: AppSyncState, _ pause: DataSaverPause?, _ expected: String) {

@@ -116,7 +116,7 @@ public actor SyncCoordinator {
         let failedCourses: [CourseSyncCount]
         /// Files moved to follow Moodle in this run, by course.
         let moved: [Int64: [MovedSyncItem]]
-        /// Courses Moodle listed in full this run: only their entries in Conflicts are replaced.
+        /// Courses Moodle listed in full this run: only their entries under To resolve in Activity are replaced.
         let readCourseIDs: Set<Int64>
         /// The entries those courses need now (see `RemoteChange`).
         let changes: [RemoteChange]
@@ -124,7 +124,7 @@ public actor SyncCoordinator {
 
     /// Replaces the entries of the courses this run read, once the run has succeeded: a run that
     /// throws or is cancelled leaves the previous entries as they were. Returns the moved files to
-    /// report, including each edited file that newly waits in Conflicts because Moodle moved it.
+    /// report, including each edited file that newly waits under To resolve in Activity because Moodle moved it.
     private func recordRemoteChanges(_ prepared: PreparedRun) async throws -> [Int64: [MovedSyncItem]] {
         let created = try await database.reconcileRemoteChanges(rootID: rootID, courseIDs: prepared.readCourseIDs, desired: prepared.changes)
         var moved = prepared.moved
@@ -328,7 +328,7 @@ public actor SyncCoordinator {
                         } else if let reupload {
                             destination = try await freeDownloadPath(preferred, reserving: &reservedPaths)
                             if reupload.isModified {
-                                // The new copy is downloaded; the user's edited copy waits in Conflicts.
+                                // The new copy is downloaded; the user's edited copy waits under To resolve in Activity.
                                 changes.append(RemoteChange(rootID: rootID, courseID: file.courseID, remoteID: reupload.ghost.remoteID, kind: .reuploaded, relativePath: reupload.ghost.relativePath, targetPath: destination, newRemoteID: file.id, localSHA256: reupload.localSHA256, isLocallyModified: true))
                             } else if let adopted = try await adoptReuploadAtFreePath(file, ghost: reupload.ghost, snapshot: reupload.snapshot, preferred: preferred, destination: &destination, reserving: &reservedPaths) {
                                 currentBaselines.removeValue(forKey: reupload.ghost.remoteID)
@@ -374,7 +374,7 @@ public actor SyncCoordinator {
     ///   place is taken by a file that is moving away too, the moves are ordered, and files that
     ///   swapped places are exchanged in one atomic rename. When it is taken by any other file, it
     ///   arrives with a number, as a download would (`Slide (1).pdf`).
-    /// - A file edited since stays where it is and gets an entry in Conflicts; nothing is recorded,
+    /// - A file edited since stays where it is and gets an entry under To resolve in Activity; nothing is recorded,
     ///   so every sync re-checks the move and the entry closes by itself if Moodle moves it back.
     /// - A file with an open conflict or an unfinished download is skipped, so it follows the move
     ///   once that is settled.

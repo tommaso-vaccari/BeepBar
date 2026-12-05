@@ -608,8 +608,14 @@ private let temporaryVolumeIgnoresCase: Bool = {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         _ = try await fixture.synchronize()
+        // Downloads are hashed by the downloader while it receives them (#250), so the first run
+        // no longer moves `hashCount`. Prove the counter is live instead: inspecting one installed
+        // file must hash it. Then the second run must add nothing on top of that.
+        let baseline = try #require(await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 0)))
+        let hashesBeforeProbe = await fixture.coordinator.fileStore.hashCount
+        _ = try await fixture.coordinator.fileStore.inspect(baseline.relativePath)
         let hashesAfterFirstRun = await fixture.coordinator.fileStore.hashCount
-        #expect(hashesAfterFirstRun > 0)
+        #expect(hashesAfterFirstRun > hashesBeforeProbe)
 
         let second = try await fixture.synchronize()
 
@@ -722,8 +728,12 @@ private let temporaryVolumeIgnoresCase: Bool = {
         let summary = try await fixture.coordinator.synchronize(targets: [fixture.targets[0]], token: "test-token", mode: .manual, networkAccess: .unrestricted) { update in recorder.append(update) }
         let progress = recorder.values
         #expect(fixture.upstream.maximumActiveDownloads == 3)
-        #expect(progress.count == 100)
-        #expect(progress.enumerated().allSatisfy { $0.element.completed == $0.offset + 1 })
+        // Byte samples can repeat the current file count. Every file still advances it in order.
+        var completedCounts: [Int] = []
+        for update in progress where completedCounts.last != update.completed {
+            completedCounts.append(update.completed)
+        }
+        #expect(completedCounts.drop(while: { $0 == 0 }).elementsEqual(1...100))
         #expect(progress.allSatisfy { $0.perCourse.isEmpty })
         #expect(progress.last?.completed == progress.last?.total)
         #expect(summary.perCourse.count == 1)
@@ -2151,12 +2161,10 @@ private final class Fixture: @unchecked Sendable {
             trashDirectory = trash
             try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
             database = try SyncDatabase(url: supportDirectory.appending(path: "state.sqlite"))
-            FixtureURLProtocol.upstream = upstream
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.protocolClasses = [FixtureURLProtocol.self]
-            let session = URLSession(configuration: configuration)
-            let client = WeBeepAPIClient(policy: policy, session: session)
-            let downloader = RemoteDownloader(session: session, policy: policy)
+            SyncFixtureProtocol.upstream = upstream
+            let session = FixtureHTTPTransport(SyncFixtureProtocol.self)
+            let client = WeBeepAPIClient(policy: policy, transport: session)
+            let downloader = RemoteDownloader(transport: session, policy: policy)
             let syncRoot = root
             fileStore = try FileStore(root: root, beforeMove: { source, destination in
                 try beforeMove?(syncRoot, source, destination)
@@ -2399,15 +2407,13 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     }
 }
 
-private final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
+private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var upstream: MutableFixtureUpstream!
     private var workItem: DispatchWorkItem?
     private let completionLock = NSLock()
     private var isDownload = false
     private var downloadFinished = false
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let (response, data, delay, isDownload) = Self.upstream.response(for: request)

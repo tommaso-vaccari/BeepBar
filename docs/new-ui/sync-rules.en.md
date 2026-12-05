@@ -1,6 +1,6 @@
 # New sync rules for the new UI (wave 5, #348)
 
-**Status: approved by the owner on 4 Dec 2026. Sections 1 and 2 are implemented in the Core (no UI yet); section 3 is not implemented.** This document specifies the three sync rules the mockup introduces ([plan](../new-ui-plan.md) §3–§4, boards `AppCourseRename`, `AppCourseCtx`, `AppCourseTrash`, `AppCourseExcluded`, `AppSheetOrganize`, `AppOrganize2–4`, `AppCourseOrganized`):
+**Status: approved by the owner on 4 Dec 2026. Sections 1–3 implemented in the Core (no UI yet).** This document specifies the three sync rules the mockup introduces ([plan](../new-ui-plan.md) §3–§4, boards `AppCourseRename`, `AppCourseCtx`, `AppCourseTrash`, `AppCourseExcluded`, `AppSheetOrganize`, `AppOrganize2–4`, `AppCourseOrganized`):
 
 1. **Tracked rename and move**: a file you rename or move keeps being synced instead of being downloaded again.
 2. **Trash = excluded**: a file you move to the Trash from BeepBar is never downloaded again, with Undo (⌘Z) and «Scarica di nuovo».

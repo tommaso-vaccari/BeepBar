@@ -1,13 +1,16 @@
 import Foundation
 
 /// Completes a change of layout from its journal (sync rules §3.2), the same way a module move
-/// is completed: each file still at its old place, with the identity it had, moves; a file
+/// is completed: each file still at its old place, with the identity it had, moves (and must
+/// still have its journaled contents when the edited-file toggle was off); a file
 /// already at its new place is done; anything else stops the move without touching a file.
 enum LayoutMoveRecovery {
     /// Returns `false`, having committed nothing, when a file is neither where it was nor where
-    /// it goes; `abandon` then settles the baselines from the disk.
+    /// it goes, or a toggle-off file was edited; `abandon` settles baselines from the disk.
     /// `progress` gets (files settled, files to settle) after each one (the Organize sheet's bar).
-    static func recover(_ move: PendingLayoutMove, database: SyncDatabase, fileStore: FileStore, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> Bool {
+    static func recover(_ move: PendingLayoutMove, database: SyncDatabase, fileStore: FileStore, progress: (@Sendable (Int, Int) -> Void)? = nil, interruption: (@Sendable (JournalStep) throws -> Void)? = nil) async throws -> Bool {
+        // Never allow an in-memory plan to move files without durable crash protection.
+        guard try await database.pendingLayoutMoves(rootID: move.rootID).contains(where: { $0.id == move.id }) else { throw ModulePathMigrationError.pendingRecovery }
         let total = move.files.filter { $0.oldPath != $0.newPath }.count
         var settled = 0
         for file in move.files where file.oldPath != file.newPath {
@@ -22,8 +25,14 @@ enum LayoutMoveRecovery {
                 let identity = DirectoryIdentity(device: expected.device, inode: expected.inode)
                 switch (source, destination) {
                 case (identity, nil):
-                    // Contents are not compared: the file may be edited, and is moved as it is.
-                    try await fileStore.moveRegularFilePreservingCurrentContents(from: file.oldPath, to: file.newPath, expected: expected)
+                    if file.requiresUnchangedContents {
+                        // One anchored contents check at the point of action (#364). A later
+                        // edit stops the batch; abandonment follows every file already moved.
+                        do { try await fileStore.moveRegularFile(from: file.oldPath, to: file.newPath, expected: expected) }
+                        catch FileStoreError.localChanged { return false }
+                    } else {
+                        try await fileStore.moveRegularFilePreservingCurrentContents(from: file.oldPath, to: file.newPath, expected: expected)
+                    }
                     guard try await fileStore.regularFileIdentity(file.newPath) == identity else { return false }
                 case (nil, identity):
                     break
@@ -34,6 +43,8 @@ enum LayoutMoveRecovery {
             settled += 1
             progress?(settled, total)
         }
+        // The entire batch can be on disk while the journal is still pending.
+        try interruption?(.filesystemChanged)
         try await database.commitLayoutMove(move)
         // Old folders left empty go; never the course folder, never a folder with something in it.
         for file in move.files where file.oldPath != file.newPath {

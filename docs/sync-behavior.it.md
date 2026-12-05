@@ -192,6 +192,7 @@ Se il download della copia nuova non è riuscito, riprova la sincronizzazione pr
 
 - Le modifiche alle regole con cui BeepBar costruisce i percorsi in una nuova versione dell'app.
 - La rinomina della cartella di un corso e le regole di "Organizza cartelle" (sezione 5).
+- **[PR #364]** In un corso organizzato «Per settimana», Moodle che sposta una sezione o un modulo, o la data di un file che cambia su Moodle (sezione 5.1).
 - Il primo sync dopo l'aggiornamento: BeepBar registra dove si trova ogni file e segue solo gli spostamenti successivi. I file già in una cartella vecchia restano dove sono; raggiungono gli altri file del loro modulo solo se su Moodle quel modulo viene spostato di nuovo.
 
 Al primo sync dopo l'aggiornamento, i file che il professore aveva rimosso da Moodle prima dell'aggiornamento, e che sono ancora sul Mac, compaiono tutti insieme sotto Da risolvere in Attività **[non rilasciato]** come rimossi: non viene cancellato niente, e scegli tu file per file. I file seguiti da versioni molto vecchie di BeepBar, che non registravano il corso, non vengono mai segnalati come rimossi.
@@ -205,6 +206,48 @@ Al primo sync dopo l'aggiornamento, i file che il professore aveva rimosso da Mo
 | "Ripristina layout Moodle" | Riporta i file del modulo nella struttura di Moodle, con la stessa anteprima |
 
 **[non rilasciato]** Un’anteprima di «Organizza cartelle» appartiene all’account e alla cartella di sincronizzazione con cui è stata creata. Se uno dei due cambia prima dell’avvio dello spostamento, nessun file viene spostato e devi riaprire «Organizza cartelle». Una volta ammesso lo spostamento, la disconnessione, un nuovo accesso e il cambio di università o cartella di sincronizzazione devono attendere che finisca: queste azioni vengono rifiutate durante lo spostamento, come durante la sincronizzazione. La pulizia delle credenziali in background attende la fine dello spostamento. Se viene interrotto, lo spostamento viene recuperato dal suo registro. Se Moodle cambia il piano prima della conferma, BeepBar rilegge i contenuti attuali del corso e mostra una nuova anteprima; devi confermarla prima che venga spostato qualsiasi file.
+
+### 5.1 Le tre disposizioni **[PR #364]**
+
+Ogni corso ha una disposizione, scelta con «Organizza»:
+
+- **«Come su WeBeep»** (quella predefinita, e quella di ogni corso dopo l'aggiornamento): le sezioni e i moduli di Moodle, comprese le cartelle dei moduli di "Organizza cartelle".
+- **«Per modulo»**: le cartelle per modulo di Moodle di "Organizza cartelle"; sul disco è la stessa disposizione di «Come su WeBeep».
+- **«Per settimana»**: una cartella per ogni settimana in cui il professore ha pubblicato i file.
+
+**A quale settimana appartiene un file.** La data è il giorno in cui il professore ha pubblicato il file su Moodle. Se Moodle non la fornisce (assente, zero, nel futuro o prima del 2000), conta la data di ultima modifica che Moodle indica quando il file riceve la sua settimana; se manca anche quella, il giorno in cui la riceve (per il materiale nuovo, il giorno in cui BeepBar lo vede la prima volta). La settimana va da lunedì a domenica, nel fuso orario del Mac. Quando un file ha una settimana, BeepBar la salva e non la cambia più: un aggiornamento successivo, una nuova data su Moodle, un cambio di fuso orario o di lingua e un aggiornamento dell'app non spostano niente. La cartella di una settimana prende il nome dal suo lunedì, con la data per prima così che il Finder elenchi le settimane in ordine: «2025-10-06 · Settimana del 6 ott» (in inglese, "2025-10-06 · Week of 6 Oct"). Il nome si decide una volta sola, nella lingua dell'app in quel momento. Dentro una settimana, una risorsa con un solo file sta direttamente nella cartella della settimana; i file di una cartella di Moodle stanno in una sottocartella con il nome del modulo, con i loro sotto-percorsi. Un nome già preso riceve un numero. Le sezioni d'esame e generali vanno per settimana come il resto.
+
+**Organizzare un corso** (scegliere una disposizione):
+
+| Situazione | Cosa succede |
+|---|---|
+| Anteprima | Elenca i file seguiti che cambierebbero cartella, su tutti i file seguiti del corso. Se cinque o più file cadono in una o due settimane (un corso caricato tutto insieme), dice che le date su WeBeep non distinguono le settimane di questo corso |
+| Un file con il *nome tuo* | Si sposta con la disposizione e mantiene il tuo nome, anche se rinominato nel Finder prima della prossima sincronizzazione |
+| Un file nel *posto tuo* | Resta dove l'hai messo |
+| I tuoi file (non seguiti) e le cartelle che hai creato | Mai spostati |
+| Un file modificato | Spostato, mai sovrascritto, solo con «Sposta anche i file con le tue note» attivo (attivo di default); se è disattivato resta dov'è |
+| Un file con un conflitto aperto, una voce sotto Da risolvere o un download non finito | Resta dov'è ed è elencato nell'anteprima; organizzare di nuovo più tardi lo sposta |
+| Una destinazione occupata da un file che BeepBar non segue | Blocca l'operazione e dice quale percorso; non si sposta niente |
+| Moodle o il disco sono cambiati dopo l'anteprima | Non si sposta niente; l'anteprima va rifatta |
+| Spostamento | Una sincronizzazione aspetta che finisca. Ogni spostamento è nel giornale: se BeepBar si interrompe, il riavvio o la sincronizzazione successiva lo completa, come per "Organizza cartelle". **[non rilasciato]** Il recupero conserva la scelta sui file modificati: con l’interruttore disattivato, un file modificato dopo l’interruzione resta dov’è; l’organizzazione interrotta si ferma e il corso mantiene la disposizione precedente. I file già spostati restano seguiti, con tutte le modifiche intatte |
+| Cartelle vecchie rimaste vuote | Rimosse; mai la cartella del corso, mai una cartella con qualcosa dentro |
+| Tornare a una disposizione precedente | È una nuova organizzazione con le stesse regole, non un annullamento: i file che hai modificato o spostato nel frattempo seguono le righe sopra |
+| Cartelle dei moduli di "Organizza cartelle" | Ignorate mentre «Per settimana» è attiva e conservate; tornano a valere con «Come su WeBeep» |
+
+**Dopo aver scelto «Per settimana»**:
+
+| Evento | Cosa fa BeepBar |
+|---|---|
+| Materiale nuovo | Lo scarica direttamente nella cartella della sua settimana; "Nuovi" |
+| Aggiornamento | Al suo posto, con le regole di sempre (sezioni 1 e 3) |
+| Moodle sposta la sezione o il modulo | Non si sposta niente: la cartella non dipende da questo. La nuova posizione viene registrata, così «Come su WeBeep» usa la struttura attuale di Moodle |
+| Moodle rinomina una risorsa con un solo file | Il nome locale segue, nella stessa settimana, a meno che il file abbia il *nome tuo* |
+| Caricato di nuovo con lo stesso contenuto (4.2) | Resta dov'è la tua copia, anche se la data della nuova copia cade in un'altra settimana |
+| Rimosso da Moodle | Come in 4.3 |
+| Rinomini la cartella di una settimana nel Finder | Riconosciuta se la vecchia cartella non esiste più e tutti i suoi file seguiti sono sotto il nuovo nome: i suoi file restano seguiti lì e anche i file nuovi di quella settimana vanno lì. Spostare i file lasciando la vecchia cartella è una scelta del *posto tuo* e non rinomina la settimana |
+| Rinomini la cartella del corso | Come oggi: la disposizione è relativa alla cartella del corso |
+
+Una versione precedente di BeepBar continua a seguire i file nelle cartelle delle settimane; i file nuovi che scarica vanno nella struttura di Moodle, e restano lì quando torna questa versione.
 
 ## 6. Corsi, rete e sync automatico
 

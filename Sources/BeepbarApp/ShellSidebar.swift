@@ -871,6 +871,8 @@ private struct SidebarPageRow: View {
 /// writing literals, and `DesignCSSParityTests` parses `docs/new-ui/design/app.css` and fails when
 /// any of them drifts from the design (owner request, #337). Change the CSS first, then here.
 nonisolated enum ShellMetrics {
+    /// `.tbar` is 60 pt; the system toolbar is 52 (`ConfigurationWindowController.toolbarHeight`).
+    static let toolbarExtra: CGFloat = 8
     // `.win`
     static let windowWidth: CGFloat = 1280
     static let windowHeight: CGFloat = 820

@@ -116,3 +116,40 @@ Independent read-only review of this language follow-up found no P0, P1 or P2 fi
 The follow-up has not been built or tested; broader slice review and executable/visual
 verification remain pending. No runtime or screenshot fidelity result is claimed. Full gate remains the orchestrator's
 pre-push responsibility on the eventual final commit.
+
+
+## Fidelity pass — 5 December 2026 (epic #335)
+
+Branch `feature/new-ui-integration-merge`, base `794440d`. Board on the left, app on the right. The app side comes from the isolated harness, with synthetic values only.
+
+| Image | Board | Harness flags |
+|---|---|---|
+| `AppOnboarding1.webp` | AppOnboarding1 | `--ui-preview --shell-preview --page=onboarding1` |
+| `AppOnboarding2.webp` | AppOnboarding2 | `--page=onboarding2` |
+| `AppOnboarding3.webp` | AppOnboarding3 | `--page=onboarding3` |
+| `AppOnboardingDark.webp` | AppOnboardingDark | `--page=onboardingDark` |
+| `HostStep2SwitchToIT.webp` | AppOnboarding2 | `--page=onboarding-host --onboarding-step=2 --switch-language=it` |
+| `HostStep3SwitchToEN.webp` | AppOnboarding3 | `--page=onboarding-host --onboarding-step=3 --switch-language=en` |
+
+`--page=onboarding-host` opens the real onboarding in the real `ConfigurationWindowController` window, on the isolated preview controller. `--switch-language` changes the language 3 s after opening, as the EN/IT segment does.
+
+**Language switch.** In the real host, step 2 stays on step 2 after the switch to Italian, and step 3 stays on step 3 after the switch to English (#346 review P1).
+
+**Fixed in this pass:**
+
+- **Window height.** The sample window is now exactly 640 × 560 pt (`safeAreaRegions = []`). Before, a title-bar inset made it 592 pt, with an empty strip under the footer.
+- **Line heights.** Titles, card titles and subtitles follow the CSS `.mac` 1.35 line height, and the description follows `.obb p` 1.5 (19.5 pt pitch), through the shared `cssLineHeight`. Cards and text now sit at the board's offsets, within 2 pt.
+- **Brand tile.** It draws the prototype's outlined graduation-cap SVG (24-unit box, 1.8 stroke) instead of the filled SF Symbol. The menu-bar panel's small tile uses the same SVG on its board, so it shares the shape.
+- **Status discs.** The connected and not-yet-connected rows use the board's 24 pt disc with the check or ring glyph. The recordings row's play disc does the same.
+- **Folders.** The step 2 hero folder uses the `.fold` colour-mix of #0a7aff (70% with white in light, 75% with black in dark) and has a 2 pt-radius tab. The folder row icon is grey, as on the board.
+- **Account row title.** It reads «WeBeep» for Polimi, as on the board; Padova areas keep «Accedi a <area>». This is a text change, so it needs owner confirmation.
+
+**Remaining differences (not changed, would alter behaviour or remove a feature):**
+
+- **Footer.** The extra footer row (Informativa privacy, Come funziona, EN/IT) stays; it was required for parity with today's onboarding.
+- **Window shape.** In production, onboarding is a 640 × 560 card centred inside the large configuration window, with a «BeepBar» title and the traffic lights outside the card. The board shows a dedicated 640 × 560 window. Changing that changes window behaviour, so it is the owner's decision. The host images show this.
+- **Typeface.** The boards were rendered in Inter and the app uses SF, so some lines wrap differently (for example the recordings subtitle).
+- **Brand tile streak.** The tile's specular streak is one frame of an animation on the board and is not reproduced, so no timer is added.
+- **Second university choice.** Its subtitle is the Padova one, by the owner's decision of 4 December 2026.
+- **Traffic lights.** The native traffic lights sit at the system position, about 4 pt from where the board draws them.
+- **Sample account.** It is «Studente di esempio»; the board shows a real-looking name.

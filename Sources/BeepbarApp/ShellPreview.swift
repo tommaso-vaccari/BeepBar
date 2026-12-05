@@ -8,7 +8,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --shell-preview [--gallery-scheme=dark]
 //       [--sync-state=ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup]
-//       [--page=home|watchlist|news|course|unsynced|onboarding-host] [--course=101..107 (with --page=course)] [--unsync[=104]] [--organize=1..4] [--materials-state=normal|quicklook|rename|context|trash|new|mine|excluded|empty] [--context-menu-at=x,y [--menu-snapshot=path.png]] [--language=it|en] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
+//       [--page=home|watchlist|news|course|unsynced|lecture|lecture-window|player|onboarding-host] [--course=101..107 (with --page=course)] [--unsync[=104]] [--organize=1..4] [--materials-state=normal|quicklook|rename|context|trash|new|mine|excluded|empty] [--context-menu-at=x,y [--menu-snapshot=path.png]] [--language=it|en] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
 //
 // Each window prints `shell-preview-window <number>` on stderr for `screencapture -l`.
 
@@ -101,6 +101,7 @@ import BeepbarCore
         case "news": .news
         case "course": .course(value("course").flatMap(Int64.init) ?? 101)
         case "unsynced": .unsynced
+        case "lecture": .lecture(LectureSample.route)
         default: .home
         }
         // The Watchlist page and the «Aggiungi» sheet draw the prototype's lessons (`WatchlistSample`).

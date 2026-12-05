@@ -137,6 +137,13 @@ struct BeepbarShellView: View {
     }
 
     private var courseName: String? {
+        // A lecture's title is «NAML › Lezione 15» (AppLecture), from the lesson's own «Lezione N · …».
+        if case .lecture(let route) = shownPage {
+            guard let id = route.courseID, let course = authentication.courses.first(where: { $0.id == id }) else { return nil }
+            let abbreviation = CourseAbbreviation.make(course.displayName)
+            guard let head = route.recording.title.components(separatedBy: " · ").first, head != route.recording.title else { return abbreviation }
+            return "\(abbreviation) › \(head)"
+        }
         guard case .course(let id) = shownPage else { return nil }
         return authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) }
     }
@@ -177,11 +184,21 @@ struct BeepbarShellView: View {
         case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id, compactLayout: compactCourseLayout)
         case .unsynced: UnsyncedScreen(authentication: authentication, open: open)
         case .lecture(let route):
-            LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
-                          open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
-                          video: { LectureNativePlayerLink(player: recordings.lecturePlayer, recordingID: route.recording.id) },
-                          materials: { EmptyView() })
+            #if DEBUG
+            if LectureSample.shellMode {
+                LectureSampleView(dark: ProcessInfo.processInfo.arguments.contains("--gallery-scheme=dark"), fullscreen: false)
+            } else { liveLecture(route) }
+            #else
+            liveLecture(route)
+            #endif
         }
+    }
+
+    @ViewBuilder private func liveLecture(_ route: LectureRoute) -> some View {
+        LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
+                      open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
+                      video: { LectureNativePlayerLink(player: recordings.lecturePlayer, recordingID: route.recording.id) },
+                      materials: { EmptyView() })
     }
 
     /// Row actions enter the shell before starting today's playback flow. Neither the route
@@ -208,6 +225,7 @@ struct BeepbarShellView: View {
         // The title is the course's short name, the subtitle its full name (the board's).
         case .course(let id):
             return authentication.courses.first { $0.id == id }?.displayName ?? ""
+        case .lecture(let route): return LectureModel.day(route.recording.recordedAt)
         default: return ""
         }
     }

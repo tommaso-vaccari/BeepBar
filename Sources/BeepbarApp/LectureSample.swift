@@ -27,11 +27,21 @@ import BeepbarCore
 
     private static var previewWindow: NSWindow?
 
+    /// `--page=lecture` inside the real shell (sidebar, toolbar), as AppLecture draws it: the shell's
+    /// lecture page shows `LectureSampleView` instead of reaching for the recordings controller.
+    static var shellMode: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("--ui-preview") && arguments.contains("--shell-preview") && arguments.contains("--page=lecture")
+    }
+
+    /// The route the shell opens in `shellMode`: lesson 15 of NAML.
+    static var route: LectureRoute { LectureRoute(recording: lessons[0], courseID: 101) }
+
     /// Isolated --page=lecture|player dispatch for ShellPreview.start to call before its
     /// standard page switch. All inputs are synthetic and --ui-preview is mandatory.
     @discardableResult static func startPreviewIfRequested(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
         guard arguments.contains("--ui-preview"), arguments.contains("--shell-preview"),
-              let page = arguments.first(where: { $0 == "--page=lecture" || $0 == "--page=player" }) else { return false }
+              let page = arguments.first(where: { $0 == "--page=lecture-window" || $0 == "--page=player" }) else { return false }
         let fullscreen = page == "--page=player"
         let dark = arguments.contains("--gallery-scheme=dark")
         let size = fullscreen ? NSSize(width: 1440, height: 900) : NSSize(width: 1020, height: 736)
@@ -53,7 +63,7 @@ import BeepbarCore
 
 /// The isolated harness entry. Orchestrator can host board() for --page=lecture / player.
 /// State changes are in memory so marking and Watchlist can be checked without an account.
-private struct LectureSampleView: View {
+struct LectureSampleView: View {
     let dark: Bool
     let fullscreen: Bool
     @StateObject private var progress = RecordingsWatchProgressModel()

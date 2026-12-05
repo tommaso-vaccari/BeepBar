@@ -4,7 +4,7 @@ import BeepbarCore
 struct ModuleDestinationsSheet: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     let course: RemoteCourseSummary
-    @Environment(\.dismiss) private var dismiss
+    private let dismiss = SheetDismiss()
     @State private var rows: [ModulePathRuleRow] = []
     @State private var isLoading = true
     @State private var isWorking = false
@@ -42,18 +42,14 @@ struct ModuleDestinationsSheet: View {
         .task { await reload() }
         .animation(BeepbarStyle.snappy, value: preview?.moduleID)
         .animation(BeepbarStyle.snappy, value: editingModuleID)
-        .confirmationDialog(tr("Spostare i file del modulo?", "Move the module's files?"), isPresented: $showApplyConfirmation, titleVisibility: .visible) {
-            Button(tr("Conferma spostamento", "Confirm move")) { applyPreview() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("I file modificati localmente vengono spostati senza essere sovrascritti. Le destinazioni occupate bloccano l’operazione.", "Locally modified files are moved without being overwritten. Occupied destinations block the operation."))
-        }
-        .confirmationDialog(tr("Eliminare questa regola?", "Remove this rule?"), isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
-            Button(tr("Elimina regola", "Remove rule"), role: .destructive) { deleteRule() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) { ruleToDelete = nil }
-        } message: {
-            Text(tr("I file locali non verranno spostati né eliminati.", "Local files won't be moved or deleted."))
-        }
+        .overlayAlert(isPresented: $showApplyConfirmation,
+                      title: tr("Spostare i file del modulo?", "Move the module's files?"),
+                      message: tr("I file modificati localmente vengono spostati senza essere sovrascritti. Le destinazioni occupate bloccano l’operazione.", "Locally modified files are moved without being overwritten. Occupied destinations block the operation."),
+                      confirmTitle: tr("Conferma spostamento", "Confirm move")) { applyPreview() }
+        .overlayAlert(isPresented: $showDeleteConfirmation,
+                      title: tr("Eliminare questa regola?", "Remove this rule?"),
+                      message: tr("I file locali non verranno spostati né eliminati.", "Local files won't be moved or deleted."),
+                      symbol: "trash", confirmTitle: tr("Elimina regola", "Remove rule"), destructive: true) { deleteRule() } cancel: { ruleToDelete = nil }
     }
 
     private var header: some View {

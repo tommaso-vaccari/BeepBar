@@ -288,23 +288,35 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
                     let overlay = presented[index]
                     switch overlay.kind {
                     case .quickLook:
-                        overlay.content(proxy.size)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        EmptyView()
                     case .context:
                         if let anchor = overlay.anchor {
                             let origin = Self.menuOrigin(row: proxy[anchor], page: proxy.size, height: overlay.menuHeight, rowOffset: overlay.menuRowOffset)
                             overlay.content(proxy.size).frame(width: ComponentMetrics.menu.width)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .menuEntrance()
                                 .offset(x: origin.x, y: origin.y)
                         }
                     case .trash:
-                        overlay.content(proxy.size)
+                        EmptyView()
+                    }
+                }
+                // Quick Look and the toast outlive their state for their exit (`ql-out`, `toast-out`):
+                // each has one slot that keeps the last content while it plays.
+                let quickLook = presented.first { $0.kind == .quickLook }
+                HeldPresence(isPresented: quickLook != nil, exitDuration: 0.16) {
+                    if let quickLook { quickLook.content(proxy.size).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                } held: { view, shown in view.modifier(QuickLookMotion(shown: shown)) }
+                let trash = presented.first { $0.kind == .trash }
+                HeldPresence(isPresented: trash != nil, exitDuration: OverlayToast.exitDuration) {
+                    if let trash {
+                        trash.content(proxy.size)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, ComponentMetrics.header.horizontal)
                             .padding(.bottom, Self.trashBottomInset)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     }
-                }
+                } held: { view, shown in view.toastMotion(isShown: shown) }
             }
         }
     }

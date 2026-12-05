@@ -149,11 +149,18 @@ struct SettingsScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         .background { ShellWindowBackground(reportingSizeTo: windowSize) }
         .environment(\.shellWindowSize, windowSize)
-        .overlay { if showForgetConfirmation { forgetConfirmation } }
+        .overlayAlert(isPresented: $showForgetConfirmation,
+                      title: tr("Dimenticare i dati di studio?", "Forget study data?"),
+                      message: tr("Elimina watchlist, lezioni aggiunte con link, stato di visione e posizioni di ripresa di questo account e chiude la lezione in riproduzione. I materiali scaricati restano sul Mac.",
+                                  "Deletes this account’s watchlist, lessons added by link, viewing state and resume positions, and closes the playing lecture. Downloaded materials stay on your Mac."),
+                      symbol: "trash", confirmTitle: tr("Dimentica i dati di studio", "Forget study data"), destructive: true) {
+            authentication.recordings.forgetStudyData()
+        }
         .onChange(of: model.showForget, initial: true) { _, on in if on { showForgetConfirmation = true; model.showForget = false } }
         .navigationTitle(model.tab.title)
-        .sheet(isPresented: $showPrivacy) { PrivacyNoticeView() }
+        .overlaySheet(isPresented: $showPrivacy, top: nil, glass: true) { PrivacyNoticeView() }
         .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
+        .modifier(DropdownHost())
         // On the root, not on one row: modifiers on a row can run once per row.
         .task {
             await launchAtLogin.refresh()
@@ -187,6 +194,8 @@ struct SettingsScreen: View {
             case .advanced: advanced
             }
         }
+        // A new tab rebuilds its groups so they rise in again.
+        .id(model.tab)
         .padding(.top, ComponentMetrics.settingsBody.top).padding(.horizontal, ComponentMetrics.settingsBody.horizontal)
         .padding(.bottom, ComponentMetrics.settingsBody.bottom)
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -463,26 +472,6 @@ struct SettingsScreen: View {
                     .accessibilityIdentifier(SettingsFeature.signIn.rawValue)
             }
         }.accessibilityIdentifier(SettingsFeature.accountStatus.rawValue)
-    }
-
-    /// The «Dimenticare i dati di studio?» alert over the tab (`.alert`), with today's message and
-    /// the same `forgetStudyData()` call.
-    private var forgetConfirmation: some View {
-        ZStack {
-            SheetScrim().onTapGesture { showForgetConfirmation = false }
-            ComponentAlert(title: tr("Dimenticare i dati di studio?", "Forget study data?"),
-                           message: tr("Elimina watchlist, lezioni aggiunte con link, stato di visione e posizioni di ripresa di questo account e chiude la lezione in riproduzione. I materiali scaricati restano sul Mac.",
-                                       "Deletes this account’s watchlist, lessons added by link, viewing state and resume positions, and closes the playing lecture. Downloaded materials stay on your Mac.")) {
-                Image(systemName: "trash").font(.system(size: 18)).foregroundStyle(BeepbarStyle.Tokens.badInk.color)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(BeepbarStyle.Tokens.badBackground.color)
-            } actions: {
-                ComponentButton(title: tr("Annulla", "Cancel")) { showForgetConfirmation = false }.keyboardShortcut(.cancelAction)
-                ComponentButton(title: tr("Dimentica i dati di studio", "Forget study data"), kind: .destructive) {
-                    authentication.recordings.forgetStudyData()
-                    showForgetConfirmation = false
-                }
-            }.frame(width: 300)
-        }
     }
 
     // MARK: Avanzate

@@ -712,29 +712,42 @@ struct CourseOrganizeOverlay: View {
     var editModuleFolders: (() -> Void)?
     var onClosed: () -> Void = {}
 
+    /// +1 going forward through the steps, -1 going back: the new step slides in from that side
+    /// (`.sheet.org.fwd/.bwd`, `step-in` .3 s ease, 16 pt).
+    @State private var direction: CGFloat = 1
+    @State private var closing = false
+
+    /// The sheet is mounted through its exit (`sheet-out` .18 s), so the router is told only after it.
     var body: some View {
-        Group {
-            if !flow.inBackground && !flow.closed {
-                ZStack(alignment: .top) {
-                    SheetScrim().onTapGesture { flow.close() }
-                    card.padding(.top, 60)
+        OverlayHost(isPresented: !flow.inBackground && !flow.closed, kind: .sheet, top: 60, dismiss: { flow.close() }) { card }
+            .onChange(of: flow.closed, initial: true) { _, closed in
+                guard closed, !closing else { return }
+                closing = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(260))
+                    onClosed()
                 }
             }
-        }
-        .onChange(of: flow.closed, initial: true) { _, closed in if closed { onClosed() } }
+            .onChange(of: flow.step) { old, new in direction = new.rawValue >= old.rawValue ? 1 : -1 }
     }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: ComponentMetrics.sheet.gap) {
             ComponentSteps(titles: [tr("Scegli", "Choose"), tr("Anteprima", "Preview"), tr("Sposto", "Moving"), tr("Fatto", "Done")],
                            current: flow.step.rawValue)
-            switch flow.step {
-            case .choose: choose
-            case .preview: preview
-            case .moving: moving
-            case .done: done
+            // Everything under the step bar is replaced with a slide-in; the bar itself stays.
+            Group {
+                switch flow.step {
+                case .choose: choose
+                case .preview: preview
+                case .moving: moving
+                case .done: done
+                }
             }
+            .id(flow.step)
+            .transition(.asymmetric(insertion: .offset(x: 16 * direction).combined(with: .opacity), removal: .identity))
         }
+        .animation(OverlayCurve.ease(0.3), value: flow.step)
         .padding(ComponentMetrics.sheet.padding)
         .frame(width: 640, alignment: .leading)
         .componentGlass(ComponentMetrics.sheet.radius, menu: true)
@@ -842,8 +855,7 @@ struct CourseOrganizeOverlay: View {
 
     @ViewBuilder private var done: some View {
         VStack(spacing: 10) {
-            Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 44, height: 44).background(BeepbarStyle.Tokens.ok.color, in: Circle())
+            OrganizeDoneMark()
             heading(CourseOrganizeDecisions.doneTitle(layout: flow.current, moved: flow.moved, abbreviation: flow.abbreviation).text)
             paragraph(CourseOrganizeDecisions.doneText(layout: flow.current).text).frame(maxWidth: 440)
         }
@@ -877,16 +889,18 @@ private struct OrganizeTrees: View {
 
     private var trees: some View {
         OrganizeTreeColumns {
-            tree(tr("Adesso", "Now"), before)
+            tree(tr("Adesso", "Now"), before, animated: false)
             Image(systemName: "arrow.right").font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            tree(tr("Dopo", "After"), after)
+            tree(tr("Dopo", "After"), after, animated: true)
         }
     }
 
-    private func tree(_ heading: String, _ groups: [OrganizeTreeGroup]) -> some View {
+    /// `animated` is the «Dopo» column: its folders rise in one after the other (`.ofo`, 35 ms apart) and
+    /// its files appear after 120 ms, those that moved flying in from the left (`.ofl.mv`).
+    private func tree(_ heading: String, _ groups: [OrganizeTreeGroup], animated: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(heading).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.bottom, 4)
-            ForEach(groups) { group in
+            ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                 HStack(spacing: 6) {
                     Image(systemName: "folder").font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     Text(group.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail)
@@ -894,10 +908,14 @@ private struct OrganizeTrees: View {
                     Text(tr("\(group.count) file", englishCount(group.count, "file", "files")))
                         .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }.foregroundStyle(BeepbarStyle.Tokens.label.color)
-                ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in
+                    .modifier(TreeRowMotion(enabled: animated, style: .fadeUp, delay: Double(groupIndex) * 0.035))
+                ForEach(Array(group.lines.enumerated()), id: \.offset) { lineIndex, line in
                     Text(line.title).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
                         .foregroundStyle((line.moved ? BeepbarStyle.Tokens.newInk : BeepbarStyle.Tokens.secondary).color)
                         .padding(.leading, 18)
+                        .modifier(TreeRowMotion(enabled: animated, style: line.moved ? .flyIn : .fadeIn,
+                                                delay: line.moved ? 0.14 + Double(groupIndex + lineIndex) * 0.04 : 0.12,
+                                                duration: line.moved ? 0.42 : 0.26))
                 }
                 if group.more > 0 {
                     Text(tr("+ altri \(group.more)", "+ \(group.more) more")).font(.system(size: 11))
@@ -908,6 +926,17 @@ private struct OrganizeTrees: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// Applies an `AppearMotion` only to the «Dopo» tree.
+private struct TreeRowMotion: ViewModifier {
+    let enabled: Bool
+    let style: AppearMotion.Style
+    let delay: Double
+    var duration: Double = 0.26
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled { content.appearMotion(style, delay: delay, duration: duration) } else { content }
     }
 }
 
@@ -938,6 +967,29 @@ private struct OrganizeTreeColumns: Layout {
     }
 }
 
+/// `.odone .hi.ok`: the green disc pops from scale .4 (`ok-pop` .45 s spring) and its check is drawn
+/// left to right (`chk-draw` .3 s ease, after .12 s). Plays when the step appears.
+private struct OrganizeDoneMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var popped = false
+    @State private var drawn = false
+    var body: some View {
+        Circle().fill(BeepbarStyle.Tokens.ok.color).frame(width: 44, height: 44)
+            .overlay {
+                Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                    .mask(alignment: .leading) {
+                        Rectangle().frame(width: drawn || reduceMotion ? 44 : 0)
+                    }
+            }
+            .scaleEffect(popped || reduceMotion ? 1 : 0.4).opacity(popped || reduceMotion ? 1 : 0)
+            .onAppear {
+                withAnimation(OverlayCurve.spring(0.45)) { popped = true }
+                withAnimation(OverlayCurve.ease(0.3).delay(0.12)) { drawn = true }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
 /// `.hi.ring` at 44 pt: a still arc, the progress bar below says how far the move is.
 private struct OrganizeRing: View {
     var body: some View {
@@ -960,6 +1012,8 @@ private struct OrganizeProgressBar: View {
             Capsule().fill(BeepbarStyle.Tokens.new.color).frame(width: 320 * min(1, max(0, fraction)))
         }
         .frame(width: 320, height: 4)
+        // `.odone .pbar span` fills with `cubic-bezier(.45,0,.2,1)`: each reported step glides.
+        .animation(.timingCurve(0.45, 0, 0.2, 1, duration: 0.4), value: fraction)
         .accessibilityElement().accessibilityLabel(tr("Avanzamento", "Progress"))
         .accessibilityValue("\(Int((min(1, max(0, fraction)) * 100).rounded()))%")
     }
@@ -972,21 +1026,27 @@ struct CourseUnsyncAlert: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     let course: ShellCourseLink
     let dismiss: () -> Void
+    @State private var presented = true
+
+    /// Runs the exit (`alertout`, .16 s) before the router drops the alert.
+    private func close() {
+        presented = false
+        Task { @MainActor in try? await Task.sleep(for: .milliseconds(200)); dismiss() }
+    }
 
     var body: some View {
-        ZStack {
-            SheetScrim().onTapGesture(perform: dismiss)
+        OverlayHost(isPresented: presented, kind: .alert, top: nil, dismiss: close) {
             ComponentAlert(title: tr("Non sincronizzare più \(course.abbreviation)?", "Stop syncing \(course.abbreviation)?"),
                            message: message) {
                 CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, size: 56, cornerRadius: 14)
             } actions: {
                 Button(tr("Non sincronizzare", "Stop syncing")) {
                     if let summary = authentication.courses.first(where: { $0.id == course.id }) { authentication.setCourse(summary, enabled: false) }
-                    dismiss()
+                    close()
                 }
                 .buttonStyle(BeepbarButtonStyle(kind: .primary)).keyboardShortcut(.defaultAction)
                 .disabled(!CourseMenuPolicy.canChangeCourse(authentication))
-                Button(tr("Annulla", "Cancel"), action: dismiss).buttonStyle(BeepbarButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(tr("Annulla", "Cancel"), action: close).buttonStyle(BeepbarButtonStyle()).keyboardShortcut(.cancelAction)
             }
         }
     }
@@ -1006,10 +1066,16 @@ struct CourseRenameSheet: View {
     let dismiss: () -> Void
     @State private var name = ""
     @State private var submitted = false
+    @State private var presented = true
+
+    /// Runs the exit (`sheet-out`, .18 s) before the router drops the sheet.
+    private func close() {
+        presented = false
+        Task { @MainActor in try? await Task.sleep(for: .milliseconds(220)); dismiss() }
+    }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            SheetScrim().onTapGesture(perform: dismiss)
+        OverlayHost(isPresented: presented, kind: .sheet, top: 60, dismiss: close) {
             SheetBase(title: tr("Rinomina la cartella di \(course.abbreviation)", "Rename \(course.abbreviation)'s folder"),
                       message: tr("I file restano sincronizzati: BeepBar sposta la cartella e continua a usarla.", "The files stay synced: BeepBar moves the folder and keeps using it.")) {
                 TextField(tr("Nome della cartella", "Folder name"), text: $name).componentFieldStyle().onSubmit(rename)
@@ -1017,16 +1083,15 @@ struct CourseRenameSheet: View {
                     Text(error).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).foregroundStyle(BeepbarStyle.Tokens.warnInk.color)
                 }
             } actions: {
-                Button(tr("Annulla", "Cancel"), action: dismiss).buttonStyle(BeepbarButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(tr("Annulla", "Cancel"), action: close).buttonStyle(BeepbarButtonStyle()).keyboardShortcut(.cancelAction)
                 Button(tr("Rinomina", "Rename"), action: rename).buttonStyle(BeepbarButtonStyle(kind: .primary)).keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || authentication.renamingCourseID != nil || !CourseMenuPolicy.canChangeCourse(authentication))
             }
-            .padding(.top, 60)
         }
         .onAppear { name = authentication.courseFolders[course.id] ?? course.name }
         // Closes once the rename it started has ended without an error.
         .onChange(of: authentication.renamingCourseID) { _, renaming in
-            if submitted, renaming == nil, authentication.courseRenameErrors[course.id] == nil { dismiss() }
+            if submitted, renaming == nil, authentication.courseRenameErrors[course.id] == nil { close() }
         }
     }
 

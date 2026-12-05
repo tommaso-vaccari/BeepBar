@@ -22,7 +22,7 @@ struct AddWebexCourse: Equatable, Identifiable {
 struct AddWebexSheet: View {
     let courses: [AddWebexCourse]
     let add: (_ link: String, _ title: String, _ course: Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>
-    @Environment(\.dismiss) private var dismiss
+    private let dismiss = SheetDismiss()
     @State private var flow: AddWebexFlow
 
     /// `initialLink` and `initialCourse` are for the harness and previews: the live sheet opens empty.
@@ -89,7 +89,7 @@ struct AddWebexSheet: View {
                 + courses.map { course in ComponentMenu.Item(id: "\(course.id)", title: course.label, checked: flow.course == course.id, action: { flow.course = course.id }) }
         }, label: {
             ComponentPopupLabel(title: courses.first { $0.id == flow.course }?.abbreviation ?? tr("Nessuno", "None"))
-        }).fixedSize()
+        }, trailing: false).fixedSize()
     }
 
     private func submit() {

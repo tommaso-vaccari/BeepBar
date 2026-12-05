@@ -31,7 +31,7 @@ enum PrivacyNotice {
 struct PrivacyNoticeView: View {
     /// Onboarding keeps its identity across language changes; this input refreshes the sheet.
     var language: AppLanguage = .current
-    @Environment(\.dismiss) private var dismiss
+    private let dismiss = SheetDismiss()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -57,12 +57,12 @@ struct SignOutConfirmation: ViewModifier {
     @Binding var isPresented: Bool
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Sign out of the \(authentication.selectedSite.platformName) account?"), isPresented: $isPresented, titleVisibility: .visible) {
-            Button(tr("Disconnetti", "Sign Out"), role: .destructive) { authentication.signOut() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("Il token salvato viene eliminato da questo Mac. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul Mac.", "The saved token is removed from this Mac. The materials folder, sync database and saved study choices remain on this Mac."))
-        }
+        content.overlayAlert(
+            isPresented: $isPresented,
+            title: tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Sign out of the \(authentication.selectedSite.platformName) account?"),
+            message: tr("Il token salvato viene eliminato da questo Mac. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul Mac.", "The saved token is removed from this Mac. The materials folder, sync database and saved study choices remain on this Mac."),
+            symbol: "rectangle.portrait.and.arrow.right",
+            confirmTitle: tr("Disconnetti", "Sign Out"), destructive: true) { authentication.signOut() }
     }
 }
 

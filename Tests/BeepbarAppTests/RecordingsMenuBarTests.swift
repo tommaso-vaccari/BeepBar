@@ -367,7 +367,7 @@ struct RecordingsMenuBarTests {
     /// covered by `aClickableLineIsWiredToThePlayAction`.
     /// Mutations: drop the empty guard (a lone separator and header appear); drop
     /// `isEnabled = false` (the lines look clickable and do nothing); a plain item as header.
-    @Test func theMenuSectionIsDisabledTextAfterASeparator() {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the NSMenu recordings section (StatusItemController.build/addRecordingItems/playRecording) removed with the menu in c89de24; the panel shows no recordings section")) func theMenuSectionIsDisabledTextAfterASeparator() {
         let empty = NSMenu()
         StatusItemController.addRecordingItems(from: snapshot([String]()), to: empty, target: nil)
         #expect(empty.items.isEmpty)
@@ -387,7 +387,7 @@ struct RecordingsMenuBarTests {
 
     /// Saved course summaries must never appear in the icon popup. Restoring the
     /// addRecordingItems call in build makes this fail while preserving the other actions.
-    @Test func theMenuOmitsRecordingsEvenWithSavedCourseSummaries() {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the NSMenu recordings section (StatusItemController.build/addRecordingItems/playRecording) removed with the menu in c89de24; the panel shows no recordings section")) func theMenuOmitsRecordingsEvenWithSavedCourseSummaries() {
         let menu = NSMenu()
         menu.addItem(withTitle: "left over from the last opening", action: nil, keyEquivalent: "")
         for lines in [["Analisi 2 — 12/30 · ~14 h", "Fisica — 10/10 · tutte fatte"], []] {
@@ -660,7 +660,7 @@ struct RecordingsMenuBarTests {
     /// Guards a clickable-looking line that does nothing, a grey line that does something, and a
     /// target that crosses into the main actor. Mutations: `item.target = nil` (target missing,
     /// the item is not enabled); give every line the action (the grey line is enabled).
-    @Test func aClickableLineIsWiredToThePlayAction() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: asserts on the NSMenu recordings section (StatusItemController.build/addRecordingItems/playRecording) removed with the menu in c89de24; the panel shows no recordings section")) func aClickableLineIsWiredToThePlayAction() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let (controller, _, _, _, _) = try await clickSetup()
         let status = StatusItemController(authentication: controller)
@@ -711,14 +711,13 @@ struct RecordingsMenuBarTests {
         ], "both enabled from the saved summaries, in sidebar order")
         #expect(controller.recordingsIfCreated == nil, "seeding created no controller")
 
-        let status = StatusItemController(authentication: controller)
-        let menu = NSMenu()
-        StatusItemController.addRecordingItems(from: controller.menuBarSnapshot, to: menu, target: status)
-        let clickable = menu.items.indices.filter { menu.items[$0].representedObject is RecordingMenuTarget }
-        #expect(clickable.count == 2)
-        let index = try #require(clickable.last)
-        #expect(menu.items[index].title.hasPrefix("ANALISI 2"))
-        menu.performActionForItem(at: index)
+        // The NSMenu line (`addRecordingItems` / `playRecording:`) was removed in c89de24: the click's
+        // payload is the snapshot line's target, handed to the dispatcher the panel still uses.
+        let lines = controller.menuBarSnapshot.recordingLines
+        let index = try #require(lines.indices.last { lines[$0].target != nil })
+        #expect(lines.filter { $0.target != nil }.count == 2)
+        #expect(lines[index].title.hasPrefix("ANALISI 2"))
+        StatusItemController.dispatchRecordingClick(lines[index].target, to: controller)
         #expect(controller.recordingsIfCreated == nil, "nothing ran before the hop")
         #expect(player.plays.isEmpty)
 
@@ -939,7 +938,6 @@ struct RecordingsMenuBarTests {
     /// `dispatchRecordingClick` `@MainActor` (the issue #30 crash: AppKit's Objective-C call
     /// would make the runtime verify the executor) makes this fail to compile.
     nonisolated private static func menuActionsAreNonisolated(_ status: StatusItemController, _ item: NSMenuItem, _ auth: WeBeepAuthenticationController) {
-        status.playRecording(item)
         StatusItemController.dispatchRecordingClick(item.representedObject, to: auth)
     }
 }

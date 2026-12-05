@@ -190,8 +190,8 @@ final class StatusItemController: NSObject {
 
     @MainActor init(authentication: WeBeepAuthenticationController) {
         self.authentication = authentication
-        // The optical cap is wider than a square status item. Reserve its template width
-        // plus the usual horizontal breathing room; never let AppKit shrink the image (#335).
+        // The template uses NSStatusBar.system.thickness for its height and is wider than
+        // a square item. Reserve its full width plus padding and draw at native size (#335).
         statusItem = NSStatusBar.system.statusItem(withLength: MenuBarIcon.size.width + 8)
         panel = MenuPanelController(authentication: authentication)
         super.init()

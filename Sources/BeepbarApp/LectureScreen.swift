@@ -267,15 +267,36 @@ extension EnvironmentValues {
 
 /// The native window remains the video host: moving AVKit into the shell would lose its
 /// window-level key/gesture interception. Explicit access preserves every existing feature.
+/// Until a frame can be shown here, the `.video` box carries the mockup's `.slide` (light
+/// gradient, kicker in the course colour, bold title; `.video .slide` sizes) instead of a bare
+/// button, so the page reads as the board does; a click anywhere on it, like the glass bar's
+/// own button, brings the playing window forward.
 struct LectureNativePlayerLink: View {
     let player: RecordingPlayerController?
     let recordingID: String
+    var abbreviation = ""
+    var title = ""
+    var hueIndex = 1
 
     var body: some View {
-        ComponentButton(title: tr("Apri il player completo", "Open full player"), systemImage: "play.rectangle") {
+        Button {
             guard player?.recordingID == recordingID else { return }
             player?.bringToFront()
-        }.disabled(player?.recordingID != recordingID)
+        } label: {
+            GeometryReader { proxy in
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(abbreviation).font(.system(size: 11, weight: .bold)).tracking(0.88)
+                        .foregroundStyle(CoursePalette.hues[hueIndex].light.color)
+                    Text(title).font(.system(size: 22, weight: .bold)).tracking(-0.22)
+                        .lineLimit(2).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, proxy.size.width * 0.08).padding(.top, proxy.size.height * 0.05)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+                .foregroundStyle(RGBA(hex: 0x1d1d24).color)
+                .background(LinearGradient(colors: [RGBA(hex: 0xfbfbfd).color, RGBA(hex: 0xeef0f6).color], startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+        }.buttonStyle(.plain).disabled(player?.recordingID != recordingID)
+            .accessibilityLabel(tr("Apri il player completo", "Open full player"))
     }
 }
 

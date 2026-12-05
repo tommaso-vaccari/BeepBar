@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import BeepbarCore
 
@@ -15,6 +16,7 @@ import BeepbarCore
     static let shared = SettingsWindowController()
     private var window: NSWindow?
     private let model = SettingsScreenModel()
+    private var tabTitleObservation: AnyCancellable?
 
     /// `--shell-preview` only: the window number to capture.
     var windowNumberForPreview: Int? { window?.windowNumber }
@@ -82,7 +84,10 @@ import BeepbarCore
         window.contentViewController = controller
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
-        window.title = tr("Impostazioni", "Settings")
+        // The board's title is the tab's name («Generali»…). `.navigationTitle` only reaches a
+        // window once it is key, so the title is also set here and follows every tab change.
+        window.title = model.tab.title
+        tabTitleObservation = model.$tab.dropFirst().sink { [weak window] tab in Task { @MainActor in window?.title = tab.title } }
         window.delegate = self
         self.window = window
         center(window)

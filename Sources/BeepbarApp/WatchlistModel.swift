@@ -157,6 +157,8 @@ nonisolated struct WatchlistModel: Equatable {
     /// Every lesson of the Watchlist, whatever the search: the sidebar's «5» and the window subtitle.
     let total: Int
     let empty: WatchlistEmpty?
+    /// Formatted row text belongs to this language-scoped projection, not selection redraws.
+    var rowModels: [String: LessonRowModel] = [:]
 
     /// Lessons drawn (a collapsed group draws none).
     var shown: Int { sections.reduce(0) { $0 + $1.rows.count } }
@@ -186,7 +188,9 @@ nonisolated struct WatchlistModel: Equatable {
         }
         let empty: WatchlistEmpty? = lessons.isEmpty ? .nothingSaved
             : matching.isEmpty ? .noMatches(query: query.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
-        return WatchlistModel(sections: sections, total: lessons.count, empty: empty)
+        var result = WatchlistModel(sections: sections, total: lessons.count, empty: empty)
+        result.rowModels = Dictionary(sections.flatMap(\.rows).map { ($0.id, $0.rowModel) }, uniquingKeysWith: { first, _ in first })
+        return result
     }
 }
 

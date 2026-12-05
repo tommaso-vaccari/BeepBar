@@ -799,11 +799,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
+    let shellGroupsCache = DerivedValueCache<ShellLiveState.GroupInputs, ShellLiveState.Groups>()
+    let shellFilteredGroupsCache = DerivedValueCache<ShellLiveState.FilterInputs, ShellLiveState.Groups>()
+    let courseArtwork = CourseArtworkCache()
+
     @Published private var siteInfo: WeBeepSiteInfo? {
         didSet {
             // Only a controller that already exists can hold another account's session; one
             // created later checks the saved session's owner when it reads it.
             guard siteInfo?.userID != oldValue?.userID else { return }
+            courseArtwork.reset()
             resetCourseMaterials(forgetExclusions: oldValue != nil)
             if let userID = siteInfo?.userID { bindAcceptedMaterialsAccount(userID) }
             if oldValue != nil {
@@ -1816,10 +1821,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// read the client, the account and the token; the request itself is `fetchCourseImage`'s
     /// (bounded, no redirects, image only, token never logged). A picture that arrives after the
     /// account or the site changed is refused: it belongs to the previous identity.
-    private func courseImage(_ url: URL) async throws -> Data {
+    func courseImage(_ url: URL) async throws -> Data {
         let client = apiClient
         let userID = siteInfo?.userID
+        try Task.checkCancellation()
         let token = try await credentialVault.load(.nonInteractive)
+        try Task.checkCancellation()
+        guard apiClient === client, siteInfo?.userID == userID else { throw CancellationError() }
         let data = try await client.fetchCourseImage(url, token: token)
         // The account clause is what `aCoursePictureArrivingAfterAnAccountChangeIsDropped` pins.
         // `apiClient === client` is a defensive duplicate for a site change: `selectSite` swaps
@@ -1999,7 +2007,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         menuBarSnapshot.iconState = MenuBarIconState.state(for: inputs.state)
         menuBarSnapshot.iconLabel = MenuBarIconState.accessibilityLabel(for: inputs.state, percent: percent)
         if isMenuPanelShown || lastMenuPanel == nil {
-            let panel = MenuPanelModel.make(inputs)
+            let panel = makeMenuPanelSnapshot(inputs)
             lastMenuPanel = panel
             if isMenuPanelShown, panel != lastPushedMenuPanel {
                 lastPushedMenuPanel = panel
@@ -2024,6 +2032,44 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// The last panel built (`menuBarSnapshot.panel` keeps it across refreshes made while the
     /// panel is closed) and the last one pushed to the open panel, so an identical publication is
     /// never pushed twice (AGENTS.md principle 4).
+    private var panelCoursesRevision = 0
+    private struct PanelCoursesInputs: Equatable {
+        let revision: Int
+        let summary: SyncSummaryIdentity?
+        let recordings: Bool
+        let colors: Int
+        let language: String
+    }
+    private struct PanelCourses {
+        let courses: [MenuPanelCourseInput]
+        let lessonsToWatch: Int?
+        let failedCourse: String?
+    }
+    private struct PanelCardsInputs: Equatable {
+        let courses: PanelCoursesInputs
+        let state: ShellSyncState
+        let layout: MenuPanelLayout
+        let progress: MenuPanelProgressStyle
+        let undo: Int64?
+        let includesCourses: Bool
+    }
+    private let panelCourseCache = DerivedValueCache<PanelCoursesInputs, PanelCourses>()
+    private let panelCardCache = DerivedValueCache<PanelCardsInputs, (cards: [MenuPanelCard], detail: String)>()
+    private func panelCoursesKey() -> PanelCoursesInputs {
+        .init(revision: panelCoursesRevision, summary: lastSyncSummary.map(SyncSummaryIdentity.init),
+            recordings: menuPanelRecordingsOn, colors: courseColorRevision, language: BeepbarStyle.locale.identifier)
+    }
+
+    /// Progress changes only the panel header; course cards retain their arrays and formatted text.
+    private func makeMenuPanelSnapshot(_ inputs: MenuPanelInputs) -> MenuPanelSnapshot {
+        let projection = panelCardCache.value(for: .init(courses: panelCoursesKey(), state: inputs.state, layout: inputs.layout,
+            progress: inputs.progressStyle, undo: inputs.undoCourseID, includesCourses: !inputs.courses.isEmpty)) { _ in
+            (inputs.courses.map { MenuPanelModel.card($0, inputs: inputs) },
+             MenuPanelModel.sectionDetail(state: inputs.state, courses: inputs.courses))
+        }
+        return MenuPanelModel.make(inputs, cachedCards: projection.cards, cachedDetail: projection.detail)
+    }
+
     private var lastMenuPanel: MenuPanelSnapshot?
     private var lastPushedMenuPanel: MenuPanelSnapshot?
 
@@ -2041,17 +2087,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let summary = lastSyncSummary
         let recordingsOn = menuPanelRecordingsOn
         let source = courses.isEmpty ? lastRunCourses : courses
-        let enabled = source.filter { enabledCourseIDs.contains($0.id) }
-        // Lessons left to watch, only when every synced course's summary is known: a partial
-        // count would let the state claim «tutto visto» too early (`caughtup`).
-        var lessonsToWatch: Int?
-        if recordingsOn {
-            let keys = enabled.compactMap(RecmanCourseKey.init(course:))
-            let known = keys.compactMap { watchSummaries[$0] }
-            if !keys.isEmpty, known.count == keys.count {
-                lessonsToWatch = known.reduce(0) { $0 + max(0, $1.total - $1.done) }
-            }
+        let data = panelCourseCache.value(for: panelCoursesKey()) { _ in
+            makePanelCourses(source: source, summary: summary, recordingsOn: recordingsOn)
         }
+        let lessonsToWatch = data.lessonsToWatch
         let pending = PendingChoicesSection.count(conflicts: conflicts.count, remoteChanges: remoteChanges.count)
         var state = ShellSyncState.resolve(.init(
             syncState: syncState,
@@ -2079,7 +2118,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             pendingChoices: pending,
             progress: state == .syncing ? Self.progressDetail(progress) : nil,
             retryAt: retry.map(time),
-            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(source.map { ($0.id, CourseAbbreviation.make($0.displayName)) }, uniquingKeysWith: { first, _ in first })),
+            failedCourse: data.failedCourse,
             folder: rootURL.map(CoursesTableModel.displayPath(of:))
         ))
         // The panel draws the subtitle, not `line`, which carries this text in the shared
@@ -2107,11 +2146,28 @@ enum MaterialsRunEnd: Equatable, Sendable {
             undoCourseID: menuPanelUndo?.courseID,
             polimiExpiration: recordingsOn && !panelRecordingsNeedsSignIn ? panelPolimiExpiration : nil, now: now)
         guard includeCourses else { return inputs }
+        inputs.courses = data.courses
+        return inputs
+    }
+
+    /// Enrollment parsing, summaries and latest-file lookups run once when those inputs change.
+    private func makePanelCourses(source: [RemoteCourseSummary], summary: SyncCompletionSummary?, recordingsOn: Bool) -> PanelCourses {
+        let enabled = source.filter { enabledCourseIDs.contains($0.id) }
+        // Lessons left to watch, only when every synced course's summary is known: a partial
+        // count would let the state claim «tutto visto» too early (`caughtup`).
+        var lessonsToWatch: Int?
+        if recordingsOn {
+            let keys = enabled.compactMap(RecmanCourseKey.init(course:))
+            let known = keys.compactMap { watchSummaries[$0] }
+            if !keys.isEmpty, known.count == keys.count {
+                lessonsToWatch = known.reduce(0) { $0 + max(0, $1.total - $1.done) }
+            }
+        }
         let perCourse = Dictionary((summary?.perCourse ?? []).map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
-        let links = ShellSidebarModel.groups(courses: source.map { (id: $0.id, name: $0.displayName) }, enabledIDs: enabledCourseIDs).synced
+        let links = ShellSidebarModel.groups(courses: source.map { (id: $0.id, name: $0.displayName) }, enabledIDs: enabledCourseIDs, chosen: chosenCourseHues(for: source.map(\.id))).synced
         let byID = Dictionary(source.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let owner = recordingsOwnerUserID
-        inputs.courses = links.map { link in
+        let courseInputs = links.map { link -> MenuPanelCourseInput in
             let key = recordingsOn ? byID[link.id].flatMap(RecmanCourseKey.init(course:)) : nil
             let watch = key.flatMap { watchSummaries[$0] }
             var target: RecordingMenuTarget?
@@ -2127,7 +2183,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 newFiles: counts?.added ?? 0,
                 latestFileName: counts?.items.last(where: { $0.kind == .added })?.name)
         }
-        return inputs
+        return PanelCourses(courses: courseInputs, lessonsToWatch: lessonsToWatch,
+            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(links.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { first, _ in first })))
     }
 
     /// None of the previous identity's timing, session or Undo may reach the next panel (#347).
@@ -2142,7 +2199,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// current. `MenuPanelController.show` sets `isMenuPanelShown` right after; the build here
     /// includes the cards whatever that flag says.
     func refreshMenuPanel() {
-        let panel = MenuPanelModel.make(menuPanelInputs())
+        let panel = makeMenuPanelSnapshot(menuPanelInputs())
         lastMenuPanel = panel
         lastPushedMenuPanel = panel
         menuBarSnapshot.panel = panel
@@ -2225,6 +2282,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// nothing when no summary is known (every launch without Recordings), since the pure builder
     /// returns before any course.
     private func recordingMenuInputsChanged() {
+        panelCoursesRevision &+= 1
+        courseArtwork.configure(scope: .init(site: selectedSite.id, account: siteInfo?.userID),
+            courses: courses.isEmpty ? lastRunCourses : courses, enabled: enabledCourseIDs,
+            loader: { [weak self] url in
+                guard let self else { throw CancellationError() }
+                return try await self.courseImage(url)
+            })
         if menuRebuildHolds > 0 { menuRebuildPending = true; return }
 #if DEBUG
         menuRebuildCountForTesting += 1

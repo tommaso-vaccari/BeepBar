@@ -80,6 +80,8 @@ struct ComponentMaterialsRow<Name: View>: View {
     var select: () -> Void = {}
     var preview: (() -> Void)? = nil
     var menuItems: [ComponentMenu.Item] = []
+    /// Only resolve destinations when the popup is actually presented (#335 hang).
+    var lazyMenuItems: (() -> [ComponentMenu.Item])? = nil
     var mutationHelp = ""
     @ViewBuilder var name: Name
     @State private var hovering = false
@@ -126,7 +128,7 @@ struct ComponentMaterialsRow<Name: View>: View {
                     IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: {})
                         .disabled(true).help(mutationHelp)
                     IconButton(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), action: { menuOpen.toggle() })
-                        .popover(isPresented: $menuOpen) { ComponentMenu(items: menuItems, dismiss: { menuOpen = false }) }
+                        .popover(isPresented: $menuOpen) { ComponentMenu(items: lazyMenuItems?() ?? menuItems, dismiss: { menuOpen = false }) }
                 }
                 .padding(.leading, ComponentMaterialsMetrics.actionLeading)
                 .background(LinearGradient(colors: [ComponentTokens.clear.color, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing))

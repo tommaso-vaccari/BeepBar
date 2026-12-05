@@ -241,11 +241,11 @@ struct MenuPanelSnapshot: Equatable, Sendable {
 
 enum MenuPanelModel {
     /// The whole panel for `inputs`.
-    nonisolated static func make(_ inputs: MenuPanelInputs) -> MenuPanelSnapshot {
+    nonisolated static func make(_ inputs: MenuPanelInputs, cachedCards: [MenuPanelCard]? = nil, cachedDetail: String? = nil) -> MenuPanelSnapshot {
         let banner = inputs.presentation.banner.map {
             MenuPanelBanner(title: $0.title, subtitle: $0.subtitle, button: $0.button, action: .banner($0.action))
         }
-        let cards = inputs.courses.map { card($0, inputs: inputs) }
+        let cards = cachedCards ?? inputs.courses.map { card($0, inputs: inputs) }
         return MenuPanelSnapshot(
             state: inputs.state,
             header: header(inputs),
@@ -253,7 +253,7 @@ enum MenuPanelModel {
             layout: inputs.layout,
             progressStyle: inputs.progressStyle,
             sectionTitle: tr("I tuoi corsi", "Your courses"),
-            sectionDetail: sectionDetail(state: inputs.state, courses: inputs.courses),
+            sectionDetail: cachedDetail ?? sectionDetail(state: inputs.state, courses: inputs.courses),
             cards: cards,
             emptyText: tr("Nessun corso sincronizzato", "No synced courses"),
             listLabel: tr("Elenco", "List"),

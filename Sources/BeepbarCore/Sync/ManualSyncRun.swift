@@ -176,6 +176,9 @@ public struct SyncProgress: Sendable, Equatable {
     public let failures: Int
     public let perCourse: [CourseSyncCount]
     public let transfer: SyncTransferProgress?
+    /// Excluded files Moodle updated since the last notification about them: one notification
+    /// each (sync rules §2.2, decision D6). Nothing was downloaded for them.
+    public let excludedUpdates: [ExcludedUpdate]
 
     public var installed: Int { added + updated }
     /// Courses whose contents could not be read; each one also counts as one failure.
@@ -193,17 +196,23 @@ public struct SyncProgress: Sendable, Equatable {
             byCourse[courseID] = course.addingMovedItems(items)
         }
         let merged = byCourse.values.sorted { $0.courseFolder.localizedStandardCompare($1.courseFolder) == .orderedAscending }
-        return SyncProgress(completed: completed, total: total, added: added, updated: updated, preservedLocal: preservedLocal, unchanged: unchanged, conflicts: conflicts, failures: failures, perCourse: merged)
+        return SyncProgress(completed: completed, total: total, added: added, updated: updated, preservedLocal: preservedLocal, unchanged: unchanged, conflicts: conflicts, failures: failures, perCourse: merged, excludedUpdates: excludedUpdates)
     }
 
     /// The same run with `failures` courses that could not be read at all folded in.
     func addingCourseFailures(_ failures: [CourseSyncCount]) -> SyncProgress {
         guard !failures.isEmpty else { return self }
         let merged = (perCourse + failures).sorted { $0.courseFolder.localizedStandardCompare($1.courseFolder) == .orderedAscending }
-        return SyncProgress(completed: completed, total: total, added: added, updated: updated, preservedLocal: preservedLocal, unchanged: unchanged, conflicts: conflicts, failures: self.failures + failures.count, perCourse: merged)
+        return SyncProgress(completed: completed, total: total, added: added, updated: updated, preservedLocal: preservedLocal, unchanged: unchanged, conflicts: conflicts, failures: self.failures + failures.count, perCourse: merged, excludedUpdates: excludedUpdates)
     }
 
-    public init(completed: Int, total: Int, added: Int, updated: Int, preservedLocal: Int, unchanged: Int, conflicts: Int, failures: Int, perCourse: [CourseSyncCount] = [], transfer: SyncTransferProgress? = nil) {
+    /// The same run with the excluded files Moodle updated.
+    func addingExcludedUpdates(_ updates: [ExcludedUpdate]) -> SyncProgress {
+        guard !updates.isEmpty else { return self }
+        return SyncProgress(completed: completed, total: total, added: added, updated: updated, preservedLocal: preservedLocal, unchanged: unchanged, conflicts: conflicts, failures: failures, perCourse: perCourse, transfer: transfer, excludedUpdates: excludedUpdates + updates)
+    }
+
+    public init(completed: Int, total: Int, added: Int, updated: Int, preservedLocal: Int, unchanged: Int, conflicts: Int, failures: Int, perCourse: [CourseSyncCount] = [], transfer: SyncTransferProgress? = nil, excludedUpdates: [ExcludedUpdate] = []) {
         self.completed = completed
         self.total = total
         self.added = added
@@ -214,6 +223,7 @@ public struct SyncProgress: Sendable, Equatable {
         self.failures = failures
         self.perCourse = perCourse
         self.transfer = transfer
+        self.excludedUpdates = excludedUpdates
     }
 
     public init(completed: Int, total: Int, installed: Int, preservedLocal: Int, unchanged: Int, conflicts: Int, failures: Int) {
@@ -306,6 +316,8 @@ public actor ManualSyncRun {
                         default:
                             return .item(item, nil, tr("Download non riuscito.", "Download failed."), nil)
                         }
+                    } catch FileStoreError.fileInUse {
+                        return .item(item, nil, tr("Il file è aperto in un altro programma: chiudilo e sincronizza di nuovo.", "The file is open in another program: close it and sync again."), nil)
                     } catch {
                         return .item(item, nil, tr("Impossibile salvare il file.", "Could not save the file."), nil)
                     }

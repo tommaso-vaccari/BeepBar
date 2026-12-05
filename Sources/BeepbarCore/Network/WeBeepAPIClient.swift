@@ -153,6 +153,10 @@ public struct RemoteFileCandidate: Sendable, Equatable, Identifiable {
     public let observedRevision: String
     public var isSupported: Bool
     public var ineligibilityReason: String?
+    /// When the teacher published the file (Moodle's `timecreated`), `nil` when Moodle does not
+    /// say or the date cannot be right (zero, in the future, before 2000). Decides the file's week
+    /// in the «Per settimana» layout (sync rules §3.1); never part of its revision.
+    public var createdAt: Date?
 
     public init(id: String, courseID: Int64, sectionID: Int64, moduleID: Int64, sectionName: String, moduleName: String, moduleType: String = "unknown", isSingleFileResource: Bool = false, filename: String, remoteFilePath: String, canonicalPluginPath: String, downloadURL: URL?, size: Int64, modifiedAt: Date?, observedRevision: String, isSupported: Bool, ineligibilityReason: String? = nil) {
         self.id = id
@@ -172,6 +176,14 @@ public struct RemoteFileCandidate: Sendable, Equatable, Identifiable {
         self.observedRevision = observedRevision
         self.isSupported = isSupported
         self.ineligibilityReason = ineligibilityReason
+        self.createdAt = nil
+    }
+
+    /// Moodle's `timecreated`, kept only when it can be a publication date (§3.1).
+    static func publicationDate(_ seconds: TimeInterval?, now: Date = Date()) -> Date? {
+        guard let seconds, seconds.isFinite, seconds >= 946_684_800 else { return nil } // 2000-01-01
+        let date = Date(timeIntervalSince1970: seconds)
+        return date <= now.addingTimeInterval(86_400) ? date : nil
     }
 }
 
@@ -260,7 +272,8 @@ public struct WeBeepServerPolicy: Sendable, Equatable {
 
 public final class WeBeepAPIClient: @unchecked Sendable {
     public static let endpoint = WeBeepServerPolicy.production.endpoint
-    private let session: URLSession
+    private var ownedSession: URLSession?
+    private let transport: any HTTPTransport
     public let policy: WeBeepServerPolicy
     /// The timeout `fetchCourseImage` puts on its request: `courseImageTimeout` in production.
     /// Private; the internal initializer sets it, so tests that hold a picture's answer across
@@ -268,7 +281,7 @@ public final class WeBeepAPIClient: @unchecked Sendable {
     private let courseImageRequestTimeout: TimeInterval
 
     public convenience init() {
-        self.init(policy: .production, session: Self.makeSession(), courseImageRequestTimeout: Self.courseImageTimeout)
+        self.init(policy: .production)
     }
 
     public convenience init(session: URLSession) {
@@ -276,16 +289,32 @@ public final class WeBeepAPIClient: @unchecked Sendable {
     }
 
     public convenience init(policy: WeBeepServerPolicy, session: URLSession? = nil) {
-        self.init(policy: policy, session: session ?? Self.makeSession(), courseImageRequestTimeout: Self.courseImageTimeout)
+        if let session {
+            self.init(policy: policy, session: session, courseImageRequestTimeout: Self.courseImageTimeout)
+        } else {
+#if os(Windows)
+            self.init(policy: policy, transport: WindowsHTTPTransport(defaultTimeout: 15))
+#else
+            let owned = Self.makeSession()
+            self.init(policy: policy, session: owned, courseImageRequestTimeout: Self.courseImageTimeout)
+            ownedSession = owned
+#endif
+        }
     }
 
     /// Internal so tests can fix `courseImageRequestTimeout` at creation. Production always passes
     /// `courseImageTimeout` (10 s) through the public initializers above.
-    init(policy: WeBeepServerPolicy, session: URLSession, courseImageRequestTimeout: TimeInterval) {
-        self.session = session
+    convenience init(policy: WeBeepServerPolicy, session: URLSession, courseImageRequestTimeout: TimeInterval) {
+        self.init(policy: policy, transport: URLSessionHTTPTransport(session: session), courseImageRequestTimeout: courseImageRequestTimeout)
+    }
+
+    init(policy: WeBeepServerPolicy = .production, transport: any HTTPTransport, courseImageRequestTimeout: TimeInterval = WeBeepAPIClient.courseImageTimeout) {
+        self.transport = transport
         self.policy = policy
         self.courseImageRequestTimeout = courseImageRequestTimeout
     }
+
+    deinit { ownedSession?.finishTasksAndInvalidate() }
 
     public func validateToken(_ token: String) async throws -> WeBeepSiteInfo {
         let data = try await request(.siteInfo, token: token, fields: [:], limit: 1_048_576)
@@ -356,7 +385,7 @@ public final class WeBeepAPIClient: @unchecked Sendable {
         request.setValue("image/*", forHTTPHeaderField: "Accept")
         request.timeoutInterval = courseImageRequestTimeout
         let receiver = BoundedMetadataResponse(limit: Self.courseImageByteLimit, acceptsContentType: { $0?.lowercased().hasPrefix("image/") == true })
-        do { return try await receiver.run(request, in: session) }
+        do { return try await receiver.run(request, using: transport) }
         catch let error as WeBeepAPIError { throw error }
         catch is CancellationError { throw CancellationError() }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
@@ -420,7 +449,7 @@ public final class WeBeepAPIClient: @unchecked Sendable {
                     else { reason = nil }
                     if reason != nil { issueCount += 1 }
                     let revision = validContentHash(content.contenthash) ?? "\(modifiedSeconds):\(filesize)"
-                    return RemoteFileCandidate(
+                    var candidate = RemoteFileCandidate(
                         id: identity, courseID: courseID, sectionID: section.id, moduleID: module.id,
                         sectionName: sectionName, moduleName: name,
                         moduleType: module.modname?.lowercased() ?? "unknown", isSingleFileResource: isSingleFileResource,
@@ -429,6 +458,8 @@ public final class WeBeepAPIClient: @unchecked Sendable {
                         modifiedAt: Date(timeIntervalSince1970: timemodified), observedRevision: revision,
                         isSupported: reason == nil, ineligibilityReason: reason
                     )
+                    candidate.createdAt = RemoteFileCandidate.publicationDate(content.timecreated)
+                    return candidate
                 }
                 return RemoteContentModule(id: module.id, name: name, files: files)
             }
@@ -492,7 +523,7 @@ public final class WeBeepAPIClient: @unchecked Sendable {
 
     private func request(_ function: AllowedFunction, token: String, fields: [String: String], limit: Int) async throws -> Data {
         let request = Self.request(function: function, token: token, fields: fields, endpoint: policy.endpoint)
-        do { return try await BoundedMetadataResponse(limit: limit).run(request, in: session) }
+        do { return try await BoundedMetadataResponse(limit: limit).run(request, using: transport) }
         catch let error as WeBeepAPIError { throw error }
         catch is CancellationError { throw CancellationError() }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
@@ -543,14 +574,18 @@ public final class WeBeepAPIClient: @unchecked Sendable {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 15
+#if canImport(FoundationNetworking)
+        return URLSession(configuration: configuration, delegate: StreamingSessionDelegate(), delegateQueue: nil)
+#else
         return URLSession(configuration: configuration, delegate: RejectRedirects(), delegateQueue: nil)
+#endif
     }
 }
 
 /// Accumulates metadata only up to the caller's cap, cancelling reception at the first overrun (#102).
 /// The task uses the original session, including injected URLProtocols and credentials. Redirect and
 /// authentication methods remain on its session delegate, as with the bounded file downloader.
-final class BoundedMetadataResponse: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class BoundedMetadataResponse: NSObject, HTTPReceiver, @unchecked Sendable {
     private let limit: Int
     private let lock = NSLock()
     private var body = Data()
@@ -560,6 +595,7 @@ final class BoundedMetadataResponse: NSObject, URLSessionDataDelegate, @unchecke
     private var completed = false
     private var consumerInstalled = false
     private var earlyResult: Result<Data, Error>?
+    private var cancelTransport: (@Sendable () -> Void)?
 
     /// Which `Content-Type` an answer must have to be read: JSON for every web-service call, an
     /// image for `fetchCourseImage`. Anything else is refused before a byte is buffered.
@@ -571,10 +607,10 @@ final class BoundedMetadataResponse: NSObject, URLSessionDataDelegate, @unchecke
     }
 
     /// No async byte sequence or main-actor hop: URLSession supplies background chunk callbacks.
-    func run(_ request: URLRequest, in session: URLSession) async throws -> Data {
+    func run(_ request: URLRequest, using transport: any HTTPTransport) async throws -> Data {
         try Task.checkCancellation()
-        let task = session.dataTask(with: request)
-        task.delegate = self
+        let task = transport.makeTask(request: request, delegate: self)
+        lock.withLock { cancelTransport = { task.cancel() } }
         return try await withTaskCancellationHandler {
             try await receive { task.resume() }
         } onCancel: {
@@ -603,6 +639,10 @@ final class BoundedMetadataResponse: NSObject, URLSessionDataDelegate, @unchecke
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        completionHandler(accepts(response) ? .allow : .cancel)
+    }
+
+    func accepts(_ response: URLResponse) -> Bool {
         let failure: WeBeepAPIError?
         if let http = response as? HTTPURLResponse {
             if !(200...299).contains(http.statusCode) { failure = .transport(http.statusCode) }
@@ -610,17 +650,23 @@ final class BoundedMetadataResponse: NSObject, URLSessionDataDelegate, @unchecke
             else if http.expectedContentLength > Int64(limit) { failure = .responseTooLarge }
             else { failure = nil }
         } else { failure = .invalidResponse }
-        let allow = lock.withLock { () -> Bool in
+        return lock.withLock { () -> Bool in
             guard !completed else { return false }
             receivedResponse = true
             if let failure { rejection = failure }
             return failure == nil
         }
-        completionHandler(allow ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let stop = lock.withLock { () -> Bool in
+        if shouldStop(after: data) {
+            let cancel = lock.withLock { cancelTransport }
+            if let cancel { cancel() } else { dataTask.cancel() }
+        }
+    }
+
+    func shouldStop(after data: Data) -> Bool {
+        lock.withLock { () -> Bool in
             guard !completed, rejection == nil else { return true }
             // Count the bytes URLSession delivers after decompression. Header lengths can be absent,
             // false, or compressed; they never replace this check or permit an oversized allocation.
@@ -629,16 +675,20 @@ final class BoundedMetadataResponse: NSObject, URLSessionDataDelegate, @unchecke
                 body = Data()
                 return true
             }
-            body.append(data)
+            data.withUnsafeBytes { body.append($0.bindMemory(to: UInt8.self)) }
             return false
         }
-        if stop { dataTask.cancel() }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        complete(with: error)
+    }
+
+    func complete(with error: Error?) {
         let completion = lock.withLock { () -> (CheckedContinuation<Data, Error>, Result<Data, Error>)? in
             guard !completed else { return nil }
             completed = true
+            cancelTransport = nil
             // Retain a terminal result even when cancellation of a suspended task completes
             // before receive installs its continuation. No callback may complete twice.
             let failure = rejection ?? error ?? (receivedResponse ? nil : WeBeepAPIError.invalidResponse)
@@ -854,6 +904,7 @@ private struct ContentResponse: Decodable {
     let filesize: Int64?
     let fileurl: String?
     let timemodified: TimeInterval?
+    let timecreated: TimeInterval?
     let contenthash: String?
     let isexternalfile: Bool?
 }

@@ -210,7 +210,9 @@ struct BeepbarShellView: View {
     @ViewBuilder private func liveLecture(_ route: LectureRoute) -> some View {
         LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
                       open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
-                      video: { LectureNativePlayerLink(player: recordings.lecturePlayer, recordingID: route.recording.id) },
+                      video: { let model = recordings.lectureModel(for: route)
+                          return LectureNativePlayerLink(player: recordings.lecturePlayer, recordingID: route.recording.id,
+                                                         abbreviation: model.abbreviation, title: model.title, hueIndex: model.hueIndex) },
                       materials: { EmptyView() })
     }
 

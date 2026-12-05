@@ -244,6 +244,7 @@ private struct HomeContent: View {
                 LazyVStack(spacing: ComponentMetrics.homeCardGap) {
                     ForEach(attention, id: \.title) { row in
                         ComponentCalmRow(title: row.title, detail: row.detail, actionTitle: row.action) { open(HomeTarget.allCourses.route) }
+                            .padding(.horizontal, -4)  // `.scroll > .calm` sits in the 8 pt padding, the cards in 12
                     }
                     if model.cards.isEmpty {
                         emptyNote(authentication.accountState == .connected
@@ -258,7 +259,7 @@ private struct HomeContent: View {
                                      play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
                             .modifier(EntranceModifier(delay: delay, duration: 0.34))
                     }
-                }.padding(.horizontal, 4).padding(.bottom, 4)
+                }.padding(.horizontal, 12).padding(.bottom, 12)  // `.scroll` 8 + `.hcards` 4
             }
             }
         }
@@ -464,12 +465,16 @@ private struct HomeCardView: View {
             CourseTileIcon(abbreviation: card.link.abbreviation, hueIndex: card.link.hueIndex, courseID: card.link.id, size: ComponentMetrics.cardTile.width,
                            cornerRadius: ComponentMetrics.cardTile.radius)
             VStack(alignment: .leading, spacing: 1) {
+                // `.pca .nm b/small` inherit `.mac`'s line-height 1.35: 17.55 pt and 14.85 pt lines.
                 Text(HomeFormat.courseTitle(card.link)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1)
+                    .frame(height: BeepbarStyle.TypeSize.body * CSSLineHeight.body, alignment: .leading)
                 Text(card.meta).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                    .frame(height: BeepbarStyle.TypeSize.caption * CSSLineHeight.body, alignment: .leading)
             }
             Spacer(minLength: 0)
             if card.newLessons > 0 { ComponentMaterialChips(newLessons: card.newLessons, files: 0) }
-            Image(systemName: "chevron.right").font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+            HomeChevron().stroke(BeepbarStyle.Tokens.tertiary.color, style: StrokeStyle(lineWidth: 2.2 / 24 * 12, lineCap: .round, lineJoin: .round))
+                .frame(width: 12, height: 12)
                 // `.pca:hover .chev { translate: 2px 0 }`, `.25s var(--ease)`
                 .offset(x: headerHovering && !reduceMotion ? 2 : 0)
                 .animation(BeepbarStyle.Motion.ease(0.25), value: headerHovering)
@@ -507,6 +512,19 @@ private struct HomeCardView: View {
                     .accessibilityLabel(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
             }
         }
+    }
+}
+
+/// `.chev`: the mockup's `m9.5 6 6 6-6 6` in a 24 unit box (a 3 × 6 pt arrow at 12 pt).
+private struct HomeChevron: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        let ox = rect.midX - 12 * s, oy = rect.midY - 12 * s
+        var path = Path()
+        path.move(to: CGPoint(x: ox + 9.5 * s, y: oy + 6 * s))
+        path.addLine(to: CGPoint(x: ox + 15.5 * s, y: oy + 12 * s))
+        path.addLine(to: CGPoint(x: ox + 9.5 * s, y: oy + 18 * s))
+        return path
     }
 }
 

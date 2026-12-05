@@ -8,6 +8,8 @@ public enum RootOperation: Sendable, Equatable {
     case movingModule(Int64, Int64)
     /// Rinomina, Sposta in, Sposta nel Cestino and their Undo (wave 5 sync rules).
     case movingLocalFile(UUID)
+    /// Organizza: a change of the course's layout (wave 5 sync rules §3.2).
+    case organizingCourse(Int64)
 }
 
 public enum RootOperationGateError: Error, Sendable, Equatable {

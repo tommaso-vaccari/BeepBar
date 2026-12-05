@@ -1334,6 +1334,15 @@ struct RecordingMenuItems: View {
     let entries: [RecordingsPresentation.RecordingMenuEntry]
     let perform: (RecordingsPresentation.RecordingMenuItem) -> Void
 
+    /// The same entries as `.dd` items, for the in-window dropdown (right-click menus).
+    static func dropdownItems(_ entries: [RecordingsPresentation.RecordingMenuEntry],
+                              perform: @escaping (RecordingsPresentation.RecordingMenuItem) -> Void) -> [ComponentMenu.Item] {
+        entries.map { entry in
+            ComponentMenu.Item(id: "\(entry.item)", title: entry.title.text, destructive: entry.isDestructive, disabled: !entry.enabled,
+                               action: { perform(entry.item) })
+        }
+    }
+
     var body: some View {
         ForEach(entries, id: \.item) { entry in
             Button(entry.title.text, role: entry.isDestructive ? .destructive : nil) { perform(entry.item) }

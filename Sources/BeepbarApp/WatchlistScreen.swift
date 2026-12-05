@@ -76,7 +76,7 @@ struct WatchlistActions {
     /// The bookmark button: take the lesson off the Watchlist (or, for a linked lesson, ask to delete it).
     var remove: (String) -> Void = { _ in }
     /// The right-click menu's content for a lesson.
-    var menu: (String) -> AnyView = { _ in AnyView(EmptyView()) }
+    var menu: (String) -> [ComponentMenu.Item] = { _ in [] }
 }
 
 /// The pane: header, groups, rows, or an empty state saying why. Draws values only.
@@ -154,7 +154,7 @@ struct WatchlistPane: View {
                                     .contentShape(Rectangle())
                                     .onTapGesture(count: 2) { actions.play(lesson.id) }
                                     .onTapGesture { selection = lesson.id; listFocused = true }
-                                    .contextMenu { actions.menu(lesson.id) }
+                                    .dropdownContextMenu { actions.menu(lesson.id) }
                                     .transition(.rowOut)
                             }
                         }
@@ -191,11 +191,9 @@ struct WatchlistPane: View {
         }
         .buttonStyle(.plain)
         .accessibilityValue(section.isCollapsed ? tr("Compresso", "Collapsed") : tr("Espanso", "Expanded"))
-        .contextMenu {
-            Picker(tr("Ordina per data", "Sort by date"), selection: Binding(get: { sort }, set: setSort)) {
-                Text(tr("Più recenti prima", "Newest first")).tag(WatchlistSort.newestFirst)
-                Text(tr("Meno recenti prima", "Oldest first")).tag(WatchlistSort.oldestFirst)
-            }.pickerStyle(.inline)
+        .dropdownContextMenu(heading: tr("Ordina per data", "Sort by date")) {
+            [ComponentMenu.Item(id: "newest", title: tr("Più recenti prima", "Newest first"), checked: sort == .newestFirst, action: { setSort(.newestFirst) }),
+             ComponentMenu.Item(id: "oldest", title: tr("Meno recenti prima", "Oldest first"), checked: sort == .oldestFirst, action: { setSort(.oldestFirst) })]
         }
     }
 }
@@ -430,12 +428,12 @@ private struct WatchlistLiveScreen: View {
             toggleDone: { id, done in if let bookmark = byID[id] { recordings.setDone(bookmark.recording, done) } },
             remove: { id in if let bookmark = byID[id] { perform(.removeFromWatchlist, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: true) } },
             menu: { id in
-                guard let bookmark = byID[id] else { return AnyView(EmptyView()) }
-                return AnyView(RecordingMenuItems(
-                    entries: RecordingsPresentation.menuEntries(for: bookmark.recording, isWatchlisted: true, canEdit: recordings.canEditStudy,
+                guard let bookmark = byID[id] else { return [] }
+                return RecordingMenuItems.dropdownItems(
+                    RecordingsPresentation.menuEntries(for: bookmark.recording, isWatchlisted: true, canEdit: recordings.canEditStudy,
                                                                 canUseLinks: recordings.access == .ready && !bookmark.unavailable,
                                                                 canToggleLinkedBookmark: toggleableLinkedIDs.contains(bookmark.recording.id)),
-                    perform: { perform($0, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: false) }))
+                    perform: { perform($0, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: false) })
             })
     }
 

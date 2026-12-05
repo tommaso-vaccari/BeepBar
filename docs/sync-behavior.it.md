@@ -10,12 +10,15 @@ Valgono in ogni caso descritto sotto.
 2. **Si valuta solo ciò che Moodle ha mostrato davvero.** Un corso che in quella sincronizzazione non si è caricato (non accessibile, errore del server, rete assente), un corso disattivato o da cui sei stato disiscritto non produce cambiamenti sui suoi file.
 3. **Ogni azione ricontrolla lo stato al momento in cui avviene.** Se nel frattempo il file è cambiato, l'azione non fa nulla e resta da decidere. Se la destinazione si è occupata, niente viene sovrascritto: un file spostato per seguire Moodle arriva con un numero (sezione 4.1), le altre azioni non fanno nulla.
 4. **Un aggiornamento dell'app non riorganizza niente da solo.** Le nuove regole valgono per ciò che succede su Moodle da quel momento in poi.
+5. **[non rilasciato]** **Un file seguito che rinomini o sposti resta lo stesso file.** Le tue modifiche, un conflitto aperto e gli aggiornamenti successivi da Moodle lo seguono nel nuovo posto e con il nuovo nome (sezione 2.1).
 
 ## Termini
 
 - **File seguito**: un file che BeepBar ha scaricato e di cui ricorda contenuto e posizione.
 - **Modificato**: il contenuto sul Mac è diverso da quello che BeepBar ha scaricato l'ultima volta (per esempio appunti su un PDF).
 - **Posizione su Moodle**: la sezione e il modulo in cui il professore ha messo il file. Determinano la cartella locale.
+- **[non rilasciato]** **Nome tuo**: un file seguito che hai rinominato. La sua cartella segue ancora le regole del corso.
+- **[non rilasciato]** **Posto tuo**: un file seguito che hai spostato in un'altra cartella del suo corso. Resta dove l'hai messo.
 
 ## 1. Materiali nuovi e aggiornati
 
@@ -28,17 +31,92 @@ Valgono in ogni caso descritto sotto.
 | Hai modificato un file e il professore lo aggiorna | Tiene la tua versione e conserva a parte quella nuova: diventa un conflitto (sezione 3) | **[non rilasciato]** Voce sotto Da risolvere in Attività |
 | Su Moodle cambia solo la data o la revisione, non il contenuto | Nulla, e non lo riscarica | Nessuna novità |
 | Un materiale non scaricabile (file esterno, link con credenziali) | Non lo scarica | — |
+| **[non rilasciato]** Su Windows, il file da aggiornare è in sola lettura e non l'hai modificato | Lo sostituisce, come sul Mac; la copia nuova non è in sola lettura. Un file in sola lettura che Moodle sposta viene spostato e resta in sola lettura | "Aggiornati" |
+| **[non rilasciato]** Su Windows, il file da aggiornare è aperto in un programma che ne blocca la modifica (Word, un antivirus, un client di sincronizzazione) | Non lo tocca e riprova al sync successivo | "Non aggiornati", con il motivo: il file è aperto in un altro programma |
 
 ## 2. Cose che fai tu sul Mac
 
 | Situazione | Cosa fa BeepBar | Cosa vedi |
 |---|---|---|
 | Cancelli un file seguito | Al sync successivo lo scarica di nuovo nello stesso posto | "Nuovi" |
-| Sposti o rinomini un file seguito dal Finder | Lo considera cancellato: riscarica l'originale nella posizione di prima; la copia spostata non viene più seguita | "Nuovi" |
+| **[non rilasciato]** Sposti o rinomini un file seguito dal Finder o da Esplora file, dentro la cartella del suo corso | Sezione 2.1: continua a seguirlo lì | Nulla |
+| **[non rilasciato]** Sposti un file seguito nel Cestino da BeepBar («Sposta nel Cestino») | Sezione 2.2: viene escluso e non viene più scaricato | Il file sotto «Esclusi» |
+| Sposti un file seguito fuori dalla cartella del suo corso (un altro corso, fuori dalla cartella di BeepBar, la Scrivania) | Lo considera cancellato: riscarica l'originale nella posizione di prima; la copia spostata non viene più seguita | "Nuovi" |
 | Cancelli la cartella di un corso | La ricrea e riscarica i materiali | "Nuovi" |
 | Al posto di un file seguito c'è una cartella | Salta quel file, gli altri continuano | "Non aggiornati" |
 
-Per spostare file in modo che BeepBar continui a seguirli si usano "Organizza cartelle" o la rinomina della cartella del corso (sezione 5).
+### 2.1 Rinominare e spostare file seguiti **[non rilasciato]**
+
+**Dentro BeepBar** (rinomina nei materiali del corso, «Rinomina», «Sposta in» un'altra cartella dello stesso corso):
+
+| Situazione | Cosa fa BeepBar | Cosa vedi |
+|---|---|---|
+| Rinomini un file seguito e il nome è libero | Lo rinomina sul disco; resta seguito con il nuovo nome | Il nuovo nome |
+| Lo sposti in un'altra cartella del corso | Lo sposta; resta seguito lì, che diventa il *posto tuo* | La nuova cartella |
+| Il file ha modifiche tue | Lo stesso; le modifiche restano ed è ancora "Modifiche tue" | Come sopra |
+| Il nome è occupato (un file o una cartella, seguiti o no, compreso un file seguito che ora manca dal disco) | Non cambia nulla | Il nome è occupato |
+| Il nome non è valido (vuoto, `/`, `:` sul Mac; su Windows anche `< > " \ \| ? *`, un punto o uno spazio finale, `CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`) o troppo lungo | Non cambia nulla | Il motivo |
+| Cambia solo maiuscole/minuscole (`slide.pdf` → `Slide.pdf`) | Lo rinomina, anche sui dischi che non distinguono le maiuscole | Come una rinomina |
+| Il file ha un conflitto aperto, una voce sotto Da risolvere o un download non finito | Non cambia nulla | «Risolvi prima la scelta in Novità» |
+| Il file è cambiato o sparito da quando la pagina l'ha mostrato | Non cambia nulla (garanzia 3) | Il motivo |
+| Un file che BeepBar non segue | Una semplice rinomina o spostamento, come nel Finder; nessun effetto sulla sincronizzazione | — |
+| È in corso una sincronizzazione | L'azione aspetta che finisca, poi parte; non scrive mai insieme alla sincronizzazione | Il nuovo nome compare quando è sul disco |
+
+Annulla (⌘Z) rimette il nome e la cartella di prima se il file è ancora lì e il posto di prima è libero, altrimenti non cambia nulla e dice perché. Funziona anche dopo una sincronizzazione: il contenuto resta quello che è, aggiornamenti compresi.
+
+**Dal Finder o da Esplora file** BeepBar se ne accorge alla sincronizzazione successiva, dall'identità del file (quella con cui il disco distingue un file dall'altro attraverso le rinomine: dispositivo e inode sul Mac, volume e ID del file su NTFS):
+
+| Situazione | Cosa fa BeepBar | Cosa vedi |
+|---|---|---|
+| Rinomini o sposti un file seguito dentro la cartella del suo corso | Lo trova e continua a seguirlo lì; non scarica nulla | Nulla |
+| Lo rinomini e lo modifichi prima della sincronizzazione successiva | Lo riconosce lo stesso: un file seguito con modifiche tue | "Modifiche tue" |
+| Rinomini la cartella di un modulo o di una sezione | Riconosce ogni file al suo interno. Se tutti i file seguiti di un modulo di Moodle sono finiti nella stessa nuova cartella, quella diventa la cartella del modulo, e ci arrivano anche i suoi file nuovi | Nulla |
+| Lo sposti nel Cestino, o lo cancelli | Come prima: lo riscarica | "Nuovi" |
+| Lo duplichi | L'originale resta seguito; la copia è tua | — |
+| Un'app l'ha salvato con un altro nome scrivendo un file nuovo | Non lo riconosce: lo riscarica | "Nuovi" |
+| Un file seguito da una versione precedente di BeepBar | Riconosciuto solo se uno e un solo file non seguito della cartella del corso ha esattamente il contenuto scaricato l'ultima volta; altrimenti lo riscarica | — |
+
+La cartella del corso viene letta solo quando un suo file seguito manca dal suo posto; un file che BeepBar non riesce a leggere non viene mai preso come corrispondenza.
+
+**Dopo**: un aggiornamento del professore sostituisce nel suo posto un file che non hai modificato, tenendo il nome tuo; uno modificato diventa un conflitto lì. Quando Moodle sposta il file, un file con il *nome tuo* va nella nuova cartella tenendo il nome, un file nel *posto tuo* resta dove l'hai messo; lo stesso vale per «Organizza cartelle» (sezione 5). Un file con nome tuo o nel posto tuo che Moodle ricarica con lo stesso contenuto resta dov'è la tua copia (sezione 4.2). Le voci sotto Da risolvere seguono il file.
+
+Se BeepBar si interrompe durante una rinomina fatta da BeepBar, all'avvio successivo guarda il disco: se il file è ancora nel posto di prima, non è successo nulla; se è nel nuovo posto, lo segue lì, modificato o no; altrimenti valgono le regole normali.
+
+Al primo avvio dopo l'aggiornamento non si sposta nulla: BeepBar inizia a registrare l'identità di ogni file alla sincronizzazione successiva. Le rinomine fatte nel Finder prima dell'aggiornamento vengono riconosciute solo dal contenuto, come per i file seguiti da una versione precedente.
+
+### 2.2 Spostare file seguiti nel Cestino da BeepBar **[non rilasciato]**
+
+«Sposta nel Cestino» nei materiali di un corso manda il file nel Cestino di macOS o di Windows, e il file di Moodle diventa *escluso*: non viene più scaricato finché non lo chiedi. Cancellare il file o spostarlo nel Cestino dal Finder o da Esplora file continua invece a farlo riscaricare al sync successivo (sezione 2.1).
+
+| Situazione | Cosa fa BeepBar | Cosa vedi |
+|---|---|---|
+| Un file seguito | Lo manda nel Cestino; il file è escluso | ««…» nel Cestino · non verrà più scaricato», con Annulla |
+| Il file ha modifiche tue | Lo stesso: la tua versione è nel Cestino, recuperabile | Sotto «Esclusi», che aveva modifiche tue |
+| Il Cestino non può prenderlo (su Windows: un'unità senza Cestino, un file oltre la sua dimensione massima, un percorso oltre i 260 caratteri; sul Mac: un volume senza Cestino) | Il file resta dov'è, seguito; non si esclude nulla e nulla viene mai cancellato per sempre | Il motivo |
+| Il file è cambiato dopo il controllo, o è aperto in un programma che lo blocca (Windows) | Non cambia nulla (garanzia 3) | Il motivo |
+| Conflitto aperto o voce in Da risolvere | Non cambia nulla | «Risolvi prima la scelta in Novità» |
+| Un file che BeepBar non segue | Un normale spostamento nel Cestino; non si esclude nulla | — |
+| È in corso un sync | L'azione aspetta che finisca, poi parte | — |
+
+Mentre un file è escluso:
+
+| Evento | Cosa fa BeepBar | Cosa vedi |
+|---|---|---|
+| Il docente lo aggiorna | Non scarica nulla; una notifica per ogni nuova revisione | Notifica; sotto «Esclusi», «Aggiornato su WeBeep» con «Scarica di nuovo» |
+| Moodle lo sposta | Nulla | — |
+| Moodle lo rimuove (corso letto per intero, come nella sezione 4.3) | Dimentica l'esclusione | La riga lascia «Esclusi» |
+| Moodle lo ricarica con lo stesso contenuto (come nella sezione 4.2) | L'esclusione passa alla nuova copia, che non viene scaricata | Sempre sotto «Esclusi» |
+| Lo rimetti tu dal Cestino, al suo posto | Al sync successivo torna seguito con la base che aveva, modifiche comprese; non si scarica nulla | La riga lascia «Esclusi» |
+| Al suo posto ora c'è un altro file | È tuo, non seguito; l'esclusione resta | — |
+| Spegni e riaccendi il corso | L'esclusione resta | — |
+| Cambi università | Le esclusioni vengono cancellate con i dati di quell'università | — |
+| Una versione precedente di BeepBar lavora sulla stessa cartella | Ignora le esclusioni e riscarica il file; questa versione poi trova il file seguito e lascia cadere l'esclusione | "Nuovi" |
+
+**Annulla** (⌘Z) riporta il file dal Cestino al suo posto, ricreando le cartelle mancanti, e lo segue come prima: un file modificato resta modificato. Solo se il file è ancora dove l'ha messo il Cestino e il suo posto è libero; altrimenti non cambia nulla e BeepBar dice perché («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). Dopo un sync funziona allo stesso modo, e il sync successivo applica un aggiornamento di Moodle arrivato nel frattempo con le regole solite: sostituito se non l'avevi modificato, un conflitto se sì. Su Windows Annulla non è ancora disponibile: rimetti il file dal Cestino («Ripristina») o usa «Scarica di nuovo».
+
+**«Scarica di nuovo»** toglie l'esclusione; il file arriva al sync successivo dove va adesso (il posto attuale su Moodle, con un numero se il nome è occupato). Se la tua copia è di nuovo al suo posto (lo stesso file, o esattamente il contenuto scaricato l'ultima volta), torna seguita e non si scarica nulla.
+
+Se BeepBar viene interrotto mentre sposta un file nel Cestino, all'avvio successivo guarda il disco: se il file è ancora al suo posto non è successo nulla; altrimenti l'esclusione viene completata, senza Annulla (rimetterlo tu è comunque riconosciuto).
 
 ## 3. Conflitti
 
@@ -101,7 +179,7 @@ Se il download della copia nuova non è riuscito, riprova la sincronizzazione pr
 | Modificato o no | Non lo cancella mai da solo | **[non rilasciato]** Voce sotto Da risolvere in Attività: **Tieni** / **Sposta nel Cestino** (se l'hai modificato, la voce lo dice) |
 
 - **Tieni**: il file resta ed esce dalla sincronizzazione: diventa un tuo file normale e non viene più segnalato. Se in seguito ricompare su Moodle con lo stesso contenuto, BeepBar torna a seguirlo; con contenuto diverso diventa un conflitto.
-- **Sposta nel Cestino**: il file va nel Cestino di macOS, da cui si può recuperare.
+- **Sposta nel Cestino**: il file va nel Cestino di macOS, da cui si può recuperare. **[non rilasciato]** Su Windows va nel Cestino di Windows, da cui si ripristina nella posizione originale; se il Cestino non può accoglierlo (unità senza Cestino, file oltre la sua dimensione massima, percorso più lungo di 260 caratteri) il file resta dov'è e la scelta resta aperta: non viene mai cancellato definitivamente.
 - Un file ancora visibile su Moodle ma diventato non scaricabile non è considerato rimosso.
 - Un modulo nascosto temporaneamente appare come rimosso; se torna visibile prima che tu scelga, la voce sparisce.
 - Un file conta come rimosso solo se Moodle ha mostrato il suo corso per intero: se in quel sync una sezione, un modulo o una voce di quel modulo è stata omessa o non si è potuta leggere, niente lì dentro viene considerato rimosso, e le voci già aperte restano come sono.
@@ -119,7 +197,7 @@ Al primo sync dopo l'aggiornamento, i file che il professore aveva rimosso da Mo
 | Azione | Cosa succede |
 |---|---|
 | Rinomini la cartella di un corso | Viene rinominata sul disco; BeepBar continua a seguire tutti i file anche dopo un ripristino o una copia che ha cambiato l’identità della cartella. La cartella viene ricontrollata prima di spostarla. Se il nome è già occupato, lo dice e non cambia nulla. Se la cartella viene rinominata sul disco ma la rinomina non può essere resa definitiva, la sincronizzazione, le altre rinomine e "Organizza cartelle" restano sospese, finché scegli «Riprova recupero» dal menu o riavvii BeepBar: il recupero completa la rinomina e aggiorna i nomi delle cartelle prima di riabilitare le operazioni. Se il recupero non riesce, le operazioni restano sospese. Nel frattempo nessun file viene toccato |
-| "Organizza cartelle": dai una cartella a un modulo | Anteprima, poi sposta i file del modulo; quelli modificati vengono spostati senza essere sovrascritti; una destinazione occupata blocca l'operazione |
+| "Organizza cartelle": dai una cartella a un modulo | Anteprima, poi sposta i file del modulo; quelli modificati vengono spostati senza essere sovrascritti; una destinazione occupata blocca l'operazione. **[non rilasciato]** Un file con il *nome tuo* si sposta tenendo il nome; un file nel *posto tuo* resta dov'è |
 | "Ripristina layout Moodle" | Riporta i file del modulo nella struttura di Moodle, con la stessa anteprima |
 
 ## 6. Corsi, rete e sync automatico

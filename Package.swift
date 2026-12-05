@@ -1,7 +1,35 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-#if os(Linux)
+#if os(Windows)
+let package = Package(
+    name: "Beepbar",
+    products: [
+        .library(name: "BeepbarCore", type: .dynamic, targets: ["BeepbarHeadlessSwift"]),
+    ],
+    dependencies: [.package(url: "https://github.com/apple/swift-crypto", from: "3.0.0")],
+    targets: [
+        .target(name: "CSQLite", linkerSettings: [.linkedLibrary("sqlite3")]),
+        .target(name: "CWinHTTP", linkerSettings: [.linkedLibrary("winhttp")]),
+        .target(name: "CWinFilesystem", linkerSettings: [
+            .linkedLibrary("advapi32"), .linkedLibrary("ole32"), .linkedLibrary("shell32"), .linkedLibrary("uuid"),
+        ]),
+        .target(name: "BeepbarCore", dependencies: ["CSQLite", "CWinHTTP", "CWinFilesystem", .product(name: "Crypto", package: "swift-crypto")]),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
+        // Files requiring the #255 filesystem, POSIX fixtures, or private-file primitives.
+        .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore", .product(name: "Crypto", package: "swift-crypto")], exclude: [
+            "ConflictResolverTests.swift", "CourseFolderRenamerTests.swift", "CourseListSnapshotTests.swift",
+            "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift", "FileHashCancellationTests.swift",
+            "FileStoreTests.swift", "InstallHashReuseTests.swift", "InterruptedSyncRecoveryTests.swift", "LaunchWritesTests.swift",
+            "ManualSyncEngineIntegrationTests.swift", "MetadataHTTPTests.swift", "ModuleMoveRecoveryTests.swift",
+            "ModulePathMigratorTests.swift",
+            "RecoveryCoordinatorTests.swift", "RemoteDownloaderTests.swift", "StartupMigrationTests.swift",
+            "SyncCoordinatorEndToEndTests.swift", "SyncDatabaseTests.swift", "SyncTransactionCoordinatorTests.swift",
+            "TrashWithoutHardLinksTests.swift", "WorkCountersTests.swift",
+        ]),
+    ]
+)
+#elseif os(Linux)
 // Linux builds exist only to run the BeepbarCore test suite where no Mac is available (see
 // docs/team-workflow.md, "Linux Core checks"). The app, Sparkle and the benchmark harness need
 // AppKit, WebKit and Mach APIs, so they are left out of the manifest here; macOS keeps the full
@@ -10,6 +38,7 @@ let package = Package(
     name: "Beepbar",
     products: [
         .library(name: "BeepbarCore", targets: ["BeepbarCore"]),
+        .library(name: "BeepbarHeadless", type: .dynamic, targets: ["BeepbarHeadlessSwift"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto", from: "3.0.0"),
@@ -25,6 +54,7 @@ let package = Package(
             name: "BeepbarCore",
             dependencies: ["CSQLite", "CLinuxCompat", .product(name: "Crypto", package: "swift-crypto")]
         ),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
     ]
 )
@@ -34,6 +64,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "BeepbarCore", targets: ["BeepbarCore"]),
+        .library(name: "BeepbarHeadless", type: .dynamic, targets: ["BeepbarHeadlessSwift"]),
         .executable(name: "Beepbar", targets: ["BeepbarApp"]),
         // On-demand benchmarks (docs/benchmarks.md); never part of the app.
         .executable(name: "beepbar-bench", targets: ["BeepbarBenchmarks"]),
@@ -55,6 +86,7 @@ let package = Package(
         ),
         .target(name: "BeepbarBenchmarkKit", dependencies: ["BeepbarCore"]),
         .executableTarget(name: "BeepbarBenchmarks", dependencies: ["BeepbarBenchmarkKit"]),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
         .testTarget(name: "BeepbarBenchmarkKitTests", dependencies: ["BeepbarBenchmarkKit", "BeepbarCore"]),
         .testTarget(name: "BeepbarAppTests", dependencies: ["BeepbarApp"]),

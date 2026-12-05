@@ -1,0 +1,33 @@
+{
+  "behavior": "1.1 Only the letter case changes",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "slide.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "fileAction": {
+        "path": "Analisi/Lab 1/Esercizi/slide.pdf",
+        "to": "Slide.pdf"
+      }
+    },
+    {
+      "sync": true
+    }
+  ]
+}

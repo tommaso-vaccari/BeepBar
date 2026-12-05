@@ -38,10 +38,14 @@ public enum RemoteMovePolicy {
         case move(to: RelativePath)
     }
 
-    public static func decide(baselinePath: RelativePath, recorded: RemotePlacement?, file: RemoteFileCandidate, courseFolder: String, moduleFolderOverride: String?) throws -> Decision {
+    /// `userPlacement` is what the user did to the file (sync rules §1.3): a file in *your place*
+    /// never follows Moodle (only the new placement is recorded, so «Come su WeBeep» knows it);
+    /// a file with *your name* follows Moodle's folder and keeps its name.
+    public static func decide(baselinePath: RelativePath, recorded: RemotePlacement?, file: RemoteFileCandidate, courseFolder: String, moduleFolderOverride: String?, userPlacement: UserPlacement? = nil) throws -> Decision {
         let current = RemotePlacement(file)
         guard let recorded else { return .record }
         guard recorded != current else { return .unchanged }
+        guard userPlacement != .placed else { return .record }
         let old = try LocalPathPolicy.destination(courseFolder: courseFolder, file: file.placed(recorded), moduleFolderOverride: moduleFolderOverride)
         let new = try LocalPathPolicy.destination(courseFolder: courseFolder, file: file, moduleFolderOverride: moduleFolderOverride)
         guard old != new else { return .record }
@@ -49,7 +53,7 @@ public enum RemoteMovePolicy {
         guard baselinePath.components.first == new.components.first else { return .record }
         let name = baselinePath.components.last ?? baselinePath.value
         let target: RelativePath
-        if name == old.components.last {
+        if userPlacement != .renamed, name == old.components.last {
             // Named as Moodle named it: take the new name too (a renamed single-file resource).
             target = new
         } else {

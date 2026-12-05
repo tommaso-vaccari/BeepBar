@@ -1,0 +1,155 @@
+{
+  "behavior": "1.1 Sposta in; 1.3 your place stays when Moodle moves it",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 2,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+            "remoteID": "1:150:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "other",
+            "path": "Analisi/Lab 1/Altro/other.pdf",
+            "remoteID": "1:151:/:other.pdf",
+            "revision": "hash(other)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Altro/": "",
+          "Analisi/Lab 1/Altro/other.pdf": "other",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/notes.pdf": "notes v1"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "moveTo Analisi/Lab 1/Esercizi/notes.pdf Analisi/Lab 1/Altro",
+      "outcome": {
+        "path": "Analisi/Lab 1/Altro/notes.pdf",
+        "result": "done",
+        "tracked": true
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Lab 1/Altro/notes.pdf",
+            "remoteID": "1:150:/:notes.pdf",
+            "revision": "hash(notes v1)",
+            "userPlacement": "placed"
+          },
+          {
+            "contents": "other",
+            "path": "Analisi/Lab 1/Altro/other.pdf",
+            "remoteID": "1:151:/:other.pdf",
+            "revision": "hash(other)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Altro/": "",
+          "Analisi/Lab 1/Altro/notes.pdf": "notes v1",
+          "Analisi/Lab 1/Altro/other.pdf": "other",
+          "Analisi/Lab 1/Esercizi/": ""
+        }
+      },
+      "step": 2
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Lab 1/Altro/notes.pdf",
+            "remoteID": "1:150:/:notes.pdf",
+            "revision": "hash(notes v1)",
+            "userPlacement": "placed"
+          },
+          {
+            "contents": "other",
+            "path": "Analisi/Lab 1/Altro/other.pdf",
+            "remoteID": "1:151:/:other.pdf",
+            "revision": "hash(other)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Altro/": "",
+          "Analisi/Lab 1/Altro/notes.pdf": "notes v1",
+          "Analisi/Lab 1/Altro/other.pdf": "other",
+          "Analisi/Lab 1/Esercizi/": ""
+        }
+      },
+      "step": 4
+    }
+  ]
+}

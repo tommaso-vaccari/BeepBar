@@ -8,7 +8,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --shell-preview [--gallery-scheme=dark]
 //       [--sync-state=ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup]
-//       [--page=home|watchlist|news|course|unsynced|onboarding-host] [--course=101..107 (with --page=course)] [--unsync[=104]] [--organize=1..4] [--materials-state=normal|quicklook|rename|context|trash|new|mine|excluded|empty] [--context-menu-at=x,y [--menu-snapshot=path.png]] [--language=it|en] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
+//       [--page=home|watchlist|news|course|unsynced|lecture|lecture-window|player|onboarding-host] [--course=101..107 (with --page=course)] [--unsync[=104]] [--organize=1..4] [--materials-state=normal|quicklook|rename|context|trash|new|mine|excluded|empty] [--context-menu-at=x,y [--menu-snapshot=path.png]] [--language=it|en] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
 //
 // Each window prints `shell-preview-window <number>` on stderr for `screencapture -l`.
 
@@ -101,6 +101,7 @@ import BeepbarCore
         case "news": .news
         case "course": .course(value("course").flatMap(Int64.init) ?? 101)
         case "unsynced": .unsynced
+        case "lecture": .lecture(LectureSample.route)
         default: .home
         }
         // The Watchlist page and the «Aggiungi» sheet draw the prototype's lessons (`WatchlistSample`).
@@ -192,7 +193,7 @@ import BeepbarCore
         }
     }
 
-    /// `--page=onboarding-host [--onboarding-step=1|2|3] [--switch-language=en|it]`: the real
+    /// `--page=onboarding-host [--onboarding-step=1|2|3] [--connected] [--switch-language=en|it]`: the real
     /// onboarding in the real window (`ConfigurationWindowController`, `BeepbarShellView`), on the
     /// isolated preview controller. `--switch-language` changes the language 3 s after opening,
     /// as the EN/IT segment does, so a capture shows whether the step survives the switch (#346).
@@ -200,6 +201,9 @@ import BeepbarCore
         NSApp.appearance = NSAppearance(named: value("gallery-scheme") == "dark" ? .darkAqua : .aqua)
         OnboardingView.previewInitialStep = value("onboarding-step").flatMap(Int.init).flatMap { OnboardingModel.Step(rawValue: $0 - 1) }
         authentication.setNeedsOnboardingForTesting(true)
+        // Steps 1 and 2 are first-launch screens (no credential); step 3 is the board's connected WeBeep.
+        if value("onboarding-step") != "3", !arguments.contains("--connected") { authentication.clearStoredCredentialForPreview() }
+        if value("onboarding-step") == "3" { authentication.setPreviewAccountName("Fabio Zorloni") }
         let controller = ConfigurationWindowController.shared
         controller.show(authentication)
         Task { @MainActor in

@@ -121,11 +121,9 @@ bash scripts/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
 scripts/create-dmg.sh build/Release/Beepbar.app build/Beepbar.dmg
 ```
 
-CI runs the tests and the Release build on every PR and push; a push to `main` that changes the app also builds the ad-hoc-signed arm64 DMG and publishes it as a release.
-
 ## Contributing
 
-Development PRs target `dev`. Before taking a task, read the [shared Performance Plan](docs/performance-plan.md) and [team workflow](docs/team-workflow.md), claim its linked issue, and follow the independent review and regression verification gates.
+Development PRs target `dev`. See [development and verification](AGENTS.md).
 
 Found a bug or have a feature request? [Open an issue](https://github.com/tommaso-vaccari/BeepBar/issues). Pull requests are welcome too.
 

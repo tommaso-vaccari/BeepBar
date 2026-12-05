@@ -233,7 +233,7 @@ For every guarantee above, a test that fails without it, and a mutation check (`
 
 ## What changes in sync-behavior
 
-When the code exists, the implementing PR updates both [`sync-behavior.it.md`](../sync-behavior.it.md) and [`sync-behavior.en.md`](../sync-behavior.en.md), with **[non rilasciato]** / **[unreleased]**:
+When the code exists, the implementing PR updates [`sync-behavior.en.md`](../sync-behavior.en.md) with **[unreleased]**:
 
 - **Guarantees**: add 5 and 6.
 - **§2 Things you do on the Mac**: the rows «You move or rename a tracked file in Finder» and the paragraph «To move files…» are replaced by 1.1–1.2; a new subsection for excluded files (2.1–2.4).

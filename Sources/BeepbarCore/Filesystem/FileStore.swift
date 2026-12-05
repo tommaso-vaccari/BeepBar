@@ -943,7 +943,8 @@ public actor FileStore {
 
     /// `RENAME_SWAP` leaves no intermediate state to undo: see the Windows `FileStore`, whose
     /// replacement takes two renames, for what this hook is for.
-    public func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath) throws {}
+    func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath,
+                                       expectedSHA256: String, completedSHA256: String?) throws {}
 
     public func discard(_ recovery: RecoveryArtifact) throws {
         let staging = try directoryFD(for: [".beepbar", "staging"], create: false)

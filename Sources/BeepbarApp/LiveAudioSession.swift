@@ -640,7 +640,9 @@ actor LiveAudioPipeline {
     private func span(_ index: Int, count: Int, in lecture: AudioEnhancement.ByteRangeLecture, initFile: URL) async throws -> (Double, Double) {
         let start = try await audioStart(index, in: lecture, initFile: initFile)
         let nextStart = index + 1 < count ? try await audioStart(index + 1, in: lecture, initFile: initFile) : nil
-        return (start, AudioEnhancement.audioEnd(index: index, start: start, nextStart: nextStart, lecture: lecture))
+        let end = AudioEnhancement.audioEnd(index: index, start: start, nextStart: nextStart, lecture: lecture)
+        guard AudioEnhancement.canRenderAudio(from: start, to: end) else { throw FFmpegExitError() }
+        return (start, end)
     }
 
     /// A file in the session's folder for one run: `name-<run>.ext`. Names stay readable in a
@@ -723,13 +725,20 @@ actor LiveAudioPipeline {
         for j in first...last { files.append(try await fragmentFile(j, in: lecture)) }
         // The decoded audio starts where its first fragment's does; the WAV keeps no
         // timestamps, so these positions are what put the isolated voice back on the clock.
-        let firstSample = AudioEnhancement.samplePosition(try await audioStart(first, in: lecture, initFile: initFile))
-        let start = AudioEnhancement.samplePosition(try await audioStart(k, in: lecture, initFile: initFile))
+        let segmentStart = try await audioStart(k, in: lecture, initFile: initFile)
+        let firstStart = lead ? try await audioStart(first, in: lecture, initFile: initFile) : segmentStart
+        let nextStart = tail ? try await audioStart(k + 1, in: lecture, initFile: initFile) : nil
+        let end = AudioEnhancement.audioEnd(index: k, start: segmentStart, nextStart: nextStart, lecture: lecture)
+        guard (!lead || AudioEnhancement.canRenderAudio(from: firstStart, to: segmentStart)),
+              AudioEnhancement.canRenderAudio(from: segmentStart, to: end) else { throw FFmpegExitError() }
+        let firstSample = AudioEnhancement.samplePosition(firstStart)
+        let start = AudioEnhancement.samplePosition(segmentStart)
         let from = max(firstSample, start - (lead ? AudioEnhancement.isolationLead : 0))
         // With a tail the piece ends exactly where the next fragment starts. Without, at the end
         // of this fragment's own audio: the same sample, give or take one of resampling, and
         // the next fragment isn't fetched just to know it.
-        let next = tail ? AudioEnhancement.samplePosition(try await audioStart(k + 1, in: lecture, initFile: initFile)) : nil
+        let next = nextStart.map(AudioEnhancement.samplePosition)
+        guard next.map({ $0 > start }) ?? true else { throw FFmpegExitError() }
         let flags = (lead ? "l" : "") + (tail ? "t" : "")
         let decoded = runFile("decoded\(k)\(flags)", "wav")
         let file = runFile("piece\(k)\(flags)", "raw")

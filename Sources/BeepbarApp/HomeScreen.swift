@@ -314,7 +314,7 @@ private struct HomeContent: View {
                     }
                 }.padding(.horizontal, 8).padding(.bottom, 8)
                 // `.home .scroll > .row.out { animation: row-out .3s .3s }`: a lesson marked done leaves the list.
-                .animation(reduceMotion ? nil : .rowOut, value: model.lessonRows.count)
+                .motionAnimation(reduceMotion ? nil : .rowOut, value: model.lessonRows.count)
             }
         }
     }
@@ -456,8 +456,8 @@ private struct HomeCardView: View {
         // `.pcard { transition: background-color .2s, scale .3s var(--ease) }`, `.pcard:has(> .pca:active) { scale: .985 }`
         .scaleEffect(headerPressed && !reduceMotion ? 0.985 : 1)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.2), value: hovering)
-        .animation(BeepbarStyle.Motion.ease(0.3), value: headerPressed)
+        .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.ease(0.3), value: headerPressed)
     }
 
     private var header: some View {
@@ -477,7 +477,7 @@ private struct HomeCardView: View {
                 .frame(width: 12, height: 12)
                 // `.pca:hover .chev { translate: 2px 0 }`, `.25s var(--ease)`
                 .offset(x: headerHovering && !reduceMotion ? 2 : 0)
-                .animation(BeepbarStyle.Motion.ease(0.25), value: headerHovering)
+                .motionAnimation(BeepbarStyle.Motion.ease(0.25), value: headerHovering)
         }
         .frame(height: ComponentMetrics.cardTile.height)
         .contentShape(Rectangle())

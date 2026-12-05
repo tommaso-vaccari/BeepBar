@@ -797,8 +797,8 @@ private struct SidebarItem<Content: View>: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         // `.it { transition: background-color .15s }`: the selection and the hover wash fade.
-        .animation(BeepbarStyle.Motion.control, value: selected)
-        .animation(BeepbarStyle.Motion.control, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.control, value: selected)
+        .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -1065,8 +1065,8 @@ enum GlassChromeKind: Equatable {
 /// and edge lines in `--spec-2`, the `--rim` hairline, and `--drop` outside the edge.
 ///
 /// The backdrop copy adds no timeline of its own: its aura is a `ShellAuraLayer`, which stands
-/// still whenever the window's does (inactive app, hidden window, Reduce Motion). While the aura
-/// does drift, the copy drifts with it, from the same epoch, so the blur never shows a stale pose.
+/// still at the same fixed pose as the window's aura. Both copies ease their course-colour
+/// changes together, so the blur never shows a stale hue.
 private struct MockupPanelSurface: ViewModifier {
     let radius: CGFloat
     @Environment(\.colorScheme) private var scheme

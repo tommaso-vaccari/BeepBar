@@ -163,7 +163,7 @@ struct ComponentDisclosure: View {
         Button(action: action) {
             Image(systemName: "chevron.right").font(.system(size: 10)).rotationEffect(.degrees(expanded ? 90 : 0))
                 // `.disc .ic { transition: transform .24s var(--ease) }`
-                .animation(BeepbarStyle.Motion.ease(0.24), value: expanded)
+                .motionAnimation(BeepbarStyle.Motion.ease(0.24), value: expanded)
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .frame(width: ComponentMetrics.disclosure.width, height: ComponentMetrics.disclosure.height)
         }.buttonStyle(.plain).componentFocus(2).accessibilityLabel(label)

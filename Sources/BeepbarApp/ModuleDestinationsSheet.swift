@@ -40,8 +40,8 @@ struct ModuleDestinationsSheet: View {
         .frame(minWidth: 640, minHeight: 540)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { await reload() }
-        .animation(BeepbarStyle.snappy, value: preview?.moduleID)
-        .animation(BeepbarStyle.snappy, value: editingModuleID)
+        .motionAnimation(BeepbarStyle.snappy, value: preview?.moduleID)
+        .motionAnimation(BeepbarStyle.snappy, value: editingModuleID)
         .overlayAlert(isPresented: $showApplyConfirmation,
                       title: tr("Spostare i file del modulo?", "Move the module's files?"),
                       message: tr("I file modificati localmente vengono spostati senza essere sovrascritti. Le destinazioni occupate bloccano l’operazione.", "Locally modified files are moved without being overwritten. Occupied destinations block the operation."),

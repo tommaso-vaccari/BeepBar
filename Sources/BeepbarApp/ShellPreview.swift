@@ -193,7 +193,7 @@ import BeepbarCore
         }
     }
 
-    /// `--page=onboarding-host [--onboarding-step=1|2|3] [--switch-language=en|it]`: the real
+    /// `--page=onboarding-host [--onboarding-step=1|2|3] [--connected] [--switch-language=en|it]`: the real
     /// onboarding in the real window (`ConfigurationWindowController`, `BeepbarShellView`), on the
     /// isolated preview controller. `--switch-language` changes the language 3 s after opening,
     /// as the EN/IT segment does, so a capture shows whether the step survives the switch (#346).
@@ -201,6 +201,9 @@ import BeepbarCore
         NSApp.appearance = NSAppearance(named: value("gallery-scheme") == "dark" ? .darkAqua : .aqua)
         OnboardingView.previewInitialStep = value("onboarding-step").flatMap(Int.init).flatMap { OnboardingModel.Step(rawValue: $0 - 1) }
         authentication.setNeedsOnboardingForTesting(true)
+        // Steps 1 and 2 are first-launch screens (no credential); step 3 is the board's connected WeBeep.
+        if value("onboarding-step") != "3", !arguments.contains("--connected") { authentication.clearStoredCredentialForPreview() }
+        if value("onboarding-step") == "3" { authentication.setPreviewAccountName("Fabio Zorloni") }
         let controller = ConfigurationWindowController.shared
         controller.show(authentication)
         Task { @MainActor in

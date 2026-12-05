@@ -887,6 +887,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func setWatchSummariesForTesting(_ summaries: [RecmanCourseKey: CourseWatchSummary]) { watchSummaries = summaries }
     /// The panel harness's watched shares per course (the board's NAML «38%»).
     var watchedPercentForTesting: [Int64: Int] = [:] { didSet { panelCoursesRevision += 1 } }
+    /// First launch has no stored credential. The shared shell sample sets one, which makes the
+    /// onboarding's site choice read as busy (dimmed, disabled), so the onboarding harness clears it.
+    func clearStoredCredentialForPreview() { hasStoredCredential = false; accountState = .notConnected }
+    /// The board's «Collegato come Fabio Zorloni» (AppOnboarding3): a made-up name, memory only.
+    func setPreviewAccountName(_ name: String) {
+        siteInfo = WeBeepSiteInfo(userID: 1, siteURL: selectedSite.baseURL, availableFunctions: [], fullName: name)
+    }
     func setCourseFoldersForTesting(_ folders: [Int64: String]) { courseFolders = folders }
 #endif
     /// The enrolled courses the last automatic run fetched from WeBeep (`fetchEnrolledCourses`),

@@ -32,7 +32,7 @@ struct CourseLessonRowModel: Identifiable, Equatable {
 }
 
 /// A lesson of the course page as a 40 pt row (`.row`): done checkbox, title and date, progress
-/// bar, length, and Play / Watchlist actions that appear on hover, focus or selection.
+/// bar, length, Play, and a Watchlist action that appears on hover, focus or selection.
 /// Structure only: the page supplies selection, the context menu and every action.
 struct CourseLessonRow: View {
     let model: CourseLessonRowModel
@@ -70,11 +70,6 @@ struct CourseLessonRow: View {
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .lineLimit(1)
-        }
-        .padding(.horizontal, ComponentMetrics.row.horizontal)
-        .frame(height: ComponentMetrics.row.height)
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
-        .overlay(alignment: .trailing) {
             HStack(spacing: 2) {
                 IconButton(systemImage: "play.fill", label: LessonRow.playActionLabel, action: play)
                     .focused($focused, equals: .play)
@@ -83,24 +78,19 @@ struct CourseLessonRow: View {
                            label: LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist),
                            isOn: model.isInWatchlist, action: toggleWatchlist)
                     .focused($focused, equals: .watchlist)
+                    .opacity(showsActions ? 1 : 0)
+                    .allowsHitTesting(showsActions)
             }
-            .padding(.leading, 20)
-            .padding(.trailing, 6)
-            .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
-            .opacity(showsActions ? 1 : 0)
-            // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
-            .offset(x: showsActions ? 0 : 6)
-            .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
-            .allowsHitTesting(showsActions)
         }
+        .padding(.horizontal, ComponentMetrics.row.horizontal)
+        .frame(height: ComponentMetrics.row.height)
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.title)
         .accessibilityValue(model.subtitle)
-        // The hover buttons leave the accessibility tree with their opacity: the same actions
-        // stay on the row itself so VoiceOver never depends on hover (as `LessonRow`, #336).
         .accessibilityAction(named: Text(LessonRow.playActionLabel)) { if model.playEnabled { play() } }
         .accessibilityAction(named: Text(LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist))) { toggleWatchlist() }
     }

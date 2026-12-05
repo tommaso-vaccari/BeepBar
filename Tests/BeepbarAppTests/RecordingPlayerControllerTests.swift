@@ -1,6 +1,7 @@
 import AppKit
 @preconcurrency import AVFoundation
 import Foundation
+import SwiftUI
 import Testing
 @testable import BeepbarApp
 
@@ -70,7 +71,7 @@ struct RecordingPlayerControllerTests {
         let firstItem = try #require(player.currentItem)
         #expect(controller.isOpen)
         #expect(window.title == "Lezione 1")
-        #expect(window.contentView === controller.playerView)
+        #expect(window.contentView is NSHostingView<LecturePlayerWindowContent>)
         #expect(Self.player(of: controller.playerView) === player)
         #expect(firstItem.preferredForwardBufferDuration == RecordingPlayerController.forwardBufferDuration)
 
@@ -244,7 +245,7 @@ struct RecordingPlayerControllerTests {
         // before the release it queues.
         await Task.yield()
         #expect(Self.player(of: view) == nil)
-        #expect(window.contentView === view)
+        #expect(window.contentView is NSHostingView<LecturePlayerWindowContent>)
         try await Self.expectReleased { window.contentView == nil && window.delegate == nil && controller.window == nil }
     }
 
@@ -265,7 +266,7 @@ struct RecordingPlayerControllerTests {
         let second = controller.window
         await Self.settle()
         #expect(controller.window != nil && controller.window === second)
-        #expect(controller.playerView != nil && controller.window?.contentView === controller.playerView)
+        #expect(controller.playerView != nil && controller.window?.contentView is NSHostingView<LecturePlayerWindowContent>)
         #expect(controller.isOpen)
         controller.close()
     }

@@ -38,6 +38,7 @@ struct HomeScreen: View {
     /// Opens the «Da link Webex» sheet (⌘N); `nil` where the shell offers none.
     var addLesson: (() -> Void)?
     var source: HomeSource?
+    @Environment(\.openLecture) private var openLecture
 
     /// The live controllers, or in a debug build the harness's sample (`HomeSample.active`, set
     /// only by `--shell-preview`, so the real app never has one).
@@ -46,7 +47,7 @@ struct HomeScreen: View {
 #if DEBUG
         if let sample = HomeSample.active { return sample.source }
 #endif
-        return HomeLive.source(authentication)
+        return HomeLive.source(authentication, openLecture: openLecture)
     }
 
     var body: some View {
@@ -58,7 +59,8 @@ struct HomeScreen: View {
 
 /// The controllers mapped onto `HomeCourseInput`s. Reads only memory.
 @MainActor enum HomeLive {
-    static func source(_ authentication: WeBeepAuthenticationController) -> HomeSource {
+    static func source(_ authentication: WeBeepAuthenticationController,
+                       openLecture: (@MainActor (RecmanRecording, Int64?) -> Void)? = nil) -> HomeSource {
         let recordings = authentication.recordings
         return HomeSource(
             courses: { courses(authentication) },
@@ -75,7 +77,11 @@ struct HomeScreen: View {
                 guard recordings.isEnabled, recordings.canEditProgress, let owner = recordings.manualLessonOwner else { return nil }
                 return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id)
             },
-            play: { lesson in if let recording = lesson.recording { recordings.play(recording) } },
+            play: { lesson in
+                guard recordings.access == .ready, let recording = lesson.recording else { return }
+                if let openLecture { openLecture(recording, lesson.courseID) }
+                else { recordings.play(recording) }
+            },
             toggleWatchlist: { lesson in
                 guard let recording = lesson.recording else { return }
                 let name = authentication.courses.first { $0.id == lesson.courseID }.map(RecordingsPresentation.courseName) ?? ""

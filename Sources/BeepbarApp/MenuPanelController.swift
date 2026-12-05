@@ -208,12 +208,27 @@ import BeepbarCore
         { _ in close() }
     }
 
-    nonisolated static func makeResignObserver(close: @escaping @Sendable () -> Void) -> @Sendable (Notification) -> Void {
-        { _ in close() }
+    nonisolated static func makeResignObserver(
+        buttonFrame: NSRect?,
+        close: @escaping @Sendable () -> Void,
+        mousePress: @escaping @Sendable () -> NSPoint? = {
+            NSEvent.pressedMouseButtons & 0b11 != 0 ? NSEvent.mouseLocation : nil
+        }
+    ) -> @Sendable (Notification) -> Void {
+        { _ in
+            // Clicking the status item can make the panel resign key before the toggle runs.
+            if let buttonFrame, let point = mousePress(), buttonFrame.contains(point) { return }
+            close()
+        }
     }
 
-    nonisolated static func makeClose(_ controller: MenuPanelController) -> @Sendable () -> Void {
-        { [weak controller] in Task { @MainActor in controller?.close() } }
+    nonisolated static func makeClose(_ controller: MenuPanelController, motionToken: Int) -> @Sendable () -> Void {
+        { [weak controller] in
+            Task { @MainActor in
+                guard let controller, controller.motionToken == motionToken else { return }
+                controller.close()
+            }
+        }
     }
 
     // MARK: Window
@@ -254,9 +269,14 @@ import BeepbarCore
         guard let host else { return }
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
-        let anchor = button.flatMap { button in button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) } }
+        let anchor = Self.buttonFrame(button)
         let screen = (button?.window?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         panel.setFrame(Self.frame(size: size, anchor: anchor, screen: screen), display: true)
+    }
+
+    private static func buttonFrame(_ button: NSStatusBarButton?) -> NSRect? {
+        guard let button, let window = button.window else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
     /// Where the panel goes: its top 6 pt under the icon, the icon 150 pt from the panel's right
@@ -271,7 +291,7 @@ import BeepbarCore
 
     private func installMonitors(panel: MenuPanelWindow, button: NSStatusBarButton?) {
         removeMonitors()
-        let close = Self.makeClose(self)
+        let close = Self.makeClose(self, motionToken: motionToken)
         if let local = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown],
                                                         handler: Self.makeLocalMonitor(panel: panel.windowNumber, button: button?.window?.windowNumber ?? -1, close: close)) {
             monitors.append(local)
@@ -280,7 +300,7 @@ import BeepbarCore
             monitors.append(global)
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: nil,
-                                                                using: Self.makeResignObserver(close: close)))
+                                                                using: Self.makeResignObserver(buttonFrame: Self.buttonFrame(button), close: close)))
     }
 
     private func removeMonitors() {

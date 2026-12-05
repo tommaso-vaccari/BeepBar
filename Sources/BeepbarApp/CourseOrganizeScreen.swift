@@ -63,7 +63,7 @@ enum CourseOrganizeScreen {
         row.view = host
         menu.addItem(row)
         menu.addItem(.separator())
-        item(tr("Non sincronizzare più…", "Stop Syncing…"), enabled: CourseMenuPolicy.canChangeCourse(authentication)) { router.unsyncingCourseID = course.id }
+        item(tr("Non sincronizzare più…", "Stop Syncing…"), enabled: CourseMenuPolicy.canSetSync(authentication, courseID: course.id)) { router.unsyncingCourseID = course.id }
         return menu
     }
 
@@ -72,7 +72,7 @@ enum CourseOrganizeScreen {
         Button(tr("Sincronizza questo corso", "Sync This Course")) {
             open(.course(course.id))
         }
-        .disabled(!CourseMenuPolicy.canChangeCourse(authentication))
+        .disabled(!CourseMenuPolicy.canSetSync(authentication, courseID: course.id))
         Button(tr("Apri su WeBeep", "Open on WeBeep")) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }
@@ -90,6 +90,10 @@ enum CourseMenuPolicy {
     @MainActor static func canChangeCourse(_ authentication: WeBeepAuthenticationController) -> Bool {
         canChangeCourse(syncing: authentication.isSyncActive, loadingCourses: authentication.isLoadingCourses,
                         recoveryBlocked: authentication.recoveryBlocked, savedList: authentication.isShowingSavedCourseList)
+    }
+
+    @MainActor static func canSetSync(_ authentication: WeBeepAuthenticationController, courseID: Int64) -> Bool {
+        canChangeCourse(authentication) && authentication.renamingCourseID != courseID
     }
 }
 
@@ -1029,11 +1033,13 @@ struct CourseUnsyncAlert: View {
                 CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, size: 56, cornerRadius: 14)
             } actions: {
                 Button(tr("Non sincronizzare", "Stop syncing")) {
-                    if let summary = authentication.courses.first(where: { $0.id == course.id }) { authentication.setCourse(summary, enabled: false) }
+                    guard CourseMenuPolicy.canSetSync(authentication, courseID: course.id),
+                          let summary = authentication.courses.first(where: { $0.id == course.id }) else { return }
+                    authentication.setCourse(summary, enabled: false)
                     close()
                 }
                 .buttonStyle(BeepbarButtonStyle(kind: .primary)).keyboardShortcut(.defaultAction)
-                .disabled(!CourseMenuPolicy.canChangeCourse(authentication))
+                .disabled(!CourseMenuPolicy.canSetSync(authentication, courseID: course.id))
                 Button(tr("Annulla", "Cancel"), action: close).buttonStyle(BeepbarButtonStyle()).keyboardShortcut(.cancelAction)
             }
         }

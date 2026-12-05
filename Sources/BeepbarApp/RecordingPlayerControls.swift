@@ -316,6 +316,8 @@ final class RecordingPlayerWindow: NSWindow {
     /// The view showing the video, looked up on first need and checked on every use:
     /// `AVPlayerView` moves it into a scroll view on the first zoom but keeps the object.
     nonisolated(unsafe) private weak var videoHost: NSView?
+    nonisolated(unsafe) weak var playbackView: NSView?
+    nonisolated(unsafe) var playerControlsNeedSpace = false
 
     nonisolated override func sendEvent(_ event: NSEvent) {
         if takeShortcut(event) { return }
@@ -339,6 +341,7 @@ final class RecordingPlayerWindow: NSWindow {
 
     /// Takes the event if it is one of the player's keys, running its shortcut through a hop.
     private nonisolated func takeShortcut(_ event: NSEvent) -> Bool {
+        if playerControlsNeedSpace, event.type == .keyDown, event.characters == " " { return false }
         if let handler = lectureStudyHandler,
            let command = LectureStudyShortcut.resolve(key: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) {
             if !event.isARepeat { Task { @MainActor in handler(command) } }
@@ -368,10 +371,11 @@ final class RecordingPlayerWindow: NSWindow {
     nonisolated func isOverVideo(_ location: CGPoint) -> Bool {
         guard let content = contentView else { return false }
         let point = content.superview?.convert(location, from: nil) ?? location
-        if videoHost.map({ !$0.isDescendant(of: content) }) ?? true {
-            videoHost = PlayerVideoViews.videoHost(in: content)
+        let video = playbackView ?? content
+        if videoHost.map({ !$0.isDescendant(of: video) }) ?? true {
+            videoHost = PlayerVideoViews.videoHost(in: video)
         }
-        return PlayerVideoViews.isVideo(content.hitTest(point), in: content, videoHost: videoHost)
+        return PlayerVideoViews.isVideo(content.hitTest(point), in: video, videoHost: videoHost)
     }
 }
 

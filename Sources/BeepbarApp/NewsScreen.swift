@@ -17,6 +17,7 @@ private struct NewsContent: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var router: ShellRouter
+    @Environment(\.openLecture) private var openLecture
     @State private var tab = NewsTab.all.rawValue
     @State private var filter = ActivityFilter.all
     @State private var selection: String?
@@ -332,8 +333,9 @@ private struct NewsContent: View {
         guard !sample else { return }
         if let file = item.file {
             Task { await authentication.openActivityItem(id: file.id, name: file.name, showInFinder: finder) }
-        } else if let lesson = lessons.first(where: { $0.item.id == item.id }) {
-            recordings.play(lesson.recording)
+        } else if recordings.access == .ready, let lesson = lessons.first(where: { $0.item.id == item.id }) {
+            if let openLecture { openLecture(lesson.recording, item.courseID) }
+            else { recordings.play(lesson.recording) }
         }
     }
 }

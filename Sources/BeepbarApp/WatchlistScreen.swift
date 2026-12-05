@@ -9,7 +9,7 @@ import SwiftUI
 /// - the saved lessons and the lessons added by link, one list: the three groups; search is the
 ///   shell's toolbar field (title, course, lesson kind);
 /// - tick «fatta»: the row's checkbox (hidden while the stored state is unknown, disabled while
-///   ticks are not allowed, exactly as the Recordings table); Play: the row's hover button, a
+///   ticks are not allowed, exactly as the Recordings table); Play: the row's button, a
 ///   double click, or Return on the selected row (the arrow keys move the selection, as in the
 ///   table: `WatchlistKeyboard`); the bookmark button: remove from the
 ///   Watchlist (a linked lesson, which is not a bookmark, asks to be deleted instead);
@@ -83,6 +83,7 @@ struct WatchlistActions {
 struct WatchlistPane: View {
     let model: WatchlistModel
     var canAdd = true
+    var canPlay = true
     /// «Da link Webex»; nil hides the button.
     var addLesson: (() -> Void)?
     /// The header's refresh; nil hides it. `isLoading` shows a spinner in its place.
@@ -147,6 +148,7 @@ struct WatchlistPane: View {
                             groupHeader(section)
                             ForEach(section.rows) { lesson in
                                 LessonRow(model: model.rowModels[lesson.id] ?? lesson.rowModel, isSelected: selection == lesson.id, isInWatchlist: true,
+                                          playInRow: true, playEnabled: canPlay && !lesson.unavailable,
                                           play: { actions.play(lesson.id) },
                                           toggleDone: { actions.toggleDone(lesson.id, !lesson.isDone) },
                                           toggleWatchlist: { actions.remove(lesson.id) })
@@ -267,6 +269,7 @@ private struct WatchlistLiveScreen: View {
     @ObservedObject var recordings: RecordingsController
     let addLesson: (() -> Void)?
     @ShellSearchQuery private var query
+    @Environment(\.openLecture) private var openLecture
     /// Same cache as `RecordingsPage`: each archive key costs regular expressions per course, so the
     /// derivation is redone only when the course list, the synced set or the folders change (#100).
     @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
@@ -362,7 +365,7 @@ private struct WatchlistLiveScreen: View {
                     return WatchlistModel.make(lessons: lessons, query: query, sort: sort, collapsed: recordings.collapsedWatchlistSections)
                 }
                 WatchlistPane(
-                    model: model, canAdd: recordings.canAddManualLesson, addLesson: addLesson,
+                    model: model, canAdd: recordings.canAddManualLesson, canPlay: recordings.access == .ready, addLesson: addLesson,
                     refresh: { refresh(force: true) }, canRefresh: recordings.access == .ready && !projection.isLoading,
                     isLoading: projection.isLoading,
                     actions: actions(byID: projection.byID, toggleableLinkedIDs: toggleableLinkedIDs),
@@ -423,17 +426,23 @@ private struct WatchlistLiveScreen: View {
         return WatchlistActions(
             play: { id in
                 guard let bookmark = byID[id], recordings.access == .ready, !bookmark.unavailable else { return }
-                recordings.play(bookmark.recording)
+                if let openLecture { openLecture(bookmark.recording, nil) }
+                else { recordings.play(bookmark.recording) }
             },
             toggleDone: { id, done in if let bookmark = byID[id] { recordings.setDone(bookmark.recording, done) } },
             remove: { id in if let bookmark = byID[id] { perform(.removeFromWatchlist, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: true) } },
             menu: { id in
                 guard let bookmark = byID[id] else { return [] }
-                return RecordingMenuItems.dropdownItems(
+                let canPlay = recordings.access == .ready && !bookmark.unavailable
+                var items = RecordingMenuItems.dropdownItems(
                     RecordingsPresentation.menuEntries(for: bookmark.recording, isWatchlisted: true, canEdit: recordings.canEditStudy,
-                                                                canUseLinks: recordings.access == .ready && !bookmark.unavailable,
+                                                                canUseLinks: canPlay,
                                                                 canToggleLinkedBookmark: toggleableLinkedIDs.contains(bookmark.recording.id)),
                     perform: { perform($0, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: false) })
+                if openLecture != nil {
+                    items.insert(RecordingMenuItems.playInWindow(enabled: canPlay) { recordings.play(bookmark.recording) }, at: 0)
+                }
+                return items
             })
     }
 

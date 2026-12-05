@@ -120,6 +120,29 @@ import Testing
 
     // MARK: Flow with a fake service
 
+    @Test func reopeningWhileThePreviousSheetClosesKeepsTheNewFlow() async throws {
+        let router = ShellRouter()
+        let firstService = FakeOrganizeService()
+        router.organizingCourseID = 1
+        router.openOrganize(service: firstService, abbreviation: { _ in "C" }, folderName: { _ in "Course" })
+        let firstFlow = try #require(router.organizeFlow)
+        await firstService.answerOpen(current: .webeep, modules: [])
+        firstFlow.close()
+
+        let secondService = FakeOrganizeService()
+        router.organizingCourseID = 1
+        router.openOrganize(service: secondService, abbreviation: { _ in "C" }, folderName: { _ in "Course" })
+        let secondFlow = try #require(router.organizeFlow)
+        try #require(secondFlow !== firstFlow)
+        await secondService.answerOpen(current: .webeep, modules: [])
+
+        router.closeOrganize(firstFlow)
+        #expect(router.organizeFlow === secondFlow)
+        secondFlow.close()
+        router.closeOrganize(secondFlow)
+        #expect(router.organizeFlow == nil)
+    }
+
     /// Nothing is applied before the preview is on screen and the user confirms; the plan applied
     /// is the one shown. Guards against an Organize that moves on «Continua» or without a preview.
     @Test func previewIsShownBeforeApplyAndOnlyConfirmationApplies() async throws {

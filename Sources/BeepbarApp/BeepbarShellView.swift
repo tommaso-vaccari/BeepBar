@@ -23,6 +23,8 @@ struct BeepbarShellView: View {
     /// The window's subtitle as a hosted page set it (`WindowSubtitleReader`), for the title bar.
     @State private var windowSubtitle = ""
     @State private var searchFocused = false
+    /// The detail column's left edge in window coordinates; starts large so no frame shows the bar pushed right.
+    @State private var detailMinX: CGFloat = 10_000
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -212,6 +214,7 @@ struct BeepbarShellView: View {
                 .padding(.top, pageKind == "home" || pageKind == "watchlist" || pageKind == "lecture" ? ShellMetrics.contentTopPadding : 0)
         }
         .ignoresSafeArea(.container, edges: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { detailMinX = $0 }
         .modifier(ComponentMaterialsOverlayHost(scope: .page))
         .background { WindowPageTitle(title: ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false)).frame(width: 0, height: 0) }
         .modifier(ShellSubtitleModifier(subtitle: subtitle))
@@ -318,13 +321,16 @@ struct BeepbarShellView: View {
     private var titleBar: some View {
         let presentation = presentation
         return HStack(spacing: ShellTitleBarMetrics.gap) {
-            if router.columnVisibility == .detailOnly { Color.clear.frame(width: ShellTitleBarMetrics.sidebarHiddenClearance - ShellTitleBarMetrics.padding.leading) }
             ShellCap {
                 ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Indietro (⌘[)", "Back (⌘[)"), iconSize: 11, iconWeight: .semibold) { perform(.back) }
                     .disabled(!router.canGoBack)
                 ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Avanti (⌘])", "Forward (⌘])"), iconSize: 11, iconWeight: .semibold) { goForward() }
                     .disabled(!router.canGoForward)
             }
+            // Follows the real column edge frame by frame: the back/forward capsule slides left with
+            // the detail while the sidebar collapses and stops 12 pt after the sidebar button, which
+            // stays put in window coordinates (no separate animation to drift out of step).
+            .padding(.leading, max(0, ShellTitleBarMetrics.sidebarHiddenClearance - ShellTitleBarMetrics.padding.leading - detailMinX))
             ShellTitleBlock(title: ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false),
                             subtitle: subtitle ?? pageSubtitle)
                 .frame(maxWidth: .infinity, alignment: .leading)

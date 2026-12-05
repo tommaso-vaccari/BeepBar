@@ -173,7 +173,20 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     @Published private(set) var forwardHistory: [ShellPage] = []
     @Published private(set) var activityScrollRequest: ActivityScrollRequest?
     @Published private(set) var openedToResolve = false
-    @Published var columnVisibility: NavigationSplitViewVisibility = .all
+    /// The sidebar's state survives launches and windows: a collapsed sidebar stays collapsed.
+    @Published var columnVisibility: NavigationSplitViewVisibility = ShellRouter.storedColumnVisibility {
+        didSet { if columnVisibility != oldValue { Self.store(columnVisibility) } }
+    }
+    private static let collapsedKey = "shell.sidebarCollapsed"
+    /// Tests host many windows and toggle the sidebar: they neither read nor write the user's preference.
+    private static let persists = NSClassFromString("XCTestCase") == nil
+    static var storedColumnVisibility: NavigationSplitViewVisibility {
+        persists && UserDefaults.standard.bool(forKey: collapsedKey) ? .detailOnly : .all
+    }
+    private static func store(_ visibility: NavigationSplitViewVisibility) {
+        guard persists else { return }
+        UserDefaults.standard.set(visibility == .detailOnly, forKey: collapsedKey)
+    }
     /// The toolbar search field's text, shared by every page (`ShellSearchQuery`). Hook for slices
     /// 3b and 3c: `searchScope` says what the field searches; this wave filters courses by name.
     @Published var searchQuery = ""
@@ -345,7 +358,8 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     }
 
     func toggleSidebar() {
-        columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+        // The split view's own collapse animation, with the system's default timing.
+        withAnimation { columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly }
     }
 
     /// While onboarding the window carries the app's own name (there is no page yet).
@@ -368,7 +382,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// always did.
     func reset() {
         syncingCourseID = nil
-        columnVisibility = .all
+        columnVisibility = Self.storedColumnVisibility
         activityScrollRequest = nil
         openedToResolve = false
         page = .home

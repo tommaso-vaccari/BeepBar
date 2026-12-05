@@ -187,14 +187,14 @@ private struct PreviewWall: View {
     }
 }
 
-/// Every «Tocco» state at menu bar size (18 pt) and at 4×, with its accessibility label.
+/// Every «Tocco» state at its optical menu bar size and at 4×, with the same aspect ratio.
 private struct IconsPreview: View {
     var body: some View {
         HStack(alignment: .top, spacing: 28) {
             ForEach(MenuBarIconState.allCases, id: \.self) { state in
                 VStack(spacing: 10) {
                     Image(nsImage: MenuBarIcon.image(for: state)).renderingMode(.template)
-                    Image(nsImage: MenuBarIcon.image(for: state)).renderingMode(.template).resizable().interpolation(.high).frame(width: 72, height: 72)
+                    Image(nsImage: MenuBarIcon.image(for: state)).renderingMode(.template).resizable().interpolation(.high).frame(width: MenuBarIcon.size.width * 4, height: MenuBarIcon.size.height * 4)
                     Text(state.rawValue).font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)

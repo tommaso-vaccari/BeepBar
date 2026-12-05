@@ -17,8 +17,10 @@ import AppKit
 /// item, from AppKit's own call. Created here, outside any actor, the handler has no isolation
 /// to verify, so AppKit never enters main-actor code through it (issues #30, #31).
 enum MenuBarIcon {
-    /// The status item's glyph size in points (`.mbt .ic`: 18 px).
-    nonisolated static let size = NSSize(width: 18, height: 18)
+    /// The template canvas, not the SVG viewBox: the cap's ink is ~25 × 18 pt inside it.
+    /// An 18 pt canvas shrank the padded 24-unit artwork to an 11 pt tall, 1.35 pt stroke
+    /// glyph (#335). Keep the original cap proportions and give its ink menu bar dimensions.
+    nonisolated static let size = NSSize(width: 26, height: 22)
     /// The menu bar glyph's stroke width on the 24-unit grid (`stroke-width="1.8"` on the
     /// prototype's `.mbt .ic`; the board's big previews use 1.7).
     nonisolated static let strokeWidth: CGFloat = 1.8
@@ -55,13 +57,17 @@ enum MenuBarIcon {
         return image
     }
 
-    /// Draws `state` into `rect` (24-unit grid scaled to fit, y down as in the SVG).
+    /// Draws the board's cap at optical menu bar size, y down as in the SVG. State marks
+    /// stay inside the same canvas, including their round stroke caps; no state is rescaled by
+    /// AppKit independently, so the fill, dimming and completion pulse keep the same size.
     nonisolated static func draw(_ state: MenuBarIconState, in rect: NSRect, capAlpha: CGFloat? = nil, fill: Double = 1) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         defer { context.restoreGState() }
-        let scale = min(rect.width, rect.height) / 24
-        context.translateBy(x: rect.minX, y: rect.minY)
+        let scale = min(rect.width / size.width, rect.height / size.height) * 1.2
+        // The cap's stroked bounds are x 1.6…22.4, y 4.1…18.9. Centre those bounds,
+        // rather than the padded viewBox, to get 17.76 pt of ink and a 2.16 pt stroke.
+        context.translateBy(x: rect.midX - 12 * scale, y: rect.midY - 11.5 * scale)
         context.scaleBy(x: scale, y: scale)
         let alpha = capAlpha ?? CGFloat(restingCapAlpha(for: state))
         NSColor.black.withAlphaComponent(alpha).set()
@@ -78,11 +84,12 @@ enum MenuBarIcon {
         NSColor.black.set()
         for path in markPaths(state) { stroke(path) }
         if state == .attention {
-            // `.tb-dot`: 6 px dot with a 1.5 px halo, in 24-unit terms r 3.2 and 2 (px / .75).
+            // Preserve the dot and transparent halo. Move the badge into the enlarged
+            // canvas's top-right corner so its ink is never clipped by the 22 pt bar.
             context.setBlendMode(.clear)
-            NSBezierPath(ovalIn: NSRect(x: 20 - 5.2, y: 4 - 5.2, width: 10.4, height: 10.4)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 19.5 - 5.2, y: 5.7 - 5.2, width: 10.4, height: 10.4)).fill()
             context.setBlendMode(.normal)
-            NSBezierPath(ovalIn: NSRect(x: 20 - 3.2, y: 4 - 3.2, width: 6.4, height: 6.4)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 19.5 - 3.2, y: 5.7 - 3.2, width: 6.4, height: 6.4)).fill()
         }
     }
 
@@ -114,18 +121,19 @@ enum MenuBarIcon {
         return [board, crown, tassel]
     }
 
-    /// The stroked marks: the offline slash `M3 2.5 21.5 21`, the pause bars `M19 1.5v5M22 1.5v5`.
+    /// The board's slash and pause bars, inset into the optical canvas so their strokes
+    /// remain whole at the new size. The cap itself keeps the literal board paths.
     nonisolated static func markPaths(_ state: MenuBarIconState) -> [NSBezierPath] {
         switch state {
         case .offline:
             let slash = NSBezierPath()
-            slash.move(to: NSPoint(x: 3, y: 2.5))
-            slash.line(to: NSPoint(x: 21.5, y: 21))
+            slash.move(to: NSPoint(x: 3, y: 3.5))
+            slash.line(to: NSPoint(x: 21.5, y: 19.5))
             return [slash]
         case .paused:
             let bars = NSBezierPath()
-            bars.move(to: NSPoint(x: 19, y: 1.5)); bars.line(to: NSPoint(x: 19, y: 6.5))
-            bars.move(to: NSPoint(x: 22, y: 1.5)); bars.line(to: NSPoint(x: 22, y: 6.5))
+            bars.move(to: NSPoint(x: 19, y: 3.5)); bars.line(to: NSPoint(x: 19, y: 8.5))
+            bars.move(to: NSPoint(x: 21.5, y: 3.5)); bars.line(to: NSPoint(x: 21.5, y: 8.5))
             return [bars]
         case .idle, .syncing, .attention:
             return []
@@ -165,7 +173,7 @@ final class MenuBarIconAnimator {
     private var cache: [Int: NSImage] = [:]
 
     private static let fillDuration = 0.32, alphaDuration = 0.3, pulseDuration = 0.5
-    /// 52 steps over the fill's 13 units: a quarter unit, under half a device pixel at 2×.
+    /// 52 steps over the fill's 13 units: a quarter unit, under one device pixel at 2×.
     private static let fillSteps = 52.0
     private static let alphaSteps = 20.0
 

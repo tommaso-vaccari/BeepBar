@@ -190,9 +190,12 @@ final class StatusItemController: NSObject {
 
     @MainActor init(authentication: WeBeepAuthenticationController) {
         self.authentication = authentication
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        // The optical cap is wider than a square status item. Reserve its template width
+        // plus the usual horizontal breathing room; never let AppKit shrink the image (#335).
+        statusItem = NSStatusBar.system.statusItem(withLength: MenuBarIcon.size.width + 8)
         panel = MenuPanelController(authentication: authentication)
         super.init()
+        statusItem.button?.imageScaling = .scaleNone
         iconAnimator = MenuBarIconAnimator(button: statusItem.button)
         Self.setIcon(authentication.menuBarSnapshot, animated: false, animator: iconAnimator, on: statusItem)
         // Updates arrive from the main actor (see `onMenuBarIconChange`), never from an AppKit
@@ -228,7 +231,7 @@ final class StatusItemController: NSObject {
         pressedButtons & 0b10 != 0 || modifiers.contains(.control)
     }
 
-    /// Both primary and secondary clicks open the new panel (#335). AppKit callbacks stay
+    /// Both primary and secondary clicks toggle the new panel (#335). AppKit callbacks stay
     /// nonisolated and reach the panel only through the main-actor hop (#30).
     @objc nonisolated func statusItemClicked(_ sender: Any?) {
         let panel = panel

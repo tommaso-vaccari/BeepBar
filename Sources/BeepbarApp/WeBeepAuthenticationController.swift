@@ -885,6 +885,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
     /// Test seams for the sidebar tests: set what the page reads, as a commit or a rename would.
     func setWatchSummariesForTesting(_ summaries: [RecmanCourseKey: CourseWatchSummary]) { watchSummaries = summaries }
+    /// The panel harness's watched shares per course (the board's NAML «38%»).
+    var watchedPercentForTesting: [Int64: Int] = [:] { didSet { panelCoursesRevision += 1 } }
+    /// First launch has no stored credential. The shared shell sample sets one, which makes the
+    /// onboarding's site choice read as busy (dimmed, disabled), so the onboarding harness clears it.
+    func clearStoredCredentialForPreview() { hasStoredCredential = false; accountState = .notConnected }
+    /// The board's «Collegato come Fabio Zorloni» (AppOnboarding3): a made-up name, memory only.
+    func setPreviewAccountName(_ name: String) {
+        siteInfo = WeBeepSiteInfo(userID: 1, siteURL: selectedSite.baseURL, availableFunctions: [], fullName: name)
+    }
     func setCourseFoldersForTesting(_ folders: [Int64: String]) { courseFolders = folders }
 #endif
     /// The enrolled courses the last automatic run fetched from WeBeep (`fetchEnrolledCourses`),
@@ -2188,11 +2197,24 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 key: key, summary: watch, playTarget: target,
                 nextTitle: watch?.next.map(RecordingsPresentation.title),
                 nextMinutes: watch?.next.flatMap { RecmanRecording.minutes(inDuration: $0.duration) },
+                nextWatchedPercent: watchedPercent(of: watch?.next, courseID: link.id),
                 newFiles: counts?.added ?? 0,
                 latestFileName: counts?.items.last(where: { $0.kind == .added })?.name)
         }
         return PanelCourses(courses: courseInputs, lessonsToWatch: lessonsToWatch,
             failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(links.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { first, _ in first })))
+    }
+
+    /// The watched share of a course's next lecture from the entries the recordings model already
+    /// committed in memory (no read, no write), as a whole percent in 1...99. Nil when the model has
+    /// not loaded that listing yet: the card then shows the length, as before.
+    private func watchedPercent(of next: RecmanRecording?, courseID: Int64) -> Int? {
+        #if DEBUG
+        if let demo = watchedPercentForTesting[courseID] { return demo }
+        #endif
+        guard let next, let entry = recordingsStorage?.watchProgress.entries[RecordingsStudyState.identity(next)], !entry.isCompleted else { return nil }
+        let percent = Int((entry.furthest * 100).rounded())
+        return (1...99).contains(percent) ? percent : nil
     }
 
     /// None of the previous identity's timing, session or Undo may reach the next panel (#347).

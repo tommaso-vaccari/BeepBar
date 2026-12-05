@@ -101,6 +101,10 @@ struct MenuPanelCourseInput: Equatable, Sendable {
     /// The next lecture's title, for the CTA (`RecordingsPresentation.title`).
     var nextTitle: String?
     var nextMinutes: Int?
+    /// How much of the next lecture is already watched (1...99), nil when it is untouched or the
+    /// committed entry is not known yet. The board's «Riprendi · 38%» shows this in place of the
+    /// length once the lecture was started.
+    var nextWatchedPercent: Int?
     /// Files the last sync added to this course.
     var newFiles = 0
     /// The newest of those files, for the «Ultimo: …» line without Recordings.
@@ -400,7 +404,7 @@ enum MenuPanelModel {
         } else {
             let title = course.nextTitle ?? tr("Prossima lezione", "Next lesson")
             let label = WeBeepAuthenticationController.recordingMenuHint(title: title)
-            action = .play(title: grid ? "" : title, detail: course.nextMinutes.map(durationText) ?? "",
+            action = .play(title: grid ? "" : title, detail: course.nextWatchedPercent.map { "\($0)%" } ?? course.nextMinutes.map(durationText) ?? "",
                            label: tr(label.italian, label.english),
                            action: course.playTarget.map(MenuPanelAction.play) ?? .openCourse(course.id))
         }

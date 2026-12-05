@@ -1170,6 +1170,12 @@ public actor SyncDatabase {
         } catch { try? execute("ROLLBACK"); throw error }
     }
 
+    /// Retire an account across every registered root, including folders no longer selected.
+    /// A single statement is atomic; baselines, user files and other recovery journals are untouched.
+    public func forgetAllExclusions() throws {
+        try execute("DELETE FROM excluded_items")
+    }
+
     public func beginModuleMove(_ move: PendingModuleMove) throws {
         try execute("BEGIN IMMEDIATE")
         do {

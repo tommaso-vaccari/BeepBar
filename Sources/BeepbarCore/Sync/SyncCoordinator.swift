@@ -49,7 +49,7 @@ public actor SyncCoordinator {
         let trace = PerformanceTrace.shared.begin("sync.run", category: .sync)
         defer { PerformanceTrace.shared.end("sync.run", category: .sync, state: trace) }
         let runID = UUID()
-        return try await gate.withLease(.syncing(runID)) {
+        return try await gate.withLease(.syncing(runID), waitingForMaterialsListing: true) {
             try await self.synchronizeWithinLease(targets: targets, token: token, mode: mode, networkAccess: networkAccess, progress: progress)
         }
     }

@@ -34,22 +34,25 @@ public enum LocalFileActionError: Error, Sendable, Equatable, LocalizedError {
         case tooLong
     }
 
-    public var errorDescription: String? {
+    public var errorDescription: String? { bilingualMessage.text }
+
+    /// Keep both variants available for stored app failures and language-independent tests.
+    public var bilingualMessage: BilingualText {
         switch self {
-        case .nameTaken: tr("Esiste già un elemento con questo nome.", "An item with this name already exists.")
-        case .invalidName(.empty): tr("Il nome non può essere vuoto.", "The name can’t be empty.")
-        case .invalidName(.forbiddenCharacter(let character)): tr("Il nome non può contenere «\(character)».", "The name can’t contain “\(character)”.")
-        case .invalidName(.reservedName): tr("Questo nome è riservato dal sistema.", "This name is reserved by the system.")
-        case .invalidName(.trailingDotOrSpace): tr("Il nome non può finire con un punto o uno spazio.", "The name can’t end with a period or a space.")
-        case .invalidName(.tooLong): tr("Il nome è troppo lungo.", "The name is too long.")
-        case .pendingChoice: tr("Risolvi prima la scelta in Novità.", "Resolve the choice in News first.")
-        case .changed: tr("Il file è cambiato o non c’è più: aggiorna la pagina e riprova.", "The file changed or is gone: refresh the page and try again.")
-        case .outsideCourse: tr("Puoi spostarlo solo in un’altra cartella dello stesso corso.", "You can only move it to another folder of the same course.")
-        case .fileInUse: tr("Il file è aperto in un altro programma.", "The file is open in another program.")
-        case .originTaken: tr("Al suo posto ora c’è un altro file.", "Another file is in its place now.")
-        case .trashUnavailable: tr("Il Cestino non può accettare questo file: è rimasto dov’era.", "The Trash can’t take this file: it stayed where it was.")
-        case .notInTrash: tr("Non è più nel Cestino: usa «Scarica di nuovo».", "It’s no longer in the Trash: use “Download again”.")
-        case .undoUnavailable: tr("Ripristinalo dal Cestino o usa «Scarica di nuovo».", "Put it back from the Trash or use “Download again”.")
+        case .nameTaken: BilingualText("Esiste già un elemento con questo nome.", "An item with this name already exists.")
+        case .invalidName(.empty): BilingualText("Il nome non può essere vuoto.", "The name can’t be empty.")
+        case .invalidName(.forbiddenCharacter(let character)): BilingualText("Il nome non può contenere «\(character)».", "The name can’t contain “\(character)”.")
+        case .invalidName(.reservedName): BilingualText("Questo nome è riservato dal sistema.", "This name is reserved by the system.")
+        case .invalidName(.trailingDotOrSpace): BilingualText("Il nome non può finire con un punto o uno spazio.", "The name can’t end with a period or a space.")
+        case .invalidName(.tooLong): BilingualText("Il nome è troppo lungo.", "The name is too long.")
+        case .pendingChoice: BilingualText("Risolvi prima la scelta in Novità.", "Resolve the choice in News first.")
+        case .changed: BilingualText("Il file è cambiato o non c’è più: aggiorna la pagina e riprova.", "The file changed or is gone: refresh the page and try again.")
+        case .outsideCourse: BilingualText("Puoi spostarlo solo in un’altra cartella dello stesso corso.", "You can only move it to another folder of the same course.")
+        case .fileInUse: BilingualText("Il file è aperto in un altro programma.", "The file is open in another program.")
+        case .originTaken: BilingualText("Al suo posto ora c’è un altro file.", "Another file is in its place now.")
+        case .trashUnavailable: BilingualText("Il Cestino non può accettare questo file: è rimasto dov’era.", "The Trash can’t take this file: it stayed where it was.")
+        case .notInTrash: BilingualText("Non è più nel Cestino: usa «Scarica di nuovo».", "It’s no longer in the Trash: use “Download again”.")
+        case .undoUnavailable: BilingualText("Ripristinalo dal Cestino o usa «Scarica di nuovo».", "Put it back from the Trash or use “Download again”.")
         }
     }
 }

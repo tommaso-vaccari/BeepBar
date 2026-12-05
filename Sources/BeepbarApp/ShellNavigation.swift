@@ -467,7 +467,13 @@ enum ShellSidebarModel {
     /// course menu (`chosen`, per account, slice 3g), else the one assigned in ascending ID order,
     /// so a course keeps its colour while the course list stays the same.
     nonisolated static func groups(courses: [(id: Int64, name: String)], enabledIDs: Set<Int64>, newCounts: [Int64: Int] = [:], query: String = "", chosen: [Int64: Int] = [:]) -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
-        let hues = CoursePalette.resolve(courseIDs: courses.map(\.id), chosen: chosen).indices
+        var hues = CoursePalette.resolve(courseIDs: courses.map(\.id), chosen: chosen).indices
+#if DEBUG
+        // The harness shows the prototype's colours (NAML violet, AMSC blue, PC teal, NMPDE
+        // magenta) in the sidebar, Home, the course page and its toolbar alike: this list is the one
+        // source every screen reads, so a course is never a different colour in two places.
+        if PreviewMode.isActive { for (id, hue) in [101: 1, 102: 0, 103: 8, 104: 2] as [Int64: Int] where hues[id] != nil { hues[id] = hue } }
+#endif
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var synced: [ShellCourseLink] = []
         var unsynced: [ShellCourseLink] = []

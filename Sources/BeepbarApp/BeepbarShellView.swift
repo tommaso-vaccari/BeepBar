@@ -7,8 +7,8 @@ import BeepbarCore
 /// search field (⌘F); the shortcuts sheet is on ⌘/. Settings is its own window
 /// (`SettingsWindowController`).
 ///
-/// Every page is a wave 3 skeleton (`HomeScreen`, `CourseScreen`, …) that shows today's content
-/// until its slice lands, so no feature of today is out of reach.
+/// Only the new UI pages are hosted here. Unsynced course clicks request an in-window
+/// confirmation before changing selection or starting the existing sync action (#335).
 struct BeepbarShellView: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
@@ -104,7 +104,30 @@ struct BeepbarShellView: View {
                                     abbreviation: { id in ShellLiveState.groups(authentication).synced.first { $0.id == id }?.abbreviation ?? "" },
                                     folderName: { id in authentication.courseFolders[id] ?? "" })
             }
+            .overlayAlert(
+                isPresented: Binding(get: { router.syncingCourseID != nil }, set: { if !$0 { router.syncingCourseID = nil } }),
+                title: tr("Vuoi sincronizzare questo corso?", "Sync this course?"),
+                message: tr("I materiali del corso verranno scaricati nella cartella che hai scelto.", "The course materials will be downloaded to your chosen folder."),
+                symbol: "arrow.triangle.2.circlepath", confirmTitle: tr("Sincronizza", "Sync")) {
+                    // Recheck admission at the action: a saved list or a running sync cannot change scope.
+                    guard let id = router.syncingCourseID,
+                          router.syncingCourseIdentity == authentication.courseMaterialsIdentity,
+                          CourseMenuPolicy.canChangeCourse(authentication),
+                          let course = authentication.courses.first(where: { $0.id == id }) else { return }
+                    authentication.setCourse(course, enabled: true)
+                    guard authentication.enabledCourseIDs.contains(id) else { return }
+                    router.go(.course(id))
+                    authentication.synchronizeNow()
+                }
             .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
+            .onAppear { [authentication] in
+                router.courseConfirmationIdentity = { [weak authentication] in authentication?.courseMaterialsIdentity }
+                router.courseNeedsSyncConfirmation = { [weak authentication] id in
+                    guard let authentication else { return false }
+                    return !authentication.enabledCourseIDs.contains(id) && authentication.courses.contains { $0.id == id }
+                }
+            }
+            .onChange(of: authentication.courseMaterialsIdentity) { router.syncingCourseID = nil }
             .modifier(DropdownHost())
         }
     }
@@ -201,7 +224,7 @@ struct BeepbarShellView: View {
         case .news: NewsScreen(authentication: authentication, router: router)
                 .pageEntrance(duration: BeepbarStyle.Motion.pageDuration)
         case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id, compactLayout: compactCourseLayout)
-        case .unsynced: UnsyncedScreen(authentication: authentication, open: open)
+        case .unsynced: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
         case .lecture(let route):
             #if DEBUG
             if LectureSample.shellMode {
@@ -439,51 +462,6 @@ private struct ShellSubtitleModifier: ViewModifier {
 /// `sheet(item:)` needs an `Identifiable`.
 private struct OrganizingCourse: Identifiable {
     let id: Int64
-}
-
-/// The actions today's pages used to put in the window toolbar (Home's cadence menu and
-/// refresh, Novità's filters, Recordings' «+» and refresh), now in a bar at the top of the page,
-/// as the mockup's pane headers (`.ph`: at least 48 pt, padding 8 12 4 16) carry a pane's own
-/// actions. The shell's toolbar is the window's only toolbar (`BeepbarShellView.toolbar`), so a
-/// page's actions can never push the search field or the sync state into the overflow menu at
-/// the minimum window, which happened while both shared it (owner decision, 3 Dec 2026).
-///
-/// Leading content (a summary line) is optional; the actions sit on the trailing side.
-struct PageActionBar<Leading: View, Actions: View>: View {
-    let leading: Leading
-    let actions: Actions
-
-    init(@ViewBuilder leading: () -> Leading, @ViewBuilder actions: () -> Actions) {
-        self.leading = leading()
-        self.actions = actions()
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            leading
-            Spacer(minLength: 8)
-            actions
-        }
-        .lineLimit(1)
-        .padding(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 12))
-        .frame(minHeight: 40)
-    }
-}
-
-extension PageActionBar where Leading == EmptyView {
-    init(@ViewBuilder actions: () -> Actions) {
-        self.init(leading: { EmptyView() }, actions: actions)
-    }
-}
-
-extension View {
-    /// The page with `PageActionBar` above it, in place of `.toolbar { … }`.
-    func pageActions<Actions: View>(@ViewBuilder _ actions: () -> Actions) -> some View {
-        VStack(spacing: 0) {
-            PageActionBar(actions: actions)
-            self.frame(maxHeight: .infinity)
-        }
-    }
 }
 
 /// The toolbar's search capsule (`.srch`): magnifier, «Cerca», 200 pt on the board, narrowed by

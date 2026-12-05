@@ -159,9 +159,7 @@ struct BeepbarApp: App {
     }
 }
 
-/// Hand-built NSStatusItem/NSMenu replacement for the old SwiftUI `MenuBarExtra`.
-/// Menu items are discarded and rebuilt from scratch in `menuNeedsUpdate(_:)` right before
-/// each time the menu opens, instead of being bound to `@Published` state via SwiftUI.
+/// The status icon opens the new SwiftUI panel on either mouse button (#335).
 ///
 /// Deliberately NOT `@MainActor`, and deliberately never calls into any `@MainActor`-isolated
 /// member of `authentication` synchronously. AppKit invokes `NSMenuDelegate`/target-action
@@ -180,20 +178,13 @@ struct BeepbarApp: App {
 /// The method reads only `authentication`'s `nonisolated(unsafe) menuBarSnapshot` — see its doc
 /// comment — and the action methods hand off to the main actor via `Task`.
 ///
-/// Since wave 4 (issue #347) a left click opens the SwiftUI panel (`MenuPanelController`) and the
-/// icon is the «Tocco» mortarboard (`MenuBarIcon`). Today's menu is kept whole as the secondary
-/// menu (right click or Control-click): same items, same `build(from:)`, same actions and hops.
-/// The click handler `statusItemClicked(_:)` follows the same rule as the menu: `nonisolated`,
-/// it reads only `NSEvent`'s class state, and reaches the panel only through
-/// `Task { @MainActor in … }`.
-final class StatusItemController: NSObject, NSMenuDelegate {
+/// Target-action callbacks stay nonisolated and reach the panel only through
+/// `Task { @MainActor in … }`. Never add synchronous access to main-actor state here.
+final class StatusItemController: NSObject {
     private let statusItem: NSStatusItem
     private let authentication: WeBeepAuthenticationController
     /// The panel, `@MainActor` (so `Sendable`): the click handler only hands it to a hop.
     private let panel: MenuPanelController
-    /// Today's menu, shown on a secondary click. Not `statusItem.menu`: a status item with a menu
-    /// never sends its action, and the action is what opens the panel.
-    private let secondaryMenu = NSMenu()
     /// Owned here so it outlives `init`; touched only on the main actor.
     private var iconAnimator: MenuBarIconAnimator?
 
@@ -214,7 +205,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         authentication.onMenuPanelChange = { [panel] snapshot in panel.update(snapshot) }
 #if !UI_PERFORMANCE_HARNESS
-        secondaryMenu.delegate = self
         panel.button = statusItem.button
         statusItem.button?.target = self
         statusItem.button?.action = #selector(statusItemClicked(_:))
@@ -238,113 +228,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         pressedButtons & 0b10 != 0 || modifiers.contains(.control)
     }
 
-    /// The status item's click. `nonisolated` for the reason in the type's comment. A secondary
-    /// click pops today's menu up right here, synchronously: inside a main-actor hop the menu's
-    /// tracking loop would run as a main-queue job and block every later hop until it closes.
-    /// A primary click toggles the panel inside the `Task { @MainActor in … }` hop.
+    /// Both primary and secondary clicks open the new panel (#335). AppKit callbacks stay
+    /// nonisolated and reach the panel only through the main-actor hop (#30).
     @objc nonisolated func statusItemClicked(_ sender: Any?) {
-        if Self.isSecondaryClick(pressedButtons: NSEvent.pressedMouseButtons, modifiers: NSEvent.modifierFlags) {
-            BeepbarLog.lifecycle.notice("Menu bar secondary menu opened")
-            secondaryMenu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-            return
-        }
         let panel = panel
         Task { @MainActor in panel.toggle() }
-    }
-
-    nonisolated func menuNeedsUpdate(_ menu: NSMenu) {
-        // Budget: 1 ms (AGENTS.md, Performance). The interval shows the build in Instruments.
-        let trace = PerformanceTrace.shared.begin("ui.menuNeedsUpdate", category: .ui)
-        defer { PerformanceTrace.shared.end("ui.menuNeedsUpdate", category: .ui, state: trace) }
-        Self.build(from: authentication.menuBarSnapshot, into: menu, target: self)
-    }
-
-    /// The whole menu, from `snapshot` alone, replacing what `menu` held: status, detail, action,
-    /// Open, separator, Quit. `nonisolated` and
-    /// static for the same reason as `menuNeedsUpdate` (it runs inside that AppKit callback and
-    /// must not touch main-actor state), and so tests can check the item order without a status
-    /// item; `target` is nil there. The three actions keep their `Task { @MainActor in … }` hops.
-    nonisolated static func build(from snapshot: MenuBarSnapshot, into menu: NSMenu, target: StatusItemController?) {
-        menu.removeAllItems()
-
-        let titleItem = NSMenuItem()
-        titleItem.title = snapshot.title
-        titleItem.isEnabled = false
-        menu.addItem(titleItem)
-
-        let detailItem = NSMenuItem()
-        detailItem.attributedTitle = NSAttributedString(
-            string: snapshot.detail,
-            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor]
-        )
-        detailItem.isEnabled = false
-        menu.addItem(detailItem)
-
-        let actionItem = NSMenuItem(title: snapshot.actionTitle, action: #selector(performAction), keyEquivalent: "")
-        actionItem.target = target
-        menu.addItem(actionItem)
-
-        // Open sits right under the action (Sync now), not at the end of the menu.
-        let openItem = NSMenuItem(title: snapshot.openTitle, action: #selector(openConfiguration), keyEquivalent: "")
-        openItem.target = target
-        menu.addItem(openItem)
-
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(title: snapshot.quitTitle, action: #selector(quit), keyEquivalent: "")
-        quitItem.target = target
-        menu.addItem(quitItem)
-    }
-
-    /// Not called by `build` since issue #164: the icon popup shows no recordings section.
-    /// Kept, with its tests, because the issue discussion proposes bringing the section back
-    /// behind a Settings option; remove it together with `recordingLines` if that is dropped.
-    ///
-    /// The recordings section: nothing when `snapshot.recordingLines` is empty, otherwise a
-    /// separator, the "Registrazioni" section header (`NSMenuItem.sectionHeader`, macOS 14, the
-    /// deployment target) and one line per course. It reads the snapshot it is given and nothing
-    /// else.
-    /// - A line is clickable only when it has a target, which `recordingMenuLines` gives only with
-    ///   a known account (owner) and a known next lecture that passes `validatedNext`. It gets
-    ///   `target` (this `StatusItemController`, never `NSApp` or the account controller),
-    ///   `playRecording(_:)`, the `RecordingMenuTarget` as `representedObject`, and the
-    ///   "Riproduci: «…»" tooltip. Its only path to the main actor is that action's
-    ///   `Task { @MainActor in … }` hop (issue #30).
-    /// - A line without one (all done, no known or valid next, no account) stays grey:
-    ///   disabled, no target, no action.
-    /// Enabling relies on NSMenu's autoenabling (an item whose target answers its action is
-    /// enabled, one without an action is not). `validateMenuItem(_:)` is deliberately not
-    /// implemented: its protocol is `@MainActor`, a new AppKit-to-main-actor crossing.
-    nonisolated static func addRecordingItems(from snapshot: MenuBarSnapshot, to menu: NSMenu, target: StatusItemController?) {
-        guard !snapshot.recordingLines.isEmpty else { return }
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: snapshot.recordingsTitle))
-        for line in snapshot.recordingLines {
-            let item = NSMenuItem()
-            item.title = line.title
-            if let payload = line.target {
-                item.target = target
-                item.action = #selector(playRecording(_:))
-                item.representedObject = payload
-                item.toolTip = line.toolTip
-            } else {
-                item.isEnabled = false
-            }
-            menu.addItem(item)
-        }
-    }
-
-    /// A click on a recordings line. `nonisolated` on purpose and kept minimal (a log line and the
-    /// dispatch): it reads only the clicked item's `representedObject` (a plain `Sendable`
-    /// value), no main-actor state, not even `menuBarSnapshot`, and hands it to
-    /// `dispatchRecordingClick`, which hops. Never
-    /// mark it `@MainActor` or point the item at a `@MainActor` method: AppKit's Objective-C call
-    /// would then make the Swift runtime verify the executor, the check that crashed with SIGBUS
-    /// after wake (issues #30, #31). `RecordingsMenuBarTests` calls it from a nonisolated
-    /// context, so marking it `@MainActor` no longer compiles.
-    @objc nonisolated func playRecording(_ sender: NSMenuItem) {
-        BeepbarLog.lifecycle.notice("Menu recording line selected")
-        Self.dispatchRecordingClick(sender.representedObject, to: authentication)
     }
 
     /// Hands a recordings click to the main actor: anything but a `RecordingMenuTarget` (or
@@ -357,18 +245,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     nonisolated static func dispatchRecordingClick(_ payload: Any?, to authentication: WeBeepAuthenticationController) {
         guard let target = payload as? RecordingMenuTarget else { return }
         Task { @MainActor in authentication.playNextRecording(target) }
-    }
-
-    @objc private func performAction() {
-        BeepbarLog.lifecycle.notice("Menu primary action selected")
-        let authentication = authentication
-        Task { @MainActor in authentication.performMenuBarAction() }
-    }
-
-    @objc private func openConfiguration() {
-        BeepbarLog.lifecycle.notice("Menu open selected")
-        let authentication = authentication
-        Task { @MainActor in ConfigurationWindowController.shared.show(authentication) }
     }
 
     /// "Esci". The `Task { @MainActor in … }` hop is the issue #30 fix: keep it exactly as it is.
@@ -554,6 +430,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         // Before the router moves, so the Recordings page already shows the course (or the
         // Watchlist) the sidebar selects when it draws.
+        router.courseConfirmationIdentity = { [weak authentication] in authentication?.courseMaterialsIdentity }
+        router.courseNeedsSyncConfirmation = { [weak authentication] id in
+            guard let authentication else { return false }
+            return !authentication.enabledCourseIDs.contains(id) && authentication.courses.contains { $0.id == id }
+        }
         router.didNavigate = { [weak authentication] page in
             guard let recordings = authentication?.recordingsIfCreated else { return }
             switch page {

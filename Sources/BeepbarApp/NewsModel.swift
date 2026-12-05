@@ -45,8 +45,8 @@ nonisolated struct NewsItem: Identifiable, Equatable {
     }
     var change: ActivityChange { activity.map { ActivityChange.of($0.row.content) } ?? .new }
     var file: ShellSelectedFile? {
-        guard let activity, let id = ActivityPage.fileID(of: activity.row.content),
-              let name = ActivityPage.fileName(of: activity.row.content) else { return nil }
+        guard let activity, let id = NewsFileIdentity.fileID(of: activity.row.content),
+              let name = NewsFileIdentity.fileName(of: activity.row.content) else { return nil }
         return ShellSelectedFile(id: id, name: name)
     }
 }

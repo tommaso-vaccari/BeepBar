@@ -133,7 +133,9 @@ struct CourseLessonsScreen<Materials: View>: View {
             .onChange(of: filter) { router?.lessonsShowAll = filter == .all }
             .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni", "Search lessons"), isShown: !_query.isShared))
             .overlaySheet(isPresented: $addingLesson, glass: true) {
-                AddWebexLessonSheet(courses: [], fixedCourse: (courseID, name), add: submitManualLesson)
+                AddWebexSheet(courses: [], fixedCourse: AddWebexCourse(id: courseID, label: name, abbreviation: CourseAbbreviation.make(name))) { link, title, _ in
+                    submitManualLesson(link: link, title: title, courseID: courseID)
+                }
             }
             .deleteLessonConfirmation($deleting) { recordings.deleteManualLesson($0) }
     }

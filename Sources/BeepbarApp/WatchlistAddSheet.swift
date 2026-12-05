@@ -11,8 +11,8 @@ struct AddWebexCourse: Equatable, Identifiable {
 }
 
 /// «Aggiungi una lezione da un link Webex» (`.sheet`, issue #342, slice 3e): the Webex link, an
-/// optional title and an optional course. It replaces `AddWebexLessonSheet` on the Watchlist and
-/// behind ⌘N; the course page keeps that form until slice 3b.
+/// optional title and a course. Every entry point uses this sheet; a course page fixes the
+/// destination while Watchlist and ⌘N offer an optional course.
 ///
 /// `add` is today's store call (`RecordingsController.addManualLesson` through
 /// `ShellAddWebexLessonSheet`), with its rules: the link is validated by the store, a duplicate is
@@ -21,16 +21,18 @@ struct AddWebexCourse: Equatable, Identifiable {
 /// under the form and the typed values kept.
 struct AddWebexSheet: View {
     let courses: [AddWebexCourse]
+    var fixedCourse: AddWebexCourse?
     let add: (_ link: String, _ title: String, _ course: Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>
     private let dismiss = SheetDismiss()
     @State private var flow: AddWebexFlow
 
     /// `initialLink` and `initialCourse` are for the harness and previews: the live sheet opens empty.
-    init(courses: [AddWebexCourse], initialLink: String = "", initialCourse: Int64? = nil,
+    init(courses: [AddWebexCourse], initialLink: String = "", initialCourse: Int64? = nil, fixedCourse: AddWebexCourse? = nil,
          add: @escaping (String, String, Int64?) -> Result<Void, RecordingsController.ManualLessonFailure>) {
         self.courses = courses
+        self.fixedCourse = fixedCourse
         self.add = add
-        _flow = State(initialValue: AddWebexFlow(link: initialLink, course: initialCourse))
+        _flow = State(initialValue: AddWebexFlow(link: initialLink, course: fixedCourse?.id ?? initialCourse))
     }
 
     var body: some View {
@@ -83,13 +85,17 @@ struct AddWebexSheet: View {
     }
 
     /// `.pop`: the closed popup names the course by its short name; the menu lists the full labels.
-    private var coursePopup: some View {
+    @ViewBuilder private var coursePopup: some View {
+        if let fixedCourse {
+            Text(fixedCourse.label).font(.system(size: 13)).foregroundStyle(BeepbarStyle.Tokens.label.color)
+        } else {
         ComponentMenuButton(accessibilityLabel: tr("Corso (facoltativo)", "Course (optional)"), items: {
             [ComponentMenu.Item(id: "none", title: tr("Nessuno", "None"), checked: flow.course == nil, action: { flow.course = nil })]
                 + courses.map { course in ComponentMenu.Item(id: "\(course.id)", title: course.label, checked: flow.course == course.id, action: { flow.course = course.id }) }
         }, label: {
             ComponentPopupLabel(title: courses.first { $0.id == flow.course }?.abbreviation ?? tr("Nessuno", "None"))
         }, trailing: false).fixedSize()
+        }
     }
 
     private func submit() {

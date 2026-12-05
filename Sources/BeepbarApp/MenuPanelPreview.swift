@@ -8,7 +8,7 @@ import BeepbarCore
 // Recordings session or notifications.
 //
 //   .build/debug/Beepbar --ui-preview --panel=<state> [--gallery-scheme=dark]
-//       [--panel-layout=list|grid] [--panel-progress=histogram|pie|hidden] [--panel-courses=N]
+//       [--language=it|en] [--panel-layout=list|grid] [--panel-progress=histogram|pie|hidden] [--panel-courses=N]
 //   .build/debug/Beepbar --ui-preview --panel=icons [--gallery-scheme=dark]
 //
 // `<state>` is a `ShellSyncState` (ok, syncing, pending, polimi, webeep, offline, saver,
@@ -117,6 +117,9 @@ import BeepbarCore
     /// The sample panel in `state`, built by the app's own path (`refreshMenuPanel`).
     static func snapshot(_ authentication: WeBeepAuthenticationController, state: ShellSyncState) -> MenuPanelSnapshot {
         authentication.loadShellPreviewSample()
+        // `--language=it|en`: the isolated preview language otherwise follows the system, so the
+        // captures compared with the Italian boards set it explicitly (isolated defaults only).
+        if let language = value("language").flatMap(AppLanguage.init(rawValue:)) { authentication.setLanguage(language) }
         // The boards show four courses by default (`synced` in the prototype), three or five on
         // MenuPanel3 / MenuPanel5.
         let count = value("panel-courses").flatMap(Int.init) ?? 4
@@ -135,6 +138,7 @@ import BeepbarCore
         authentication.setEnabledCourseIDsForTesting(enabled)
         if count <= courses.count { authentication.setSyncStateForTesting(.synced(lastSync(enabled: enabled, failing: state == .incomplete ? 104 : nil))) }
         authentication.setWatchSummariesForTesting(summaries)
+        authentication.watchedPercentForTesting = [101: 38]
         authentication.setMenuPanelRecordingsForTesting(enabled: state != .norec, needsSignIn: state == .polimi)
         if state == .syncing {
             // The board's running sync, «7 di 11 file», through the progress store's own path.

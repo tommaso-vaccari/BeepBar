@@ -266,6 +266,8 @@ struct CornerCountBadge: View {
             .frame(minWidth: 16, minHeight: 16)
             .background(BeepbarStyle.Tokens.new.color, in: Capsule())
             .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.surface2.color, lineWidth: 1.5).padding(-1.5))
+            // `.nbg { animation: bb-pop .4s var(--spring) both; animation-delay: .2 s + stagger }`
+            .popInMotion(delay: 0.2)
     }
 }
 
@@ -513,14 +515,10 @@ struct DoneCheckbox: View {
                 }
                 .overlay {
                     if isDone {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(ComponentTokens.checkInk.color)
-                            .mask {
-                                GeometryReader { proxy in
-                                    Rectangle().frame(width: drawn ? proxy.size.width : 0).frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
+                        // `.chk .ic`: the mockup's 12 px stroked check, revealed left to right by `chk-draw`.
+                        CheckmarkShape().trim(from: 0, to: drawn ? 1 : 0)
+                            .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 2.6 / 24 * 12, lineCap: .round, lineJoin: .round))
+                            .frame(width: 12, height: 12)
                     }
                 }
                 .scaleEffect(popped ? 1 : 0.6)

@@ -336,6 +336,9 @@ public actor FileStore {
         return matches[0].utf8.elementsEqual(component.utf8) ? .exact : .differentSpelling
     }
 
+    /// POSIX has no Windows shell limit; the anchored move still enforces filesystem limits.
+    func validateLayoutDestination(_ destination: RelativePath) throws {}
+
     public func moveRegularFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {
         try moveRegularFile(from: source, to: destination, expected: expected, preservingCurrentContents: false)
     }

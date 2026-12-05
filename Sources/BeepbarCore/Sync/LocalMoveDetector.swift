@@ -97,7 +97,7 @@ enum LocalMoveDetector {
     /// Explorer (sync rules §3.1): every tracked file under the old name was found at the same
     /// place under one new name directly in the course folder. The
     /// week is found by its week, so it keeps its files and gets the new name.
-    static func weekFolderRenames(_ found: [(missing: Missing, entry: LocalFileEntry)], courseID: Int64, weekFolders: [String: String], baselines: [String: Baseline]) -> [(weekStart: String, name: String, remoteIDs: Set<String>)] {
+    static func weekFolderRenames(_ found: [(missing: Missing, entry: LocalFileEntry)], courseID: Int64, weekFolders: [String: String], baselines: [String: Baseline], goneFolders: Set<String>) -> [(weekStart: String, name: String, remoteIDs: Set<String>)] {
         let weekByName = Dictionary(weekFolders.map { (PathKey.of($0.value), $0.key) }, uniquingKeysWith: { first, _ in first })
         var byFolder: [String: [(missing: Missing, entry: LocalFileEntry)]] = [:]
         for item in found where item.missing.baseline.courseID == courseID && item.missing.baseline.userPlacement != .placed {
@@ -107,7 +107,10 @@ enum LocalMoveDetector {
         }
         var renames: [(weekStart: String, name: String, remoteIDs: Set<String>)] = []
         for (oldKey, items) in byFolder.sorted(by: { $0.key < $1.key }) {
-            guard let week = weekByName[oldKey] else { continue }
+            // All tracked files moving is insufficient: the old directory must have gone.
+            // Otherwise this is the user's place, including a week with just one resource.
+            guard let week = weekByName[oldKey], let first = items.first,
+                  goneFolders.contains(PathKey.of(first.missing.baseline.relativePath.components.prefix(2).joined(separator: "/"))) else { continue }
             let inFolder = Set(baselines.values.filter { $0.courseID == courseID && $0.relativePath.components.count >= 3 && PathKey.of($0.relativePath.components[1]) == oldKey }.map(\.remoteID))
             guard Set(items.map(\.missing.baseline.remoteID)) == inFolder else { continue }
             var newName: String?

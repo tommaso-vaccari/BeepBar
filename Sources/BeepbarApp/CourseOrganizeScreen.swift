@@ -8,8 +8,7 @@ import BeepbarCore
 ///
 /// The sidebar's context menu follows AppCourseMenu: Apri, Mostra nel Finder, Sincronizza solo
 /// questo corso, Apri su WeBeep, Rinomina la cartella…, Colore, Non sincronizzare più…. The board
-/// draws «Colore» as a row of swatches inside the menu; a native context menu cannot host them,
-/// so it is a submenu of the ten colours, checked on the current one. «Organizza le cartelle…»
+/// draws «Colore» as a palette picker inside the menu, with the current hue selected. «Organizza le cartelle…»
 /// is not in this menu on the board: it lives in the course page's toolbar and the Vista menu.
 enum CourseOrganizeScreen {
     /// The course's page on the Moodle site, as «Apri su WeBeep» opens it.
@@ -35,21 +34,17 @@ enum CourseOrganizeScreen {
         }
         .keyboardShortcut("r", modifiers: [.option, .command])
         .disabled(authentication.rootURL == nil || authentication.courseFolders[course.id] == nil)
-        // There is no single-course sync in BeepBar yet: listed as the board shows it, disabled
-        // (open question for the owner, slice 3g NOTES).
-        Button(tr("Sincronizza solo questo corso", "Sync Only This Course")) {}.disabled(true)
+        // Until #365 provides single-course sync, the owner chose the normal full sync.
+        // Share its admission policy and entry point so a running sync cannot be duplicated.
+        Button(tr("Sincronizza solo questo corso", "Sync Only This Course")) { authentication.synchronizeNow() }
+            .disabled(!authentication.canSynchronize)
         Button(tr("Apri su WeBeep", "Open on WeBeep")) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }
         Divider()
         Button(tr("Rinomina la cartella…", "Rename Folder…")) { router.renamingCourseID = course.id }
             .disabled(!CourseMenuPolicy.canChangeCourse(authentication))
-        Menu(tr("Colore", "Colour")) {
-            ForEach(Array(CoursePalette.hues.enumerated()), id: \.offset) { index, hue in
-                Toggle(hue.name, isOn: Binding(get: { course.hueIndex == index },
-                                               set: { if $0 { authentication.chooseCourseColor(index, for: course.id) } }))
-            }
-        }
+        CourseColorMenuPicker(course: course, authentication: authentication)
         .disabled(authentication.courseColorScope == nil)
         Divider()
         Button(tr("Non sincronizzare più…", "Stop Syncing…")) { router.unsyncingCourseID = course.id }
@@ -67,6 +62,32 @@ enum CourseOrganizeScreen {
         Button(tr("Apri su WeBeep", "Open on WeBeep")) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }
+    }
+}
+
+/// Native palette selection preserves menu keyboard and accessibility behavior. AppCourseMenu's
+/// reference is 16 pt circles, 6 pt gaps, a 2 pt surface gap and a 1.5 pt selected ring
+/// (`app.css` `.swr`); the native palette owns spacing and the selection ring on each OS.
+private struct CourseColorMenuPicker: View {
+    let course: ShellCourseLink
+    @ObservedObject var authentication: WeBeepAuthenticationController
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Picker(tr("Colore", "Colour"), selection: Binding(
+            get: { authentication.chosenCourseHues(for: [course.id])[course.id] ?? course.hueIndex },
+            set: { authentication.chooseCourseColor($0, for: course.id) }
+        )) {
+            ForEach(Array(CoursePalette.hues.enumerated()), id: \.offset) { index, hue in
+                Image(systemName: "circle.fill")
+                    .foregroundStyle(hue.solid(for: scheme).color)
+                    .tint(hue.solid(for: scheme).color)
+                    .font(.system(size: 16))
+                    .accessibilityLabel(hue.name)
+                    .tag(index)
+            }
+        }
+        .pickerStyle(.palette)
     }
 }
 
@@ -115,6 +136,8 @@ struct OrganizeIdentity: Equatable, Sendable {
     let accountID: Int?
     let courseID: Int64
     let courseFolder: String
+    /// Rejects signing out and back into the same account while a preview is open.
+    var generation: Int = 0
 }
 
 /// What the flow learns when it opens: the layout on disk and the course's page on Moodle.
@@ -152,6 +175,8 @@ struct OrganizePlan: Equatable, Sendable {
     let keptEditedCount: Int
     let datesDoNotSeparateWeeks: Bool
     var source: CourseLayoutPreview?
+    /// Admission identity captured before computing the preview, never at confirmation.
+    var identity: OrganizeIdentity?
 
     static func make(_ preview: CourseLayoutPreview, courseFolder: String) -> OrganizePlan {
         let inside = { (path: RelativePath) in CourseOrganizeDecisions.insideCourse(path.value, courseFolder: courseFolder) }
@@ -402,13 +427,17 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
     func organizePreview(courseID: Int64, context: OrganizeContext, layout: CourseLayout, moveEditedFiles: Bool) async throws -> OrganizePlan {
         guard let contents = context.contents, let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
         let preview = try await previewCourseLayout(courseID: courseID, to: layout, contents: contents, moveEditedFiles: moveEditedFiles)
-        return OrganizePlan.make(preview, courseFolder: identity.courseFolder)
+        try validateOrganizeIdentity(identity)
+        var plan = OrganizePlan.make(preview, courseFolder: identity.courseFolder)
+        plan.identity = identity
+        return plan
     }
 
     func organizeApply(_ plan: OrganizePlan, progress: @escaping @Sendable (Int, Int) -> Void) async throws {
         // A plan the Core did not compute (harness, tests) has nothing to apply.
-        guard let source = plan.source else { throw ModulePathMigrationError.planChanged }
-        try await applyCourseLayout(source, progress: progress)
+        guard let source = plan.source, let identity = plan.identity else { throw ModulePathMigrationError.planChanged }
+        try validateOrganizeIdentity(identity)
+        try await applyCourseLayout(source, identity: identity, progress: progress)
     }
 }
 
@@ -451,6 +480,8 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
     @Published private(set) var closed = false
 
     private var context: OrganizeContext?
+    /// A failed/cancelled refresh must not let a later toggle reuse known-stale Moodle data.
+    private var needsFreshContents = false
     /// The harness's flows draw their buttons as ready without a context; their service
     /// refuses every call, so nothing can be read or moved through them.
     private var previewOnly = false
@@ -573,6 +604,7 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
     /// «Organizza»/«Ripristina»: the only place files move, after the user's explicit choice.
     func apply() {
         guard canApply, let plan else { return }
+        guard accepts() else { return reject() }
         let ticket = begin()
         step = .moving
         error = nil
@@ -584,6 +616,7 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
         task = Task { [weak self] in
             guard let self else { return }
             do {
+                guard isCurrent(ticket), accepts() else { return reject() }
                 try await service.organizeApply(plan, progress: report.send)
                 guard isCurrent(ticket) else { return }
                 guard accepts() else { inBackground = false; return reject() }
@@ -600,13 +633,15 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
                 inBackground = false
                 fail(error, applying: true)
                 // The Core reports a changed plan before moving anything: show the new one.
-                if case ModulePathMigrationError.planChanged? = error as? ModulePathMigrationError { runPreview(keepingError: true) }
+                if case ModulePathMigrationError.planChanged? = error as? ModulePathMigrationError { runPreview(keepingError: true, refreshingContents: true) }
             }
         }
     }
 
-    private func runPreview(keepingError: Bool = false) {
+    private func runPreview(keepingError: Bool = false, refreshingContents: Bool = false) {
         guard let context else { return }
+        needsFreshContents = needsFreshContents || refreshingContents
+        let refreshContents = needsFreshContents
         let ticket = begin()
         let layout = target, moveEdited = moveEditedFiles
         plan = nil
@@ -614,6 +649,17 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
         task = Task { [weak self] in
             guard let self else { return }
             do {
+                guard accepts() else { return reject() }
+                var context = context
+                if refreshContents {
+                    // A changed remote plan must not loop over the sheet's cached Moodle page.
+                    context = try await service.organizeOpen(courseID: courseID)
+                    guard isCurrent(ticket) else { return }
+                    guard accepts() else { return reject() }
+                    self.context = context
+                    needsFreshContents = false
+                    moduleNames = context.moduleNames
+                }
                 let plan = try await service.organizePreview(courseID: courseID, context: context, layout: layout, moveEditedFiles: moveEdited)
                 guard isCurrent(ticket) else { return }
                 guard accepts() else { return reject() }

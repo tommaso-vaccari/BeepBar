@@ -1341,6 +1341,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func setRootIDForTesting(_ id: UUID) { rootID = id }
 
+    /// Observes the actual preview/apply descriptor factory without opening the installed root.
+    func setOrganizeStoreFactoryForTesting(_ factory: @escaping @Sendable (URL) throws -> FileStore) {
+        organizeStoreFactory = factory
+    }
+
     /// Takes the folder lease as `operation`, as a running sync holds it.
     func acquireOperationGateForTesting(_ operation: RootOperation) async throws -> Lease {
         try await operationGate.acquire(operation)
@@ -2190,8 +2195,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    /// Shared admission for Sync now and the course menu's temporary full-sync action (#365).
+    nonisolated static func canStartManualSync(connected: Bool, hasCredential: Bool, hasRoot: Bool,
+        hasCourses: Bool, syncing: Bool, loadingCourses: Bool, recoveryBlocked: Bool) -> Bool {
+        connected && hasCredential && hasRoot && hasCourses && !syncing && !loadingCourses && !recoveryBlocked
+    }
+
     var canSynchronize: Bool {
-        accountState == .connected && hasStoredCredential && rootURL != nil && !enabledCourseIDs.isEmpty && !isSyncActive && !isLoadingCourses && !recoveryBlocked
+        Self.canStartManualSync(connected: accountState == .connected, hasCredential: hasStoredCredential,
+            hasRoot: rootURL != nil, hasCourses: !enabledCourseIDs.isEmpty, syncing: isSyncActive,
+            loadingCourses: isLoadingCourses, recoveryBlocked: recoveryBlocked)
     }
 
     func performMenuBarAction() {
@@ -3605,13 +3618,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     // MARK: Organize folders (slice 3g, issue #344)
 
+    /// Captured before detached construction; never opens a descriptor on the caller's actor.
+    private var organizeStoreFactory: @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
+
     /// Who an «Organizza le cartelle» result belongs to: the sync folder, the site and account
     /// signed in, the course and its folder. The flow captures it when it starts and compares it
-    /// with the current one before showing any result (`CourseOrganizeFlow.accepts`), so a preview
-    /// or an outcome computed for another folder, account or course is never shown as this one's.
+    /// with the current one before showing results and admitting mutations. The generation also
+    /// rejects leaving and returning to the same account, site or root while a preview is open.
     func organizeIdentity(courseID: Int64) -> OrganizeIdentity? {
         guard let course = courses.first(where: { $0.id == courseID }) else { return nil }
-        return OrganizeIdentity(rootID: rootID, siteID: selectedSite.id, accountID: siteInfo?.userID, courseID: courseID, courseFolder: folder(for: course))
+        return OrganizeIdentity(rootID: rootID, siteID: selectedSite.id, accountID: siteInfo?.userID, courseID: courseID, courseFolder: folder(for: course), generation: terminalIdentityGeneration)
     }
 
     /// The layout the course has on disk now, as `CourseLayoutOrganizer` last committed it
@@ -3623,37 +3639,71 @@ enum MaterialsRunEnd: Equatable, Sendable {
         return ((try? await database.scope(rootID: rootID, courseID: courseID))?.layout) ?? .webeep
     }
 
-    /// The course's page on Moodle, read once when the Organize flow opens; the previews are
-    /// computed from it, and `applyCourseLayout` reads it again to check nothing changed.
-    func organizeContents(courseID: Int64) async throws -> RemoteCourseContents {
-        await bootstrapTask?.value
+    /// Rechecks the preview's admission identity after suspension and under the mutation gate.
+    func validateOrganizeIdentity(_ identity: OrganizeIdentity) throws {
+        try Task.checkCancellation()
         guard !recoveryBlocked else { throw ModulePathMigrationError.pendingRecovery }
-        let token = try await credentialVault.load()
-        return try await apiClient.fetchContents(courseID: courseID, token: token)
+        guard organizeIdentity(courseID: identity.courseID) == identity else {
+            throw ModulePathMigrationError.planChanged
+        }
     }
 
-    /// What `layout` would move, computed by the Core under the `.organizingCourse` lease of the
-    /// same `RootOperationGate` the sync uses, so it waits for a sync in progress instead of
-    /// reading a half-written state. Moves nothing.
+    /// Reads fresh Moodle contents for opening the sheet and rebuilding a changed preview.
+    func organizeContents(courseID: Int64) async throws -> RemoteCourseContents {
+        guard let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
+        await bootstrapTask?.value
+        try validateOrganizeIdentity(identity)
+        let token = try await credentialVault.load()
+        try validateOrganizeIdentity(identity)
+        let contents = try await apiClient.fetchContents(courseID: courseID, token: token)
+        try validateOrganizeIdentity(identity)
+        return contents
+    }
+
+    /// Descriptor opening belongs off the main actor as well as the organizer's later work.
+    /// Captured inputs prevent detached construction from consulting a newer account or root.
+    nonisolated static func makeCourseOrganizer(rootID: UUID, rootURL: URL, database: SyncDatabase,
+        gate: RootOperationGate, apiClient: WeBeepAPIClient,
+        makeStore: @escaping @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
+    ) async throws -> CourseLayoutOrganizer {
+        try await Task.detached {
+            CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try makeStore(rootURL), gate: gate, apiClient: apiClient)
+        }.value
+    }
+
+    /// Computes a preview using the sync's gate; no descriptor is opened on the main actor.
     func previewCourseLayout(courseID: Int64, to layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool) async throws -> CourseLayoutPreview {
+        guard let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
         await bootstrapTask?.value
-        guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
-        guard let course = courses.first(where: { $0.id == courseID }) else { throw ModulePathMigrationError.planChanged }
-        let organizer = CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try FileStore(root: rootURL), gate: operationGate, apiClient: apiClient)
-        return try await organizer.preview(courseID: courseID, courseFolder: folder(for: course), to: layout, contents: contents, moveEditedFiles: moveEditedFiles)
+        try validateOrganizeIdentity(identity)
+        guard let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
+        let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
+        try validateOrganizeIdentity(identity)
+        let preview = try await organizer.preview(courseID: courseID, courseFolder: identity.courseFolder, to: layout, contents: contents, moveEditedFiles: moveEditedFiles,
+            validate: { [weak self] in
+                guard let self else { throw CancellationError() }
+                try await self.validateOrganizeIdentity(identity)
+            })
+        try validateOrganizeIdentity(identity)
+        return preview
     }
 
-    /// Moves the files of `preview`, only after the user confirmed it. The Core refetches the
-    /// course and refuses with `planChanged` when the plan is no longer what was shown; the moves
-    /// are journaled, so one interrupted here completes at the next sync (`LayoutMoveRecovery`).
-    /// `progress` is called off the main actor with (files settled, files to move).
-    func applyCourseLayout(_ preview: CourseLayoutPreview, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
+    /// Applies only the identity confirmed by the sheet. Checks repeat after credential loading,
+    /// construction, gate admission and remote revalidation, before the Core writes its journal.
+    func applyCourseLayout(_ preview: CourseLayoutPreview, identity: OrganizeIdentity, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
+        guard identity.courseID == preview.courseID, identity.rootID == preview.rootID else { throw ModulePathMigrationError.planChanged }
         await bootstrapTask?.value
-        guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
-        guard let course = courses.first(where: { $0.id == preview.courseID }) else { throw ModulePathMigrationError.planChanged }
+        try validateOrganizeIdentity(identity)
+        guard let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
         let token = try await credentialVault.load()
-        let organizer = CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try FileStore(root: rootURL), gate: operationGate, apiClient: apiClient)
-        try await organizer.apply(preview, courseFolder: folder(for: course), token: token, progress: progress)
+        try validateOrganizeIdentity(identity)
+        let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
+        try validateOrganizeIdentity(identity)
+        try await organizer.apply(preview, courseFolder: identity.courseFolder, token: token,
+            validate: { [weak self] in
+                guard let self else { throw CancellationError() }
+                try await self.validateOrganizeIdentity(identity)
+            }, progress: progress)
     }
 
     // MARK: Course colours (slice 3g, the course menu's «Colore»)

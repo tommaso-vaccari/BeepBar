@@ -640,6 +640,11 @@ struct RecordingsListing: Equatable {
     /// Outcomes decided before their caller attached its continuation; taken when it does.
     private var backgroundResults: [Int: RecordingsSyncOutcome] = [:]
     private var backgroundWaiterSerial = 0
+    /// Sync refreshes in a row that ended with Polimi not answering. A refresh nobody asked for
+    /// raises the page banner only from the third one on (`automaticFailuresBeforeBanner`): one
+    /// timeout after a sync is noise, not news. Any list that loads resets it.
+    private var automaticUnavailableStreak = 0
+    static let automaticFailuresBeforeBanner = 3
 
     /// The courses some sync refresh is still waiting for. The page's `enqueue`, closing the
     /// window (`suspend`) and `dropQueuedListings` keep these queued: only `clearQueue` (which
@@ -1813,6 +1818,10 @@ struct RecordingsListing: Equatable {
         if key == runningKey { return false }
         if force || queue.contains(.list(key)) { return true }
         if listings[key]?.problem == .historyUnavailable { return true }
+        // Polimi not answering is a verdict on one moment, not on the list: with a fresh list
+        // behind it the course would otherwise skip every refresh until `freshness` lapsed, and
+        // the banner would stay up although Polimi answers again.
+        if listings[key]?.problem == .unavailable { return true }
         guard let updatedAt = listings[key]?.updatedAt else { return true }
         return now().timeIntervalSince(updatedAt) > Self.freshness
     }
@@ -1998,6 +2007,40 @@ struct RecordingsListing: Equatable {
 
     private enum Outcome { case next, stop, stopWithoutSaving }
 
+    /// Longest one course listing may hold the worker. Every step inside has its own timeout
+    /// (30 s entry, 10 s per script), but a listing chains several, and a step that never answers
+    /// would otherwise keep the worker, and the spinner of every queued course, forever.
+    var listingDeadline: Duration = .seconds(120)
+
+    /// `browser.recordings(for:)` that is abandoned (cancelled, `unavailable`) at
+    /// `listingDeadline`, so the worker always moves on. The abandoned browser operation is
+    /// interrupted by the next one the worker starts.
+    private func listWithDeadline(_ key: RecmanCourseKey, browser: any RecmanBrowsing) async throws -> [RecmanRecording] {
+        let work = Task { try await browser.recordings(for: key) }
+        let deadline = listingDeadline
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[RecmanRecording], Error>) in
+                var resumed = false
+                let timer = Task { @MainActor in
+                    do { try await Task.sleep(for: deadline) } catch { return }
+                    guard !resumed else { return }
+                    resumed = true
+                    work.cancel()
+                    continuation.resume(throwing: RecmanBrowserError.unavailable)
+                }
+                Task { @MainActor in
+                    let result = await work.result
+                    timer.cancel()
+                    guard !resumed else { return }
+                    resumed = true
+                    continuation.resume(with: result)
+                }
+            }
+        } onCancel: {
+            work.cancel()
+        }
+    }
+
     private func drain(_ generation: Int) async {
         let browser = currentBrowser()
         // The same account's saved cookies, tried once if the entry with a fresh candidate is
@@ -2022,7 +2065,7 @@ struct RecordingsListing: Equatable {
                 switch job {
                 case .list(let key):
                     runningKey = key
-                    let recordings = try await browser.recordings(for: key)
+                    let recordings = try await listWithDeadline(key, browser: browser)
                     guard generation == self.generation else { return }
                     // The archive answered: this session is proven (see `armExpiryNotice`).
                     armExpiryNotice()
@@ -3650,6 +3693,7 @@ struct RecordingsListing: Equatable {
             listing.historyReadFailed = false
             listing.isLoading = queue.contains(.list(key))
             listing.problem = nil
+            automaticUnavailableStreak = 0
             listing.updatedAt = now()
             // Publish the list and its history (seen IDs and watch progress) together, in one
             // main-actor turn. A failed refresh retains the previous triple, so a newly returned
@@ -3711,7 +3755,16 @@ struct RecordingsListing: Equatable {
         log.error("Recordings request failed problem=\(String(describing: problem), privacy: .public)")
         switch job {
         case .list(let key):
-            listings[key, default: RecordingsListing()].problem = problem
+            // A sync refresh's course that finds Polimi silent says nothing on the page until it
+            // keeps happening; the listing's earlier list stays as it was.
+            if problem == .unavailable, backgroundKeys.contains(key) {
+                automaticUnavailableStreak += 1
+                if automaticUnavailableStreak >= Self.automaticFailuresBeforeBanner {
+                    listings[key, default: RecordingsListing()].problem = problem
+                }
+            } else {
+                listings[key, default: RecordingsListing()].problem = problem
+            }
             listings[key]?.isLoading = queue.contains(.list(key))
             // One course that couldn't be read is counted and the batch goes on; Polimi not
             // answering ends every waiter as `.unavailable` below instead.
@@ -3732,7 +3785,10 @@ struct RecordingsListing: Equatable {
         needsPage = needsPage ?? takeMenuPlayNeedingPage(failing: nil, queued: true)
         for job in queue {
             switch job {
-            case .list(let key): listings[key]?.problem = problem
+            case .list(let key):
+                // Quiet for a course only a sync refresh waits for, below the streak.
+                if backgroundKeys.contains(key), automaticUnavailableStreak < Self.automaticFailuresBeforeBanner { break }
+                listings[key]?.problem = problem
             // A Play or Copy still waiting is dropped with the rest: it says why instead of the
             // click doing nothing.
             case .open: openingProblem = problem

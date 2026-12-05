@@ -467,6 +467,8 @@ struct CourseToolbarActions: View {
         let manual = recordings.manualLessons.recordings(courseID: courseID)
         let bulk = key.map { bulkCache.action(for: $0, recordings: listing?.recordings.map { manual.isEmpty ? $0 : $0 + manual }, values: values) }
             ?? RecordingsPresentation.BulkAction(allDone: false, enabled: false)
+        // Never a spinner on this button: it stays a plain, always-clickable menu. A first load
+        // with no list shows in the content area; a refresh behind a list shows nothing.
         let loading = listing?.isLoading == true
         HStack(spacing: ShellTitleBarMetrics.capGap) {
             ToolbarButton(systemImage: "rectangle.3.group", title: compactLayout ? nil : tr("Organizza", "Organize"),
@@ -474,7 +476,7 @@ struct CourseToolbarActions: View {
                 .help(tr("Organizza le cartelle…", "Organize Folders…"))
             ToolbarButton(systemImage: "folder", accessibilityLabel: tr("Apri la cartella del corso", "Open the course folder"), action: openFolder)
                 .disabled(authentication.rootURL == nil || authentication.courseFolders[courseID] == nil)
-            ComponentMenuButton.icon(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), busy: loading, items: {
+            ComponentMenuButton.icon(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), items: {
                 var items = [ComponentMenu.Item(id: "refresh", title: tr("Aggiorna le registrazioni", "Refresh the recordings"),
                                                 disabled: key == nil || loading || recordings.access != .ready, action: {
                     recordings.refresh(RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs,

@@ -696,7 +696,20 @@ final class ConfigurationWindow: NSWindow {
     /// (outside it they would not be clickable). Skipped in full screen, where the lights are hidden.
     func placeTrafficLights() {
         TrafficLights.place(in: self, centre: CGPoint(x: ShellTitleBarMetrics.lightsCentreX, y: ShellTitleBarMetrics.lightsCentreY),
-                            barHeight: ShellTitleBarMetrics.height)
+                            barHeight: ShellTitleBarMetrics.height, width: ShellTitleBarMetrics.lightsClearance)
+    }
+
+    /// AppKit resets the title bar's frames when the window becomes key or main (the app coming
+    /// back from the background) without a layout pass of ours: put the strip back right away.
+    /// Window chrome only, as in `layoutIfNeeded`.
+    override func becomeKey() {
+        super.becomeKey()
+        if customTitleBar { placeTrafficLights() }
+    }
+
+    override func becomeMain() {
+        super.becomeMain()
+        if customTitleBar { placeTrafficLights() }
     }
 
     override func sendEvent(_ event: NSEvent) {

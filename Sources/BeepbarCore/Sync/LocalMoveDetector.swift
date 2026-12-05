@@ -1,10 +1,11 @@
 import Foundation
 
 /// An untracked file hashed for a baseline from an older version and found to hold other
-/// contents (`SyncCoordinator.rejectedContentCandidates`): the baseline (its id and contents)
-/// and the file as listed (place, identity, size, timestamps). Any change to either makes a new
-/// key, so the file is compared again.
+/// contents (`RejectedContentCandidates`): the root, the baseline (its id and contents) and the
+/// file as listed (place, identity, size, timestamps). Any change to either makes a new key, so
+/// the file is compared again.
 struct RejectedContentCandidate: Hashable, Sendable {
+    let rootID: UUID
     let remoteID: String
     let baselineSHA256: String
     let path: RelativePath
@@ -15,8 +16,9 @@ struct RejectedContentCandidate: Hashable, Sendable {
 
     /// `nil` when the listing has no timestamps (Windows): without them an edit that keeps the
     /// size could not be told apart, so nothing is remembered.
-    init?(baseline: Baseline, entry: LocalFileEntry) {
+    init?(rootID: UUID, baseline: Baseline, entry: LocalFileEntry) {
         guard let modified = entry.modified, let changed = entry.changed else { return nil }
+        self.rootID = rootID
         remoteID = baseline.remoteID
         baselineSHA256 = baseline.sha256
         path = entry.path
@@ -24,6 +26,37 @@ struct RejectedContentCandidate: Hashable, Sendable {
         size = entry.size
         self.modified = modified
         self.changed = changed
+    }
+}
+
+/// Untracked files already hashed while looking for a tracked file from an older version (no
+/// recorded identity) and found to hold other contents, each with the state it had when listed.
+/// While a file keeps that state it is not hashed again for that baseline: a tracked file that
+/// stays missing (its download keeps failing) would otherwise re-read every same-size file of
+/// its course folder at every sync (principle 3, review of #362). A file whose state changes,
+/// or a baseline whose contents change, is compared again, so a file renamed later is still
+/// recognized. Only files whose listing carries timestamps are remembered (not on Windows).
+///
+/// In memory for the process, keyed by root (the app creates a `SyncCoordinator` per run), and
+/// bounded: past `limit` entries it starts over, which costs one more comparison per file. A
+/// restart compares once more. It records only that some contents differ from a baseline's
+/// contents, a fact that holds for any account.
+final class RejectedContentCandidates: @unchecked Sendable {
+    static let shared = RejectedContentCandidates()
+
+    private let lock = NSLock()
+    private var entries: Set<RejectedContentCandidate> = []
+    private let limit: Int
+
+    init(limit: Int = 10_000) { self.limit = limit }
+
+    func contains(_ candidate: RejectedContentCandidate) -> Bool { lock.withLock { entries.contains(candidate) } }
+
+    func insert(_ candidate: RejectedContentCandidate) {
+        lock.withLock {
+            if entries.count >= limit { entries.removeAll() }
+            entries.insert(candidate)
+        }
     }
 }
 

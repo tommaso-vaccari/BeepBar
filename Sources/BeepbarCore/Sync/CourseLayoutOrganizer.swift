@@ -31,6 +31,12 @@ public struct CourseLayoutPreview: Sendable, Equatable {
     public let keptEdited: [RelativePath]
     /// «Le date su WeBeep non distinguono le settimane di questo corso».
     public let datesDoNotSeparateWeeks: Bool
+    /// Every other tracked file of the course, at the place it keeps (not on Moodle now, waiting
+    /// for a choice, in *your place*, kept edited, or already where the layout puts it). With
+    /// `files` it is the whole tree the sheet draws before and after («Adesso» → «Dopo»): the
+    /// sheet never lists the disk itself (slice 3g, #344). Not part of `fingerprint`: it follows
+    /// from the same inputs.
+    public let unmoved: [RelativePath]
     let move: PendingLayoutMove
     let weekFolders: [String: String]
     let fingerprint: String
@@ -67,7 +73,11 @@ public actor CourseLayoutOrganizer {
     /// Step 3: moves the files. Fails with `planChanged`, moving nothing, when Moodle or the
     /// disk changed since the preview; with `unresolvedMove` when a file could not be moved
     /// (nothing was overwritten, the next start settles it).
-    public func apply(_ preview: CourseLayoutPreview, courseFolder: String, token: String) async throws {
+    ///
+    /// `progress` is called with (files moved, files to move) after each file, from the
+    /// organizer's executor, so the sheet's step 3 bar says how far the move really is (slice 3g).
+    /// It is never called for a plan rejected before the journal is written.
+    public func apply(_ preview: CourseLayoutPreview, courseFolder: String, token: String, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
         guard preview.rootID == rootID else { throw ModulePathMigrationError.planChanged }
         try await gate.withLeaseWhenFree(.organizingCourse(preview.courseID)) {
             try await self.settleJournals()
@@ -78,7 +88,7 @@ public actor CourseLayoutOrganizer {
                 _ = try await self.database.decideWeekFolders(rootID: self.rootID, courseID: preview.courseID, fresh.weekFolders)
             }
             try await self.database.beginLayoutMove(fresh.move)
-            guard try await LayoutMoveRecovery.recover(fresh.move, database: self.database, fileStore: self.fileStore) else { throw ModulePathMigrationError.unresolvedMove }
+            guard try await LayoutMoveRecovery.recover(fresh.move, database: self.database, fileStore: self.fileStore, progress: progress) else { throw ModulePathMigrationError.unresolvedMove }
         }
     }
 
@@ -168,6 +178,7 @@ public actor CourseLayoutOrganizer {
             guard let baseline = baselines[remoteID] else { continue }
             moveFiles.append(PendingLayoutMoveFile(remoteID: remoteID, oldPath: baseline.relativePath, newPath: baseline.relativePath, source: .missing, weekStart: week))
         }
+        let unmoved = tracked.filter { !moving.contains($0.remoteID) }.map(\.relativePath).sorted { $0.value < $1.value }
         let usedWeeks = Set(weekOf.values)
         let decidedFolders = weekFolders.filter { usedWeeks.contains($0.key) }
         files.sort { ($0.newPath.value, $0.remoteID) < ($1.newPath.value, $1.remoteID) }
@@ -176,7 +187,7 @@ public actor CourseLayoutOrganizer {
             rootID: rootID, courseID: courseID, layout: layout, moveEditedFiles: moveEditedFiles, files: files,
             trackedCount: tracked.count, waitingForAChoice: waiting.sorted { $0.value < $1.value }, keptEdited: keptEdited.sorted { $0.value < $1.value },
             datesDoNotSeparateWeeks: layout == .week && WeekLayout.datesDoNotSeparateWeeks(Array(weekOf.values)),
-            move: move, weekFolders: decidedFolders, fingerprint: Self.fingerprint(layout: layout, files: moveFiles, waiting: waiting, kept: keptEdited))
+            unmoved: unmoved, move: move, weekFolders: decidedFolders, fingerprint: Self.fingerprint(layout: layout, files: moveFiles, waiting: waiting, kept: keptEdited))
     }
 
     /// What the plan depends on: every file's places and the identity and contents it was seen

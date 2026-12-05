@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(os)
+import os
+#endif
 import Testing
 @testable import BeepbarCore
 
@@ -3144,5 +3147,31 @@ extension SyncCoordinatorEndToEndTests {
         fixture.upstream.setCreated(course: 1, file: 500, at: Self.monday)
         _ = try await fixture.synchronize(targets: [target])
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 500, filename: "new.pdf"))?.relativePath.components[1] == "Prima settimana")
+    }
+    /// Slice 3g (#344): the preview carries the whole tree the sheet draws (moving files plus
+    /// `unmoved`, together every tracked file once), and `apply` reports each file it settles, up
+    /// to the number of files that move, so step 3's bar is the move's real progress. Guards
+    /// against a bar that lies (no calls, or a total that is not the plan's) and against a «Dopo»
+    /// tree that drops the files that stay.
+    @Test func organizePreviewListsEveryTrackedFileAndApplyReportsProgress() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let first = try await trackedFirst(fixture)
+        let placed = try await actions(fixture).move(first.relativePath, toFolder: try RelativePath("Course 1/Mie"), expectedIdentity: nil)
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let organizer = organizer(fixture)
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        #expect(preview.unmoved.contains(placed.to))
+        #expect(preview.files.count + preview.unmoved.count == preview.trackedCount)
+        #expect(Set(preview.files.map(\.oldPath.value)).isDisjoint(with: preview.unmoved.map(\.value)))
+        let calls = OSAllocatedUnfairLock(initialState: [(Int, Int)]())
+        try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") { done, total in calls.withLock { $0.append((done, total)) } }
+        let reported = calls.withLock { $0 }
+        #expect(reported.count == preview.files.count)
+        #expect(reported.map(\.0) == Array(1...preview.files.count))
+        #expect(reported.allSatisfy { $0.1 == preview.files.count })
     }
 }

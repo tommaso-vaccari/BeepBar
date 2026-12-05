@@ -113,12 +113,12 @@ extension ProbeHostedUI {
         let controller = shell.authentication
         var refreshes = 0
         controller.setBeforePendingChoicesForTesting { refreshes += 1 }
-        try await shell.settle { shell.window.title == "Home" && shell.search != nil }
+        try await shell.settle { shell.window.pageTitle == "Home" && shell.search != nil }
         let shortcut = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
             characters: "3", charactersIgnoringModifiers: "3", isARepeat: false, keyCode: 20))
         #expect(shell.window.performKeyEquivalent(with: shortcut))
-        try await shell.settle { shell.window.title == "Novità" && refreshes == 1 }
+        try await shell.settle { shell.window.pageTitle == "Novità" && refreshes == 1 }
         #expect(refreshes == 1)
         #expect(emptyMessage() == nil)
 
@@ -141,11 +141,11 @@ extension ProbeHostedUI {
         #expect(shell.router.activityScrollRequest == nil)
 
         shell.router.go(.home)
-        try await shell.settle { shell.window.title == "Home" }
+        try await shell.settle { shell.window.pageTitle == "Home" }
         // The sidebar is BeepBar's own rows now (#337), which call `router.go` on click.
         shell.router.go(.news)
-        try await shell.settle { shell.window.title == "Novità" && refreshes == 3 }
-        #expect(shell.window.title == "Novità")
+        try await shell.settle { shell.window.pageTitle == "Novità" && refreshes == 3 }
+        #expect(shell.window.pageTitle == "Novità")
         #expect(refreshes == 3)
         #expect(emptyMessage() == nil)
 
@@ -413,7 +413,7 @@ extension ProbeHostedUI {
             ]
             let summary = SyncCompletionSummary(completedAt: Date().addingTimeInterval(-600), added: 3, updated: 1, unchanged: 12, preservedLocal: 1, conflicts: 0, failures: 2, perCourse: counts)
             controller.setSyncStateForTesting(.synced(summary))
-            try await shell.settle { shell.window.title == "Home" }
+            try await shell.settle { shell.window.pageTitle == "Home" }
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             try await capture("courses-idle")
             let operation = UUID()
@@ -429,7 +429,7 @@ extension ProbeHostedUI {
             try await capture("courses-820")
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             shell.router.go(.news)
-            try await shell.settle { shell.window.title == "Novità" }
+            try await shell.settle { shell.window.pageTitle == "Novità" }
             try await capture("activity-all")
             shell.window.setContentSize(NSSize(width: 820, height: ConfigurationWindowController.defaultContentSize.height))
             try await capture("activity-820")
@@ -463,7 +463,7 @@ extension ProbeHostedUI {
                 try await capture("activity-to-resolve-new")
                 // An unselected row keeps its text and badge legible in an alpha-zero window.
                 shell.router.go(.home)
-                try await shell.settle { shell.window.title == "Home" }
+                try await shell.settle { shell.window.pageTitle == "Home" }
                 try await capture("activity-sidebar-badge")
             }
 

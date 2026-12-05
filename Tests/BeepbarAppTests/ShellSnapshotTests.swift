@@ -32,15 +32,15 @@ extension ProbeHostedUI {
             let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
             shell.authentication.recordings.toggleWatchlist(lesson, courseName: RecordingsPresentation.courseName(course))
             shell.authentication.recordings.selectDestination(.watchlist)
-            try await shell.settle { shell.window.title == "Watchlist" }
+            try await shell.settle { shell.window.pageTitle == "Watchlist" }
             try await capture("watchlist")
             shell.router.go(.news)
-            try await shell.settle { shell.window.title == "Novità" }
+            try await shell.settle { shell.window.pageTitle == "Novità" }
             try await capture("activity")
             shell.router.goToResolve()
             try await shell.settle { shell.router.activityScrollRequest == nil }
             shell.router.go(.home)
-            try await shell.settle { shell.toggle != nil && shell.window.title == "Home" }
+            try await shell.settle { shell.toggle != nil && shell.window.pageTitle == "Home" }
             try shell.clickToggle()
             try await shell.settle { sidebarCollapseLaidOut() }
             try #require(sidebarCollapseLaidOut())
@@ -109,7 +109,7 @@ extension ProbeHostedUI {
                 recordings.toggleWatchlist(WatchlistPreviewBrowser.lessons(for: secondKey)[0], courseName: RecordingsPresentation.courseName(second))
             }
             recordings.selectDestination(.watchlist)
-            try await shell.settle { shell.window.title == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 3 }
+            try await shell.settle { shell.window.pageTitle == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 3 }
             try await capture(shell, "layer2-watchlist-\(suffix)", suffix)
             if suffix == "light" {
                 let sections = RecordingsStudyState.watchlistSections(recordings.study.bookmarks, manual: recordings.manualLessons, courses: shell.authentication.courses, fallback: "Senza corso")

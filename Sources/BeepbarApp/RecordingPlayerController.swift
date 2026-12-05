@@ -897,7 +897,7 @@ enum RecordingPlayerError: Error {
         // the Lecture page is on screen hands the lecture back to the page and keeps playing,
         // instead of stopping it and leaving the page with an empty video. The window object is
         // kept (not released on close) and ordered out again by `attachInlineVideo`.
-        if prefersInlinePlayback, inlineHost?.window?.isVisible == true, !closingByApp {
+        if prefersInlinePlayback, inlineHost?.window?.isVisible == true {
             showNativeFullscreenControls()
             returnToInlineVideo()
             return

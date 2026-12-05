@@ -132,6 +132,10 @@ struct LectureSampleView: View {
                     Task { @MainActor in
                         try? await Task.sleep(for: .seconds(2))
                         localPlayer.simulateLectureFullscreenForPreview()
+                        if ProcessInfo.processInfo.arguments.contains("--lecture-fullscreen-sim-close") {
+                            try? await Task.sleep(for: .seconds(2))
+                            localPlayer.window?.close()
+                        }
                     }
                 }
             }

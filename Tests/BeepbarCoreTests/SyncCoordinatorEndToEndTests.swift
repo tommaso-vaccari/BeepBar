@@ -2163,6 +2163,8 @@ private final class Fixture: @unchecked Sendable {
         let targets = (1...10).map { SyncTarget(courseID: Int64($0), localFolder: "Course \($0)") }
         let coordinator: SyncCoordinator
         let fileStore: FileStore
+        let client: WeBeepAPIClient
+        let downloader: RemoteDownloader
 
         init(beforeMove: (@Sendable (URL, RelativePath, RelativePath) throws -> Void)? = nil, syncDirectory: (@Sendable (Int32) throws -> Void)? = nil, hardLink: (@Sendable (Int32, String, Int32, String) -> Int32)? = nil) async throws {
             let container = fixtureTemporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
@@ -2176,8 +2178,8 @@ private final class Fixture: @unchecked Sendable {
             database = try SyncDatabase(url: supportDirectory.appending(path: "state.sqlite"))
             SyncFixtureProtocol.upstream = upstream
             let session = FixtureHTTPTransport(SyncFixtureProtocol.self)
-            let client = WeBeepAPIClient(policy: policy, transport: session)
-            let downloader = RemoteDownloader(transport: session, policy: policy)
+            client = WeBeepAPIClient(policy: policy, transport: session)
+            downloader = RemoteDownloader(transport: session, policy: policy)
             let syncRoot = root
             let refuses = OSAllocatedUnfairLock(initialState: false)
             trashRefuses = refuses
@@ -2205,6 +2207,13 @@ private final class Fixture: @unchecked Sendable {
 
         func synchronize(targets: [SyncTarget]? = nil, mode: SyncCoordinatorMode = .manual, networkAccess: NetworkAccess = .unrestricted) async throws -> SyncProgress {
             try await coordinator.synchronize(targets: targets ?? self.targets, token: "test-token", mode: mode, networkAccess: networkAccess) { _ in }
+        }
+
+        /// A run through a coordinator created for it, as the app does for every sync: proves
+        /// that what a run remembers for the next one does not live in the coordinator.
+        func synchronizeWithNewCoordinator(targets: [SyncTarget]) async throws -> SyncProgress {
+            let coordinator = try SyncCoordinator(rootID: rootID, rootURL: root, database: database, gate: gate, apiClient: client, downloader: downloader, fileStore: fileStore)
+            return try await coordinator.synchronize(targets: targets, token: "test-token", mode: .manual, networkAccess: .unrestricted) { _ in }
         }
 
         func remoteID(course: Int64, file: Int, module: Int64? = nil, filename: String? = nil) -> String { "\(course):\(module ?? course * 100):/:\(filename ?? "\(file).txt")" }
@@ -3354,7 +3363,8 @@ extension SyncCoordinatorEndToEndTests {
 
     /// P2 (quiet at rest): a tracked file from an older version that stays missing (its download
     /// keeps failing) hashes a same-size untracked file once; later syncs skip it while it is
-    /// unchanged. Once it changes it is compared again, so a genuine move is still recognized.
+    /// unchanged, each through a new coordinator as in the app. Once it changes it is compared
+    /// again, so a genuine move is still recognized.
     @Test func aRejectedOlderCandidateIsHashedOnceUntilItChanges() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3370,7 +3380,7 @@ extension SyncCoordinatorEndToEndTests {
         var hashed: [Int] = []
         for _ in 0..<3 {
             let before = await fixture.fileStore.counters()
-            _ = try await fixture.synchronize(targets: [target])
+            _ = try await fixture.synchronizeWithNewCoordinator(targets: [target])
             hashed.append(await fixture.fileStore.counters().since(before).filesHashed)
         }
         #expect(hashed == [1, 0, 0])

@@ -391,7 +391,7 @@ public actor LocalFileActions {
             // it): the file comes back untracked, as the spec promises Undo after a sync. A
             // put-back by hand is caught below: the item is no longer in the Trash.
             let items = try await database.excludedItems(rootID: rootID).filter { $0.phase == .excluded }
-            excluded = items.first { $0.remoteID == record.remoteID } ?? items.first { $0.identity == record.identity && $0.relativePath == record.path }
+            excluded = items.first { $0.remoteID == record.remoteID } ?? items.first { $0.identity == record.identity && $0.relativePath.comparisonKey == record.path.comparisonKey }
         }
         let baselines = try await database.baselines(rootID: rootID)
         let conflicts = try await database.conflicts(rootID: rootID)

@@ -27,20 +27,18 @@ public actor SyncCoordinator {
     private let apiClient: WeBeepAPIClient
     private let downloader: RemoteDownloader
     private let platformName: String
-    /// Untracked files already hashed while looking for a tracked file from an older version
-    /// (no recorded identity) and found to hold other contents, each with the state it had when
-    /// listed. While a file keeps that state it is not hashed again for that baseline: a tracked
-    /// file that stays missing (its download keeps failing) would otherwise re-read every
-    /// same-size file of its course folder at every sync (principle 3, review of #362). A file
-    /// whose state changes, or a baseline whose contents change, is compared again, so a file
-    /// renamed later is still recognized. Only files whose listing carries timestamps are
-    /// remembered (not on Windows). In memory and bounded: a restart compares once more.
-    private var rejectedContentCandidates: Set<RejectedContentCandidate> = []
-    private static let rejectedContentCandidateLimit = 10_000
+    /// See `RejectedContentCandidates`. The app creates a coordinator per run, so the memory is
+    /// shared by default (keyed by root) and outlives this instance.
+    private let rejectedContentCandidates: RejectedContentCandidates
 
     /// `platformName` is how the user knows the site ("WeBeep", "Moodle"); it only appears in the
     /// reason shown for a course whose contents could not be read.
     public init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil) throws {
+        try self.init(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, fileStore: fileStore, rejectedContentCandidates: .shared)
+    }
+
+    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, rejectedContentCandidates: RejectedContentCandidates) throws {
+        self.rejectedContentCandidates = rejectedContentCandidates
         self.rootID = rootID
         self.rootURL = rootURL
         self.database = database
@@ -564,15 +562,12 @@ public actor SyncCoordinator {
                 // An older baseline: exactly one untracked file with exactly the downloaded contents.
                 var equal: [LocalFileEntry] = []
                 for candidate in LocalMoveDetector.contentCandidates(for: file, untracked: untracked) where !used.contains(candidate.path) {
-                    let rejection = RejectedContentCandidate(baseline: file.baseline, entry: candidate)
+                    let rejection = RejectedContentCandidate(rootID: rootID, baseline: file.baseline, entry: candidate)
                     if let rejection, rejectedContentCandidates.contains(rejection) { continue }
                     guard case .present(let snapshot)? = try? await fileStore.snapshotRegularFile(candidate.path),
                           snapshot.device == candidate.identity.device, snapshot.inode == candidate.identity.inode else { continue }
                     guard snapshot.sha256 == file.baseline.sha256 else {
-                        if let rejection {
-                            if rejectedContentCandidates.count >= Self.rejectedContentCandidateLimit { rejectedContentCandidates.removeAll() }
-                            rejectedContentCandidates.insert(rejection)
-                        }
+                        if let rejection { rejectedContentCandidates.insert(rejection) }
                         continue
                     }
                     equal.append(candidate)

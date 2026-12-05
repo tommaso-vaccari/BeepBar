@@ -67,4 +67,14 @@ import Testing
         player.set(.accessory)
         #expect(fake.policy == .accessory, "with no shell window the player restores as before")
     }
+
+    /// A Dock click while BeepBar runs in the menu bar with every window closed must open the main
+    /// window. Fails if the reopen handler goes back to acting on unfinished setup only.
+    @Test func dockReopenShowsTheMainWindowWhenNoneIsVisible() {
+        typealias D = AppDelegate
+        #expect(D.reopenShowsMainWindow(hasVisibleWindows: false, needsOnboarding: false))
+        #expect(D.reopenShowsMainWindow(hasVisibleWindows: false, needsOnboarding: true))
+        #expect(D.reopenShowsMainWindow(hasVisibleWindows: true, needsOnboarding: true))
+        #expect(!D.reopenShowsMainWindow(hasVisibleWindows: true, needsOnboarding: false))
+    }
 }

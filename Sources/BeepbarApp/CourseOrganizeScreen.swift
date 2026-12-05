@@ -24,34 +24,47 @@ enum CourseOrganizeScreen {
         return "~" + path.dropFirst(homePath.count)
     }
 
-    @MainActor @ViewBuilder
-    static func courseMenu(course: ShellCourseLink, authentication: WeBeepAuthenticationController, router: ShellRouter) -> some View {
-        Button(tr("Apri", "Open")) { router.go(.course(course.id)) }
-        Button(tr("Mostra nel Finder", "Show in Finder")) {
+    /// SwiftUI's contextMenu cannot insert an NSMenuItem.view. Host only the synced sidebar
+    /// row in AppKit so the board's palette can keep its exact geometry without changing other menus.
+    @MainActor static func courseMenu(course: ShellCourseLink, authentication: WeBeepAuthenticationController, router: ShellRouter) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.minimumWidth = 240
+        func item(_ title: String, enabled: Bool = true, key: String = "", action: @escaping @MainActor @Sendable () -> Void) {
+            let target = CourseMenuAction(action)
+            let item = NSMenuItem(title: title, action: #selector(CourseMenuAction.perform(_:)), keyEquivalent: key)
+            item.target = target
+            item.representedObject = target // NSMenuItem's target is weak.
+            item.isEnabled = enabled
+            if !key.isEmpty { item.keyEquivalentModifierMask = [.option, .command] }
+            menu.addItem(item)
+        }
+        item(tr("Apri", "Open")) { router.go(.course(course.id)) }
+        item(tr("Mostra nel Finder", "Show in Finder"), enabled: authentication.rootURL != nil && authentication.courseFolders[course.id] != nil, key: "r") {
             if let root = authentication.rootURL, let folder = authentication.courseFolders[course.id] {
                 Finder.reveal(root.appending(path: folder, directoryHint: .isDirectory))
             }
         }
-        .keyboardShortcut("r", modifiers: [.option, .command])
-        .disabled(authentication.rootURL == nil || authentication.courseFolders[course.id] == nil)
-        // Until #365 provides single-course sync, the owner chose the normal full sync.
-        // Share its admission policy and entry point so a running sync cannot be duplicated.
-        Button(tr("Sincronizza solo questo corso", "Sync Only This Course")) { authentication.synchronizeNow() }
-            .disabled(!authentication.canSynchronize)
-        Button(tr("Apri su WeBeep", "Open on WeBeep")) {
+        // #365: the owner chose the existing full sync until single-course sync is available.
+        item(tr("Sincronizza solo questo corso", "Sync Only This Course"), enabled: authentication.canSynchronize) { authentication.synchronizeNow() }
+        item(tr("Apri su WeBeep", "Open on WeBeep")) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }
-        Divider()
-        Button(tr("Rinomina la cartella…", "Rename Folder…")) { router.renamingCourseID = course.id }
-            .disabled(!CourseMenuPolicy.canChangeCourse(authentication))
-        // AppCourseMenu titles the swatch row with a «Colore» header (`app.css` `.mhd`).
-        Section(tr("Colore", "Colour")) {
-            CourseColorMenuPicker(course: course, authentication: authentication)
-                .disabled(authentication.courseColorScope == nil)
+        menu.addItem(.separator())
+        item(tr("Rinomina la cartella…", "Rename Folder…"), enabled: CourseMenuPolicy.canChangeCourse(authentication)) { router.renamingCourseID = course.id }
+        let selected = authentication.chosenCourseHues(for: [course.id])[course.id] ?? course.hueIndex
+        let palette = CourseColorMenuView(selected: selected, enabled: authentication.courseColorScope != nil,
+                                          courseID: course.id, menu: menu) { index, id in
+            authentication.chooseCourseColor(index, for: id)
         }
-        Divider()
-        Button(tr("Non sincronizzare più…", "Stop Syncing…")) { router.unsyncingCourseID = course.id }
-            .disabled(!CourseMenuPolicy.canChangeCourse(authentication))
+        let row = NSMenuItem()
+        let host = NSHostingView(rootView: palette)
+        host.frame = NSRect(x: 0, y: 0, width: 240, height: 49)
+        row.view = host
+        menu.addItem(row)
+        menu.addItem(.separator())
+        item(tr("Non sincronizzare più…", "Stop Syncing…"), enabled: CourseMenuPolicy.canChangeCourse(authentication)) { router.unsyncingCourseID = course.id }
+        return menu
     }
 
     @MainActor @ViewBuilder
@@ -65,32 +78,6 @@ enum CourseOrganizeScreen {
         Button(tr("Apri su WeBeep", "Open on WeBeep")) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }
-    }
-}
-
-/// Native palette selection preserves menu keyboard and accessibility behavior. AppCourseMenu's
-/// reference is 16 pt circles, 6 pt gaps, a 2 pt surface gap and a 1.5 pt selected ring
-/// (`app.css` `.swr`); the native palette owns spacing and the selection ring on each OS.
-private struct CourseColorMenuPicker: View {
-    let course: ShellCourseLink
-    @ObservedObject var authentication: WeBeepAuthenticationController
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        Picker(tr("Colore", "Colour"), selection: Binding(
-            get: { authentication.chosenCourseHues(for: [course.id])[course.id] ?? course.hueIndex },
-            set: { authentication.chooseCourseColor($0, for: course.id) }
-        )) {
-            ForEach(Array(CoursePalette.hues.enumerated()), id: \.offset) { index, hue in
-                Image(systemName: "circle.fill")
-                    .foregroundStyle(hue.solid(for: scheme).color)
-                    .tint(hue.solid(for: scheme).color)
-                    .font(.system(size: 16))
-                    .accessibilityLabel(hue.name)
-                    .tag(index)
-            }
-        }
-        .pickerStyle(.palette)
     }
 }
 

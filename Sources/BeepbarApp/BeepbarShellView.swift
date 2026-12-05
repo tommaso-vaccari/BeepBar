@@ -43,7 +43,7 @@ struct BeepbarShellView: View {
         switch Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language) {
         case .onboarding:
             OnboardingScreen(authentication: authentication)
-                .frame(minWidth: 680, minHeight: 500)
+                .frame(width: OnboardingMetrics.width, height: OnboardingMetrics.height)
                 .navigationTitle(ShellRouter.windowTitle(page: router.page, courseName: nil, needsOnboarding: true))
         case .shell:
             NavigationSplitView(columnVisibility: $router.columnVisibility) {

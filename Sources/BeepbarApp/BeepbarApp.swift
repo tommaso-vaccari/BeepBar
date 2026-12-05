@@ -109,6 +109,16 @@ struct BeepbarApp: App {
         ConfigurationWindowController.shared.show(authentication)
     }
 
+    /// Reopening from the Dock/Finder must return to unfinished setup even after its window
+    /// was closed and disposed. Read the live gate only after the AppKit-to-main-actor hop.
+    nonisolated func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Task { @MainActor [weak self] in
+            guard let self, !PreviewMode.isActive, self.authentication.needsOnboarding else { return }
+            ConfigurationWindowController.shared.show(self.authentication)
+        }
+        return true
+    }
+
     /// Two ways in. A quit from outside (Sparkle's installer, logout, the Dock, `osascript`) arrives
     /// here first and may wait for a sync with `.terminateLater`: AppKit keeps running main-actor
     /// work during that wait. "Esci" arrives here only after `prepareForMenuQuit()` has already
@@ -364,11 +374,30 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 @MainActor final class ConfigurationWindowController: NSObject, NSWindowDelegate {
     static let shared = ConfigurationWindowController()
     private var window: NSWindow?
+    private var presentation: Presentation?
+    private var onboardingObservation: AnyCancellable?
+
+    /// Closing is deliberately absent from this decision: an incomplete setup always reopens
+    /// onboarding. Only the existing controller's completion flag admits the main shell.
+    nonisolated enum Presentation: Equatable { case onboarding, main }
+    nonisolated static func presentation(needsOnboarding: Bool) -> Presentation {
+        needsOnboarding ? .onboarding : .main
+    }
+
     private var appearanceTrace: OSSignpostIntervalState?
     /// The window's navigation. Read by `ShellCommandCenter` for the menus' context.
     let router = ShellRouter()
     /// The controller the window shows, to tell Recordings when the window is gone.
     private weak var authentication: WeBeepAuthenticationController?
+    private let savesFrame: Bool
+
+    /// Isolated lifecycle tests disable frame persistence so closing their synthetic main
+    /// window cannot overwrite the installed app's remembered geometry.
+    init(savesFrame: Bool = true) {
+        self.savesFrame = savesFrame
+        super.init()
+    }
+
     private static let frameAutosaveName = "BeepbarConfigurationWindow"
     /// The mockup's window (`.win` in `docs/new-ui/design/app.css`: 1280 × 820 pt), used on the
     /// first launch and whenever no frame is saved (`initialFrame`).
@@ -445,6 +474,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         return NSRect(x: x, y: y, width: width, height: height)
     }
 
+#if DEBUG
+    /// Observes the real lifecycle in isolated tests without searching other app windows.
+    var currentWindowForTesting: NSWindow? { window }
+#endif
+
     /// Whether the window is on screen, for the menus' context.
     var isOpen: Bool { window?.isVisible == true }
     /// Whether the window is the key window, for the menus' context (`MenuCommandContext.keyWindow`).
@@ -458,12 +492,26 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     func show(_ authentication: WeBeepAuthenticationController, route: ShellRoute? = nil) {
         let recordings = authentication.recordingsIfCreated
         let target = route.map { ShellRouter.resolve($0, storedDestination: recordings?.study.destination, showsRecordings: recordings?.isEnabled ?? false) }
-        if case .settings(let section)? = target {
+        if !authentication.needsOnboarding, case .settings(let section)? = target {
             SettingsWindowController.shared.show(authentication, section: section)
             return
         }
         BeepbarLog.lifecycle.notice("Configuration window requested")
         self.authentication = authentication
+        // Subscribe only while hosted. @Published delivers before storing its new value; the
+        // hop reads the committed flag, and never swaps the hierarchy on a language change.
+        if onboardingObservation == nil {
+            onboardingObservation = authentication.$needsOnboarding.removeDuplicates().sink { [weak self, weak authentication] _ in
+                Task { @MainActor in
+                    guard let self, let authentication, self.window?.isVisible == true,
+                          self.presentation != Self.presentation(needsOnboarding: authentication.needsOnboarding) else { return }
+                    self.window?.delegate = nil
+                    self.window?.close()
+                    self.window = nil
+                    self.show(authentication)
+                }
+            }
+        }
         // Before the router moves, so the Recordings page already shows the course (or the
         // Watchlist) the sidebar selects when it draws.
         router.didNavigate = { [weak authentication] page in
@@ -493,20 +541,26 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         AppWindowActivation.shared.opened(.main)
         NSApp.activate()
         if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
         } else {
             let window = Self.makeWindow(authentication: authentication, router: router)
             window.delegate = self
             // The window object is rebuilt on every open (see windowWillClose), so let AppKit
             // remember where the user left it; `initialFrame` decides what to do with it.
-            let saved: NSRect? = window.setFrameUsingName(Self.frameAutosaveName) ? window.frame : nil
-            let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.contentMinSize)).size
-            let defaultSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.defaultContentSize)).size
-            let frame = Self.initialFrame(saved: saved, visibleScreens: NSScreen.screens.map(\.visibleFrame),
-                                          mainVisible: (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame,
-                                          minimum: minimum, defaultSize: defaultSize)
-            if frame != window.frame { window.setFrame(frame, display: false) }
-            window.setFrameAutosaveName(Self.frameAutosaveName)
+            if !authentication.needsOnboarding {
+                let saved: NSRect? = savesFrame && window.setFrameUsingName(Self.frameAutosaveName) ? window.frame : nil
+                let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.contentMinSize)).size
+                let defaultSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: Self.defaultContentSize)).size
+                let frame = Self.initialFrame(saved: saved, visibleScreens: NSScreen.screens.map(\.visibleFrame),
+                                              mainVisible: (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame,
+                                              minimum: minimum, defaultSize: defaultSize)
+                if frame != window.frame { window.setFrame(frame, display: false) }
+                if savesFrame { window.setFrameAutosaveName(Self.frameAutosaveName) }
+            } else {
+                window.center()
+            }
+            presentation = Self.presentation(needsOnboarding: authentication.needsOnboarding)
             self.window = window
             window.makeKeyAndOrderFront(nil)
         }
@@ -516,6 +570,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// Builds the window `show` opens, apart from its delegate and saved frame, so tests can host
     /// the real shell in exactly this window.
     static func makeWindow(authentication: WeBeepAuthenticationController, router: ShellRouter) -> ConfigurationWindow {
+        if presentation(needsOnboarding: authentication.needsOnboarding) == .onboarding {
+            return makeOnboardingWindow(content: OnboardingScreen(authentication: authentication))
+        }
         let window = makeWindow(content: BeepbarShellView(authentication: authentication, recordings: authentication.recordings, router: router))
         // SwiftUI bridges `.navigationTitle` to the window only once it has a change to apply (a
         // window that is not yet key keeps "Untitled"), so the first title is set here, the same
@@ -523,6 +580,25 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let page = ShellPage.shown(router.page, syncedCourseIDs: authentication.enabledCourseIDs, showsRecordings: authentication.recordings.isEnabled, lectureOwner: authentication.recordings.manualLessonOwner)
         let courseName: String? = if case .course(let id) = page { authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) } } else { nil }
         window.title = ShellRouter.windowTitle(page: page, courseName: courseName, needsOnboarding: authentication.needsOnboarding)
+        return window
+    }
+
+    /// Dedicated fixed onboarding chrome, shared with the isolated board sample. Full-size
+    /// content keeps the aura behind native traffic lights, with no extra title-bar safe area.
+    static func makeOnboardingWindow<Content: View>(content: Content) -> ConfigurationWindow {
+        let size = NSSize(width: OnboardingMetrics.width, height: OnboardingMetrics.height)
+        let window = ConfigurationWindow(contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.title = tr("Benvenuto in BeepBar", "Welcome to BeepBar")
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        let host = NSHostingView(rootView: content.ignoresSafeArea())
+        host.safeAreaRegions = []
+        window.contentView = host
+        window.setContentSize(size)
+        window.contentMinSize = size
+        window.contentMaxSize = size
         return window
     }
 
@@ -620,6 +696,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             guard let window = self.window, !window.isVisible else { return }
             window.delegate = nil
             self.window = nil
+            self.presentation = nil
+            self.onboardingObservation = nil
             self.router.reset()
             // Back to the menu bar once no window is left (#337 P1-1).
             AppWindowActivation.shared.closed(.main)

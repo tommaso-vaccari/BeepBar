@@ -121,10 +121,12 @@ extension ProbeHostedUI {
         #expect(emptyMessage() != nil)
         #expect(shell.router.activityScrollRequest == nil)
 
-        controller.setNeedsOnboardingForTesting(true)
-        try await shell.settle { shell.split == nil }
-        try #require(shell.split == nil)
-        controller.setNeedsOnboardingForTesting(false)
+        // Onboarding now owns another window. Recreate this shell directly to prove the
+        // consumed Activity request survives a new hierarchy with the same navigation state.
+        let previousWindow = shell.window
+        shell.rebuildWindow()
+        #expect(shell.window !== previousWindow)
+        #expect(!previousWindow.isVisible)
         try await shell.settle { emptyMessage() != nil }
         try await Task.sleep(for: .milliseconds(150))
         #expect(refreshes == 2)

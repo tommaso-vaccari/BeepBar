@@ -153,3 +153,55 @@ Branch `feature/new-ui-integration-merge`, base `794440d`. Board on the left, ap
 - **Second university choice.** Its subtitle is the Padova one, by the owner's decision of 4 December 2026.
 - **Traffic lights.** The native traffic lights sit at the system position, about 4 pt from where the board draws them.
 - **Sample account.** It is «Studente di esempio»; the board shows a real-looking name.
+
+## Owner decision implementation — 5 December 2026 (edit-only, epic #335)
+
+Branch `feature/new-ui-integration-merge`, base `014b888158398c5345632465a51703d84afa66db`.
+The owner approved a dedicated onboarding window. This supersedes the production window-shape
+exception above. This combined delivery is level 1 due to its course-menu AppKit callbacks;
+this window change preserves the existing nonisolated window delegate hops and quit path.
+
+`ConfigurationWindowController` now selects a dedicated titled, closable, miniaturizable,
+non-resizable 640 × 560 full-size-content window whenever the existing needsOnboarding flag
+is true. Native traffic lights sit above the existing static aura, with a transparent title
+bar, hidden title and no additional hosting safe area. It is centred and never reads or writes
+the main shell's saved frame. `OnboardingSample` shares the same window factory and size.
+The real `--page=onboarding-host` harness still uses this controller and supports its initial
+step and delayed language-switch options. `BeepbarShellView`'s fallback onboarding branch also
+uses the dedicated size. OnboardingScreen updates its locale as language changes without
+rebuilding OnboardingView's step state.
+
+One controller continues to own the visible main/onboarding window, so menu-bar opening and
+activation routes share the same admission path. A nonisolated Dock/Finder reopen callback
+hops to the main actor and reopens unfinished setup; existing minimized windows are restored. While incomplete, even a Settings
+route opens onboarding. A subscription to the existing completion flag replaces visible
+onboarding with the normal shell after Finish. It does not subscribe to language changes.
+Closing still drops the view graph, resets navigation and returns to menu-bar operation;
+closing never changes completion, and reopening constructs onboarding again. The observer
+is released on close, and completion cannot reopen a closed window by itself. Window replacement
+keeps the existing activation role without an intermediate demotion. No quit work was added.
+
+Tests added in `OnboardingWindowTests.swift` (not executed):
+
+- `windowSelectionPreservesExistingGating`: pure window policy over fresh/completed/existing-root
+  cases, including a completed setup with a missing root.
+- `dedicatedWindowHasFixedBoardGeometry`: real window's title/close/resizable masks, actual
+  640 × 560 content, equal minimum/maximum, hidden title, transparent title bar and no toolbar.
+- `incompleteOnboardingReopensAfterClose`: real local controller disposes its closed window,
+  keeps the flag incomplete and opens a new visible fixed-size onboarding window.
+- `finishFlagTransitionsToMainWindow`: changing the same flag written by Finish automatically
+  closes onboarding and opens the resizable normal shell. The test-only setter avoids writing
+  production completion defaults. The existing `optionalSignInAndCompletionDispatch` separately
+  proves the visible Finish button's dispatch; existing identity tests prove the language policy.
+
+Lifecycle fixtures use disconnected synthetic controllers and disable frame persistence; no
+test changes AppLanguage.current. New tests are Swift-package-discovered; no new window app
+source was added. The new menu app source is registered in all four pbxproj locations.
+
+Orchestrator checks still needed: compile and execute focused/hosted tests, review, native
+traffic-light placement and aura in all four boards, live language switches on steps 2/3,
+Finish into the main window, close/reopen from menu bar and Dock/app activation, and normal
+menu-bar operation while onboarding is visible or closed. Native traffic-light positions
+remain system-controlled. No runtime, fidelity or passing-test result is claimed. No build,
+test, screenshot capture, commit or push was performed. GitHub API access failed, so shared
+GitHub coordination was not updated; all changes remain uncommitted here.

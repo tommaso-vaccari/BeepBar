@@ -22,23 +22,16 @@ struct ModuleDestinationsSheet: View {
     private var actionsDisabled: Bool { isWorking || authentication.recoveryBlocked }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        SheetBase(title: tr("Organizza le cartelle", "Organize folders"), message: course.displayName, width: 640) {
             Group {
                 if isLoading {
                     HStack(spacing: 6) { ComponentSpinner(); Text(tr("Caricamento moduli Moodle…", "Loading Moodle modules…")) }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    content
-                }
+                } else { content }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            footer
+            .frame(height: 400)
+        } actions: {
+            ComponentButton(title: tr("Chiudi", "Close")) { dismiss() }.keyboardShortcut(.cancelAction)
         }
-        .frame(minWidth: 640, minHeight: 540)
-        .background(Color(nsColor: .windowBackgroundColor))
         .task { await reload() }
         .animation(BeepbarStyle.snappy, value: preview?.moduleID)
         .animation(BeepbarStyle.snappy, value: editingModuleID)
@@ -50,21 +43,6 @@ struct ModuleDestinationsSheet: View {
                       title: tr("Eliminare questa regola?", "Remove this rule?"),
                       message: tr("I file locali non verranno spostati né eliminati.", "Local files won't be moved or deleted."),
                       symbol: "trash", confirmTitle: tr("Elimina regola", "Remove rule"), destructive: true) { deleteRule() } cancel: { ruleToDelete = nil }
-    }
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            SymbolTile(systemImage: "folder.badge.gearshape", size: 38)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tr("Organizza cartelle", "Organize folders")).font(.title3.weight(.semibold))
-                Text(course.displayName)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-        }
-        .padding(20)
     }
 
     private var content: some View {
@@ -86,7 +64,7 @@ struct ModuleDestinationsSheet: View {
                         Text(tr("Nessun modulo disponibile.", "No modules available."))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .card()
+                            .padding(12).background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius))
                     } else {
                         rowGroup(availableRows) { moduleRow($0) }
                     }
@@ -114,7 +92,7 @@ struct ModuleDestinationsSheet: View {
                 }
             }
         }
-        .card(padding: 0)
+        .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius))
     }
 
     @ViewBuilder private func moduleRow(_ row: ModulePathRuleRow) -> some View {
@@ -216,25 +194,14 @@ struct ModuleDestinationsSheet: View {
             }
         }
         .padding(14)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: BeepbarStyle.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: BeepbarStyle.cardRadius, style: .continuous).strokeBorder(Color.accentColor.opacity(0.3), lineWidth: 0.5))
+        .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius, style: .continuous).strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
     // The name is stored as Moodle gave it, possibly empty, so the placeholder follows the language.
     private func previewName(_ preview: ModuleMovePreview) -> String {
         preview.lastKnownName.isEmpty ? tr("Modulo senza nome · ID \(preview.moduleID)", "Untitled module · ID \(preview.moduleID)") : preview.lastKnownName
-    }
-
-    private var footer: some View {
-        HStack {
-            if isWorking { ComponentSpinner() }
-            Spacer()
-            Button(tr("Chiudi", "Close")) { dismiss() }.buttonStyle(BeepbarButtonStyle())
-                .keyboardShortcut(.cancelAction)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
     }
 
     private static func symbol(for moduleType: String) -> String {

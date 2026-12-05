@@ -18,14 +18,14 @@ struct CourseArchiveState: View {
         case .rows:
             EmptyView()
         case .noKey:
-            ContentUnavailableView {
+            PagePlaceholder {
                 Label(name, systemImage: "questionmark.folder")
             } description: {
                 Text(tr("Il nome del corso su WeBeep non riporta codice e anno accademico, quindi BeepBar non sa quali registrazioni cercare.",
                         "The course's name on WeBeep doesn't carry its code and academic year, so BeepBar can't tell which recordings to look for."))
             }
         case .emptyArchive:
-            ContentUnavailableView {
+            PagePlaceholder {
                 Label(tr("Ancora nessuna registrazione", "No recordings yet"), systemImage: "video.slash")
             } description: {
                 Text(tr("Quando ne viene pubblicata una, la trovi qui.", "When one is published, you'll find it here."))
@@ -33,14 +33,14 @@ struct CourseArchiveState: View {
         case .noSearchResults:
             RecordingsNoMatches(query: query)
         case .loading:
-            ContentUnavailableView {
+            PagePlaceholder {
                 ComponentSpinner(size: 24)
                     .accessibilityLabel(tr("Caricamento", "Loading"))
             } description: {
                 Text(tr("Cerco le registrazioni nell'archivio del Politecnico…", "Looking for recordings in Polimi's archive…"))
             }
         case .signIn, .signingIn:
-            ContentUnavailableView {
+            PagePlaceholder {
                 Label(tr("Accedi con Polimi per vedere le lezioni", "Sign in with Polimi to see the lessons"), systemImage: "person.badge.key")
             } description: {
                 Text(tr("BeepBar non ha ancora un elenco di questo corso.", "BeepBar doesn't have this course's list yet."))
@@ -53,7 +53,7 @@ struct CourseArchiveState: View {
                 }
             }
         case .unavailable:
-            ContentUnavailableView {
+            PagePlaceholder {
                 Label(tr("Elenco non disponibile", "List unavailable"), systemImage: "wifi.exclamationmark")
             } description: {
                 Text(tr("Riprova con il pulsante di aggiornamento.", "Try again with the refresh button."))

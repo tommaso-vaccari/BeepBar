@@ -34,19 +34,19 @@ struct PrivacyNoticeView: View {
     private let dismiss = SheetDismiss()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(tr("Informativa privacy", "Privacy notice")).font(.title2)
+        SheetBase(title: tr("Informativa privacy", "Privacy notice"), message: "", width: 560) {
             ScrollView {
                 Text((try? PrivacyNotice.text(language: language)) ?? tr(
                     "Informativa non disponibile. Contatta tommaso.vaccari@mail.polimi.it.",
                     "Privacy notice unavailable. Contact tommaso.vaccari@mail.polimi.it."))
+                    .font(.system(size: 13))
+                    .foregroundStyle(BeepbarStyle.Tokens.label.color)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Button(tr("Chiudi", "Close")) { dismiss() }.keyboardShortcut(.cancelAction)
+            }.frame(height: 340)
+        } actions: {
+            ComponentButton(title: tr("Chiudi", "Close")) { dismiss() }.keyboardShortcut(.cancelAction)
         }
-        .padding(24)
-        .frame(width: 560, height: 460)
     }
 }
 

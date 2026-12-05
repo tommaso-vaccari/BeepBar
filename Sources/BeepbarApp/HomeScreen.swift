@@ -29,11 +29,9 @@ import Combine
 ///
 /// Where today's Home features went (nothing was removed):
 /// - the course table with the sync switches, the folders, the automatic-sync menu, sign-in and
-///   «Abbandona spostamento»: the full table, reached from the sidebar's «Non sincronizzati»
-///   rows and the quiet rows above the cards (`ShellPage.unsynced`, `HomePage`; the board's
-///   «I tuoi corsi» header has no link), until slice 3g moves them to the course list;
+///   «Abbandona spostamento»: retained through quiet rows and in-window confirmations;
 /// - a state that needs the user (signed out, a data-saver pause, an interrupted folder move)
-///   shows as a quiet row above the cards and leads to that table.
+///   shows as a quiet row above the cards with its existing action.
 struct HomeScreen: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     let open: (ShellRoute) -> Void
@@ -145,6 +143,7 @@ private struct HomeContent: View {
     @StateObject private var marks: HomeMarkCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revision = 0
+    @State private var showAbandonConfirmation = false
     private struct Inputs: Equatable {
         let groups: ShellLiveState.GroupInputs
         let revision: Int
@@ -194,6 +193,12 @@ private struct HomeContent: View {
                 }
             }
         }
+        .overlayAlert(isPresented: $showAbandonConfirmation,
+                      title: tr("Abbandonare lo spostamento del modulo?", "Abandon the module move?"),
+                      message: tr("Nessun file viene spostato né eliminato: BeepBar registra dove si trova ogni file e il modulo mantiene la cartella precedente.", "No files are moved or deleted: BeepBar records where each file is and the module keeps its previous folder."),
+                      confirmTitle: tr("Abbandona spostamento", "Abandon move"), destructive: true) {
+            authentication.abandonPendingModuleMoves()
+        }
         .onReceive(recordings.$listings) { _ in revision &+= 1 }
         .onReceive(recordings.$study) { _ in revision &+= 1 }
         .onReceive(recordings.$manualLessons) { _ in revision &+= 1 }
@@ -236,14 +241,17 @@ private struct HomeContent: View {
 
     private func coursesPane(_ model: HomeModel) -> some View {
         pane {
-            ComponentPaneHeader(title: tr("I tuoi corsi", "Your courses"), note: model.summary) {}
+            ComponentPaneHeader(title: tr("I tuoi corsi", "Your courses"), note: model.summary) {
+                IconButton(systemImage: "arrow.clockwise", label: tr("Aggiorna corsi", "Refresh courses")) { authentication.loadCourses() }
+                    .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
+            }
             GeometryReader { proxy in
             let reserved = CGFloat(attention.count) * (ComponentMetrics.calm.height + ComponentMetrics.homeCardGap)
             let cardHeight = HomeCardLayout.height(available: proxy.size.height, reserved: reserved, count: model.cards.count)
             ScrollView {
                 LazyVStack(spacing: ComponentMetrics.homeCardGap) {
                     ForEach(attention, id: \.title) { row in
-                        ComponentCalmRow(title: row.title, detail: row.detail, actionTitle: row.action) { open(HomeTarget.allCourses.route) }
+                        ComponentCalmRow(title: row.title, detail: row.detail, actionTitle: row.action, action: row.perform)
                             .padding(.horizontal, -4)  // `.scroll > .calm` sits in the 8 pt padding, the cards in 12
                     }
                     if model.cards.isEmpty {
@@ -265,18 +273,26 @@ private struct HomeContent: View {
         }
     }
 
-    /// The quiet rows for what needs the user, each leading to the full course table where the
-    /// control lives (sign-in, the data-saver explanation, «Abbandona spostamento»).
-    private var attention: [(title: String, detail: String, action: String)] {
-        var rows: [(String, String, String)] = []
+    /// Retained account, freshness and interrupted-move actions live directly in the new Home.
+    private var attention: [(title: String, detail: String, action: String, perform: () -> Void)] {
+        var rows: [(String, String, String, () -> Void)] = []
+        if let error = authentication.courseLoadError {
+            rows.append((tr("Elenco corsi non aggiornato", "Course list not refreshed"), error.text, tr("Riprova", "Retry"), { authentication.loadCourses() }))
+        }
+        if let feedback = authentication.authenticationFeedback {
+            rows.append((tr("Accesso", "Sign-in"), feedback.text, tr("Account", "Account"), { open(.settings(.account)) }))
+        }
+        if case .saved(let at) = authentication.courseListFreshness, !authentication.courses.isEmpty {
+            rows.append((tr("Elenco salvato", "Saved course list"), at.formatted(date: .abbreviated, time: .shortened), tr("Aggiorna", "Refresh"), { authentication.loadCourses() }))
+        }
         if authentication.accountState != .connected, !authentication.courses.isEmpty || authentication.hasStoredCredential == false {
-            rows.append((tr("Non hai effettuato l'accesso", "You are signed out"), tr("accedi per sincronizzare", "sign in to sync"), tr("Accedi", "Sign in")))
+            rows.append((tr("Non hai effettuato l'accesso", "You are signed out"), tr("accedi per sincronizzare", "sign in to sync"), tr("Accedi", "Sign in"), { authentication.startLogin() }))
         }
         if let pause = authentication.visibleDataSaverPause {
-            rows.append((pause.title, pause.detail, ""))
+            rows.append((pause.title, pause.detail, "", { open(.settings(.sync)) }))
         }
         if authentication.recoveryBlocked && authentication.hasPendingModuleMoves {
-            rows.append((tr("Spostamento interrotto", "Move interrupted"), tr("le cartelle non sono state riorganizzate", "folders were not reorganised"), tr("Gestisci", "Manage")))
+            rows.append((tr("Spostamento interrotto", "Move interrupted"), tr("le cartelle non sono state riorganizzate", "folders were not reorganised"), tr("Gestisci", "Manage"), { showAbandonConfirmation = true }))
         }
         return rows
     }

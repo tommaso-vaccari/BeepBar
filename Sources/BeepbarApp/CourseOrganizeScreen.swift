@@ -70,9 +70,7 @@ enum CourseOrganizeScreen {
     @MainActor @ViewBuilder
     static func unsyncedMenu(course: ShellCourseLink, authentication: WeBeepAuthenticationController, open: @escaping (ShellPage) -> Void) -> some View {
         Button(tr("Sincronizza questo corso", "Sync This Course")) {
-            if let summary = authentication.courses.first(where: { $0.id == course.id }) {
-                authentication.setCourse(summary, enabled: true)
-            }
+            open(.course(course.id))
         }
         .disabled(!CourseMenuPolicy.canChangeCourse(authentication))
         Button(tr("Apri su WeBeep", "Open on WeBeep")) {
@@ -104,16 +102,6 @@ struct CourseOrganizeSheet: View {
         if let course = authentication.courses.first(where: { $0.id == courseID }) {
             ModuleDestinationsSheet(authentication: authentication, course: course)
         }
-    }
-}
-
-/// The «Non sincronizzati» page: today's course table, where a course is switched back on.
-struct UnsyncedScreen: View {
-    @ObservedObject var authentication: WeBeepAuthenticationController
-    let open: (ShellRoute) -> Void
-
-    var body: some View {
-        HomePage(authentication: authentication, open: open)
     }
 }
 

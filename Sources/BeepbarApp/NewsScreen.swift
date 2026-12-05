@@ -272,7 +272,7 @@ private struct NewsContent: View {
                 Text(tr("La versione remota è conservata separatamente: nessun file locale viene mai sovrascritto senza una tua scelta.", "The remote version is kept separately: no local file is ever overwritten without your choice."))
                     .font(.system(size: NewsMetrics.metaFont)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
             }
-            if let feedback = authentication.conflictChoiceFeedback { PendingChoicesView.feedback(feedback.text) }
+            if let feedback = authentication.conflictChoiceFeedback { Label(feedback.text, systemImage: "exclamationmark.triangle").foregroundStyle(BeepbarStyle.Tokens.warnInk.color) }
             NewsCardGrid {
 #if DEBUG
                 if sample { NewsSample.conflictCard }
@@ -298,23 +298,23 @@ private struct NewsContent: View {
             if router.openedToResolve || tab == NewsTab.resolve.rawValue {
                 ComponentGroupHeader(title: tr("Nessun file da risolvere.", "Nothing to resolve."))
             }
-            if let feedback = authentication.conflictChoiceFeedback { PendingChoicesView.feedback(feedback.text) }
+            if let feedback = authentication.conflictChoiceFeedback { Label(feedback.text, systemImage: "exclamationmark.triangle").foregroundStyle(BeepbarStyle.Tokens.warnInk.color) }
         }
     }
 
     @ViewBuilder private func empty(_ state: NewsModel.Empty) -> some View {
         switch state {
         case .noSync:
-            ContentUnavailableView(tr("Nessuna sincronizzazione recente", "No recent sync"), systemImage: "clock",
+            PagePlaceholder(tr("Nessuna sincronizzazione recente", "No recent sync"), systemImage: "clock",
                 description: Text(tr("Qui troverai i materiali arrivati con l’ultima sincronizzazione.", "Materials from the last sync will show up here.")))
         case .upToDate:
-            ContentUnavailableView(tr("Nessun corso con nuovi materiali", "No courses with new materials"), systemImage: "checkmark.circle",
+            PagePlaceholder(tr("Nessun corso con nuovi materiali", "No courses with new materials"), systemImage: "checkmark.circle",
                 description: Text(tr("Tutto era già aggiornato.", "Everything was already up to date.")))
         case .noLessons:
-            ContentUnavailableView(tr("Nessuna lezione nuova", "No new lessons"), systemImage: "play.rectangle",
+            PagePlaceholder(tr("Nessuna lezione nuova", "No new lessons"), systemImage: "play.rectangle",
                 description: Text(tr("Qui troverai le nuove lezioni disponibili.", "New available lessons will show up here.")))
         case .filtered:
-            ContentUnavailableView {
+            PagePlaceholder {
                 Label(tr("Niente in “\(filter.title)”", "Nothing under “\(filter.title)”"), systemImage: "line.3.horizontal.decrease.circle")
             } actions: {
                 ComponentButton(title: tr("Mostra tutto", "Show All")) { filter = .all; tab = NewsTab.all.rawValue }

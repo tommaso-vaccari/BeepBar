@@ -309,18 +309,6 @@ struct OnboardingRecordingsRow: View {
 }
 
 /// Shared Settings picker: keep its original API and native names outside onboarding.
-struct LanguagePicker: View {
-    @ObservedObject var authentication: WeBeepAuthenticationController
-    var body: some View {
-        Picker(tr("Lingua / Language", "Lingua / Language"), selection: Binding(
-            get: { authentication.language }, set: { authentication.setLanguage($0) }
-        )) {
-            ForEach(AppLanguage.allCases) { Text($0.nativeName).tag($0) }
-        }
-    }
-}
-
-/// Settings retains all existing university and Padova area choices.
 struct MoodleSitePicker: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     var body: some View {

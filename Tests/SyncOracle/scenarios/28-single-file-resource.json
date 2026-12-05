@@ -1,0 +1,25 @@
+{
+  "behavior": "Paths: a single-file resource is named after its module",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Generale",
+          "module": 120,
+          "moduleName": "Programma del corso",
+          "filename": "x7f3.pdf",
+          "contents": "syllabus",
+          "modname": "resource"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

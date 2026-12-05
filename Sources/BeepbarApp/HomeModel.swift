@@ -333,7 +333,7 @@ nonisolated enum HomeCardLayout {
     /// cards take; `count` the cards.
     static func height(available: CGFloat, reserved: CGFloat, count: Int) -> CGFloat {
         guard count > 0 else { return minHeight }
-        let gaps = ComponentMetrics.homeCardGap * CGFloat(count - 1) + 4  // `.hcards` bottom padding
+        let gaps = ComponentMetrics.homeCardGap * CGFloat(count - 1) + 12  // `.scroll` 8 + `.hcards` 4 bottom padding
         let share = (available - reserved - gaps) / CGFloat(count)
         return min(ComponentMetrics.homeCardMaxHeight, max(minHeight, share))
     }

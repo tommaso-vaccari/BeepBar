@@ -342,6 +342,9 @@ private struct LectureNativeFullscreen: View {
 /// intercepts its existing key, pinch and pan events before hit testing, as it always did.
 final class LectureFullscreenOverlay: NSHostingView<AnyView> {
     nonisolated(unsafe) var menuOpen = false
+    /// The fullscreen window may not be key right after the transition (observed in a synthetic
+    /// run); the first click on a control must act, not just focus the window.
+    nonisolated override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     nonisolated override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         let top = isFlipped ? local.y : bounds.height - local.y
@@ -437,5 +440,7 @@ extension RecordingPlayerController {
         overlay.autoresizingMask = [.width, .height]
         view.addSubview(overlay)
         lectureFullscreenOverlay = overlay
+        // Controls and key shortcuts need the key window; fullscreen can leave focus elsewhere.
+        window?.makeKey()
     }
 }

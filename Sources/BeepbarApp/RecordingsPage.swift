@@ -574,40 +574,8 @@ struct RecordingsPage: View {
 
     // MARK: Sign-in
 
-    /// The full-page invitation: nothing is saved and there is no session. A centered
-    /// `ContentUnavailableView`, with the failures (the saved-data problem, the sign-in's own) as
-    /// slim banners above it.
-    private var signIn: some View {
-        VStack(spacing: 0) {
-            if let problem = recordings.studyProblem {
-                RecordingsBanner(text: problem.text)
-            }
-            if case .needsSignIn(let problem?) = recordings.access {
-                RecordingsBanner(text: problem.message, systemImage: "wifi.exclamationmark")
-            }
-            ContentUnavailableView {
-                Label(tr("Registrazioni delle lezioni", "Lecture recordings"), systemImage: "play.rectangle.fill")
-            } description: {
-                Text(tr("Trova le registrazioni dei corsi che sincronizzi, cerca una lezione e riproducila in BeepBar. Accedi con Polimi per iniziare. Se non ti serve questa funzione, disattiva Registrazioni in Impostazioni.",
-                        "Find recordings for the courses you sync, search for a lecture and play it in BeepBar. Sign in with Polimi to get started. If you don't need this feature, turn off Recordings in Settings."))
-            } actions: {
-                if recordings.access == .signingIn {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(tr("Accesso in corso… Se si apre la finestra del Politecnico, completa l'accesso lì.", "Signing in… If Polimi's window opens, finish signing in there."))
-                            .foregroundStyle(.secondary)
-                    }
-                    .font(.callout)
-                } else {
-                    Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .keyboardShortcut(.defaultAction)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+    /// The full-page invitation (`RecordingsSignInPage`), shared with the Watchlist.
+    private var signIn: some View { RecordingsSignInPage(recordings: recordings) }
 
     // MARK: Two panes
 
@@ -642,6 +610,46 @@ struct RecordingsPage: View {
             }
             .id(course.id)
         }
+    }
+}
+
+/// The full-page invitation: nothing is saved and there is no session. A centered
+/// `ContentUnavailableView`, with the failures (the saved-data problem, the sign-in's own) as
+/// slim banners above it. Shared by `RecordingsPage` and the Watchlist (slice 3e), so both say
+/// and do the same thing.
+struct RecordingsSignInPage: View {
+    @ObservedObject var recordings: RecordingsController
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let problem = recordings.studyProblem {
+                RecordingsBanner(text: problem.text)
+            }
+            if case .needsSignIn(let problem?) = recordings.access {
+                RecordingsBanner(text: problem.message, systemImage: "wifi.exclamationmark")
+            }
+            ContentUnavailableView {
+                Label(tr("Registrazioni delle lezioni", "Lecture recordings"), systemImage: "play.rectangle.fill")
+            } description: {
+                Text(tr("Trova le registrazioni dei corsi che sincronizzi, cerca una lezione e riproducila in BeepBar. Accedi con Polimi per iniziare. Se non ti serve questa funzione, disattiva Registrazioni in Impostazioni.",
+                        "Find recordings for the courses you sync, search for a lecture and play it in BeepBar. Sign in with Polimi to get started. If you don't need this feature, turn off Recordings in Settings."))
+            } actions: {
+                if recordings.access == .signingIn {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(tr("Accesso in corso… Se si apre la finestra del Politecnico, completa l'accesso lì.", "Signing in… If Polimi's window opens, finish signing in there."))
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                } else {
+                    Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

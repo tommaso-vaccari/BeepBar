@@ -8,7 +8,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --shell-preview [--gallery-scheme=dark]
 //       [--sync-state=ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup]
-//       [--page=home|watchlist|news|course|unsynced] [--course-selection=16-18] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
+//       [--page=home|watchlist|news|course|unsynced] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
 //
 // Each window prints `shell-preview-window <number>` on stderr for `screencapture -l`.
 
@@ -77,6 +77,8 @@ import BeepbarCore
         case "unsynced": .unsynced
         default: .home
         }
+        // The Watchlist page and the «Aggiungi» sheet draw the prototype's lessons (`WatchlistSample`).
+        if page == .watchlist { WatchlistSample.start(addSheet: arguments.contains("--add-sheet")) }
         controller.show(authentication, route: .page(page))
         controller.router.previewSyncState = value("sync-state").flatMap(ShellSyncState.init(rawValue:))
         if arguments.contains("--shortcuts") { controller.router.showsShortcuts = true }

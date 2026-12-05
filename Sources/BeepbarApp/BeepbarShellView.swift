@@ -124,7 +124,7 @@ struct BeepbarShellView: View {
     @ViewBuilder private var pageContent: some View {
         switch shownPage {
         case .home: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
-        case .watchlist: WatchlistScreen(authentication: authentication, recordings: recordings)
+        case .watchlist: WatchlistScreen(authentication: authentication, recordings: recordings, addLesson: { router.addingWebexLesson = true })
         case .news: NewsScreen(authentication: authentication, router: router)
         case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id, compactLayout: compactCourseLayout)
         case .unsynced: UnsyncedScreen(authentication: authentication, open: open)

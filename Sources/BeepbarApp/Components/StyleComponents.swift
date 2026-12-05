@@ -159,8 +159,10 @@ struct LessonProgressBar: View {
 struct CourseTileIcon: View {
     /// The `.cab` type size, the largest the label takes.
     nonisolated static let labelSize: CGFloat = BeepbarStyle.TypeSize.badge
-    /// Below this the label is no longer legible, so the tile draws none.
-    nonisolated static let minimumLabelSize: CGFloat = 7.5
+    /// Below this the label is no longer legible, so the tile draws none. 7 pt, not 7.5: at 7.5
+    /// a five-letter abbreviation (NMPDE) did not fit the menu bar panel's 34 pt tile, which then
+    /// showed its colour alone (#347).
+    nonisolated static let minimumLabelSize: CGFloat = 7
     /// Room kept on each side of the label inside the tile.
     nonisolated static let labelInset: CGFloat = 3
 

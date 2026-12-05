@@ -263,7 +263,8 @@ struct ComponentViewToggle: View {
     @Binding var grid: Bool
     var body: some View {
         HStack(spacing: 2) {
-            button("list.bullet", title: tr("Elenco", "List"), selected: !grid) { grid = false }
+            // `.vtg`: three plain lines (`M4 6h16M4 12h16M4 18h16`), no bullets.
+            button("line.3.horizontal", title: tr("Elenco", "List"), selected: !grid) { grid = false }
             button("square.grid.2x2", title: tr("Griglia", "Grid"), selected: grid) { grid = true }
         }.padding(2).background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: 9))
     }
@@ -279,6 +280,12 @@ struct ComponentViewToggle: View {
 
 /// .ppl: new-lesson and file chips, with the file action supplied by the caller.
 struct ComponentMaterialChips: View {
+    /// The new-lesson chip's words: «1 nuova» but «2 nuove» (the board's `recText`). A plain
+    /// «N nuove» once read «1 nuove» on the menu bar panel (#347).
+    nonisolated static func newLessonsText(_ count: Int) -> String {
+        tr(italianCount(count, "nuova", "nuove"), englishCount(count, "new", "new"))
+    }
+
     let newLessons: Int
     let files: Int
     var openFiles: () -> Void = {}
@@ -288,13 +295,14 @@ struct ComponentMaterialChips: View {
             if newLessons > 0 {
                 HStack(spacing: 4) {
                     Circle().fill(BeepbarStyle.Tokens.new.color).frame(width: 6, height: 6)
-                    Text(tr("\(newLessons) nuove", englishCount(newLessons, "new", "new")))
+                    Text(Self.newLessonsText(newLessons))
                 }.padding(.horizontal, ComponentMetrics.materialChip.horizontal).frame(height: ComponentMetrics.materialChip.height).background(BeepbarStyle.Tokens.newBackground.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.materialChip.radius))
                     .foregroundStyle(BeepbarStyle.Tokens.newInk.color)
             }
             if files > 0 {
                 Button(action: openFiles) {
-                    HStack(spacing: 4) { Image(systemName: "folder").font(.system(size: 11)); Text(tr("\(files) file", englishCount(files, "file", "files"))) }
+                    // `.ppl .fl` draws a page glyph (the boards' «3 file»), not a folder.
+                    HStack(spacing: 4) { Image(systemName: "doc").font(.system(size: 11)); Text(tr("\(files) file", englishCount(files, "file", "files"))) }
                         .padding(.horizontal, ComponentMetrics.materialChip.horizontal).frame(height: ComponentMetrics.materialChip.height)
                         .foregroundStyle(hovering ? .white : BeepbarStyle.Tokens.label.color)
                         .background((hovering ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.surface2).color, in: Capsule())
@@ -310,7 +318,8 @@ struct ComponentDoneSummary: View {
     let title: String
     var muted = false
     var body: some View {
-        HStack(spacing: ComponentMetrics.doneSummary.gap) { Image(systemName: muted ? "minus" : "checkmark"); Text(title) }
+        // `.pdone.muted` («Niente di nuovo») is the words alone; only the done summary has a tick.
+        HStack(spacing: ComponentMetrics.doneSummary.gap) { if !muted { Image(systemName: "checkmark") }; Text(title) }
             .font(.system(size: ComponentMetrics.doneSummary.font, weight: muted ? .medium : .semibold))
             .foregroundStyle((muted ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.okInk).color)
             .padding(.horizontal, ComponentMetrics.doneSummary.horizontal).frame(height: ComponentMetrics.doneSummary.height)

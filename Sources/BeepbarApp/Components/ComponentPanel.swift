@@ -51,8 +51,11 @@ struct ComponentPanelCard<Content: View>: View {
         VStack(alignment: .leading, spacing: ComponentMetrics.card.gap) { content }
             .padding(ComponentMetrics.card.padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color, in: shape)
+            // CSS paints `background-image` (the wash) over `background-color` (the fill). In
+            // SwiftUI a later `.background` lies *behind* an earlier one, so the wash comes first:
+            // the other way round the grey fill covered the course tint (#347).
             .background(LinearGradient(colors: [wash.0.color, wash.1.color], startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
+            .background((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color, in: shape)
             .hairlineRing(cornerRadius: ComponentMetrics.card.radius)
             .onHover { hovering = $0 }
     }

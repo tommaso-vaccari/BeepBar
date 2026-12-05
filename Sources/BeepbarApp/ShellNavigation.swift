@@ -427,7 +427,8 @@ enum ShellSidebarModel {
 /// connecting words, then take the initials of what is left (at most five); a single word gives
 /// its first four letters.
 enum CourseAbbreviation {
-    private nonisolated static let connectives: Set<String> = [
+    /// Words that never make an initial; also read by `MenuPanelModel.cardTitle`.
+    nonisolated static let connectives: Set<String> = [
         "a", "al", "and", "da", "dei", "del", "della", "delle", "degli", "di", "e", "ed", "for", "in",
         "of", "on", "per", "the", "to", "with", "con", "su", "nel", "nella", "lo", "la", "il", "le", "i", "gli",
     ]

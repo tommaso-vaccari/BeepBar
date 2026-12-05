@@ -78,9 +78,10 @@ struct MenuPanelTests {
 
     // MARK: Header and banner
 
-    /// Every board state: the banner exactly when the state has one, the header's icon by tone,
-    /// «Ferma» while syncing, otherwise «Sincronizza ora». Mutations: drop the banner, show
-    /// the sync button while syncing, map a tone to another icon.
+    /// Every board state: the banner exactly when the state has one, the header's icon as each
+    /// board draws it, «Ferma» while syncing, otherwise «Sincronizza ora». Mutations: drop the
+    /// banner, show the sync button while syncing, map a state to another icon (e.g. pending
+    /// back to the warning tone).
     @Test func everyStateBuildsItsHeaderAndBanner() {
         for state in ShellSyncState.allCases {
             let input = inputs(state, fraction: state == .syncing ? 0.4 : nil)
@@ -89,12 +90,15 @@ struct MenuPanelTests {
             #expect((panel.banner != nil) == (input.presentation.banner != nil), "\(state)")
             if let banner = input.presentation.banner { #expect(panel.banner?.action == .banner(banner.action)) }
             #expect(panel.header.title == input.presentation.title)
-            switch input.presentation.tone {
-            case .ok: #expect(panel.header.icon == .ok)
-            case .warning: #expect(panel.header.icon == .warning)
-            case .muted: #expect(panel.header.icon == .offline)
-            case .syncing: #expect(panel.header.icon == .syncing(0.4))
+            // The boards' header icons (`hdOk`, `hdWarn`, `hdOff`, `hdSync`): Pending and Polimi
+            // keep the green tick under their banner (#347).
+            let expected: MenuPanelHeader.Icon = switch state {
+            case .ok, .norec, .caughtup, .pending, .polimi: .ok
+            case .webeep, .incomplete, .nofolder: .warning
+            case .offline, .saver: .offline
+            case .syncing: .syncing(0.4)
             }
+            #expect(panel.header.icon == expected, "\(state)")
             #expect(panel.header.button == (state == .syncing ? .stop : .sync(enabled: true)), "\(state)")
         }
         #expect(MenuPanelModel.make(inputs(.pending)).banner?.action == .banner(.resolve))
@@ -154,6 +158,35 @@ struct MenuPanelTests {
         #expect(title.isEmpty)
     }
 
+    /// The new-lesson chip agrees in number, as the boards write it: «1 nuova», «2 nuove». It read
+    /// «1 nuove» on the panel (#347). Mutation: go back to a plain «N nuove».
+    @Test func newLessonChipIsSingularForOne() {
+        #expect(ComponentMaterialChips.newLessonsText(1) == "1 nuova")
+        #expect(ComponentMaterialChips.newLessonsText(2) == "2 nuove")
+        #expect(ComponentMaterialChips.newLessonsText(5) == "5 nuove")
+    }
+
+    /// The card's heading follows the boards: a one- or two-word name is written whole
+    /// («Parallel Computing»), a longer one by its abbreviation («NAML»), with WeBeep's code
+    /// prefix and bracketed year dropped. Mutations: always use the abbreviation, always the
+    /// name, or keep the code prefix.
+    @Test func cardTitleIsTheNameWhenShort() {
+        #expect(MenuPanelModel.cardTitle(name: "Parallel Computing", abbreviation: "PC") == "Parallel Computing")
+        #expect(MenuPanelModel.cardTitle(name: "054303 - Quantum Physics [2026-27]", abbreviation: "QP") == "Quantum Physics")
+        #expect(MenuPanelModel.cardTitle(name: "Numerical Analysis for Machine Learning", abbreviation: "NAML") == "NAML")
+        #expect(MenuPanelModel.cardTitle(name: "Numerical Methods for Partial Differential Equations", abbreviation: "NMPDE") == "NMPDE")
+        #expect(MenuPanelModel.cardTitle(name: "Fisica", abbreviation: "FISI") == "Fisica")
+        #expect(MenuPanelModel.cardTitle(name: "[2026]", abbreviation: "X") == "X", "a name with no words keeps the abbreviation")
+        #expect(MenuPanelModel.card(course(), inputs: inputs(.ok)).title == "Numerical Analysis", "the card carries the heading")
+    }
+
+    /// The panel's 34 pt tile draws a five-letter abbreviation whole instead of a blank square
+    /// (#347: NMPDE showed its colour alone). Mutation: raise `minimumLabelSize` back to 7.5.
+    @Test func panelTileFitsFiveLetters() throws {
+        let size = try #require(CourseTileIcon.fallbackLabelSize("NMPDE", size: PanelMetrics.cardTile.width))
+        #expect(CourseTileIcon.measuredWidth("NMPDE", size) <= PanelMetrics.cardTile.width - 2 * CourseTileIcon.labelInset)
+    }
+
     /// The three progress styles. Mutation: ignore the style (always the histogram).
     @Test func progressStyleChoosesTheRow() {
         if case .pie(let fraction, let count)? = MenuPanelModel.card(course(), inputs: inputs(.ok, progress: .pie)).progress {
@@ -173,6 +206,11 @@ struct MenuPanelTests {
         #expect(card.action == .files("Mostra i 3 file nuovi"))
         #expect(card.progress == .fileLine("Ultimo: Lecture 9.pdf"))
         #expect(card.mark == nil)
+        // The NoRec board: the list says the count in the «3 file» chip with no corner badge on
+        // the tile; the grid moves it to the corner (#347). Mutation: set both in either layout.
+        #expect(card.files == 3 && card.cornerCount == 0)
+        let grid = MenuPanelModel.card(course(), inputs: inputs(.norec, layout: .grid))
+        #expect(grid.files == 0 && grid.cornerCount == 3)
         let empty = MenuPanelModel.card(course(summary: nil, files: 0), inputs: inputs(.ok))
         #expect(empty.action == .nothing("Niente di nuovo") && empty.progress == nil)
     }

@@ -184,6 +184,8 @@ struct MenuPanelCard: Equatable, Sendable, Identifiable {
     var id: Int64
     var abbreviation: String
     var name: String
+    /// The card's heading (`cardTitle`): «Parallel Computing», but «NAML» for a long name.
+    var title: String
     var hueIndex: Int
     /// «4 da guardare · ~6 h», «30 lezioni, tutte fatte», «2 file nuovi».
     var meta: String
@@ -283,12 +285,7 @@ enum MenuPanelModel {
     /// - Otherwise «Sincronizza ora», enabled exactly when today's `canSynchronize` allows a sync.
     nonisolated static func header(_ inputs: MenuPanelInputs) -> MenuPanelHeader {
         let presentation = inputs.presentation
-        let icon: MenuPanelHeader.Icon = switch presentation.tone {
-        case .ok: .ok
-        case .warning: .warning
-        case .muted: .offline
-        case .syncing: .syncing(min(1, max(0, inputs.syncFraction ?? 0.3)))
-        }
+        let icon = headerIcon(inputs.state, fraction: inputs.syncFraction)
         let button: MenuPanelHeader.Button
         let label: String
         if inputs.state == .syncing || inputs.menuAction == .cancelSync {
@@ -302,6 +299,20 @@ enum MenuPanelModel {
             label = tr("Sincronizza ora (⌘R)", "Sync now (⌘R)")
         }
         return MenuPanelHeader(icon: icon, title: presentation.title, subtitle: presentation.subtitle, button: button, buttonLabel: label)
+    }
+
+    /// The header's status icon by state, as the boards draw it (the prototype's `hdOk`, `hdWarn`,
+    /// `hdOff`, `hdSync`). Files to resolve and an expired Polimi sign-in keep the green tick:
+    /// the materials are up to date and the amber banner below says what is needed. The shared
+    /// presentation gives pending a warning tone for the toolbar, which painted the panel's icon
+    /// amber against the Pending board (#347). Exhaustive with no `default`.
+    nonisolated static func headerIcon(_ state: ShellSyncState, fraction: Double?) -> MenuPanelHeader.Icon {
+        switch state {
+        case .ok, .norec, .caughtup, .pending, .polimi: .ok
+        case .webeep, .incomplete, .nofolder: .warning
+        case .offline, .saver: .offline
+        case .syncing: .syncing(min(1, max(0, fraction ?? 0.3)))
+        }
     }
 
     /// Whether the banner's button already does what today's menu action would.
@@ -353,8 +364,10 @@ enum MenuPanelModel {
             let meta = files > 0 ? tr(italianCount(files, "file nuovo", "file nuovi"), englishCount(files, "new file", "new files")) : tr("Nessuna novità", "No new files")
             let line = course.latestFileName.map { tr("Ultimo: \($0)", "Latest: \($0)") }
             return MenuPanelCard(
-                id: course.id, abbreviation: course.abbreviation, name: course.name, hueIndex: course.hueIndex, meta: meta,
-                newLessons: 0, files: files, cornerCount: files,
+                id: course.id, abbreviation: course.abbreviation, name: course.name,
+                title: cardTitle(name: course.name, abbreviation: course.abbreviation), hueIndex: course.hueIndex, meta: meta,
+                // The list's files chip says the count; only the grid puts it on the tile.
+                newLessons: 0, files: grid ? 0 : files, cornerCount: grid ? files : 0,
                 progress: files > 0 ? .fileLine(line ?? meta) : nil, status: nil, progressLabel: line ?? meta,
                 action: files > 0 ? .files(filesLabel) : .nothing(tr("Niente di nuovo", "Nothing new")),
                 mark: nil, openLabel: openLabel, filesLabel: filesLabel)
@@ -400,10 +413,27 @@ enum MenuPanelModel {
                          action: .markAttended(courseID: course.id, key: key))
         }
         return MenuPanelCard(
-            id: course.id, abbreviation: course.abbreviation, name: course.name, hueIndex: course.hueIndex, meta: meta,
+            id: course.id, abbreviation: course.abbreviation, name: course.name,
+                title: cardTitle(name: course.name, abbreviation: course.abbreviation), hueIndex: course.hueIndex, meta: meta,
             newLessons: grid ? 0 : fresh, files: grid ? 0 : files, cornerCount: grid ? fresh + files : 0,
             progress: progress, status: grid ? nil : (inputs.progressStyle == .hidden ? nil : lessons.status),
             progressLabel: progressLabel, action: action, mark: mark, openLabel: openLabel, filesLabel: filesLabel)
+    }
+
+    /// The card's heading, as the boards write it (the prototype's `short`): a name of one or two
+    /// meaningful words is readable whole («Parallel Computing», «Quantum Physics»), while its
+    /// initials («PC», «QP») say little; a longer name takes the sidebar's abbreviation («NAML»).
+    /// The code prefix («054301 - ») and bracketed years are dropped as `CourseAbbreviation` does.
+    nonisolated static func cardTitle(name: String, abbreviation: String) -> String {
+        var text = name
+        if let dash = text.range(of: " - "), text[..<dash.lowerBound].allSatisfy({ $0.isNumber || $0.isWhitespace }) {
+            text = String(text[dash.upperBound...])
+        }
+        text = text.replacingOccurrences(of: "\\[[^\\]]*\\]|\\([^)]*\\)", with: " ", options: .regularExpression)
+        let words = text.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        let meaningful = words.filter { !CourseAbbreviation.connectives.contains($0.lowercased()) }
+        guard !meaningful.isEmpty, meaningful.count <= 2 else { return abbreviation }
+        return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// The histogram's bars from a summary, which keeps counts but not each lesson: the lessons

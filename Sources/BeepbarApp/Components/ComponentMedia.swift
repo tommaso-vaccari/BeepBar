@@ -18,16 +18,20 @@ struct ComponentPlayButton: View {
         Button(action: action) {
             HStack(spacing: cover ? ComponentMetrics.coverButton.gap : ComponentMetrics.cta.gap) {
                 if !ghost {
-                    Image(systemName: loginRequired ? "key.fill" : "play.fill").font(.system(size: 10))
+                    // `.cta.alt .pl`: a person outline (`ic xs`) for the sign-in, not a key.
+                    Image(systemName: loginRequired ? "person" : "play.fill").font(.system(size: loginRequired ? 9 : 10, weight: loginRequired ? .semibold : .regular))
                         .frame(width: ComponentMetrics.playDisc.width, height: ComponentMetrics.playDisc.height)
                         .foregroundStyle(loginRequired ? ShellMetrics.badgeWarningInk.color : .white)
                         .background(loginRequired ? BeepbarStyle.Tokens.warn.color : CoursePalette.hues[hueIndex].light.color, in: Circle())
                         .scaleEffect(hovering ? (cover ? 1.12 : 1.1) : 1)
                 }
                 if ghost { Image(systemName: "checkmark").frame(width: 14, height: 14) }
-                Text(title).font(.system(size: cover ? 13 : 12, weight: cover ? .semibold : .regular)).lineLimit(1)
-                if !cover { Spacer(minLength: 0) }
+                // The grid card hides the title (`.grid .cta .ct{display:none}`) and lets the
+                // detail take its place beside the disc (`.grid .cta .cp{flex:1}`).
+                if !title.isEmpty || cover { Text(title).font(.system(size: cover ? 13 : 12, weight: cover ? .semibold : .regular)).lineLimit(1) }
+                if !cover, !title.isEmpty { Spacer(minLength: 0) }
                 if !detail.isEmpty { Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                if !cover, title.isEmpty { Spacer(minLength: 0) }
             }.foregroundStyle(ghost ? .white : cover ? ComponentTokens.coverInk.color : BeepbarStyle.Tokens.label.color)
                 .padding(ghost ? ComponentMetrics.coverGhostPadding : cover ? ComponentMetrics.coverButtonPadding : ComponentMetrics.ctaPadding)
                 .frame(height: cover ? ComponentMetrics.coverButton.height : ComponentMetrics.cta.height)

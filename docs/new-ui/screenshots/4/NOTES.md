@@ -16,14 +16,10 @@ swift build --product Beepbar
 - `icons` draws every «Tocco» state twice: at 18 pt (menu bar size) and at 72 pt.
 - The panel is drawn by the app's own path (`refreshMenuPanel` → `MenuPanelModel.make`), but in a plain borderless window rather than the real pop-up. A capture therefore never closes it. Clicks do nothing.
 - Each window prints `shell-preview-window <n>` on stderr. Capture it with `screencapture -o -l<n>`. The window can take 3 to 4 s to become capturable.
-- The sample is the shell harness's courses, given Recordings keys:
-  - NAML: 9 of 14 done, 2 new.
-  - AMSC: all 12 done.
-  - PC: 3 of 9 done, 1 new.
-  - NMPDE: no Recordings summary, so it gets a files card.
-  - QP: 0 of 5 done, all new.
-- The last sync is at 10:42, with 6 new files and 3 remote changes waiting.
-- `--panel-courses=N` repeats the sample to check the scroll limit.
+- The sample reproduces the boards' data (`MenuPanelPreview.board`): five courses with the WeBeep short names, lessons done/total, minutes left, new lessons, next lesson and newest file. By default four are shown, as in MenuPanel; `--panel-courses=3` / `=5` take the first three or five (MenuPanel3/5). A value above 5 repeats the sample to check the scroll limit.
+- The last sync is at 10:42 and counts only the shown courses' new files (5 with four courses, 6 with five). `--panel=syncing` feeds a 7-of-11 progress; `--panel=incomplete` marks NMPDE as unread.
+- Course colours: the boards use colours the student picked per course (NAML purple, AMSC blue, PC teal, NMPDE magenta, QP orange). Production assigns hues by ascending course ID and keeps them stable (`CoursePalette`), and the app cannot store a chosen colour yet (slice 3g). The harness therefore recolours its own snapshot (`boardHues`); the production mapping is unchanged.
+- The window shows the shell wall behind the panel, so the glass reads as on the board.
 
 ## Per-board checklist
 
@@ -31,13 +27,13 @@ Mark each row once the side-by-side capture has been compared with `docs/new-ui/
 
 | Board | Harness | Check | Known difference |
 |---|---|---|---|
-| MenuPanel | `--panel=ok` | Header: «Tutto aggiornato alle 10:42 · N file nuovi» with sync. Label row: «N da guardare · ~H h». Cards: tile, name, meta and «N nuove» chip; histogram, status word and «N file» chip; «Riprendi» CTA and «In aula» | Abbreviation tiles instead of course pictures. Name is the sidebar's abbreviation (PC, not «Parallel Computing»). CTA detail is the lesson length, not «62%» (summaries keep no partial position). Files chip uses the folder glyph of `ComponentMaterialChips` |
+| MenuPanel | `--panel=ok` | Header: «Tutto aggiornato alle 10:42 · N file nuovi» with sync. Label row: «N da guardare · ~H h». Cards: tile, name, meta and «N nuove» chip; histogram, status word and «N file» chip; «Riprendi» CTA and «In aula» | Abbreviation tiles instead of course pictures (separate task). CTA detail is the lesson length, not «62%» (summaries keep no partial position). The histogram has no partial or skipped bars. «Apri BeepBar» uses the real app icon |
 | MenuPanelDark | `--panel=ok --gallery-scheme=dark` | Same as MenuPanel in dark | As above |
 | MenuPanelGrid / GridDark | `--panel-layout=grid` | Two columns. Corner count on the tile. No chips. Icon-only CTA and «In aula» | — |
 | MenuPanelPie | `--panel-progress=pie` | Pie and «N di M fatte» | Started lessons count as not done |
 | MenuPanelHidden | `--panel-progress=hidden` | No progress row and no files chip (as the prototype) | Style comes from the `menu-panel-progress.v1` default until the Settings control (slice 3h) exists |
-| MenuPanelSyncing | `--panel=syncing` | Ring icon with progress. «Ferma» button | No per-course progress line on the cards |
-| MenuPanelPending | `--panel=pending` | Amber banner «3 file da risolvere · Risolvi» opens To resolve. Remote changes are counted | The header icon is amber, because `ShellSyncPresentation` gives pending the warning tone (shared with the toolbar). The board shows it green |
+| MenuPanelSyncing | `--panel=syncing` | Ring icon with progress. «Ferma» button | No per-course progress line on the cards. Subtitle lacks «· NAML»: `SyncProgress` carries no current course |
+| MenuPanelPending | `--panel=pending` | Amber banner «3 file da risolvere · Risolvi» opens To resolve. Remote changes are counted | — |
 | MenuPanelIncomplete | `--panel=incomplete` | Banner with the failed course and «riprovo alle». Header keeps sync | Last success and the scheduler’s next-attempt estimate survive failures within the same root (parity #15); disabled schedules and macOS-chosen deferred retries have no known attempt time |
 | MenuPanelOffline | `--panel=offline` | Grey offline icon. Subtitle with the last sync | No dim on the status item |
 | MenuPanelNoFolder | `--panel=nofolder` | Banner «Scegli» opens Settings › General. Folder tile disabled without a root | — |
@@ -77,3 +73,16 @@ The classic menu is unchanged. It now opens on a right click or a Control-click.
 - Polimi countdown limitation (P2, documentation only): after a normal launch, a still-valid saved session can have its expiry loaded while `sessionOwner` is still nil. `RecordingsController.publishSessionExpiration()` requires Recordings enabled, access ready, and an adopted session whose `sessionOwner` matches the current WeBeep owner. Until the session file is adopted through the existing Recordings lifecycle, `sessionExpiration` stays nil and the panel hides the countdown, even though the saved session is live. Merely opening the panel does not adopt or read the session file. No Recordings code was changed for this finding.
 - Accepted P2, decision deferred to integration: runs with `failures > 0` do not advance the panel's last-success time. A partial run therefore keeps the preceding fully successful run's time, or no time if none is known. This behavior is unchanged.
 - Added regression coverage for folder A success → never-synced folder B (including subsequent failures) and for the offline retry subtitle; updated the existing failed-state timing expectation for offline. Tests were not compiled or executed, per the edit-only request. Existing captures have not been regenerated or visually revalidated.
+
+## Visual fidelity pass (issue #347)
+
+Side-by-side captures (board left, harness right) are saved as `<Board>.webp` in this folder.
+
+- Panel glass: Liquid Glass alone was much greyer than the board's `.lgm`; the panel now lays `--glass-menu` over the glass.
+- Cards: the course wash is drawn on top of the card fill, as CSS paints `background-image` over `background-color` (SwiftUI's later `.background` was behind).
+- Card heading: the full name for one- or two-word names, the abbreviation otherwise (`MenuPanelModel.cardTitle`, the prototype's `short`).
+- «1 nuova» / «N nuove» on the new-lesson chip; the files chip uses the page glyph; the list toggle uses three lines; a muted «Niente di nuovo» has no icon.
+- Five-letter tiles (NMPDE) fit the 34 pt tile.
+- Grid CTA: the detail sits beside the disc. NoRec list cards show the files chip, grid cards the corner count.
+- Header icon per state as in the prototype: green for ok, norec, caughtup, pending and polimi; amber for webeep, incomplete and nofolder; grey for offline and saver.
+- Polimi CTA uses the person glyph.

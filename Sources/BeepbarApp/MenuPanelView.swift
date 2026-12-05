@@ -32,6 +32,11 @@ struct MenuPanelView: View {
         }
         .padding(PanelMetrics.panel.padding)
         .frame(width: PanelMetrics.panel.width)
+        // `.lgm`: `--glass-menu` is 82% opaque (near white in light, graphite in dark) over the
+        // blurred desktop. Liquid Glass's own tint is far lighter than that, and the panel read
+        // as a mid-grey sheet beside the boards' bright one (#347), so the tint is laid as a
+        // fill on top of the glass, as the CSS layers it.
+        .background(ComponentTokens.glassMenu.color, in: RoundedRectangle(cornerRadius: PanelMetrics.panel.radius, style: .continuous))
         .componentGlass(PanelMetrics.panel.radius, menu: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("BeepBar")
@@ -161,7 +166,7 @@ struct MenuPanelCardView: View {
                     CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, size: PanelMetrics.cardTile.width,
                                    cornerRadius: PanelMetrics.cardTile.radius, cornerCount: card.cornerCount)
                     VStack(alignment: .leading, spacing: PanelMetrics.cardName.gap) {
-                        Text(card.abbreviation).font(.system(size: PanelMetrics.cardName.font, weight: .semibold))
+                        Text(card.title).font(.system(size: PanelMetrics.cardName.font, weight: .semibold))
                             .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1)
                         Text(card.meta).font(.system(size: PanelMetrics.cardMeta.font))
                             .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)

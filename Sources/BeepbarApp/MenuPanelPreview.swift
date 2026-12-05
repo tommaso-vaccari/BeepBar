@@ -26,26 +26,63 @@ import BeepbarCore
 
     /// The shell sample's courses with a Recordings key each (code and academic year in the
     /// short name, as Polimi's WeBeep writes it), so the cards can show lessons.
-    static let courses: [RemoteCourseSummary] = ShellPreview.courses.enumerated().map { index, course in
+    static let courses: [RemoteCourseSummary] = ShellPreview.courses.prefix(5).enumerated().map { index, course in
         RemoteCourseSummary(id: course.id, shortName: String(format: "0543%02d - %@ [2026-27]", index + 1, course.displayName),
                             displayName: course.displayName, isVisible: true, startDate: nil, endDate: nil)
     }
 
-    /// The board's lesson counts: NAML part watched with two new, AMSC all done, PC started, NMPDE
-    /// without Recordings (a files card), QP untouched with every lesson new.
+    /// The boards' cards (`Prototipo.dc.html`, `courses` and `fl`): lessons done of the total,
+    /// time left, the new lesson count, the next lecture's title and length, and the files the
+    /// last sync added. NAML 14/24 with one new, AMSC 15/20 (the skipped lesson counts as not
+    /// done) with one new, PC 20/22, NMPDE 6/16 with one new, QP all 12 done.
+    private static let board: [(done: Int, total: Int, minutes: Int, new: Int, next: String?, length: Int, files: Int)] = [
+        (14, 24, 900, 1, "L15 · Gradient descent and momentum", 98, 3),
+        (15, 20, 480, 1, "L17 · MPI collective operations", 112, 1),
+        (20, 22, 180, 0, "L21 · CUDA streams", 91, 0),
+        (6, 16, 1020, 1, "L5 · Finite elements in 1D", 102, 1),
+        (12, 12, 0, 0, nil, 0, 1),
+    ]
+
+    /// The colours the boards give the five courses (the prototype's `pal`: violet, blue, lagoon,
+    /// magenta, orange). Production assigns colours in ascending course ID order
+    /// (`CoursePalette.resolve`: blue, violet, magenta, raspberry, orange) and keeps them stable
+    /// for the student, and the boards' choice is a colour picked per course, which the app does not
+    /// store yet (slice 3g). So the harness recolours its own cards to compare with the boards,
+    /// and the production assignment stays untouched.
+    /// The newest new file of each course, as the NoRec board's «Ultimo: …» lines name them.
+    private static let newestFiles: [Int: String] = [
+        0: "Lecture 24 - Graph neural networks.pdf", 1: "Lab 08 - MPI collectives.pdf", 3: "Lecture 16 - Navier-Stokes.pdf", 4: "Problem set 6.pdf",
+    ]
+
+    static let boardHues: [Int64: Int] = [101: 1, 102: 0, 103: 8, 104: 2, 105: 4]
+
     static var summaries: [RecmanCourseKey: CourseWatchSummary] {
         func next(_ course: RemoteCourseSummary, _ title: String, _ minutes: Int) -> RecmanRecording? {
             guard let key = RecmanCourseKey(course: course), let url = URL(string: "https://recman.webex.com/preview/\(course.id)") else { return nil }
             return RecmanRecording(id: "next-\(course.id)", courseCode: key.courseCode, academicYear: key.academicYear, title: title,
                                    recordedAt: Date(), kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
         }
-        let values: [(Int, CourseWatchSummary)] = [
-            (0, CourseWatchSummary(done: 9, total: 14, remainingMinutes: 412, unknownDurationCount: 0, next: next(courses[0], "Lezione 10 – Gradient descent", 88), newCount: 2)),
-            (1, CourseWatchSummary(done: 12, total: 12, remainingMinutes: 0, unknownDurationCount: 0)),
-            (2, CourseWatchSummary(done: 3, total: 9, remainingMinutes: 365, unknownDurationCount: 0, next: next(courses[2], "Lab 04 – OpenMP tasks", 65), newCount: 1)),
-            (4, CourseWatchSummary(done: 0, total: 5, remainingMinutes: 230, unknownDurationCount: 0, next: next(courses[4], "Lecture 1 – Postulates", 45), newCount: 5)),
-        ]
+        let values: [(Int, CourseWatchSummary)] = board.enumerated().map { index, row in
+            (index, CourseWatchSummary(done: row.done, total: row.total, remainingMinutes: row.minutes, unknownDurationCount: 0,
+                                       next: row.next.flatMap { next(courses[index], $0, row.length) }, newCount: row.new == 0 ? nil : row.new))
+        }
         return Dictionary(values.compactMap { index, summary in RecmanCourseKey(course: courses[index]).map { ($0, summary) } }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The last sync at 10:42 with the boards' new files, counted over the synced courses only (the
+    /// header's «5 file nuovi» with four courses, «6» with five).
+    /// `failing` marks that course as unread (the Incomplete board's «WeBeep non risponde per NMPDE»).
+    static func lastSync(enabled: Set<Int64>, failing: Int64? = nil) -> SyncCompletionSummary {
+        let at = Calendar.current.date(bySettingHour: 10, minute: 42, second: 0, of: Date()) ?? Date()
+        let perCourse: [CourseSyncCount] = courses.enumerated().compactMap { index, course in
+            let added = board[index].files
+            guard added > 0, enabled.contains(course.id) else { return nil }
+            return CourseSyncCount(courseID: course.id, courseFolder: course.displayName, added: added, updated: 0,
+                                   items: (0..<added).map { SyncedItem(id: "p\(course.id)-\($0)", name: newestFiles[index] ?? "Lecture \(20 + $0).pdf", kind: .added) },
+                                   courseFailure: failing == course.id ? "WeBeep" : nil)
+        }
+        let added = perCourse.reduce(0) { $0 + $1.added }
+        return SyncCompletionSummary(completedAt: at, added: added, updated: 0, unchanged: 140, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: perCourse)
     }
 
     private static var window: NSWindow?
@@ -59,7 +96,7 @@ import BeepbarCore
             content = AnyView(IconsPreview())
         } else {
             content = AnyView(MenuPanelView(snapshot: snapshot(authentication, state: ShellSyncState(rawValue: state) ?? .ok), dispatch: { _ in })
-                .padding(24))
+                .padding(24).background(PreviewWall()))
         }
         let host = NSHostingView(rootView: content)
         host.sizingOptions = [.intrinsicContentSize]
@@ -80,8 +117,11 @@ import BeepbarCore
     /// The sample panel in `state`, built by the app's own path (`refreshMenuPanel`).
     static func snapshot(_ authentication: WeBeepAuthenticationController, state: ShellSyncState) -> MenuPanelSnapshot {
         authentication.loadShellPreviewSample()
-        var sample = courses
-        if let count = value("panel-courses").flatMap(Int.init), count > 0 {
+        // The boards show four courses by default (`synced` in the prototype), three or five on
+        // MenuPanel3 / MenuPanel5.
+        let count = value("panel-courses").flatMap(Int.init) ?? 4
+        var sample = Array(courses.prefix(max(1, min(count, courses.count))))
+        if count > courses.count {
             // More courses than the sample: repeat it under new ids, to check the scroll limit.
             sample = (0..<count).map { index in
                 let base = courses[index % 5]
@@ -90,13 +130,48 @@ import BeepbarCore
             }
         }
         authentication.setCoursesForTesting(sample)
-        // The sample's first five are synced, as in the shell harness; a longer list is all synced.
-        authentication.setEnabledCourseIDsForTesting(Set((sample.count == courses.count ? Array(sample.prefix(5)) : sample).map(\.id)))
+        // Every course shown is synced.
+        let enabled = Set(sample.map(\.id))
+        authentication.setEnabledCourseIDsForTesting(enabled)
+        if count <= courses.count { authentication.setSyncStateForTesting(.synced(lastSync(enabled: enabled, failing: state == .incomplete ? 104 : nil))) }
         authentication.setWatchSummariesForTesting(summaries)
         authentication.setMenuPanelRecordingsForTesting(enabled: state != .norec, needsSignIn: state == .polimi)
+        if state == .syncing {
+            // The board's running sync, «7 di 11 file», through the progress store's own path.
+            let store = authentication.progressStore
+            let run = store.reset(automatic: false)
+            let progress = SyncProgress(completed: 7, total: 11, added: 0, updated: 0, preservedLocal: 0, unchanged: 7, conflicts: 0, failures: 0, perCourse: [])
+            if let accepted = store.accept(progress, run: run) { _ = store.receive(accepted, run: run) }
+        }
         authentication.menuPanelStateOverride = state
         authentication.refreshMenuPanel()
-        return authentication.menuBarSnapshot.panel
+        var panel = authentication.menuBarSnapshot.panel
+        for index in panel.cards.indices {
+            if let hue = boardHues[panel.cards[index].id] { panel.cards[index].hueIndex = hue }
+        }
+        return panel
+    }
+}
+
+/// The boards' desktop (`--wall`, `ShellWall`) behind the panel, so its glass and the cards'
+/// tints have the same colour to show as on the boards rather than the window's flat grey.
+private struct PreviewWall: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+                Gradient(colors: [ShellWall.base.top.value(for: scheme).color, ShellWall.base.bottom.value(for: scheme).color]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            for layer in ShellWall.layers.reversed() {
+                let solid = layer.colour.value(for: scheme)
+                var layered = context
+                layered.translateBy(x: size.width * layer.centre.x, y: size.height * layer.centre.y)
+                layered.scaleBy(x: size.width * layer.radius.width, y: size.height * layer.radius.height)
+                layered.fill(Path(CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(
+                    Gradient(stops: [.init(color: solid.color, location: 0), .init(color: solid.with(alpha: 0).color, location: layer.fade)]),
+                    center: .zero, startRadius: 0, endRadius: 1))
+            }
+        }
     }
 }
 

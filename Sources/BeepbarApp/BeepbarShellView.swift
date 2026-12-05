@@ -482,7 +482,7 @@ struct ShellSearchField: NSViewRepresentable {
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
-        field.focusRingType = .none
+        field.focusRingType = .exterior
         field.font = .systemFont(ofSize: BeepbarStyle.TypeSize.body)
         // `.srch`: the magnifier is the capsule's own 14 pt icon, the placeholder is `--sec`.
         (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil

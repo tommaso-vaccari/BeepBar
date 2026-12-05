@@ -229,7 +229,7 @@ extension MovedSyncItem {
             return tr("Spostato \(place), come su \(platform)", "Moved \(place), as on \(platform)")
         case .keptEdited:
             let location = folder.isEmpty ? tr("nella cartella del corso", "in the course folder") : tr("in “\(folder)”", "in “\(folder)”")
-            return tr("Su \(platform) ora è \(location). L’hai modificato: scegli in Attività, sotto Da risolvere, se spostarlo", "Now \(location) on \(platform). You edited it: choose whether to move it under To resolve in Activity")
+            return tr("Su \(platform) ora è \(location). L’hai modificato: scegli in Novità, sotto Da risolvere, se spostarlo", "Now \(location) on \(platform). You edited it: choose whether to move it under To Resolve in What’s New")
         }
     }
 }

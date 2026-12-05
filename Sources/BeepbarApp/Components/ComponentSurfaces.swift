@@ -257,26 +257,31 @@ private struct ComponentMenuItem: View {
     var video = false
     var readableDisabled = false
     var dismiss: () -> Void = {}
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
     @FocusState private var focused: Bool
     var body: some View {
         let active = (hovering || focused) && !item.disabled
+        let activeInk = BeepbarStyle.Tokens.onAccent.color
+        let activeFill = scheme == .dark
+            ? (item.destructive ? BeepbarStyle.Tokens.bad : BeepbarStyle.Tokens.new).color
+            : (item.destructive ? BeepbarStyle.Tokens.badInk : BeepbarStyle.Tokens.newInk).color
         Button { dismiss(); item.action() } label: {
             HStack(spacing: ComponentMetrics.menuItem.gap) {
                 if let checked = item.checked { Text(checked ? "✓" : "").font(.system(size: 12)).frame(width: 12).padding(.leading, -3) }
                 if let symbol = item.symbol { Image(systemName: symbol).frame(width: 15, height: 15)
-                    .foregroundStyle((active ? ComponentTokens.white : BeepbarStyle.Tokens.secondary).color) }
+                    .foregroundStyle(active ? activeInk : BeepbarStyle.Tokens.secondary.color) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title)
-                    if let subtitle = item.subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(video ? .white.opacity(0.6) : BeepbarStyle.Tokens.secondary.color) }
+                    if let subtitle = item.subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(active ? activeInk : video ? .white.opacity(0.6) : BeepbarStyle.Tokens.secondary.color) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Text(item.shortcut).font(.system(size: ComponentMetrics.menuKey.font)).tracking(0.5)
-                    .foregroundStyle(item.disabled ? BeepbarStyle.Tokens.tertiary.color : active ? .white.opacity(0.85) : BeepbarStyle.Tokens.secondary.color)
+                    .foregroundStyle(item.disabled ? BeepbarStyle.Tokens.tertiary.color : active ? activeInk : BeepbarStyle.Tokens.secondary.color)
             }.font(.system(size: ComponentMetrics.menuItem.font))
-                .foregroundStyle(item.disabled ? (readableDisabled ? BeepbarStyle.Tokens.secondary.color : BeepbarStyle.Tokens.tertiary.color) : active || video ? .white : item.destructive ? BeepbarStyle.Tokens.badInk.color : BeepbarStyle.Tokens.label.color)
+                .foregroundStyle(item.disabled ? (readableDisabled ? BeepbarStyle.Tokens.secondary.color : BeepbarStyle.Tokens.tertiary.color) : active ? activeInk : video ? .white : item.destructive ? BeepbarStyle.Tokens.badInk.color : BeepbarStyle.Tokens.label.color)
                 .padding(.horizontal, ComponentMetrics.menuItemPadding.leading)
                 .padding(.vertical, item.subtitle == nil ? ComponentMetrics.menuItemPadding.top : ComponentMetrics.menuSubtitlePadding).frame(minHeight: ComponentMetrics.menuItem.height)
-                .background(active ? (item.destructive ? BeepbarStyle.Tokens.bad : BeepbarStyle.Tokens.new).color : .clear,
+                .background(active ? activeFill : .clear,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.menuItem.radius))
         }.buttonStyle(.plain).disabled(item.disabled).onHover { hovering = $0 }.focused($focused)
             .accessibilityIdentifier("component-menu-item-\(item.id)")

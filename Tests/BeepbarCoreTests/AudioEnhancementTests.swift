@@ -137,6 +137,13 @@ struct AudioEnhancementTests {
         }
     }
 
+    @Test func audioRenderingAcceptsOnlyAnOrderedBoundedSpan() {
+        #expect(AudioEnhancement.canRenderAudio(from: -0.02, to: 29.98))
+        #expect(AudioEnhancement.canRenderAudio(from: 10, to: 310))
+        #expect(!AudioEnhancement.canRenderAudio(from: 10, to: 311))
+        #expect(!AudioEnhancement.canRenderAudio(from: 30, to: 29))
+    }
+
     /// Where a fragment's audio starts, from ffmpeg's `framecrc` report: the first packet's pts
     /// in its time base. Malformed reports give nothing rather than a wrong trim.
     @Test func theAudioStartIsReadFromTheProbe() {
@@ -147,6 +154,7 @@ struct AudioEnhancementTests {
         0,    1440512,    1440512,     1024,      172, 0x77704ba3
         """
         #expect(AudioEnhancement.firstPacketSeconds(framecrc: report) == 1440512.0 / 48000)
+        #expect(AudioEnhancement.firstPacketSeconds(framecrc: "#tb 0: 1/48000\n0, -1024, -1024, 1024, 10, 0x0") == -1024.0 / 48000)
         #expect(AudioEnhancement.firstPacketSeconds(framecrc: "0, 100, 100, 1024, 1, 0x0") == nil, "no time base")
         #expect(AudioEnhancement.firstPacketSeconds(framecrc: "#tb 0: 1/48000\n") == nil, "no packet")
         #expect(AudioEnhancement.firstPacketSeconds(framecrc: "#tb 0: 0/48000\n0, 1, 1, 1, 1, 0") == nil)

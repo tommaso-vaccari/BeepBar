@@ -4,7 +4,9 @@
 
 ### New
 
-- A new window layout: Courses and Activity now use native tables and lists (Activity has an All / New / Updated / Problems filter in the toolbar and no “Show more”), with a sidebar with Courses, Activity and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
+- BeepBar has a new Home, course pages with lessons and materials, and a redesigned Watchlist and What’s New. Use ⌘F to search courses, lessons and files. Settings opens in a separate window with General, Sync, Lessons, Account and Advanced tabs.
+
+- Organize course materials by week, by module or as on WeBeep. Preview the changes before applying them. BeepBar keeps files in their assigned weeks when Moodle changes its course structure.
 
 - Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.
 
@@ -16,15 +18,16 @@
 
 ### Improved
 
-- Home now shows a card for each synced course with the lessons and hours still to watch, a bar per lesson, the next lesson to play and “In aula” (“In class”) to mark the latest lesson as done, with “Annulla” (“Undo”) or ⌘Z to take it back. Beside the cards, “Da guardare” (“To watch”) lists the most recent lessons and “Nuovi materiali” (“New materials”) the new files, with a shortcut to the files to resolve. The full course list with the sync switches is under “Tutti i corsi ›” (“All courses ›”).
+- Home shows the lessons and time left for each synced course, progress by lesson and what to play next. Use In Class to mark a lesson you attended as done, then Undo or ⌘Z to take it back. The sidebar lists synced courses and lets you start syncing a course you haven’t added yet.
 
-- Attività (Activity) shows conflicts and files moved or removed online under “Da risolvere” (“To resolve”). Use ⌘1–⌘3 for Courses, Activity and Watchlist, respectively. Watchlist is available when Recordings is enabled.
+- What’s New shows recent materials and lessons. Open To Resolve to review conflicts and files moved or removed online. Use ⌘1 for Home, ⌘2 for Watchlist and ⌘3 for What’s New.
 
-- The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.
+- Click the BeepBar icon for the sync status, files to resolve and the next lesson you can play. The icon shows when BeepBar is offline or needs your attention.
+- BeepBar keeps tracking materials you rename or move inside the app. Moving a tracked file to the Trash from BeepBar excludes it from sync until you restore it or choose Download again.
 - The Watchlist groups lessons by course, with unassigned linked lessons in their own section. Click a course's name in the Watchlist to hide or show its lessons; while you search, matching lessons always show.
 
 - During synchronization, Courses shows how much of the current downloads has arrived. The menu shows the latest progress when you open it.
-- Recordings in a course are now a native table grouped by week, with Type, Date, Length and Progress columns and a highlighted selection. Right-click a lecture for “Apri nel browser” (“Open in browser”), “Copia link” (“Copy link”) and the Watchlist choice. The Watchlist is a table grouped by course, with the course in place of the Type. Lecture kinds are translated and sign-in, loading and empty states appear as short messages in the page.
+- Lessons open on their own page and play there with video controls. Course pages group lessons by week and let you switch between To Do and All. Right-click a lesson to open it on Webex, copy its link or change its Watchlist status.
 - Signing in to WeBeep with Polimi now also opens the Recordings archive: there is no second Polimi sign-in, and the first sync after signing in already loads your recordings, even if you never open the Recordings page. Turn Recordings off in Settings if you don't want that.
 - The blue dots stay on the new lectures while you are in the course, and once you leave it they count as read, so the “Segna novità come lette” (“Mark new recordings as read”) button is gone.
 - The orange dot in the Recordings sidebar is gone. Each course has a badge with how many lectures are left to watch, and the number beside “Watchlist” now includes bookmarked lessons added by link.

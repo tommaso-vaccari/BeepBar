@@ -8,9 +8,9 @@ import Testing
 /// Reads the design on every test run. This is separate from the shell parser and never edits
 /// DesignCSSParityTests. Missing selectors/properties fail rather than silently skipping a check.
 @Suite struct ComponentCSSParityTests {
-    private static let root = URL(fileURLWithPath: #filePath)
+    fileprivate static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    private static let css = ComponentCSS(try! String(contentsOf: root.appendingPathComponent("docs/new-ui/design/app.css"), encoding: .utf8))
+    fileprivate static let css = ComponentCSS(try! String(contentsOf: root.appendingPathComponent("docs/new-ui/design/app.css"), encoding: .utf8))
 
     /// CSS flex:none keeps the segment intrinsic even when its parent offers extra space.
     /// Check the policy used by the item frames without depending on system font measurements.
@@ -586,4 +586,58 @@ extension ComponentCSSParityTests {
     let object = element as AnyObject
     let children: [Any] = (object.accessibilityChildren?() ?? nil) ?? []
     return [object] + children.flatMap { componentAccessibilityElements($0, depth: depth + 1) }
+}
+
+/// Home (slice 3a, issue #338): the layout constants it takes from `app.css`, and the rule that
+/// its two source files carry no literal colour or fixed size of their own.
+extension ComponentCSSParityTests {
+    /// The 40 / 60 split, the pane and card gaps and the card tile follow the CSS.
+    /// Guards against: a Swift edit to the proportions that the mockup does not have.
+    @Test func homeLayoutFollowsCSS() throws {
+        let css = Self.css
+        func fr(_ value: String?) throws -> [CGFloat] {
+            let text = try #require(value)
+            return text.replacingOccurrences(of: "minmax(0,", with: "").replacingOccurrences(of: ")", with: "").split(separator: " ")
+                .map { CGFloat(Double($0.replacingOccurrences(of: "fr", with: "")) ?? -1) }
+        }
+        let columns = try fr(css.value(".home", "grid-template-columns"))
+        #expect(columns == [ComponentMetrics.homeColumns.left, ComponentMetrics.homeColumns.right])
+        let rows = try fr(css.value(".hright", "grid-template-rows"))
+        #expect(rows == [ComponentMetrics.homeRows.top, ComponentMetrics.homeRows.bottom])
+        #expect(try css.numbers(#require(css.value(".home", "gap"))) == [ComponentMetrics.homeGap])
+        #expect(try css.numbers(#require(css.value(".hright", "gap"))) == [ComponentMetrics.homeGap])
+        #expect(try css.numbers(#require(css.value(".hcards", "gap"))) == [ComponentMetrics.homeCardGap])
+        #expect(try css.numbers(#require(css.value(".pca .th", "width"))) == [ComponentMetrics.cardTile.width])
+        #expect(try css.numbers(#require(css.value(".pca .th", "height"))) == [ComponentMetrics.cardTile.height])
+        #expect(try css.numbers(#require(css.value(".pca .th", "border-radius"))) == [ComponentMetrics.cardTile.radius])
+        // The card's rhythm: padding, row gap, the three rows' heights and the cap the cards grow to.
+        let card = ComponentMetrics.card
+        #expect(try css.numbers(#require(css.value(".pcard", "padding"))) == [card.padding])
+        #expect(try css.numbers(#require(css.value(".pcard", "gap"))) == [card.gap])
+        #expect(try css.numbers(#require(css.value(".pcard", "border-radius"))) == [card.radius])
+        #expect(try css.numbers(#require(css.value(".pca", "height"))) == [ComponentMetrics.cardTile.height])
+        #expect(try css.numbers(#require(css.value(".hist", "height"))) == [ComponentMetrics.histogram.height])
+        #expect(try css.numbers(#require(css.value(".mk", "height"))) == [ComponentMetrics.mark.height])
+        #expect(try css.numbers(#require(css.value(".hcards .pcard", "max-height"))) == [ComponentMetrics.homeCardMaxHeight])
+        #expect(css.value(".hcards .pcard", "justify-content") == "space-between")
+        #expect(css.value(".hcards .pcard", "flex") == "1 1 0")
+        #expect(try css.numbers(#require(css.value(".dot", "width"))) == [ComponentMetrics.statusDot])
+        #expect(try css.numbers(#require(css.value(".cdot", "width"))) == [ComponentMetrics.courseDot.width])
+        #expect(try css.numbers(#require(css.value(".cdot", "height"))) == [ComponentMetrics.courseDot.height])
+    }
+
+    /// Home is built only from components and tokens: no `Color(`, white/black, hex or RGBA
+    /// literal, no `.system(size:)` font and no `frame(width:|height:)` with a number in its two
+    /// files. Guards against a hand-picked colour or size creeping in beside the tokens.
+    @Test func homeSourcesHaveNoLiteralColoursOrSizes() throws {
+        let sources = Self.root.appendingPathComponent("Sources/BeepbarApp")
+        for name in ["HomeScreen.swift", "HomeModel.swift"] {
+            let text = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
+            let code = text.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
+            for pattern in [#"\bColor\("#, #"\bNSColor\b"#, #"\.(white|black|red|green|blue|orange|yellow|gray|pink|purple)\b"#, #"RGBA\("#, #"hex:"#, #"#colorLiteral"#,
+                            #"\.system\(size:"#, #"\.frame\([^)]*\b(width|height): *[0-9]"#] {
+                #expect(code.range(of: pattern, options: .regularExpression) == nil, "\(name) matches \(pattern)")
+            }
+        }
+    }
 }

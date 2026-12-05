@@ -1,0 +1,396 @@
+import Foundation
+import Testing
+import BeepbarCore
+@testable import BeepbarApp
+
+/// Home's models and its «In aula» coordinator (slice 3a, issue #338). Every test says what it
+/// proves and which change turns it red. Italian is the default language, never switched here.
+@MainActor
+@Suite struct HomeModelTests {
+    private func link(_ id: Int64, _ name: String = "Course", hue: Int = 0) -> ShellCourseLink {
+        ShellCourseLink(id: id, abbreviation: CourseAbbreviation.make(name), name: name, hueIndex: hue)
+    }
+
+    private func lesson(_ course: Int64, _ n: Int, daysAgo: Int, minutes: Int = 60, fraction: Double = 0, done: Bool = false,
+                        isNew: Bool = false, canEdit: Bool = true) -> HomeLesson {
+        HomeLesson(id: "\(course):\(n)", courseID: course, number: n, title: "T\(n)",
+                   date: Date(timeIntervalSince1970: 1_800_000_000 - Double(daysAgo) * 86_400), minutes: minutes,
+                   fraction: done ? 1 : fraction, isDone: done, isNew: isNew, canEdit: canEdit, inWatchlist: false, recording: nil)
+    }
+
+    // MARK: Cards
+
+    /// Counts, hours and the status word of one card: 10 lessons, 4 done, one half watched, so 6 left.
+    /// Red if toWatch counts started lessons as done, or hours ignore the part already watched.
+    @Test func cardCountsHoursAndStatus() {
+        var lessons = (1...4).map { lesson(1, $0, daysAgo: 20 - $0, done: true) }
+        lessons += [lesson(1, 5, daysAgo: 10, minutes: 120, fraction: 0.5)]
+        lessons += (6...10).map { lesson(1, $0, daysAgo: 10 - $0, minutes: 90) }
+        let model = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons)], toResolve: 0)
+        let card = model.cards[0]
+        #expect(card.total == 10)
+        #expect(card.toWatch == 6)
+        // 60 min left of lesson 5 + 5 × 90 = 510 min = 8.5 h, rounded to 9.
+        #expect(card.hoursLeft == 9)
+        #expect(card.status == .behind)  // 6 of 10 left is above 50 %
+        #expect(card.doneCount == 4)
+        #expect(card.meta == "6 da guardare · ~9 h")
+        #expect(model.summary == "6 da guardare · ~9 h")
+        #expect(card.histogram.count == 10)
+        #expect(card.histogram[4] == LessonProgress(watched: 0.5, isNew: false))
+    }
+
+    /// «N nuova»: only new lessons still to watch count, and the bar of a new lesson is outlined.
+    /// Red if a done lesson that is still flagged new is counted.
+    @Test func newLessonsCountOnlyThoseLeft() {
+        let lessons = [lesson(1, 1, daysAgo: 3, done: true, isNew: true), lesson(1, 2, daysAgo: 2, isNew: true), lesson(1, 3, daysAgo: 1)]
+        let card = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons)], toResolve: 0).cards[0]
+        #expect(card.newLessons == 1)
+        #expect(card.histogram.map(\.isNew) == [false, true, false])
+    }
+
+    /// The play button resumes the oldest lesson in progress, else starts the oldest left; «In aula»
+    /// marks the most recent one left (the prototype's `target` and `latest`).
+    /// Red if next is the newest lesson or ignores progress.
+    @Test func nextLessonAndMarkTarget() {
+        let fresh = [lesson(1, 1, daysAgo: 9, done: true), lesson(1, 2, daysAgo: 8), lesson(1, 3, daysAgo: 7), lesson(1, 4, daysAgo: 6)]
+        var card = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: fresh)], toResolve: 0).cards[0]
+        #expect(card.next?.number == 2)
+        #expect(card.markTarget?.number == 4)
+        #expect(card.nextTitle == "L2 · T2")
+        let started = fresh.map { $0.number == 3 ? lesson(1, 3, daysAgo: 7, fraction: 0.4) : $0 }
+        card = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: started)], toResolve: 0).cards[0]
+        #expect(card.next?.number == 3)
+    }
+
+    /// The status word follows the thresholds at their exact edges (20 % and 50 % left), through the
+    /// card. Red if a boundary moves.
+    @Test func statusWordAtTheThresholds() {
+        func status(left: Int, of total: Int) -> ProgressStatus {
+            let lessons = (1...total).map { lesson(1, $0, daysAgo: total - $0, done: $0 > left) }
+            return HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons)], toResolve: 0).cards[0].status
+        }
+        #expect(status(left: 0, of: 10) == .caughtUp)
+        #expect(status(left: 2, of: 10) == .almostCaughtUp)
+        #expect(status(left: 3, of: 10) == .aBitBehind)
+        #expect(status(left: 5, of: 10) == .aBitBehind)
+        #expect(status(left: 6, of: 10) == .behind)
+    }
+
+    /// A course with every lesson done says so and offers no play; a course without lessons
+    /// (Recordings off) says what its files are instead. Red if either falls back to «0 da guardare».
+    @Test func doneAndNoLessonsCards() {
+        let done = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: [lesson(1, 1, daysAgo: 1, done: true), lesson(1, 2, daysAgo: 0, done: true)])], toResolve: 0).cards[0]
+        #expect(done.meta == "2 lezioni, tutte fatte")
+        #expect(done.doneText == "Tutte le 2 lezioni fatte")
+        #expect(done.next == nil && done.markTarget == nil)
+        let file = HomeFile(id: "f", name: "Slide.pdf", courseID: 2, when: Date(), isNew: true)
+        let none = HomeModel.make(courses: [HomeCourseInput(link: link(2), lessons: [], newFiles: [file]), HomeCourseInput(link: link(3))], toResolve: 0).cards
+        #expect(none[0].hasLessons == false)
+        #expect(none[0].meta == "1 file nuovo")
+        #expect(none[0].lastFileName == "Slide.pdf")
+        #expect(none[1].meta == "Nessuna novità")
+    }
+
+    // MARK: Lists
+
+    /// «Da guardare»: newest first across courses, done lessons left out, capped at 8, and the
+    /// overflow counted for «Altre N nei corsi». Red if the order is per course, the cap moves, or
+    /// done lessons are listed.
+    @Test func lessonListOrderingAndOverflow() {
+        let a = (1...6).map { lesson(1, $0, daysAgo: 30 - $0 * 2) }
+        let b = (1...6).map { lesson(2, $0, daysAgo: 29 - $0 * 2) } + [lesson(2, 7, daysAgo: 0, done: true)]
+        let model = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: a), HomeCourseInput(link: link(2), lessons: b)], toResolve: 0)
+        #expect(model.lessonRows.count == HomeModel.lessonLimit)
+        #expect(model.moreLessons == 4)
+        #expect(model.moreLessonsNote == "Altre 4 nei corsi")
+        let dates = model.lessonRows.map(\.lesson.date)
+        #expect(dates == dates.sorted(by: >))
+        #expect(!model.lessonRows.contains { $0.lesson.isDone })
+        #expect(model.toWatchTotal == 12)
+    }
+
+    /// With 8 or fewer lessons left there is no overflow and no «Watchlist ›» note.
+    @Test func noOverflowWhenTheyFit() {
+        let model = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: (1...3).map { lesson(1, $0, daysAgo: $0) })], toResolve: 0)
+        #expect(model.moreLessons == 0)
+        #expect(model.moreLessonsNote == "")
+    }
+
+    /// «Nuovi materiali»: newest first across courses, capped, counted in the note.
+    @Test func fileListOrdering() {
+        func file(_ i: Int, _ course: Int64) -> HomeFile { HomeFile(id: "f\(i)", name: "f\(i).pdf", courseID: course, when: Date(timeIntervalSince1970: Double(i) * 1000), isNew: true) }
+        let model = HomeModel.make(courses: [HomeCourseInput(link: link(1), newFiles: (1...5).map { file($0, 1) }),
+                                             HomeCourseInput(link: link(2), newFiles: (6...9).map { file($0, 2) })], toResolve: 3)
+        #expect(model.fileRows.map(\.file.id) == ["f9", "f8", "f7", "f6", "f5", "f4"])
+        #expect(model.newFilesTotal == 9)
+        #expect(model.toResolve == 3)
+        #expect(model.filesNote == "9 da ieri")
+    }
+
+    /// The empty state: no courses give an empty model with zeroed totals, never a crash, and the
+    /// notes still read as sentences. Red if a total divides by zero or the note is blank.
+    @Test func emptyState() {
+        let model = HomeModel.make(courses: [], toResolve: 0)
+        #expect(model.cards.isEmpty && model.lessonRows.isEmpty && model.fileRows.isEmpty)
+        #expect(model.summary == "0 da guardare · ~0 h")
+        #expect(model.filesNote == "nessun file nuovo")
+    }
+
+    // MARK: Navigation
+
+    /// The three links of the brief, and the other two Home has, go where the mockup sends them.
+    /// Red if «Watchlist ›» or «Tutte le novità ›» opens another page, or the to-resolve row
+    /// loses its scroll to «Da risolvere».
+    @Test func linkTargets() {
+        #expect(HomeTarget.watchlist.route == .page(.watchlist))
+        #expect(HomeTarget.news.route == .page(.news))
+        #expect(HomeTarget.toResolve.route == .resolve)
+        #expect(HomeTarget.allCourses.route == .page(.unsynced))
+        #expect(HomeTarget.course(7).route == .page(.course(7)))
+    }
+
+    // MARK: «In aula»
+
+    /// A stand-in for the study-state store that behaves like the real one where it matters:
+    /// saves are asynchronous and serial (`progressChain`), a tick on a lesson whose save is in
+    /// flight is refused (`setDone`'s pending guard), an un-tick blocks automatic completion
+    /// (`setManual`), and a restore queues behind earlier saves and can be rejected.
+    @MainActor private final class Store {
+        var entries: [String: RecordingWatchEntry] = [:]
+        var scope: HomeMarkCoordinator.Scope? = .init(account: 1, site: "a")
+        /// Saves wait until `release()`: the window in which «Annulla» is pressed before the tick is saved.
+        var holdSaves = false
+        var rejectRestore = false
+        private var pending: Set<String> = []
+        private var chain: Task<Void, Never>?
+
+        func release() { holdSaves = false }
+        func isDone(_ id: String) -> Bool { entries[id]?.isCompleted == true }
+
+        func setDone(_ lesson: HomeLesson, _ done: Bool) {
+            guard !pending.contains(lesson.id) else { return }
+            pending.insert(lesson.id)
+            let previous = chain
+            chain = Task { @MainActor in
+                await previous?.value
+                while self.holdSaves { await Task.yield() }
+                if let new = RecordingWatchProgress.setManual(self.entries[lesson.id], done: done) { self.entries[lesson.id] = new }
+                self.pending.remove(lesson.id)
+            }
+        }
+
+        func restore(_ lesson: HomeLesson, _ prior: RecordingWatchEntry?) async -> Bool {
+            let previous = chain
+            let task = Task { @MainActor () -> Bool in
+                await previous?.value
+                if self.rejectRestore { return false }
+                if let new = RecordingWatchProgress.restoreManual(self.entries[lesson.id], prior: prior) { self.entries[lesson.id] = new }
+                return !self.isDone(lesson.id)
+            }
+            chain = Task { _ = await task.value }
+            return await task.value
+        }
+    }
+
+    private func coordinator(_ store: Store) -> HomeMarkCoordinator {
+        HomeMarkCoordinator(setDone: { store.setDone($0, $1) }, entry: { store.entries[$0.id] },
+                            restore: { await store.restore($0, $1) }, scope: { store.scope })
+    }
+
+    /// «In aula» marks the lesson done through the store and offers the undo; «Annulla» restores it.
+    /// Red if the tick is not written, the banner state is missing, or undo leaves the lesson done.
+    @Test func markThenUndo() async {
+        let store = Store()
+        let marks = coordinator(store)
+        let target = lesson(1, 4, daysAgo: 1)
+        #expect(marks.mark(target))
+        await Task.yield()
+        while !store.isDone(target.id) { await Task.yield() }
+        #expect(marks.last?.lesson.number == 4)
+        #expect(HomeMarkCoordinator.bannerText(marks.last!) == "Lezione 4 segnata come fatta")
+        #expect(marks.canUndo)
+        #expect(await marks.undo())
+        #expect(!store.isDone(target.id))
+        #expect(marks.last == nil && !marks.canUndo)
+        #expect(await !marks.undo(), "a second undo has nothing to take back")
+    }
+
+    /// «Annulla» pressed before the tick has finished saving must wait for that save and then
+    /// take the mark back. The old undo sent a plain un-tick, which the store refuses while the
+    /// tick is pending, and cleared the banner as if it had worked.
+    /// Red if undo does not queue behind the pending save (the lesson ends up done).
+    @Test func undoBeforeTheTickIsSavedWaitsForIt() async {
+        let store = Store()
+        store.holdSaves = true
+        let marks = coordinator(store)
+        let target = lesson(1, 4, daysAgo: 1)
+        marks.mark(target)
+        let undo = Task { await marks.undo() }
+        for _ in 0..<5 { await Task.yield() }
+        #expect(marks.last != nil, "the banner stays until the restore is confirmed")
+        store.release()
+        #expect(await undo.value)
+        #expect(!store.isDone(target.id))
+        #expect(marks.last == nil)
+    }
+
+    /// Undo restores the exact entry from before «In aula»: progress kept, not blocked. A plain
+    /// un-tick would leave `autoCompletionBlocked` set and playback could never complete it.
+    /// Red if undo is an un-tick (the entry then differs by the block).
+    @Test func undoRestoresTheEntryExactly() async {
+        let store = Store()
+        let target = lesson(1, 4, daysAgo: 1, fraction: 0.4)
+        let before = RecordingWatchEntry(furthest: 0.4, completed: nil, autoCompletionBlocked: false)
+        store.entries[target.id] = before
+        let marks = coordinator(store)
+        marks.mark(target)
+        while !store.isDone(target.id) { await Task.yield() }
+        #expect(await marks.undo())
+        #expect(store.entries[target.id] == before)
+        // A lesson the student had un-ticked earlier comes back blocked, as it was.
+        let other = lesson(1, 5, daysAgo: 1)
+        let blocked = RecordingWatchEntry(furthest: 0.7, completed: nil, autoCompletionBlocked: true)
+        store.entries[other.id] = blocked
+        marks.mark(other)
+        while !store.isDone(other.id) { await Task.yield() }
+        #expect(await marks.undo())
+        #expect(store.entries[other.id] == blocked)
+    }
+
+    /// When the restore cannot be saved the banner stays and says so, and a retry works; the page
+    /// never reports a success that did not happen. Red if the banner clears or no failure shows.
+    @Test func failedUndoKeepsTheBannerAndSaysSo() async {
+        let store = Store()
+        let marks = coordinator(store)
+        let target = lesson(1, 4, daysAgo: 1)
+        marks.mark(target)
+        while !store.isDone(target.id) { await Task.yield() }
+        store.rejectRestore = true
+        #expect(await !marks.undo())
+        #expect(marks.last != nil && marks.undoFailed)
+        #expect(HomeMarkCoordinator.failureText(marks.last!) == "Non è stato possibile annullare: la lezione 4 resta segnata come fatta")
+        #expect(store.isDone(target.id))
+        store.rejectRestore = false
+        #expect(await marks.undo())
+        #expect(marks.last == nil && !marks.undoFailed)
+        #expect(!store.isDone(target.id))
+    }
+
+    /// The undo is refused under another account or site, and marking needs a writable scope.
+    /// Red if a stale banner can change another account's progress (principle 8).
+    @Test func scopeIsRespected() async {
+        let store = Store()
+        let marks = coordinator(store)
+        let target = lesson(1, 4, daysAgo: 1)
+        marks.mark(target)
+        while !store.isDone(target.id) { await Task.yield() }
+        store.scope = .init(account: 2, site: "a")
+        #expect(!marks.canUndo)
+        #expect(await !marks.undo())
+        #expect(store.isDone(target.id), "the other account's undo must not un-tick")
+        store.scope = nil
+        #expect(!marks.mark(lesson(1, 6, daysAgo: 0)), "nothing is written while signed out or Recordings is off")
+        #expect(store.entries["1:6"] == nil)
+    }
+
+    /// Marking is refused for a lesson already done and for one whose stored state is unknown,
+    /// so an empty box is never turned into a write. Red if either is ticked.
+    @Test func markRefusals() {
+        let store = Store()
+        let marks = coordinator(store)
+        #expect(!marks.mark(lesson(1, 1, daysAgo: 1, done: true)))
+        #expect(!marks.mark(lesson(1, 2, daysAgo: 1, canEdit: false)))
+        #expect(store.entries.isEmpty && marks.last == nil)
+    }
+
+    /// A second mark replaces the first as the one «Annulla» takes back (the prototype's single
+    /// undo slot), so ⌘Z never un-ticks a lesson the banner no longer names.
+    @Test func undoTakesBackOnlyTheLastMark() async {
+        let store = Store()
+        let marks = coordinator(store)
+        marks.mark(lesson(1, 4, daysAgo: 2))
+        marks.mark(lesson(1, 5, daysAgo: 1))
+        while !(store.isDone("1:4") && store.isDone("1:5")) { await Task.yield() }
+        #expect(await marks.undo())
+        #expect(store.isDone("1:4") && !store.isDone("1:5"))
+    }
+
+    // MARK: Checkbox, Polimi sign-in, linked lessons
+
+    /// The checkbox follows today's Recordings table: hidden while the stored state is unknown,
+    /// disabled while a save of it is in flight. Red if either is drawn as an ordinary checkbox.
+    @Test func checkboxVisibilityAndEnabling() {
+        let row = { (l: HomeLesson) in HomeLessonRow(lesson: l, link: self.link(1)).rowModel }
+        var unknown = lesson(1, 1, daysAgo: 1, canEdit: false)
+        unknown.known = false
+        #expect(!row(unknown).checkboxVisible && !row(unknown).checkboxEnabled)
+        let pending = lesson(1, 2, daysAgo: 1, canEdit: false)
+        #expect(row(pending).checkboxVisible && !row(pending).checkboxEnabled)
+        #expect(row(lesson(1, 3, daysAgo: 1)).checkboxEnabled)
+    }
+
+    /// With Polimi sign-in needed the card's play button starts the sign-in, not a playback.
+    /// Red if the button does nothing, or plays, while signed out of Polimi.
+    @Test func playButtonStartsThePolimiSignIn() {
+        let lessons = [lesson(1, 1, daysAgo: 1)]
+        func card(_ needs: Bool) -> HomeCard {
+            HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons, needsPlaySignIn: needs)], toResolve: 0).cards[0]
+        }
+        #expect(card(true).playAction == .signIn)
+        #expect(card(false).playAction == .play(lessons[0]))
+    }
+
+    /// Lessons added from a Webex link are lessons of their course: they count in the card and
+    /// reach «Da guardare», with the checkbox state from the store. Red if the mapping drops them.
+    @Test func linkedLessonsJoinTheirCourse() {
+        func recording(_ id: String, _ title: String, day: Double) -> RecmanRecording {
+            RecmanRecording(id: id, courseCode: "058167", academicYear: 2026, title: title,
+                            recordedAt: Date(timeIntervalSince1970: 1_800_000_000 + day * 86_400), kind: "Lezione",
+                            duration: "60 min", size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/")!)
+        }
+        let archive = recording("a1", "Archive", day: 0)
+        var webex = ManualWebexLessons()
+        let added = try? webex.add(link: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123", title: "Linked", courseName: "C", courseID: 1,
+                                   now: Date(timeIntervalSince1970: 1_800_000_000 + 86_400))
+        let linked = webex.recordings(courseID: 1)
+        #expect(added != nil && linked.count == 1)
+        let model = RecordingsWatchProgressModel()
+        let lessons = HomeLive.lessons(courseID: 1, recordings: [archive] + linked,
+                                       values: RecordingsPresentation.WatchValues(model, canEdit: true), isNew: { _ in false }, inWatchlist: { _ in false })
+        #expect(lessons.count == 2)
+        #expect(lessons.allSatisfy { !$0.known }, "nothing is known until the store is read: checkboxes hidden")
+        let home = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons)], toResolve: 0)
+        #expect(home.cards[0].total == 2 && home.cards[0].toWatch == 2)
+        #expect(home.lessonRows.contains { $0.lesson.title == "Linked" })
+    }
+
+    /// Cards share the pane (4 in 688 pt come to about 160 pt, as the board), never below their
+    /// rows' need and never above the CSS cap of 176. Red if the cap, the floor or the gaps change.
+    @Test func cardHeightSharesThePane() {
+        #expect(HomeCardLayout.minHeight == 124)
+        #expect(abs(HomeCardLayout.height(available: 688, reserved: 0, count: 4) - 163.5) < 0.01)
+        #expect(HomeCardLayout.height(available: 2000, reserved: 0, count: 2) == 176)
+        #expect(HomeCardLayout.height(available: 300, reserved: 0, count: 4) == 124)
+        #expect(HomeCardLayout.height(available: 688, reserved: 92, count: 4) < HomeCardLayout.height(available: 688, reserved: 0, count: 4))
+    }
+
+    // MARK: Formats
+
+    /// The mockup's `hm` and the right-hand text of a lesson in progress.
+    @Test func timeFormats() {
+        #expect(HomeFormat.hm(96) == "1 h 36")
+        #expect(HomeFormat.hm(125) == "2 h 05")
+        #expect(HomeFormat.hm(45) == "45 min")
+        #expect(HomeFormat.lessonMeta(lesson(1, 1, daysAgo: 1, minutes: 100, fraction: 0.4)) == "1 h 00 rimasti")
+        #expect(HomeFormat.lessonMeta(lesson(1, 1, daysAgo: 1, minutes: 100)) == "1 h 40")
+        #expect(HomeModel.hours(fromMinutes: 20) == 1, "never 0 while something is left")
+        #expect(HomeModel.hours(fromMinutes: 0) == 0)
+    }
+
+    /// The card title is the full name while short, else the abbreviation.
+    @Test func cardTitle() {
+        #expect(HomeFormat.courseTitle(link(1, "Parallel Computing")) == "Parallel Computing")
+        #expect(HomeFormat.courseTitle(link(1, "Numerical Analysis for Machine Learning")) == "NAML")
+    }
+}

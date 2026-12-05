@@ -99,11 +99,14 @@ struct ComponentCalmRow: View {
     let title: String
     let detail: String
     var actionTitle: String = ""
+    /// `.dot` before the title (`<i class="dot w">` for «file da risolvere»): the state it asks about.
+    var dot: Color? = nil
     var action: () -> Void = {}
     @State private var hovering = false
     var body: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.calm.gap) {
+                if let dot { Circle().fill(dot).frame(width: ComponentMetrics.statusDot, height: ComponentMetrics.statusDot) }
                 Text(title).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)
                 Text(detail).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Text(actionTitle).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color)
@@ -288,7 +291,7 @@ struct ComponentMaterialChips: View {
             if newLessons > 0 {
                 HStack(spacing: 4) {
                     Circle().fill(BeepbarStyle.Tokens.new.color).frame(width: 6, height: 6)
-                    Text(tr("\(newLessons) nuove", englishCount(newLessons, "new", "new")))
+                    Text(newLessons == 1 ? tr("1 nuova", "1 new") : tr("\(newLessons) nuove", "\(newLessons) new"))
                 }.padding(.horizontal, ComponentMetrics.materialChip.horizontal).frame(height: ComponentMetrics.materialChip.height).background(BeepbarStyle.Tokens.newBackground.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.materialChip.radius))
                     .foregroundStyle(BeepbarStyle.Tokens.newInk.color)
             }

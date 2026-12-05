@@ -920,7 +920,7 @@ struct RecordingsListing: Equatable {
     /// course (summaries, the menu bar, acknowledgements).
     private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int) {
         let identity = RecordingsStudyState.identity(recording)
-        let isTick = if case .manual = event { true } else { false }
+        let isTick = event.isTick
         defer { if isTick { watchProgress.setPending(false, for: identity) } }
         guard let writer = manualLessonsWriter, writer == owner, var lesson = manualLessons.lesson(id: recording.id) else { return }
         // An ended session's position now lives in the entry: as in `commitProgress`.
@@ -929,6 +929,7 @@ struct RecordingsListing: Equatable {
         switch event {
         case .checkpoint(let session, let closes): new = RecordingWatchProgress.applyCheckpoint(lesson.progress, session: session, closes: closes)
         case .manual(let done): new = RecordingWatchProgress.setManual(lesson.progress, done: done)
+        case .restoreManual(let prior): new = RecordingWatchProgress.restoreManual(lesson.progress, prior: prior)
         }
         guard let new else { return }
         lesson.progress = new
@@ -2742,6 +2743,48 @@ struct RecordingsListing: Equatable {
         enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0])
     }
 
+    /// The stored entry of `recording` as the model last committed it, nil when it has none:
+    /// what Home's «In aula» captures before ticking so «Annulla» can put it back exactly.
+    func committedEntry(of recording: RecmanRecording) -> RecordingWatchEntry? {
+        watchProgress.entries[RecordingsStudyState.identity(recording)]
+    }
+
+    /// Takes back a tick made by `setDone` (Home's «Annulla», issue #338): restores `prior`, the
+    /// entry captured before the tick, including `autoCompletionBlocked`, which a plain un-tick
+    /// would set. Resolves true only once the restore is committed and the lecture no longer
+    /// reads as done.
+    ///
+    /// It is queued behind every write already in flight (`progressChain`), the tick it undoes
+    /// included, so an «Annulla» pressed before the tick finished saving waits for it instead of
+    /// being refused as `setDone` refuses a click on a pending box. False when nothing was
+    /// restored: the save failed, the identity changed meanwhile, or the lecture is done by
+    /// something else now (played to its end), which an undo must not take back.
+    func restoreDone(_ recording: RecmanRecording, to prior: RecordingWatchEntry?) async -> Bool {
+        guard let owner = resumeOwner(), Self.courseKey(of: recording) != nil || ManualWebexLesson.isManual(recording) else { return false }
+        let identity = RecordingsStudyState.identity(recording)
+        let event = RecordingProgressEvent.restoreManual(prior: prior)
+        guard let key = Self.courseKey(of: recording) else {
+            // A lesson added by link has no archive history: the lessons' own store saves it
+            // synchronously, so no write can be in flight.
+            watchProgress.setPending(true, for: identity)
+            applyManualProgress(event, to: recording, owner: owner)
+            return manualLessons.lesson(id: recording.id)?.progress?.isCompleted != true
+        }
+        watchProgress.setPending(true, for: identity)
+        let history = seenHistory
+        let reset = historyResetTask
+        let previous = progressChain
+        let epoch = untickCounts[identity, default: 0]
+        let commit = Task { [weak self] () -> Bool in
+            await previous?.value
+            await reset?.value
+            return await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: nil, untickEpoch: epoch) != nil
+        }
+        progressChain = Task { _ = await commit.value }
+        let committed = await commit.value
+        return committed && resumeOwner() == owner && !watchProgress.entry(for: recording).isCompleted
+    }
+
     /// One serial operation for the full course listing: one store transaction for every lecture
     /// (`RecordingsSeenHistory.applyProgress(owner:key:ids:event:)`, issue #208), then one
     /// publication of the committed entries, one summary and one acknowledgement. Before #208 it
@@ -2940,7 +2983,7 @@ struct RecordingsListing: Equatable {
     @discardableResult
     private func commitProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, key: RecmanCourseKey, owner: Int, history: RecordingsSeenHistory, serial: Int?, untickEpoch: Int) async -> Bool? {
         let identity = RecordingsStudyState.identity(recording)
-        let isManual = if case .manual = event { true } else { false }
+        let isManual = event.isTick
         guard isCurrentIdentity(history, owner: owner) else { return nil }
         let result: RecordingProgressResult
         do {

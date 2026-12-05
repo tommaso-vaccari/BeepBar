@@ -347,3 +347,72 @@ extension View {
         }
     }
 }
+
+// MARK: - Dropdown menus drawn in the window
+
+/// One open dropdown, published up the view tree so `DropdownHost` can draw it above everything
+/// else in the window (a menu inside a settings group or a sheet would otherwise be clipped or
+/// covered by the rows that follow it).
+struct DropdownRequest {
+    let anchor: Anchor<CGRect>
+    let heading: String?
+    let items: [ComponentMenu.Item]
+    /// The menu's trailing edge lines up with the trigger's (`.cap .dd`, popups at a row's end).
+    let trailing: Bool
+    let close: () -> Void
+}
+
+struct DropdownKey: PreferenceKey {
+    nonisolated(unsafe) static var defaultValue: [DropdownRequest] = []
+    static func reduce(value: inout [DropdownRequest], nextValue: () -> [DropdownRequest]) { value += nextValue() }
+}
+
+/// Draws the open dropdown under its trigger with the mockup's `menu-in`, over a transparent layer
+/// that closes it on a click elsewhere or Escape. Install once near the root of a window.
+struct DropdownHost: ViewModifier {
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(DropdownKey.self) { requests in
+            GeometryReader { proxy in
+                if let request = requests.last {
+                    let rect = proxy[request.anchor]
+                    ZStack(alignment: .topLeading) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { request.close() }
+                        Button("", action: request.close).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0)
+                        if request.trailing {
+                            ComponentMenu(heading: request.heading, items: request.items, dismiss: request.close)
+                                .fixedSize()
+                                .menuEntrance(anchor: .topTrailing)
+                                .frame(width: rect.maxX, alignment: .trailing)
+                                .offset(y: rect.maxY + 4)
+                        } else {
+                            ComponentMenu(heading: request.heading, items: request.items, dismiss: request.close)
+                                .fixedSize()
+                                .menuEntrance(anchor: .topLeading)
+                                .offset(x: rect.minX, y: rect.maxY + 4)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+        }
+    }
+}
+
+/// A menu button whose menu is the mockup's `.dd` (rebuilt rather than a native `Menu`, which cannot
+/// animate in or be styled like it). `items` is read only while the menu is open.
+struct ComponentDropdown<Label: View>: View {
+    var heading: String?
+    var trailing = true
+    let items: () -> [ComponentMenu.Item]
+    @ViewBuilder var label: () -> Label
+    @State private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: { label() }
+            .buttonStyle(.plain)
+            .anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
+                open ? [DropdownRequest(anchor: anchor, heading: heading, items: items(), trailing: trailing, close: { open = false })] : []
+            }
+            .accessibilityAddTraits(.isButton)
+    }
+}

@@ -453,23 +453,23 @@ struct CourseToolbarActions: View {
             Button(action: openFolder) { Image(systemName: "folder") }
                 .help(tr("Apri la cartella del corso", "Open the course folder"))
                 .accessibilityLabel(tr("Apri la cartella del corso", "Open the course folder"))
-            Menu {
-                Button(tr("Aggiorna le registrazioni", "Refresh the recordings")) {
+            ComponentDropdown(items: {
+                var items = [ComponentMenu.Item(id: "refresh", title: tr("Aggiorna le registrazioni", "Refresh the recordings"),
+                                                disabled: key == nil || loading || recordings.access != .ready) {
                     recordings.refresh(RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs,
                                                                   folders: authentication.courseFolders)).keys,
                                        selected: key, force: true, showing: true)
-                }
-                .disabled(key == nil || loading || recordings.access != .ready)
+                }]
                 if let key {
-                    Button(bulk.label.text) { recordings.toggleAllDone(key, courseID: courseID) }.disabled(!bulk.enabled)
+                    items.append(.init(id: "bulk", title: bulk.label.text, disabled: !bulk.enabled) { recordings.toggleAllDone(key, courseID: courseID) })
                 }
-            } label: {
+                return items
+            }) {
                 ZStack {
                     ProgressView().controlSize(.small).opacity(loading ? 1 : 0)
                     Image(systemName: "ellipsis").opacity(loading ? 0 : 1)
-                }
+                }.frame(width: 28, height: 24).contentShape(Rectangle())
             }
-            .menuIndicator(.hidden)
             .help(listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") } ?? tr("Altre azioni", "More actions"))
             .accessibilityLabel(tr("Altre azioni", "More actions"))
         }

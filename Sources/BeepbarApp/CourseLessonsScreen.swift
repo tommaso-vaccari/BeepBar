@@ -54,6 +54,7 @@ struct CourseLessonsScreen<Materials: View>: View {
     @State private var sort: CourseLessonSort?
     @FocusState private var listFocused: Bool
     @State private var selection: Set<String> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Lessons whose state changed during this visit: «Da fare» keeps them so a row does not
     /// vanish under the pointer the moment it is ticked.
     @State private var pinned: Set<String> = []
@@ -153,10 +154,12 @@ struct CourseLessonsScreen<Materials: View>: View {
             let inset = ComponentMetrics.contentPadding
             let width = (proxy.size.width - inset.leading - inset.trailing - gap) / 2
             VStack(spacing: gap) {
-                cover(model, snapshot, source)
+                // `.content.nv0 > .cover, > .split > .pane { animation: page-a .34s }`, the panes 50 and 90 ms later,
+                // replayed whenever another course replaces this one.
+                cover(model, snapshot, source).courseEntrance(token: courseID)
                 HStack(spacing: gap) {
-                    pane { lessonsPane(model, snapshot, source) }.frame(width: width)
-                    pane { materials }.frame(width: width)
+                    pane { lessonsPane(model, snapshot, source) }.frame(width: width).courseEntrance(token: courseID, delay: 0.05)
+                    pane { materials }.frame(width: width).courseEntrance(token: courseID, delay: 0.09)
                 }
             }
             .padding(inset)
@@ -228,8 +231,14 @@ struct CourseLessonsScreen<Materials: View>: View {
             banners(snapshot)
             ZStack(alignment: .bottom) {
                 content(model, snapshot, source)
-                if !selection.isEmpty { selectionBar(model, source).padding(ComponentMetrics.courseGap) }
+                // `.selbar { animation: selbar-in .4s var(--spring) }`: it materialises from below, from 94 %.
+                if !selection.isEmpty {
+                    selectionBar(model, source).padding(ComponentMetrics.courseGap)
+                        .transition(.asymmetric(insertion: .modifier(active: SelectionBarPhase(shown: false), identity: SelectionBarPhase(shown: true)),
+                                                removal: .opacity))
+                }
             }
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.spring(0.4), value: selection.isEmpty)
             .frame(maxHeight: .infinity)
         }
     }
@@ -462,5 +471,14 @@ struct CourseToolbarActions: View {
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 6)
+    }
+}
+
+
+/// `selbar-in`: from `opacity 0, translate 0 14px, scale .94`, anchored at the bottom centre.
+private struct SelectionBarPhase: ViewModifier {
+    let shown: Bool
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).scaleEffect(shown ? 1 : 0.94, anchor: .bottom).offset(y: shown ? 0 : 14)
     }
 }

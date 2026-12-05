@@ -144,6 +144,8 @@ struct BeepbarShellView: View {
     /// the sidebar. The course's own content follows `RecordingsController.selectDestination`.
     @ViewBuilder private var detail: some View {
         pageContent
+            // Resets the page's creation time, which the staggered entrances (`pageEntrance`) are keyed to.
+            .modifier(ShellPageBirth())
             .id(pageKind)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .modifier(ComponentMaterialsOverlayHost(scope: .page))
@@ -265,11 +267,11 @@ struct BeepbarShellView: View {
                 ShellSyncLine(presentation: presentation, fontSize: ShellMetrics.syncLineSize)
                     .fixedSize()
                 if presentation.showsStop {
-                    Button { perform(.stopSync) } label: { Image(systemName: "stop.fill") }
+                    Button { perform(.stopSync) } label: { Image(systemName: "stop.fill").popEntrance(duration: 0.3) }
                         .help(tr("Ferma (⌘.)", "Stop (⌘.)"))
                         .accessibilityLabel(tr("Ferma la sincronizzazione", "Stop syncing"))
                 } else {
-                    Button { perform(.syncNow) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                    Button { perform(.syncNow) } label: { Image(systemName: "arrow.triangle.2.circlepath").modifier(SettleEntranceModifier()) }
                         .disabled(!authentication.canSynchronize)
                         .help(authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"))
                         .accessibilityLabel(tr("Sincronizza ora", "Sync now"))

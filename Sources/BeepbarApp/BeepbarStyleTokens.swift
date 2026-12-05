@@ -201,5 +201,209 @@ extension BeepbarStyle {
         /// 0.12 s hover wash on rows, 0.15 s on buttons and checkboxes.
         static let hover = Animation.easeOut(duration: 0.12)
         static let control = Animation.easeOut(duration: 0.15)
+
+        /// `var(--ease)` at an arbitrary duration (the mockup's entrances are .28 to .6 s on it).
+        static func ease(_ duration: Double, delay: Double = 0) -> Animation {
+            Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: duration).delay(delay)
+        }
+        /// `var(--spring)` at an arbitrary duration (`bb-pop`, `selbar-in`).
+        static func spring(_ duration: Double, delay: Double = 0) -> Animation {
+            Animation.spring(duration: duration, bounce: 0.3).delay(delay)
+        }
+        /// Page entrance of the course page (`page-a`, .34 s).
+        static let page = ease(0.34)
+    }
+}
+
+// MARK: Entrances (the mockup's `bb-in`, `bb-pop`, `page-a`, `fade-up`)
+
+private struct ShellPageBornKey: EnvironmentKey { static let defaultValue: Date? = nil }
+
+extension EnvironmentValues {
+    /// When the page now on screen was created. Staggered entrances play only for views that appear
+    /// within `EntranceModifier.pageWindow` of it, so a `LazyVStack` row scrolled into view later
+    /// does not replay the page's entrance.
+    fileprivate var shellPageBorn: Date? {
+        get { self[ShellPageBornKey.self] }
+        set { self[ShellPageBornKey.self] = newValue }
+    }
+}
+
+/// Stamps the page's creation time into the environment; applied inside the detail's `.id`, so a
+/// page switch resets it.
+struct ShellPageBirth: ViewModifier {
+    @State private var born = Date()
+    func body(content: Content) -> some View { content.environment(\.shellPageBorn, born) }
+}
+
+/// An element entering with the mockup's `animation: … both`: invisible until `delay`, then it fades
+/// in while moving from `offset` and/or scaling from `scale`. Plays once when the view first
+/// appears; with Reduce Motion (the CSS drops every animation) it simply shows.
+///
+/// `pageOnly` limits it to views appearing as part of a fresh page (see `ShellPageBornKey`); without
+/// it the view animates on every first appearance, which is what an inserted row wants.
+struct EntranceModifier: ViewModifier {
+    var delay: Double = 0
+    var duration: Double = 0.3
+    var offset: CGSize = CGSize(width: 0, height: 6)
+    var scale: CGFloat = 1
+    var spring = false
+    var pageOnly = true
+    static let pageWindow: TimeInterval = 0.8
+
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.shellPageBorn) private var born
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(shown ? 1 : scale)
+            .offset(x: shown ? 0 : offset.width, y: shown ? 0 : offset.height)
+            .onAppear {
+                guard !shown else { return }
+                let fresh = !pageOnly || born.map { Date().timeIntervalSince($0) < Self.pageWindow } ?? true
+                if reduceMotion || !fresh {
+                    shown = true
+                } else {
+                    withAnimation(spring ? BeepbarStyle.Motion.spring(duration, delay: delay) : BeepbarStyle.Motion.ease(duration, delay: delay)) { shown = true }
+                }
+            }
+    }
+}
+
+/// Replays a short entrance every time `token` changes (the course page's `nv0`/`nv1`, which
+/// alternate so the animation restarts even when one course replaces another).
+struct ReplayEntranceModifier<Token: Hashable>: ViewModifier {
+    let token: Token
+    var delay: Double = 0
+    var duration: Double = 0.34
+    var offset: CGFloat = 6
+    var scale: CGFloat = 1
+    @State private var shown = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(shown ? 1 : scale, anchor: .top)
+            .offset(y: shown ? 0 : offset)
+            .onChange(of: token) { replay() }
+            .onAppear { replay() }
+    }
+
+    private func replay() {
+        guard !reduceMotion else { shown = true; return }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { shown = false }
+        Task { @MainActor in
+            withAnimation(BeepbarStyle.Motion.ease(duration, delay: delay)) { shown = true }
+        }
+    }
+}
+
+/// `bb-wipe`: reveals the content from its left edge, `.6 s var(--ease)` after `delay` (the course
+/// cards' histogram). Plays once on first appearance of a fresh page; Reduce Motion shows it whole.
+struct WipeEntranceModifier: ViewModifier {
+    var delay: Double
+    var duration: Double = 0.6
+    @State private var revealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.shellPageBorn) private var born
+
+    func body(content: Content) -> some View {
+        content
+            .mask {
+                GeometryReader { proxy in
+                    Rectangle().frame(width: revealed ? proxy.size.width : 0).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .onAppear {
+                guard !revealed else { return }
+                let fresh = born.map { Date().timeIntervalSince($0) < EntranceModifier.pageWindow } ?? true
+                if reduceMotion || !fresh { revealed = true }
+                else { withAnimation(BeepbarStyle.Motion.ease(duration, delay: delay)) { revealed = true } }
+            }
+    }
+}
+
+extension View {
+    /// `bb-wipe` after `delay` seconds; nil leaves the view as it is.
+    @ViewBuilder func wipeEntrance(delay: Double?) -> some View {
+        if let delay { modifier(WipeEntranceModifier(delay: delay)) } else { self }
+    }
+    /// `bb-in`: rises 6 pt while fading in, `.3 s var(--ease)`, `index` steps of 25 ms apart (Home's rows).
+    func pageEntrance(index: Int = 0, step: Double = 0.025, base: Double = 0, duration: Double = 0.3) -> some View {
+        modifier(EntranceModifier(delay: base + Double(min(index, 8)) * step, duration: duration))
+    }
+    /// `bb-pop`: scales up from .4 with the spring, `.36 s`, as the sidebar and card badges do.
+    func popEntrance(delay: Double = 0, duration: Double = 0.36, pageOnly: Bool = false) -> some View {
+        modifier(EntranceModifier(delay: delay, duration: duration, offset: .zero, scale: 0.4, spring: true, pageOnly: pageOnly))
+    }
+    /// The course page's `page-a`: 6 pt rise and fade, replayed whenever the course changes.
+    func courseEntrance<Token: Hashable>(token: Token, delay: Double = 0) -> some View {
+        modifier(ReplayEntranceModifier(token: token, delay: delay))
+    }
+}
+
+
+extension AnyTransition {
+    /// `row-out` / `row-back`: a row that leaves fades and shrinks to 97 % while its height closes
+    /// (`.24 s cubic-bezier(.4,0,.2,1)`); one that comes back (Annulla) fades in.
+    static var rowOut: AnyTransition { .asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 0.97))) }
+}
+
+extension Animation {
+    /// `row-out`'s curve, `cubic-bezier(.4,0,.2,1)` over `.24 s`.
+    static let rowOut = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.24)
+}
+
+
+/// `.btn.donebtn.just { animation: donepulse .42s var(--spring), halo .6s ease-out }`: when `done`
+/// turns true the button pulses to 106 % and a green halo spreads 10 pt and fades. It plays only
+/// for a change seen on screen, never for a lesson that is already done when the page opens.
+struct DonePulseModifier: ViewModifier {
+    let done: Bool
+    @State private var pulses = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Phase { var scale = 1.0; var halo = 1.0 }
+
+    func body(content: Content) -> some View {
+        content
+            .keyframeAnimator(initialValue: Phase(), trigger: pulses) { view, phase in
+                view
+                    .scaleEffect(phase.scale)
+                    .background {
+                        Capsule()
+                            .strokeBorder(BeepbarStyle.Tokens.ok.color.opacity(0.45 * (1 - phase.halo)), lineWidth: 1 + 9 * phase.halo)
+                            .padding(-10 * phase.halo)
+                            .allowsHitTesting(false)
+                    }
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    CubicKeyframe(1.06, duration: 0.17)
+                    SpringKeyframe(1.0, duration: 0.25, spring: .init(duration: 0.3, bounce: 0.3))
+                }
+                KeyframeTrack(\.halo) {
+                    LinearKeyframe(0.0, duration: 0.001)
+                    CubicKeyframe(1.0, duration: 0.6)
+                }
+            }
+            .onChange(of: done) { _, now in if now && !reduceMotion { pulses += 1 } }
+    }
+}
+
+
+/// `bb-settle`: the sync glyph turns in from -180 degrees while fading in, `.45 s var(--ease)`.
+struct SettleEntranceModifier: ViewModifier {
+    @State private var settled = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(settled || reduceMotion ? 0 : -180))
+            .opacity(settled || reduceMotion ? 1 : 0)
+            .onAppear { if !settled { withAnimation(BeepbarStyle.Motion.ease(0.45)) { settled = true } } }
     }
 }

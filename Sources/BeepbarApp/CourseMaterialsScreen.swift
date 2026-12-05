@@ -211,7 +211,9 @@ struct CourseMaterialsContent: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if model.rows.isEmpty { ComponentTableFooter(text: model.emptyText) }
-                        ForEach(model.rows) { row in materialsRow(row) }
+                        ForEach(model.rows) { row in
+                            materialsRow(row).transition(.opacity.combined(with: .offset(y: -6)))
+                        }
                         if showsExcluded {
                             ComponentGroupHeader(title: tr("Esclusi", "Excluded"), note: tr("non vengono più scaricati", "no longer downloaded"))
                             ForEach(model.excluded) { file in
@@ -384,7 +386,12 @@ struct CourseMaterialsContent: View {
             ComponentMaterialsRow(title: row.name, depth: row.depth, folder: true,
                                   expanded: filter != "all" || !collapsed.contains(path),
                                   modified: tr("\(row.count) file", englishCount(row.count, "file", "files")), hueIndex: source.hueIndex,
-                                  toggle: { if collapsed.contains(path) { collapsed.remove(path) } else { collapsed.insert(path) } }) {
+                                  toggle: {
+                                      // The opened folder's rows enter as `row-in` (.3 s var(--ease), from 6 pt above).
+                                      withAnimation(BeepbarStyle.Motion.ease(0.3)) {
+                                          if collapsed.contains(path) { collapsed.remove(path) } else { collapsed.insert(path) }
+                                      }
+                                  }) {
                 Text(row.name)
             }
         }

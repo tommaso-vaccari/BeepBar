@@ -114,6 +114,16 @@ struct HomeScreen: View {
         }
     }
 
+    /// Why a course's archive list is not here: still on its way, or it failed. Earlier results stay
+    /// in a listing after a failure (`RecordingsListing`), so a missing list with a problem, or a
+    /// session that needs sign-in (nothing will arrive), is a failure; anything else is loading.
+    static func pendingState(listing: RecordingsListing?, access: RecordingsAccess) -> HomeLessonsState {
+        if let listing, listing.isLoading { return .loading }
+        if listing?.problem != nil { return .failed }
+        if case .needsSignIn = access { return .failed }
+        return .loading
+    }
+
     static func courses(_ authentication: WeBeepAuthenticationController) -> [HomeCourseInput] {
         let recordings = authentication.recordings
         let links = ShellLiveState.groups(authentication).synced
@@ -134,10 +144,17 @@ struct HomeScreen: View {
                 }
             }
             guard recordings.isEnabled, let course = byID[link.id] else { return input }
+            let key = RecmanCourseKey(course: course)
             // The archive's lessons and the ones added by Webex link to this course (#289) are
             // one list, as in the course page: counts, the next lesson and «Da guardare» include both.
-            let archive = RecmanCourseKey(course: course).flatMap { recordings.listing(for: $0)?.recordings }
+            let listing = key.flatMap { recordings.listing(for: $0) }
+            let archive = listing?.recordings
             let linked = recordings.manualLessons.recordings(courseID: link.id)
+            // A course with no Recman key has no archive to wait for: it stays `.loaded` (empty).
+            if key != nil, archive == nil {
+                input.lessonsState = pendingState(listing: listing, access: recordings.access)
+                input.summary = key.flatMap { authentication.watchSummaries[$0] }
+            }
             guard archive != nil || !linked.isEmpty else { return input }
             input.lessons = lessons(courseID: link.id, recordings: (archive ?? []) + linked, values: values,
                                     isNew: recordings.isNew, inWatchlist: recordings.study.contains)
@@ -168,6 +185,8 @@ private struct HomeContent: View {
         let canEdit: Bool
         let pending: Int
         let language: String
+        /// The saved counts shown while a list is not loaded; a change redraws the cards.
+        let summaries: [RecmanCourseKey: CourseWatchSummary]
     }
     @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
     @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
@@ -177,7 +196,8 @@ private struct HomeContent: View {
 #endif
         return presentation.value(for: .init(groups: ShellLiveState.groupInputs(authentication), revision: revision,
             progress: watchProgress.stateRevision, live: watchProgress.live, canEdit: recordings.canEditProgress,
-            pending: source.toResolve(), language: BeepbarStyle.locale.identifier)) { _ in
+            pending: source.toResolve(), language: BeepbarStyle.locale.identifier,
+            summaries: authentication.watchSummaries)) { _ in
             HomeModel.make(courses: source.courses(), toResolve: source.toResolve())
         }
     }
@@ -224,6 +244,8 @@ private struct HomeContent: View {
         .onReceive(recordings.$access) { _ in revision &+= 1 }
         .onAppear {
             guard usesLiveSource else { return }
+            // Saved counts for the cards while the lists load: one settings read, no network.
+            authentication.seedWatchSummariesIfNeeded()
             recordings.pageAppeared()
             refreshLessons()
         }
@@ -480,7 +502,13 @@ private struct HomeCardView: View {
                 .accessibilityLabel(tr("Apri \(card.link.abbreviation) in BeepBar", "Open \(card.link.abbreviation) in BeepBar"))
             // The rows are spread over the card (`justify-content:space-between`), the gap being the least between them.
             Spacer(minLength: ComponentMetrics.card.gap)
-            if card.hasLessons {
+            if card.isPending {
+                // Counts (if saved) are in the header; this quiet line says they are not final.
+                if card.hasLessons, let note = card.pendingNote {
+                    Text(note).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: ComponentMetrics.histogram.height, alignment: .leading)
+                }
+            } else if card.hasLessons {
                 HStack(spacing: 10) {
                     ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex, entranceDelay: entranceDelay)
                         .accessibilityElement(children: .ignore)
@@ -539,7 +567,10 @@ private struct HomeCardView: View {
     /// The card's last row: play and «In aula», «Tutte fatte», or the quiet «Niente di nuovo».
     @ViewBuilder private var actions: some View {
         HStack(spacing: 6) {
-            if !card.hasLessons {
+            if card.isPending && !(card.hasLessons && card.toWatch == 0) {
+                // No «Niente di nuovo» and no play button until the real list is here.
+                Spacer(minLength: 0)
+            } else if !card.hasLessons {
                 ComponentDoneSummary(title: card.newFiles == 0 ? tr("Niente di nuovo", "Nothing new") : card.meta, muted: true)
                 Spacer(minLength: 0)
             } else if card.toWatch == 0 {

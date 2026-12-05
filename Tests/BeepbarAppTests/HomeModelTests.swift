@@ -92,6 +92,68 @@ import BeepbarCore
         #expect(none[1].meta == "Nessuna novità")
     }
 
+    // MARK: Lesson list not arrived yet
+
+    private func summary(done: Int, total: Int, minutes: Int) -> CourseWatchSummary {
+        CourseWatchSummary(done: done, total: total, remainingMinutes: minutes, unknownDurationCount: 0)
+    }
+
+    private func card(state: HomeLessonsState, lessons: [HomeLesson] = [], summary: CourseWatchSummary? = nil) -> HomeCard {
+        HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons, lessonsState: state, summary: summary)], toResolve: 0).cards[0]
+    }
+
+    /// Before the list (and any saved counts) arrive the card says it is loading, never «Nessuna novità».
+    /// Red if an empty `lessons` is read as «the course has nothing».
+    @Test func cardWithoutListIsLoadingNotEmpty() {
+        let loading = card(state: .loading)
+        #expect(loading.isPending && loading.meta == "Caricamento…" && loading.meta != "Nessuna novità")
+        #expect(loading.playAction == nil)
+    }
+
+    /// A saved summary fills the counts while loading, without a play button. Red if the counts are
+    /// not taken from it, or `next` is offered from the summary alone.
+    @Test func storedSummarySeedsCountsWhileLoading() {
+        let seeded = card(state: .loading, summary: summary(done: 4, total: 10, minutes: 360))
+        #expect(seeded.total == 10 && seeded.toWatch == 6 && seeded.hoursLeft == 6 && seeded.doneCount == 4)
+        #expect(seeded.meta == "6 da guardare · ~6 h")
+        #expect(seeded.pendingNote == "Caricamento…")
+        #expect(seeded.next == nil && seeded.markTarget == nil && seeded.playAction == nil)
+        let model = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessonsState: .loading, summary: summary(done: 4, total: 10, minutes: 360))], toResolve: 0)
+        #expect(model.toWatchTotal == 6 && model.hoursTotal == 6)
+    }
+
+    /// When the real list arrives its counts replace the saved ones. Red if the summary still wins.
+    @Test func loadedListReplacesSummary() {
+        let lessons = (1...3).map { lesson(1, $0, daysAgo: 5 - $0, minutes: 60) }
+        let real = card(state: .loaded, lessons: lessons, summary: summary(done: 4, total: 10, minutes: 360))
+        #expect(real.total == 3 && real.toWatch == 3 && real.hoursLeft == 3 && !real.isPending)
+        #expect(real.meta == "3 da guardare · ~3 h" && real.next != nil)
+    }
+
+    /// A failed list keeps the saved counts and flags them; without any it says so. Never «Nessuna novità».
+    /// Red if failure falls back to the empty card.
+    @Test func failedListKeepsCachedCountsAndFlagsThem() {
+        let stale = card(state: .failed, summary: summary(done: 4, total: 10, minutes: 360))
+        #expect(stale.toWatch == 6 && stale.meta == "6 da guardare · ~6 h" && stale.pendingNote == "Non aggiornato")
+        let bare = card(state: .failed)
+        #expect(bare.meta == "Non aggiornato" && bare.meta != "Nessuna novità")
+    }
+
+    /// A loaded course with no lessons still says «Nessuna novità». Red if the loaded empty card is changed.
+    @Test func loadedEmptyCourseStillSaysNothingNew() {
+        let empty = card(state: .loaded, summary: summary(done: 4, total: 10, minutes: 360))
+        #expect(empty.meta == "Nessuna novità" && !empty.isPending && !empty.hasLessons)
+    }
+
+    /// Which pending state a missing list is in. Red if a queued or running load reads as failed, or a
+    /// problem, or a session that needs sign-in (nothing will arrive), reads as loading.
+    @Test func pendingStateFromListing() {
+        #expect(HomeLive.pendingState(listing: nil, access: .ready) == .loading)
+        #expect(HomeLive.pendingState(listing: RecordingsListing(isLoading: true), access: .ready) == .loading)
+        #expect(HomeLive.pendingState(listing: RecordingsListing(problem: .unavailable), access: .ready) == .failed)
+        #expect(HomeLive.pendingState(listing: nil, access: .needsSignIn(nil)) == .failed)
+    }
+
     // MARK: Lists
 
     /// «Da guardare»: newest first across courses, done lessons left out, capped at 8, and the

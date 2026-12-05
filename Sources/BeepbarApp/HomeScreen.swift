@@ -200,13 +200,15 @@ private struct HomeContent: View {
         .onReceive(recordings.$access) { _ in revision &+= 1 }
         .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
         .overlay(alignment: .bottom) {
-            if let mark = marks.last {
-                UndoBanner(text: marks.undoFailed ? HomeMarkCoordinator.failureText(mark) : HomeMarkCoordinator.bannerText(mark)) { undo() }
-                    .padding(.bottom, ComponentMetrics.homeGap * 2)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            // `.toast`: rises with `toast-a`/`toast-b` and leaves with `toast-out` (`HeldPresence` keeps
+            // it mounted for the exit).
+            HeldPresence(isPresented: marks.last != nil, exitDuration: OverlayToast.exitDuration, token: marks.last?.lesson.id ?? "") {
+                if let mark = marks.last {
+                    UndoBanner(text: marks.undoFailed ? HomeMarkCoordinator.failureText(mark) : HomeMarkCoordinator.bannerText(mark)) { undo() }
+                        .padding(.bottom, ComponentMetrics.homeGap * 2)
+                }
+            } held: { view, shown in view.toastMotion(isShown: shown) }
         }
-        .animation(BeepbarStyle.Motion.control, value: marks.last)
 #if DEBUG
         .task {
             // The AppMarked board: NAML's lesson in progress marked as done, banner showing.

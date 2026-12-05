@@ -470,3 +470,62 @@ extension View {
     func logoEntrance(cornerRadius: CGFloat = 18) -> some View { modifier(LogoEntrance(cornerRadius: cornerRadius)) }
     func windowPopEntrance(leaving: Bool = false) -> some View { modifier(WindowPopEntrance(leaving: leaving)) }
 }
+
+// MARK: - Presence that outlives its state
+
+/// Keeps `content` mounted for `exitDuration` after `isPresented` turns false, handing the builder
+/// the last content it produced and `shown == false` so it can play its exit. The mockup does this
+/// with an `.out` class set by `logic.js` before removal (`.toast.out`, `.ql.out`).
+/// `token` changing while presented replays the entrance (a new toast replacing the previous one).
+struct HeldPresence<Content: View, Held: View>: View {
+    let isPresented: Bool
+    var exitDuration: Double
+    var token: AnyHashable = 0
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var held: (_ content: AnyView, _ shown: Bool) -> Held
+
+    @State private var memory = OverlayHost<EmptyView>.Memory()
+    @State private var mounted = false
+
+    var body: some View {
+        Group {
+            if mounted {
+                let live = isPresented
+                let view: AnyView = {
+                    if live { let v = AnyView(content()); memory.panel = v; return v }
+                    return memory.panel ?? AnyView(EmptyView())
+                }()
+                held(view, live).id(token)
+            }
+        }
+        .onChange(of: isPresented, initial: true) { _, presented in
+            memory.generation += 1
+            let generation = memory.generation
+            if presented { mounted = true } else if mounted {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(exitDuration + 0.04))
+                    guard memory.generation == generation else { return }
+                    mounted = false
+                    memory.panel = nil
+                }
+            }
+        }
+    }
+}
+
+/// `.ql` `ql-in` (.32 s ease, scale from .3, opaque at 35 %) and `ql-out` (.16 s ease-in, to .4),
+/// grown from the file's icon (`--ox/--oy`, here the origin given) and shrunk back into it.
+struct QuickLookMotion: ViewModifier {
+    var shown: Bool
+    var origin: UnitPoint = UnitPoint(x: 0.5, y: 0.3)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+    func body(content: Content) -> some View {
+        let visible = entered && shown
+        content
+            .opacity(visible ? 1 : 0)
+            .scaleEffect(reduceMotion || visible ? 1 : (entered ? 0.4 : 0.3), anchor: origin)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : (visible || !entered ? OverlayCurve.ease(0.32) : OverlayCurve.easeIn(0.16)), value: visible)
+            .onAppear { entered = true }
+    }
+}

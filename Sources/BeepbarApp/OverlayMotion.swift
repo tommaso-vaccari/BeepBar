@@ -103,7 +103,11 @@ struct OverlayHost<Panel: View>: View {
     final class Memory { var panel: AnyView?; var generation = 0 }
 
     var body: some View {
-        Group {
+        // A zero-size anchor keeps the modifiers below attached while the stage is absent: on a host
+        // that is created already presented (e.g. Organize, whose flow is created with the sheet) an
+        // empty Group never ran `onChange(initial:)`, so the sheet stayed invisible.
+        ZStack {
+            Color.clear.frame(width: 0, height: 0).allowsHitTesting(false)
             if phase != .hidden {
                 stage
             }

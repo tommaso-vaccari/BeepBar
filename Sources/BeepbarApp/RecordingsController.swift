@@ -1399,7 +1399,17 @@ struct RecordingsListing: Equatable {
 
     /// Plays the recording in BeepBar's own player; when that isn't possible, opens its Webex
     /// player in the default browser, as Play did before native playback.
-    func play(_ recording: RecmanRecording) { open(recording, .play) }
+    ///
+    /// Inside the new shell every Play goes through `shellLectureOpener`, which navigates to
+    /// the Lecture page and plays inline there, as the mockup does (owner decision, 5 Dec 2026).
+    /// The separate player window is only the fallback for hosts without the shell.
+    func play(_ recording: RecmanRecording, courseID: Int64? = nil) {
+        if let shellLectureOpener { shellLectureOpener(recording, courseID); return }
+        open(recording, .play)
+    }
+
+    /// Set by `BeepbarShellView` while it is on screen: opens the Lecture page and starts inline playback.
+    var shellLectureOpener: (@MainActor (RecmanRecording, Int64?) -> Void)?
 
     /// Shell-only playback, preserving the selected Moodle scope through recovery/audio changes.
     func playFromLecture(_ route: LectureRoute) {

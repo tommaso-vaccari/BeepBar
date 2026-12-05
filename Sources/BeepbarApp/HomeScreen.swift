@@ -75,7 +75,7 @@ struct HomeScreen: View {
                 guard recordings.isEnabled, recordings.canEditProgress, let owner = recordings.manualLessonOwner else { return nil }
                 return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id)
             },
-            play: { lesson in if let recording = lesson.recording { recordings.play(recording) } },
+            play: { lesson in if let recording = lesson.recording { recordings.play(recording, courseID: lesson.courseID) } },
             toggleWatchlist: { lesson in
                 guard let recording = lesson.recording else { return }
                 let name = authentication.courses.first { $0.id == lesson.courseID }.map(RecordingsPresentation.courseName) ?? ""

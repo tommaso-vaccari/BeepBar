@@ -188,6 +188,7 @@ BeepBar only recognizes a file uploaded again in the same course, and only when 
 
 - Changes, in a new app version, to the rules BeepBar uses to build paths.
 - Renaming a course folder, and "Organizza cartelle" rules (section 5).
+- **[PR #364]** In a course organized «Per settimana», Moodle moving a section or a module, or the date of a file changing on Moodle (section 5.1).
 - The first sync after updating: BeepBar records where every file is and only follows later moves. Files already in an old folder stay where they are; they join the other files of their module only if that module is moved again on Moodle.
 
 On the first sync after updating, the files the teacher removed from Moodle before the update, and that are still on your Mac, appear under To resolve in Activity **[unreleased]** as removed, all at once: nothing is deleted, and you choose file by file. Files tracked by very old versions of BeepBar, which did not record their course, are never reported as removed.
@@ -199,6 +200,48 @@ On the first sync after updating, the files the teacher removed from Moodle befo
 | You rename a course folder | It is renamed on disk; BeepBar keeps tracking every file, including after a restore or copy changed the folder’s identity. The folder is checked again before moving it. If the name is taken, it says so and changes nothing. If the folder is renamed on disk but the rename cannot be made durable, syncing, other renames and "Organizza cartelle" stay paused, until you choose “Retry recovery” from the menu or restart BeepBar: recovery completes the rename and refreshes the folder names before enabling operations again. If recovery fails, operations stay paused. No file is touched meanwhile |
 | "Organizza cartelle": you give a module its own folder | Preview, then the module's files are moved; edited files are moved without being overwritten; a taken destination blocks the operation. **[unreleased]** A file with *your name* moves keeping its name; a file in *your place* stays where it is |
 | "Ripristina layout Moodle" | Brings the module's files back to Moodle's structure, with the same preview |
+
+### 5.1 The three layouts **[PR #364]**
+
+Each course has a layout, chosen with «Organizza»:
+
+- **«Come su WeBeep»** (the default, and what every course has after updating): Moodle's sections and modules, including the module folders of "Organizza cartelle".
+- **«Per modulo»**: the folders per Moodle module of "Organizza cartelle"; on disk it is the same arrangement as «Come su WeBeep».
+- **«Per settimana»**: one folder per week in which the teacher published the files.
+
+**Which week a file belongs to.** The date is the day the teacher published the file on Moodle. If Moodle does not give it (missing, zero, in the future or before 2000), the last-modified date Moodle reports when the file gets its week counts; without that either, the day it gets its week (for new material, the day BeepBar first sees it). The week runs from Monday to Sunday in the Mac's time zone. Once a file has a week, BeepBar stores it and never changes it: a later update, a new date on Moodle, a time zone or language change and an app update move nothing. A week's folder is named after its Monday, date first so that the Finder lists weeks in order: «2025-10-06 · Settimana del 6 ott» (in English, "2025-10-06 · Week of 6 Oct"). The name is decided once, in the app's language at that moment. Inside a week, a single-file resource sits directly in the week's folder; the files of a Moodle folder sit in a subfolder named after the module, with their sub-paths. A name already taken gets a number. Exam and general sections are sorted by week like the rest.
+
+**Organizing a course** (choosing a layout):
+
+| Situation | What happens |
+|---|---|
+| Preview | Lists the tracked files that would change folder, out of all the course's tracked files. If five or more files fall in one or two weeks (a course uploaded all at once), it says that WeBeep's dates do not separate the weeks of this course |
+| A file with *your name* | Moves with the layout and keeps your name |
+| A file in *your place* | Stays where you put it |
+| Your own files (not tracked) and folders you created | Never moved |
+| An edited file | Moved, never overwritten, only with «Sposta anche i file con le tue note» on (on by default); with it off it stays where it is |
+| A file with an open conflict, an entry under To resolve or an unfinished download | Stays where it is and is listed in the preview; organizing again later moves it |
+| A destination taken by a file BeepBar does not track | Blocks the operation and says which path; nothing moves |
+| Moodle or the disk changed after the preview | Nothing moves; the preview has to be made again |
+| Moving | A sync waits for it to finish. Every move is journaled: if BeepBar is interrupted, the next start or sync completes it, as for "Organizza cartelle" |
+| Old folders left empty | Removed; never the course folder, never a folder with something in it |
+| Going back to a previous layout | Is a new organization with the same rules, not an undo: files you edited or moved meanwhile follow the rows above |
+| Module folders of "Organizza cartelle" | Ignored while «Per settimana» is active and kept; they apply again with «Come su WeBeep» |
+
+**After choosing «Per settimana»**:
+
+| Event | What BeepBar does |
+|---|---|
+| New material | Downloads it directly into its week's folder; "New" |
+| Update | In its place, with the usual rules (sections 1 and 3) |
+| Moodle moves the section or module | Nothing moves: the folder does not depend on it. The new placement is recorded, so «Come su WeBeep» uses Moodle's current structure |
+| Moodle renames a single-file resource | The local name follows, in the same week, unless the file has *your name* |
+| Uploaded again with the same contents (4.2) | Stays where your copy is, even if the new copy's date falls in another week |
+| Removed from Moodle | As in 4.3 |
+| You rename a week's folder in the Finder | Recognized: its files stay tracked there and new files of that week go there too |
+| You rename the course folder | As today: the layout is relative to the course folder |
+
+An older version of BeepBar keeps tracking the files in their week folders; the new files it downloads go to Moodle's structure, and stay there when this version returns.
 
 ## 6. Courses, network and automatic sync
 

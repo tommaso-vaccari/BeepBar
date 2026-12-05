@@ -62,12 +62,36 @@ struct ProgressHistogram: View {
     var entranceDelay: Double? = nil
     @Environment(\.colorScheme) private var scheme
 
+    /// The most bars one histogram draws. The mockup's `.hist` has `flex: 1` bars and no limit
+    /// (its boards show 20), but a real course has 45-80 lessons: at 2 pt of gap the bars of a
+    /// grid card would shrink to hairlines, so past this many lessons neighbouring ones share a
+    /// bar (`barLessons`). One rule for every histogram: Home, the panel and the gallery.
+    static let maxBars = 30
+
+    /// What the histogram draws for `lessons`: all of them up to `maxBars`; beyond that,
+    /// consecutive lessons are merged into `maxBars` buckets keeping their order. A bucket's
+    /// height is the mean of its lessons' bar fill (so the overall shape and the share watched
+    /// survive) and it is outlined blue when any lesson in it is new, so a new lesson is never
+    /// hidden by the merge. Pure and cheap: O(lessons), run once per body.
+    nonisolated static func barLessons(_ lessons: [LessonProgress]) -> [LessonProgress] {
+        guard lessons.count > maxBars else { return lessons }
+        return (0..<maxBars).map { bucket in
+            let slice = lessons[(bucket * lessons.count / maxBars)..<((bucket + 1) * lessons.count / maxBars)]
+            let mean = slice.reduce(0.0) { $0 + $1.barFill } / Double(slice.count)
+            return LessonProgress(watched: mean, isNew: slice.contains { $0.isNew && !$0.isDone })
+        }
+    }
+
     var body: some View {
         let fill = CoursePalette.hues[hueIndex].solid(for: scheme).color
         HStack(alignment: .bottom, spacing: barSpacing) {
-            ForEach(Array(lessons.enumerated()), id: \.offset) { _, lesson in
+            ForEach(Array(Self.barLessons(lessons).enumerated()), id: \.offset) { _, lesson in
                 RoundedRectangle(cornerRadius: barRadius, style: .continuous)
                     .fill(BeepbarStyle.Tokens.fill2.color)
+                    // `.hb{flex:1}`: a bar is as wide as the row leaves it, never as wide as it
+                    // would like to be. A shape's ideal width is 10 pt, and an HStack of many bars
+                    // reported the sum to the panel's grid, which grew its columns past the panel.
+                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
                     .overlay(alignment: .bottom) {
                         GeometryReader { proxy in
                             RoundedRectangle(cornerRadius: barRadius, style: .continuous)
@@ -86,6 +110,7 @@ struct ProgressHistogram: View {
                     }
             }
         }
+        .frame(maxWidth: .infinity)
         .frame(height: height)
         .wipeEntrance(delay: entranceDelay)
         .accessibilityElement(children: .ignore)

@@ -120,7 +120,9 @@ import Testing
         #expect(Self.css.value(".choice.on", "box-shadow") == "0 0 0 2px var(--accent)")
         #expect(OnboardingMetrics.selectedRing == 2)
         #expect(Self.css.value(".obb p", "line-height") == "1.5")
-        #expect(OnboardingMetrics.paragraphSpacing == OnboardingMetrics.paragraph * 0.5)
+        #expect(OnboardingMetrics.paragraphLineHeight == 1.5)
+        // A paragraph line is 19.5 pt as in the browser: natural height plus the CSS extra.
+        #expect(CSSLineHeight.natural(OnboardingMetrics.paragraph) + CSSLineHeight.extra(OnboardingMetrics.paragraph, 1.5) == 19.5)
         #expect(Self.css.value(".obb h1", "letter-spacing") == "-.01em")
         #expect(OnboardingMetrics.titleTracking == -OnboardingMetrics.title * 0.01)
         #expect(Self.css.value(".aura i", "filter") == "blur(70px)")

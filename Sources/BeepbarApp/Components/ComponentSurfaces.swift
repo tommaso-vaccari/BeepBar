@@ -6,11 +6,13 @@ struct ComponentFileIcon: View {
     var fileExtension: String = "pdf"
     var folder = false
     var hueIndex = 1
+    /// A fixed `--c` for the folder instead of a course hue (onboarding's grey `#8e8e93`).
+    var folderBase: RGBA? = nil
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         Group {
             if folder {
-                let hue = CoursePalette.hues[hueIndex].solid(for: scheme)
+                let hue = folderBase ?? CoursePalette.hues[hueIndex].solid(for: scheme)
                 let tint = hue.mixed(scheme == .dark ? 0.75 : 0.7, with: scheme == .dark ? .black(1) : .white(1)).color
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 9, height: 5).offset(y: -3)

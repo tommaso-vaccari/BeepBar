@@ -65,16 +65,42 @@ struct ComponentCourseCover<Actions: View>: View {
 }
 
 /// .logo: reusable brand tile, separate from the installed app's existing asset catalog.
+/// The glyph is the board's own outlined cap (`.logo .ic`, a 24-unit SVG at 44 or 15 pt with a
+/// 1.8-unit stroke), not SF Symbols' filled `graduationcap`, which is larger and solid.
 struct ComponentBrandTile: View {
     var small = false
     var body: some View {
-        Image(systemName: "graduationcap.fill").font(.system(size: small ? 15 : 44))
-            .foregroundStyle(.white).frame(width: small ? ComponentMetrics.brandSmall.width : ComponentMetrics.brand.width, height: small ? ComponentMetrics.brandSmall.height : ComponentMetrics.brand.height)
+        let glyph: CGFloat = small ? ComponentMetrics.brandGlyphSmall : ComponentMetrics.brandGlyph
+        BrandCapGlyph()
+            .stroke(.white, style: StrokeStyle(lineWidth: BrandCapGlyph.stroke * glyph / BrandCapGlyph.viewBox, lineCap: .round, lineJoin: .round))
+            .frame(width: glyph, height: glyph)
+            .frame(width: small ? ComponentMetrics.brandSmall.width : ComponentMetrics.brand.width, height: small ? ComponentMetrics.brandSmall.height : ComponentMetrics.brand.height)
             .background(LinearGradient(stops: [.init(color: ComponentTokens.brand[0].color, location: 0), .init(color: ComponentTokens.brand[1].color, location: 0.52), .init(color: ComponentTokens.brand[2].color, location: 1)], startPoint: .topLeading, endPoint: .bottomTrailing),
                         in: RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius))
             .overlay(alignment: .top) { RoundedRectangle(cornerRadius: small ? ComponentMetrics.brandSmall.radius : ComponentMetrics.brand.radius).strokeBorder(.white.opacity(0.45), lineWidth: 1) }
             .shadow(color: ComponentTokens.brandShadow.color, radius: 8, y: 6)
+            .accessibilityElement()
             .accessibilityLabel(tr("BeepBar", "BeepBar"))
+    }
+}
+
+/// The prototype's cap: `M12 5 21.5 9.5 12 14 2.5 9.5z`, the band
+/// `M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2` and the tassel `M21.5 9.5v5`,
+/// in a 24-unit box scaled to the frame. Stroke it; it has no fill.
+struct BrandCapGlyph: Shape {
+    static let viewBox: CGFloat = 24
+    static let stroke: CGFloat = 1.8
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / Self.viewBox
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        var path = Path()
+        path.move(to: p(12, 5)); path.addLine(to: p(21.5, 9.5)); path.addLine(to: p(12, 14)); path.addLine(to: p(2.5, 9.5)); path.closeSubpath()
+        path.move(to: p(6.5, 11.6)); path.addLine(to: p(6.5, 15.8))
+        path.addCurve(to: p(12, 18), control1: p(8, 17.3), control2: p(9.9, 18))
+        path.addCurve(to: p(17.5, 15.8), control1: p(14.1, 18), control2: p(16, 17.3))
+        path.addLine(to: p(17.5, 11.6))
+        path.move(to: p(21.5, 9.5)); path.addLine(to: p(21.5, 14.5))
+        return path
     }
 }
 

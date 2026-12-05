@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Plain dimensions consumed by the component views. ComponentCSSParityTests compares each
@@ -145,6 +146,9 @@ nonisolated enum ComponentMetrics {
     static let coverMetaGap: CGFloat = 12
     static let brand = ComponentDimensions(width: 72, height: 72, radius: 18)
     static let brandSmall = ComponentDimensions(width: 24, height: 24, radius: 7)
+    /// `.logo.big .ic` / `.logo.sm .ic`: the cap glyph's box.
+    static let brandGlyph: CGFloat = 44
+    static let brandGlyphSmall: CGFloat = 15
     static let quickLook = ComponentDimensions(width: 780, height: 640, radius: 16)
     static let quickHeader = ComponentDimensions(height: 48, horizontal: 10, gap: 6)
     static let quickBody = ComponentDimensions(padding: 12, gap: 12)
@@ -171,5 +175,33 @@ nonisolated enum ComponentInteraction {
     /// Disabled controls never shrink; Reduce Motion suppresses geometric feedback.
     static func scale(pressed: Bool, enabled: Bool, reduceMotion: Bool, amount: CGFloat) -> CGFloat {
         pressed && enabled && !reduceMotion ? amount : 1
+    }
+}
+
+/// CSS `line-height` for SwiftUI text. A browser gives every line `size × multiple` points and
+/// splits the extra space above and below; SwiftUI gives the font's natural height. Without this,
+/// two-line rows and paragraphs come out 2–4 pt shorter than the boards (AppOnboarding1–3, #346).
+nonisolated enum CSSLineHeight {
+    /// `.mac`'s inherited `line-height` for all text that sets none of its own.
+    static let body: CGFloat = 1.35
+
+    /// The height SwiftUI gives one line of the system font at `size` (16 pt at 13 pt).
+    static func natural(_ size: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: size)
+        return ceil(font.ascender - font.descender + font.leading)
+    }
+
+    /// What CSS adds to each line on top of the natural height; never negative.
+    static func extra(_ size: CGFloat, _ multiple: CGFloat) -> CGFloat {
+        max(0, size * multiple - natural(size))
+    }
+}
+
+extension View {
+    /// Lays text out with CSS `line-height: multiple` at font `size`: the extra space goes
+    /// between lines and, halved, above the first and below the last, as a browser does.
+    func cssLineHeight(_ multiple: CGFloat = CSSLineHeight.body, size: CGFloat) -> some View {
+        let extra = CSSLineHeight.extra(size, multiple)
+        return lineSpacing(extra).padding(.vertical, extra / 2)
     }
 }

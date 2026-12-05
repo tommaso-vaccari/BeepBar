@@ -232,7 +232,8 @@ struct LectureFullscreen<Video: View>: View {
     var overlaysNativeVideo = false
     var menuVisibility: (Bool) -> Void = { _ in }
     var nativeControls: (() -> Void)? = nil
-    var pictureInPicture: (() -> Void)? = nil
+    /// Idle auto-hide of the chrome while playing; nil keeps it always visible (the sample board).
+    var visibility: LectureChromeVisibility? = nil
 
     var body: some View {
         GeometryReader { proxy in
@@ -244,42 +245,67 @@ struct LectureFullscreen<Video: View>: View {
                     .padding(.bottom, LectureMetrics.slideBottom)
                     .padding(.horizontal, min(LectureMetrics.slideHorizontal, proxy.size.width * LectureMetrics.gap / LectureMetrics.fullscreenTop))
                     .appearMotion(.zoomIn, duration: 0.42)
-                HStack(spacing: LectureMetrics.gap) {
-                    ComponentVideoChip(title: tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
-                        presentation.perform(.shortcut(.toggleFullScreen))
-                    }
-                    Text(model.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .bold)).lineLimit(1)
-                    Text("\(model.abbreviation) · \(model.date)").font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(LectureMetrics.timeInk.color)
-                    Spacer(minLength: 0)
-                    ComponentVideoChip(title: tr("Attiva/disattiva audio (M)", "Toggle mute (M)"), symbol: "speaker.wave.2") {
-                        presentation.perform(.shortcut(.toggleMute))
-                    }
-                    if let pictureInPicture {
-                        ComponentVideoChip(title: tr("Picture in Picture…", "Picture in Picture…"), symbol: "pip", action: pictureInPicture)
-                    }
-                    if let nativeControls {
-                        ComponentVideoChip(title: tr("Controlli nativi", "Native controls"), symbol: "pip", action: nativeControls)
-                    }
-                    ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"), symbol: "bookmark", action: toggleWatchlist)
-                        .disabled(!canEditWatchlist)
-                }.frame(height: LectureMetrics.fullscreenTop).padding(.horizontal, LectureMetrics.fullscreenHorizontal)
-                    .appearMotion(.fadeIn, delay: 0.12, duration: 0.3)
+                // The real recording fills the screen (letterboxed by AVKit), so the chrome floats
+                // over footage that can be as bright as a slide: soft scrims keep it legible where
+                // the mockup's black frame did that by itself.
+                if overlaysNativeVideo {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: LectureMetrics.fullscreenTop + 36)
+                        Spacer(minLength: 0)
+                        LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: LectureMetrics.fullscreenHeight + LectureMetrics.fullscreenBottom + 48)
+                    }.allowsHitTesting(false).chromeFade(visibility)
+                }
+                topBar.chromeFade(visibility)
                 if let next = model.next {
                     ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next")) { open(next) }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)
                         .appearMotion(.slide(16), delay: 0.28, duration: 0.4)
+                        .chromeFade(visibility)
                 }
                 VStack {
                     Spacer(minLength: 0)
                     LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
                                         done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility)
                         .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
+                        .frame(maxWidth: .infinity)
                         .appearMotion(.rise, delay: 0.1, duration: 0.36)
-                }
+                }.chromeFade(visibility)
             }.foregroundStyle(ComponentTokens.white.color)
                 .appearMotion(.fadeIn, duration: 0.28)
         }
+    }
+
+    /// `.ptop`: exit chip, title and course on the left, the secondary actions on the right.
+    /// Only the watchlist chip has a text label (as in the mockup); mute and the native controls
+    /// are icon buttons, so the row never outgrows a narrow window and the last button is never cut.
+    private var topBar: some View {
+        let muted = presentation.snapshot.muted
+        return HStack(spacing: LectureMetrics.gap) {
+            ComponentVideoChip(title: tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
+                presentation.perform(.shortcut(.toggleFullScreen))
+            }.fixedSize()
+            Text(model.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .bold)).lineLimit(1)
+                .truncationMode(.tail).layoutPriority(-1)
+            Text("\(model.abbreviation) · \(model.date)").font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(LectureMetrics.timeInk.color)
+                .lineLimit(1).fixedSize().layoutPriority(0)
+            Spacer(minLength: 0)
+            HStack(spacing: ComponentMetrics.player.gap) {
+                IconButton(systemImage: muted ? "speaker.slash.fill" : "speaker.wave.2",
+                           label: muted ? tr("Riattiva l'audio (M)", "Unmute (M)") : tr("Silenzia (M)", "Mute (M)")) {
+                    presentation.perform(.shortcut(.toggleMute))
+                }
+                if let nativeControls {
+                    IconButton(systemImage: "pip", label: tr("Picture in Picture e controlli nativi…", "Picture in Picture and native controls…"), action: nativeControls)
+                }
+            }.environment(\.componentVideoControls, true).fixedSize()
+            ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"),
+                               symbol: inWatchlist ? "bookmark.fill" : "bookmark", action: toggleWatchlist)
+                .disabled(!canEditWatchlist).fixedSize()
+        }.frame(height: LectureMetrics.fullscreenTop).padding(.horizontal, LectureMetrics.fullscreenHorizontal)
+            .appearMotion(.fadeIn, delay: 0.12, duration: 0.3)
     }
 }
 
@@ -302,10 +328,13 @@ private struct LectureNativeFullscreen: View {
     let model: LectureModel
     var menuVisibility: (Bool) -> Void
     let player: RecordingPlayerController
+    let visibility: LectureChromeVisibility
     @State private var visible = false
     @State private var presentation: LecturePlayerPresentation
 
-    init(recordings: RecordingsController, model: LectureModel, player: RecordingPlayerController, menuVisibility: @escaping (Bool) -> Void) {
+    init(recordings: RecordingsController, model: LectureModel, player: RecordingPlayerController,
+         visibility: LectureChromeVisibility, menuVisibility: @escaping (Bool) -> Void) {
+        self.visibility = visibility
         self.recordings = recordings
         self.model = model
         self.menuVisibility = menuVisibility
@@ -323,10 +352,12 @@ private struct LectureNativeFullscreen: View {
                               mark: { recordings.setDone(model.recording, !progress.isOn) },
                               toggleWatchlist: { recordings.toggleWatchlist(model.recording, courseName: model.courseName) },
                               open: { recordings.playNextFromLecture($0) }, video: EmptyView(), overlaysNativeVideo: true, menuVisibility: menuVisibility, nativeControls: { player.showNativeFullscreenControls() },
-                              pictureInPicture: { player.showNativeFullscreenControls() })
+                              visibility: visibility)
         }
         .onAppear { visible = true; presentation.start() }
         .onDisappear { visible = false; presentation.stop() }
+        // Pause shows the chrome for good; resuming restarts the idle countdown.
+        .onChange(of: presentation.snapshot.state) { _, _ in visibility.poke() }
         .onReceive(recordings.objectWillChange) { _ in
             Task { @MainActor in
                 guard visible else { return }
@@ -336,15 +367,94 @@ private struct LectureNativeFullscreen: View {
     }
 }
 
+/// Idle auto-hide of the fullscreen chrome (mockup: the bar and the top row leave the video alone
+/// while it plays). Shown by any pointer or key activity; hidden after `delay` without activity
+/// only while the lecture is playing, no menu is open and the pointer is not over a control.
+/// One cancellable sleeping task, so nothing runs while the chrome is hidden or the player paused.
+@MainActor final class LectureChromeVisibility: ObservableObject {
+    @Published private(set) var visible = true
+    static let delay: Duration = .seconds(3)
+    var menuOpen = false { didSet { if !menuOpen { poke() } } }
+    /// Playing and nothing else needs the chrome; set by the owner from the presentation state.
+    var canHide: () -> Bool = { false }
+    var pointerOverControls: () -> Bool = { false }
+    /// Pushes the state to the AppKit overlay, whose hit test must let everything through while hidden.
+    var onChange: (Bool) -> Void = { _ in }
+    private var task: Task<Void, Never>?
+
+    /// Activity: show, and restart the idle countdown when hiding is possible.
+    func poke() {
+        task?.cancel()
+        set(true)
+        guard canHide(), !menuOpen else { return }
+        task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.delay)
+            guard !Task.isCancelled, let self else { return }
+            if self.canHide(), !self.menuOpen, !self.pointerOverControls() {
+                self.set(false)
+                NSCursor.setHiddenUntilMouseMoves(true)
+            } else { self.poke() }
+        }
+    }
+
+    func stop() { task?.cancel(); task = nil; set(true) }
+
+    private func set(_ value: Bool) {
+        guard visible != value else { return }
+        visible = value
+        onChange(value)
+    }
+}
+
+private struct ChromeFade: ViewModifier {
+    @ObservedObject var visibility: LectureChromeVisibility
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.opacity(visibility.visible ? 1 : 0).allowsHitTesting(visibility.visible)
+            .animation(reduceMotion ? nil : .easeOut(duration: visibility.visible ? 0.2 : 0.35), value: visibility.visible)
+    }
+}
+
+extension View {
+    @ViewBuilder func chromeFade(_ visibility: LectureChromeVisibility?) -> some View {
+        if let visibility { modifier(ChromeFade(visibility: visibility)) } else { self }
+    }
+}
+
 /// Transparent outside the board's controls, so AVKit still receives pointer input. The window
 /// intercepts its existing key, pinch and pan events before hit testing, as it always did.
 final class LectureFullscreenOverlay: NSHostingView<AnyView> {
     nonisolated(unsafe) var menuOpen = false
+    /// Mirrors `chrome.visible` for the hit test: a hidden bar must not swallow clicks meant for the video.
+    nonisolated(unsafe) var chromeHidden = false
+    let chrome = LectureChromeVisibility()
     nonisolated override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !chromeHidden else { return nil }
         let local = convert(point, from: superview)
         let top = isFlipped ? local.y : bounds.height - local.y
         guard Self.containsControl(x: local.x, top: top, width: bounds.width, height: bounds.height, menuOpen: menuOpen) else { return nil }
         return super.hitTest(point)
+    }
+
+    /// Wires the idle timer to the player window's activity and the presentation's state.
+    /// Called on the main actor right after the overlay is added to the video view.
+    @MainActor func startAutoHide(isPlaying: @escaping @MainActor () -> Bool, window: RecordingPlayerWindow?) {
+        chrome.onChange = { [weak self] visible in self?.chromeHidden = !visible }
+        chrome.canHide = isPlaying
+        chrome.pointerOverControls = { [weak self] in
+            guard let self, let window = self.window else { return false }
+            let local = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let top = self.isFlipped ? local.y : self.bounds.height - local.y
+            return Self.containsControl(x: local.x, top: top, width: self.bounds.width, height: self.bounds.height, menuOpen: self.menuOpen)
+        }
+        window?.acceptsMouseMovedEvents = true
+        window?.activityHandler = { [weak chrome] in chrome?.poke() }
+        chrome.poke()
+    }
+
+    @MainActor func stopAutoHide(window: RecordingPlayerWindow?) {
+        window?.activityHandler = nil
+        chrome.stop()
     }
 
     nonisolated static func containsControl(x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat, menuOpen: Bool = false) -> Bool {
@@ -364,8 +474,8 @@ extension RecordingPlayerController {
             guard let self, let recordings else { return NSView() }
             self.installLectureStudyCommands(recordings: recordings, model: model)
             let overlay = LectureFullscreenOverlay(rootView: AnyView(EmptyView()))
-            overlay.rootView = AnyView(LectureNativeFullscreen(recordings: recordings, model: model, player: self,
-                menuVisibility: { [weak overlay] in overlay?.menuOpen = $0 }))
+            overlay.rootView = AnyView(LectureNativeFullscreen(recordings: recordings, model: model, player: self, visibility: overlay.chrome,
+                menuVisibility: { [weak overlay] in overlay?.menuOpen = $0; overlay?.chrome.menuOpen = $0 }))
             return overlay
         }
         updateLectureFullscreenOverlay()
@@ -375,6 +485,7 @@ extension RecordingPlayerController {
     /// macOS AVPlayerView has no public start-PiP API; the dedicated PiP chip exposes that
     /// system control directly rather than using an undocumented selector. Reentry restores chrome.
     func showNativeFullscreenControls() {
+        (lectureFullscreenOverlay as? LectureFullscreenOverlay)?.stopAutoHide(window: window as? RecordingPlayerWindow)
         lectureFullscreenOverlay?.removeFromSuperview()
         lectureFullscreenOverlay = nil
         if let style = lectureNativeControlsStyle, let view = playerView,
@@ -421,9 +532,21 @@ extension RecordingPlayerController {
         }
     }
 
-    private func updateLectureFullscreenOverlay() {
+#if DEBUG
+    /// Harness only (`--lecture-fullscreen-sim`): the fullscreen chrome in an ordinary window, so a
+    /// screenshot never takes the Mac's display into a full-screen Space.
+    func simulateLectureFullscreenForPreview() {
+        presentNativeVideo(keepingNativeControls: false)
+        window?.setContentSize(NSSize(width: 1440, height: 900))
+        window?.center()
+        updateLectureFullscreenOverlay(simulated: true)
+        fputs("lecture-fullscreen-window \(window?.windowNumber ?? 0)\n", stderr)
+    }
+#endif
+
+    private func updateLectureFullscreenOverlay(simulated: Bool = false) {
         showNativeFullscreenControls()
-        guard window?.styleMask.contains(.fullScreen) == true, let view = playerView,
+        guard simulated || window?.styleMask.contains(.fullScreen) == true, let view = playerView,
               let overlay = makeLectureFullscreenOverlay?() else { return }
         // AVKit uses a floating fullscreen panel even with inline style. Hide it only
         // for the lifetime of our chrome, and restore the exact style on every removal.
@@ -435,5 +558,7 @@ extension RecordingPlayerController {
         overlay.autoresizingMask = [.width, .height]
         view.addSubview(overlay)
         lectureFullscreenOverlay = overlay
+        (overlay as? LectureFullscreenOverlay)?.startAutoHide(isPlaying: { [weak self] in self?.isPlaying == true },
+                                                              window: window as? RecordingPlayerWindow)
     }
 }

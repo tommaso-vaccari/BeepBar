@@ -121,13 +121,23 @@ struct LectureSampleView: View {
                         progress: values.row(for: model.recording), inWatchlist: bookmarked, canEditWatchlist: true,
                         mark: { mark(model.recording) }, toggleWatchlist: { bookmarked.toggle() }, open: { _ in },
                         video: EmptyView(), overlaysNativeVideo: true,
-                        menuVisibility: { [weak overlay] in overlay?.menuOpen = $0 },
-                        nativeControls: { localPlayer.showNativeFullscreenControls() }))
+                        menuVisibility: { [weak overlay] in overlay?.menuOpen = $0; overlay?.chrome.menuOpen = $0 },
+                        nativeControls: { localPlayer.showNativeFullscreenControls() }, visibility: overlay.chrome))
                     return overlay
                 }
                 localPlayer.play(URL(fileURLWithPath: String(argument.dropFirst("--lecture-video=".count))),
                     title: model.title, cookies: [], startAt: nil, recordingID: model.recording.id, metadata: nil)
                 player.start()
+                if ProcessInfo.processInfo.arguments.contains("--lecture-fullscreen-sim") {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        localPlayer.simulateLectureFullscreenForPreview()
+                        if ProcessInfo.processInfo.arguments.contains("--lecture-fullscreen-sim-close") {
+                            try? await Task.sleep(for: .seconds(2))
+                            localPlayer.window?.close()
+                        }
+                    }
+                }
             }
             progress.setEntries([:], for: LectureSample.lessons.map(RecordingsStudyState.identity))
             progress.setLive(0.62, for: RecordingsStudyState.identity(model.recording))

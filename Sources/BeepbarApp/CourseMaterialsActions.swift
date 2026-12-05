@@ -267,13 +267,22 @@ actor CourseMaterialsRepository {
                 let folder = try RelativePath(scope.localFolder)
                 let prefix = folder.value + "/"
                 let entries = try await store.regularFiles(under: folder)
-                let tracked = Dictionary(baselines.values.filter { $0.relativePath.value.hasPrefix(prefix) }.map {
-                    ($0.relativePath, $0.remoteID)
-                }, uniquingKeysWith: { first, _ in first })
-                var files = entries.map { entry in
-                    CourseMaterialsFile(id: tracked[entry.path] ?? "local:" + entry.path.value,
-                        path: String(entry.path.value.dropFirst(prefix.count)), modified: .distantPast,
-                        bytes: entry.size, state: tracked[entry.path] == nil ? .personal : .synced,
+                // Match on PathKey (normalization- and case-insensitive, like the volume itself) and also on the
+                // course id: a baseline recorded as «Lectures/a.pdf» while the disk (or the scope's folder) spells
+                // it «lectures/a.pdf» used to look untracked, so every synced file showed «Yours». Read-only.
+                let folderKey = PathKey.of(folder.value) + "/"
+                var tracked: [String: String] = [:]
+                for baseline in baselines.values {
+                    let key = PathKey.of(baseline.relativePath.value)
+                    guard key.hasPrefix(folderKey) || baseline.courseID == scope.courseID else { continue }
+                    if tracked[key] == nil { tracked[key] = baseline.remoteID }
+                }
+                var files = entries.map { entry -> CourseMaterialsFile in
+                    let remoteID = tracked[PathKey.of(entry.path.value)]
+                    return CourseMaterialsFile(id: remoteID ?? "local:" + entry.path.value,
+                        path: String(entry.path.value.dropFirst(prefix.count)),
+                        modified: entry.modified.map { Date(timeIntervalSince1970: Double($0) / 1_000_000_000) } ?? .distantPast,
+                        bytes: entry.size, state: remoteID == nil ? .personal : .synced,
                         rootPath: entry.path, identity: entry.identity)
                 }
                 files += exclusions.filter {

@@ -1006,7 +1006,7 @@ struct ShellSyncLine: View {
     var body: some View {
         HStack(spacing: 5) {
             switch presentation.tone {
-            case .syncing: ProgressView().controlSize(.mini)
+            case .syncing: ComponentSpinner(size: 10)
             case .ok: StatusDot(token: BeepbarStyle.Tokens.ok)
             case .warning: StatusDot(token: BeepbarStyle.Tokens.warn)
             case .muted: StatusDot(token: BeepbarStyle.Tokens.tertiary)

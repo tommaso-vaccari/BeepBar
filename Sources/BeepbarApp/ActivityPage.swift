@@ -119,17 +119,15 @@ struct ActivityPage: View {
         // only one (`PageActionBar`, issue #337).
         .pageActions {
             if authentication.lastSyncSummary?.hasDetail == true {
-                Picker(tr("Filtro", "Filter"), selection: $filter) {
-                    ForEach(ActivityFilter.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+                ComponentSegment(items: ActivityFilter.allCases.map { .init(id: "\($0)", title: $0.title) },
+                                 selection: Binding(get: { "\(filter)" }, set: { id in if let v = ActivityFilter.allCases.first(where: { "\($0)" == id }) { filter = v } }))
+                    .fixedSize()
             }
             Button { authentication.refreshConflicts() } label: {
                 Label(tr("Aggiorna file da risolvere", "Refresh files to resolve"), systemImage: "arrow.clockwise")
                     .labelStyle(.iconOnly)
             }
+            .buttonStyle(BeepbarButtonStyle())
             .help(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
         }
     }

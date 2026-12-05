@@ -62,6 +62,18 @@ import BeepbarCore
         arguments.first { $0.hasPrefix("--\(name)=") }.map { String($0.dropFirst(name.count + 3)) }
     }
 
+    /// Scrolls the leftmost scroll view (the sidebar's list) by `offset` points.
+    private static func scrollSidebar(in window: NSWindow, by offset: CGFloat) {
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+        }
+        guard let root = window.contentView,
+              let list = scrollViews(root).min(by: { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }) else { return }
+        let clip = list.contentView
+        clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y + offset))
+        list.reflectScrolledClipView(clip)
+    }
+
     /// `--unsync` or `--unsync=<id>`: the course whose «Non sincronizzare più» alert opens (NMPDE, 104, by default).
     private static var unsyncID: Int64? {
         if let id = value("unsync").flatMap(Int64.init) { return id }
@@ -133,6 +145,9 @@ import BeepbarCore
                 fputs("shell-preview-minimum \(Int(window.contentMinSize.width))x\(Int(window.contentMinSize.height)) frame \(Int(window.frame.width))x\(Int(window.frame.height))\n", stderr)
                 fputs("shell-preview-window \(window.windowNumber)\n", stderr)
                 if let point = value("context-menu-at") { openContextMenu(in: window, at: point) }
+                // `--sidebar-scroll=N` (with a short `--height=`): scrolls the sidebar's list N pt,
+                // to check that its rows clip below the traffic-light strip.
+                if let offset = value("sidebar-scroll").flatMap(Double.init) { scrollSidebar(in: window, by: offset) }
             }
         }
         return true

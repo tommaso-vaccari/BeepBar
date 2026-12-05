@@ -208,9 +208,12 @@ struct LectureFullscreen<Video: View>: View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 if !overlaysNativeVideo { LectureMetrics.fullscreenBackground.color }
+                // `.pfull`: fade .28 s; `.slide` zoomin .42 s; `.ptop` fade .3 s after .12 s; `.vctl` rise .36 s after .1 s;
+                // `.nxt` nxtin .4 s after .28 s (all `--ease`). Played once, when the fullscreen chrome appears.
                 video.padding(.top, LectureMetrics.slideTop)
                     .padding(.bottom, LectureMetrics.slideBottom)
                     .padding(.horizontal, min(LectureMetrics.slideHorizontal, proxy.size.width * LectureMetrics.gap / LectureMetrics.fullscreenTop))
+                    .appearMotion(.zoomIn, duration: 0.42)
                 HStack(spacing: LectureMetrics.gap) {
                     ComponentVideoChip(title: tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
                         presentation.perform(.shortcut(.toggleFullScreen))
@@ -230,18 +233,22 @@ struct LectureFullscreen<Video: View>: View {
                     ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"), symbol: "bookmark", action: toggleWatchlist)
                         .disabled(!canEditWatchlist)
                 }.frame(height: LectureMetrics.fullscreenTop).padding(.horizontal, LectureMetrics.fullscreenHorizontal)
+                    .appearMotion(.fadeIn, delay: 0.12, duration: 0.3)
                 if let next = model.next {
                     ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next")) { open(next) }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)
+                        .appearMotion(.slide(16), delay: 0.28, duration: 0.4)
                 }
                 VStack {
                     Spacer(minLength: 0)
                     LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
                                         done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility)
                         .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
+                        .appearMotion(.rise, delay: 0.1, duration: 0.36)
                 }
             }.foregroundStyle(ComponentTokens.white.color)
+                .appearMotion(.fadeIn, duration: 0.28)
         }
     }
 }

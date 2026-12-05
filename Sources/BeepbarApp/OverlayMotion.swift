@@ -274,7 +274,7 @@ extension View {
 /// `--i` stagger): `fadeUp` (`fade-up` .26-.3 s ease, 6 pt), `fadeIn` (.26 s ease-out), `flyIn`
 /// (`fly-in` .42 s ease from -56 pt, full opacity at 60 %), `slide` (`obin`/`step-in`, from `dx`).
 struct AppearMotion: ViewModifier {
-    enum Style { case fadeUp, rise, fadeIn, flyIn, slide(CGFloat) }
+    enum Style { case fadeUp, rise, fadeIn, flyIn, slide(CGFloat), zoomIn }
     let style: Style
     var delay: Double = 0
     var duration: Double = 0.26
@@ -285,6 +285,7 @@ struct AppearMotion: ViewModifier {
         let from = pose
         content
             .opacity(entered || reduceMotion ? 1 : (flies ? 0 : from.opacity))
+            .scaleEffect(entered || reduceMotion || !zooms ? 1 : 0.94)
             .offset(x: entered || reduceMotion ? 0 : from.dx, y: entered || reduceMotion ? 0 : from.dy)
             .onAppear {
                 guard !reduceMotion else { return }
@@ -293,6 +294,8 @@ struct AppearMotion: ViewModifier {
     }
 
     private var flies: Bool { if case .flyIn = style { return true } else { return false } }
+    /// `zoomin`: from scale .94 (the fullscreen slide).
+    private var zooms: Bool { if case .zoomIn = style { return true } else { return false } }
 
     private var pose: (opacity: Double, dx: CGFloat, dy: CGFloat) {
         switch style {
@@ -301,6 +304,7 @@ struct AppearMotion: ViewModifier {
         case .fadeIn: (0, 0, 0)
         case .flyIn: (0, -56, 0)
         case .slide(let dx): (0, dx, 0)
+        case .zoomIn: (0, 0, 0)
         }
     }
 

@@ -512,7 +512,7 @@ private struct WatchlistLiveScreen: View {
                                                                 canToggleLinkedBookmark: toggleableLinkedIDs.contains(bookmark.recording.id)),
                     perform: { perform($0, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: false) })
                 if openLecture != nil {
-                    items.insert(RecordingMenuItems.playInWindow(enabled: canPlay) { recordings.play(bookmark.recording) }, at: 0)
+                    items.insert(RecordingMenuItems.playInWindow(enabled: canPlay) { recordings.playInSeparateWindow(bookmark.recording) }, at: 0)
                 }
                 return items
             })

@@ -349,7 +349,7 @@ struct CourseLessonsScreen<Materials: View>: View {
                                         if item == .deleteLesson { deleting = source.recording(row.id) } else { source.perform(item, row.id) }
                                     })
                                     if sampleSource == nil, openLecture != nil {
-                                        items.insert(RecordingMenuItems.playInWindow(enabled: row.playEnabled) { source.play(row.id) }, at: 0)
+                                        items.insert(RecordingMenuItems.playInWindow(enabled: row.playEnabled) { if let recording = source.recording(row.id) { recordings.playInSeparateWindow(recording) } }, at: 0)
                                     }
                                     return items
                                 }

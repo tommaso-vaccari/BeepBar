@@ -240,17 +240,47 @@ struct ComponentPopupMenu<Value: Hashable>: View {
     let label: String
     let options: [Option]
     @Binding var selection: Value
+    @State private var open = false
     var body: some View {
-        Menu {
-            ForEach(options) { option in
-                Button { selection = option.value } label: {
-                    if option.value == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
-                }
-            }
-        } label: {
+        Button { open.toggle() } label: {
             ComponentPopupLabel(title: options.first { $0.value == selection }?.title ?? "")
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        }.buttonStyle(ComponentPressStyle()).fixedSize()
             .componentFocus(ComponentMetrics.popup.radius).accessibilityLabel(label)
+            .popover(isPresented: $open) {
+                ComponentMenu(items: options.map { option in
+                    ComponentMenu.Item(id: "\(option.value)", title: option.title, checked: option.value == selection,
+                                       action: { selection = option.value })
+                }, dismiss: { open = false })
+            }
+    }
+}
+
+/// The look of `.fld` / `.ren` for a plain TextField living inside a larger composition
+/// (rename rows, sheets): replaces `.roundedBorder`, which is a native control the mockup lacks.
+private struct ComponentFieldChrome: ViewModifier {
+    var renaming = false
+    var fillsWidth = false
+    @FocusState private var focused: Bool
+    func body(content: Content) -> some View {
+        let radius: CGFloat = renaming ? 6 : ComponentMetrics.field.radius
+        content.textFieldStyle(.plain)
+            .font(.system(size: 13)).foregroundStyle(BeepbarStyle.Tokens.label.color)
+            .padding(.horizontal, renaming ? 8 : ComponentMetrics.field.horizontal)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
+            .frame(height: renaming ? 24 : ComponentMetrics.field.height)
+            .background((renaming ? BeepbarStyle.Tokens.surface2 : BeepbarStyle.Tokens.field).color,
+                        in: RoundedRectangle(cornerRadius: radius))
+            .hairlineRing(cornerRadius: radius)
+            .focused($focused)
+            .overlay(RoundedRectangle(cornerRadius: radius)
+                .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: focused || renaming ? 3 : 0).padding(-1.5).allowsHitTesting(false))
+    }
+}
+
+extension View {
+    /// Apply to a `TextField` to give it the mockup's `.fld` (or `.ren`) look.
+    func componentFieldStyle(renaming: Bool = false, fillsWidth: Bool = false) -> some View {
+        modifier(ComponentFieldChrome(renaming: renaming, fillsWidth: fillsWidth))
     }
 }
 
@@ -260,20 +290,52 @@ struct ComponentField: View {
     @Binding var text: String
     var renaming = false
     var fillsWidth = false
-    @FocusState private var focused: Bool
     var body: some View {
-        TextField(label, text: $text).textFieldStyle(.plain)
+        TextField(label, text: $text)
             .accessibilityIdentifier("component-field-input")
-            .font(.system(size: 13)).foregroundStyle(BeepbarStyle.Tokens.label.color)
-            .padding(.horizontal, renaming ? 8 : ComponentMetrics.field.horizontal)
-            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
-            .frame(height: renaming ? 24 : ComponentMetrics.field.height)
-            .background((renaming ? BeepbarStyle.Tokens.surface2 : BeepbarStyle.Tokens.field).color,
-                        in: RoundedRectangle(cornerRadius: renaming ? 6 : ComponentMetrics.field.radius))
-            .hairlineRing(cornerRadius: renaming ? 6 : ComponentMetrics.field.radius)
-            .focused($focused)
-            .overlay(RoundedRectangle(cornerRadius: renaming ? 6 : ComponentMetrics.field.radius)
-                .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: focused || renaming ? 3 : 0).padding(-1.5))
+            .componentFieldStyle(renaming: renaming, fillsWidth: fillsWidth)
+    }
+}
+
+/// The busy ring (`.tb-sync`): a 1.6 pt ring with a gap on the right, turning once a second.
+/// Replaces the native `ProgressView` spinner. It only animates while it is on screen, and holds
+/// still under Reduce Motion, so nothing runs at rest.
+struct ComponentSpinner: View {
+    var size: CGFloat = 12
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+    var body: some View {
+        Circle().trim(from: 0, to: 0.75)
+            .stroke(style: StrokeStyle(lineWidth: max(1.6, size / 8), lineCap: .butt))
+            .rotationEffect(.degrees(turning ? 360 : 0))
+            .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            .frame(width: size, height: size)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { turning = true }
+            }
+            .accessibilityLabel(tr("Caricamento", "Loading"))
+    }
+}
+
+/// `.lnk` as a button style, for links that sit inside a native `Button` label (a chevron next
+/// to the title): medium 13 pt in the "new" ink, underlined only while hovered.
+struct ComponentLinkStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ComponentLinkBody(configuration: configuration)
+    }
+}
+
+private struct ComponentLinkBody: View {
+    let configuration: ButtonStyleConfiguration
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        configuration.label.font(.system(size: 13, weight: .medium))
+            .foregroundStyle(BeepbarStyle.Tokens.newInk.color)
+            .underline(hovering).opacity(enabled ? 1 : ComponentInteraction.disabledOpacity)
+            .onHover { hovering = $0 }
+            .componentFocus(2)
     }
 }
 

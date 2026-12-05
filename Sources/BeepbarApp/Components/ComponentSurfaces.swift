@@ -335,3 +335,49 @@ extension View {
         modifier(ComponentGlass(radius: radius, menu: menu, tintOverride: tint))
     }
 }
+
+/// A trigger that opens the mockup's `.dd` menu (`ComponentMenu`) instead of a native `Menu`
+/// (NSMenu chrome, system font and blue highlight differ from the mockup). Items are built when
+/// the menu opens, so a closed trigger costs nothing. Right-click context menus stay native.
+struct ComponentMenuButton<Label: View>: View {
+    let accessibilityLabel: String
+    let items: () -> [ComponentMenu.Item]
+    @ViewBuilder let label: () -> Label
+    var buttonStyle: BeepbarButtonStyle? = nil
+    @State private var open = false
+    var body: some View {
+        Group {
+            if let buttonStyle {
+                Button { open.toggle() } label: { label() }.buttonStyle(buttonStyle)
+            } else {
+                Button { open.toggle() } label: { label() }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.icon.radius)
+            }
+        }
+        .popover(isPresented: $open) { ComponentMenu(items: items(), dismiss: { open = false }) }
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+extension ComponentMenuButton where Label == AnyView {
+    /// A `.btn` trigger with an optional leading glyph.
+    static func pill(title: String, systemImage: String? = nil, kind: BeepbarButtonStyle.Kind = .regular,
+                     items: @escaping () -> [ComponentMenu.Item]) -> ComponentMenuButton<AnyView> {
+        ComponentMenuButton<AnyView>(accessibilityLabel: title, items: items, label: {
+            AnyView(HStack(spacing: ComponentMetrics.button.gap) {
+                if let systemImage { Image(systemName: systemImage).frame(width: 14, height: 14) }
+                Text(title)
+            })
+        }, buttonStyle: BeepbarButtonStyle(kind: kind))
+    }
+
+    /// A round `.icb` trigger (28 pt); `busy` swaps the glyph for the spinner.
+    static func icon(systemImage: String, label: String, busy: Bool = false,
+                     items: @escaping () -> [ComponentMenu.Item]) -> ComponentMenuButton<AnyView> {
+        ComponentMenuButton<AnyView>(accessibilityLabel: label, items: items, label: {
+            AnyView(ZStack {
+                if busy { ComponentSpinner() } else { Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)) }
+            }.frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color))
+        })
+    }
+}

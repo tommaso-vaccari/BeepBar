@@ -317,21 +317,15 @@ struct SettingsScreen: View {
             }
             ComponentFormRow(title: tr("File esclusi", "Excluded files"),
                              subtitle: settingsCourseID == nil ? tr("Sincronizza prima un corso per consultarne i file esclusi.", "Sync a course first to view its excluded files.") : tr("File spostati nel Cestino: non vengono più scaricati.", "Files moved to the Trash are no longer downloaded.")) {
-                Menu {
-                    ForEach(settingsCourses, id: \.id) { course in
-                        Button(course.displayName) { openCourseFromSettings(course.id, excluded: true) }
-                    }
-                } label: { Text(tr("Mostra…", "Show…")) }
-                    .disabled(settingsCourseID == nil)
+                ComponentMenuButton.pill(title: tr("Mostra…", "Show…"), items: {
+                    settingsCourses.map { course in ComponentMenu.Item(id: "\(course.id)", title: course.displayName, action: { openCourseFromSettings(course.id, excluded: true) }) }
+                }).disabled(settingsCourseID == nil)
             }
             ComponentFormRow(title: tr("Organizzazione delle cartelle", "Folder organization"),
                              subtitle: organizeActionBlock ?? tr("Scegli il corso di cui organizzare le cartelle.", "Choose the course whose folders to organize.")) {
-                Menu {
-                    ForEach(settingsCourses, id: \.id) { course in
-                        Button(course.displayName) { openCourseFromSettings(course.id, excluded: false) }
-                    }
-                } label: { Text(tr("Organizza…", "Organize…")) }
-                    .disabled(organizeActionBlock != nil)
+                ComponentMenuButton.pill(title: tr("Organizza…", "Organize…"), items: {
+                    settingsCourses.map { course in ComponentMenu.Item(id: "\(course.id)", title: course.displayName, action: { openCourseFromSettings(course.id, excluded: false) }) }
+                }).disabled(organizeActionBlock != nil)
             }
         }
     }
@@ -452,7 +446,7 @@ struct SettingsScreen: View {
         return ComponentFormRow(title: authentication.hasStoredCredential ? name : authentication.selectedSite.displayName,
                                 subtitle: accountActionBlock ?? subtitle, first: first, dot: dot,
                                 leading: { ComponentAvatar(initials: authentication.hasStoredCredential ? AccountPresentation.initials(name) : "?") }) {
-            if busy { ProgressView().controlSize(.small) }
+            if busy { ComponentSpinner() }
             button(tr("Verifica", "Verify")) { authentication.validateConnection() }
                 .disabled(!authentication.hasStoredCredential || busy || authentication.organizeMoveInProgress)
                 .accessibilityIdentifier(SettingsFeature.verify.rawValue)
@@ -671,7 +665,7 @@ private struct AccountPolimiSettings: View {
         switch recordings.access {
         case .signingIn:
             ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"), subtitle: tr("Accesso al Politecnico in corso…", "Signing in to Polimi…"), first: true) {
-                ProgressView().controlSize(.small)
+                ComponentSpinner()
             }.accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
         case .needsSignIn(let problem):
             ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"),

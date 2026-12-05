@@ -63,7 +63,7 @@ struct CourseLessonRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if model.isOpening { ProgressView().controlSize(.small) }
+            if model.isOpening { ComponentSpinner() }
             if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex) }
             Text(model.meta)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()

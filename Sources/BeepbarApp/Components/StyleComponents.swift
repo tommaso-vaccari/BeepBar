@@ -401,6 +401,11 @@ struct IconButton: View {
     let label: String
     var isOn = false
     var role: Role = .normal
+    /// The new glyph appears with `swap` (.26 s spring from scale .5, blurred) when `systemImage`
+    /// changes: the player's play/pause button.
+    var swapsSymbol = false
+    /// Degrees the glyph turns while pressed (`.vctl .icb[aria-label^="Indietro di 10"]:active .ic`).
+    var pressRotation: Double = 0
     let action: () -> Void
     enum Role { case normal, destructive }
     @Environment(\.componentVideoControls) private var video
@@ -410,11 +415,14 @@ struct IconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                .id(swapsSymbol ? systemImage : "")
+                .transition(swapsSymbol ? .asymmetric(insertion: .modifier(active: SwapPose(active: true), identity: SwapPose(active: false)), removal: .identity) : .identity)
+                .animation(swapsSymbol ? OverlayCurve.spring(0.26) : nil, value: systemImage)
                 .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .foregroundStyle(foreground)
                 .background(background, in: Circle())
         }
-        .buttonStyle(ComponentPressStyle(scale: ComponentInteraction.iconScale))
+        .buttonStyle(IconPressStyle(scale: ComponentInteraction.iconScale, rotation: pressRotation))
         .componentFocus(ComponentMetrics.icon.radius)
         .onHover { hovering = $0 }
         .animation(BeepbarStyle.Motion.hover, value: hovering)
@@ -432,6 +440,30 @@ struct IconButton: View {
         guard hovering else { return .clear }
         if video { return ComponentTokens.videoIconHover.color }
         return (role == .destructive ? BeepbarStyle.Tokens.badBackground : BeepbarStyle.Tokens.fill2).color
+    }
+}
+
+/// `swap`: opacity 0, scale .5 and a 2 pt blur at the start.
+private struct SwapPose: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        content.opacity(active ? 0 : 1).scaleEffect(active ? 0.5 : 1).blur(radius: active ? 2 : 0)
+    }
+}
+
+/// Press feedback of `IconButton`: the shared scale (see `ComponentPressStyle`) plus an optional
+/// turn of the glyph, quick on press (.1 s) and sprung back on release (.35 s).
+private struct IconPressStyle: ButtonStyle {
+    var scale: CGFloat
+    var rotation: Double
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && enabled && !reduceMotion
+        configuration.label
+            .rotationEffect(.degrees(pressed ? rotation : 0))
+            .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
+            .animation(configuration.isPressed ? .easeOut(duration: 0.08) : OverlayCurve.spring(0.32), value: configuration.isPressed)
     }
 }
 

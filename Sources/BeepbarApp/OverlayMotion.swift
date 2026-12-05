@@ -223,13 +223,16 @@ extension View {
 /// as in the mockup (menus have no out keyframes).
 struct MenuEntrance: ViewModifier {
     var anchor: UnitPoint = .topLeading
+    /// `.dd` starts at scale .96, 3 pt up; `.vpop` at .94, 6 pt down.
+    var scale: CGFloat = 0.96
+    var dy: CGFloat = -3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
     func body(content: Content) -> some View {
         content
             .opacity(entered ? 1 : 0)
-            .scaleEffect(reduceMotion || entered ? 1 : 0.96, anchor: anchor)
-            .offset(y: reduceMotion || entered ? 0 : -3)
+            .scaleEffect(reduceMotion || entered ? 1 : scale, anchor: anchor)
+            .offset(y: reduceMotion || entered ? 0 : dy)
             .onAppear { withAnimation(OverlayCurve.ease(reduceMotion ? 0.12 : 0.18)) { entered = true } }
     }
 }

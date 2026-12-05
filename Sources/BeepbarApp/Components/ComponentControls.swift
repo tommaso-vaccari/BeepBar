@@ -58,6 +58,8 @@ struct ComponentPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
+            // `:active { transition: scale .08s ease-out }`, released with `scale .32s var(--spring)`.
+            .animation(configuration.isPressed ? .easeOut(duration: 0.08) : OverlayCurve.spring(0.32), value: configuration.isPressed)
     }
 }
 

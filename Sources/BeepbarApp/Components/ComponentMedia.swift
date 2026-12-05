@@ -46,18 +46,42 @@ struct ComponentVideoChip: View {
     let title: String
     var symbol: String? = nil
     var done = false
+    /// A changed title ticks in (`.vlab`: .26 s ease, 6 pt up and a 2 pt blur): speed and audio.
+    var ticks = false
     var action: () -> Void = {}
     @State private var hovering = false
+    @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.videoChip.gap) {
                 if let symbol { Image(systemName: symbol).frame(width: 14, height: 14) }
                 Text(title)
+                    .id(ticks ? title : "")
+                    .transition(ticks ? .asymmetric(insertion: .modifier(active: TickPose(active: true), identity: TickPose(active: false)), removal: .identity) : .identity)
+                    .animation(ticks ? OverlayCurve.ease(0.26) : nil, value: title)
             }.font(.system(size: ComponentMetrics.videoChip.font, weight: .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, ComponentMetrics.videoChip.horizontal).frame(height: ComponentMetrics.videoChip.height)
                 .background((done ? ComponentTokens.videoDone : hovering ? ComponentTokens.videoChipHover : ComponentTokens.videoChip).color, in: Capsule())
         }.buttonStyle(ComponentPressStyle(scale: 0.9)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.videoChip.radius)
+            // `.vchip.donechip.just`: `donepulse` (.42 s spring, 6 % at 40 %) when the lesson becomes done.
+            .scaleEffect(pulse ? 1.06 : 1)
+            .onChange(of: done) { _, now in
+                guard now, !reduceMotion else { return }
+                withAnimation(OverlayCurve.spring(0.17)) { pulse = true }
+                withAnimation(OverlayCurve.spring(0.25).delay(0.17)) { pulse = false }
+            }
+            .animation(.easeOut(duration: 0.2), value: done)
+            .animation(.easeOut(duration: 0.2), value: hovering)
             .accessibilityAddTraits(done ? .isSelected : [])
+    }
+}
+
+/// `tick0..2`: opacity 0, 6 pt down and a 2 pt blur at the start.
+private struct TickPose: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        content.opacity(active ? 0 : 1).offset(y: active ? 6 : 0).blur(radius: active ? 2 : 0)
     }
 }
 
@@ -116,6 +140,8 @@ struct ComponentScrubber: View {
     @Binding var fraction: Double
     var hueIndex = 1
     @State private var hovering = false
+    @State private var dragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         GeometryReader { proxy in
             let x = proxy.size.width * min(1, max(0, fraction))
@@ -125,7 +151,13 @@ struct ComponentScrubber: View {
                 Circle().fill(.white).frame(width: 14, height: 14).shadow(color: .black.opacity(0.4), radius: 4, y: 1)
                     .scaleEffect(hovering ? 1.15 : 1).offset(x: x - 7)
             }.frame(height: ComponentMetrics.scrubber.height).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { fraction = min(1, max(0, $0.location.x / max(1, proxy.size.width))) })
+                // `.scrub i/b` grow .18 s ease; `.scrub b` and the thumb follow the position in .5 s ease
+                // (not while it is dragged, which must stay under the pointer); the thumb scales on a spring.
+                .animation(reduceMotion || dragging ? nil : OverlayCurve.ease(0.5), value: fraction)
+                .animation(reduceMotion ? nil : OverlayCurve.ease(0.18), value: hovering)
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { dragging = true; fraction = min(1, max(0, $0.location.x / max(1, proxy.size.width))) }
+                    .onEnded { _ in dragging = false })
         }.frame(height: ComponentMetrics.scrubber.height).onHover { hovering = $0 }
             .accessibilityElement(children: .ignore).accessibilityLabel(tr("Posizione", "Position"))
             .accessibilityValue("\(Int(min(1, max(0, fraction)) * 100))%")

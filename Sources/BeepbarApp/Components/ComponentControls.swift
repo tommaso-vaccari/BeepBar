@@ -237,7 +237,7 @@ struct ComponentPopupLabel: View {
     }
 }
 
-/// `.pop` that actually chooses: a system menu opened from the `.pop` look. Settings uses it for
+/// `.pop` that actually chooses: an in-window dropdown (ComponentDropdown) opened from the `.pop` look. Settings uses it for
 /// every value with a short list of choices (language, frequency, audio mode).
 struct ComponentPopupMenu<Value: Hashable>: View {
     struct Option: Identifiable {

@@ -147,7 +147,7 @@ nonisolated enum SyncLineModel {
     static func lastSync(_ completedAt: Date?, now: Date, calendar: Calendar, locale: Locale) -> String {
         guard let completedAt else { return tr("Non ancora sincronizzato", "Not synced yet") }
         func style() -> Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone) }
-        let time = completedAt.formatted(style().hour().minute())
+        let time = ClockText.time(completedAt, calendar: calendar)
         if calendar.isDate(completedAt, inSameDayAs: now) {
             return tr("Ultima sincronizzazione oggi alle \(time).", "Last sync today at \(time).")
         }

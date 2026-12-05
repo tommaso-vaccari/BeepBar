@@ -192,24 +192,38 @@ import BeepbarCore
 
     /// The local monitor: Esc in the panel closes it (and is consumed); a click in any other
     /// window of BeepBar except the status item's own (whose click toggles) closes it too.
-    nonisolated static func makeLocalMonitor(panel: Int, button: Int, close: @escaping @Sendable () -> Void) -> (NSEvent) -> NSEvent? {
+    nonisolated static func makeLocalMonitor(panel: Int, button: Int, buttonFrame: NSRect? = nil, close: @escaping @Sendable () -> Void) -> (NSEvent) -> NSEvent? {
         { event in
             if event.type == .keyDown {
                 if event.keyCode == 53, event.windowNumber == panel { close(); return nil }
                 return event
             }
-            if event.windowNumber != panel, event.windowNumber != button { close() }
+            // Some status-bar events arrive without the button's window number. The pushed
+            // screen rect still identifies its mouse-down before the toggle hop runs.
+            if event.windowNumber != panel, event.windowNumber != button,
+               buttonFrame?.contains(NSEvent.mouseLocation) != true { close() }
             return event
         }
     }
 
     /// The global monitor: a click in another app closes the panel.
-    nonisolated static func makeGlobalMonitor(close: @escaping @Sendable () -> Void) -> (NSEvent) -> Void {
-        { _ in close() }
+    nonisolated static func makeGlobalMonitor(buttonFrame: NSRect? = nil, close: @escaping @Sendable () -> Void) -> (NSEvent) -> Void {
+        { _ in
+            if buttonFrame?.contains(NSEvent.mouseLocation) == true { return }
+            close()
+        }
     }
 
-    nonisolated static func makeResignObserver(close: @escaping @Sendable () -> Void) -> @Sendable (Notification) -> Void {
-        { _ in close() }
+    /// A status-button mouse-down can resign the panel before its target-action hop runs.
+    /// Exclude that button using geometry pushed when opening, so only toggle owns this click
+    /// (#335). Capture the pointer in the callback, before either asynchronous hop can run.
+    nonisolated static func makeResignObserver(buttonFrame: NSRect? = nil, close: @escaping @Sendable () -> Void) -> @Sendable (Notification) -> Void {
+        { _ in
+            // A keyboard-driven focus change must still dismiss, even if the pointer was
+            // left over the icon. Target-action is sent on mouse-down, while this is pressed.
+            if NSEvent.pressedMouseButtons != 0, buttonFrame?.contains(NSEvent.mouseLocation) == true { return }
+            close()
+        }
     }
 
     nonisolated static func makeClose(_ controller: MenuPanelController) -> @Sendable () -> Void {
@@ -272,15 +286,18 @@ import BeepbarCore
     private func installMonitors(panel: MenuPanelWindow, button: NSStatusBarButton?) {
         removeMonitors()
         let close = Self.makeClose(self)
+        let buttonFrame = button.flatMap { button in
+            button.window?.convertToScreen(button.convert(button.bounds, to: nil))
+        }
         if let local = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown],
-                                                        handler: Self.makeLocalMonitor(panel: panel.windowNumber, button: button?.window?.windowNumber ?? -1, close: close)) {
+                                                        handler: Self.makeLocalMonitor(panel: panel.windowNumber, button: button?.window?.windowNumber ?? -1, buttonFrame: buttonFrame, close: close)) {
             monitors.append(local)
         }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: Self.makeGlobalMonitor(close: close)) {
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: Self.makeGlobalMonitor(buttonFrame: buttonFrame, close: close)) {
             monitors.append(global)
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: nil,
-                                                                using: Self.makeResignObserver(close: close)))
+                                                                using: Self.makeResignObserver(buttonFrame: buttonFrame, close: close)))
     }
 
     private func removeMonitors() {

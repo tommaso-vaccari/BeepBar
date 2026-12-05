@@ -86,6 +86,35 @@ struct SyncDatabaseTests {
         #expect(try await reopened.detachedPaths(rootID: rootID).isEmpty)
     }
 
+    /// Sync rules §3.1: a file's week, once stored, never changes. Both writers of `week_start`
+    /// fill it only when it is empty: `recordWeekStarts` (weeks given by a sync) and
+    /// `commitLayoutMove` (weeks given by Organize, here with a different week for a file that has
+    /// one, and a week for a file that has none). The callers already pass only new weeks, so
+    /// the end-to-end tests cannot see the database guard; this test keeps it from being dropped,
+    /// which would let a later caller move a file to another week.
+    @Test func aStoredWeekIsNeverOverwritten() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rootID = UUID()
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+        let weekly = Baseline(remoteID: "weekly", relativePath: try RelativePath("Course/2025-10-06/a.pdf"), sha256: "a", remoteRevision: "1", courseID: 1, moduleID: 100)
+        let fresh = Baseline(remoteID: "fresh", relativePath: try RelativePath("Course/b.pdf"), sha256: "b", remoteRevision: "1", courseID: 1, moduleID: 100)
+        try await database.upsertBaseline(rootID: rootID, baseline: weekly)
+        try await database.upsertBaseline(rootID: rootID, baseline: fresh)
+        try await database.recordWeekStarts(rootID: rootID, ["weekly": "2025-10-06"])
+
+        try await database.recordWeekStarts(rootID: rootID, ["weekly": "2025-10-13"])
+        #expect(try await database.weekStarts(rootID: rootID) == ["weekly": "2025-10-06"])
+
+        try await database.commitLayoutMove(PendingLayoutMove(rootID: rootID, courseID: 1, layout: .week, files: [
+            PendingLayoutMoveFile(remoteID: "weekly", oldPath: weekly.relativePath, newPath: weekly.relativePath, source: .missing, weekStart: "2025-10-20"),
+            PendingLayoutMoveFile(remoteID: "fresh", oldPath: fresh.relativePath, newPath: fresh.relativePath, source: .missing, weekStart: "2025-10-13"),
+        ]))
+        #expect(try await database.weekStarts(rootID: rootID) == ["weekly": "2025-10-06", "fresh": "2025-10-13"])
+    }
+
     @Test func aFailedDetachedMigrationRollsBackAndRetries() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

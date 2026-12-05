@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 import os
@@ -379,6 +380,20 @@ struct MenuBarSnapshot: Sendable {
     /// most `WeBeepAuthenticationController.maxRecordingMenuLines`, already in the current
     /// language. Empty means the menu has no recordings section at all.
     let recordingLines: [RecordingMenuLine]
+    /// The «Tocco» icon's look and its label (wave 4, issue #347), pushed to the status item with
+    /// `onMenuBarIconChange` in the same main-actor turn as the state.
+    var iconState: MenuBarIconState = .idle
+    var iconLabel = "BeepBar"
+    /// Everything the menu bar panel draws (`MenuPanelView`), in the current language.
+    var panel: MenuPanelSnapshot = .empty
+}
+
+/// The lecture the panel's «In aula» just ticked, so its «Annulla» can untick it.
+struct MenuPanelUndo: Equatable {
+    /// A late accepted reversal must not clear a newer mark of the same lecture (#347).
+    let id = UUID()
+    let courseID: Int64
+    let recording: RecmanRecording
 }
 
 /// What a click on a course's recordings line in the menu bar carries to the main actor: who,
@@ -472,16 +487,71 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // courseFolders, watchSummaries and siteInfo (the account is the `owner` of each line's click
     // target, so a menu drawn for one account never plays for another), whose `didSet` calls
     // `recordingMenuInputsChanged()`, which rebuilds the lines (text, tooltip and click target)
-    // and then calls `refreshMenuBarSnapshot()`. If you make
+    // and then calls `refreshMenuBarSnapshot()` (always, since the panel's cards read the same
+    // inputs even when the lines don't change).
+    // The panel and the «Tocco» icon (`menuPanelInputs`, wave 4, issue #347) also read
+    // remoteChanges, automaticSyncEnabled, automaticSyncInterval, menuPanelLayout, menuPanelUndo,
+    // panelLastSuccess (updated by syncState, cleared with rootURL),
+    // panelNextAttempt (scheduler lifecycle, cleared with rootURL), panelPolimiExpiration,
+    // the sync progress (`progressAccepted` refreshes) and the Recordings switch and Polimi
+    // session (`panelRecordingsEnabled`, `panelRecordingsNeedsSignIn`, fed from the Recordings
+    // controller's publishers in `makeRecordings`); each of those has the same `didSet`. If you make
     // those computed properties depend on anything else, add a matching
     // `didSet { refreshMenuBarSnapshot() }` to that property too, or the menu bar will silently
     // go stale instead of crashing loudly.
     private(set) nonisolated(unsafe) var menuBarSnapshot = MenuBarSnapshot(title: "", detail: "", actionTitle: "", openTitle: "", quitTitle: "", recordingsTitle: "", recordingLines: [])
-    /// Pushes the status item's icon from the main actor whenever `menuBarSymbol` changes, so
-    /// StatusItemController never has to read it from an AppKit callback (same reason as
-    /// `menuBarSnapshot`). Set once by StatusItemController's `@MainActor` init.
+    /// Pushes `menuBarSymbol` from the main actor whenever it changes. The status item drew this
+    /// SF Symbol until wave 4 (issue #347), which replaced it with the «Tocco» icon
+    /// (`onMenuBarIconChange`); the symbol and this hook stay for their tests and as the pattern
+    /// the icon push follows: never read from an AppKit callback (same reason as
+    /// `menuBarSnapshot`).
     var onMenuBarSymbolChange: (@MainActor (String) -> Void)?
     private var lastMenuBarSymbol: String?
+    /// Pushes the «Tocco» icon's look and label from the main actor in the same turn as the state
+    /// that changed it (AGENTS.md, Performance: «icon updates in the same main-actor turn»). Set
+    /// once by StatusItemController's `@MainActor` init, like `onMenuBarSymbolChange`.
+    var onMenuBarIconChange: (@MainActor (MenuBarIconState, String) -> Void)?
+    private var lastMenuBarIcon: (state: MenuBarIconState, label: String)?
+    /// Pushes a new panel snapshot while the panel is open (`isMenuPanelShown`), so it redraws in
+    /// place; nothing is pushed while it is closed (quiet at rest). Set by `MenuPanelController`'s
+    /// owner on the main actor.
+    var onMenuPanelChange: (@MainActor (MenuPanelSnapshot) -> Void)?
+    /// Set by `MenuPanelController` as it shows and hides the panel.
+    var isMenuPanelShown = false
+    /// The panel's course layout, the student's choice from the layout switch, saved on change.
+    private(set) var menuPanelLayout: MenuPanelLayout = .list {
+        didSet { if menuPanelLayout != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// How the cards show lessons. Chosen in Settings from slice 3h; read once at launch here.
+    private(set) var menuPanelProgressStyle: MenuPanelProgressStyle = .histogram
+    /// Account- and root-scoped timing survives `.failed`, whose `lastSyncSummary` is nil (#347).
+    private var panelLastSuccess: Date?
+    private var panelNextAttempt: Date? {
+        didSet { if panelNextAttempt != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// Session expiry pushed by the existing Recordings lifecycle (#347).
+    private var panelPolimiExpiration: Date? {
+        didSet { if panelPolimiExpiration != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// The lecture «In aula» ticked, until panel close or an accepted reversal (#347).
+    private var menuPanelUndo: MenuPanelUndo? {
+        didSet { if menuPanelUndo != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// The Recordings controller's switch and Polimi session as its publishers last sent them
+    /// (`makeRecordings`); `nil` until the controller exists, when the saved switch stands in.
+    private var panelRecordingsEnabled: Bool? {
+        didSet { if panelRecordingsEnabled != oldValue { refreshMenuBarSnapshot() } }
+    }
+    private var panelRecordingsNeedsSignIn = false {
+        didSet { if panelRecordingsNeedsSignIn != oldValue { refreshMenuBarSnapshot() } }
+    }
+    private var recordingsPanelSubscriptions: [AnyCancellable] = []
+    nonisolated static let menuPanelLayoutKey = "io.github.tvaccari.beepbar.menu-panel-layout.v1"
+    nonisolated static let menuPanelProgressKey = "io.github.tvaccari.beepbar.menu-panel-progress.v1"
+#if DEBUG
+    /// The `--ui-preview --panel=<state>` harness's state, shown instead of the resolved one.
+    var menuPanelStateOverride: ShellSyncState? { didSet { refreshMenuBarSnapshot() } }
+#endif
 
     // Invariant for the window: every stored property a view reads, directly or through a
     // computed property (`isSyncActive`, `canSynchronize`, `lastSyncSummary`…), must be
@@ -612,7 +682,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var authenticationFeedback: BilingualText?
     @Published private(set) var status = tr("Avvio BeepBar…", "Starting BeepBar…")
     @Published private(set) var syncState: AppSyncState = .starting {
-        didSet { notificationGeneration += 1; refreshMenuBarSnapshot() }
+        didSet {
+            notificationGeneration += 1
+            // Update on state transitions, never on a panel open (#347).
+            if let summary = lastSyncSummary, summary.failures == 0 {
+                panelLastSuccess = summary.completedAt
+            }
+            refreshMenuBarSnapshot()
+        }
     }
     @Published private(set) var accountState: AccountState = .notConnected {
         didSet { refreshMenuBarSnapshot() }
@@ -620,7 +697,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var selectedSite: MoodleSite
     @Published private(set) var rootURL: URL? {
         didSet {
-            if rootURL != oldValue { clearTerminalRuns() }
+            if rootURL != oldValue {
+                clearTerminalRuns()
+                // A never-synced folder must not inherit the previous folder's success or retry
+                // while its persisted state is restored, or in later failed states (#347).
+                panelLastSuccess = nil
+                panelNextAttempt = nil
+            }
             refreshMenuBarSnapshot()
         }
     }
@@ -638,13 +721,18 @@ enum MaterialsRunEnd: Equatable, Sendable {
             recordingMenuInputsChanged()
         }
     }
-    @Published private(set) var automaticSyncEnabled: Bool
+    /// Feeds the panel's «riprovo alle» (`MenuPanelModel.nextAttempt`), hence the refresh.
+    @Published private(set) var automaticSyncEnabled: Bool {
+        didSet { refreshMenuBarSnapshot() }
+    }
     /// The "Notifiche" switch (#64). On unless the user turned it off; see `NotificationPolicy`.
     @Published private(set) var notificationsEnabled: Bool
     /// macOS's permission for BeepBar's notifications, `nil` until first read. Shown under the
     /// switch when macOS blocks them, since only System Settings can change that.
     @Published private(set) var notificationAuthorization: NotificationAuthorization?
-    @Published private(set) var automaticSyncInterval: Int
+    @Published private(set) var automaticSyncInterval: Int {
+        didSet { refreshMenuBarSnapshot() }
+    }
     /// The "Risparmio dati" switch: off unless the user turns it on. When on, automatic sync
     /// pauses on a phone hotspot or a Low Data Mode network; «Sincronizza ora» always downloads.
     @Published private(set) var dataSaverEnabled: Bool
@@ -677,9 +765,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet { refreshMenuBarSnapshot() }
     }
     @Published private(set) var resolvingConflictID: UUID?
-    /// Files Moodle moved or removed that wait for the user's choice in Activity. Not shown in the
-    /// menu bar or in notifications (sync behavior document, section 7), so no menu bar refresh.
-    @Published private(set) var remoteChanges: [RemoteChange] = []
+    /// Files Moodle moved or removed that wait for the user's choice in Activity. No text of their
+    /// own in the menu bar or in notifications (sync behavior document, section 7), but they count
+    /// in the panel's «N file da risolvere» banner and the icon's dot, like the toolbar's
+    /// (wave 4, issue #347), hence the menu bar refresh.
+    @Published private(set) var remoteChanges: [RemoteChange] = [] {
+        didSet { if remoteChanges.count != oldValue.count { refreshMenuBarSnapshot() } }
+    }
     @Published private(set) var resolvingRemoteChangeID: UUID?
     /// A module move left half done that recovery cannot finish; the user can abandon it.
     @Published private(set) var hasPendingModuleMoves = false
@@ -711,7 +803,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // Only a controller that already exists can hold another account's session; one
             // created later checks the saved session's owner when it reads it.
             guard siteInfo?.userID != oldValue?.userID else { return }
-            if oldValue != nil { clearTerminalRuns() }
+            if oldValue != nil {
+                clearTerminalRuns()
+                clearPanelIdentity()
+            }
             // A recordings follow-up belongs to the account it started for (its owner namespace
             // and keys): another account, or none, stops it and publishes nothing.
             cancelRecordingsFollowUp()
@@ -1010,6 +1105,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         downloader = RemoteDownloader(policy: apiClient.policy)
         database = nil
         super.init()
+        loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
         BeepbarLog.lifecycle.notice("Controller initialized automaticSync=\(self.automaticSyncEnabled, privacy: .public) intervalSeconds=\(self.automaticSyncInterval, privacy: .public) dataSaver=\(self.dataSaverEnabled, privacy: .public)")
 #if DEBUG
@@ -1138,6 +1234,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         hasBootstrapped = true
         super.init()
         accountState = .connected
+        loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
     }
 
@@ -1183,6 +1280,20 @@ enum MaterialsRunEnd: Equatable, Sendable {
         accountState = .connected
         setSyncState(.synced(ShellPreview.lastSync))
         remoteChanges = ShellPreview.pendingChanges
+    }
+
+    /// The Recordings switch and Polimi session as the controller's publishers would send them.
+    func setMenuPanelRecordingsForTesting(enabled: Bool, needsSignIn: Bool = false, expiration: Date? = nil) {
+        panelPolimiExpiration = expiration
+        panelRecordingsEnabled = enabled
+        panelRecordingsNeedsSignIn = needsSignIn
+    }
+
+    /// The panel's layout and progress style without touching the saved preference.
+    func setMenuPanelStyleForTesting(layout: MenuPanelLayout, progress: MenuPanelProgressStyle) {
+        menuPanelLayout = layout
+        menuPanelProgressStyle = progress
+        refreshMenuBarSnapshot()
     }
 
     func setSyncStateForTesting(_ state: AppSyncState) {
@@ -1601,6 +1712,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // Pushed from the main actor (never read from the menu's AppKit callback). Each push is
         // the controller's whole picture, `[:]` included: that one is a reset.
         controller.onWatchSummaryChange = { [weak self] summaries in self?.watchSummaries = summaries }
+        // The panel's Recordings switch and Polimi session (wave 4, issue #347). `@Published`
+        // emits before the property changes, so the emitted value is stored, never re-read.
+        // Combine delivers on the setter's thread: the controller is `@MainActor`.
+        recordingsPanelSubscriptions = [
+            controller.$isEnabled.sink { [weak self] value in self?.panelRecordingsEnabled = value },
+            controller.$sessionExpiration.sink { [weak self] value in self?.panelPolimiExpiration = value },
+            controller.$access.sink { [weak self] value in
+                self?.panelRecordingsNeedsSignIn = if case .needsSignIn = value { true } else { false }
+            },
+        ]
         // A menu Play that failed with no Recordings page on screen (session lapsed, lecture
         // can't be opened): show that course's page, where the message or "Accedi con Polimi"
         // explains it. Called on the main actor, never for a window Play.
@@ -1814,10 +1935,227 @@ enum MaterialsRunEnd: Equatable, Sendable {
             recordingsTitle: recordings.title,
             recordingLines: recordings.lines
         )
+        // The panel and the icon (wave 4, issue #347). The cards are built only while the panel
+        // is open (and at its opening, `refreshMenuPanel`): a closed panel costs one state
+        // resolution per refresh, nothing proportional to the courses (quiet at rest).
+        let inputs = menuPanelInputs(includeCourses: isMenuPanelShown)
+        let percent = inputs.syncFraction.map { Int(($0 * 100).rounded()) }
+        menuBarSnapshot.iconState = MenuBarIconState.state(for: inputs.state)
+        menuBarSnapshot.iconLabel = MenuBarIconState.accessibilityLabel(for: inputs.state, percent: percent)
+        if isMenuPanelShown || lastMenuPanel == nil {
+            let panel = MenuPanelModel.make(inputs)
+            lastMenuPanel = panel
+            if isMenuPanelShown, panel != lastPushedMenuPanel {
+                lastPushedMenuPanel = panel
+                onMenuPanelChange?(panel)
+            }
+        }
+        menuBarSnapshot.panel = lastMenuPanel ?? .empty
         let symbol = menuBarSymbol
         if symbol != lastMenuBarSymbol {
             lastMenuBarSymbol = symbol
             onMenuBarSymbolChange?(symbol)
+        }
+        let icon = (menuBarSnapshot.iconState, menuBarSnapshot.iconLabel)
+        if lastMenuBarIcon?.state != icon.0 || lastMenuBarIcon?.label != icon.1 {
+            lastMenuBarIcon = (icon.0, icon.1)
+            onMenuBarIconChange?(icon.0, icon.1)
+        }
+    }
+
+    // MARK: Menu bar panel (wave 4, issue #347)
+
+    /// The last panel built (`menuBarSnapshot.panel` keeps it across refreshes made while the
+    /// panel is closed) and the last one pushed to the open panel, so an identical publication is
+    /// never pushed twice (AGENTS.md principle 4).
+    private var lastMenuPanel: MenuPanelSnapshot?
+    private var lastPushedMenuPanel: MenuPanelSnapshot?
+
+    /// Whether Recordings is on for the panel: Polimi only, then the controller's switch as its
+    /// publisher last sent it, else the saved switch (which never creates the controller).
+    private var menuPanelRecordingsOn: Bool {
+        selectedSite.university == .polimi
+            && (panelRecordingsEnabled ?? recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults))
+    }
+
+    /// Reads the controller into the panel's plain inputs. Memory only: no network, disk or
+    /// database access (the summaries are the Recordings controller's last push). The course
+    /// list is the sidebar's (`ShellSidebarModel.groups`), so names, order and hues match.
+    func menuPanelInputs(includeCourses: Bool = true, now: Date = Date()) -> MenuPanelInputs {
+        let summary = lastSyncSummary
+        let recordingsOn = menuPanelRecordingsOn
+        let source = courses.isEmpty ? lastRunCourses : courses
+        let enabled = source.filter { enabledCourseIDs.contains($0.id) }
+        // Lessons left to watch, only when every synced course's summary is known: a partial
+        // count would let the state claim «tutto visto» too early (`caughtup`).
+        var lessonsToWatch: Int?
+        if recordingsOn {
+            let keys = enabled.compactMap(RecmanCourseKey.init(course:))
+            let known = keys.compactMap { watchSummaries[$0] }
+            if !keys.isEmpty, known.count == keys.count {
+                lessonsToWatch = known.reduce(0) { $0 + max(0, $1.total - $1.done) }
+            }
+        }
+        let pending = PendingChoicesSection.count(conflicts: conflicts.count, remoteChanges: remoteChanges.count)
+        var state = ShellSyncState.resolve(.init(
+            syncState: syncState,
+            isSyncActive: isSyncActive,
+            dataSaverPaused: visibleDataSaverPause != nil,
+            pendingChoices: pending,
+            recordingsEnabled: recordingsOn,
+            polimiSignInNeeded: recordingsOn && panelRecordingsNeedsSignIn,
+            lessonsToWatch: lessonsToWatch
+        ))
+#if DEBUG
+        if let menuPanelStateOverride { state = menuPanelStateOverride }
+#endif
+        let progress = progressStore.progress
+        let fraction: Double? = state == .syncing && progress.total > 0 ? Double(progress.completed) / Double(progress.total) : nil
+        let time = { (date: Date) in AccountPresentation.syncTimeText(date, now: now, calendar: .current, locale: BeepbarStyle.locale) }
+        let retry = panelNextAttempt.map { max($0, now) }
+        var lastSync = panelLastSuccess.map(time)
+#if DEBUG
+        if menuPanelStateOverride != nil, lastSync == nil { lastSync = "10:42" }
+#endif
+        var presentation = ShellSyncPresentation.make(state, .init(
+            lastSync: lastSync,
+            newFiles: summary?.added ?? 0,
+            pendingChoices: pending,
+            progress: state == .syncing ? Self.progressDetail(progress) : nil,
+            retryAt: retry.map(time),
+            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(source.map { ($0.id, CourseAbbreviation.make($0.displayName)) }, uniquingKeysWith: { first, _ in first })),
+            folder: rootURL.map(CoursesTableModel.displayPath(of:))
+        ))
+        // The panel draws the subtitle, not `line`, which carries this text in the shared
+        // presentation. A new root must visibly say it has never been synced (#347).
+        if case .readyUnchecked = syncState, lastSync == nil, state == .ok || state == .norec {
+            presentation.subtitle = tr("Non ancora sincronizzato", "Not synced yet")
+        }
+        // A failure has no summary, but must not erase this root's last success or scheduled retry.
+        // Keep this panel copy local: the shared toolbar presentation keeps its own layout (#347).
+        if case .failed = syncState {
+            var detail = presentation.subtitle
+            if state != .webeep, let lastSync {
+                detail += tr(" · ultimo aggiornamento: \(lastSync)", " · last updated: \(lastSync)")
+            }
+            if state != .incomplete, state != .offline, let retry {
+                detail += tr(" · riprovo alle \(time(retry))", " · retrying at \(time(retry))")
+            }
+            presentation.subtitle = detail
+        }
+        var inputs = MenuPanelInputs(
+            state: state, presentation: presentation, syncFraction: fraction,
+            menuAction: menuBarAction, menuActionTitle: menuBarActionTitle,
+            canSynchronize: canSynchronize, hasRoot: rootURL != nil,
+            layout: menuPanelLayout, progressStyle: menuPanelProgressStyle,
+            undoCourseID: menuPanelUndo?.courseID,
+            polimiExpiration: recordingsOn && !panelRecordingsNeedsSignIn ? panelPolimiExpiration : nil, now: now)
+        guard includeCourses else { return inputs }
+        let perCourse = Dictionary((summary?.perCourse ?? []).map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
+        let links = ShellSidebarModel.groups(courses: source.map { (id: $0.id, name: $0.displayName) }, enabledIDs: enabledCourseIDs).synced
+        let byID = Dictionary(source.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let owner = recordingsOwnerUserID
+        inputs.courses = links.map { link in
+            let key = recordingsOn ? byID[link.id].flatMap(RecmanCourseKey.init(course:)) : nil
+            let watch = key.flatMap { watchSummaries[$0] }
+            var target: RecordingMenuTarget?
+            if let key, let owner, let next = watch?.next, RecordingsController.validatedNext(next, for: key) {
+                target = RecordingMenuTarget(owner: owner, courseID: link.id, key: key)
+            }
+            let counts = perCourse[link.id]
+            return MenuPanelCourseInput(
+                id: link.id, abbreviation: link.abbreviation, name: link.name, hueIndex: link.hueIndex,
+                key: key, summary: watch, playTarget: target,
+                nextTitle: watch?.next.map(RecordingsPresentation.title),
+                nextMinutes: watch?.next.flatMap { RecmanRecording.minutes(inDuration: $0.duration) },
+                newFiles: counts?.added ?? 0,
+                latestFileName: counts?.items.last(where: { $0.kind == .added })?.name)
+        }
+        return inputs
+    }
+
+    /// None of the previous identity's timing, session or Undo may reach the next panel (#347).
+    private func clearPanelIdentity() {
+        panelLastSuccess = nil
+        panelNextAttempt = nil
+        panelPolimiExpiration = nil
+        menuPanelUndo = nil
+    }
+
+    /// The panel is opening: rebuild it from memory so «alle 10:42» and «riprovo alle» are
+    /// current. `MenuPanelController.show` sets `isMenuPanelShown` right after; the build here
+    /// includes the cards whatever that flag says.
+    func refreshMenuPanel() {
+        let panel = MenuPanelModel.make(menuPanelInputs())
+        lastMenuPanel = panel
+        lastPushedMenuPanel = panel
+        menuBarSnapshot.panel = panel
+    }
+
+    /// The layout switch: saved at once (a small preference write on the student's own click).
+    func setMenuPanelLayout(_ layout: MenuPanelLayout) {
+        guard layout != menuPanelLayout else { return }
+        operationDefaults.set(layout.rawValue, forKey: Self.menuPanelLayoutKey)
+        menuPanelLayout = layout
+    }
+
+    /// Reads the saved layout and progress style; called once from `init`.
+    private func loadMenuPanelPreferences() {
+        menuPanelLayout = operationDefaults.string(forKey: Self.menuPanelLayoutKey).flatMap(MenuPanelLayout.init(rawValue:)) ?? .list
+        menuPanelProgressStyle = operationDefaults.string(forKey: Self.menuPanelProgressKey).flatMap(MenuPanelProgressStyle.init(rawValue:)) ?? .histogram
+#if DEBUG
+        if Self.isUIPreview {
+            let arguments = ProcessInfo.processInfo.arguments
+            if let value = arguments.first(where: { $0.hasPrefix("--panel-layout=") })?.split(separator: "=").last.flatMap({ MenuPanelLayout(rawValue: String($0)) }) { menuPanelLayout = value }
+            if let value = arguments.first(where: { $0.hasPrefix("--panel-progress=") })?.split(separator: "=").last.flatMap({ MenuPanelProgressStyle(rawValue: String($0)) }) { menuPanelProgressStyle = value }
+        }
+#endif
+    }
+
+    /// The panel closed: «Annulla» is offered only while the panel that showed the tick is open.
+    func clearMenuPanelUndo() {
+        menuPanelUndo = nil
+    }
+
+    /// The panel's banner button, each to the place that settles it: the choices to make, a
+    /// WeBeep or Polimi sign-in, the folder in Settings.
+    func performMenuPanelBanner(_ action: ShellSyncPresentation.Action) {
+        switch action {
+        case .resolve:
+            ConfigurationWindowController.shared.show(self, route: .resolve)
+        case .signInWeBeep:
+            // Today's menu action when it is the sign-in (or the Keychain retry), so the panel
+            // does exactly what «Accedi» did; otherwise a plain login.
+            if menuBarAction == .signIn || menuBarAction == .retryCredentialStorage { performMenuBarAction() } else { startLogin() }
+        case .signInPolimi:
+            recordings.signIn()
+        case .chooseFolder:
+            ConfigurationWindowController.shared.show(self, route: .settings(.general))
+        }
+    }
+
+    /// «In aula»: ticks the course's latest lecture not done yet, through the same `setDone`
+    /// path as the window's checkbox, and keeps it for «Annulla». Returns `false` when it can't
+    /// (listing not loaded, nothing editable): the caller opens the course page instead.
+    func markAttendedFromMenuPanel(courseID: Int64, key: RecmanCourseKey) -> Bool {
+        guard menuPanelRecordingsOn, let controller = recordingsStorage, controller.canEditProgress,
+              let recordings = controller.listing(for: key)?.recordings else { return false }
+        let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
+        guard let lecture = MenuPanelModel.attendedLecture(recordings, row: values.row(for:)) else { return false }
+        guard controller.setDone(lecture, true) else { return false }
+        menuPanelUndo = MenuPanelUndo(courseID: courseID, recording: lecture)
+        return true
+    }
+
+    /// «Annulla»: un-ticks the lecture «In aula» ticked, when it is still that course's.
+    func undoAttendedFromMenuPanel(courseID: Int64) {
+        guard let undo = menuPanelUndo, undo.courseID == courseID else { return }
+        guard let controller = recordingsStorage else { return }
+        let reversal = controller.undoDoneAfterPendingSave(undo.recording)
+        Task { @MainActor [weak self] in
+            let accepted = await reversal.value
+            // A refused reversal remains retryable; never clear a newer mark (#347).
+            if accepted, self?.menuPanelUndo == undo { self?.menuPanelUndo = nil }
         }
     }
 
@@ -1838,8 +2176,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // `lastRunCourses` only while `courses` is empty: a window-less launch still gets its
         // lines from what the last automatic run fetched, and a loaded list changes nothing.
         let lines = Self.recordingMenuLines(courses: courses.isEmpty ? lastRunCourses : courses, enabledIDs: enabledCourseIDs, summaries: watchSummaries, owner: recordingsOwnerUserID, folders: courseFolders)
-        guard lines != recordingMenuLines else { return }
-        recordingMenuLines = lines
+        if lines != recordingMenuLines { recordingMenuLines = lines }
+        // Always: the panel's cards and the icon read these inputs even when no line changes
+        // (a course synced without a summary, a summary of a course left out of the lines).
         refreshMenuBarSnapshot()
     }
 
@@ -2095,6 +2434,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// Results are keyed by reusable folder ID, so retiring an account must remove all its results.
     private func clearSavedSyncResults() {
+        clearPanelIdentity()
         lastSavedSummary = nil
         for key in operationDefaults.dictionaryRepresentation().keys where key.hasPrefix(Self.lastSuccessfulSummaryKey) || key.hasPrefix(Self.lastSuccessfulReconciliationKey) {
             operationDefaults.removeObject(forKey: key)
@@ -3761,9 +4101,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
             recoveryBlocked: recoveryBlocked
         )
         guard BackgroundSchedulePolicy.shouldSchedule(policy) else {
+            panelNextAttempt = nil
             BeepbarLog.scheduler.notice("Scheduler disabled enabled=\(configuration.enabled, privacy: .public) connected=\(configuration.connected, privacy: .public) root=\(configuration.rootConfigured, privacy: .public) courses=\(self.enabledCourseIDs.count, privacy: .public) recoveryBlocked=\(configuration.recoveryBlocked, privacy: .public)")
             return
         }
+        // A manual or failed run does not re-register this scheduler. Its next estimate
+        // belongs to registration/callback completion, never to the last run's end (#347).
+        panelNextAttempt = Date().addingTimeInterval(TimeInterval(automaticSyncInterval))
 #if DEBUG
         guard registersBackgroundActivity else { return }
 #endif
@@ -3776,6 +4120,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     completion(.finished)
                     return
                 }
+                self.panelNextAttempt = nil
                 BeepbarLog.scheduler.notice("Scheduler callback started")
                 let trace = PerformanceTrace.shared.begin("scheduler.callback", category: .scheduler)
                 defer { PerformanceTrace.shared.end("scheduler.callback", category: .scheduler, state: trace) }
@@ -3783,6 +4128,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let run = Task { @MainActor [weak self] in await self?.runAutomaticSync() ?? .finished }
                 self.schedulerCallbackTask = run
                 let outcome = await run.value
+                if self.schedulerRegistrationGeneration == registrationGeneration {
+                    // A deferred retry is chosen by macOS, so do not invent its time (#347).
+                    self.panelNextAttempt = outcome.isDeferred ? nil : Date().addingTimeInterval(TimeInterval(self.automaticSyncInterval))
+                }
                 if self.schedulerCallbackTask == run { self.schedulerCallbackTask = nil }
                 BeepbarLog.scheduler.notice("Scheduler callback completed outcome=\(outcome.diagnosticName, privacy: .public)")
                 completion(outcome.schedulerResult)

@@ -831,6 +831,26 @@ struct RecordingsControllerTests {
         #expect(defaults.writes.isEmpty)
     }
 
+    /// Offline bootstrap can validate a saved session before the WeBeep owner is known. When
+    /// that same owner arrives, publish the cached expiry without another disk read (#347).
+    @Test func savedExpiryPublishesWhenItsOwnerBecomesKnown() async throws {
+        defer { cleanUp() }
+        try saveSession(owner: 42)
+        world.owner = nil
+        world.storeAccesses = 0
+        let controller = makeController(useDefault: true)
+        controller.pageAppeared()
+        await settle("offline session read") { world.storeAccesses >= 2 }
+        await drainTasks()
+        #expect(controller.sessionExpiration == nil)
+        let reads = world.storeAccesses
+        world.owner = 42
+        controller.webBeepAccountChanged(to: 42)
+        await settle("saved owner's expiry published") { controller.sessionExpiration != nil }
+        #expect(world.storeAccesses == reads, "learning the owner reuses the existing lifecycle read")
+        controller.turnOff()
+    }
+
     /// A matching saved session still loads automatically; page reconstruction keeps its browser.
     @Test func firstVisitReusesASavedSession() async throws {
         defer { cleanUp() }

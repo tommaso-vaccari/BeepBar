@@ -217,6 +217,14 @@ public enum AudioEnhancement {
     /// The largest segment accepted, in bytes: a 30-second segment of a lecture is 2–4 MB, so
     /// anything this big is not one, and fetching it would cost the student's data plan.
     public static let maximumSegmentBytes: Int64 = 64 * 1024 * 1024
+    /// Webex normally uses 30-second segments. Longer segments are supported up to five minutes
+    /// so the filter keeps bounded decode work even if the media timestamps disagree with HLS.
+    private static let maximumSegmentDuration: Double = 5 * 60
+
+    public static func canRenderAudio(from start: Double, to end: Double) -> Bool {
+        let duration = end - start
+        return duration > 0 && duration <= maximumSegmentDuration
+    }
 
     /// The lecture behind `playlist` when it is the Webex layout, or nil.
     ///
@@ -232,6 +240,8 @@ public enum AudioEnhancement {
         var initSection: ByteRangeLecture.Span?
         var segments: [ByteRangeLecture.Segment] = []
         var duration: Double?
+        var totalDuration: Double = 0
+        let maximumDuration = Double(RecmanRecording.maxPlausibleMinutes * 60)
         var range: ByteRangeLecture.Span?
         var nextOffset: Int64?
         func same(_ url: URL) -> Bool {
@@ -261,8 +271,10 @@ public enum AudioEnhancement {
                 continue
             }
             guard let url = URL(string: line, relativeTo: playlistURL)?.absoluteURL, same(url),
-                  let seconds = duration, let span = range, span.length <= maximumSegmentBytes else { return nil }
+                  let seconds = duration, canRenderAudio(from: 0, to: seconds), seconds <= maximumDuration - totalDuration,
+                  let span = range, span.length <= maximumSegmentBytes else { return nil }
             segments.append(.init(span: span, duration: seconds))
+            totalDuration += seconds
             nextOffset = span.offset + span.length
             duration = nil
             range = nil
@@ -276,7 +288,7 @@ public enum AudioEnhancement {
         let parts = spec.trimmingCharacters(in: .whitespaces).split(separator: "@", omittingEmptySubsequences: false)
         guard (1...2).contains(parts.count), let length = Int64(parts[0]), length > 0 else { return nil }
         let offset = parts.count == 2 ? Int64(parts[1]) : after
-        guard let offset, offset >= 0 else { return nil }
+        guard let offset, offset >= 0, offset <= Int64.max - length else { return nil }
         return .init(offset: offset, length: length)
     }
 
@@ -341,12 +353,16 @@ public enum AudioEnhancement {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("#tb 0:") {
                 let fraction = line.dropFirst("#tb 0:".count).trimmingCharacters(in: .whitespaces).split(separator: "/")
-                guard fraction.count == 2, let num = Double(fraction[0]), let den = Double(fraction[1]), num > 0, den > 0 else { return nil }
+                guard fraction.count == 2, let num = Double(fraction[0]), let den = Double(fraction[1]),
+                      num.isFinite, den.isFinite, num > 0, den > 0 else { return nil }
                 timebase = (num, den)
             } else if !line.hasPrefix("#") {
                 let fields = line.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
                 guard fields.count >= 3, fields[0] == "0", let (num, den) = timebase, let pts = Double(fields[1]) else { return nil }
-                return pts * num / den
+                let seconds = pts * num / den
+                // Leave room for sample offsets, differences between timestamps, and filter padding.
+                let timestampLimit = Double(Int.max / 4) / Double(isolationSampleRate)
+                return abs(seconds) <= timestampLimit ? seconds : nil
             }
         }
         return nil

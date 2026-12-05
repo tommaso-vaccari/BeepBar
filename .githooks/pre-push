@@ -10,7 +10,10 @@ cd "$(git rev-parse --show-toplevel)"
 unset $(git rev-parse --local-env-vars)
 
 head=$(git rev-parse HEAD)
+remote=${1:-origin}
 verify=false
+release=false
+bases=()
 while read -r local_ref local_sha remote_ref remote_sha; do
     # Deleting a remote ref sends no code to validate.
     [[ "$local_sha" =~ ^0+$ ]] && continue
@@ -19,6 +22,17 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         exit 1
     fi
     verify=true
+    case "$remote_ref" in
+        refs/heads/main|refs/heads/master|refs/tags/*) release=true ;;
+    esac
+
+    base=$remote_sha
+    if [[ "$base" =~ ^0+$ ]]; then
+        base=$(git merge-base "$head" "refs/remotes/$remote/dev" 2>/dev/null) || base=
+    elif ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+        base=
+    fi
+    bases+=("$base")
 done
 $verify || exit 0
 
@@ -29,5 +43,16 @@ check_tree() {
     fi
 }
 check_tree
-bash scripts/verify.sh
+for base in "${bases[@]}"; do
+    if [[ -n "$base" ]]; then
+        git diff --check "$base" "$head"
+    else
+        git show --format= --first-parent --diff-merges=first-parent --check "$head"
+    fi
+done
+if $release; then
+    bash scripts/verify.sh
+else
+    echo "Development push: diff checked."
+fi
 check_tree

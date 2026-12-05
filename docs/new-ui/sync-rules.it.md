@@ -6,7 +6,7 @@
 2. **Cestino = escluso**: un file che metti nel Cestino da BeepBar non viene più scaricato, con Annulla (⌘Z) e «Scarica di nuovo».
 3. **Organizza «per settimana»**: le cartelle di un corso possono seguire le settimane del corso invece delle sezioni di WeBeep.
 
-La versione inglese è [`sync-rules.en.md`](sync-rules.en.md); le due hanno lo stesso contenuto. Le risposte del proprietario alle domande aperte sono registrate nell'[ultima sezione](#decisioni). Finché il codice non esiste, [`sync-behavior.it.md`](../sync-behavior.it.md) resta la descrizione di ciò che BeepBar fa: la PR che implementa ogni regola sposta lì la parte visibile all'utente con il marcatore **[non rilasciato]** (vedi [Cosa cambia in sync-behavior](#cosa-cambia-in-sync-behavior)).
+La versione inglese è [`sync-rules.en.md`](sync-rules.en.md); le due hanno lo stesso contenuto. Le risposte del proprietario alle domande aperte sono registrate nell'[ultima sezione](#decisioni). Finché il codice non esiste, [`sync-behavior.en.md`](../sync-behavior.en.md) resta la descrizione di ciò che BeepBar fa: la PR che implementa ogni regola sposta lì la parte visibile all'utente con il marcatore **[unreleased]** (vedi [Cosa cambia in sync-behavior](#cosa-cambia-in-sync-behavior)).
 
 ## Perché queste regole sono sicure: il modello che estendono
 
@@ -22,7 +22,7 @@ Ciò che oggi rende "cancellato" un file rinominato è solo che il posto fa part
 
 ## Garanzie
 
-Le garanzie 1–4 di [`sync-behavior.it.md`](../sync-behavior.it.md) restano come sono. Se ne aggiungono due:
+Le garanzie 1–4 di [`sync-behavior.en.md`](../sync-behavior.en.md) restano come sono. Se ne aggiungono due:
 
 5. **Un file seguito che rinomini o sposti resta lo stesso file.** Le tue modifiche, un conflitto aperto e i successivi aggiornamenti da Moodle lo seguono nel nuovo posto e con il nuovo nome.
 6. **Un file che metti nel Cestino da BeepBar non torna da solo.** Lo riportano solo Annulla, rimetterlo tu al suo posto, o «Scarica di nuovo».
@@ -229,11 +229,11 @@ Il Core è condiviso, quindi ogni regola vale anche per Windows; le differenze s
 
 ## 5. Cosa deve dimostrare chi implementa (livello 1)
 
-Per ogni garanzia sopra, un test che fallisce senza di essa, e un controllo di mutazione (`scripts/mutate.sh`, in una copia usa e getta) su: il controllo dell'identità prima di adottare un file spostato; il salto dei file esclusi nel pianificatore; il ripristino di `trashing`; il controllo del posto libero in Annulla; il congelamento di `week_start`; l'opzione «Sposta anche i file con le tue note»; l'esclusione dei file non seguiti da Organizza. Revisione indipendente rispetto a questo documento e a [`sync-behavior.it.md`](../sync-behavior.it.md).
+Per ogni garanzia sopra, un test che fallisce senza di essa, e un controllo di mutazione (`scripts/mutate.sh`, in una copia usa e getta) su: il controllo dell'identità prima di adottare un file spostato; il salto dei file esclusi nel pianificatore; il ripristino di `trashing`; il controllo del posto libero in Annulla; il congelamento di `week_start`; l'opzione «Sposta anche i file con le tue note»; l'esclusione dei file non seguiti da Organizza. Revisione indipendente rispetto a questo documento e a [`sync-behavior.en.md`](../sync-behavior.en.md).
 
 ## Cosa cambia in sync-behavior
 
-Quando il codice esiste, la PR che lo implementa aggiorna sia [`sync-behavior.it.md`](../sync-behavior.it.md) sia [`sync-behavior.en.md`](../sync-behavior.en.md), con **[non rilasciato]** / **[unreleased]**:
+Quando il codice esiste, la PR che lo implementa aggiorna [`sync-behavior.en.md`](../sync-behavior.en.md) con **[unreleased]**:
 
 - **Garanzie**: aggiungere la 5 e la 6.
 - **§2 Cose che fai tu sul Mac**: la riga «Sposti o rinomini un file seguito dal Finder» e il paragrafo «Per spostare file…» sono sostituiti da 1.1–1.2; una nuova sottosezione per i file esclusi (2.1–2.4).

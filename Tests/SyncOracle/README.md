@@ -17,7 +17,7 @@ A Core change that alters any of these results on one platform only fails that p
 
 ## Changing a reference
 
-1. Change the behavior and `docs/sync-behavior.en.md` (and the Italian version) together.
+1. Change the behavior and `docs/sync-behavior.en.md` together.
 2. Run `BEEPBAR_SYNC_ORACLE_RECORD=1 swift test --filter SyncOracleTests` on macOS. It rewrites the
    file each scenario compares against on that platform.
 3. Review the diff of `references/` like code, then run the tests again without the variable.

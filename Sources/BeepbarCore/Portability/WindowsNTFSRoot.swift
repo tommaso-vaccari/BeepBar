@@ -325,11 +325,9 @@ final class WindowsNTFSRoot {
     ///    reported as `fileInUse` before anything changes), hashed, and renamed by that handle to
     ///    `<stage UUID>.displaced` in staging: no other program can write it in between;
     /// 2. the stage is renamed, exclusively, to the now free destination name.
-    /// If step 2 finds the name taken (another program created a file there in between), that
-    /// file is untouched and the result is `.localChanged`, which records a conflict with it as
-    /// the local version. The displaced copy cannot go back (its name is the one taken): it stays
-    /// in staging and is swept once the conflict closes the row. Its bytes are `expectedSHA256`,
-    /// the version this install was replacing anyway, never an edit.
+    /// If step 2 finds the name taken, restore the displaced copy only if the name is free again.
+    /// Otherwise retain the journal row and both local copies for recovery. The displaced copy
+    /// may contain edits when a conflict is being resolved.
     ///
     /// Crash states and what `restoreInterruptedReplacement` plus the shared recovery make of them:
     /// - after step 1: stage present, destination missing, displaced copy present. Recovery
@@ -340,7 +338,7 @@ final class WindowsNTFSRoot {
     /// The stage path never holds the user's bytes, unlike after `RENAME_SWAP`, so the recovery
     /// branch that discards a stage equal to the expected copy never runs on Windows.
     func installReplacing(_ artifact: StagedArtifact, at destination: RelativePath,
-                          expectedSHA256: String) throws -> InstallResult {
+                          expectedSHA256: String, afterDisplacing: (() throws -> Void)? = nil) throws -> InstallResult {
         let stage = StageHandle(name: artifact.name, identity: artifact.identity, relativePath: artifact.stagePath)
         let displacedPath = try Self.displacedPath(for: artifact.stagePath)
         return try withStage(stage, mode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { source in
@@ -362,13 +360,15 @@ final class WindowsNTFSRoot {
                 }
                 let installed: Bool
                 do {
+                    // Tests can put another file at the now-free destination before the rename.
+                    try afterDisplacing?()
                     installed = try renameNew(source, to: destination)
                 } catch {
                     _ = try? renameNew(existing, to: destination)
                     throw error
                 }
                 guard installed else {
-                    _ = try? renameNew(existing, to: destination)
+                    guard try renameNew(existing, to: destination) else { throw FileStoreError.mutationNotDurable }
                     return .localChanged
                 }
                 let identity = FileIdentity(device: entry.identity.device, inode: entry.identity.inode)
@@ -402,14 +402,23 @@ final class WindowsNTFSRoot {
     /// Undoes step 1 of an `installReplacing` that a crash or a failed rollback interrupted:
     /// while the destination name is free, the displaced copy goes back by an exclusive rename.
     /// After a completed step 2 the download holds that name, so nothing moves; a destination
-    /// someone filled again is never replaced. The stage may already be gone (the engine
-    /// discards it when `install` throws), so its presence is not required: without the restore
-    /// the file would be missing until the next sync. A file the user deleted after a completed
-    /// install comes back as the previous version, as any deleted tracked file comes back.
-    func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath) throws {
+    /// someone filled again is never replaced. Restore a free path before inspecting the stage,
+    /// which may be inaccessible or may have been discarded by the engine after a failed install.
+    /// Only prepared journal entries call this method.
+    func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath,
+                                       expectedSHA256: String, completedSHA256: String?) throws {
         guard let displacedPath = try? Self.displacedPath(for: stagePath) else { return }
         _ = try withEntry(at: displacedPath, leafMode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { handle, _ in
-            _ = try renameNew(handle, to: destination)
+            let contents = try Self.hashContents(handle, checksCancellation: false)
+            guard contents.hash == expectedSHA256 else { throw FileStoreError.localChanged }
+            if try renameNew(handle, to: destination) { return }
+            // Only a missing stage and the downloaded bytes at the destination prove that the
+            // second rename completed. Otherwise keep the journal and its displaced copy.
+            guard let completedSHA256,
+                  try entry(at: stagePath) == nil,
+                  try snapshot(at: destination, checksCancellation: false)?.sha256 == completedSHA256 else {
+                throw FileStoreError.localChanged
+            }
         }
     }
 

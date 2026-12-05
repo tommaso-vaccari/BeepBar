@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+[[ "${1:-}" == prepared ]] || exit 0
+
+check_candidate() {
+    local untracked
+    untracked=$(git ls-files --others --exclude-standard)
+    if [[ "$(git symbolic-ref --quiet HEAD)" != refs/heads/dev || -n "$untracked" ]] ||
+       ! git diff --quiet "$1" --; then
+        echo "Merge blocked: the dev worktree must match the candidate commit." >&2
+        exit 1
+    fi
+}
+
+while read -r old new ref; do
+    [[ "$ref" == refs/heads/dev && ! "$old" =~ ^0+$ && ! "$new" =~ ^0+$ ]] || continue
+
+    case "${GIT_REFLOG_ACTION:-}" in
+        merge|merge\ *|pull|pull\ *) ;;
+        *)
+            # Squash and conflict resolution complete through a separate commit.
+            if [[ ! -f "$(git rev-parse --git-path SQUASH_MSG)" ]]; then
+                [[ "$(git rev-parse "$new^1" 2>/dev/null)" == "$old" ]] || continue
+                git rev-parse --verify --quiet "$new^2" >/dev/null || continue
+            fi
+            ;;
+    esac
+
+    check_candidate "$new"
+    echo "Verifying the dev merge candidate before updating dev."
+    (
+        cd "$(git rev-parse --show-toplevel)"
+        unset $(git rev-parse --local-env-vars)
+        bash scripts/verify.sh --development </dev/null
+    )
+    check_candidate "$new"
+done

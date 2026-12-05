@@ -21,22 +21,29 @@ extension ProbeHostedUI {
                 try await shell.settle { MeasuredShell.views(in: splitView).contains { $0 is NSGlassEffectView } }
                 #expect(MeasuredShell.views(in: splitView).contains { $0 is NSGlassEffectView })
             }
+            shell.window.makeKeyAndOrderFront(nil)
             for collapsed in [true, false] {
-                let handled = try shell.pressSidebarShortcut()
-                #expect(handled)
-                try await shell.settle { sidebar.isCollapsed == collapsed }
-                #expect(sidebar.isCollapsed == collapsed)
+                try #require(shell.pressSidebarShortcut())
+                try await requireSidebar(collapsed: collapsed)
             }
             // AppKit owns divider collapse: one press of the shortcut must reopen it.
             sidebar.isCollapsed = true
-            try await shell.settle { sidebar.isCollapsed && shell.router.columnVisibility == .detailOnly }
-            let handled = try shell.pressSidebarShortcut()
-            #expect(handled)
-            try await shell.settle { !sidebar.isCollapsed }
-            #expect(!sidebar.isCollapsed, "one press must reopen the sidebar")
+            try await requireSidebar(collapsed: true)
+            try #require(shell.pressSidebarShortcut())
+            try await requireSidebar(collapsed: false)
+
             shell.router.go(.news)
             try await shell.settle { shell.window.title == "Novità" }
             #expect(shell.toggle == nil)
+
+            func requireSidebar(collapsed: Bool) async throws {
+                // AppKit updates the item and SwiftUI writes back its binding separately.
+                // The next shortcut reads the binding, so wait for both before sending it.
+                var routerIsCollapsed: Bool { shell.router.columnVisibility == .detailOnly }
+                try await shell.settle { sidebar.isCollapsed == collapsed && routerIsCollapsed == collapsed }
+                try #require(sidebar.isCollapsed == collapsed, "native sidebar should be \(collapsed ? "collapsed" : "expanded")")
+                try #require(routerIsCollapsed == collapsed, "the router should agree with the native sidebar")
+            }
         }
 
         /// The sidebar's geometry is app.css's (Codex round 3 P2): the first row starts 44 pt from

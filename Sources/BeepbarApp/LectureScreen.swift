@@ -48,13 +48,16 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
     }
 
     var body: some View {
-        WatchProgressReader(recordings: recordings) { values in
-            LecturePage(model: model, presentation: presentation, values: values,
-                        canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson),
-                        isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
-                        setDone: { recordings.setDone($0, $1) },
-                        toggleWatchlist: { recordings.toggleWatchlist($0, courseName: model.courseName) },
-                        open: open, video: video, materials: materials, problem: recordings.studyProblem)
+        VStack(spacing: LectureMetrics.gap) {
+            LecturePlaybackStatus(recordings: recordings, presentation: presentation, retry: { open(model.recording) })
+            WatchProgressReader(recordings: recordings) { values in
+                LecturePage(model: model, presentation: presentation, values: values,
+                            canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson),
+                            isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
+                            setDone: { recordings.setDone($0, $1) },
+                            toggleWatchlist: { recordings.toggleWatchlist($0, courseName: model.courseName) },
+                            open: open, video: video, materials: materials, problem: recordings.studyProblem)
+            }
         }
         .onAppear { visible = true; presentation.start() }
         .onDisappear { visible = false; presentation.stop() }
@@ -63,6 +66,31 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
             Task { @MainActor in
                 guard visible else { return }
                 presentation.start()
+            }
+        }
+    }
+}
+
+/// Keep recovery and sign-in messages visible when the native title bar is offscreen.
+private struct LecturePlaybackStatus: View {
+    @ObservedObject var recordings: RecordingsController
+    @ObservedObject var presentation: LecturePlayerPresentation
+    let retry: () -> Void
+
+    var body: some View {
+        if recordings.access != .ready {
+            RecordingsBanner(text: tr("Accedi con Polimi per riprodurre questa lezione.", "Sign in with Polimi to play this lesson."),
+                             systemImage: "person.badge.key", tint: .secondary) {
+                if recordings.access == .signingIn { ComponentSpinner() }
+                else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() } }
+            }
+        } else if let message = recordings.openingProblem?.message ?? presentation.snapshot.problem {
+            RecordingsBanner(text: message, systemImage: "play.slash") {
+                Button(tr("Riprova", "Retry"), action: retry)
+            }
+        } else if presentation.snapshot.state == .signedOut, recordings.openingRecordingID == nil {
+            RecordingsBanner(text: tr("La riproduzione è ferma.", "Playback is stopped."), systemImage: "play") {
+                Button(tr("Riproduci", "Play"), action: retry)
             }
         }
     }
@@ -265,41 +293,6 @@ extension EnvironmentValues {
     }
 }
 
-/// The native window remains the video host: moving AVKit into the shell would lose its
-/// window-level key/gesture interception. Explicit access preserves every existing feature.
-/// Until a frame can be shown here, the `.video` box carries the mockup's `.slide` (light
-/// gradient, kicker in the course colour, bold title; `.video .slide` sizes) instead of a bare
-/// button, so the page reads as the board does; a click anywhere on it, like the glass bar's
-/// own button, brings the playing window forward.
-struct LectureNativePlayerLink: View {
-    let player: RecordingPlayerController?
-    let recordingID: String
-    var abbreviation = ""
-    var title = ""
-    var hueIndex = 1
-
-    var body: some View {
-        Button {
-            guard player?.recordingID == recordingID else { return }
-            player?.bringToFront()
-        } label: {
-            GeometryReader { proxy in
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(abbreviation).font(.system(size: 11, weight: .bold)).tracking(0.88)
-                        .foregroundStyle(CoursePalette.hues[hueIndex].light.color)
-                    Text(title).font(.system(size: 22, weight: .bold)).tracking(-0.22)
-                        .lineLimit(2).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, proxy.size.width * 0.08).padding(.top, proxy.size.height * 0.05)
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-                .foregroundStyle(RGBA(hex: 0x1d1d24).color)
-                .background(LinearGradient(colors: [RGBA(hex: 0xfbfbfd).color, RGBA(hex: 0xeef0f6).color], startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-        }.buttonStyle(.plain).disabled(player?.recordingID != recordingID)
-            .accessibilityLabel(tr("Apri il player completo", "Open full player"))
-    }
-}
-
 /// The observation owner follows the fullscreen overlay's visible lifetime. Values continue
 /// to come from the committed progress reader; no playback callback is reassigned.
 private struct LectureNativeFullscreen: View {
@@ -422,6 +415,7 @@ extension RecordingPlayerController {
         Task { @MainActor [weak self] in
             guard let self, self.window === exited, !exited.styleMask.contains(.fullScreen) else { return }
             self.showNativeFullscreenControls()
+            self.returnToInlineVideo()
         }
     }
 

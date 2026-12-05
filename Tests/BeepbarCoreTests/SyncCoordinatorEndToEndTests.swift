@@ -2249,7 +2249,7 @@ private struct RecordedNetworkAccess: Hashable {
 }
 
 private final class MutableFixtureUpstream: @unchecked Sendable {
-    private struct File { var value: Data; var revision: String; var status = 200; var filename: String? = nil; var module: Int64? = nil; var contentHash: String? = nil }
+    private struct File { var value: Data; var revision: String; var status = 200; var filename: String? = nil; var module: Int64? = nil; var contentHash: String? = nil; var created: TimeInterval? = nil }
     private let lock = NSLock()
     private var files: [Int64: [Int: File]] = [:]
     private var downloads = 0
@@ -2311,6 +2311,8 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     func addModule(course: Int64, id: Int64, section: String, name: String) { lock.withLock { extraModules[course, default: [:]][id] = (section, name) } }
     func setModuleSection(course: Int64, id: Int64, section: String) { lock.withLock { extraModules[course]?[id]?.section = section } }
     func setModule(course: Int64, file: Int, module: Int64) { lock.withLock { files[course]?[file]?.module = module } }
+    /// Moodle's `timecreated`: when the teacher published the file.
+    func setCreated(course: Int64, file: Int, at date: Date) { lock.withLock { files[course]?[file]?.created = date.timeIntervalSince1970 } }
     func setContentHash(course: Int64, file: Int, hash: String) { lock.withLock { files[course]?[file]?.contentHash = hash } }
     /// Adds an entry Moodle sends but the client cannot read to the course's default module.
     func addMalformedEntry(course: Int64) { lock.withLock { _ = malformedEntries.insert(course) } }
@@ -2365,7 +2367,9 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
             var result: [[String: Any]] = values.keys.sorted().compactMap { index in
                 guard let file = values[index], (file.module ?? course * 100) == module else { return nil }
                 let contentHash = file.contentHash ?? String(repeating: file.revision == "1" ? "a" : "b", count: 40)
-                return ["type": "file", "filename": file.filename ?? "\(index).txt", "filepath": "/", "filesize": file.value.count, "timemodified": 1, "contenthash": contentHash, "fileurl": "https://fixture.beepbar.test/webservice/pluginfile.php/\(course)/\(index).txt"]
+                var entry: [String: Any] = ["type": "file", "filename": file.filename ?? "\(index).txt", "filepath": "/", "filesize": file.value.count, "timemodified": 1, "contenthash": contentHash, "fileurl": "https://fixture.beepbar.test/webservice/pluginfile.php/\(course)/\(index).txt"]
+                if let created = file.created { entry["timecreated"] = created }
+                return entry
             }
             if module == course * 100, malformedEntries.contains(course) {
                 result.append(["type": "file", "filename": "unreadable.txt", "filepath": "/"])
@@ -2962,5 +2966,212 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await excluded(fixture).count == 1)
         try await fixture.database.disableAllScopes(rootID: fixture.rootID)
         #expect(try await excluded(fixture).isEmpty)
+    }
+}
+
+// MARK: Sync rules §3: «Per settimana»
+
+extension SyncCoordinatorEndToEndTests {
+    private func organizer(_ fixture: Fixture) -> CourseLayoutOrganizer {
+        CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, apiClient: WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self)))
+    }
+
+    private func organize(_ fixture: Fixture, to layout: CourseLayout, moveEditedFiles: Bool = true) async throws -> CourseLayoutPreview {
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let organizer = organizer(fixture)
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: layout, contents: contents, moveEditedFiles: moveEditedFiles)
+        try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token")
+        return preview
+    }
+
+    /// A Monday and a date in the following week, both well in the past.
+    private static let monday = Date(timeIntervalSince1970: 1_759_752_000) // 2025-10-06 12:00 UTC
+    private static let nextWeek = Date(timeIntervalSince1970: 1_760_443_200) // 2025-10-14 12:00 UTC
+
+    private func weekFolder(_ date: Date) -> String { WeekLayout.folderName(weekStart: WeekLayout.weekStart(of: date)) }
+
+    /// §3.1: the week comes from Moodle's publication date, Monday to Sunday, the folder name
+    /// starts with the Monday's date.
+    @Test func weekRules() {
+        let utc = TimeZone(identifier: "UTC")!
+        #expect(WeekLayout.weekStart(of: Self.monday, timeZone: utc) == "2025-10-06")
+        #expect(WeekLayout.weekStart(of: Date(timeIntervalSince1970: 1_760_270_400), timeZone: utc) == "2025-10-06") // Sunday 12th
+        #expect(WeekLayout.weekStart(of: Self.nextWeek, timeZone: utc) == "2025-10-13")
+        #expect(WeekLayout.folderName(weekStart: "2025-10-06").hasPrefix("2025-10-06 · "))
+        #expect(RemoteFileCandidate.publicationDate(0) == nil)
+        #expect(RemoteFileCandidate.publicationDate(Date().addingTimeInterval(30 * 86_400).timeIntervalSince1970) == nil)
+        #expect(RemoteFileCandidate.publicationDate(Self.monday.timeIntervalSince1970) == Self.monday)
+        #expect(WeekLayout.datesDoNotSeparateWeeks(Array(repeating: "2025-10-06", count: 5)))
+        #expect(!WeekLayout.datesDoNotSeparateWeeks(["2025-10-06", "2025-10-13", "2025-10-20", "2025-10-27", "2025-11-03"]))
+    }
+
+    /// Organizing per week moves each tracked file into its week's folder and fixes its week;
+    /// the next sync downloads nothing and moves nothing, and a new file goes to its week.
+    @Test func organizePerWeekThenSync() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        fixture.upstream.setCreated(course: 1, file: 1, at: Self.nextWeek)
+        _ = try await fixture.synchronize(targets: [target])
+        let first = try await trackedFirst(fixture)
+        let preview = try await organize(fixture, to: .week)
+        #expect(preview.trackedCount == 100)
+        #expect(preview.files.count == 100)
+        let moved = try await trackedFirst(fixture)
+        #expect(moved.relativePath.components[1] == weekFolder(Self.monday))
+        #expect(moved.relativePath.components.last == first.relativePath.components.last)
+        #expect(fixture.contents(moved.relativePath.value) == "x")
+        #expect(fixture.contents(first.relativePath.value) == nil)
+        let second = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 1)))
+        #expect(second.relativePath.components[1] == weekFolder(Self.nextWeek))
+        #expect(try await fixture.database.scope(rootID: fixture.rootID, courseID: 1)?.layout == .week)
+        #expect(try await fixture.database.weekStarts(rootID: fixture.rootID)[moved.remoteID] == WeekLayout.weekStart(of: Self.monday))
+
+        fixture.upstream.resetDownloadCount()
+        let before = await fixture.database.writeCounters()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(await fixture.database.writeCounters().since(before).rowChanges == 0)
+        #expect(try await trackedFirst(fixture) == moved)
+
+        fixture.upstream.addFile(course: 1, file: 500, filename: "new.pdf", value: "new", revision: "1")
+        fixture.upstream.setCreated(course: 1, file: 500, at: Self.nextWeek)
+        _ = try await fixture.synchronize(targets: [target])
+        let newFile = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 500, filename: "new.pdf")))
+        #expect(newFile.relativePath.components[1] == weekFolder(Self.nextWeek))
+        #expect(try await fixture.database.weekStarts(rootID: fixture.rootID)[newFile.remoteID] == WeekLayout.weekStart(of: Self.nextWeek))
+    }
+
+    /// The week is fixed once given: a later change of the date on Moodle moves nothing, and
+    /// neither does a section moved on Moodle (§3.1, §3.3).
+    @Test func weekIsFixedAndMoodleMovesDoNotMoveFiles() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [target])
+        _ = try await organize(fixture, to: .week)
+        let placed = try await trackedFirst(fixture)
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.nextWeek)
+        fixture.upstream.setSection(course: 1, name: "Altra sezione")
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(try await trackedFirst(fixture).relativePath == placed.relativePath)
+        // Organizing again changes nothing either.
+        let again = try await organize(fixture, to: .week)
+        #expect(again.files.isEmpty)
+    }
+
+    /// §3.2: your place stays, your name is kept, edited files stay with the toggle off, files the
+    /// user does not track never move; going back to «Come su WeBeep» restores Moodle's folders.
+    @Test func organizeKeepsTheUsersChoicesAndGoesBack() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let actions = actions(fixture)
+        let first = try await trackedFirst(fixture)
+        let second = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 1)))
+        let third = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 2)))
+        let placed = try await actions.move(first.relativePath, toFolder: try RelativePath("Course 1/Mie"), expectedIdentity: nil)
+        let renamed = try await actions.rename(second.relativePath, to: "Mio nome.txt", expectedIdentity: nil)
+        try fixture.write("my notes", to: third.relativePath.value)
+        try fixture.write("mine", to: "Course 1/untracked.txt")
+        let preview = try await organize(fixture, to: .week, moveEditedFiles: false)
+        #expect(preview.keptEdited == [third.relativePath])
+        #expect(try await trackedFirst(fixture).relativePath == placed.to)
+        let nowRenamed = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: second.remoteID))
+        #expect(nowRenamed.relativePath.components.last == "Mio nome.txt")
+        #expect(nowRenamed.relativePath != renamed.to)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: third.remoteID)?.relativePath == third.relativePath)
+        #expect(fixture.contents("Course 1/untracked.txt") == "mine")
+
+        _ = try await organize(fixture, to: .webeep)
+        #expect(try await fixture.database.scope(rootID: fixture.rootID, courseID: 1)?.layout == .webeep)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: second.remoteID)?.relativePath == renamed.to)
+        let fourth = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 3)))
+        #expect(fourth.relativePath.components.count == first.relativePath.components.count)
+        #expect(try await trackedFirst(fixture).relativePath == placed.to)
+    }
+
+    /// A place held by a file BeepBar does not track blocks the operation, naming the path, and
+    /// nothing moves.
+    @Test func organizeIsBlockedByAnUntrackedFileAtADestination() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let first = try await trackedFirst(fixture)
+        let blocking = "Course 1/\(weekFolder(Self.monday))/" + first.relativePath.components.dropFirst().dropLast().last! + "/" + first.relativePath.components.last!
+        try fixture.write("not BeepBar's", to: blocking)
+        await #expect(throws: ModulePathMigrationError.destinationOccupied(blocking)) { _ = try await organize(fixture, to: .week) }
+        #expect(try await trackedFirst(fixture) == first)
+        #expect(try await fixture.database.scope(rootID: fixture.rootID, courseID: 1)?.layout == .webeep)
+    }
+
+    /// A change of layout interrupted by a crash is completed at the next start (§3.2).
+    @Test func interruptedOrganizeIsCompleted() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let first = try await trackedFirst(fixture)
+        guard case .present(let snapshot) = try await fixture.fileStore.snapshotRegularFile(first.relativePath) else { Issue.record("missing"); return }
+        let destination = try RelativePath("Course 1/\(weekFolder(Self.monday))/0.txt")
+        try await fixture.database.beginLayoutMove(PendingLayoutMove(rootID: fixture.rootID, courseID: 1, layout: .week, files: [PendingLayoutMoveFile(remoteID: first.remoteID, oldPath: first.relativePath, newPath: destination, source: .present(snapshot), weekStart: "2025-10-06")]))
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(try await trackedFirst(fixture).relativePath == destination)
+        #expect(fixture.contents(destination.value) == "x")
+        #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+        #expect(try await fixture.database.scope(rootID: fixture.rootID, courseID: 1)?.layout == .week)
+    }
+
+    /// A week folder renamed in Finder keeps its week: its files stay tracked there and a new
+    /// file of that week goes to the new name (§3.1).
+    @Test func renamedWeekFolderKeepsItsWeek() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        for file in 0..<100 { fixture.upstream.setCreated(course: 1, file: file, at: Self.monday) }
+        _ = try await fixture.synchronize(targets: [target])
+        _ = try await organize(fixture, to: .week)
+        try FileManager.default.moveItem(at: fixture.root.appending(path: "Course 1/\(weekFolder(Self.monday))"), to: fixture.root.appending(path: "Course 1/Prima settimana"))
+        fixture.upstream.resetDownloadCount()
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(fixture.upstream.downloadCount == 0)
+        let first = try await trackedFirst(fixture)
+        #expect(first.relativePath.components[1] == "Prima settimana")
+        #expect(first.userPlacement == nil)
+        fixture.upstream.addFile(course: 1, file: 500, filename: "new.pdf", value: "new", revision: "1")
+        fixture.upstream.setCreated(course: 1, file: 500, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [target])
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 500, filename: "new.pdf"))?.relativePath.components[1] == "Prima settimana")
+    }
+    /// Slice 3g (#344): the preview carries the whole tree the sheet draws (moving files plus
+    /// `unmoved`, together every tracked file once), and `apply` reports each file it settles, up
+    /// to the number of files that move, so step 3's bar is the move's real progress. Guards
+    /// against a bar that lies (no calls, or a total that is not the plan's) and against a «Dopo»
+    /// tree that drops the files that stay.
+    @Test func organizePreviewListsEveryTrackedFileAndApplyReportsProgress() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setCreated(course: 1, file: 0, at: Self.monday)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let first = try await trackedFirst(fixture)
+        let placed = try await actions(fixture).move(first.relativePath, toFolder: try RelativePath("Course 1/Mie"), expectedIdentity: nil)
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let organizer = organizer(fixture)
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        #expect(preview.unmoved.contains(placed.to))
+        #expect(preview.files.count + preview.unmoved.count == preview.trackedCount)
+        #expect(Set(preview.files.map(\.oldPath.value)).isDisjoint(with: preview.unmoved.map(\.value)))
+        let calls = OSAllocatedUnfairLock(initialState: [(Int, Int)]())
+        try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token", progress: { done, total in calls.withLock { $0.append((done, total)) } })
+        let reported = calls.withLock { $0 }
+        #expect(reported.count == preview.files.count)
+        #expect(reported.map(\.0) == Array(1...preview.files.count))
+        #expect(reported.allSatisfy { $0.1 == preview.files.count })
     }
 }

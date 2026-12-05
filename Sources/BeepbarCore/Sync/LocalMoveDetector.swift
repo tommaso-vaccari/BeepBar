@@ -93,6 +93,39 @@ enum LocalMoveDetector {
         return (moves.sorted { $0.remoteID < $1.remoteID }, moduleFolders.sorted { ($0.courseID, $0.moduleID) < ($1.courseID, $1.moduleID) })
     }
 
+    /// Week folders of a course organized «Per settimana» that the user renamed in Finder or
+    /// Explorer (sync rules §3.1): every tracked file under the old name was found at the same
+    /// place under one new name directly in the course folder. The
+    /// week is found by its week, so it keeps its files and gets the new name.
+    static func weekFolderRenames(_ found: [(missing: Missing, entry: LocalFileEntry)], courseID: Int64, weekFolders: [String: String], baselines: [String: Baseline]) -> [(weekStart: String, name: String, remoteIDs: Set<String>)] {
+        let weekByName = Dictionary(weekFolders.map { (PathKey.of($0.value), $0.key) }, uniquingKeysWith: { first, _ in first })
+        var byFolder: [String: [(missing: Missing, entry: LocalFileEntry)]] = [:]
+        for item in found where item.missing.baseline.courseID == courseID && item.missing.baseline.userPlacement != .placed {
+            let old = item.missing.baseline.relativePath.components
+            guard old.count >= 3, weekByName[PathKey.of(old[1])] != nil else { continue }
+            byFolder[PathKey.of(old[1]), default: []].append(item)
+        }
+        var renames: [(weekStart: String, name: String, remoteIDs: Set<String>)] = []
+        for (oldKey, items) in byFolder.sorted(by: { $0.key < $1.key }) {
+            guard let week = weekByName[oldKey] else { continue }
+            let inFolder = Set(baselines.values.filter { $0.courseID == courseID && $0.relativePath.components.count >= 3 && PathKey.of($0.relativePath.components[1]) == oldKey }.map(\.remoteID))
+            guard Set(items.map(\.missing.baseline.remoteID)) == inFolder else { continue }
+            var newName: String?
+            var consistent = true
+            for item in items {
+                let old = item.missing.baseline.relativePath.components
+                let new = item.entry.path.components
+                guard new.count == old.count, PathKey.of(new[0]) == PathKey.of(old[0]),
+                      zip(new.dropFirst(2), old.dropFirst(2)).allSatisfy({ PathKey.of($0) == PathKey.of($1) }),
+                      newName == nil || newName == new[1] else { consistent = false; break }
+                newName = new[1]
+            }
+            guard consistent, let newName, PathKey.of(newName) != oldKey, weekByName[PathKey.of(newName)] == nil else { continue }
+            renames.append((week, newName, inFolder))
+        }
+        return renames
+    }
+
     /// The module folder (relative to the course folder) under which the rules put every file at
     /// the place it was found, if there is one, it is new, and the old folders are all gone.
     private static func impliedModuleFolder(_ items: [(missing: Missing, entry: LocalFileEntry)], goneFolders: Set<String>) -> String? {

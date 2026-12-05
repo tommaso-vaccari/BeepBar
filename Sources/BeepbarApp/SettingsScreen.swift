@@ -228,6 +228,8 @@ struct SettingsScreen: View {
                         .accessibilityLabel(tr("Mostra nel Finder", "Show in Finder"))
                 }
                 button(authentication.rootURL == nil ? tr("Scegli cartella…", "Choose folder…") : tr("Cambia…", "Change…")) { authentication.chooseRoot() }
+                    // An organize move refuses a folder change (#344): disabled, not silently ignored.
+                    .disabled(authentication.organizeMoveInProgress)
             }.accessibilityIdentifier(SettingsFeature.materialsFolder.rawValue)
         }
         // The panel's layout and progress style have no stored setting yet (slice 4 owns the
@@ -374,17 +376,18 @@ struct SettingsScreen: View {
                                 leading: { ComponentAvatar(initials: authentication.hasStoredCredential ? AccountPresentation.initials(name) : "?") }) {
             if busy { ProgressView().controlSize(.small) }
             button(tr("Verifica", "Verify")) { authentication.validateConnection() }
-                .disabled(!authentication.hasStoredCredential || busy)
+                .disabled(!authentication.hasStoredCredential || busy || authentication.organizeMoveInProgress)
                 .accessibilityIdentifier(SettingsFeature.verify.rawValue)
             if AccountPresentation.showsSignOut(hasStoredCredential: authentication.hasStoredCredential) {
                 button(tr("Esci", "Sign Out")) { showSignOutConfirmation = true }
                     .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses,
-                                                                  isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating))
+                                                                  isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating)
+                               || authentication.organizeMoveInProgress)
                     .accessibilityIdentifier(SettingsFeature.signOut.rawValue)
             }
             if AccountPresentation.showsSignIn(accountState: authentication.accountState) {
                 button(authentication.accountState == .expired ? tr("Accedi di nuovo", "Sign in again") : tr("Accedi", "Sign in"), kind: .primary) { authentication.startLogin() }
-                    .disabled(busy)
+                    .disabled(busy || authentication.organizeMoveInProgress)
                     .accessibilityIdentifier(SettingsFeature.signIn.rawValue)
             }
         }.accessibilityIdentifier(SettingsFeature.accountStatus.rawValue)

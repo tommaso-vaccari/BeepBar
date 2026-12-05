@@ -14,9 +14,7 @@ struct RecordingsWatchProgressStoreTests {
     private func cleanUp() { try? FileManager.default.removeItem(at: folder) }
     private func store(probe: RecordingsSeenStore.Probe? = nil, namespace: UUID? = nil) -> RecordingsSeenStore {
         let folder = folder
-        return RecordingsSeenStore(directory: { folder }, namespace: namespace, removeFile: { url in
-            if unlink(url.path) != 0, errno != ENOENT { throw POSIXError(.EIO) }
-        }, probe: probe)
+        return RecordingsSeenStore(directory: { folder }, namespace: namespace, removeFile: RecordingsSeenStore.unlinkFile, probe: probe)
     }
     private var databaseURL: URL { folder.appendingPathComponent(RecordingsSeenStore.fileName) }
 
@@ -33,7 +31,7 @@ struct RecordingsWatchProgressStoreTests {
     private func execute(_ sql: String) throws {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
-        guard sqlite3_open(databaseURL.path, &db) == SQLITE_OK, sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
+        guard sqlite3_open(databaseURL.nativePath, &db) == SQLITE_OK, sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
             throw SyncDatabaseError.execution
         }
     }
@@ -41,7 +39,7 @@ struct RecordingsWatchProgressStoreTests {
     private func rawRow(owner: Int = 42, id: String) throws -> [String]? {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
-        guard sqlite3_open(databaseURL.path, &db) == SQLITE_OK else { throw SyncDatabaseError.open }
+        guard sqlite3_open(databaseURL.nativePath, &db) == SQLITE_OK else { throw SyncDatabaseError.open }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT furthest, completed, blocked FROM progress WHERE owner=\(owner) AND id='\(id)'", -1, &statement, nil) == SQLITE_OK else { throw SyncDatabaseError.statement }
         defer { sqlite3_finalize(statement) }
@@ -398,8 +396,8 @@ struct RecordingsWatchProgressStoreTests {
         #expect(try store.applyProgress(owner: 42, key: key, id: "b", event: .manual(done: true)).changed)
         #expect(try rawRow(id: "a") == ["0.5", "NULL", "0"])
         #expect(try rawRow(id: "b") == ["0.0", "2", "0"])
-        #expect(try Self.rawText(databaseURL.path, "SELECT note FROM progress WHERE id='a'") == "keep")
-        #expect(try Self.rawText(databaseURL.path, "SELECT note FROM progress WHERE id='b'") == "NULL")
+        #expect(try Self.rawText(databaseURL.nativePath, "SELECT note FROM progress WHERE id='a'") == "keep")
+        #expect(try Self.rawText(databaseURL.nativePath, "SELECT note FROM progress WHERE id='b'") == "NULL")
     }
 
     /// Proves: the decision is made again under the write lock. Another connection completes the
@@ -410,7 +408,7 @@ struct RecordingsWatchProgressStoreTests {
     /// the first decision inside the transaction instead of calling `decide()` again → red).
     @Test func decisionIsRemadeUnderTheWriteLock() throws {
         defer { cleanUp() }
-        let path = databaseURL.path
+        let path = databaseURL.nativePath
         let probe = RecordingsSeenStore.Probe(afterUnlockedRead: {
             _ = try? Self.rawText(path, "INSERT INTO progress VALUES (42,'058167',2026,'a',0.97,1,0)")
         })
@@ -429,7 +427,7 @@ struct RecordingsWatchProgressStoreTests {
     /// second connection's update fails with SQLITE_BUSY, the tick writes `.manual`, red).
     @Test func unlockedReadReleasesItsLockOnAnExistingRow() throws {
         defer { cleanUp() }
-        let path = databaseURL.path
+        let path = databaseURL.nativePath
         let probe = RecordingsSeenStore.Probe(afterUnlockedRead: {
             _ = try? Self.rawText(path, "UPDATE progress SET furthest=0.95, completed=1 WHERE owner=42 AND id='a'")
         })

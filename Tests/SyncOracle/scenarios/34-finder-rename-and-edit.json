@@ -1,0 +1,57 @@
+{
+  "behavior": "1.2 Rename and edit in Finder before the next sync, then a conflicting update",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "move": {
+          "Analisi/Lab 1/Esercizi/notes.pdf": "Analisi/Mine/notes.pdf"
+        }
+      }
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Mine/notes.pdf": "my notes"
+        }
+      }
+    },
+    {
+      "sync": true
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v2"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

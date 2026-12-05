@@ -10,12 +10,15 @@ These hold in every case described below.
 2. **Only what Moodle actually showed is evaluated.** A course that did not load in that sync (not accessible, server error, no network), a course you turned off, or one you are no longer enrolled in causes no change to its files.
 3. **Every action re-checks the state at the moment it runs.** If the file changed in the meantime, the action does nothing and stays pending. If the destination got taken, nothing is overwritten: a file moved to follow Moodle arrives with a number (section 4.1), any other action does nothing.
 4. **An app update never reorganizes anything on its own.** New rules apply to what happens on Moodle from then on.
+5. **[unreleased]** **A tracked file you rename or move stays the same file.** Your edits, an open conflict and later updates from Moodle follow it to its new place and name (section 2.1).
 
 ## Terms
 
 - **Tracked file**: a file BeepBar downloaded, whose contents and location it remembers.
 - **Edited**: the contents on the Mac differ from what BeepBar last downloaded (for example, notes on a PDF).
 - **Place on Moodle**: the section and module the teacher put the file in. They decide the local folder.
+- **[unreleased]** **Your name**: a tracked file you renamed. Its folder still follows the course's rules.
+- **[unreleased]** **Your place**: a tracked file you moved to another folder of its course. It stays where you put it.
 
 ## 1. New and updated materials
 
@@ -28,17 +31,92 @@ These hold in every case described below.
 | You edited a file and the teacher updates it | Keeps your version and stores the new one separately: a conflict (section 3) | **[unreleased]** Entry under To resolve in Activity |
 | Only the date or revision changes on Moodle, not the contents | Nothing, and it does not download it again | Nothing new |
 | Material that cannot be downloaded (external file, link carrying credentials) | Does not download it | — |
+| **[unreleased]** On Windows, the file to update is marked read-only and you have not edited it | Replaces it, as on the Mac; the new copy is not read-only. A read-only file Moodle moves is moved with the attribute kept | "Updated" |
+| **[unreleased]** On Windows, the file to update is open in a program that blocks changes to it (Word, an antivirus, a sync client) | Leaves it alone and retries on the next sync | "Not updated", with the reason: the file is open in another program |
 
 ## 2. Things you do on the Mac
 
 | Situation | What BeepBar does | What you see |
 |---|---|---|
 | You delete a tracked file | Downloads it again into the same place on the next sync | "New" |
-| You move or rename a tracked file in Finder | Treats it as deleted: downloads the original again at the old place; the moved copy is no longer tracked | "New" |
+| **[unreleased]** You move or rename a tracked file in Finder or Explorer, within its course folder | Section 2.1: it keeps being tracked there | Nothing |
+| **[unreleased]** You move a tracked file to the Trash from BeepBar («Sposta nel Cestino») | Section 2.2: it is excluded and not downloaded again | The file under «Esclusi» |
+| You move a tracked file out of its course folder (another course, outside the BeepBar folder, the Desktop) | Treats it as deleted: downloads the original again at the old place; the moved copy is no longer tracked | "New" |
 | You delete a course folder | Recreates it and downloads the materials again | "New" |
 | A folder now sits where a tracked file was | Skips that file, the others continue | "Not updated" |
 
-To move files so that BeepBar keeps tracking them, use "Organizza cartelle" or rename the course folder (section 5).
+### 2.1 Renaming and moving tracked files **[unreleased]**
+
+**Inside BeepBar** (rename in the course's materials, «Rinomina», «Sposta in» another folder of the same course):
+
+| Situation | What BeepBar does | What you see |
+|---|---|---|
+| You rename a tracked file and the name is free | Renames it on disk; it stays tracked under the new name | The new name |
+| You move it to another folder of the course | Moves it; it stays tracked there, which becomes *your place* | The new folder |
+| The file has your edits | Same; the edits stay and it is still "Your changes" | As above |
+| The name is taken (a file or folder, tracked or not, including a tracked file now missing from disk) | Changes nothing | The name is taken |
+| The name is not valid (empty, `/`, `:` on the Mac; on Windows also `< > " \ \| ? *`, a final dot or space, `CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`) or too long | Changes nothing | Why |
+| Only the letter case changes (`slide.pdf` → `Slide.pdf`) | Renames it, also on disks that ignore case | As a rename |
+| The file has an open conflict, an entry under To resolve or an unfinished download | Changes nothing | «Risolvi prima la scelta in Novità» |
+| The file changed or disappeared since the page showed it | Changes nothing (guarantee 3) | The reason |
+| A file BeepBar does not track | A plain rename or move, as in Finder; no sync effect | — |
+| A sync is running | The action waits for the sync to finish, then runs; it never writes at the same time as the sync | The new name appears once it is on disk |
+
+Undo (⌘Z) puts back the previous name and folder if the file is still there and the old place is free, otherwise it changes nothing and says why. It works after a sync too: the contents stay what they are, updates included.
+
+**In Finder or Explorer**, BeepBar notices at the next sync, by file identity (what the disk uses to tell one file from another across renames: device and inode on the Mac, volume and file ID on NTFS):
+
+| Situation | What BeepBar does | What you see |
+|---|---|---|
+| You rename or move a tracked file within its course folder | Finds it and keeps tracking it there; nothing is downloaded | Nothing |
+| You rename it and edit it before the next sync | Recognized all the same: a tracked file with your edits | "Your changes" |
+| You rename a module or section folder | Every file in it is recognized. If all the tracked files of a Moodle module ended up in the same new folder, that folder becomes the module's folder, so its new files go there too | Nothing |
+| You move it to the Trash, or delete it | As before: downloaded again | "New" |
+| You duplicate it | The original stays tracked; the copy is yours | — |
+| An app saved it under another name by writing a new file | Not recognized: downloaded again | "New" |
+| A file tracked by an older version of BeepBar | Recognized only if exactly one untracked file of the course folder has exactly the contents downloaded last time; otherwise downloaded again | — |
+
+The course folder is read only when one of its tracked files is missing from its place; a file BeepBar cannot read is never taken as a match.
+
+**Afterwards**: an update from the teacher replaces a file you did not edit in its place, keeping your name; an edited one becomes a conflict there. When Moodle moves the file, a file with *your name* moves to the new folder keeping its name, a file in *your place* stays where you put it; the same holds for «Organizza cartelle» (section 5). A file with your name or in your place that Moodle uploads again with the same contents stays where your copy is (section 4.2). Entries under To resolve follow the file.
+
+If BeepBar is interrupted during a rename made from BeepBar, the next start looks at the disk: if the file is still at the old place, nothing happened; if it is at the new place, it is tracked there, edited or not; otherwise the normal rules apply.
+
+On the first launch after updating nothing moves: BeepBar starts recording each file's identity at the next sync. Renames made in Finder before the update are recognized only by contents, as for files tracked by an older version.
+
+### 2.2 Moving tracked files to the Trash from BeepBar **[unreleased]**
+
+«Sposta nel Cestino» in a course's materials sends the file to the macOS Trash or the Windows Recycle Bin, and the Moodle file becomes *excluded*: it is not downloaded again until you ask. Deleting the file or moving it to the Trash in Finder or Explorer still brings it back at the next sync (section 2.1).
+
+| Situation | What BeepBar does | What you see |
+|---|---|---|
+| A tracked file | Sends it to the Trash; the file is excluded | ««…» nel Cestino · non verrà più scaricato», with Annulla |
+| The file has your edits | Same: your version is in the Trash, recoverable | Under «Esclusi», that it had your edits |
+| The Trash cannot take it (on Windows: a drive without Recycle Bin, a file over its maximum size, a path over 260 characters; on the Mac: a volume without Trash) | The file stays where it is, tracked; nothing is excluded and nothing is ever deleted for good | The reason |
+| The file changed since the check, or is open in a program that blocks it (Windows) | Changes nothing (guarantee 3) | The reason |
+| Open conflict or entry under To resolve | Changes nothing | «Risolvi prima la scelta in Novità» |
+| A file BeepBar does not track | A plain move to the Trash; nothing is excluded | — |
+| A sync is running | The action waits for it to finish, then runs | — |
+
+While a file is excluded:
+
+| Event | What BeepBar does | What you see |
+|---|---|---|
+| The teacher updates it | Downloads nothing; one notification per new revision | Notification; under «Esclusi», «Aggiornato su WeBeep» with «Scarica di nuovo» |
+| Moodle moves it | Nothing | — |
+| Moodle removes it (course read in full, as in section 4.3) | Forgets the exclusion | The row leaves «Esclusi» |
+| Moodle uploads it again with the same contents (as in section 4.2) | The exclusion moves to the new copy, which is not downloaded | Still under «Esclusi» |
+| You put it back yourself from the Trash, at its place | At the next sync it is tracked again with the baseline it had, edits included; nothing is downloaded | The row leaves «Esclusi» |
+| Another file is at its place now | It is yours, untracked; the exclusion stays | — |
+| You turn the course off and on again | The exclusion stays | — |
+| You change university | Exclusions are deleted with that university's data | — |
+| An older version of BeepBar runs on the same folder | It ignores exclusions and downloads the file again; this version then sees the file tracked and drops the exclusion | "New" |
+
+**Annulla** (⌘Z) brings the file back from the Trash to its place, creating missing folders, and tracks it as before: an edited file is still edited. Only if the file is still where the Trash put it and its place is free; otherwise nothing changes and BeepBar says why («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). After a sync it works the same way, and the next sync applies a Moodle update made meanwhile with the usual rules: replaced if you had not edited it, a conflict if you had. On Windows, Annulla is not available yet: put the file back from the Recycle Bin («Ripristina») or use «Scarica di nuovo».
+
+**«Scarica di nuovo»** removes the exclusion; the file arrives at the next sync where it belongs now (Moodle's current place, a number if the name is taken). If your copy is back at its place (same file, or exactly the contents downloaded last time), it is tracked again and nothing is downloaded.
+
+If BeepBar is interrupted while moving a file to the Trash, the next start looks at the disk: the file still at its place means nothing happened; otherwise the exclusion is completed, without Annulla (putting it back yourself is still recognized).
 
 ## 3. Conflicts
 
@@ -101,7 +179,7 @@ BeepBar only recognizes a file uploaded again in the same course, and only when 
 | Edited or not | Never deletes it on its own | **[unreleased]** Entry under To resolve in Activity: **Keep** / **Move to the Trash** (the entry says so if you edited it) |
 
 - **Keep**: the file stays and leaves the sync: it becomes an ordinary file of yours and is not reported again. If it later reappears on Moodle with the same contents, BeepBar tracks it again; with different contents it becomes a conflict.
-- **Move to the Trash**: the file goes to the macOS Trash, where it can be recovered.
+- **Move to the Trash**: the file goes to the macOS Trash, where it can be recovered. **[unreleased]** On Windows it goes to the Windows Recycle Bin, which restores it to its original place; if the Recycle Bin cannot take it (a drive without one, a file over its maximum size, a path longer than 260 characters) the file stays where it is and the choice stays open: it is never deleted for good.
 - A file still visible on Moodle but no longer downloadable is not considered removed.
 - A temporarily hidden module looks removed; if it becomes visible again before you choose, the entry disappears.
 - A file counts as removed only when Moodle showed its course in full: if a section, a module or an entry of that module was omitted or could not be read in that sync, nothing in it is considered removed, and entries already open stay as they are.
@@ -119,7 +197,7 @@ On the first sync after updating, the files the teacher removed from Moodle befo
 | Action | What happens |
 |---|---|
 | You rename a course folder | It is renamed on disk; BeepBar keeps tracking every file, including after a restore or copy changed the folder’s identity. The folder is checked again before moving it. If the name is taken, it says so and changes nothing. If the folder is renamed on disk but the rename cannot be made durable, syncing, other renames and "Organizza cartelle" stay paused, until you choose “Retry recovery” from the menu or restart BeepBar: recovery completes the rename and refreshes the folder names before enabling operations again. If recovery fails, operations stay paused. No file is touched meanwhile |
-| "Organizza cartelle": you give a module its own folder | Preview, then the module's files are moved; edited files are moved without being overwritten; a taken destination blocks the operation |
+| "Organizza cartelle": you give a module its own folder | Preview, then the module's files are moved; edited files are moved without being overwritten; a taken destination blocks the operation. **[unreleased]** A file with *your name* moves keeping its name; a file in *your place* stays where it is |
 | "Ripristina layout Moodle" | Brings the module's files back to Moodle's structure, with the same preview |
 
 ## 6. Courses, network and automatic sync

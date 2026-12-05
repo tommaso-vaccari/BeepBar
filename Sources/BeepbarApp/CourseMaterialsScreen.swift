@@ -130,6 +130,8 @@ struct CourseMaterialsScreen: View {
 /// Ephemeral page state dispatches through the identity-scoped controller source. Fixtures
 /// omit the mutation closure so board previews never touch a real account or local files.
 struct CourseMaterialsContent: View {
+    @State private var toastID = UUID()
+    @State private var toastSuppressed = false
     let source: CourseMaterialsSource
     var initialFilter: CourseMaterialsModel.Filter = .all
     var initiallyShowsExcluded = false
@@ -309,6 +311,7 @@ struct CourseMaterialsContent: View {
         .onChange(of: sort) { _, _ in invalidateSelection() }
         .onChange(of: ascending) { _, _ in invalidateSelection() }
         .onChange(of: collapsed) { _, _ in invalidateSelection() }
+        .onChange(of: source.undo) { _, _ in toastID = UUID() }
         .onChange(of: source.files) { _, _ in invalidateSelection() }
         .onDisappear { actions.disappear(); pendingRename = nil }
         .overlayAlert(isPresented: $confirmsExtension,
@@ -326,10 +329,10 @@ struct CourseMaterialsContent: View {
 
     private var boardOverlays: [ComponentMaterialsOverlay] {
         var overlays: [ComponentMaterialsOverlay] = []
-        if let record = source.undo {
+        if let record = source.undo, !toastSuppressed {
             overlays.append(.init(kind: .trash, content: { _ in
                 AnyView(UndoBanner(text: record.message, icon: undoIcon(record), wraps: true,
-                    undo: { mutate(.undo(record)) }).disabled(source.busy))
+                    undo: { mutate(.undo(record)) }).id(toastID).disabled(source.busy))
             }))
         }
         #if DEBUG
@@ -489,6 +492,8 @@ struct CourseMaterialsContent: View {
     /// The page owns this task: disappearing cancels its gate wait. Completed Core actions still retain Undo.
     private func mutate(_ command: CourseMaterialsCommand) {
         guard !source.busy, let mutate = source.mutate else { return }
+        // Hiding Undo must never expose an older toast from the controller’s history.
+        if case .undo = command { toastSuppressed = true } else { toastSuppressed = false }
         // An undo brings a row back as `row-back`; a rename flashes the row under its new name.
         if case .undo = command { backWindow = true; clearLater { backWindow = false } }
         actions.mutate(command, perform: mutate)

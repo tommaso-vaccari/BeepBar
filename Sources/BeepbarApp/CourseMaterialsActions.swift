@@ -10,6 +10,7 @@ import BeepbarCore
     @Published private(set) var problem: ActivityItemProblem?
     @Published var previewURL: URL?
     private var generation = UUID()
+    private var mutationTask: Task<Void, Never>?
     private let opener: any ActivityFileOpening
     private let copyPath: (String) -> Void
 
@@ -35,6 +36,24 @@ import BeepbarCore
 
     /// Invalidates pending work when the source/view disappears or its visible rows change.
     func invalidate() { generation = UUID(); previewURL = nil; problem = nil }
+
+    /// Selection/row invalidation must never cancel an explicit mutation queued behind sync.
+    /// Only leaving the page cancels interruptible work; the controller retains committed Undo.
+    @discardableResult func mutate(_ command: CourseMaterialsCommand,
+                                  perform: @escaping @MainActor (CourseMaterialsCommand) async -> Void) -> Task<Void, Never>? {
+        guard mutationTask == nil else { return nil }
+        let task = Task { @MainActor in
+            await perform(command)
+            mutationTask = nil
+        }
+        mutationTask = task
+        return task
+    }
+
+    func disappear() {
+        invalidate()
+        mutationTask?.cancel()
+    }
 
     /// Every sync mutation is rejected before resolving anything, even if a future shortcut
     /// bypasses disabled controls. Unknown/executable types retain Activity's Finder fallback.
@@ -64,15 +83,19 @@ import BeepbarCore
 nonisolated enum CourseMaterialsFailure: Error, Sendable, Equatable {
     case local(LocalFileActionError)
     case unavailable
+    case cleanup
     case extensionConfirmation
     init(_ error: Error) {
+        if error is CourseMaterialsCleanupError { self = .cleanup; return }
         self = (error as? Self) ?? (error as? LocalFileActionError).map(Self.local) ?? .unavailable
     }
-    var message: String {
+    var message: String { bilingualMessage.text }
+    var bilingualMessage: BilingualText {
         switch self {
-        case .local(let error): error.errorDescription ?? Self.fallback.text
-        case .unavailable: Self.fallback.text
-        case .extensionConfirmation: tr("Conferma prima il cambio di estensione.", "Confirm the extension change first.")
+        case .local(let error): error.bilingualMessage
+        case .cleanup: CourseMaterialsCleanupError.message
+        case .unavailable: Self.fallback
+        case .extensionConfirmation: BilingualText("Conferma prima il cambio di estensione.", "Confirm the extension change first.")
         }
     }
     static var fallback: BilingualText {
@@ -122,6 +145,40 @@ nonisolated enum CourseMaterialsUndo: Sendable, Equatable {
     }
 }
 
+/// A failed cleanup stays retryable without losing its ordering behind older retirements.
+/// Callers share one attempt; only a later call retries a failure. Work always runs off-main.
+actor CourseMaterialsCleanup {
+    private let operation: @Sendable () async throws -> Void
+    private var attempt: (UUID, Task<Void, Error>)?
+    private var completed = false
+
+    init(_ operation: @escaping @Sendable () async throws -> Void) {
+        self.operation = operation
+        attempt = (UUID(), Task.detached(operation: operation))
+    }
+
+    func run() async throws {
+        if completed { return }
+        if attempt == nil { attempt = (UUID(), Task.detached(operation: operation)) }
+        guard let (id, task) = attempt else { return }
+        do {
+            try await task.value
+            completed = true
+        } catch {
+            if attempt?.0 == id { attempt = nil }
+            throw error
+        }
+    }
+}
+
+/// Cleanup failures block this run safely; the next sync retries instead of requiring relaunch.
+nonisolated struct CourseMaterialsCleanupError: Error {
+    static var message: BilingualText {
+        BilingualText("Impossibile rimuovere le esclusioni dell’account precedente o salvare il nuovo account. La prossima sincronizzazione riproverà. I tuoi file sono conservati.",
+                      "Couldn’t remove the previous account’s exclusions or save the new account. The next sync will retry. Your files are preserved.")
+    }
+}
+
 /// One actor per root/account, created without I/O. All FileStore construction, directory reads
 /// and Core calls run on this actor. The gate is supplied by the controller, never created here.
 actor CourseMaterialsRepository {
@@ -129,12 +186,12 @@ actor CourseMaterialsRepository {
     let rootURL: URL
     private let database: SyncDatabase
     private let gate: RootOperationGate
-    private let cleanup: Task<Void, Error>?
+    private let cleanup: CourseMaterialsCleanup?
     private var storage: (FileStore, LocalFileActions)?
     private let suppliedStore: FileStore?
 
     init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate,
-         cleanup: Task<Void, Error>? = nil, fileStore: FileStore? = nil) {
+         cleanup: CourseMaterialsCleanup? = nil, fileStore: FileStore? = nil) {
         self.suppliedStore = fileStore
         self.rootID = rootID; self.rootURL = rootURL; self.database = database
         self.gate = gate; self.cleanup = cleanup
@@ -142,7 +199,8 @@ actor CourseMaterialsRepository {
 
     /// A failed account cleanup blocks new actions; another identity must not inherit exclusions.
     private func prepared() async throws -> (FileStore, LocalFileActions) {
-        try await cleanup?.value
+        do { try await cleanup?.run() }
+        catch { throw CourseMaterialsCleanupError() }
         try Task.checkCancellation()
         if let storage { return storage }
         let store = try suppliedStore ?? FileStore(root: rootURL)
@@ -184,11 +242,22 @@ actor CourseMaterialsRepository {
         return (path, identity)
     }
 
-    /// Coherent listing under the same lease as sync. No hashing: personal files, tracked
+    #if DEBUG
+    private var beforeListingForTesting: (@Sendable () async -> Void)?
+    func setBeforeListingForTesting(_ hook: @escaping @Sendable () async -> Void) {
+        beforeListingForTesting = hook
+    }
+    private func pauseListingForTesting() async { await beforeListingForTesting?() }
+    #endif
+
+    /// Coherent listing under a read-specific lease that sync waits for. No hashing: personal files, tracked
     /// files and exclusions come from a no-follow walk and the database, never from View.body.
     func listing(courseID: Int64) async throws -> [Int64: [CourseMaterialsFile]] {
         let (store, _) = try await prepared()
-        return try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
+        return try await gate.withLeaseWhenFree(.listingMaterials(UUID())) {
+            #if DEBUG
+            await self.pauseListingForTesting()
+            #endif
             let baselines = try await self.database.baselines(rootID: self.rootID)
             let exclusions = try await self.database.excludedItems(rootID: self.rootID)
             let scopes = try await self.database.scopes(rootID: self.rootID)
@@ -237,19 +306,18 @@ actor CourseMaterialsRepository {
         } catch { return .unreadable }
     }
 
-    /// Account cleanup waits for any atomic action already inside the lease, then removes only
-    /// the old root's exclusions. New repositories await this task before touching that root.
-    nonisolated static func forget(database: SyncDatabase, rootID: UUID, gate: RootOperationGate,
-                                   after previous: Task<Void, Error>?) -> Task<Void, Error> {
-        Task.detached {
-            // Never make a later identity usable after an earlier root failed to forget its
-            // account data. The next launch can retry cleanup without this failed task chain.
-            try await previous?.value
+    /// Retirement covers earlier roots too: re-picking a folder must not revive another
+    /// account's exclusions. All repositories share this gate with atomic Core actions.
+    nonisolated static func forget(database: SyncDatabase, gate: RootOperationGate,
+                                   after previous: CourseMaterialsCleanup?) -> CourseMaterialsCleanup {
+        CourseMaterialsCleanup {
+            try await previous?.run()
             try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
-                try await database.forgetExclusions(rootID: rootID)
+                try await database.forgetAllExclusions()
             }
         }
     }
+
 }
 
 /// The last accepted credential's owner, scoped to its site. Exclusions must survive a restart

@@ -8,6 +8,8 @@ public enum RootOperation: Sendable, Equatable {
     case movingModule(Int64, Int64)
     /// Rinomina, Sposta in, Sposta nel Cestino and their Undo (wave 5 sync rules).
     case movingLocalFile(UUID)
+    /// A coherent, read-only Materials snapshot; sync waits for this short lease.
+    case listingMaterials(UUID)
 }
 
 public enum RootOperationGateError: Error, Sendable, Equatable {
@@ -52,8 +54,17 @@ public actor RootOperationGate {
         }
     }
 
-    public func withLease<T: Sendable>(_ operation: RootOperation, _ body: @Sendable () async throws -> T) async throws -> T {
-        let lease = try acquire(operation)
+    /// Sync may wait for a coherent Materials snapshot without turning unrelated overlapping
+    /// operations into queued syncs. Cancellation stops the wait before acquiring the lease.
+    public func withLease<T: Sendable>(_ operation: RootOperation, waitingForMaterialsListing: Bool = false, _ body: @Sendable () async throws -> T) async throws -> T {
+        let lease: Lease
+        while true {
+            try Task.checkCancellation()
+            do { lease = try acquire(operation); break }
+            catch RootOperationGateError.busy(.listingMaterials) where waitingForMaterialsListing {
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
         do {
             let result = try await body()
             await lease.release()

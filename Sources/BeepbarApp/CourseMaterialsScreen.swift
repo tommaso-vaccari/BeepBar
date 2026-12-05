@@ -15,7 +15,7 @@ import BeepbarCore
     /// Change with account/root/listing generation, rejecting stale asynchronous results.
     let identity: UUID
     var resolve: (CourseMaterialsFile) async -> ActivityFileAction
-    var mutate: ((CourseMaterialsCommand) async -> Void)? = nil
+    var mutate: (@MainActor (CourseMaterialsCommand) async -> Void)? = nil
     var busy = false
     var failure: CourseMaterialsFailure? = nil
     var undo: CourseMaterialsUndo? = nil
@@ -100,6 +100,7 @@ struct CourseMaterialsScreen: View {
             #endif
             await authentication.refreshCourseMaterials(courseID: courseID)
         }
+        .onDisappear { authentication.courseMaterialsPageDisappeared(courseID: courseID) }
     }
 }
 
@@ -129,15 +130,16 @@ struct CourseMaterialsContent: View {
     @State private var renameProblem: LocalFileActionError?
     @State private var confirmsExtension = false
     @State private var pendingRename: (CourseMaterialsFile, String)?
-    @State private var mutationTask: Task<Void, Never>?
 
 
     /// Seed the isolated fixture before the first preference pass. onAppear state changes can
     /// race the shell's first layout and must not be required to make Quick Look visible (#340).
     init(source: CourseMaterialsSource, initialFilter: CourseMaterialsModel.Filter = .all,
          initiallyShowsExcluded: Bool = false, renameExampleID: String? = nil,
-         contextExampleID: String? = nil, quickLookExample: Bool = false, trashExample: Bool = false) {
+         contextExampleID: String? = nil, quickLookExample: Bool = false, trashExample: Bool = false,
+         actionsOwner: CourseMaterialsActions? = nil) {
         self.source = source
+        _actions = StateObject(wrappedValue: actionsOwner ?? CourseMaterialsActions())
         self.initialFilter = initialFilter
         self.initiallyShowsExcluded = initiallyShowsExcluded
         self.renameExampleID = renameExampleID
@@ -229,7 +231,7 @@ struct CourseMaterialsContent: View {
         .onChange(of: ascending) { _, _ in invalidateSelection() }
         .onChange(of: collapsed) { _, _ in invalidateSelection() }
         .onChange(of: source.files) { _, _ in invalidateSelection() }
-        .onDisappear { actions.invalidate(); mutationTask?.cancel(); pendingRename = nil }
+        .onDisappear { actions.disappear(); pendingRename = nil }
         .confirmationDialog(tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"), isPresented: $confirmsExtension) {
             Button(tr("Cambia estensione", "Change extension")) {
                 if let (file, name) = pendingRename { submitRename(file, name: name, confirmed: true) }
@@ -420,11 +422,10 @@ struct CourseMaterialsContent: View {
         return tr("Escluso · torna alla prossima sincronizzazione con «Scarica di nuovo»", "Excluded · returns at the next sync with “Download again”")
     }
 
-    /// The page owns this task: disappearing cancels its gate wait and rejects its publication.
+    /// The page owns this task: disappearing cancels its gate wait. Completed Core actions still retain Undo.
     private func mutate(_ command: CourseMaterialsCommand) {
         guard !source.busy, let mutate = source.mutate else { return }
-        mutationTask?.cancel()
-        mutationTask = Task { @MainActor in await mutate(command) }
+        actions.mutate(command, perform: mutate)
     }
 
     private func submitRename(_ file: CourseMaterialsFile, name: String, confirmed: Bool) {
@@ -467,7 +468,8 @@ struct CourseMaterialsContent: View {
     }
 
     private func invalidateSelection() {
-        mutationTask?.cancel(); pendingRename = nil; renaming = nil; renameProblem = nil
+        // Row/filter refresh invalidates selection lookups, never the user's queued mutation.
+        pendingRename = nil; renaming = nil; renameProblem = nil
         actions.invalidate(); samplePreview = nil
         if model.previewTarget(selection: actions.selection) == nil { actions.select(nil) }
     }

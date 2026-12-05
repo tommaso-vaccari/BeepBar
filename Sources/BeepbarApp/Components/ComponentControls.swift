@@ -155,7 +155,10 @@ private struct ComponentTab: View {
         Button(action: action) {
             VStack(spacing: ComponentMetrics.tab.gap) {
                 Image(systemName: item.symbol).font(.system(size: 20)).frame(width: 20, height: 20)
+                // The 3h Settings tab «Sincronizzazione» is wider than the fixed tab in semibold
+                // (it was cut to «Sincronizzazio…»): shrink a little rather than truncate.
                 Text(item.title).font(.system(size: ComponentMetrics.tab.font, weight: selected ? .semibold : .regular))
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }.frame(width: ComponentMetrics.tab.width, height: ComponentMetrics.tab.height)
                 .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
                 .background((selected ? BeepbarStyle.Tokens.selectionStrong : hovering ? BeepbarStyle.Tokens.fill : ComponentTokens.clear).color,
@@ -204,17 +207,50 @@ struct ComponentPopup: View {
     let title: String
     var action: () -> Void = {}
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: ComponentMetrics.popup.gap) {
-                Text(title)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10)).frame(width: 12, height: 12)
-                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            }.font(.system(size: ComponentMetrics.popup.font)).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                .padding(ComponentMetrics.popupPadding).frame(height: ComponentMetrics.popup.height)
-                .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.popup.radius))
-                .hairlineRing(cornerRadius: ComponentMetrics.popup.radius)
-                .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
-        }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.popup.radius)
+        Button(action: action) { ComponentPopupLabel(title: title) }
+            .buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.popup.radius)
+    }
+}
+
+/// The look of `.pop`: value, up/down chevrons, 24 pt capsule-ish control. Shared by the plain
+/// trigger and `ComponentPopupMenu`, so both are checked by the same `.pop` parity assertions.
+struct ComponentPopupLabel: View {
+    let title: String
+    var body: some View {
+        HStack(spacing: ComponentMetrics.popup.gap) {
+            Text(title)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 10)).frame(width: 12, height: 12)
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+        }.font(.system(size: ComponentMetrics.popup.font)).foregroundStyle(BeepbarStyle.Tokens.label.color)
+            .padding(ComponentMetrics.popupPadding).frame(height: ComponentMetrics.popup.height)
+            .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.popup.radius))
+            .hairlineRing(cornerRadius: ComponentMetrics.popup.radius)
+            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+    }
+}
+
+/// `.pop` that actually chooses: a system menu opened from the `.pop` look. Settings uses it for
+/// every value with a short list of choices (language, frequency, audio mode).
+struct ComponentPopupMenu<Value: Hashable>: View {
+    struct Option: Identifiable {
+        let value: Value
+        let title: String
+        var id: Value { value }
+    }
+    let label: String
+    let options: [Option]
+    @Binding var selection: Value
+    var body: some View {
+        Menu {
+            ForEach(options) { option in
+                Button { selection = option.value } label: {
+                    if option.value == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
+                }
+            }
+        } label: {
+            ComponentPopupLabel(title: options.first { $0.value == selection }?.title ?? "")
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .componentFocus(ComponentMetrics.popup.radius).accessibilityLabel(label)
     }
 }
 

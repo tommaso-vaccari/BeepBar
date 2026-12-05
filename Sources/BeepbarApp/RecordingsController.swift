@@ -307,6 +307,21 @@ struct RecordingsListing: Equatable {
         stored.flatMap(AudioEnhancementKind.init(rawValue:)) ?? .isolated
     }
 
+    /// What Settings shows for «Audio migliorato»: the kind the next lecture starts with, or nil
+    /// for Spento. Read from the same two keys the player writes (`prefersEnhancedAudioKey`,
+    /// `enhancedAudioKindKey`), so the two never disagree.
+    var audioPreference: AudioEnhancementKind? {
+        defaults.bool(forKey: Self.prefersEnhancedAudioKey) ? preferredEnhancedAudioKind : nil
+    }
+
+    /// Settings' «Audio migliorato» choice, written exactly as the player's selector writes it
+    /// (`selectAudio`): a kind sets both keys, Spento clears only the flag and leaves the last
+    /// kind. Takes effect from the next lecture; a lecture already playing keeps its own state.
+    func setAudioPreference(_ kind: AudioEnhancementKind?) {
+        if let kind { defaults.set(kind.rawValue, forKey: Self.enhancedAudioKindKey) }
+        defaults.set(kind != nil, forKey: Self.prefersEnhancedAudioKey)
+    }
+
     private var preferredEnhancedAudioKind: AudioEnhancementKind {
         Self.resolveEnhancedAudioKind(defaults.string(forKey: Self.enhancedAudioKindKey))
     }

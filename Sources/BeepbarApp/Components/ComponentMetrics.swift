@@ -116,6 +116,10 @@ nonisolated enum ComponentMetrics {
     static let choice = ComponentDimensions(radius: 12, horizontal: 14, vertical: 12, gap: 12)
     static let resolve = ComponentDimensions(radius: 14, padding: 14, gap: 10)
     static let groupBox = ComponentDimensions(radius: 12)
+    /// `.gt`: the small caption above a settings group box.
+    static let settingsGroupTitle = ComponentDimensions(horizontal: 4, font: 11, bottom: 6)
+    /// `.setb`: the settings body's padding and the gap between its groups.
+    static let settingsBody = ComponentDimensions(horizontal: 24, gap: 16, top: 16, bottom: 24)
     static let formRow = ComponentDimensions(height: 44, horizontal: 14, vertical: 8, gap: 12)
     static let calm = ComponentDimensions(height: 36, radius: 12, gap: 10, font: 12)
     static let selection = ComponentDimensions(height: 48, radius: 24, gap: 8)

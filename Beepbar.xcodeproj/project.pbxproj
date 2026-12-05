@@ -54,6 +54,7 @@
 		C337000000000000000004B1 /* SettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000004F1 /* SettingsScreen.swift */; };
 		C3380000000000000000B0A1 /* HomeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000A1 /* HomeModel.swift */; };
 		C3380000000000000000B0A2 /* HomeSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000A2 /* HomeSample.swift */; };
+		C345000000000000000000B1 /* SettingsTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = C345000000000000000000F1 /* SettingsTabs.swift */; };
 		C337000000000000000005B1 /* HomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000005F1 /* HomeScreen.swift */; };
 		C343000000000000000000B1 /* NewsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C343000000000000000000F1 /* NewsModel.swift */; };
 		C343000000000000000000B2 /* NewsSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C343000000000000000000F2 /* NewsSample.swift */; };
@@ -151,6 +152,7 @@
 		C337000000000000000004F1 /* SettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScreen.swift; sourceTree = "<group>"; };
 		C338000000000000000000A1 /* HomeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeModel.swift; sourceTree = "<group>"; };
 		C338000000000000000000A2 /* HomeSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSample.swift; sourceTree = "<group>"; };
+		C345000000000000000000F1 /* SettingsTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTabs.swift; sourceTree = "<group>"; };
 		C337000000000000000005F1 /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeScreen.swift; sourceTree = "<group>"; };
 		C343000000000000000000F1 /* NewsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsModel.swift; sourceTree = "<group>"; };
 		C343000000000000000000F2 /* NewsSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsSample.swift; sourceTree = "<group>"; };
@@ -294,6 +296,7 @@
 				C337000000000000000004F1 /* SettingsScreen.swift */,
 				C338000000000000000000A1 /* HomeModel.swift */,
 				C338000000000000000000A2 /* HomeSample.swift */,
+				C345000000000000000000F1 /* SettingsTabs.swift */,
 				C337000000000000000005F1 /* HomeScreen.swift */,
 				C343000000000000000000F1 /* NewsModel.swift */,
 				C343000000000000000000F2 /* NewsSample.swift */,
@@ -471,6 +474,7 @@
 				C337000000000000000004B1 /* SettingsScreen.swift in Sources */,
 				C3380000000000000000B0A1 /* HomeModel.swift in Sources */,
 				C3380000000000000000B0A2 /* HomeSample.swift in Sources */,
+				C345000000000000000000B1 /* SettingsTabs.swift in Sources */,
 				C337000000000000000005B1 /* HomeScreen.swift in Sources */,
 				C343000000000000000000B1 /* NewsModel.swift in Sources */,
 				C343000000000000000000B2 /* NewsSample.swift in Sources */,

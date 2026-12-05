@@ -68,6 +68,10 @@ import BeepbarCore
             showMenus(authentication)
             return true
         }
+        if value("page") == "settings" {
+            showSettings(authentication)
+            return true
+        }
         CourseLessonsSample.active = CourseLessonsSample()
         let controller = ConfigurationWindowController.shared
         let page: ShellPage = switch value("page") {
@@ -103,6 +107,33 @@ import BeepbarCore
             }
         }
         return true
+    }
+
+    /// `--page=settings [--tab=general|sync|lessons|account|advanced] [--forget]`: the Settings window (3h).
+    private static func showSettings(_ authentication: WeBeepAuthenticationController) {
+        let tab = value("tab").flatMap(SettingsTab.init(rawValue:)) ?? .general
+        let section: SettingsSection = switch tab {
+        case .general: .general
+        case .sync: .sync
+        case .lessons: .recordings
+        case .account: .account
+        case .advanced: .privacy
+        }
+        TerminalSettingsSection.previewBundlePath = "/Applications/BeepBar.app"
+        SettingsWindowController.shared.show(authentication, section: section, previewForget: arguments.contains("--forget"))
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            if let number = SettingsWindowController.shared.windowNumberForPreview {
+                fputs("shell-preview-window \(number)\n", stderr)
+            }
+            // `--snapshot=<png>`: renders the window's views offscreen, for when the window cannot
+            // be captured from the screen (it is on another Space, e.g. behind a full-screen app).
+            if let path = value("snapshot") {
+                try? await Task.sleep(for: .milliseconds(800))
+                SettingsWindowController.shared.writePreviewSnapshot(to: path)
+                fputs("shell-preview-snapshot \(path)\n", stderr)
+            }
+        }
     }
 
     /// The app menus as `ShellMenuCatalog` lists them, on a course page with the player open, so

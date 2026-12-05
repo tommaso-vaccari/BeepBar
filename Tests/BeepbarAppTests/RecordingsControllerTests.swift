@@ -658,6 +658,27 @@ struct RecordingsControllerTests {
     // MARK: Switch
 
     /// An explicitly disabled feature stays quiet.
+    /// Settings' «Audio migliorato» popup (3h, #345) reads and writes the same two keys as the
+    /// player's selector: a kind sets both, Spento clears only the flag and keeps the last kind.
+    /// Fails if Settings and the player ever disagree on what "on" means.
+    @Test func settingsAudioChoiceSharesTheKeysOfThePlayerSelector() {
+        let controller = makeController()
+        #expect(controller.audioPreference == nil)
+        controller.setAudioPreference(.levelled)
+        #expect(controller.audioPreference == .levelled)
+        #expect(defaults.bool(forKey: RecordingsController.prefersEnhancedAudioKey))
+        #expect(defaults.string(forKey: RecordingsController.enhancedAudioKindKey) == AudioEnhancementKind.levelled.rawValue)
+        controller.setAudioPreference(nil)
+        #expect(controller.audioPreference == nil)
+        #expect(!defaults.bool(forKey: RecordingsController.prefersEnhancedAudioKey))
+        #expect(defaults.string(forKey: RecordingsController.enhancedAudioKindKey) == AudioEnhancementKind.levelled.rawValue, "Spento forgot the last kind")
+        // A choice made in the player (its selector writes these two keys) is what Settings reads
+        // next, with no stored copy in between: a snapshot taken at open would still say Spento.
+        defaults.set(AudioEnhancementKind.isolated.rawValue, forKey: RecordingsController.enhancedAudioKindKey)
+        defaults.set(true, forKey: RecordingsController.prefersEnhancedAudioKey)
+        #expect(LessonsSettingsModel.AudioChoice(preference: controller.audioPreference) == .isolated)
+    }
+
     @Test func disabledCreationTouchesNothing() async {
         defer { cleanUp() }
         let controller = makeController()

@@ -58,9 +58,16 @@ extension ProbeHostedUI {
         let frame = control.convert(control.bounds, to: nil)
         page.click(NSPoint(x: frame.midX, y: frame.midY))
         #expect(page.eventually { !page.searchIsFocused })
-        // Invisible SwiftUI table cells do not receive synthetic mouse actions. Exercise the
-        // same control's action separately, retaining the original test's focus/toggle coverage.
-        control.performClick(nil)
+        // Invisible SwiftUI table cells usually do not receive synthetic mouse actions, so the
+        // same control's action is exercised separately, retaining the original test's
+        // focus/toggle coverage. When the window happens to be key (an earlier hosted test left
+        // the app with a key window) the click does reach the switch and turns syncing off by
+        // itself; pressing it again would turn it back on. So press only if the click did not
+        // already commit the change (the action commits synchronously on the main actor; the
+        // short wait only lets the click's own hop finish).
+        if !(await page.stateBecomes(attempts: 20) { page.authentication.enabledCourseIDs.isEmpty }) {
+            control.performClick(nil)
+        }
         #expect(await page.stateBecomes { page.authentication.enabledCourseIDs.isEmpty },
                 "the course-1 switch must still turn syncing off")
     }
@@ -278,8 +285,8 @@ extension ProbeHostedUI {
 
     /// Suspends so main-actor controller callbacks can commit state; spinning RunLoop cannot
     /// drain those jobs while an async test owns the main actor.
-    func stateBecomes(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<200 {
+    func stateBecomes(attempts: Int = 200, _ condition: () -> Bool) async -> Bool {
+        for _ in 0..<attempts {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(25))
         }

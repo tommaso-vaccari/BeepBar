@@ -235,12 +235,17 @@ extension ProbeHostedUI {
                 try await Task.sleep(for: .milliseconds(200))
                 shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
                 let search = try #require(shell.search, "\(title): the search collapsed at \(shell.window.frame.width) pt")
-                let searchFrame = search.convert(search.bounds, to: nil)
+                let items = try #require(shell.window.toolbar?.items)
+                // Measure the toolbar item that hosts the field, i.e. the glass capsule the board
+                // sizes (`.srch`). The borderless NSSearchField itself extends 2 pt past each side
+                // of its host (AppKit's alignment-rect inset), so its own frame is not the capsule.
+                let searchItem = try #require(items.lazy.compactMap(\.view).first { search.isDescendant(of: $0) },
+                                              "\(title): the search is not in a toolbar item")
+                let searchFrame = searchItem.convert(searchItem.bounds, to: nil)
                 // #339 explicitly agreed a 120 pt compact course search; other pages keep 200.
                 let expectedSearchWidth: CGFloat = if case .course = shell.router.page { 120 } else { 200 }
-                #expect(searchFrame.width == expectedSearchWidth, "\(title): search field \(searchFrame.width) pt wide")
+                #expect(searchFrame.width == expectedSearchWidth, "\(title): search capsule \(searchFrame.width) pt wide")
                 #expect(searchFrame.minX >= 0 && searchFrame.maxX <= shell.window.frame.width)
-                let items = try #require(shell.window.toolbar?.items)
                 let shown = items.compactMap { item -> (String, NSRect)? in
                     guard let view = item.view, view.window === shell.window, !view.isHiddenOrHasHiddenAncestor else { return nil }
                     return (item.itemIdentifier.rawValue, view.convert(view.bounds, to: nil))
@@ -248,8 +253,18 @@ extension ProbeHostedUI {
                 // Back and forward, sync, search and keyboard have a view in the window, the
                 // search before the keyboard button as in the board.
                 #expect(shell.toggle == nil)
-                let keyboard = try #require(shown.max { $0.1.maxX < $1.1.maxX })
-                #expect(keyboard.1.minX >= searchFrame.maxX - 0.5, "\(title): the keyboard button comes after the search")
+                // Find the keyboard button by its help text (SwiftUI's `.help` becomes the item's
+                // tool tip), so an overflowed button cannot be stood in for by whichever item
+                // happens to be rightmost.
+                let keyboardItem = try #require(items.first { $0.toolTip?.hasPrefix("Scorciatoie da tastiera") == true },
+                                                "\(title): no keyboard shortcuts item")
+                let keyboardView = try #require(keyboardItem.view)
+                #expect(keyboardItem.isVisible && keyboardView.window === shell.window && !keyboardView.isHiddenOrHasHiddenAncestor,
+                        "\(title): the keyboard button was pushed out of the window into the overflow")
+                if keyboardView.window === shell.window {
+                    let keyboard = keyboardView.convert(keyboardView.bounds, to: nil)
+                    #expect(keyboard.minX >= searchFrame.maxX - 0.5, "\(title): the keyboard button comes after the search")
+                }
                 #expect(shown.count >= 4, "\(title): items in the window \(shown.map(\.0)) of \(items.map(\.itemIdentifier.rawValue))")
                 for (identifier, frame) in shown {
                     #expect(frame.width >= 16 && frame.minX >= 0 && frame.maxX <= shell.window.frame.width + 0.5,
@@ -412,9 +427,15 @@ extension ProbeHostedUI {
             try await shell.settle { shell.element(containing: "Synthetic lecture") != nil }
             #expect(shell.element(containing: "Synthetic lecture") != nil)
             let search = try #require(shell.search)
-            try shell.type("zzzz", into: search)
-            try await shell.settle { shell.router.searchQuery == "zzzz" && shell.element(containing: "Nessun risultato") != nil }
+            // Set the shared query directly: this test is about the page's answer to a query.
+            // Typing into the toolbar field is covered by SearchFieldFocusTests and
+            // WatchlistToolbarSearchTests; synthetic keystrokes into a never-key hosted window
+            // were intermittently dropped here, which proved nothing about the empty state.
+            shell.router.searchQuery = "zzzz"
+            try await shell.settle { search.stringValue == "zzzz" && shell.element(containing: "Nessun risultato") != nil }
+            #expect(search.stringValue == "zzzz", "the toolbar field shows the shared query")
             let empty = try #require(shell.element(containing: "Nessun risultato"))
+            #expect(shell.element(containing: "Nessuna corrispondenza per \u{201C}zzzz\u{201D}") != nil)
             #expect(shell.element(containing: "Synthetic lecture") == nil)
             try shell.expectBelowToolbar(empty)
             shell.router.searchQuery = ""
@@ -437,6 +458,8 @@ extension ProbeHostedUI {
             try await shell.settle { shell.element(containing: "Synthetic lecture") != nil }
             let row = try #require(shell.element(containing: "Synthetic lecture"))
             let label = try #require(row.accessibilityLabel?())
+            // The lesson row's own label («1 · Synthetic lecture 999»); an empty one would match anything.
+            try #require(label.contains("Synthetic lecture"), "the first match must be the labelled lesson row")
             let before = try #require(row.accessibilityFrame?()).maxY
             let lesson = try #require(recordings.listing(for: key)?.recordings?.first)
             recordings.play(lesson)
@@ -496,14 +519,25 @@ extension ProbeHostedUI {
     /// Finds rendered copy, including SwiftUI static text exposed through AX value attributes.
     func element(containing text: String) -> AnyObject? {
         guard let detail = split?.splitViewItems.last?.viewController.view else { return nil }
-        return Self.elements(detail).first { element in
-            let label: String? = element.accessibilityLabel?() ?? nil
-            let object = element as? NSObject
-            let values = [NSAccessibility.Attribute.description, .title, .value].compactMap {
-                object?.accessibilityAttributeValue($0) as? String
-            }
-            return ([label].compactMap { $0 } + values).contains { $0.contains(text) }
+        return Self.elements(detail).first { Self.strings(of: $0).contains { $0.contains(text) } }
+    }
+
+    /// Every string an element publishes to VoiceOver: label, value, title and description.
+    /// SwiftUI's `Text` is an `AccessibilityNode` that answers only the NSAccessibility protocol
+    /// getters (`accessibilityValue()`), not the legacy `accessibilityAttributeValue(_:)`, so
+    /// reading only the latter silently missed every static text and made the page look empty.
+    /// The getters are read through KVC because a node may return an attributed string where the
+    /// imported Swift signature promises `String`; bridging that directly traps.
+    static func strings(of element: AnyObject) -> [String] {
+        guard let object = element as? NSObject else { return [] }
+        let getters = ["accessibilityLabel", "accessibilityValue", "accessibilityTitle"].compactMap { key -> String? in
+            guard object.responds(to: NSSelectorFromString(key)), let value = object.value(forKey: key) else { return nil }
+            return (value as? NSAttributedString)?.string ?? value as? String
         }
+        let legacy = [NSAccessibility.Attribute.description, .title, .value].compactMap {
+            object.accessibilityAttributeValue($0) as? String
+        }
+        return getters + legacy
     }
 
     static func elements(_ root: Any, depth: Int = 0) -> [AnyObject] {

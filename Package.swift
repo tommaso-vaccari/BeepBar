@@ -30,8 +30,8 @@ let package = Package(
     ]
 )
 #elseif os(Linux)
-// Linux builds exist only to run the BeepbarCore test suite where no Mac is available (see
-// docs/team-workflow.md, "Linux Core checks"). The app, Sparkle and the benchmark harness need
+// Linux builds run the BeepbarCore test suite (scripts/linux-core-tests.sh).
+// The app, Sparkle and the benchmark harness need
 // AppKit, WebKit and Mach APIs, so they are left out of the manifest here; macOS keeps the full
 // package below, unchanged. CryptoKit is replaced by swift-crypto, which mirrors its API.
 let package = Package(

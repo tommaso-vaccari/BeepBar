@@ -6,7 +6,7 @@ import Glibc
 import Foundation
 
 // Linux stand-ins for the Darwin APIs BeepbarCore uses, so the Core test suite can run where no
-// Mac is available (see docs/team-workflow.md, "Linux Core checks"). Nothing in this file is
+// Mac is available (scripts/linux-core-tests.sh). Nothing in this file is
 // compiled on macOS: the product keeps calling the real APIs, and these shims carry the same
 // names so call sites stay identical and a diff between platforms stays reviewable. Each shim
 // states what it does *not* reproduce; a Linux green run proves Core logic, never macOS behavior

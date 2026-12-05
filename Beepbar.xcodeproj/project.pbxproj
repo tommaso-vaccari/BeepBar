@@ -54,6 +54,7 @@
 		C337000000000000000003B1 /* ShellPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000003F1 /* ShellPreview.swift */; };
 		C347000000000000000001B1 /* MenuPanelModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000001F1 /* MenuPanelModel.swift */; };
 		C347000000000000000002B1 /* MenuPanelIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000002F1 /* MenuPanelIcon.swift */; };
+		C34700000000000000000AB1 /* PanelSVGGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34700000000000000000AF1 /* PanelSVGGlyph.swift */; };
 		C347000000000000000003B1 /* MenuPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000003F1 /* MenuPanelView.swift */; };
 		C347000000000000000004B1 /* MenuPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000004F1 /* MenuPanelController.swift */; };
 		C347000000000000000005B1 /* MenuPanelPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347000000000000000005F1 /* MenuPanelPreview.swift */; };
@@ -165,6 +166,7 @@
 		C337000000000000000003F1 /* ShellPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellPreview.swift; sourceTree = "<group>"; };
 		C347000000000000000001F1 /* MenuPanelModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelModel.swift; sourceTree = "<group>"; };
 		C347000000000000000002F1 /* MenuPanelIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelIcon.swift; sourceTree = "<group>"; };
+		C34700000000000000000AF1 /* PanelSVGGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelSVGGlyph.swift; sourceTree = "<group>"; };
 		C347000000000000000003F1 /* MenuPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelView.swift; sourceTree = "<group>"; };
 		C347000000000000000004F1 /* MenuPanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelController.swift; sourceTree = "<group>"; };
 		C347000000000000000005F1 /* MenuPanelPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelPreview.swift; sourceTree = "<group>"; };
@@ -322,6 +324,7 @@
 				C337000000000000000003F1 /* ShellPreview.swift */,
 				C347000000000000000001F1 /* MenuPanelModel.swift */,
 				C347000000000000000002F1 /* MenuPanelIcon.swift */,
+				C34700000000000000000AF1 /* PanelSVGGlyph.swift */,
 				C347000000000000000003F1 /* MenuPanelView.swift */,
 				C347000000000000000004F1 /* MenuPanelController.swift */,
 				C347000000000000000005F1 /* MenuPanelPreview.swift */,
@@ -513,6 +516,7 @@
 				C337000000000000000003B1 /* ShellPreview.swift in Sources */,
 				C347000000000000000001B1 /* MenuPanelModel.swift in Sources */,
 				C347000000000000000002B1 /* MenuPanelIcon.swift in Sources */,
+				C34700000000000000000AB1 /* PanelSVGGlyph.swift in Sources */,
 				C347000000000000000003B1 /* MenuPanelView.swift in Sources */,
 				C347000000000000000004B1 /* MenuPanelController.swift in Sources */,
 				C347000000000000000005B1 /* MenuPanelPreview.swift in Sources */,

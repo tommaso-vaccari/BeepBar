@@ -113,14 +113,23 @@ struct BeepbarApp: App {
         ConfigurationWindowController.shared.show(authentication)
     }
 
-    /// Reopening from the Dock/Finder must return to unfinished setup even after its window
-    /// was closed and disposed. Read the live gate only after the AppKit-to-main-actor hop.
+    /// Whether a Dock/Finder reopen must open the main window: unfinished setup always (even after
+    /// its window was closed and disposed), otherwise whenever no window is visible. BeepBar is a
+    /// menu-bar app, so a reopen with every window closed (or minimized) would otherwise do nothing.
+    nonisolated static func reopenShowsMainWindow(hasVisibleWindows: Bool, needsOnboarding: Bool) -> Bool {
+        needsOnboarding || !hasVisibleWindows
+    }
+
+    /// Reopening from the Dock/Finder opens the main window when none is visible. Read the live
+    /// onboarding gate only after the AppKit-to-main-actor hop. Returning `false` stops AppKit's
+    /// default handling, which would open nothing useful for this window-less app.
     nonisolated func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         Task { @MainActor [weak self] in
-            guard let self, !PreviewMode.isActive, self.authentication.needsOnboarding else { return }
+            guard let self, !PreviewMode.isActive,
+                  Self.reopenShowsMainWindow(hasVisibleWindows: flag, needsOnboarding: self.authentication.needsOnboarding) else { return }
             ConfigurationWindowController.shared.show(self.authentication)
         }
-        return true
+        return false
     }
 
     /// Two ways in. A quit from outside (Sparkle's installer, logout, the Dock, `osascript`) arrives

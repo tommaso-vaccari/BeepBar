@@ -270,7 +270,7 @@ extension View {
 /// `--i` stagger): `fadeUp` (`fade-up` .26-.3 s ease, 6 pt), `fadeIn` (.26 s ease-out), `flyIn`
 /// (`fly-in` .42 s ease from -56 pt, full opacity at 60 %), `slide` (`obin`/`step-in`, from `dx`).
 struct AppearMotion: ViewModifier {
-    enum Style { case fadeUp, fadeIn, flyIn, slide(CGFloat) }
+    enum Style { case fadeUp, rise, fadeIn, flyIn, slide(CGFloat) }
     let style: Style
     var delay: Double = 0
     var duration: Double = 0.26
@@ -293,6 +293,7 @@ struct AppearMotion: ViewModifier {
     private var pose: (opacity: Double, dx: CGFloat, dy: CGFloat) {
         switch style {
         case .fadeUp: (0, 0, 6)
+        case .rise: (0, 0, 8)
         case .fadeIn: (0, 0, 0)
         case .flyIn: (0, -56, 0)
         case .slide(let dx): (0, dx, 0)
@@ -415,4 +416,57 @@ struct ComponentDropdown<Label: View>: View {
             }
             .accessibilityAddTraits(.isButton)
     }
+}
+
+// MARK: - Onboarding
+
+/// `.obb > .logo.big`: `logoin` (.45 s spring from scale .5, rotated -12 degrees, transparent) and a
+/// light `sheen` crossing the tile from .32 s (.45 s ease-in-out). Once, when the tile appears.
+struct LogoEntrance: ViewModifier {
+    var cornerRadius: CGFloat = 18
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+    @State private var sheen = false
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if !reduceMotion {
+                    GeometryReader { proxy in
+                        LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .white.opacity(0.5), location: 0.5), .init(color: .clear, location: 0.7)],
+                                       startPoint: UnitPoint(x: 0, y: 0.35), endPoint: UnitPoint(x: 1, y: 0.65))
+                            .offset(x: sheen ? proxy.size.width * 1.1 : -proxy.size.width * 1.1)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .allowsHitTesting(false)
+                }
+            }
+            .opacity(entered || reduceMotion ? 1 : 0)
+            .scaleEffect(entered || reduceMotion ? 1 : 0.5)
+            .rotationEffect(.degrees(entered || reduceMotion ? 0 : -12))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(OverlayCurve.spring(0.45)) { entered = true }
+                withAnimation(.easeInOut(duration: 0.45).delay(0.32)) { sheen = true }
+            }
+    }
+}
+
+/// `.obw` `pop` on entry (.34 s ease from scale .97) of the window's content.
+struct WindowPopEntrance: ViewModifier {
+    var leaving = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(entered && !leaving ? 1 : 0)
+            .scaleEffect(reduceMotion ? 1 : (leaving ? 0.96 : (entered ? 1 : 0.97)))
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : (leaving ? OverlayCurve.easeIn(0.26) : OverlayCurve.ease(0.34)), value: leaving)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : OverlayCurve.ease(0.34), value: entered)
+            .onAppear { entered = true }
+    }
+}
+
+extension View {
+    func logoEntrance(cornerRadius: CGFloat = 18) -> some View { modifier(LogoEntrance(cornerRadius: cornerRadius)) }
+    func windowPopEntrance(leaving: Bool = false) -> some View { modifier(WindowPopEntrance(leaving: leaving)) }
 }

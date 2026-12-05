@@ -194,6 +194,8 @@ struct SettingsScreen: View {
             case .advanced: advanced
             }
         }
+        // A new tab rebuilds its groups so they rise in again.
+        .id(model.tab)
         .padding(.top, ComponentMetrics.settingsBody.top).padding(.horizontal, ComponentMetrics.settingsBody.horizontal)
         .padding(.bottom, ComponentMetrics.settingsBody.bottom)
         .frame(maxWidth: .infinity, alignment: .topLeading)

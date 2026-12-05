@@ -17,8 +17,10 @@ import BeepbarCore
     }
 
     static func groups(_ authentication: WeBeepAuthenticationController, query: String = "") -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
-        ShellSidebarModel.groups(courses: courseNames(authentication), enabledIDs: authentication.enabledCourseIDs,
-                                 newCounts: newCounts(authentication), query: query)
+        let names = courseNames(authentication)
+        return ShellSidebarModel.groups(courses: names, enabledIDs: authentication.enabledCourseIDs,
+                                        newCounts: newCounts(authentication), query: query,
+                                        chosen: authentication.chosenCourseHues(for: names.map(\.id)))
     }
 
     /// Conflicts plus remote changes: «Da risolvere».

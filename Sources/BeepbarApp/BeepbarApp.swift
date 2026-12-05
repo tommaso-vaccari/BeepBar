@@ -480,7 +480,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // SwiftUI bridges `.navigationTitle` to the window only once it has a change to apply (a
         // window that is not yet key keeps "Untitled"), so the first title is set here, the same
         // one the shell computes. The app name is never the title: the page's is.
-        let page = ShellPage.shown(router.page, syncedCourseIDs: authentication.enabledCourseIDs, showsRecordings: authentication.recordings.isEnabled)
+        let page = ShellPage.shown(router.page, syncedCourseIDs: authentication.enabledCourseIDs, showsRecordings: authentication.recordings.isEnabled, lectureOwner: authentication.recordings.manualLessonOwner)
         let courseName: String? = if case .course(let id) = page { authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) } } else { nil }
         window.title = ShellRouter.windowTitle(page: page, courseName: courseName, needsOnboarding: authentication.needsOnboarding)
         return window
@@ -527,7 +527,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     func goBack(_ authentication: WeBeepAuthenticationController) {
         let synced = authentication.enabledCourseIDs
         let showsRecordings = authentication.recordingsIfCreated?.isEnabled ?? false
-        router.back { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: showsRecordings) == $0 }
+        router.back { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: showsRecordings, lectureOwner: authentication.recordingsIfCreated?.manualLessonOwner) == $0 }
     }
 
     /// ⌘F: opens the window if needed and puts the cursor in the toolbar's search field, the

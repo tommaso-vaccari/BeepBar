@@ -309,6 +309,8 @@ final class RecordingPlayerWindow: NSWindow {
     /// changes (data flows from the main actor to the AppKit side, as with `menuBarSnapshot`).
     /// Decides whether drags and scrolls over the video pan or go through to `AVPlayerView`.
     nonisolated(unsafe) var isVideoZoomed = false
+    /// Additive Lecture commands, pushed only while its fullscreen chrome is visible.
+    nonisolated(unsafe) var lectureStudyHandler: (@MainActor @Sendable (LectureStudyShortcut) -> Void)?
     /// The pinch or pan drag under way.
     nonisolated(unsafe) private(set) var gestures = PlayerGestureTracker()
     /// The view showing the video, looked up on first need and checked on every use:
@@ -337,6 +339,11 @@ final class RecordingPlayerWindow: NSWindow {
 
     /// Takes the event if it is one of the player's keys, running its shortcut through a hop.
     private nonisolated func takeShortcut(_ event: NSEvent) -> Bool {
+        if let handler = lectureStudyHandler,
+           let command = LectureStudyShortcut.resolve(key: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) {
+            if !event.isARepeat { Task { @MainActor in handler(command) } }
+            return true
+        }
         guard let handler = shortcutHandler, let decision = RecordingPlayerPolicy.keyDecision(for: event) else { return false }
         if decision.perform {
             let shortcut = decision.shortcut

@@ -1,0 +1,117 @@
+#if DEBUG
+import SwiftUI
+import AppKit
+import BeepbarCore
+
+/// The three boards' synthetic data. Never enabled by real playback and never written to a
+/// controller/store. The board hue matches HomeSample.boardHues[101] (NAML purple).
+@MainActor enum LectureSample {
+    static let boardHue = 1
+    static let titles = ["Gradient descent and momentum", "Adam and adaptive methods", "Stochastic gradient descent", "Neural networks", "Backpropagation", "Automatic differentiation", "Physics-informed neural networks", "Convolutional networks", "Training in practice", "Graph neural networks"]
+    static var lessons: [RecmanRecording] {
+        let days = [(10,29), (11,3), (11,5), (11,10), (11,12), (11,17), (11,19), (11,24), (11,26), (12,1)]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Rome")!
+        return titles.enumerated().map { index, title in
+            RecmanRecording(id: "lecture-board-\(index + 15)", courseCode: "054321", academicYear: 2026,
+                            title: tr("Lezione \(index + 15) · \(title)", "Lesson \(index + 15) · \(title)"),
+                            recordedAt: calendar.date(from: DateComponents(year: 2026, month: days[index].0, day: days[index].1, hour: 12))!,
+                            kind: "", duration: "\(90 + (index + 15) % 9) min", size: nil,
+                            previewURL: URL(string: "https://example.invalid/lecture/\(index + 15)")!)
+        }
+    }
+
+    static var model: LectureModel {
+        LectureModel.make(recording: lessons[0], courseName: "Numerical Analysis for Machine Learning", abbreviation: "NAML", hueIndex: boardHue, lessons: lessons)
+    }
+
+    private static var previewWindow: NSWindow?
+
+    /// Isolated --page=lecture|player dispatch for ShellPreview.start to call before its
+    /// standard page switch. All inputs are synthetic and --ui-preview is mandatory.
+    @discardableResult static func startPreviewIfRequested(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        guard arguments.contains("--ui-preview"), arguments.contains("--shell-preview"),
+              let page = arguments.first(where: { $0 == "--page=lecture" || $0 == "--page=player" }) else { return false }
+        let fullscreen = page == "--page=player"
+        let dark = arguments.contains("--gallery-scheme=dark")
+        let size = fullscreen ? NSSize(width: 1440, height: 900) : NSSize(width: 1020, height: 736)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = fullscreen ? tr("Player · Anteprima", "Player · Preview") : tr("Lezione · Anteprima", "Lecture · Preview")
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: board(dark: dark, fullscreen: fullscreen))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        previewWindow = window
+        fputs("lecture-preview-window \(window.windowNumber)\n", stderr)
+        return true
+    }
+
+    static func board(dark: Bool = false, fullscreen: Bool = false) -> some View {
+        LectureSampleView(dark: dark, fullscreen: fullscreen)
+    }
+}
+
+/// The isolated harness entry. Orchestrator can host board() for --page=lecture / player.
+/// State changes are in memory so marking and Watchlist can be checked without an account.
+private struct LectureSampleView: View {
+    let dark: Bool
+    let fullscreen: Bool
+    @StateObject private var progress = RecordingsWatchProgressModel()
+    @State private var bookmarked = true
+    @StateObject private var player = LecturePlayerPresentation(controller: nil, recordingID: "lecture-board-15",
+        sample: .init(state: .playing, position: 3571, duration: 5760, speed: 1.5, support: .all, audio: .on(.levelled)))
+
+    var body: some View {
+        let model = LectureSample.model
+        let values = RecordingsPresentation.WatchValues(progress, canEdit: true)
+        Group {
+            if fullscreen {
+                LectureFullscreen(model: model, presentation: player, progress: values.row(for: model.recording),
+                                  inWatchlist: bookmarked, canEditWatchlist: true,
+                                  mark: { mark(model.recording) }, toggleWatchlist: { bookmarked.toggle() }, open: { _ in }, video: ComponentLectureSampleSlide())
+            } else {
+                LecturePage(model: model, presentation: player, values: values, canEditStudy: true,
+                            isWatchlisted: { _ in bookmarked }, setDone: { recording, _ in mark(recording) },
+                            toggleWatchlist: { _ in bookmarked.toggle() }, open: { _ in },
+                            video: ComponentLectureSampleSlide(), materials: sampleMaterials, showsAudioMenu: dark)
+            }
+        }
+        .preferredColorScheme(dark ? .dark : .light)
+        .onAppear {
+            progress.setEntries([:], for: LectureSample.lessons.map(RecordingsStudyState.identity))
+            progress.setLive(0.62, for: RecordingsStudyState.identity(model.recording))
+            if let key = RecmanCourseKey(courseCode: model.recording.courseCode, academicYear: model.recording.academicYear) {
+                progress.setSummary(CourseWatchSummary(done: 14, total: 24, remainingMinutes: 890, unknownDurationCount: 0, next: model.recording), for: key)
+            }
+        }
+    }
+
+    private func mark(_ recording: RecmanRecording) {
+        let entry = RecordingWatchProgress.setManual(progress.entry(for: recording), done: !progress.isCompleted(recording))
+        progress.setEntry(entry, for: RecordingsStudyState.identity(recording))
+    }
+
+    private var sampleMaterials: some View {
+        VStack(spacing: 0) {
+            material("Lecture 15 - Gradient descent.pdf", "pdf", tr("Slide · 3,1 MB", "Slides · 3.1 MB"))
+            material("Lab 06 - Gradient descent.ipynb", "ipynb", tr("Esercitazioni · 420 KB", "Labs · 420 KB"))
+            material("Appunti L15.md", "md", tr("I tuoi file · 12 KB", "Your files · 12 KB"))
+        }
+    }
+
+    private func material(_ name: String, _ ext: String, _ detail: String) -> some View {
+        HStack(spacing: ComponentMetrics.row.gap) {
+            ComponentFileIcon(fileExtension: ext)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                Text(detail).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            }
+            Spacer(minLength: 0)
+        }.frame(height: ComponentMetrics.row.height).padding(.horizontal, ComponentMetrics.header.horizontal)
+    }
+}
+
+#Preview("AppLecture") { LectureSample.board().frame(width: 1020, height: 736) }
+#Preview("AppLectureDark") { LectureSample.board(dark: true).frame(width: 1020, height: 736) }
+#Preview("AppPlayer") { LectureSample.board(fullscreen: true).frame(width: 1440, height: 900) }
+#endif

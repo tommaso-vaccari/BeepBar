@@ -1,12 +1,414 @@
+import AppKit
 import SwiftUI
 import BeepbarCore
 
-/// Slice 3d (issue #337 skeleton): a lecture's page and the player. Not routed in wave 2: a
-/// lecture still opens in today's player window from the lessons list, and the «Lezione» menu
-/// drives that window (`ShellCommandCenter.perform`, `RecordingsController.performPlayerShortcut`).
-/// 3d adds the route and replaces this placeholder.
-struct LectureScreen: View {
+/// Identity of one presentation owner. A new course/year or player creates a fresh StateObject.
+struct LecturePageIdentity: Hashable {
+    let recording: String
+    let player: ObjectIdentifier?
+}
+
+/// Lecture page (#341). The route supplies its loaded course/recording and video/material
+/// surfaces; this view never loads a listing, creates a player, or guesses file associations.
+/// Progress includes pending course-wide writes, rather than a value captured by the route.
+struct LectureScreen<Video: View, Materials: View>: View {
+    let recordings: RecordingsController
+    let model: LectureModel
+    let player: RecordingPlayerController?
+    let open: (RecmanRecording) -> Void
+    @ViewBuilder let video: Video
+    @ViewBuilder let materials: Materials
+
     var body: some View {
-        ContentUnavailableView(tr("Apri una lezione dall'elenco delle lezioni", "Open a lesson from the lessons list"), systemImage: "play.rectangle")
+        LectureBoundScreen(recordings: recordings, model: model, player: player, open: open,
+                           video: { video }, materials: { materials })
+            .id(LecturePageIdentity(recording: RecordingsStudyState.identity(model.recording),
+                                    player: player.map { ObjectIdentifier($0) }))
+    }
+}
+
+private struct LectureBoundScreen<Video: View, Materials: View>: View {
+    @ObservedObject var recordings: RecordingsController
+    let model: LectureModel
+    @State private var visible = false
+    @State private var presentation: LecturePlayerPresentation
+    @ViewBuilder let video: Video
+    @ViewBuilder let materials: Materials
+    let open: (RecmanRecording) -> Void
+
+    init(recordings: RecordingsController, model: LectureModel, player: RecordingPlayerController?,
+         open: @escaping (RecmanRecording) -> Void,
+         @ViewBuilder video: () -> Video, @ViewBuilder materials: () -> Materials) {
+        self.recordings = recordings
+        self.model = model
+        self.open = open
+        self.video = video()
+        self.materials = materials()
+        _presentation = State(initialValue: LecturePlayerPresentation(controller: player, recordingID: model.recording.id))
+    }
+
+    var body: some View {
+        WatchProgressReader(recordings: recordings) { values in
+            LecturePage(model: model, presentation: presentation, values: values,
+                        canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson),
+                        isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
+                        setDone: { recordings.setDone($0, $1) },
+                        toggleWatchlist: { recordings.toggleWatchlist($0, courseName: model.courseName) },
+                        open: open, video: video, materials: materials, problem: recordings.studyProblem)
+        }
+        .onAppear { visible = true; presentation.start() }
+        .onDisappear { visible = false; presentation.stop() }
+        // Audio recovery/state changes publish through the existing recordings controller.
+        .onReceive(recordings.objectWillChange) { _ in
+            Task { @MainActor in
+                guard visible else { return }
+                presentation.start()
+            }
+        }
+    }
+}
+
+/// The board composition receives values/callbacks only, so DEBUG fixtures use exactly the
+/// same page as live content. The loaded ordering is prepared outside the progress reader.
+struct LecturePage<Video: View, Materials: View>: View {
+    let model: LectureModel
+    let presentation: LecturePlayerPresentation
+    let values: RecordingsPresentation.WatchValues
+    let canEditStudy: Bool
+    let isWatchlisted: (RecmanRecording) -> Bool
+    let setDone: (RecmanRecording, Bool) -> Void
+    let toggleWatchlist: (RecmanRecording) -> Void
+    let open: (RecmanRecording) -> Void
+    let video: Video
+    let materials: Materials
+    var showsAudioMenu = false
+    var problem: BilingualText? = nil
+
+    private var progress: RecordingsPresentation.WatchRow { values.row(for: model.recording) }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: LectureMetrics.gap) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: LectureMetrics.gap) {
+                    ComponentLectureVideo(video: video, controls: LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, initialAudioOpen: showsAudioMenu))
+                    header
+                    if let problem {
+                        ComponentWarningBanner(title: problem.text, subtitle: "") {}.help(problem.text)
+                    }
+                    ComponentSurface {
+                        VStack(spacing: 0) {
+                            ComponentPaneHeader(title: tr("Materiali di questa lezione", "Materials for this lesson"),
+                                                note: tr("doppio clic per l'anteprima", "double-click to preview")) {}
+                            materials.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                    }.frame(minHeight: LectureMetrics.sidebar)
+                    navigation
+                }
+            }
+            ComponentSurface {
+                VStack(spacing: 0) {
+                    ComponentPaneHeader(title: tr("Prossime lezioni", "Next lessons"), note: upcomingNote) {}
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            // Read only rows SwiftUI needs. A playback tick never scans the
+                            // whole listing or computes a new course summary (#209).
+                            ForEach(model.upcoming) { recording in
+                                nextRow(recording, progress: values.row(for: recording))
+                            }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }.frame(width: LectureMetrics.sidebar)
+        }
+        .padding(.horizontal, LectureMetrics.gap).padding(.bottom, LectureMetrics.gap)
+        .foregroundStyle(BeepbarStyle.Tokens.label.color)
+    }
+
+    /// Summary lookup is constant-time on a playback tick; do not scan upcoming lessons here.
+    private var upcomingNote: String {
+        guard let key = RecmanCourseKey(courseCode: model.recording.courseCode, academicYear: model.recording.academicYear),
+              let summary = values.summaries[key] else { return model.abbreviation }
+        let count = max(0, summary.total - summary.done)
+        return model.abbreviation + " · " + (count > 0 ? tr("\(count) da guardare", "\(count) to watch") : tr("tutte fatte", "all done"))
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: LectureMetrics.gap) {
+            VStack(alignment: .leading, spacing: LectureMetrics.titleGap) {
+                Text(model.title).font(BeepbarStyle.font(LectureMetrics.title, .bold)).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: LectureMetrics.metaGap) {
+                    CourseAbbreviationBadge(text: model.abbreviation, hueIndex: model.hueIndex)
+                    Text([model.date, model.duration, LectureModel.status(progress, minutes: model.recording.minutes)].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            ComponentButton(title: progress.isOn ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), systemImage: "checkmark") {
+                setDone(model.recording, !progress.isOn)
+            }.disabled(!progress.checkboxEnabled)
+
+            ComponentButton(title: isWatchlisted(model.recording) ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"),
+                            systemImage: isWatchlisted(model.recording) ? "bookmark.fill" : "bookmark") {
+                toggleWatchlist(model.recording)
+            }.disabled(!LectureControlPolicy.canEditWatchlist(canEditStudy: canEditStudy, progress: progress))
+
+        }
+    }
+
+    private var navigation: some View {
+        HStack(spacing: LectureMetrics.metaGap) {
+            ComponentButton(title: tr("Lezione precedente", "Previous lesson"), systemImage: "chevron.left") {
+                if let previous = model.previous { open(previous) }
+            }.disabled(model.previous == nil)
+            Spacer(minLength: 0)
+            ComponentButton(title: tr("Lezione successiva", "Next lesson"), systemImage: "chevron.right") {
+                if let next = model.next { open(next) }
+            }.disabled(model.next == nil)
+        }
+    }
+
+    private func nextRow(_ recording: RecmanRecording, progress: RecordingsPresentation.WatchRow) -> some View {
+        HStack(spacing: ComponentMetrics.row.gap) {
+            DoneCheckbox(isDone: progress.isOn, label: tr("Segna come fatta", "Mark as done")) { setDone(recording, !progress.isOn) }
+                .disabled(!progress.checkboxEnabled).opacity(progress.checkboxVisible ? 1 : 0)
+                .accessibilityHidden(progress.checkboxAccessibilityHidden)
+            Button { open(recording) } label: {
+                HStack(spacing: ComponentMetrics.row.gap) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(RecmanPresentation.title(recording)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)).lineLimit(1)
+                        Text(LectureModel.day(recording.recordedAt)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
+                            .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Text(recording.minutes.map(LectureModel.minutes) ?? recording.duration)
+                        .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }.frame(height: ComponentMetrics.row.height).padding(.horizontal, ComponentMetrics.row.horizontal)
+    }
+}
+
+/// Fullscreen board chrome, using the same controller/actions and committed progress as the
+/// page. The caller supplies the existing video surface; fullscreen never starts a second stream.
+struct LectureFullscreen<Video: View>: View {
+    let model: LectureModel
+    let presentation: LecturePlayerPresentation
+    let progress: RecordingsPresentation.WatchRow
+    let inWatchlist: Bool
+    let canEditWatchlist: Bool
+    let mark: () -> Void
+    let toggleWatchlist: () -> Void
+    let open: (RecmanRecording) -> Void
+    let video: Video
+    var overlaysNativeVideo = false
+    var menuVisibility: (Bool) -> Void = { _ in }
+    var nativeControls: (() -> Void)? = nil
+    var pictureInPicture: (() -> Void)? = nil
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                if !overlaysNativeVideo { LectureMetrics.fullscreenBackground.color }
+                video.padding(.top, LectureMetrics.slideTop)
+                    .padding(.bottom, LectureMetrics.slideBottom)
+                    .padding(.horizontal, min(LectureMetrics.slideHorizontal, proxy.size.width * LectureMetrics.gap / LectureMetrics.fullscreenTop))
+                HStack(spacing: LectureMetrics.gap) {
+                    ComponentVideoChip(title: tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
+                        presentation.perform(.shortcut(.toggleFullScreen))
+                    }
+                    Text(model.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .bold)).lineLimit(1)
+                    Text("\(model.abbreviation) · \(model.date)").font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(LectureMetrics.timeInk.color)
+                    Spacer(minLength: 0)
+                    ComponentVideoChip(title: tr("Attiva/disattiva audio (M)", "Toggle mute (M)"), symbol: "speaker.wave.2") {
+                        presentation.perform(.shortcut(.toggleMute))
+                    }
+                    if let pictureInPicture {
+                        ComponentVideoChip(title: tr("Picture in Picture…", "Picture in Picture…"), symbol: "pip", action: pictureInPicture)
+                    }
+                    if let nativeControls {
+                        ComponentVideoChip(title: tr("Controlli nativi", "Native controls"), symbol: "pip", action: nativeControls)
+                    }
+                    ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"), symbol: "bookmark", action: toggleWatchlist)
+                        .disabled(!canEditWatchlist)
+                }.frame(height: LectureMetrics.fullscreenTop).padding(.horizontal, LectureMetrics.fullscreenHorizontal)
+                if let next = model.next {
+                    ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next")) { open(next) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)
+                }
+                VStack {
+                    Spacer(minLength: 0)
+                    LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
+                                        done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility)
+                        .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
+                }
+            }.foregroundStyle(ComponentTokens.white.color)
+        }
+    }
+}
+
+private struct OpenLectureKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (RecmanRecording, Int64?) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// Shell-only row routing; older standalone hosts retain their native playback action.
+    var openLecture: (@MainActor (RecmanRecording, Int64?) -> Void)? {
+        get { self[OpenLectureKey.self] }
+        set { self[OpenLectureKey.self] = newValue }
+    }
+}
+
+/// The native window remains the video host: moving AVKit into the shell would lose its
+/// window-level key/gesture interception. Explicit access preserves every existing feature.
+struct LectureNativePlayerLink: View {
+    let player: RecordingPlayerController?
+    let recordingID: String
+
+    var body: some View {
+        ComponentButton(title: tr("Apri il player completo", "Open full player"), systemImage: "play.rectangle") {
+            guard player?.recordingID == recordingID else { return }
+            player?.bringToFront()
+        }.disabled(player?.recordingID != recordingID)
+    }
+}
+
+/// The observation owner follows the fullscreen overlay's visible lifetime. Values continue
+/// to come from the committed progress reader; no playback callback is reassigned.
+private struct LectureNativeFullscreen: View {
+    @ObservedObject var recordings: RecordingsController
+    let model: LectureModel
+    var menuVisibility: (Bool) -> Void
+    let player: RecordingPlayerController
+    @State private var visible = false
+    @State private var presentation: LecturePlayerPresentation
+
+    init(recordings: RecordingsController, model: LectureModel, player: RecordingPlayerController, menuVisibility: @escaping (Bool) -> Void) {
+        self.recordings = recordings
+        self.model = model
+        self.menuVisibility = menuVisibility
+        self.player = player
+        _presentation = State(initialValue: LecturePlayerPresentation(controller: player, recordingID: model.recording.id))
+    }
+
+    var body: some View {
+        WatchProgressReader(recordings: recordings) { values in
+            let progress = values.row(for: model.recording)
+            LectureFullscreen(model: model, presentation: presentation, progress: progress,
+                              inWatchlist: LectureWatchlistPolicy.contains(model.recording, study: recordings.study, manual: recordings.manualLessons),
+                              canEditWatchlist: LectureControlPolicy.canEditWatchlist(
+                                canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson), progress: progress),
+                              mark: { recordings.setDone(model.recording, !progress.isOn) },
+                              toggleWatchlist: { recordings.toggleWatchlist(model.recording, courseName: model.courseName) },
+                              open: { recordings.playNextFromLecture($0) }, video: EmptyView(), overlaysNativeVideo: true, menuVisibility: menuVisibility, nativeControls: { player.showNativeFullscreenControls() },
+                              pictureInPicture: { player.showNativeFullscreenControls() })
+        }
+        .onAppear { visible = true; presentation.start() }
+        .onDisappear { visible = false; presentation.stop() }
+        .onReceive(recordings.objectWillChange) { _ in
+            Task { @MainActor in
+                guard visible else { return }
+                presentation.start()
+            }
+        }
+    }
+}
+
+/// Transparent outside the board's controls, so AVKit still receives pointer input. The window
+/// intercepts its existing key, pinch and pan events before hit testing, as it always did.
+final class LectureFullscreenOverlay: NSHostingView<AnyView> {
+    nonisolated(unsafe) var menuOpen = false
+    nonisolated override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        let top = isFlipped ? local.y : bounds.height - local.y
+        guard Self.containsControl(x: local.x, top: top, width: bounds.width, height: bounds.height, menuOpen: menuOpen) else { return nil }
+        return super.hitTest(point)
+    }
+
+    nonisolated static func containsControl(x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat, menuOpen: Bool = false) -> Bool {
+        menuOpen || top <= LectureMetrics.fullscreenTop || top >= height - LectureMetrics.fullscreenBottom - LectureMetrics.fullscreenHeight ||
+            (x >= width - ComponentMetrics.nextCard.width - LectureMetrics.fullscreenHorizontal && top >= LectureMetrics.slideTop && top <= LectureMetrics.slideTop + LectureMetrics.slideBottom)
+    }
+}
+
+extension RecordingPlayerController {
+    /// Rebuild chrome for the new recording, including when Next is used in fullscreen. The
+    /// exact same AVPlayerView stays attached to the exact same RecordingPlayerWindow.
+    func configureLectureFullscreen(recordings: RecordingsController, model: LectureModel?) {
+        showNativeFullscreenControls()
+        makeLectureFullscreenOverlay = nil
+        guard let model else { return }
+        makeLectureFullscreenOverlay = { [weak self, weak recordings] in
+            guard let self, let recordings else { return NSView() }
+            self.installLectureStudyCommands(recordings: recordings, model: model)
+            let overlay = LectureFullscreenOverlay(rootView: AnyView(EmptyView()))
+            overlay.rootView = AnyView(LectureNativeFullscreen(recordings: recordings, model: model, player: self,
+                menuVisibility: { [weak overlay] in overlay?.menuOpen = $0 }))
+            return overlay
+        }
+        updateLectureFullscreenOverlay()
+    }
+
+    /// Restore AVKit's exact controls style before exposing its panel, including native PiP.
+    /// macOS AVPlayerView has no public start-PiP API; the dedicated PiP chip exposes that
+    /// system control directly rather than using an undocumented selector. Reentry restores chrome.
+    func showNativeFullscreenControls() {
+        lectureFullscreenOverlay?.removeFromSuperview()
+        lectureFullscreenOverlay = nil
+        if let style = lectureNativeControlsStyle, let view = playerView,
+           view.responds(to: NSSelectorFromString("setControlsStyle:")) {
+            view.setValue(style, forKey: "controlsStyle")
+        }
+        lectureNativeControlsStyle = nil
+        (window as? RecordingPlayerWindow)?.lectureStudyHandler = nil
+    }
+
+    private func installLectureStudyCommands(recordings: RecordingsController, model: LectureModel) {
+        let owner = recordings.manualLessonOwner
+        (window as? RecordingPlayerWindow)?.lectureStudyHandler = { [weak self, weak recordings] command in
+            guard let self, self.recordingID == model.recording.id, let recordings,
+                  recordings.manualLessonOwner == owner else { return }
+            let progress = RecordingsPresentation.WatchValues(recordings.watchProgress, canEdit: recordings.canEditProgress).row(for: model.recording)
+            switch command {
+            case .done:
+                if progress.checkboxEnabled { recordings.setDone(model.recording, !progress.isOn) }
+            case .watchlist:
+                if LectureControlPolicy.canEditWatchlist(canEditStudy: recordings.canEditStudy &&
+                    LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson), progress: progress) {
+                    recordings.toggleWatchlist(model.recording, courseName: model.courseName)
+                }
+            }
+        }
+    }
+
+    /// Fullscreen notifications carry no synchronous access to main-actor state (#30).
+    nonisolated func windowDidEnterFullScreen(_ notification: Notification) {
+        guard let entered = notification.object as? NSWindow else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.window === entered else { return }
+            self.updateLectureFullscreenOverlay()
+        }
+    }
+
+    nonisolated func windowDidExitFullScreen(_ notification: Notification) {
+        guard let exited = notification.object as? NSWindow else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.window === exited, !exited.styleMask.contains(.fullScreen) else { return }
+            self.showNativeFullscreenControls()
+        }
+    }
+
+    private func updateLectureFullscreenOverlay() {
+        showNativeFullscreenControls()
+        guard window?.styleMask.contains(.fullScreen) == true, let view = playerView,
+              let overlay = makeLectureFullscreenOverlay?() else { return }
+        // AVKit uses a floating fullscreen panel even with inline style. Hide it only
+        // for the lifetime of our chrome, and restore the exact style on every removal.
+        guard view.responds(to: NSSelectorFromString("controlsStyle")),
+              view.responds(to: NSSelectorFromString("setControlsStyle:")) else { return }
+        lectureNativeControlsStyle = view.value(forKey: "controlsStyle") as? Int
+        view.setValue(0, forKey: "controlsStyle")
+        overlay.frame = view.bounds
+        overlay.autoresizingMask = [.width, .height]
+        view.addSubview(overlay)
+        lectureFullscreenOverlay = overlay
     }
 }

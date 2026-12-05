@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C341000000000000000004B1 /* ComponentLecture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C341000000000000000004F1 /* ComponentLecture.swift */; };
+		C341000000000000000003B1 /* LectureSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C341000000000000000003F1 /* LectureSample.swift */; };
+		C341000000000000000002B1 /* LecturePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C341000000000000000002F1 /* LecturePlayer.swift */; };
+		C341000000000000000001B1 /* LectureModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C341000000000000000001F1 /* LectureModel.swift */; };
 		D18000000000000000000001 /* privacy-notice.md in Resources */ = {isa = PBXBuildFile; fileRef = D18000000000000000000002 /* privacy-notice.md */; };
 		D781C25133AC471FAB128002 /* LegacyTelemetryCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = D781C25133AC471FAB128001 /* LegacyTelemetryCleanup.swift */; };
 		A10000000000000000000001 /* BeepbarApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* BeepbarApp.swift */; };
@@ -93,6 +97,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		C341000000000000000004F1 /* ComponentLecture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentLecture.swift; sourceTree = "<group>"; };
+		C341000000000000000003F1 /* LectureSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LectureSample.swift; sourceTree = "<group>"; };
+		C341000000000000000002F1 /* LecturePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LecturePlayer.swift; sourceTree = "<group>"; };
+		C341000000000000000001F1 /* LectureModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LectureModel.swift; sourceTree = "<group>"; };
 		D18000000000000000000002 /* privacy-notice.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = Sources/BeepbarApp/Resources/privacy-notice.md; sourceTree = SOURCE_ROOT; };
 		D781C25133AC471FAB128001 /* LegacyTelemetryCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyTelemetryCleanup.swift; sourceTree = "<group>"; };
 		A10000000000000000000010 /* Beepbar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Beepbar.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -277,6 +285,10 @@
 				C337000000000000000006F1 /* NewsScreen.swift */,
 				C337000000000000000007F1 /* WatchlistScreen.swift */,
 				C337000000000000000008F1 /* LectureScreen.swift */,
+				C341000000000000000004F1 /* ComponentLecture.swift */,
+				C341000000000000000003F1 /* LectureSample.swift */,
+				C341000000000000000002F1 /* LecturePlayer.swift */,
+				C341000000000000000001F1 /* LectureModel.swift */,
 				C337000000000000000009F1 /* OnboardingScreen.swift */,
 				C337000000000000000010F1 /* CourseScreen.swift */,
 				C337000000000000000011F1 /* CourseLessonsScreen.swift */,
@@ -445,6 +457,10 @@
 				C337000000000000000006B1 /* NewsScreen.swift in Sources */,
 				C337000000000000000007B1 /* WatchlistScreen.swift in Sources */,
 				C337000000000000000008B1 /* LectureScreen.swift in Sources */,
+				C341000000000000000004B1 /* ComponentLecture.swift in Sources */,
+				C341000000000000000003B1 /* LectureSample.swift in Sources */,
+				C341000000000000000002B1 /* LecturePlayer.swift in Sources */,
+				C341000000000000000001B1 /* LectureModel.swift in Sources */,
 				C337000000000000000009B1 /* OnboardingScreen.swift in Sources */,
 				C337000000000000000010B1 /* CourseScreen.swift in Sources */,
 				C337000000000000000011B1 /* CourseLessonsScreen.swift in Sources */,

@@ -647,6 +647,12 @@ struct RecordingsPage: View {
 
 /// The right pane: one course's recordings, searchable, grouped by week.
 struct CourseRecordings: View {
+    private func playLecture(_ recording: RecmanRecording) {
+        if let openLecture { openLecture(recording, courseID) }
+        else { recordings.play(recording) }
+    }
+
+    @Environment(\.openLecture) private var openLecture
     let name: String
     let courseID: Int64
     let key: RecmanCourseKey?
@@ -891,7 +897,7 @@ struct CourseRecordings: View {
             watch: progress.row(for: recording),
             actions: RecordingRow.Actions(
                 toggleWatchlist: { recordings.toggleWatchlist(recording, courseName: name) },
-                play: { recordings.play(recording) },
+                play: { playLecture(recording) },
                 setDone: { recordings.setDone(recording, $0) },
                 openInBrowser: { recordings.openInBrowser(recording) },
                 copyLink: { recordings.copyLink(recording) },
@@ -942,13 +948,19 @@ struct CourseRecordings: View {
                     perform: { perform($0, on: recording) })
             }
         } primaryAction: { ids in
-            if let recording = ids.first.flatMap({ model.byID[$0] }) { recordings.play(recording) }
+            if let recording = ids.first.flatMap({ model.byID[$0] }) { playLecture(recording) }
         }
     }
 }
 
 /// The global queue uses saved snapshots, so choosing what to watch never requires visiting each course.
 private struct WatchlistRecordings: View {
+    private func playLecture(_ recording: RecmanRecording) {
+        if let openLecture { openLecture(recording, nil) }
+        else { recordings.play(recording) }
+    }
+
+    @Environment(\.openLecture) private var openLecture
     @ObservedObject var recordings: RecordingsController
     let courses: [RemoteCourseSummary]
     let currentCourses: () -> [RemoteCourseSummary]
@@ -1071,7 +1083,7 @@ private struct WatchlistRecordings: View {
                     }
                 } primaryAction: { ids in
                     if let bookmark = sections.lazy.flatMap(\.rows).first(where: { ids.contains($0.id) }), !bookmark.unavailable {
-                        recordings.play(bookmark.recording)
+                        playLecture(bookmark.recording)
                     }
                 }
             }
@@ -1131,7 +1143,7 @@ private struct WatchlistRecordings: View {
             watch: progress.row(for: item),
             actions: RecordingRow.Actions(
                 toggleWatchlist: { perform(.removeFromWatchlist, on: bookmark) },
-                play: { recordings.play(item) },
+                play: { playLecture(item) },
                 setDone: { recordings.setDone(item, $0) },
                 openInBrowser: { recordings.openInBrowser(item) },
                 copyLink: { recordings.copyLink(item) },

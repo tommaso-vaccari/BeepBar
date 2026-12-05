@@ -61,6 +61,14 @@ struct BeepbarShellView: View {
             .environment(\.shellAuraHue, auraHue)
             .environment(\.shellSearchQuery, $router.searchQuery)
             .modifier(ComponentMaterialsOverlayHost(scope: .window))
+            .environment(\.openLecture, openLecture)
+            .onChange(of: recordings.presentedLecture) { _, selected in
+                guard let selected, case .lecture(let current) = router.page,
+                      current.owner == recordings.manualLessonOwner, selected.owner == current.owner,
+                      RecordingsStudyState.identity(current.recording) != RecordingsStudyState.identity(selected.recording) else { return }
+                router.go(.lecture(LectureRoute.make(recording: selected.recording, preferredID: current.courseID,
+                    courses: authentication.courses, manual: recordings.manualLessons, owner: current.owner)))
+            }
             .background { shortcuts }
             .sheet(isPresented: $router.showsShortcuts) { ShortcutsSheet() }
             .sheet(isPresented: $router.addingWebexLesson) { ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings) }
@@ -73,7 +81,7 @@ struct BeepbarShellView: View {
 
     private var showsRecordings: Bool { recordings.isEnabled }
     private var syncedIDs: Set<Int64> { authentication.enabledCourseIDs }
-    private var shownPage: ShellPage { ShellPage.shown(router.page, syncedCourseIDs: syncedIDs, showsRecordings: showsRecordings) }
+    private var shownPage: ShellPage { ShellPage.shown(router.page, syncedCourseIDs: syncedIDs, showsRecordings: showsRecordings, lectureOwner: recordings.manualLessonOwner) }
 
     private var auraHue: CourseHue? {
         guard case .course(let id) = shownPage,
@@ -109,6 +117,7 @@ struct BeepbarShellView: View {
         case .news: "news"
         case .course: "course"
         case .unsynced: "unsynced"
+        case .lecture: "lecture"
         }
     }
 
@@ -119,7 +128,21 @@ struct BeepbarShellView: View {
         case .news: NewsScreen(authentication: authentication, router: router)
         case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id, compactLayout: compactCourseLayout)
         case .unsynced: UnsyncedScreen(authentication: authentication, open: open)
+        case .lecture(let route):
+            LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
+                          open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
+                          video: { LectureNativePlayerLink(player: recordings.lecturePlayer, recordingID: route.recording.id) },
+                          materials: { EmptyView() })
         }
+    }
+
+    /// Row actions enter the shell before starting today's playback flow. Neither the route
+    /// nor its model creates a player, lists a course, or resolves a stream.
+    private func openLecture(_ recording: RecmanRecording, _ preferredID: Int64?) {
+        let route = LectureRoute.make(recording: recording, preferredID: preferredID,
+                                      courses: authentication.courses, manual: recordings.manualLessons, owner: recordings.manualLessonOwner)
+        router.go(.lecture(route))
+        recordings.playFromLecture(route)
     }
 
     /// The window subtitle the shell sets, or `nil` where the hosted page sets its own: today's
@@ -256,7 +279,7 @@ struct BeepbarShellView: View {
     /// «Avanti», skipping pages that can no longer be drawn, as «Indietro» does.
     private func goForward() {
         let synced = syncedIDs, recordingsOn = showsRecordings
-        router.forward { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn) == $0 }
+        router.forward { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn, lectureOwner: recordings.manualLessonOwner) == $0 }
     }
 
     private func openSettings() {
@@ -278,7 +301,7 @@ struct BeepbarShellView: View {
             case .shortcuts: router.showsShortcuts = true
             default:
                 let synced = syncedIDs, recordingsOn = showsRecordings
-                router.back { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn) == $0 }
+                router.back { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn, lectureOwner: recordings.manualLessonOwner) == $0 }
             }
         default:
             Task { @MainActor in ShellCommandCenter.shared.perform(command) }
@@ -296,7 +319,11 @@ struct BeepbarShellView: View {
         // Commands owned by a later slice are left out, not just disabled: their keys (⌘Z, ⌘D)
         // must keep reaching the text fields and the system menus until the slice wires them.
         let context = ShellCommandCenter.context(authentication: authentication, router: router, hasWindow: true)
-        let items = ShellMenuCatalog.windowKeyCommands(context: context).filter { $0.command.owner == nil }
+        // Study shortcuts belong to the Lezione menu, never invisible page buttons:
+        // a capital F typed into the toolbar search must remain text.
+        let items = ShellMenuCatalog.windowKeyCommands(context: context).filter {
+            $0.command.owner == nil && $0.command != .markDone && $0.command != .addToWatchlist
+        }
         return Group {
             ForEach(items, id: \.command) { item in
                 if let shortcut = item.shortcut {

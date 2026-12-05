@@ -262,6 +262,13 @@ struct RecordingsListing: Equatable {
     private let fetchProfileEmail: @MainActor () async -> String?
     /// Created by the first Play that has a stream, never earlier.
     private var player: RecordingPlaying?
+    /// Presentation access only; never creates a player or replaces its playback callbacks.
+    @Published private(set) var lecturePlayer: RecordingPlayerController?
+    /// Presentation notification only, including Next from fullscreen; no playback callback is replaced.
+    @Published private(set) var presentedLecture: LectureRoute?
+    /// Explicit opt-in from the shell; legacy openings never inherit its fullscreen chrome.
+    private var lecturePlaybackRoute: LectureRoute?
+    private var lectureModelCache = LectureModelCache()
     /// The lectures whose reports are still accepted, by recording id. Filled before a `play` (the
     /// lecture it replaces reports inside that call) and cut down to the new lecture right after;
     /// emptied before the player is closed for an identity change, so the close's last report is
@@ -1355,6 +1362,35 @@ struct RecordingsListing: Equatable {
     /// player in the default browser, as Play did before native playback.
     func play(_ recording: RecmanRecording) { open(recording, .play) }
 
+    /// Shell-only playback, preserving the selected Moodle scope through recovery/audio changes.
+    func playFromLecture(_ route: LectureRoute) {
+        guard route.owner == manualLessonOwner else { return }
+        open(route.recording, .play, lectureRoute: route)
+    }
+
+    /// Fullscreen Next retains the originating shell course, including archive twins.
+    func playNextFromLecture(_ recording: RecmanRecording) {
+        let route = LectureRoute.make(recording: recording, preferredID: lecturePlaybackRoute?.courseID,
+            courses: courses(), manual: manualLessons, owner: manualLessonOwner)
+        playFromLecture(route)
+    }
+
+    /// Applies a shell menu study action to the shown route, with current write/account guards.
+    func performLectureStudy(_ command: ShellCommand, route: LectureRoute) {
+        guard route.owner == manualLessonOwner else { return }
+        let progress = RecordingsPresentation.WatchValues(watchProgress, canEdit: canEditProgress).row(for: route.recording)
+        switch command {
+        case .markDone:
+            if progress.checkboxEnabled { setDone(route.recording, !progress.isOn) }
+        case .addToWatchlist:
+            if LectureControlPolicy.canEditWatchlist(canEditStudy: canEditStudy &&
+                LectureWatchlistPolicy.canToggle(route.recording, manual: manualLessons, canEditManual: canAddManualLesson), progress: progress) {
+                toggleWatchlist(route.recording, courseName: lectureModel(for: route).courseName)
+            }
+        default: break
+        }
+    }
+
     /// Opens the recording's Webex player in the default browser, without trying BeepBar's own
     /// player: the menu item that says so. Like Copy link, it is answered from the cached link
     /// when there is one.
@@ -1399,6 +1435,8 @@ struct RecordingsListing: Equatable {
         }
         guard resumeOwner() == owner else { return true }
         guard let key = Self.courseKey(of: recording), Self.validatedNext(recording, for: key) else { return false }
+        lecturePlaybackRoute = nil
+        (player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self, model: nil)
         if stillShowing(recording) {
             // The player's own front API, not `NSApp.activate()`: a minimized window has to be
             // restored from the Dock, or the click does nothing visible (issue #193).
@@ -1444,8 +1482,14 @@ struct RecordingsListing: Equatable {
         return visiblePages == 0 ? menuPlay.key : nil
     }
 
-    private func open(_ recording: RecmanRecording, _ action: OpenAction) {
+    private func open(_ recording: RecmanRecording, _ action: OpenAction, lectureRoute: LectureRoute? = nil) {
         guard isEnabled, access == .ready else { return }
+        if action == .play {
+            lecturePlaybackRoute = lectureRoute
+            // Clear chrome immediately, including a coalesced Play of the same lesson.
+            (player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self,
+                model: currentLectureID == recording.id ? lectureRoute.map { lectureModel(for: $0) } : nil)
+        }
         // The same lecture's Play is already being looked up and is still the latest click (a
         // double click on the row's Play): it serves this one too. Re-queueing would restart the
         // whole lookup after the first one finished, only to throw the first result away (#194).
@@ -2238,6 +2282,12 @@ struct RecordingsListing: Equatable {
         playbackMetadata = (recording.id, metadata)
         player.play(played.url, title: recording.title.isEmpty ? (stream.title ?? "") : recording.title, cookies: [], startAt: startAt, recordingID: recording.id, metadata: metadata)
         pendingPlayID = nil
+        if let native = player as? RecordingPlayerController {
+            let route = lecturePlaybackRoute
+            let installs = LectureOverlayPolicy.installs(route: route, recording: recording, owner: manualLessonOwner)
+            presentedLecture = installs ? route : nil
+            native.configureLectureFullscreen(recordings: self, model: installs ? route.map { lectureModel(for: $0) } : nil)
+        }
         publishAudioState()
         nowPlaying = nowPlaying.filter { $0.key == recording.id }
         recoveredLectures = recoveredLectures.intersection(nowPlaying.keys)
@@ -2292,6 +2342,7 @@ struct RecordingsListing: Equatable {
             self?.playerClosed(id: id)
         }
         self.player = player
+        lecturePlayer = player as? RecordingPlayerController
         return player
     }
 
@@ -4161,5 +4212,19 @@ struct RecordingsListing: Equatable {
     /// file from outside the vault.
     func settleSessionFile() async {
         await vault.settle()
+    }
+}
+
+extension RecordingsController {
+    /// A snapshot of already-loaded data only. Reading this never queues a listing or touches
+    /// the filesystem; a course's linked Webex rows use its Moodle ID, not their archive code.
+    func lectureModel(for route: LectureRoute) -> LectureModel {
+        let loadedCourses = courses()
+        let course = loadedCourses.first { $0.id == route.courseID }
+        let archive = course.flatMap(RecmanCourseKey.init(course:)).flatMap { listings[$0]?.recordings } ?? []
+        let linked = route.courseID.map { manualLessons.recordings(courseID: $0) } ?? []
+        let name = course?.displayName ?? ""
+        return lectureModelCache.resolve(.init(route: route, recording: route.recording, courseName: name,
+            courseIDs: loadedCourses.map(\.id), archive: archive, linked: linked))
     }
 }

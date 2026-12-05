@@ -161,7 +161,7 @@ struct ShellCommandsTests {
         context.fileSelected = true
         context.lessonsSelected = 2
         let pending = ShellCommand.fixed.filter { $0.owner != nil }
-        #expect(pending.contains(.rename) && pending.contains(.markDone) && pending.contains(.undo))
+        #expect(pending.contains(.rename) && pending.contains(.nextLesson) && pending.contains(.undo))
         for command in pending {
             #expect(!MenuCommandPolicy.isEnabled(command, in: context), "\(command) waits for \(command.owner ?? "")")
         }
@@ -171,7 +171,7 @@ struct ShellCommandsTests {
         #expect(MenuCommandPolicy.isEnabled(.playPause, in: context))
         context.isPlayerOpen = false
         #expect(!MenuCommandPolicy.isEnabled(.playPause, in: context))
-        #expect(MenuCommandPolicy.isEnabled(.markDone, in: context, assumeWired: true), "lessons selected")
+        #expect(!MenuCommandPolicy.isEnabled(.markDone, in: context), "study commands require the Lecture page")
     }
 
     /// The menus' enabled flags come from the policy, so the two cannot disagree.
@@ -287,7 +287,7 @@ extension ShellCommandsTests {
         for command in playerCommands {
             #expect(MenuCommandPolicy.isEnabled(command, in: context), "\(command) with the player key")
         }
-        #expect(MenuCommandPolicy.isEnabled(.markDone, in: context, assumeWired: true))
+        #expect(!MenuCommandPolicy.isEnabled(.markDone, in: context), "native Done is button-only")
         context.isPlayerOpen = false
         #expect(!MenuCommandPolicy.isEnabled(.playPause, in: context), "a key role without a player enables nothing")
         // Player first: it is the only one of the three that can be key at once with another.
@@ -348,7 +348,7 @@ extension ShellCommandsTests {
             (.undo, "⌘Z"), (.selectAllToWatch, "⌘A"), (.deselect, "esc"), (.search, "⌘F"),
             (.home, "⌘1"), (.watchlist, "⌘2"), (.news, "⌘3"),
             (.playPause, "Spazio"), (.back10, "←"), (.forward10, "→"), (.faster, ">"), (.slower, "<"),
-            (.markDone, "⇧F"), (.addToWatchlist, "⌘D"), (.nextLesson, "⌥⌘→"), (.fullScreen, "F"),
+            (.markDone, "⇧⌘D"), (.addToWatchlist, "⌘D"), (.nextLesson, "⌥⌘→"), (.fullScreen, "F"),
             (.zoomIn, "⌘+"), (.zoomOut, "⌘−"), (.copyLessonLink, "⇧⌘C"),
             (.shortcuts, "⌘/"), (.back, "⌘["),
         ]
@@ -358,5 +358,34 @@ extension ShellCommandsTests {
         #expect(ShellShortcutTable.courseShortcut(position: 0)?.menuGlyph == "⌘4")
         #expect(ShellShortcutTable.courseShortcut(position: 5)?.menuGlyph == "⌘9")
         #expect(ShellShortcutTable.courseShortcut(position: 6) == nil)
+    }
+}
+
+extension ShellCommandsTests {
+    /// Both study commands are wired in Lezione only for the shown Lecture in the main window.
+    @Test func studyMenuCommandsFollowTheLecturePage() {
+        let recording = RecmanRecording(id: "lecture", courseCode: "054321", academicYear: 2026,
+            title: "Fixture", recordedAt: .distantPast, kind: "", duration: "", size: nil,
+            previewURL: URL(string: "https://example.invalid/lecture")!)
+        var context = MenuCommandContext()
+        context.hasWindow = true
+        context.showsRecordings = true
+        context.keyWindow = .main
+        context.page = .lecture(LectureRoute(recording: recording, courseID: 101, owner: 42))
+        for command: ShellCommand in [.markDone, .addToWatchlist] {
+            #expect(command.owner == nil)
+            #expect(MenuCommandPolicy.isEnabled(command, in: context))
+            var other = context
+            other.page = .home
+            #expect(!MenuCommandPolicy.isEnabled(command, in: other))
+            other = context
+            other.keyWindow = .settings
+            #expect(!MenuCommandPolicy.isEnabled(command, in: other))
+            other = context
+            other.showsRecordings = false
+            #expect(!MenuCommandPolicy.isEnabled(command, in: other))
+        }
+        #expect(ShellCommand.markDone.shortcut == .command("d", .shift))
+        #expect(ShellCommand.addToWatchlist.shortcut == .command("d"))
     }
 }

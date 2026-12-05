@@ -985,8 +985,15 @@ public actor SyncDatabase {
 
     /// Sign-out, university or account change: the exclusions go with the rest of that
     /// account's data (§2.2).
+    ///
+    /// Only effective exclusions (`excluded`) go. A `trashing` row is the journal of a move to
+    /// the Trash: this runs without the root's lease (`disableAllScopes` from the app), so that
+    /// move may be in flight, and deleting its row would make its final step fail with the file
+    /// already in the Trash and its baseline kept. The row is settled by its own action or by
+    /// `ExclusionJournal` recovery; the account retirement that goes with a change of university
+    /// (`forgetAllExclusions`, run under the lease) then removes what it left (review of #362).
     public func forgetExclusions(rootID: UUID) throws {
-        try withStatement("DELETE FROM excluded_items WHERE root_id = ?") { statement in
+        try withStatement("DELETE FROM excluded_items WHERE root_id = ? AND phase = 'excluded'") { statement in
             try bind(rootID.uuidString, to: statement, index: 1)
             try stepDone(statement)
         }
@@ -1172,6 +1179,12 @@ public actor SyncDatabase {
 
     /// Retire an account across every registered root, including folders no longer selected.
     /// A single statement is atomic; baselines, user files and other recovery journals are untouched.
+    ///
+    /// Unlike `forgetExclusions`, `trashing` rows go too. The caller must hold the root's lease
+    /// (the app runs it inside `RootOperationGate.withLeaseWhenFree`), so no move to the Trash is
+    /// in flight and such a row is a crash's leftover. Dropping it keeps its baseline: the file
+    /// is downloaded again if it went to the Trash, and nothing is lost; keeping it would let
+    /// recovery complete the retired account's exclusion for whoever signs in next.
     public func forgetAllExclusions() throws {
         try execute("DELETE FROM excluded_items")
     }

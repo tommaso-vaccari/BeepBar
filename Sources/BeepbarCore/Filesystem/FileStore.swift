@@ -28,6 +28,26 @@ private struct ContentStamp: Hashable {
     let changed: Int64
 }
 
+/// A file read for «Sposta nel Cestino» (`snapshotRegularFileForTrash`): its snapshot, and the
+/// state `fstat` reported just before its contents were hashed. `trashRegularFile(_:verified:)`
+/// proves the file unchanged since that read by the same state instead of hashing it a second
+/// time under the root's lease (review of #362: one read, not two). `stamp` is `nil` where the
+/// platform has none (Windows), and the Trash then hashes again as before.
+public struct VerifiedFileSnapshot: Sendable, Equatable {
+    public let snapshot: FileSnapshot
+    fileprivate let stamp: ContentStamp?
+
+    init(snapshot: FileSnapshot) {
+        self.snapshot = snapshot
+        self.stamp = nil
+    }
+
+    fileprivate init(snapshot: FileSnapshot, stamp: ContentStamp) {
+        self.snapshot = snapshot
+        self.stamp = stamp
+    }
+}
+
 public struct StageHandle: Sendable, Equatable {
     let name: String
     let identity: FileIdentity
@@ -243,17 +263,32 @@ public actor FileStore {
     }
 
     public func snapshotRegularFile(_ path: RelativePath, checksCancellation: Bool = true) throws -> FileSnapshotState {
+        guard let read = try stampedSnapshot(path, checksCancellation: checksCancellation) else { return .missing }
+        return .present(read.snapshot)
+    }
+
+    /// `snapshotRegularFile` for «Sposta nel Cestino»: also keeps the file's state from before
+    /// the hash, so `trashRegularFile(_:verified:)` does not read the file again. `nil` when
+    /// there is no file.
+    public func snapshotRegularFileForTrash(_ path: RelativePath) throws -> VerifiedFileSnapshot? {
+        try stampedSnapshot(path, checksCancellation: true)
+    }
+
+    private func stampedSnapshot(_ path: RelativePath, checksCancellation: Bool) throws -> VerifiedFileSnapshot? {
         try requireMovablePath(path)
         let (parent, name): (Int32, String)
         do { (parent, name) = try parentDirectory(for: path, create: false) }
-        catch where errno == ENOENT { return .missing }
+        catch where errno == ENOENT { return nil }
         defer { close(parent) }
         let fd = openat(parent, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
-        if fd < 0 { if errno == ENOENT { return .missing }; throw fileStoreError() }
+        if fd < 0 { if errno == ENOENT { return nil }; throw fileStoreError() }
         defer { close(fd) }
         try requireRegularFile(fd)
         let identity = try Self.identity(of: fd)
-        return .present(FileSnapshot(device: identity.device, inode: identity.inode, sha256: try sha256(of: fd, checksCancellation: checksCancellation)))
+        // Taken before the hash, so any write since the read began changes it.
+        let stamp = try Self.contentStamp(of: fd)
+        let snapshot = FileSnapshot(device: identity.device, inode: identity.inode, sha256: try sha256(of: fd, checksCancellation: checksCancellation))
+        return VerifiedFileSnapshot(snapshot: snapshot, stamp: stamp)
     }
 
     public func regularFileIdentity(_ path: RelativePath) throws -> DirectoryIdentity? {
@@ -431,6 +466,24 @@ public actor FileStore {
     /// hard link would trash the link from a temporary folder instead.
     @discardableResult
     public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot, restorable: Bool = false) throws -> URL? {
+        try trashRegularFile(path, expected: expected, restorable: restorable, snapshotStamp: nil)
+    }
+
+    /// «Sposta nel Cestino» (sync rules §2.2): a restorable move to the Trash of the file read by
+    /// `snapshotRegularFileForTrash`, without hashing it again. The file must still have the
+    /// identity and the `fstat` state it had before that read, so a write since then (in place
+    /// or a replacement) leaves it where it is and throws `localChanged`. This is the same check
+    /// the restorable path already trusted between its own hash and the Trash call
+    /// (`trashWithoutHardLink`), now spanning from the snapshot's read: on APFS any write moves
+    /// the ctime to the nanosecond; on HFS+, FAT and exFAT a same-size write within the
+    /// timestamps' granularity can go unnoticed, and then the file still goes to the Trash,
+    /// recoverable, with the exclusion recording the contents read earlier. Nothing is lost.
+    @discardableResult
+    public func trashRegularFile(_ path: RelativePath, verified: VerifiedFileSnapshot) throws -> URL? {
+        try trashRegularFile(path, expected: verified.snapshot, restorable: true, snapshotStamp: verified.stamp)
+    }
+
+    private func trashRegularFile(_ path: RelativePath, expected: FileSnapshot, restorable: Bool, snapshotStamp: ContentStamp?) throws -> URL? {
         try requireMovablePath(path)
         let namedRoot = open(rootURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard namedRoot >= 0 else { throw FileStoreError.localChanged }
@@ -443,10 +496,18 @@ public actor FileStore {
         defer { close(source) }
         try requireRegularFile(source)
         let identity = FileIdentity(device: expected.device, inode: expected.inode)
-        // Taken before the hash, so the fallback's last check sees any write since the read began.
-        let verifiedStamp = try Self.contentStamp(of: source)
-        guard try Self.identity(of: source) == identity,
-              try sha256(of: source, checksCancellation: true) == expected.sha256 else { throw FileStoreError.localChanged }
+        let verifiedStamp: ContentStamp
+        if let snapshotStamp {
+            // Already hashed by the snapshot, after `snapshotStamp` was taken: the same state now
+            // means no write since that read began (see `trashRegularFile(_:verified:)`).
+            guard try Self.identity(of: source) == identity, try Self.contentStamp(of: source) == snapshotStamp else { throw FileStoreError.localChanged }
+            verifiedStamp = snapshotStamp
+        } else {
+            // Taken before the hash, so the fallback's last check sees any write since the read began.
+            verifiedStamp = try Self.contentStamp(of: source)
+            guard try Self.identity(of: source) == identity,
+                  try sha256(of: source, checksCancellation: true) == expected.sha256 else { throw FileStoreError.localChanged }
+        }
         if restorable {
             return try trashWithoutHardLink(path, parent: parent, name: name, source: source, identity: identity, verifiedStamp: verifiedStamp)
         }
@@ -709,7 +770,10 @@ public actor FileStore {
                     if components.count < 64 { pending.append(components + [name]) }
                 case S_IFREG:
                     guard let path = try? RelativePath((components + [name]).joined(separator: "/")) else { continue }
-                    found.append(LocalFileEntry(path: path, identity: DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino)), size: Int64(metadata.st_size)))
+                    found.append(LocalFileEntry(
+                        path: path, identity: DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino)), size: Int64(metadata.st_size),
+                        modified: Int64(metadata.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_mtimespec.tv_nsec),
+                        changed: Int64(metadata.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_ctimespec.tv_nsec)))
                     if found.count >= limit { return found }
                 default:
                     continue

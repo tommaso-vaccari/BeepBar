@@ -1,5 +1,32 @@
 import Foundation
 
+/// An untracked file hashed for a baseline from an older version and found to hold other
+/// contents (`SyncCoordinator.rejectedContentCandidates`): the baseline (its id and contents)
+/// and the file as listed (place, identity, size, timestamps). Any change to either makes a new
+/// key, so the file is compared again.
+struct RejectedContentCandidate: Hashable, Sendable {
+    let remoteID: String
+    let baselineSHA256: String
+    let path: RelativePath
+    let identity: DirectoryIdentity
+    let size: Int64
+    let modified: Int64
+    let changed: Int64
+
+    /// `nil` when the listing has no timestamps (Windows): without them an edit that keeps the
+    /// size could not be told apart, so nothing is remembered.
+    init?(baseline: Baseline, entry: LocalFileEntry) {
+        guard let modified = entry.modified, let changed = entry.changed else { return nil }
+        remoteID = baseline.remoteID
+        baselineSHA256 = baseline.sha256
+        path = entry.path
+        identity = entry.identity
+        size = entry.size
+        self.modified = modified
+        self.changed = changed
+    }
+}
+
 /// Recognizes tracked files the user renamed or moved in Finder or Explorer (sync rules §1.2),
 /// so they keep being synced instead of being downloaded again.
 ///
@@ -12,6 +39,11 @@ import Foundation
 ///   NTFS), which a rename or move within the disk keeps and a copy or a save that writes a new
 ///   file does not. Only a file BeepBar does not already track can be a match, only one file can
 ///   carry a given identity, and a file BeepBar cannot read is never taken.
+///   Accepted limit: the identity includes the device number, which macOS may change when a
+///   volume is mounted again (external, network or disk-image volumes). A file renamed before
+///   such a remount is then not recognized and is downloaded again at its place; the renamed
+///   copy stays, untracked. Nothing is lost, and matching on the inode alone could take a
+///   file of another volume for it (sync-behavior §2.1).
 /// - A file tracked by an older version, whose identity was never recorded, is recognized only
 ///   by contents: exactly one untracked file of the course folder with the expected size and
 ///   exactly the contents downloaded last time.
@@ -64,7 +96,13 @@ enum LocalMoveDetector {
     /// `goneFolders` holds the old folders (comparison keys) that no longer exist on disk. A
     /// single file moved out of a folder that still exists is a choice about that file, not a
     /// renamed folder, so it becomes *your place* rather than a module folder.
-    static func classify(_ found: [(missing: Missing, entry: LocalFileEntry)], moduleBaselines: [Int64: [Int64: Set<String>]], goneFolders: Set<String>) -> (moves: [DetectedLocalMove], moduleFolders: [ModuleFolderChange]) {
+    ///
+    /// `usedFolders[course]` holds, per comparison key of a folder relative to the course
+    /// folder, the modules with a tracked file in it or below it, or whose folder it is
+    /// (`moduleFolderUse`). A folder another module already uses is not new: a module's only file
+    /// moved into another module's folder is *your place*, never a reason to send that module's
+    /// future files there too (review of #362).
+    static func classify(_ found: [(missing: Missing, entry: LocalFileEntry)], moduleBaselines: [Int64: [Int64: Set<String>]], goneFolders: Set<String>, usedFolders: [Int64: [String: Set<Int64>]] = [:]) -> (moves: [DetectedLocalMove], moduleFolders: [ModuleFolderChange]) {
         var moves: [DetectedLocalMove] = []
         var moduleFolders: [ModuleFolderChange] = []
         var byModule: [Int64: [Int64: [(missing: Missing, entry: LocalFileEntry)]]] = [:]
@@ -77,7 +115,8 @@ enum LocalMoveDetector {
         for (courseID, modules) in byModule {
             for (moduleID, items) in modules {
                 guard Set(items.map(\.missing.baseline.remoteID)) == moduleBaselines[courseID]?[moduleID],
-                      let folder = impliedModuleFolder(items, goneFolders: goneFolders) else { continue }
+                      let folder = impliedModuleFolder(items, goneFolders: goneFolders),
+                      (usedFolders[courseID]?[PathKey.of(folder)] ?? []).subtracting([moduleID]).isEmpty else { continue }
                 moduleFolders.append(ModuleFolderChange(courseID: courseID, moduleID: moduleID, folder: folder, moduleName: items[0].missing.remote!.moduleName))
                 for item in items {
                     asModule.insert(item.missing.baseline.remoteID)
@@ -124,6 +163,27 @@ enum LocalMoveDetector {
             renames.append((week, newName, inFolder))
         }
         return renames
+    }
+
+    /// The folders (comparison keys, relative to the course folder) each module of each course
+    /// uses, for `classify`: every folder holding a tracked file of the module, or one of its
+    /// ancestors, at the place the file is now (`currentPaths`, after the moves found this run),
+    /// and the module's own folder when it has one (`overrides`).
+    static func moduleFolderUse(baselines: [String: Baseline], currentPaths: [String: RelativePath], overrides: [Int64: [Int64: ModulePathOverride]]) -> [Int64: [String: Set<Int64>]] {
+        var used: [Int64: [String: Set<Int64>]] = [:]
+        for baseline in baselines.values {
+            guard let course = baseline.courseID, let module = baseline.moduleID else { continue }
+            let folders = (currentPaths[baseline.remoteID] ?? baseline.relativePath).components.dropFirst().dropLast()
+            var prefix: [String] = []
+            for component in folders {
+                prefix.append(component)
+                used[course, default: [:]][PathKey.of(prefix.joined(separator: "/")), default: []].insert(module)
+            }
+        }
+        for (course, modules) in overrides {
+            for (module, override) in modules { used[course, default: [:]][PathKey.of(override.localFolder), default: []].insert(module) }
+        }
+        return used
     }
 
     /// The module folder (relative to the course folder) under which the rules put every file at

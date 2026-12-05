@@ -58,6 +58,17 @@ nonisolated struct HomeFile: Equatable, Identifiable {
     var fileExtension: String { (name as NSString).pathExtension.lowercased() }
 }
 
+/// Whether a course's lesson list has arrived. Distinct from «the course has no lessons»: before
+/// the list arrives `lessons` is empty too, and the card must not claim «Nessuna novità» then.
+nonisolated enum HomeLessonsState: Equatable {
+    /// The list is here (or Recordings is off, or the course has none in the archive).
+    case loaded
+    /// Recordings is on for the course and its list has not arrived yet.
+    case loading
+    /// The list could not be read and no earlier list exists.
+    case failed
+}
+
 /// A synced course with what Home can say about it.
 nonisolated struct HomeCourseInput: Equatable {
     let link: ShellCourseLink
@@ -68,6 +79,11 @@ nonisolated struct HomeCourseInput: Equatable {
     var recentFiles: [HomeFile] = []
     /// Polimi sign-in is needed to play (the card offers «Accedi» in place of Play).
     var needsPlaySignIn = false
+    /// Whether `lessons` is the real list. While it is not `.loaded`, the card shows `summary`.
+    var lessonsState: HomeLessonsState = .loaded
+    /// The last saved counts of the course (`CourseWatchSummary`), used only while the list is not
+    /// loaded; the real list wins as soon as it arrives.
+    var summary: CourseWatchSummary? = nil
 }
 
 /// Where a Home link goes. Pure, so the three links the brief names are tested.
@@ -109,9 +125,25 @@ nonisolated struct HomeCard: Equatable, Identifiable {
     let needsPlaySignIn: Bool
     /// The newest new file's name, for the line under a course with no lessons.
     let lastFileName: String?
+    /// `.loaded` for a real list. Otherwise the counts, if any, come from the saved summary and
+    /// the card offers no play button (the summary alone is not trusted to play).
+    var lessonsState: HomeLessonsState = .loaded
+
+    var isPending: Bool { lessonsState != .loaded }
+
+    /// The quiet note for a card whose list is not here: «Caricamento…» or «Non aggiornato».
+    var pendingNote: String? {
+        switch lessonsState {
+        case .loaded: nil
+        case .loading: tr("Caricamento…", "Loading…")
+        case .failed: tr("Non aggiornato", "Not up to date")
+        }
+    }
 
     /// The line under the course name (`.pca .nm small`).
     var meta: String {
+        // «Nessuna novità» only for a loaded course: a pending one without saved counts says why it is empty.
+        if isPending, !hasLessons, let pendingNote { return pendingNote }
         guard hasLessons else {
             return newFiles == 0 ? tr("Nessuna novità", "Nothing new") : newFiles == 1 ? tr("1 file nuovo", "1 new file") : tr("\(newFiles) file nuovi", "\(newFiles) new files")
         }
@@ -209,17 +241,22 @@ nonisolated struct HomeModel: Equatable {
             recentFiles += course.recentFiles.map { ($0, course.link) }
             let left = ordered.filter { !$0.isDone }
             let started = left.first { $0.fraction > 0 }
-            let leftMinutes = minutesLeft(ordered)
+            // Until the list arrives the saved counts stand in for it; the list wins once loaded.
+            let saved = course.lessonsState == .loaded ? nil : course.summary.flatMap { $0.total > 0 ? $0 : nil }
+            let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
             minutes += leftMinutes
             allLeft += left.map { HomeLessonRow(lesson: $0, link: course.link) }
             newFiles += course.newFiles.map { ($0, course.link) }
             let latestFile = course.newFiles.max { $0.when < $1.when }
+            let total = saved?.total ?? ordered.count
+            let toWatch = saved.map { max(0, $0.total - $0.done) } ?? left.count
             cards.append(HomeCard(
-                link: course.link, total: ordered.count, toWatch: left.count, hoursLeft: hours(fromMinutes: leftMinutes),
+                link: course.link, total: total, toWatch: toWatch, hoursLeft: hours(fromMinutes: leftMinutes),
                 newLessons: left.filter(\.isNew).count, newFiles: course.newFiles.count,
-                histogram: ordered.map(\.progress), status: ProgressStatus.status(toWatch: left.count, total: ordered.count),
-                next: started ?? left.first, markTarget: left.last, hasLessons: !ordered.isEmpty,
-                needsPlaySignIn: course.needsPlaySignIn, lastFileName: latestFile?.name))
+                histogram: ordered.map(\.progress), status: ProgressStatus.status(toWatch: toWatch, total: total),
+                next: saved == nil ? started ?? left.first : nil, markTarget: saved == nil ? left.last : nil,
+                hasLessons: total > 0, needsPlaySignIn: course.needsPlaySignIn, lastFileName: latestFile?.name,
+                lessonsState: course.lessonsState))
         }
         allLeft = allLeft.filter { matches($0.lesson.rowTitle + " " + $0.link.abbreviation + " " + $0.link.name) }
         let newFilesTotal = newFiles.count

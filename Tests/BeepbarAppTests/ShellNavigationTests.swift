@@ -400,15 +400,15 @@ struct ShellNavigationTests {
     @Test func theWindowTitleFollowsThePage() throws {
         let (window, router, _, root) = try open()
         defer { window.close(); try? FileManager.default.removeItem(at: root) }
-        #expect(window.title == "Home")
+        #expect(window.pageTitle == "Home")
         // The mockup's Home subtitle: today's date (nothing synced or watched to count here).
         let today = ShellSubtitle.home(date: Date(), lessonsToWatch: nil, newFiles: 0, locale: BeepbarStyle.locale, calendar: .current)
         #expect(window.subtitle == today, "the subtitle says today's date: \(window.subtitle)")
         #expect(window.toolbar != nil, "the hosted window needs a real toolbar for the title, items and search")
         #expect(window.toolbarStyle == .unified)
         router.go(.news)
-        settle { window.title == "Novità" }
-        #expect(window.title == "Novità")
+        settle { window.pageTitle == "Novità" }
+        #expect(window.pageTitle == "Novità")
     }
 
     /// The account footer's two controls exist, side by side in the sidebar column. Offscreen,

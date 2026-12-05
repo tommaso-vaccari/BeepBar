@@ -113,12 +113,12 @@ extension ProbeHostedUI {
         let controller = shell.authentication
         var refreshes = 0
         controller.setBeforePendingChoicesForTesting { refreshes += 1 }
-        try await shell.settle { shell.window.title == "Home" && shell.search != nil }
+        try await shell.settle { shell.window.pageTitle == "Home" && shell.search != nil }
         let shortcut = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
             characters: "3", charactersIgnoringModifiers: "3", isARepeat: false, keyCode: 20))
         #expect(shell.window.performKeyEquivalent(with: shortcut))
-        try await shell.settle { shell.window.title == "Novità" && refreshes == 1 }
+        try await shell.settle { shell.window.pageTitle == "Novità" && refreshes == 1 }
         #expect(refreshes == 1)
         #expect(emptyMessage() == nil)
 
@@ -141,11 +141,11 @@ extension ProbeHostedUI {
         #expect(shell.router.activityScrollRequest == nil)
 
         shell.router.go(.home)
-        try await shell.settle { shell.window.title == "Home" }
+        try await shell.settle { shell.window.pageTitle == "Home" }
         // The sidebar is BeepBar's own rows now (#337), which call `router.go` on click.
         shell.router.go(.news)
-        try await shell.settle { shell.window.title == "Novità" && refreshes == 3 }
-        #expect(shell.window.title == "Novità")
+        try await shell.settle { shell.window.pageTitle == "Novità" && refreshes == 3 }
+        #expect(shell.window.pageTitle == "Novità")
         #expect(refreshes == 3)
         #expect(emptyMessage() == nil)
 
@@ -167,7 +167,7 @@ extension ProbeHostedUI {
         let conflict = try Self.conflict("Analisi/esame.pdf")
         let change = try Self.remoteChange(.moved, "Fisica/tema.pdf", target: "Fisica/Archivio/tema.pdf")
         controller.setConflictsForTesting([conflict], remoteChanges: [change])
-        let host = NSHostingView(rootView: ActivityPage(authentication: controller))
+        let host = NSHostingView(rootView: NewsScreen(authentication: controller, router: shell.router))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
@@ -206,7 +206,8 @@ extension ProbeHostedUI {
         _ = NSApplication.shared
         final class Asked { var resolutions: [ConflictResolution] = [] }
         let asked = Asked()
-        let row = ConflictRow(conflict: try Self.conflict("Analisi/esame.pdf"), localURL: nil, isResolving: false, isLocked: false, resolve: { asked.resolutions.append($0) })
+        let row = NewsPendingCard(pending: .conflict(try Self.conflict("Analisi/esame.pdf")), platform: "WeBeep", locked: false, resolving: false,
+            resolveConflict: { _, resolution in asked.resolutions.append(resolution) }, resolveRemote: { _, _ in }, reveal: {})
         let host = NSHostingView(rootView: row.frame(width: 900, height: 80))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -412,7 +413,7 @@ extension ProbeHostedUI {
             ]
             let summary = SyncCompletionSummary(completedAt: Date().addingTimeInterval(-600), added: 3, updated: 1, unchanged: 12, preservedLocal: 1, conflicts: 0, failures: 2, perCourse: counts)
             controller.setSyncStateForTesting(.synced(summary))
-            try await shell.settle { shell.window.title == "Home" }
+            try await shell.settle { shell.window.pageTitle == "Home" }
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             try await capture("courses-idle")
             let operation = UUID()
@@ -428,7 +429,7 @@ extension ProbeHostedUI {
             try await capture("courses-820")
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             shell.router.go(.news)
-            try await shell.settle { shell.window.title == "Novità" }
+            try await shell.settle { shell.window.pageTitle == "Novità" }
             try await capture("activity-all")
             shell.window.setContentSize(NSSize(width: 820, height: ConfigurationWindowController.defaultContentSize.height))
             try await capture("activity-820")
@@ -462,7 +463,7 @@ extension ProbeHostedUI {
                 try await capture("activity-to-resolve-new")
                 // An unselected row keeps its text and badge legible in an alpha-zero window.
                 shell.router.go(.home)
-                try await shell.settle { shell.window.title == "Home" }
+                try await shell.settle { shell.window.pageTitle == "Home" }
                 try await capture("activity-sidebar-badge")
             }
 

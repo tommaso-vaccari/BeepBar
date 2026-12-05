@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Combine
 import SwiftUI
 import BeepbarCore
 
@@ -39,6 +40,7 @@ final class LectureTimeObservation: @unchecked Sendable {
     private var observedPlayer: AVPlayer?
     private var timeObservation: LectureTimeObservation?
     private var observations: [NSKeyValueObservation] = []
+    private var audioObservation: AnyCancellable?
     private var itemObservations: [NSKeyValueObservation] = []
     private var serial = 0
 
@@ -57,6 +59,12 @@ final class LectureTimeObservation: @unchecked Sendable {
         stop()
         observedPlayer = player
         let token = serial
+        audioObservation = controller.$audioState.sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.serial == token else { return }
+                self.refresh()
+            }
+        }
         observations = [player.observe(\.rate, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.serial == token else { return }
@@ -96,6 +104,7 @@ final class LectureTimeObservation: @unchecked Sendable {
     func stop() {
         serial &+= 1
         observations.removeAll()
+        audioObservation = nil
         itemObservations.removeAll()
         timeObservation = nil
         observedPlayer = nil
@@ -150,6 +159,10 @@ final class LectureTimeObservation: @unchecked Sendable {
 
     func controlsMenuChanged(_ open: Bool) { controller?.inlineHost?.controlsOpen = open }
 
+    func standaloneControlsNeedSpace(_ needed: Bool) {
+        (controller?.window as? RecordingPlayerWindow)?.playerControlsNeedSpace = needed
+    }
+
     /// Recheck identity and readiness at click time, rather than trusting the last drawn state.
     func perform(_ action: LecturePlayerAction) {
 #if DEBUG
@@ -177,11 +190,14 @@ struct LecturePlayerChrome: View {
     var canMark = false
     var mark: () -> Void = {}
     var menuVisibility: (Bool) -> Void = { _ in }
+    var controlFocusChanged: (Bool) -> Void = { _ in }
     @State private var menu: MenuKind?
+    @FocusState private var focusedControl: String?
     private enum MenuKind: Equatable { case speed, audio, zoom, keys }
 
     init(presentation: LecturePlayerPresentation, hueIndex: Int, fullscreen: Bool = false,
-         done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false, menuVisibility: @escaping (Bool) -> Void = { _ in }) {
+         done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false,
+         menuVisibility: @escaping (Bool) -> Void = { _ in }, controlFocusChanged: @escaping (Bool) -> Void = { _ in }) {
         self.presentation = presentation
         self.hueIndex = hueIndex
         self.fullscreen = fullscreen
@@ -189,6 +205,7 @@ struct LecturePlayerChrome: View {
         self.canMark = canMark
         self.mark = mark
         self.menuVisibility = menuVisibility
+        self.controlFocusChanged = controlFocusChanged
         _menu = State(initialValue: initialAudioOpen ? .audio : nil)
     }
 
@@ -210,6 +227,7 @@ struct LecturePlayerChrome: View {
             menuVisibility(value != nil)
             presentation.controlsMenuChanged(value != nil)
         }
+        .onChange(of: focusedControl) { _, value in controlFocusChanged(value != nil) }
         .onDisappear { presentation.controlsMenuChanged(false) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Controlli del video", "Video controls"))
@@ -222,6 +240,7 @@ struct LecturePlayerChrome: View {
                 control(transport.symbol(playing: value.state == .playing), transport.label(playing: value.state == .playing), transport.action,
                         swaps: transport == .playPause, rotation: transport == .backward ? -30 : transport == .forward ? 30 : 0)
                     .accessibilityIdentifier("lecture-transport-\(transport.rawValue)")
+                    .focused($focusedControl, equals: transport.rawValue)
             }
             ComponentPlayerTime(text: LectureModel.clock(value.position))
             ComponentScrubber(fraction: Binding(get: {
@@ -232,14 +251,18 @@ struct LecturePlayerChrome: View {
             ComponentPlayerTime(text: LectureModel.clock(value.duration))
             ComponentVideoChip(title: RecordingPlayerPolicy.speedLabel(value.speed), ticks: true) { toggle(.speed) }
                 .disabled(!LectureControlPolicy.enabled(.speed(value.speed), state: value.state))
+                .focused($focusedControl, equals: "speed")
             if let audio = RecordingPlayerPolicy.audioSelector(value.audio) {
                 ComponentVideoChip(title: audio.segments[audio.selected].label, symbol: "waveform", ticks: true) { toggle(.audio) }
                     .help(audio.segments[audio.selected].toolTip)
+                    .focused($focusedControl, equals: "audio")
             }
             if fullscreen {
                 IconButton(systemImage: "plus.magnifyingglass", label: tr("Zoom (⌘+ ⌘−)", "Zoom (⌘+ ⌘−)")) { toggle(.zoom) }
+                    .focused($focusedControl, equals: "zoom")
                 ComponentVideoChip(title: done ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), symbol: "checkmark", done: done, action: mark).disabled(!canMark)
                 IconButton(systemImage: "keyboard", label: tr("Scorciatoie (⌘/)", "Shortcuts (⌘/)")) { toggle(.keys) }
+                    .focused($focusedControl, equals: "keys")
             } else {
                 control("pip", tr("Apri il player e i controlli nativi", "Open player and native controls"), .nativeControls)
                 control("arrow.up.left.and.arrow.down.right", tr("Schermo intero (F)", "Full screen (F)"), .shortcut(.toggleFullScreen))
@@ -430,13 +453,14 @@ final class LectureInlineHost: NSView {
 /// The standalone player uses the same video controls as AppPlayer, without legacy titlebar menus.
 /// Playback, progress, keyboard shortcuts and zoom remain owned by the existing controller.
 struct LecturePlayerWindowContent: View {
-    let controller: RecordingPlayerController
     let video: NSView
     @State private var presentation: LecturePlayerPresentation
     @State private var systemControls = false
+    @State private var menuOpen = false
+    @State private var chromeFocused = false
+    @FocusState private var systemButtonFocused: Bool
 
     init(controller: RecordingPlayerController, video: NSView, recordingID: String) {
-        self.controller = controller
         self.video = video
         _presentation = State(initialValue: LecturePlayerPresentation(controller: controller, recordingID: recordingID))
     }
@@ -456,16 +480,22 @@ struct LecturePlayerWindowContent: View {
                             video.setValue(systemControls ? AVKitLoader.inlineControlsStyle : 0, forKey: "controlsStyle")
                         }
                     }
+                    .focused($systemButtonFocused)
                 }
                 Spacer()
             }.padding(20).environment(\.componentVideoControls, true).environment(\.colorScheme, .dark)
-            LecturePlayerChrome(presentation: presentation, hueIndex: 0, fullscreen: true)
+            LecturePlayerChrome(presentation: presentation, hueIndex: 0, fullscreen: true,
+                                menuVisibility: { menuOpen = $0 }, controlFocusChanged: { chromeFocused = $0 })
                 .padding(20)
                 .padding(.bottom, systemControls ? 48 : 0)
         }
         .modifier(DropdownHost())
         .onAppear { presentation.start() }
-        .onDisappear { presentation.stop() }
+        .onChange(of: menuOpen || chromeFocused || systemButtonFocused) { _, needed in presentation.standaloneControlsNeedSpace(needed) }
+        .onDisappear {
+            presentation.standaloneControlsNeedSpace(false)
+            presentation.stop()
+        }
     }
 }
 

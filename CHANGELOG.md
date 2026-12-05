@@ -27,13 +27,19 @@
 - The Watchlist groups lessons by course, with unassigned linked lessons in their own section. Click a course's name in the Watchlist to hide or show its lessons; while you search, matching lessons always show.
 
 - During synchronization, Courses shows how much of the current downloads has arrived. The menu shows the latest progress when you open it.
-- Lessons open on their own page and play there with video controls. Course pages group lessons by week and let you switch between To Do and All. Right-click a lesson to open it on Webex, copy its link or change its Watchlist status.
+- Lessons open on their own page and play there with video controls. Course and Watchlist rows have a Play button. Right-click a lesson to play it in a separate window, open it on Webex, copy its link or change its Watchlist status. Course pages group lessons by week and let you switch between To Do and All.
 - Signing in to WeBeep with Polimi now also opens the Recordings archive: there is no second Polimi sign-in, and the first sync after signing in already loads your recordings, even if you never open the Recordings page. Turn Recordings off in Settings if you don't want that.
 - The blue dots stay on the new lectures while you are in the course, and once you leave it they count as read, so the “Segna novità come lette” (“Mark new recordings as read”) button is gone.
 - The orange dot in the Recordings sidebar is gone. Each course has a badge with how many lectures are left to watch, and the number beside “Watchlist” now includes bookmarked lessons added by link.
 - BeepBar no longer sends anonymous usage statistics, and the “Telemetria” (“Telemetry”) option in Settings is gone. There is nothing to do after updating.
 
 ### Fixed
+
+- Home automatically loads recordings for synced courses when you open it.
+- Course pages remember the last selected lesson filter, “To do” or “All”, after navigation and restart.
+- The standalone lecture player shows playback and enhanced audio controls, with a button to reveal the native AVKit controls.
+- The course toolbar opens the displayed course's folder and lets you reopen Organize while its previous sheet closes. The course menu offers Stop Syncing, and unsynced courses show where to start syncing them.
+- Clicking the BeepBar menu bar icon again closes its panel even if the click has already moved focus away from it.
 
 - Activity and the menu show the latest completed sync after restarting with unresolved conflicts or after resolving the last file. Refreshing pending choices preserves the status of an incomplete or failed sync.
 

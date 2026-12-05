@@ -22,6 +22,7 @@ struct BeepbarShellView: View {
     @State private var compactCourseLayout = true
     /// The window's subtitle as a hosted page set it (`WindowSubtitleReader`), for the title bar.
     @State private var windowSubtitle = ""
+    @State private var searchFocused = false
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -63,6 +64,15 @@ struct BeepbarShellView: View {
                    minHeight: ConfigurationWindowController.contentMinSize.height - ConfigurationWindowController.toolbarHeight)
             .onGeometryChange(for: Bool.self) { CourseScreen.usesCompactLayout(windowWidth: $0.size.width) } action: {
                 compactCourseLayout = $0
+            }
+            // The sidebar button next to the traffic lights, over both columns, so it stays where
+            // it is when the sidebar hides (⌃⌘S and the Vista menu do the same).
+            .overlay(alignment: .topLeading) {
+                ToolbarButton(systemImage: "sidebar.left", accessibilityLabel: tr("Mostra/Nascondi barra laterale (⌃⌘S)", "Show/Hide Sidebar (⌃⌘S)"),
+                              isOn: false) { perform(.toggleSidebar) }
+                    .padding(.leading, ShellTitleBarMetrics.sidebarButtonLeading)
+                    .padding(.top, ShellTitleBarMetrics.lightsCentreY - ShellTitleBarMetrics.sidebarButtonSize / 2)
+                    .ignoresSafeArea()
             }
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
@@ -112,7 +122,7 @@ struct BeepbarShellView: View {
                     // Recheck admission at the action: a saved list or a running sync cannot change scope.
                     guard let id = router.syncingCourseID,
                           router.syncingCourseIdentity == authentication.courseMaterialsIdentity,
-                          CourseMenuPolicy.canChangeCourse(authentication),
+                          CourseMenuPolicy.canSetSync(authentication, courseID: id),
                           let course = authentication.courses.first(where: { $0.id == id }) else { return }
                     authentication.setCourse(course, enabled: true)
                     guard authentication.enabledCourseIDs.contains(id) else { return }
@@ -138,7 +148,8 @@ struct BeepbarShellView: View {
             CourseOrganizeOverlay(flow: flow,
                                   showInFinder: { revealCourse(flow.courseID) },
                                   editModuleFolders: { router.moduleFoldersCourseID = flow.courseID },
-                                  onClosed: { router.closeOrganize() })
+                                  onClosed: { router.closeOrganize(flow) })
+                .id(ObjectIdentifier(flow))
         } else if let id = router.unsyncingCourseID, let course = courseLink(id) {
             CourseUnsyncAlert(authentication: authentication, course: course) { router.unsyncingCourseID = nil }
         } else if let id = router.renamingCourseID, let course = courseLink(id) {
@@ -203,7 +214,7 @@ struct BeepbarShellView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .modifier(ComponentMaterialsOverlayHost(scope: .page))
-        .navigationTitle(ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false))
+        .background { WindowPageTitle(title: ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false)).frame(width: 0, height: 0) }
         .modifier(ShellSubtitleModifier(subtitle: subtitle))
     }
 
@@ -238,10 +249,13 @@ struct BeepbarShellView: View {
     }
 
     @ViewBuilder private func liveLecture(_ route: LectureRoute) -> some View {
-        LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
-                      open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
-                      video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
-                      materials: { EmptyView() })
+        LectureMaterialsHost(authentication: authentication, route: route) { showsMaterials, source in
+            LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
+                          open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
+                          video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
+                          materials: { if let source { CourseMaterialsContent(source: source, router: router).id(source.identity) } },
+                          showsMaterials: showsMaterials)
+        }
     }
 
     /// Row actions enter the shell before starting today's playback flow. Neither the route
@@ -305,7 +319,7 @@ struct BeepbarShellView: View {
     private var titleBar: some View {
         let presentation = presentation
         return HStack(spacing: ShellTitleBarMetrics.gap) {
-            if router.columnVisibility == .detailOnly { Color.clear.frame(width: ShellTitleBarMetrics.lightsClearance - ShellTitleBarMetrics.padding.leading) }
+            if router.columnVisibility == .detailOnly { Color.clear.frame(width: ShellTitleBarMetrics.sidebarHiddenClearance - ShellTitleBarMetrics.padding.leading) }
             ShellCap {
                 ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Indietro (⌘[)", "Back (⌘[)"), iconSize: 11, iconWeight: .semibold) { perform(.back) }
                     .disabled(!router.canGoBack)
@@ -318,8 +332,11 @@ struct BeepbarShellView: View {
             // The course page's own actions (the board's «Organizza», folder and «…», issue #339).
             if case .course(let id) = shownPage {
                 ShellCap {
-                    CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id, organize: { perform(.organizeFolders) },
-                                         openFolder: { perform(.openFolder) }, compactLayout: compactCourseLayout)
+                    CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id,
+                                         organize: { router.organizingCourseID = id },
+                                         openFolder: { revealCourse(id) },
+                                         stopSyncing: { router.unsyncingCourseID = id },
+                                         compactLayout: compactCourseLayout)
                 }
             }
             // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
@@ -347,9 +364,11 @@ struct BeepbarShellView: View {
                     .font(.system(size: ShellTitleBarMetrics.searchIcon - 2))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .accessibilityHidden(true)
-                ShellSearchField(text: $router.searchQuery)
+                ShellSearchField(text: $router.searchQuery, isFocused: $searchFocused)
             }
             .frame(width: courseSearchWidth)
+            // The capsule itself shows the focus, in the board's focus colour, not the system ring.
+            .overlay { if searchFocused { Capsule().strokeBorder(BeepbarStyle.Tokens.focus.color, lineWidth: 1.5).allowsHitTesting(false) } }
             ShellCap {
                 ToolbarButton(systemImage: "keyboard", accessibilityLabel: tr("Scorciatoie da tastiera (⌘/)", "Keyboard shortcuts (⌘/)")) { perform(.shortcuts) }
             }
@@ -408,6 +427,9 @@ struct BeepbarShellView: View {
                 let synced = syncedIDs, recordingsOn = showsRecordings
                 router.back { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn, lectureOwner: recordings.manualLessonOwner) == $0 }
             }
+        case .toggleSidebar:
+            guard MenuCommandPolicy.isEnabled(command, in: context) else { return }
+            router.toggleSidebar()
         default:
             Task { @MainActor in ShellCommandCenter.shared.perform(command) }
         }
@@ -437,8 +459,6 @@ struct BeepbarShellView: View {
                         .disabled(!item.isEnabled)
                 }
             }
-            Button(tr("Mostra/Nascondi barra laterale", "Show/Hide Sidebar")) { router.toggleSidebar() }
-                .keyboardShortcut("s", modifiers: [.control, .command])
         }
         .frame(width: 0, height: 0)
         .opacity(0)
@@ -474,15 +494,18 @@ private struct OrganizingCourse: Identifiable {
 /// hops to the main actor before touching the binding (hard rule, issue #30).
 struct ShellSearchField: NSViewRepresentable {
     @Binding var text: String
+    /// Whether the field holds the cursor: the toolbar capsule shows it (the system focus ring is
+    /// a rectangle that ignores the capsule's shape).
+    @Binding var isFocused: Bool
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, isFocused: $isFocused) }
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = Field()
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
-        field.focusRingType = .exterior
+        field.focusRingType = .none
         field.font = .systemFont(ofSize: BeepbarStyle.TypeSize.body)
         // `.srch`: the magnifier is the capsule's own 14 pt icon, the placeholder is `--sec`.
         (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
@@ -495,20 +518,35 @@ struct ShellSearchField: NSViewRepresentable {
         field.toolTip = tr("Cerca in corsi, lezioni e file (⌘F)", "Search courses, lessons and files (⌘F)")
         field.setAccessibilityLabel(tr("Cerca", "Search"))
         field.delegate = context.coordinator
-        context.coordinator.field = field
+        let coordinator = context.coordinator
+        field.onFocusChange = { [weak coordinator] in coordinator?.setFocused($0) }
+        coordinator.field = field
         return field
     }
 
     func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.text = $text
+        context.coordinator.isFocused = $isFocused
         if field.stringValue != text { field.stringValue = text }
     }
 
     @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>
+        var isFocused: Binding<Bool>
         weak var field: NSSearchField?
 
-        init(text: Binding<String>) { self.text = text }
+        init(text: Binding<String>, isFocused: Binding<Bool>) {
+            self.text = text
+            self.isFocused = isFocused
+        }
+
+        func setFocused(_ value: Bool) {
+            // Never while SwiftUI is updating the view that triggered the change.
+            Task { @MainActor [weak self] in
+                guard let self, self.isFocused.wrappedValue != value else { return }
+                self.isFocused.wrappedValue = value
+            }
+        }
 
         nonisolated func controlTextDidChange(_ notification: Notification) {
             Task { @MainActor [weak self] in
@@ -523,10 +561,43 @@ struct ShellSearchField: NSViewRepresentable {
     /// system field clears itself (and reports it through `controlTextDidChange`); its own field
     /// editor adds the release, which is AppKit view state alone (the window's responder), no app
     /// state. Esc reaches the field editor, not the field, so the editor is the hook.
+    ///
+    /// The field takes the cursor only when the student asks for it: a click, or ⌘F through
+    /// `focus()`. AppKit's key view loop would otherwise hand it the cursor, placeholder selected,
+    /// as soon as the window opens.
     final class Field: NSSearchField {
         override class var cellClass: AnyClass? {
             get { Cell.self }
             set {}
+        }
+        var onFocusChange: (Bool) -> Void = { _ in }
+        private var focusRequested = false
+
+        override var acceptsFirstResponder: Bool { focusRequested && super.acceptsFirstResponder }
+
+        /// ⌘F: the explicit request.
+        @discardableResult func focus() -> Bool {
+            focusRequested = true
+            let taken = window?.makeFirstResponder(self) ?? false
+            if !taken { focusRequested = false }
+            return taken
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            focusRequested = true
+            super.mouseDown(with: event)
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            let became = super.becomeFirstResponder()
+            if became { onFocusChange(true) }
+            return became
+        }
+
+        override func textDidEndEditing(_ notification: Notification) {
+            super.textDidEndEditing(notification)
+            focusRequested = false
+            onFocusChange(false)
         }
     }
 

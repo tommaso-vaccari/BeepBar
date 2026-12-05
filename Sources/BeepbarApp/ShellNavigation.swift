@@ -192,7 +192,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     @Published var settingsExcludedCourseID: Int64?
     @Published var organizeRestore = false
     /// The open Organize flow. It outlives a hidden sheet («Continua in background») and the
-    /// window, so a move in progress is never dropped: only `closeOrganize()` ends it.
+    /// window, so a move in progress is never dropped: only `closeOrganize(_:)` ends it.
     @Published private(set) var organizeFlow: CourseOrganizeFlow?
     /// The course whose «Rinomina la cartella…» sheet is open.
     @Published var renamingCourseID: Int64?
@@ -400,7 +400,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         let restore = organizeRestore
         organizingCourseID = nil
         organizeRestore = false
-        if let flow = organizeFlow, flow.step == .moving || flow.courseID == courseID {
+        if let flow = organizeFlow, !flow.closed, flow.step == .moving || flow.courseID == courseID {
             flow.inBackground = false
             return
         }
@@ -409,7 +409,10 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Drops the flow once it closed (`CourseOrganizeFlow.closed`).
-    func closeOrganize() { organizeFlow = nil }
+    func closeOrganize(_ flow: CourseOrganizeFlow) {
+        guard organizeFlow === flow, flow.closed else { return }
+        organizeFlow = nil
+    }
 
 #if DEBUG
     /// The harness only: shows a prepared flow.

@@ -18,10 +18,13 @@ struct LectureScreen<Video: View, Materials: View>: View {
     let open: (RecmanRecording) -> Void
     @ViewBuilder let video: Video
     @ViewBuilder let materials: Materials
+    /// False hides the whole «Materiali di questa lezione» box: a lesson with no files has no
+    /// box, rather than a titled empty one (`LectureMaterials`).
+    var showsMaterials = true
 
     var body: some View {
         LectureBoundScreen(recordings: recordings, model: model, player: player, open: open,
-                           video: { video }, materials: { materials })
+                           showsMaterials: showsMaterials, video: { video }, materials: { materials })
             .id(LecturePageIdentity(recording: RecordingsStudyState.identity(model.recording),
                                     player: player.map { ObjectIdentifier($0) }))
     }
@@ -35,13 +38,15 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
     @ViewBuilder let video: Video
     @ViewBuilder let materials: Materials
     let open: (RecmanRecording) -> Void
+    let showsMaterials: Bool
 
     init(recordings: RecordingsController, model: LectureModel, player: RecordingPlayerController?,
-         open: @escaping (RecmanRecording) -> Void,
+         open: @escaping (RecmanRecording) -> Void, showsMaterials: Bool,
          @ViewBuilder video: () -> Video, @ViewBuilder materials: () -> Materials) {
         self.recordings = recordings
         self.model = model
         self.open = open
+        self.showsMaterials = showsMaterials
         self.video = video()
         self.materials = materials()
         _presentation = State(initialValue: LecturePlayerPresentation(controller: player, recordingID: model.recording.id))
@@ -56,7 +61,7 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
                             isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
                             setDone: { recordings.setDone($0, $1) },
                             toggleWatchlist: { recordings.toggleWatchlist($0, courseName: model.courseName) },
-                            open: open, video: video, materials: materials, problem: recordings.studyProblem)
+                            open: open, video: video, materials: materials, showsMaterials: showsMaterials, problem: recordings.studyProblem)
             }
         }
         .onAppear { visible = true; presentation.start() }
@@ -109,6 +114,7 @@ struct LecturePage<Video: View, Materials: View>: View {
     let open: (RecmanRecording) -> Void
     let video: Video
     let materials: Materials
+    var showsMaterials = true
     var showsAudioMenu = false
     var problem: BilingualText? = nil
 
@@ -123,13 +129,15 @@ struct LecturePage<Video: View, Materials: View>: View {
                     if let problem {
                         ComponentWarningBanner(title: problem.text, subtitle: "") {}.help(problem.text)
                     }
-                    ComponentSurface {
-                        VStack(spacing: 0) {
-                            ComponentPaneHeader(title: tr("Materiali di questa lezione", "Materials for this lesson"),
-                                                note: tr("doppio clic per l'anteprima", "double-click to preview")) {}
-                            materials.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        }
-                    }.frame(minHeight: LectureMetrics.sidebar)
+                    if showsMaterials {
+                        ComponentSurface {
+                            VStack(spacing: 0) {
+                                ComponentPaneHeader(title: tr("Materiali di questa lezione", "Materials for this lesson"),
+                                                    note: tr("doppio clic per l'anteprima", "double-click to preview")) {}
+                                materials.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            }
+                        }.frame(minHeight: LectureMetrics.sidebar)
+                    }
                     navigation
                 }
             }
@@ -265,6 +273,8 @@ struct LectureFullscreen<Video: View>: View {
                         .appearMotion(.slide(16), delay: 0.28, duration: 0.4)
                         .chromeFade(visibility)
                 }
+                // Full width, so the capped glass bar centres in the window: a VStack inside a
+                // top-leading ZStack otherwise shrinks to the bar's width and sits at the left.
                 VStack {
                     Spacer(minLength: 0)
                     LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
@@ -272,7 +282,7 @@ struct LectureFullscreen<Video: View>: View {
                         .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
                         .frame(maxWidth: .infinity)
                         .appearMotion(.rise, delay: 0.1, duration: 0.36)
-                }.chromeFade(visibility)
+                }.frame(maxWidth: .infinity).chromeFade(visibility)
             }.foregroundStyle(ComponentTokens.white.color)
                 .appearMotion(.fadeIn, duration: 0.28)
         }
@@ -428,6 +438,9 @@ final class LectureFullscreenOverlay: NSHostingView<AnyView> {
     /// Mirrors `chrome.visible` for the hit test: a hidden bar must not swallow clicks meant for the video.
     nonisolated(unsafe) var chromeHidden = false
     let chrome = LectureChromeVisibility()
+    /// The fullscreen window may not be key right after the transition (observed in a synthetic
+    /// run); the first click on a control must act, not just focus the window.
+    nonisolated override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     nonisolated override func hitTest(_ point: NSPoint) -> NSView? {
         guard !chromeHidden else { return nil }
         let local = convert(point, from: superview)
@@ -560,5 +573,7 @@ extension RecordingPlayerController {
         lectureFullscreenOverlay = overlay
         (overlay as? LectureFullscreenOverlay)?.startAutoHide(isPlaying: { [weak self] in self?.isPlaying == true },
                                                               window: window as? RecordingPlayerWindow)
+        // Controls and key shortcuts need the key window; fullscreen can leave focus elsewhere.
+        window?.makeKey()
     }
 }

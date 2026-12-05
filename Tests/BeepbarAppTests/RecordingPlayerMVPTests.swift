@@ -359,18 +359,18 @@ struct RecordingPlayerMVPTests {
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         #expect(controller.player?.defaultRate == 2)
         #expect(controller.rateSupport == .unknown)
-        let fastItems = try #require(controller.speedPopUp?.menu?.items.filter { (($0.representedObject as? NSNumber)?.floatValue ?? 0) > 2 })
-        #expect(fastItems.allSatisfy { $0.isHidden })
+        // The speed list is the policy's (the title-bar menu items once read here were removed in c89de24).
+        func fast() -> [Float] { RecordingPlayerPolicy.availableSpeeds(controller.rateSupport).filter { $0 > 2 } }
+        #expect(fast().isEmpty)
         try await Self.waitUntil { controller.isStartSettled }
-        #expect(fastItems.allSatisfy { !$0.isHidden })
+        #expect(!fast().isEmpty)
         #expect(controller.player?.currentItem?.canPlayFastForward == true)
         #expect(controller.player?.defaultRate == 4)
         #expect(controller.preferredSpeed == 4)
         controller.play(media, title: "Another lecture", cookies: [], startAt: nil)
-        let replacementItems = try #require(controller.speedPopUp?.menu?.items.filter { (($0.representedObject as? NSNumber)?.floatValue ?? 0) > 2 })
-        #expect(replacementItems.allSatisfy { $0.isHidden })
+        #expect(fast().isEmpty)
         try await Self.waitUntil { controller.isStartSettled }
-        #expect(replacementItems.allSatisfy { !$0.isHidden })
+        #expect(!fast().isEmpty)
         controller.close()
     }
 
@@ -391,146 +391,8 @@ struct RecordingPlayerMVPTests {
         controller.close()
     }
 
-    /// The title-bar menu lists the speeds, marks the current one, and choosing an item applies
-    /// it (through the main-actor hop). Guards against a menu that shows but does nothing.
-    @Test func theTitleBarMenuChangesSpeed() async throws {
-        let defaults = PlayerTestDefaults.throwaway()
-        defer { defaults.discard() }
-        let controller = makeController(defaults: defaults)
-        try await playReady(controller)
-        let window = try #require(controller.window)
-        #expect(window is RecordingPlayerWindow)
-        let popUp = try #require(controller.speedPopUp)
-        #expect(window.titlebarAccessoryViewControllers.count == 1)
-        let menu = try #require(popUp.menu)
-        let speedItems = menu.items.filter { $0.representedObject is NSNumber }
-        #expect(speedItems.map { ($0.representedObject as? NSNumber)?.floatValue } == RecordingPlayerPolicy.speeds)
-        #expect(menu.item(at: 0)?.title == "1×")
-        #expect(speedItems.filter { $0.state == .on }.count == 1)
-        #expect(popUp.toolTip?.contains("K") == true)
-        let item = try #require(speedItems.first { ($0.representedObject as? NSNumber)?.floatValue == 1.25 })
-        _ = (item.target as? NSObject)?.perform(item.action, with: item)
-        try await Self.waitUntil { controller.player?.defaultRate == 1.25 }
-        #expect(item.state == .on)
-        #expect(menu.item(at: 0)?.title == "1,25×")
-        #expect(defaults.double(forKey: RecordingPlayerPolicy.speedDefaultsKey) == 1.25)
-        controller.close()
-    }
-
-    /// The speed menu no longer has an Audio section: the three modes live in the title-bar
-    /// selector. Guards against the choices appearing twice, or the old section coming back.
-    @Test func theSpeedMenuHasNoAudioSection() async throws {
-        let defaults = PlayerTestDefaults.throwaway()
-        defer { defaults.discard() }
-        let controller = makeController(defaults: defaults)
-        try await playReady(controller)
-        controller.showAudioEnhancement(.on(.levelled), recordingID: controller.recordingID)
-        let menu = try #require(controller.speedPopUp?.menu)
-        let titles = menu.items.map(\.title)
-        #expect(!titles.contains(tr("Audio migliorato", "Enhanced audio")))
-        #expect(!titles.contains(tr("Voce livellata", "Levelled voice")))
-        #expect(!titles.contains(tr("Voce isolata", "Isolated voice")))
-        #expect(titles.contains(tr("Velocità", "Speed")) && titles.contains(tr("Scorciatoie da tastiera", "Keyboard shortcuts")))
-        controller.close()
-    }
-
-    /// The title-bar selector: hidden until the lecture has an Audio state (leaving no gap before
-    /// the speed menu), three icon segments with the selection following the state, a click on
-    /// another segment sends that segment's action, a click on the selected one sends nothing,
-    /// and until the controller answers the control shows the state it had rather than AppKit's
-    /// move. Guards against a selector that shows a choice that wasn't applied, sends the same
-    /// choice twice, or overlaps the speed menu.
-    @Test func theTitleBarSelectorFollowsTheStateAndSendsTheClickedMode() async throws {
-        let defaults = PlayerTestDefaults.throwaway()
-        defer { defaults.discard() }
-        let controller = makeController(defaults: defaults)
-        try await playReady(controller)
-        var asked: [PlayerAudioAction] = []
-        controller.onAudioAction = { _, action in asked.append(action) }
-        let control = try #require(controller.audioSelector)
-        let popUp = try #require(controller.speedPopUp)
-        #expect(control.isHidden)
-        #expect(popUp.frame.minX == 0, "a hidden selector left a gap")
-        #expect(control.superview === popUp.superview)
-        #expect(control.segmentCount == 3 && control.trackingMode == .selectOne && control.refusesFirstResponder)
-
-        controller.showAudioEnhancement(.off(preferred: .isolated), recordingID: controller.recordingID)
-        #expect(!control.isHidden)
-        #expect(control.selectedSegment == 0)
-        #expect((0..<3).allSatisfy { control.isEnabled(forSegment: $0) })
-        #expect(popUp.frame.minX > control.frame.maxX, "the selector overlaps the speed menu")
-        #expect((0..<3).allSatisfy { control.image(forSegment: $0) != nil }, "a segment has no icon")
-
-        // The control's own target-action (a hop to the main actor), sent directly. Not
-        // `performClick`: it tracks the click in a nested event loop, and the stop it posts to end
-        // that loop can land on the outer main run loop instead. In the test process that loop
-        // ending is the end of the program: the run exited with status 0 after 853 of 971 tests,
-        // with no summary and no failure (#243).
-        control.selectedSegment = 2
-        #expect(control.sendAction(control.action, to: control.target))
-        try await Self.waitUntil { asked.count == 1 }
-        #expect(asked == [.use(.isolated)])
-        #expect(control.selectedSegment == 0, "the selector showed a choice the controller hadn't applied")
-        control.selectedSegment = 1
-        #expect(control.sendAction(control.action, to: control.target))
-        try await Self.waitUntil { asked.count == 2 }
-        #expect(asked.last == .use(.levelled), "a segment asked for another mode")
-
-        controller.showAudioEnhancement(.on(.isolated), recordingID: controller.recordingID)
-        #expect(control.selectedSegment == 2)
-        controller.audioSegmentClicked(2)
-        #expect(asked.count == 2, "the selected segment sent an action")
-        controller.audioSegmentClicked(0)
-        #expect(asked.last == .use(nil))
-        #expect(control.selectedSegment == 2, "the selector didn't go back to the state")
-        controller.showAudioEnhancement(.on(.levelled), recordingID: controller.recordingID)
-        #expect(control.selectedSegment == 1)
-
-        controller.showAudioEnhancement(.failed(BilingualText("motivo", "reason"), preferred: .isolated), recordingID: controller.recordingID)
-        #expect(control.selectedSegment == 0)
-        let before = asked.count
-        controller.audioSegmentClicked(1)
-        #expect(asked.count == before + 1 && asked.last == .use(.levelled), "a failed state didn't retry the clicked kind")
-
-        // A new lecture rebuilds the menu: the selector still works, and goes hidden again.
-        try await playReady(controller)
-        controller.showAudioEnhancement(.off(preferred: .isolated), recordingID: controller.recordingID)
-        control.selectedSegment = 2
-        #expect(control.sendAction(control.action, to: control.target))
-        try await Self.waitUntil { asked.count == before + 2 }
-        controller.showAudioEnhancement(nil, recordingID: controller.recordingID)
-        #expect(control.isHidden)
-        #expect(popUp.frame.minX == 0)
-        controller.close()
-    }
-
-    /// Without ffmpeg every segment is disabled and sends nothing, Off stays selected, and the
-    /// tooltips say how to get it. Guards against a disabled selector that still asks for a mode.
-    @Test func theSelectorSendsNothingWithoutFFmpeg() async throws {
-        let defaults = PlayerTestDefaults.throwaway()
-        defer { defaults.discard() }
-        let controller = makeController(defaults: defaults)
-        try await playReady(controller)
-        var asked: [PlayerAudioAction] = []
-        controller.onAudioAction = { _, action in asked.append(action) }
-        let control = try #require(controller.audioSelector)
-        controller.showAudioEnhancement(.needsFFmpeg, recordingID: controller.recordingID)
-        #expect(!control.isHidden && control.selectedSegment == 0)
-        #expect((0..<3).allSatisfy { !control.isEnabled(forSegment: $0) })
-        #expect((0..<3).allSatisfy { control.toolTip(forSegment: $0)?.contains("brew install ffmpeg") == true })
-        for index in 0..<3 { controller.audioSegmentClicked(index) }
-        await Self.settle()
-        #expect(asked.isEmpty, "a disabled selector asked for something")
-        controller.close()
-    }
-
-    /// Every view the window gets has the compact controls: inline style (the bar docked at the
-    /// bottom edge, not the large floating panel over the lecture) and no frame stepping, sharing,
-    /// full-screen or timecode button, AVKit's pinch off; also the view built for a Play after the
-    /// window was closed. Guards against the floating panel coming back (the owner's "too high
-    /// and too big"), against a flag left to a default that crowds the bar, and against only the
-    /// first view being configured.
-    @Test func everyPlayerViewGetsTheCompactControls() async throws {
+    /// The standalone window uses its own controls until the native mode is requested.
+    @Test func standalonePlayerCanRevealCompactNativeControls() async throws {
         var built: [ConfigurablePlayerView] = []
         let controller = makeController(makePlayerView: {
             let view = ConfigurablePlayerView()
@@ -548,12 +410,16 @@ struct RecordingPlayerMVPTests {
         }
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         let first = try #require(controller.playerView as? ConfigurablePlayerView)
+        #expect(first.controlsStyle == 0)
+        controller.presentNativeVideo()
         expectCompact(first)
         controller.close()
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         let second = try #require(controller.playerView as? ConfigurablePlayerView)
         #expect(second !== first, "a Play after closing builds a new view")
         #expect(built.count == 2)
+        #expect(second.controlsStyle == 0)
+        controller.presentNativeVideo()
         expectCompact(second)
         controller.close()
     }
@@ -609,12 +475,14 @@ struct RecordingPlayerMVPTests {
         let generation = controller.generation
         controller.rateSupportChanged(generation: generation, to: .unknown)
         #expect(player.defaultRate == 2)
-        let fastItems = controller.speedPopUp?.menu?.items.filter { (($0.representedObject as? NSNumber)?.floatValue ?? 0) > 2 } ?? []
-        #expect(fastItems.compactMap { ($0.representedObject as? NSNumber)?.floatValue } == [2.5, 3, 3.5, 4])
-        #expect(fastItems.allSatisfy { $0.isHidden })
+        // The speed list is the policy's (LecturePlayer's speed menu shows `availableSpeeds`); the
+        // title-bar NSMenu items this once read were removed in c89de24.
+        func fast() -> [Float] { RecordingPlayerPolicy.availableSpeeds(controller.rateSupport).filter { $0 > 2 } }
+        #expect(RecordingPlayerPolicy.speeds.filter { $0 > 2 } == [2.5, 3, 3.5, 4])
+        #expect(fast().isEmpty)
         controller.rateSupportChanged(generation: generation, to: .all)
         #expect(player.defaultRate == 3)
-        #expect(fastItems.allSatisfy { !$0.isHidden && $0.isEnabled })
+        #expect(fast() == [2.5, 3, 3.5, 4])
         controller.rateSupportChanged(generation: generation - 1, to: .unknown)
         #expect(player.defaultRate == 3)
         #expect(defaults.writes.count == written)

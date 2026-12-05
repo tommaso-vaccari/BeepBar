@@ -38,6 +38,12 @@ enum ShellTitleBarMetrics {
     static let lightsSpacing: CGFloat = 20
     /// Room the bar leaves for the lights when the sidebar is hidden and they sit over it.
     static let lightsClearance: CGFloat = 76
+    /// The sidebar button sits right after the lights, centred on their line, as the native
+    /// button of a sidebar window does (the board has none; added by request, see `ShellSidebarToggle`).
+    static let sidebarButtonLeading: CGFloat = 84
+    static let sidebarButtonSize: CGFloat = 28
+    /// Room the bar leaves for the lights and the button when the sidebar is hidden.
+    static let sidebarHiddenClearance: CGFloat = sidebarButtonLeading + sidebarButtonSize + gap
 }
 
 /// `.cap.lg`: a 36 pt glass capsule holding the bar's controls, 2 pt apart.
@@ -141,11 +147,14 @@ struct WindowSubtitleReader: NSViewRepresentable {
 /// (outside it they would not be clickable); the content under it still receives clicks. Only
 /// window chrome is touched, never controller state (AGENTS.md hard rule on AppKit callbacks).
 enum TrafficLights {
-    @MainActor static func place(in window: NSWindow, centre: CGPoint, barHeight: CGFloat) {
+    /// `width` limits the container to the lights' own strip. The shell draws its whole title bar in
+    /// the content, so a full-width container would sit above the page's controls and could take
+    /// their clicks whenever AppKit re-lays the title bar out (activation).
+    @MainActor static func place(in window: NSWindow, centre: CGPoint, barHeight: CGFloat, width: CGFloat? = nil) {
         guard !window.styleMask.contains(.fullScreen),
               let close = window.standardWindowButton(.closeButton),
               let bar = close.superview, let container = bar.superview, let frameView = container.superview else { return }
-        let wanted = NSRect(x: 0, y: frameView.bounds.height - barHeight, width: frameView.bounds.width, height: barHeight)
+        let wanted = NSRect(x: 0, y: frameView.bounds.height - barHeight, width: width ?? frameView.bounds.width, height: barHeight)
         if container.frame != wanted { container.frame = wanted }
         if bar.frame != container.bounds { bar.frame = container.bounds }
         for (index, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {
@@ -153,6 +162,48 @@ enum TrafficLights {
             let x = centre.x + CGFloat(index) * ShellTitleBarMetrics.lightsSpacing - button.frame.width / 2
             let y = barHeight - centre.y - button.frame.height / 2
             if button.frame.origin != NSPoint(x: x, y: y) { button.setFrameOrigin(NSPoint(x: x, y: y)) }
+        }
+    }
+}
+
+extension NSWindow {
+    /// What the Dock menu and the Window menu list every BeepBar window as: the app's name, never
+    /// the page or the lecture (`title` stays this). The page's own name lives in the custom title
+    /// bar, and here as the accessibility label, for VoiceOver and for tests.
+    nonisolated static let dockTitle = "BeepBar"
+
+    /// The page or lecture the window shows, whatever its `title` says.
+    @MainActor var pageTitle: String {
+        let label = accessibilityLabel() ?? ""
+        return label.isEmpty ? title : label
+    }
+
+    /// Fixes the title at the app's name and keeps the page's name as `pageTitle`.
+    @MainActor func setPageTitle(_ page: String) {
+        if title != Self.dockTitle { title = Self.dockTitle }
+        if accessibilityLabel() != page { setAccessibilityLabel(page) }
+    }
+}
+
+/// Replaces `.navigationTitle` for the main shell window: SwiftUI would write the page's name
+/// (or the course's, «NAML (055697 - NUMERICAL ANALYSIS …)») into `NSWindow.title`, which the Dock
+/// menu lists. The bar draws the visible title itself (`ShellTitleBlock`).
+struct WindowPageTitle: NSViewRepresentable {
+    let title: String
+
+    func makeNSView(context: Context) -> NSView { Anchor() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let anchor = view as? Anchor else { return }
+        anchor.page = title
+        anchor.window?.setPageTitle(title)
+    }
+
+    final class Anchor: NSView {
+        var page = ""
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.setPageTitle(page)
         }
     }
 }

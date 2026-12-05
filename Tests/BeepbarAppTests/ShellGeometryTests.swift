@@ -6,6 +6,37 @@ import Testing
 
 extension ProbeHostedUI {
     @MainActor struct ShellGeometryTests {
+        /// Every point of the title bar band right of the traffic lights belongs to the page's own
+        /// views, also after the app was deactivated and activated again. AppKit lays the window's
+        /// title bar out again on activation; if its container then covers the band, whatever sits
+        /// there stops reacting to clicks (seen live on 2026-12-05 after the app was sent to the
+        /// background and reopened).
+        @Test func titleBarBandStaysClickableAfterTheAppIsReactivated() async throws {
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            try await shell.settle { shell.sidebar != nil && shell.search != nil }
+            let window = try #require(shell.window as? ConfigurationWindow)
+            let content = try #require(window.contentView)
+            func swallowed() -> [String] {
+                window.contentView?.superview?.layoutSubtreeIfNeeded()
+                window.layoutIfNeeded()
+                let top = window.frame.height
+                var result: [String] = []
+                for x in stride(from: ShellTitleBarMetrics.lightsClearance + 20, to: window.frame.width - 20, by: 40) {
+                    for y in [top - 18, top - 30, top - 45] {
+                        let hit = window.hitView(at: NSPoint(x: x, y: y))
+                        if let hit, !hit.isDescendant(of: content) { result.append("\(Int(x)),\(Int(top - y)) -> \(type(of: hit))") }
+                    }
+                }
+                return result
+            }
+            #expect(swallowed().isEmpty, "before: \(swallowed())")
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            #expect(swallowed().isEmpty, "after: \(swallowed())")
+        }
+
         /// The board has no sidebar button, so the toolbar has none (owner, #337); the Vista menu's
         /// ⌃⌘S still collapses and reopens the real split, including after AppKit collapsed it by
         /// the divider. Fails if the system toggle comes back or the shortcut stops reaching the split.
@@ -23,17 +54,17 @@ extension ProbeHostedUI {
             }
             shell.window.makeKeyAndOrderFront(nil)
             for collapsed in [true, false] {
-                try #require(shell.pressSidebarShortcut())
+                try #require(try shell.pressSidebarShortcut())
                 try await requireSidebar(collapsed: collapsed)
             }
             // AppKit owns divider collapse: one press of the shortcut must reopen it.
             sidebar.isCollapsed = true
             try await requireSidebar(collapsed: true)
-            try #require(shell.pressSidebarShortcut())
+            try #require(try shell.pressSidebarShortcut())
             try await requireSidebar(collapsed: false)
 
             shell.router.go(.news)
-            try await shell.settle { shell.window.title == "Novità" }
+            try await shell.settle { shell.window.pageTitle == "Novità" }
             #expect(shell.toggle == nil)
 
             func requireSidebar(collapsed: Bool) async throws {
@@ -205,13 +236,13 @@ extension ProbeHostedUI {
             #expect(onboarding.toolbar == nil)
             #expect(shell.split == nil, "onboarding shows no split view")
             shell.authentication.setNeedsOnboardingForTesting(false)
-            try await shell.settle { shell.window !== onboarding && shell.window.title == "Home" && shell.search?.placeholderString == "Cerca" && shell.split != nil }
+            try await shell.settle { shell.window !== onboarding && shell.window.pageTitle == "Home" && shell.search?.placeholderString == "Cerca" && shell.split != nil }
             #expect(shell.window !== onboarding, "Finish creates a separate main shell window")
             #expect(!onboarding.isVisible)
             #expect(shell.window.isVisible)
             #expect(shell.window.styleMask.contains(.resizable))
             try await Task.sleep(for: .milliseconds(150))
-            #expect(shell.window.title == "Home")
+            #expect(shell.window.pageTitle == "Home")
             #expect(!shell.window.subtitle.isEmpty, "Courses' subtitle")
             #expect(shell.toggle == nil, "no system sidebar toggle after onboarding either")
             #expect(shell.search?.placeholderString == "Cerca")
@@ -246,7 +277,7 @@ extension ProbeHostedUI {
             ]
             for (title, go) in pages {
                 go()
-                try await shell.settle { shell.window.title == title && shell.search != nil }
+                try await shell.settle { shell.window.pageTitle == title && shell.search != nil }
                 try await Task.sleep(for: .milliseconds(200))
                 shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
                 let search = try #require(shell.search, "\(title): the search collapsed at \(shell.window.frame.width) pt")
@@ -323,9 +354,9 @@ extension ProbeHostedUI {
             }
 
             func check(_ title: String, search prompt: String? = nil) async throws {
-                try await shell.settle { shell.window.title == title && shell.search?.placeholderString == prompt }
+                try await shell.settle { shell.window.pageTitle == title && shell.search?.placeholderString == prompt }
                 try await Task.sleep(for: .milliseconds(150))
-                #expect(shell.window.title == title)
+                #expect(shell.window.pageTitle == title)
                 #expect(shell.window.toolbar?.allowsUserCustomization == false)
                 #expect(shell.window.toolbar?.autosavesConfiguration == false)
                 let split = try #require(shell.split)
@@ -500,7 +531,7 @@ extension ProbeHostedUI {
             let key = try #require(RecmanCourseKey(course: course))
             shell.router.go(.course(course.id))
             try await shell.settle { shell.element(containing: "0 di 1000 fatte") != nil }
-            #expect(shell.window.title == CourseAbbreviation.make(course.displayName))
+            #expect(shell.window.pageTitle == CourseAbbreviation.make(course.displayName))
             #expect(shell.window.subtitle == course.displayName)
             #expect(shell.element(containing: "0 di 1000 fatte") != nil)
             let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)

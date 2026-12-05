@@ -238,8 +238,9 @@ struct ShellSidebar: View {
             AccountFooter(authentication: authentication, recordings: recordings, router: router, openSettings: openSettings, requestSignOut: requestSignOut)
                 .padding(EdgeInsets(top: 0, leading: ShellMetrics.panelInset + ShellMetrics.panelPadding, bottom: ShellMetrics.panelInset + ShellMetrics.panelPadding, trailing: ShellMetrics.panelInset + ShellMetrics.panelPadding))
         }
-        // The board has no sidebar button: the Vista menu's «Mostra/Nascondi barra laterale»
-        // (⌃⌘S) collapses it.
+        // The sidebar button is drawn by the shell next to the traffic lights (the system's own is
+        // removed below, the title bar being custom); the Vista menu's «Mostra/Nascondi barra
+        // laterale» (⌃⌘S) does the same.
         .environment(\.courseArtworkCache, authentication.courseArtwork)
         .toolbar(removing: .sidebarToggle)
         .background { ShellSidebarPanel() }
@@ -1013,11 +1014,17 @@ private struct SidebarCourseRow: View, Equatable {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
+            if dimmed {
+                Text(tr("Sincronizza…", "Sync…"))
+                    .font(.system(size: BeepbarStyle.TypeSize.caption, weight: .medium))
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .fixedSize()
+            }
             if course.newCount > 0 { CountBadge(count: course.newCount).popEntrance() }
         }
         .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(course.name)
+        .accessibilityLabel(dimmed ? tr("Sincronizza \(course.name)", "Sync \(course.name)") : course.name)
         .accessibilityValue(course.newCount > 0 ? tr("\(course.newCount) nuovi", "\(course.newCount) new") : "")
     }
 }

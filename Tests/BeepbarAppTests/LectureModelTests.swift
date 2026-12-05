@@ -398,4 +398,11 @@ extension LectureRoutingTests {
         #expect(LectureFullscreenOverlay.containsControl(x: 500, top: 500, width: 1000, height: 800, menuOpen: true))
         #expect(LectureFullscreenOverlay.containsControl(x: 500, top: 780, width: 1000, height: 800))
     }
+
+    @Test func closingTheNativeWindowReturnsToThePageOnlyWhileTheInlinePageIsLive() {
+        #expect(RecordingPlayerController.hostsVideoInline(prefersInline: true, hostHasWindow: true, isFullScreen: false))
+        #expect(!RecordingPlayerController.hostsVideoInline(prefersInline: true, hostHasWindow: false, isFullScreen: false))
+        #expect(!RecordingPlayerController.hostsVideoInline(prefersInline: false, hostHasWindow: true, isFullScreen: false))
+        #expect(!RecordingPlayerController.hostsVideoInline(prefersInline: true, hostHasWindow: true, isFullScreen: true))
+    }
 }

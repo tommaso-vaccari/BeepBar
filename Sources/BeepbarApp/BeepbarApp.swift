@@ -113,14 +113,23 @@ struct BeepbarApp: App {
         ConfigurationWindowController.shared.show(authentication)
     }
 
-    /// Reopening from the Dock/Finder must return to unfinished setup even after its window
-    /// was closed and disposed. Read the live gate only after the AppKit-to-main-actor hop.
+    /// Whether a Dock/Finder reopen must open the main window: unfinished setup always (even after
+    /// its window was closed and disposed), otherwise whenever no window is visible. BeepBar is a
+    /// menu-bar app, so a reopen with every window closed (or minimized) would otherwise do nothing.
+    nonisolated static func reopenShowsMainWindow(hasVisibleWindows: Bool, needsOnboarding: Bool) -> Bool {
+        needsOnboarding || !hasVisibleWindows
+    }
+
+    /// Reopening from the Dock/Finder opens the main window when none is visible. Read the live
+    /// onboarding gate only after the AppKit-to-main-actor hop. Returning `false` stops AppKit's
+    /// default handling, which would open nothing useful for this window-less app.
     nonisolated func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         Task { @MainActor [weak self] in
-            guard let self, !PreviewMode.isActive, self.authentication.needsOnboarding else { return }
+            guard let self, !PreviewMode.isActive,
+                  Self.reopenShowsMainWindow(hasVisibleWindows: flag, needsOnboarding: self.authentication.needsOnboarding) else { return }
             ConfigurationWindowController.shared.show(self.authentication)
         }
-        return true
+        return false
     }
 
     /// Two ways in. A quit from outside (Sparkle's installer, logout, the Dock, `osascript`) arrives
@@ -503,10 +512,10 @@ final class StatusItemController: NSObject {
         let window = makeWindow(content: BeepbarShellView(authentication: authentication, recordings: authentication.recordings, router: router))
         // SwiftUI bridges `.navigationTitle` to the window only once it has a change to apply (a
         // window that is not yet key keeps "Untitled"), so the first title is set here, the same
-        // one the shell computes. The app name is never the title: the page's is.
+        // one the shell computes. `NSWindow.title` stays \"BeepBar\" (the Dock menu lists it); the page's name is `pageTitle`.
         let page = ShellPage.shown(router.page, syncedCourseIDs: authentication.enabledCourseIDs, showsRecordings: authentication.recordings.isEnabled, lectureOwner: authentication.recordings.manualLessonOwner)
         let courseName: String? = if case .course(let id) = page { authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) } } else { nil }
-        window.title = ShellRouter.windowTitle(page: page, courseName: courseName, needsOnboarding: authentication.needsOnboarding)
+        window.setPageTitle(ShellRouter.windowTitle(page: page, courseName: courseName, needsOnboarding: authentication.needsOnboarding))
         return window
     }
 
@@ -600,6 +609,7 @@ final class StatusItemController: NSObject {
     @discardableResult
     static func focusSearchField(in window: NSWindow) -> Bool {
         guard let field = window.contentView.flatMap(firstSearchField) else { return false }
+        if let search = field as? ShellSearchField.Field { return search.focus() }
         return window.makeFirstResponder(field)
     }
 
@@ -689,7 +699,20 @@ final class ConfigurationWindow: NSWindow {
     /// (outside it they would not be clickable). Skipped in full screen, where the lights are hidden.
     func placeTrafficLights() {
         TrafficLights.place(in: self, centre: CGPoint(x: ShellTitleBarMetrics.lightsCentreX, y: ShellTitleBarMetrics.lightsCentreY),
-                            barHeight: ShellTitleBarMetrics.height)
+                            barHeight: ShellTitleBarMetrics.height, width: ShellTitleBarMetrics.lightsClearance)
+    }
+
+    /// AppKit resets the title bar's frames when the window becomes key or main (the app coming
+    /// back from the background) without a layout pass of ours: put the strip back right away.
+    /// Window chrome only, as in `layoutIfNeeded`.
+    override func becomeKey() {
+        super.becomeKey()
+        if customTitleBar { placeTrafficLights() }
+    }
+
+    override func becomeMain() {
+        super.becomeMain()
+        if customTitleBar { placeTrafficLights() }
     }
 
     override func sendEvent(_ event: NSEvent) {

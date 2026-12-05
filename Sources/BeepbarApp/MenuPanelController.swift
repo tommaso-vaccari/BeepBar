@@ -217,17 +217,28 @@ import BeepbarCore
     /// A status-button mouse-down can resign the panel before its target-action hop runs.
     /// Exclude that button using geometry pushed when opening, so only toggle owns this click
     /// (#335). Capture the pointer in the callback, before either asynchronous hop can run.
-    nonisolated static func makeResignObserver(buttonFrame: NSRect? = nil, close: @escaping @Sendable () -> Void) -> @Sendable (Notification) -> Void {
+    nonisolated static func makeResignObserver(
+        buttonFrame: NSRect? = nil,
+        close: @escaping @Sendable () -> Void,
+        mousePress: @escaping @Sendable () -> NSPoint? = {
+            NSEvent.pressedMouseButtons & 0b11 != 0 ? NSEvent.mouseLocation : nil
+        }
+    ) -> @Sendable (Notification) -> Void {
         { _ in
-            // A keyboard-driven focus change must still dismiss, even if the pointer was
-            // left over the icon. Target-action is sent on mouse-down, while this is pressed.
-            if NSEvent.pressedMouseButtons != 0, buttonFrame?.contains(NSEvent.mouseLocation) == true { return }
+            // A keyboard-driven focus change must still dismiss, even if the pointer was left
+            // over the icon: only a press (target-action is sent on mouse-down) is excluded.
+            if let buttonFrame, let point = mousePress(), buttonFrame.contains(point) { return }
             close()
         }
     }
 
-    nonisolated static func makeClose(_ controller: MenuPanelController) -> @Sendable () -> Void {
-        { [weak controller] in Task { @MainActor in controller?.close() } }
+    nonisolated static func makeClose(_ controller: MenuPanelController, motionToken: Int) -> @Sendable () -> Void {
+        { [weak controller] in
+            Task { @MainActor in
+                guard let controller, controller.motionToken == motionToken else { return }
+                controller.close()
+            }
+        }
     }
 
     // MARK: Window
@@ -268,9 +279,14 @@ import BeepbarCore
         guard let host else { return }
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
-        let anchor = button.flatMap { button in button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) } }
+        let anchor = Self.buttonFrame(button)
         let screen = (button?.window?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         panel.setFrame(Self.frame(size: size, anchor: anchor, screen: screen), display: true)
+    }
+
+    private static func buttonFrame(_ button: NSStatusBarButton?) -> NSRect? {
+        guard let button, let window = button.window else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
     /// Where the panel goes: its top 6 pt under the icon, the icon 150 pt from the panel's right
@@ -285,7 +301,7 @@ import BeepbarCore
 
     private func installMonitors(panel: MenuPanelWindow, button: NSStatusBarButton?) {
         removeMonitors()
-        let close = Self.makeClose(self)
+        let close = Self.makeClose(self, motionToken: motionToken)
         let buttonFrame = button.flatMap { button in
             button.window?.convertToScreen(button.convert(button.bounds, to: nil))
         }

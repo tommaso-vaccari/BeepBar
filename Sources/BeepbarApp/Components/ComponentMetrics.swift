@@ -49,7 +49,7 @@ nonisolated enum ComponentMetrics {
     static let tabs = ComponentDimensions(radius: 14, padding: 3, gap: 2)
     static let tab = ComponentDimensions(width: 92, height: 50, radius: 11, gap: 3, font: 11)
     static let checkbox = ComponentDimensions(width: 24, height: 24, radius: 6)
-    static let checkmark = ComponentDimensions(width: 18, height: 18, radius: 5)
+    static let checkmark = ComponentDimensions(width: 20, height: 20, radius: 10)
     static let radio = ComponentDimensions(width: 18, height: 18)
     static let toggle = ComponentDimensions(width: 38, height: 22, radius: 11)
     static let thumb = ComponentDimensions(width: 18, height: 18, top: 2, left: 2)

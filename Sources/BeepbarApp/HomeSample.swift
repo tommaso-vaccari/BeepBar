@@ -43,12 +43,13 @@ import Foundation
     }()
 
     /// Mark the first course's lesson in progress once the page shows, for the AppMarked board.
+    let noNewFiles: Bool
     let marksOnAppear: Bool
     var autoMarkCourse: Int64 { 101 }
 
-    init(marksOnAppear: Bool) { self.marksOnAppear = marksOnAppear }
+    init(marksOnAppear: Bool, noNewFiles: Bool = false) { self.marksOnAppear = marksOnAppear; self.noNewFiles = noNewFiles }
 
-    static func start(marked: Bool) { active = HomeSample(marksOnAppear: marked) }
+    static func start(marked: Bool, noNewFiles: Bool = false) { active = HomeSample(marksOnAppear: marked, noNewFiles: noNewFiles) }
 
     var source: HomeSource {
         HomeSource(
@@ -117,7 +118,11 @@ import Foundation
             if let hue = Self.boardHues[link.id] { shown = ShellCourseLink(id: link.id, abbreviation: link.abbreviation, name: link.name, hueIndex: hue, newCount: link.newCount) }
             var input = HomeCourseInput(link: shown)
             if let spec = Self.specs.first(where: { $0.id == link.id }) { input.lessons = lessons(spec) }
-            input.newFiles = files(for: link.id)
+            let files = files(for: link.id)
+            input.newFiles = noNewFiles ? [] : files
+            input.recentFiles = files.map {
+                HomeFile(id: $0.id, name: $0.name, courseID: $0.courseID, when: $0.when, isNew: false, folder: $0.folder)
+            }
             return input
         }
     }

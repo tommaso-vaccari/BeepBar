@@ -759,10 +759,23 @@ struct RecordingsListing: Equatable {
         }
     }
 
-    /// The sidebar count includes both archive and linked lessons in the Watchlist.
+    private struct WatchlistCountInputs: Equatable {
+        let study: RecordingsStudyState
+        let manual: ManualWebexLessons
+        let visible: Set<Int64>
+        let progress: Int
+    }
+    private var watchlistCountCache = DerivedValueCache<WatchlistCountInputs, Int>()
+
+    /// Done lessons leave the visible Watchlist, while the saved bookmark remains available to
+    /// Undo. Cache the count by committed progress, so sidebar redraws don't rescan its lessons.
     func watchlistCount(visibleCourseIDs: Set<Int64> = []) -> Int {
-        study.bookmarks.count + manualLessons.lessons.count {
-            RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs)
+        watchlistCountCache.value(for: .init(study: study, manual: manualLessons, visible: visibleCourseIDs,
+                                            progress: watchProgress.stateRevision)) { _ in
+            study.bookmarks.count { !watchProgress.entry(for: $0.recording).isCompleted }
+                + manualLessons.lessons.count {
+                    RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs) && $0.progress?.isCompleted != true
+                }
         }
     }
 

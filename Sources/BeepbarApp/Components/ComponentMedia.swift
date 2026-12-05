@@ -9,12 +9,15 @@ struct ComponentPlayButton: View {
     var hueIndex = 1
     var variant: Variant = .card
     var loginRequired = false
+    var confirmation = 0
     var action: () -> Void = {}
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let cover = variant != .card
         let ghost = variant == .coverGlass
+        let calm = reduceMotion
         Button(action: action) {
             HStack(spacing: cover ? ComponentMetrics.coverButton.gap : ComponentMetrics.cta.gap) {
                 if !ghost {
@@ -28,7 +31,10 @@ struct ComponentPlayButton: View {
                         .background(loginRequired ? BeepbarStyle.Tokens.warn.color : CoursePalette.hues[hueIndex].light.color, in: Circle())
                         .scaleEffect(hovering ? (cover ? 1.12 : 1.1) : 1)
                 }
-                if ghost { Image(systemName: "checkmark").frame(width: 14, height: 14) }
+                if ghost {
+                    DrawnCheck(size: 14, color: .white, draws: confirmation > 0, delay: 0.08, duration: 0.26)
+                        .id(confirmation)
+                }
                 // The grid card hides the title (`.grid .cta .ct{display:none}`) and lets the
                 // detail take its place beside the disc (`.grid .cta .cp{flex:1}`).
                 if !title.isEmpty || cover { Text(title).font(.system(size: cover ? 13 : 12, weight: cover ? .semibold : .regular))
@@ -40,9 +46,23 @@ struct ComponentPlayButton: View {
             }.foregroundStyle(ghost ? .white : cover ? ComponentTokens.coverInk.color : BeepbarStyle.Tokens.label.color)
                 .padding(ghost ? ComponentMetrics.coverGhostPadding : cover ? ComponentMetrics.coverButtonPadding : ComponentMetrics.ctaPadding)
                 .frame(height: cover ? ComponentMetrics.coverButton.height : ComponentMetrics.cta.height)
+                .background {
+                    if ghost {
+                        Capsule().fill(BeepbarStyle.Tokens.ok.color)
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.45), lineWidth: 0.5))
+                            .keyframeAnimator(initialValue: 0.0, trigger: confirmation) { view, opacity in
+                                view.opacity(calm ? 0 : opacity)
+                            } keyframes: { _ in
+                                LinearKeyframe(1, duration: 0)
+                                CubicKeyframe(0, duration: 0.45)
+                            }
+                            .allowsHitTesting(false)
+                    }
+                }
                 .background((ghost ? ComponentTokens.coverGhost : cover ? ComponentTokens.coverButton : hovering ? ComponentTokens.ctaHover : ComponentTokens.cta).color, in: RoundedRectangle(cornerRadius: cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius))
                 .overlay(Capsule().strokeBorder(ghost ? .white.opacity(0.3) : cover ? .clear : BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
-        }.buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
+        }
+        .buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
     }
 }
 
@@ -58,7 +78,10 @@ struct ComponentVideoChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.videoChip.gap) {
-                if let symbol { Image(systemName: symbol).frame(width: 14, height: 14) }
+                if let symbol {
+                    if symbol == "checkmark" { DrawnCheck(size: 14, color: .white) }
+                    else { Image(systemName: symbol).frame(width: 14, height: 14) }
+                }
                 Text(title)
                     .id(ticks ? title : "")
                     .transition(ticks ? .asymmetric(insertion: .modifier(active: TickPose(active: true), identity: TickPose(active: false)), removal: .identity) : .identity)

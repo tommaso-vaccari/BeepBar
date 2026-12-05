@@ -485,3 +485,110 @@ extension View {
         modifier(ConfirmationPulse(active: active, amount: amount))
     }
 }
+
+/// The handoff's 9b strike is sized by Text's visible bounds, including an ellipsized title.
+/// Its lifecycle follows the retained row, so Undo cancels the sweep without a delayed callback.
+struct LessonStrikeModifier: ViewModifier {
+    let completing: Bool
+    var order = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content
+            .opacity(completing ? 0.62 : 1)
+            .overlay {
+                if !reduceMotion {
+                    Capsule().fill(BeepbarStyle.Tokens.secondary.color)
+                        .frame(height: 1.5).offset(y: 2.5)
+                        .scaleEffect(x: completing ? 1 : 0, anchor: .leading)
+                }
+            }
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.3).delay(completing ? 0.15 + Double(min(order, 5)) * 0.07 : 0), value: completing)
+    }
+}
+
+/// A presentation-only buffer for Home/Watchlist's strike→hold→close sequence (#335).
+/// Writes still happen immediately through the existing owner. Only confirmed done IDs retain
+/// a departing row; search, logout and failed writes cannot masquerade as completion. Undo
+/// invalidates the finite task before it can remove a restored row. Nothing runs at rest.
+@MainActor final class LessonCompletionPresentation<Row: Identifiable & Equatable>: ObservableObject where Row.ID == String {
+    struct Entry: Identifiable, Equatable {
+        var id: String { row.id }
+        var row: Row
+        var completing = false
+        var order = 0
+        var closed = false
+    }
+    @Published private(set) var entries: [Entry] = []
+    @Published private(set) var groups: [String: [Entry]] = [:]
+    private var tasks: [String: Task<Void, Never>] = [:]
+    @Published private(set) var activeRows: [Row] = []
+    private(set) var activeIDs: [String] = []
+    private var latestRows: [Row] = []
+    private var latestCompleted: Set<String> = []
+    private var rowLimit: Int?
+    private var group: (Row) -> String = { _ in "" }
+
+    func update(_ rows: [Row], completed: Set<String>, reduceMotion: Bool, limit: Int? = nil, group: @escaping (Row) -> String = { _ in "" }) {
+        self.group = group
+        latestRows = rows; latestCompleted = completed; rowLimit = limit
+        let live = rows.filter { !completed.contains($0.id) }
+        let ids = Set(live.map(\.id))
+        var next = live.map { Entry(row: $0) }
+        var cascade = 0
+        for (index, old) in entries.enumerated() {
+            guard !ids.contains(old.id), completed.contains(old.id) else {
+                tasks.removeValue(forKey: old.id)?.cancel()
+                continue
+            }
+            var retained = old
+            if !old.completing { retained.completing = true; retained.order = min(cascade, 5); cascade += 1 }
+            next.insert(retained, at: min(index, next.count))
+            if tasks[old.id] == nil {
+                let id = old.id, delay = Double(retained.order) * 0.07
+                tasks[id] = Task { [weak self] in
+                    do {
+                        try await Task.sleep(for: .seconds(reduceMotion ? 0 : 0.65 + delay))
+                        guard !Task.isCancelled, let self else { return }
+                        withAnimation(reduceMotion ? .linear(duration: 0.15) : BeepbarStyle.Motion.ease(0.32)) {
+                            if let i = self.entries.firstIndex(where: { $0.id == id }) { self.entries[i].closed = true }
+                            self.regroup()
+                        }
+                        try await Task.sleep(for: .seconds(reduceMotion ? 0.15 : 0.35))
+                        guard !Task.isCancelled else { return }
+                        self.entries.removeAll { $0.id == id }
+                        self.tasks[id] = nil
+                        self.update(self.latestRows, completed: self.latestCompleted, reduceMotion: reduceMotion, limit: self.rowLimit, group: self.group)
+                    } catch { /* Undo/navigation invalidated this presentation, never its saved data. */ }
+                }
+            }
+        }
+        entries = limit.map { Array(next.prefix($0)) } ?? next
+        regroup()
+    }
+
+    private func regroup() {
+        groups = Dictionary(grouping: entries, by: { group($0.row) })
+        activeRows = entries.filter { !$0.completing }.map(\.row)
+        activeIDs = activeRows.map(\.id)
+    }
+
+    func cancel() {
+        for task in tasks.values { task.cancel() }
+        tasks.removeAll(); entries.removeAll(); groups.removeAll(); activeRows.removeAll(); activeIDs.removeAll(); latestRows.removeAll(); latestCompleted.removeAll()
+    }
+}
+
+/// Explicit height closure preserves the row until 1000 ms, without delaying its saved state.
+struct LessonCompletionFrame: ViewModifier {
+    let completing: Bool
+    let closed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content
+            .frame(height: closed && !reduceMotion ? 0 : ComponentMetrics.row.height)
+            .opacity(closed ? 0 : 1)
+            .scaleEffect(closed && !reduceMotion ? 0.96 : 1)
+            .clipped()
+            .allowsHitTesting(!completing)
+    }
+}

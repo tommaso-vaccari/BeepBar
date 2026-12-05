@@ -113,6 +113,7 @@ struct ShellSidebar: View {
     /// Whether the rows hold the keyboard focus: set by a click on a row and by Tab, so the arrow
     /// keys move the selection afterwards, as in the system list this panel replaced.
     @FocusState private var rowsFocused: Bool
+    @State private var watchlistProgressRevision = 0
     private struct NavigationInputs: Equatable {
         let groups: ShellLiveState.GroupInputs
         let query: String
@@ -243,6 +244,7 @@ struct ShellSidebar: View {
         .toolbar(removing: .sidebarToggle)
         .background { ShellSidebarPanel() }
         .navigationSplitViewColumnWidth(min: Self.columnWidth, ideal: Self.columnWidth, max: 320)
+        .onReceive(recordings.watchProgress.$entries) { _ in watchlistProgressRevision &+= 1 }
         .onAppear { if showsRecordings { authentication.seedWatchSummariesIfNeeded() } }
         .onChange(of: showsRecordings) { _, on in if on { authentication.seedWatchSummariesIfNeeded() } }
     }
@@ -252,6 +254,7 @@ struct ShellSidebar: View {
     private func counts(for page: ShellPage) -> SidebarPageRow.Counts {
         switch page {
         case .watchlist:
+            let _ = watchlistProgressRevision
             #if DEBUG
             if ShellPreview.isRunning { return .init(plain: WatchlistSample.lessons().count) }
             #endif

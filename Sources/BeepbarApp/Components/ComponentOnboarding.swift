@@ -123,7 +123,7 @@ struct ComponentOnboardingFolder: View {
 }
 
 /// `.hi` at 24 pt in the account step: a filled disc (`--ok` connected, `--ter` otherwise) with
-/// the board's 10 pt white glyph, a check (`m5 12.5 4.5 4.5L19 7.5`, stroke 2.6) or the play
+/// the board's 10 pt white glyph, a check (`M6.2 12.9 10 16.7 17.9 8`, stroke 2.8) or the play
 /// circle (`r 8.5` ring plus `M10 8.5v7l5.5-3.5z`). SF Symbols' filled circles drew a 24 pt glyph.
 struct OnboardingStatusDisc: View {
     let connected: Bool
@@ -133,7 +133,7 @@ struct OnboardingStatusDisc: View {
             .frame(width: OnboardingMetrics.statusSize, height: OnboardingMetrics.statusSize)
             .overlay {
                 if connected {
-                    OnboardingGlyph.Check().stroke(.white, style: StrokeStyle(lineWidth: 2.6 * g / 24, lineCap: .round, lineJoin: .round))
+                    OnboardingGlyph.Check().stroke(.white, style: StrokeStyle(lineWidth: 2.8 * g / 24, lineCap: .round, lineJoin: .round))
                         .frame(width: g, height: g)
                 } else {
                     ZStack {
@@ -155,7 +155,7 @@ enum OnboardingGlyph {
     struct Check: Shape {
         func path(in rect: CGRect) -> Path {
             var path = Path()
-            path.move(to: point(5, 12.5, rect)); path.addLine(to: point(9.5, 17, rect)); path.addLine(to: point(19, 7.5, rect))
+            path.move(to: point(6.2, 12.9, rect)); path.addLine(to: point(10, 16.7, rect)); path.addLine(to: point(17.9, 8, rect))
             return path
         }
     }

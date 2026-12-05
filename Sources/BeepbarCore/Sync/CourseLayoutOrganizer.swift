@@ -123,7 +123,9 @@ public actor CourseLayoutOrganizer {
     }
 
     func makePreview(courseID: Int64, courseFolder: String, layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool, now: Date) async throws -> CourseLayoutPreview {
-        let listed = contents.sections.flatMap(\.modules).flatMap(\.files).filter(\.isSupported)
+        let observed = contents.sections.flatMap(\.modules).flatMap(\.files)
+        try await database.recordFirstObservations(rootID: rootID, files: observed, at: now)
+        let listed = observed.filter(\.isSupported)
         let byID = Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let initialBaselines = try await database.baselines(rootID: rootID)
         let conflicts = try await database.conflicts(rootID: rootID)
@@ -143,6 +145,7 @@ public actor CourseLayoutOrganizer {
             .sorted { $0.remoteID < $1.remoteID }
         let overrides = recognized.overrides[courseID] ?? [:]
         let storedWeeks = try await database.weekStarts(rootID: rootID)
+        let firstSeen = try await database.firstSeenDates(rootID: rootID)
         var weekFolders = try await database.weekFolders(rootID: rootID, courseID: courseID)
 
         var weekOf: [String: String] = [:]
@@ -152,7 +155,7 @@ public actor CourseLayoutOrganizer {
         for baseline in tracked {
             guard let file = byID[baseline.remoteID] else { continue } // not on Moodle now: stays
             if layout == .week {
-                weekOf[baseline.remoteID] = storedWeeks[baseline.remoteID] ?? WeekLayout.weekStart(of: WeekLayout.date(of: file, firstSeen: now))
+                weekOf[baseline.remoteID] = storedWeeks[baseline.remoteID] ?? WeekLayout.weekStart(of: WeekLayout.date(of: file, firstSeen: firstSeen[baseline.remoteID] ?? now, now: now))
             }
             if try await database.hasPendingChoice(rootID: rootID, remoteID: baseline.remoteID)
                 || conflicts.contains(where: { $0.remoteID == baseline.remoteID }) {

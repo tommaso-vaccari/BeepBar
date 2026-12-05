@@ -43,7 +43,8 @@ public enum RemoteMovePolicy {
     /// a file with *your name* follows Moodle's folder and keeps its name.
     ///
     /// `weekFolder`: the course is organized «Per settimana» (§3.3). The folder no longer depends
-    /// on Moodle's section or module, so only a renamed single-file resource can move.
+    /// on Moodle's section or module position. A renamed single-file resource follows its name;
+    /// a renamed folder module moves its files into the renamed subfolder of the same week (#369).
     public static func decide(baselinePath: RelativePath, recorded: RemotePlacement?, file: RemoteFileCandidate, courseFolder: String, moduleFolderOverride: String?, userPlacement: UserPlacement? = nil, weekFolder: String? = nil) throws -> Decision {
         let current = RemotePlacement(file)
         guard let recorded else { return .record }

@@ -162,7 +162,7 @@ Una riga `trashing` trovata all'avvio: se il file (stessa identità) è ancora a
 
 ### 3.1 A quale settimana appartiene un file
 
-- **Data del file**: il giorno in cui il professore l'ha pubblicato su Moodle (`timecreated` di Moodle). Se Moodle non la fornisce (assente, zero, nel futuro o prima del 2000), la data di ultima modifica com'era quando BeepBar l'ha visto la prima volta; se manca anche quella, il giorno in cui BeepBar ha visto il file per la prima volta. Un aggiornamento successivo non conta mai: un file aggiornato resta nella sua settimana.
+- **Data del file**: **[non rilasciato]** La data è il giorno in cui il professore ha pubblicato il file su Moodle (`timecreated`). Se è assente, zero, nel futuro o prima del 2000, BeepBar usa la data di ultima modifica che Moodle indica quando il file riceve la sua settimana (dal 2000 in poi, ammettendo fino a un giorno nel futuro rispetto a quel momento). Se anche quella data non è utilizzabile, usa il giorno in cui BeepBar ha visto il file per la prima volta, salvato in `remote_observations.first_seen_at`, anche se Organizza avviene più tardi. Le osservazioni vengono salvate con qualsiasi disposizione. Per i file senza un'osservazione salvata da una versione precedente, il primo elenco letto con questa versione stabilisce quel giorno; il giorno della prima osservazione precedente non può essere ricostruito. Le settimane salvate non vengono mai riscritte.
 - **Settimana**: da lunedì a domenica, nel fuso orario del Mac (o del PC) al momento in cui il file riceve la sua settimana. Poi è fissata e salvata: un cambio di fuso orario, di lingua o un aggiornamento dell'app non sposta niente.
 - **Nome della cartella**: prima la data del lunedì, poi il nome del mockup: «2025-10-06 · Settimana del 6 ott», così il Finder ed Esplora risorse, che ordinano per nome, mostrano le settimane in ordine (una differenza dal mockup approvata). La parte del nome è nella lingua dell'app quando la cartella viene creata; un cambio di lingua successivo non la rinomina. La cartella di una settimana si trova dalla settimana, non dal nome, quindi rinominarla nel Finder viene riconosciuto (1.2).
 - **Dentro la settimana**: una risorsa con un solo file direttamente; i file di una cartella di Moodle in una sottocartella con il nome del modulo e i loro sotto-percorsi. I nomi già presi ricevono un numero.
@@ -194,6 +194,7 @@ Una riga `trashing` trovata all'avvio: se il file (stessa identità) è ancora a
 | Aggiornamento | Al suo posto, con le regole di sempre |
 | Moodle sposta la sezione o il modulo | Non si sposta niente: in «Per settimana» la cartella non dipende da questo. La nuova posizione viene registrata, così «Come su WeBeep» usa la struttura attuale di Moodle |
 | Moodle rinomina una risorsa con un solo file | Il nome segue, a meno che sia un nome tuo (1.3) |
+| Moodle rinomina un modulo cartella | **[non rilasciato]** I suoi file si spostano nella sottocartella con il nuovo nome del modulo dentro la settimana salvata di ciascun file, mantenendo i sotto-percorsi. I file nel *posto tuo* restano lì; i file con il *nome tuo* lo mantengono. Valgono le normali regole di spostamento e conflitto (4.1); nessuna settimana cambia |
 | Caricato di nuovo con lo stesso contenuto (4.2) | Resta dov'è la tua copia, anche se la data della nuova copia cade in un'altra settimana |
 | Rimosso da Moodle | Come in 4.3 |
 | «Scarica di nuovo» di un file escluso | Nella cartella della sua settimana |
@@ -204,10 +205,11 @@ Una riga `trashing` trovata all'avvio: se il file (stessa identità) è ancora a
 
 - `sync_scopes.layout` (`webeep` | `module` | `week`, default `webeep`).
 - `items.week_start` (il lunedì, data ISO), fissato quando il file riceve la sua settimana per la prima volta.
-- `remote_observations.created_at` (`timecreated` di Moodle): oggi il client API legge solo `timemodified`, quindi deve decodificare anche `timecreated`.
+- **[non rilasciato]** Il client API decodifica `timecreated` di Moodle in `RemoteFileCandidate.createdAt`; non viene salvato in `remote_observations`. L'elenco attuale fornisce le date di pubblicazione e ultima modifica al momento di assegnare la settimana.
+- **[non rilasciato]** `remote_observations.first_seen_at`, per radice e id remoto: registrato al primo elenco letto con qualsiasi disposizione, comprese le anteprime di Organizza, e mai sostituito dalle osservazioni successive. Usato solo dopo le date di pubblicazione e ultima modifica descritte in 3.1.
 - Nuova tabella `week_folders` (`root_id`, `course_id`, `week_start`, `folder_name`): il nome di ogni settimana si decide una volta sola.
 - Spostamenti nel giornale come `pending_module_moves` / `pending_module_move_files` (con l'identità della sorgente), con lo stesso ripristino.
-- `RemoteMovePolicy` e `LocalPathPolicy.destination` ricevono la disposizione del corso; con `week` la cartella non dipende da sezione o modulo, quindi uno spostamento è possibile solo per una risorsa con un solo file rinominata.
+- **[non rilasciato]** `RemoteMovePolicy` e `LocalPathPolicy.destination` usano la cartella della settimana salvata. Con `week`, la posizione di sezione e modulo non influisce sulla destinazione, ma il nome di un modulo cartella sì: rinominarlo sposta i suoi file nella sottocartella rinominata dentro le settimane salvate, mantenendo sotto-percorsi e nomi scelti dall’utente; i file nel posto scelto dall’utente restano lì. Anche la rinomina di una risorsa con un solo file segue le normali regole. Nessuna settimana salvata viene riscritta (#369).
 - Una versione precedente continua a seguire i file nei loro posti per settimana (percorsi delle baseline); i file nuovi che scarica vanno nella struttura di Moodle e restano lì quando torna la nuova versione (garanzia 4).
 
 ---

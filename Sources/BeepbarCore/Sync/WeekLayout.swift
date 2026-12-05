@@ -15,11 +15,12 @@ public enum CourseLayout: String, Sendable, Equatable, CaseIterable {
 /// The rules of the «Per settimana» layout (§3.1).
 public enum WeekLayout {
     /// The date that puts a file in a week: when the teacher published it, otherwise the
-    /// last-modified date Moodle reported, otherwise `firstSeen`. A later update never counts:
-    /// the week is computed once and stored.
-    public static func date(of file: RemoteFileCandidate, firstSeen: Date) -> Date {
-        if let created = file.createdAt { return created }
-        if let modified = file.modifiedAt, modified.timeIntervalSince1970 >= 946_684_800, modified <= firstSeen.addingTimeInterval(86_400) { return modified }
+    /// last-modified date Moodle reports at assignment, otherwise the persisted `firstSeen` (#370).
+    /// Validate against assignment time, not first sighting: the modified date may have changed
+    /// before Organize. Callers must prefer stored weeks; a later update never recomputes them.
+    public static func date(of file: RemoteFileCandidate, firstSeen: Date, now: Date = Date()) -> Date {
+        if let created = file.createdAt, created.timeIntervalSince1970 >= 946_684_800, created <= now { return created }
+        if let modified = file.modifiedAt, modified.timeIntervalSince1970 >= 946_684_800, modified <= now.addingTimeInterval(86_400) { return modified }
         return firstSeen
     }
 

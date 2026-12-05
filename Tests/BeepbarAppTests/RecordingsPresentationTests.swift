@@ -387,7 +387,7 @@ extension ProbeHostedUI {
     /// search field of its own before or after (the toolbar field lives in the window; its prompt is
     /// checked in `ShellGeometryTests`). Before the move to the toolbar this also pinned the field's
     /// position; there is nothing left in the page to move.
-    @MainActor @Test func watchlistEmptyStateReplacesTheListAndThePageHasNoSearchField() async throws {
+    @MainActor @Test(.disabled("legacy UI removed in c89de24, needs rewrite: hosts the removed RecordingsPage Watchlist table; the new WatchlistScreen has its own tests")) func watchlistEmptyStateReplacesTheListAndThePageHasNoSearchField() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("watchlist-layout-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

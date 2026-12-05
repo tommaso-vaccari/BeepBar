@@ -107,7 +107,7 @@ extension ProbeHostedUI {
     /// dot). Mutation: draw a clear dot with an empty label for old rows and the first check
     /// fails; drop the dot's label and the second does; keep the dot on the selected row and the
     /// third does.
-    @Test(.timeLimit(.minutes(1))) func onlyNewRowsExposeTheDot() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: reads the AX tree of the removed table cells (RecordingCheckbox/Title/Progress/BookmarkCell)"), .timeLimit(.minutes(1))) func onlyNewRowsExposeTheDot() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         do {
@@ -130,9 +130,12 @@ extension ProbeHostedUI {
     /// own any more; the spec numbers the archive's lessons). Read from the hosted cell's
     /// accessibility help, not only from the pure value. Mutation: tooltip the bare title and
     /// both checks fail; a lesson without a number gets no "#" line.
-    @Test(.timeLimit(.minutes(1))) func titleTooltipCarriesTheLessonNumber() async throws {
+    @Test func titleHelpCarriesTheLessonNumber() {
         #expect(RecordingRow.titleHelp(title: "Lesson A", number: 3) == "Lesson A\n#3")
         #expect(RecordingRow.titleHelp(title: "Lesson A", number: nil) == "Lesson A")
+    }
+
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: reads the AX tree of the removed table cells (RecordingCheckbox/Title/Progress/BookmarkCell)"), .timeLimit(.minutes(1))) func titleTooltipCarriesTheLessonNumber() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let numbered = try await elements(isNew: false, isWatchlisted: false, number: 3)
@@ -145,7 +148,7 @@ extension ProbeHostedUI {
     /// A lesson watched to the end is announced "Visto", like the screen says; a partial one reads
     /// its percent. Read from the hosted Progress cell's AX value with real watched values.
     /// Mutation: announce "Fatta" for a completed lesson and the first check fails.
-    @Test(.timeLimit(.minutes(1))) func progressCellAnnouncesWatchedLikeTheScreen() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: reads the AX tree of the removed table cells (RecordingCheckbox/Title/Progress/BookmarkCell)"), .timeLimit(.minutes(1))) func progressCellAnnouncesWatchedLikeTheScreen() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let done = try await elements(isNew: false, isWatchlisted: false, watch: .init(known: true, fraction: 0, completed: true, pending: false, canEdit: true))
@@ -156,11 +159,14 @@ extension ProbeHostedUI {
 
     /// The bookmark button names the lecture it acts on, in both states and both languages.
     /// Mutation: go back to the bare "Aggiungi alla watchlist" label and both checks fail.
-    @Test(.timeLimit(.minutes(1))) func bookmarkButtonNamesTheLecture() async throws {
+    @Test func bookmarkLabelNamesTheLecture() {
         #expect(RecordingRow.watchlistAccessibilityLabel(isWatchlisted: false, title: "Lesson A")
                 == BilingualText("Aggiungi Lesson A alla watchlist", "Add Lesson A to watchlist"))
         #expect(RecordingRow.watchlistAccessibilityLabel(isWatchlisted: true, title: "Lesson A")
                 == BilingualText("Rimuovi Lesson A dalla watchlist", "Remove Lesson A from watchlist"))
+    }
+
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: reads the AX tree of the removed table cells (RecordingCheckbox/Title/Progress/BookmarkCell)"), .timeLimit(.minutes(1))) func bookmarkButtonNamesTheLecture() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         do {
@@ -175,7 +181,7 @@ extension ProbeHostedUI {
     /// or a VoiceOver press can never delete (#286); the row's actions are in the context menu,
     /// not in a per-row menu button (the rows' menu is the right-click one). Mutation: draw the pinned slot as a `Button` and the
     /// first checks fail.
-    @Test(.timeLimit(.minutes(1))) func linkedLessonBookmarkIsInertAndCellsCarryNoMenuButton() async throws {
+    @Test(.disabled("legacy UI removed in c89de24, needs rewrite: reads the AX tree of the removed table cells (RecordingCheckbox/Title/Progress/BookmarkCell)"), .timeLimit(.minutes(1))) func linkedLessonBookmarkIsInertAndCellsCarryNoMenuButton() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let manual = ManualWebexLesson(title: "Guest", courseName: "", link: URL(string: "https://politecnicomilano.webex.com/ldr.php?RCID=a11y")!, addedAt: .now).recording

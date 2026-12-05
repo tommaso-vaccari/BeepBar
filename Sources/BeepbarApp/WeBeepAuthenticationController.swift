@@ -3603,6 +3603,96 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    // MARK: Organize folders (slice 3g, issue #344)
+
+    /// Who an «Organizza le cartelle» result belongs to: the sync folder, the site and account
+    /// signed in, the course and its folder. The flow captures it when it starts and compares it
+    /// with the current one before showing any result (`CourseOrganizeFlow.accepts`), so a preview
+    /// or an outcome computed for another folder, account or course is never shown as this one's.
+    func organizeIdentity(courseID: Int64) -> OrganizeIdentity? {
+        guard let course = courses.first(where: { $0.id == courseID }) else { return nil }
+        return OrganizeIdentity(rootID: rootID, siteID: selectedSite.id, accountID: siteInfo?.userID, courseID: courseID, courseFolder: folder(for: course))
+    }
+
+    /// The layout the course has on disk now, as `CourseLayoutOrganizer` last committed it
+    /// (`sync_scopes.layout`, scoped to this sync folder). A course without a scope yet follows
+    /// WeBeep, as the Core's default.
+    func courseLayout(courseID: Int64) async -> CourseLayout {
+        await bootstrapTask?.value
+        guard let database, let rootID else { return .webeep }
+        return ((try? await database.scope(rootID: rootID, courseID: courseID))?.layout) ?? .webeep
+    }
+
+    /// The course's page on Moodle, read once when the Organize flow opens; the previews are
+    /// computed from it, and `applyCourseLayout` reads it again to check nothing changed.
+    func organizeContents(courseID: Int64) async throws -> RemoteCourseContents {
+        await bootstrapTask?.value
+        guard !recoveryBlocked else { throw ModulePathMigrationError.pendingRecovery }
+        let token = try await credentialVault.load()
+        return try await apiClient.fetchContents(courseID: courseID, token: token)
+    }
+
+    /// What `layout` would move, computed by the Core under the `.organizingCourse` lease of the
+    /// same `RootOperationGate` the sync uses, so it waits for a sync in progress instead of
+    /// reading a half-written state. Moves nothing.
+    func previewCourseLayout(courseID: Int64, to layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool) async throws -> CourseLayoutPreview {
+        await bootstrapTask?.value
+        guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
+        guard let course = courses.first(where: { $0.id == courseID }) else { throw ModulePathMigrationError.planChanged }
+        let organizer = CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try FileStore(root: rootURL), gate: operationGate, apiClient: apiClient)
+        return try await organizer.preview(courseID: courseID, courseFolder: folder(for: course), to: layout, contents: contents, moveEditedFiles: moveEditedFiles)
+    }
+
+    /// Moves the files of `preview`, only after the user confirmed it. The Core refetches the
+    /// course and refuses with `planChanged` when the plan is no longer what was shown; the moves
+    /// are journaled, so one interrupted here completes at the next sync (`LayoutMoveRecovery`).
+    /// `progress` is called off the main actor with (files settled, files to move).
+    func applyCourseLayout(_ preview: CourseLayoutPreview, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
+        await bootstrapTask?.value
+        guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
+        guard let course = courses.first(where: { $0.id == preview.courseID }) else { throw ModulePathMigrationError.planChanged }
+        let token = try await credentialVault.load()
+        let organizer = CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try FileStore(root: rootURL), gate: operationGate, apiClient: apiClient)
+        try await organizer.apply(preview, courseFolder: folder(for: course), token: token, progress: progress)
+    }
+
+    // MARK: Course colours (slice 3g, the course menu's «Colore»)
+
+    /// Bumped after the student picks a colour, so the sidebar and the tiles redraw.
+    @Published private(set) var courseColorRevision = 0
+    /// The stored choices of `courseColorScope`, read once per scope instead of on every body.
+    private var courseColorCache: (scope: CourseColorScope, preferences: CourseColorPreferences)?
+
+    /// Colours belong to one account on one site (`CourseColorStore`): nil while nobody is
+    /// signed in, so no choice can be read for, or written to, the wrong account.
+    var courseColorScope: CourseColorScope? {
+        siteInfo.map { CourseColorScope(siteID: selectedSite.id, accountID: $0.userID) }
+    }
+
+    /// The palette index the student chose for each of `courseIDs` (courses without a choice
+    /// are absent and keep their automatic colour).
+    func chosenCourseHues(for courseIDs: [Int64]) -> [Int64: Int] {
+        guard let scope = courseColorScope else { return [:] }
+        if courseColorCache?.scope != scope {
+            courseColorCache = (scope, CourseColorStore(defaults: operationDefaults).load(scope))
+        }
+        return courseColorCache?.preferences.chosen(for: courseIDs) ?? [:]
+    }
+
+    /// «Colore» in the course menu. Writes only when the choice changes (`CourseColorStore`).
+    func chooseCourseColor(_ paletteIndex: Int, for courseID: Int64) {
+        guard let scope = courseColorScope else { return }
+        guard CourseColorStore(defaults: operationDefaults).choose(paletteIndex: paletteIndex, for: courseID, in: scope) else { return }
+        courseColorCache = nil
+        courseColorRevision += 1
+    }
+
+#if DEBUG
+    /// Tests only: the gate every root operation of this controller takes, to prove that
+    /// Organize waits for the sync's lease on the very same instance (issue #344).
+    var operationGateForTesting: RootOperationGate { operationGate }
+#endif
+
     func deleteUnavailableModuleRule(for course: RemoteCourseSummary, moduleID: Int64) async throws {
         await bootstrapTask?.value
         guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }

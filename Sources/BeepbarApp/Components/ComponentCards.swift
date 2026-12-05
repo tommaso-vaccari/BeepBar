@@ -6,6 +6,8 @@ struct ComponentChoice: View {
     let title: String
     let subtitle: String
     var selected = false
+    /// `.pill.ex` tags after the title, 8 pt apart («Consigliato», «Adesso» in Organize).
+    var badges: [String] = []
     var action: () -> Void = {}
     @Environment(\.isEnabled) private var enabled
     var body: some View {
@@ -13,7 +15,10 @@ struct ComponentChoice: View {
             HStack(spacing: ComponentMetrics.choice.gap) {
                 ComponentRadio(selected: selected)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
+                    HStack(spacing: 8) {
+                        Text(title).font(.system(size: 13, weight: .semibold))
+                        ForEach(badges, id: \.self) { Pill(text: $0) }
+                    }
                     Text(subtitle).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.foregroundStyle(BeepbarStyle.Tokens.label.color)
@@ -166,7 +171,8 @@ struct ComponentWarningBanner<Actions: View>: View {
     }
 }
 
-/// .osteps: the Organize wizard's progress, including completed and current step states.
+/// .osteps: the Organize wizard's progress. A completed step keeps its number on the green
+/// `.ok i` disc, as the boards draw it (AppOrganize2–4), not a check mark.
 struct ComponentSteps: View {
     let titles: [String]
     let current: Int
@@ -174,7 +180,7 @@ struct ComponentSteps: View {
         HStack(spacing: ComponentMetrics.steps.gap) {
             ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
                 HStack(spacing: 6) {
-                    Text(index < current ? "✓" : "\(index + 1)")
+                    Text("\(index + 1)")
                         .font(.system(size: ComponentMetrics.step.font, weight: .bold))
                         .frame(width: ComponentMetrics.step.width, height: ComponentMetrics.step.height)
                         .foregroundStyle((index < current ? BeepbarStyle.Tokens.okInk : index == current ? BeepbarStyle.Tokens.onAccent : BeepbarStyle.Tokens.secondary).color)

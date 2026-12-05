@@ -75,6 +75,8 @@ import BeepbarCore
         controller.show(authentication, route: .page(page))
         controller.router.previewSyncState = value("sync-state").flatMap(ShellSyncState.init(rawValue:))
         if arguments.contains("--shortcuts") { controller.router.showsShortcuts = true }
+        if let step = value("organize").flatMap(Int.init) { controller.router.showOrganizeForPreview(organizeFlow(step: step)) }
+        if arguments.contains("--unsync") { controller.router.unsyncingCourseID = 104 }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             if let window = NSApp.windows.first(where: { $0 is ConfigurationWindow }) {
@@ -125,6 +127,31 @@ import BeepbarCore
     /// An isolated controller with the prototype's sample, for the Xcode `#Preview`s: a throwaway
     /// root, defaults and Recordings folder (`init(testRootURL:)`), and a credential vault that
     /// reads and writes nothing, so a canvas render never sees the installed app's token or data.
+    /// `--organize=1…4`: the Organize sheet at that step for NAML, from the synthetic plan of
+    /// the boards (AppSheetOrganize, AppOrganize2–4). Nothing is read or moved.
+    static func organizeFlow(step: Int) -> CourseOrganizeFlow {
+        func move(_ from: String, _ to: String) -> OrganizePlan.Move { .init(from: from, to: to) }
+        let svd = "1 · Algebra lineare e SVD", opt = "2 · Ottimizzazione", nn = "3 · Reti neurali"
+        let plan = OrganizePlan(layout: .module, moveEditedFiles: true, moves: [
+            move("Slide/Lecture 05 - Principal component analysis.pdf", "\(svd)/Lecture 05 - Principal component analysis.pdf"),
+            move("Slide/Lecture 15 - Gradient descent.pdf", "\(opt)/Lecture 15 - Gradient descent.pdf"),
+            move("Slide/Lecture 16 - Adam.pdf", "\(opt)/Lecture 16 - Adam.pdf"),
+            move("Esercitazioni/Lab 06 - Gradient descent.ipynb", "\(opt)/Lab 06 - Gradient descent.ipynb"),
+            move("Problem set/Problem set 8.pdf", "\(opt)/Problem set 8.pdf"),
+            move("Problem set/Problem set 9.pdf", "\(opt)/Problem set 9.pdf"),
+            move("Slide/Lecture 22 - Convolutional networks.pdf", "\(nn)/Lecture 22 - Convolutional networks.pdf"),
+            move("Slide/Lecture 23 - Training in practice.pdf", "\(nn)/Lecture 23 - Training in practice.pdf"),
+            move("Slide/Lecture 24 - Graph neural networks.pdf", "\(nn)/Lecture 24 - Graph neural networks.pdf"),
+            move("Esercitazioni/Lab 07 - Autodiff.ipynb", "\(nn)/Lab 07 - Autodiff.ipynb"),
+        ], unmoved: ["Esami/Exam 2025-06-16.pdf", "Esami/Exam rules 2025.pdf", "I tuoi file/Appunti L15.md", "I tuoi file/Homework 3.ipynb"],
+           trackedCount: 14, waitingCount: 0, keptEditedCount: 0, datesDoNotSeparateWeeks: false, source: nil)
+        let organizeStep = OrganizeStep(rawValue: min(3, max(0, step - 1))) ?? .choose
+        return CourseOrganizeFlow(previewCourseID: 101, abbreviation: "NAML", folderName: "NAML", service: PreviewOrganizeService(),
+                                  step: organizeStep, current: organizeStep == .done ? .module : .webeep, target: .module,
+                                  moduleNames: ["Algebra lineare e SVD", "Ottimizzazione", "Reti neurali"],
+                                  plan: plan, progress: (6, 10))
+    }
+
     static func sampleController() -> WeBeepAuthenticationController {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-preview-\(UUID().uuidString)", isDirectory: true)
         let controller = WeBeepAuthenticationController(
@@ -201,5 +228,15 @@ private struct MenusPreview: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+}
+#endif
+
+#if DEBUG
+/// The harness's Organize service: answers nothing and moves nothing.
+@MainActor final class PreviewOrganizeService: CourseOrganizeService {
+    func organizeIdentity(courseID: Int64) -> OrganizeIdentity? { nil }
+    func organizeOpen(courseID: Int64) async throws -> OrganizeContext { throw CancellationError() }
+    func organizePreview(courseID: Int64, context: OrganizeContext, layout: CourseLayout, moveEditedFiles: Bool) async throws -> OrganizePlan { throw CancellationError() }
+    func organizeApply(_ plan: OrganizePlan, progress: @escaping @Sendable (Int, Int) -> Void) async throws { throw CancellationError() }
 }
 #endif

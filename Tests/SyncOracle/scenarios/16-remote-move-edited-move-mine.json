@@ -1,0 +1,56 @@
+{
+  "behavior": "4.1 The same file changes place, edited: move my version",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Lab 1/Esercizi/notes.pdf": "my annotations"
+        }
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 2",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "resolveRemoteChange": {
+        "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+        "action": "moveMine"
+      }
+    },
+    {
+      "sync": true
+    }
+  ]
+}

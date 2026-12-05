@@ -1,0 +1,91 @@
+{
+  "behavior": "1. The name is already taken by another file in that folder",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 1,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes (1).pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes (1).pdf": "notes v1",
+          "Analisi/Dispense/notes.pdf": "my own file"
+        }
+      },
+      "step": 2
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes (1).pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes (1).pdf": "notes v1",
+          "Analisi/Dispense/notes.pdf": "my own file"
+        }
+      },
+      "step": 3
+    }
+  ]
+}

@@ -1,7 +1,9 @@
 #if os(Linux)
 import CLinuxCompat
-import Foundation
 import Glibc
+#endif
+#if os(Linux) || os(Windows)
+import Foundation
 
 // Linux stand-ins for the Darwin APIs BeepbarCore uses, so the Core test suite can run where no
 // Mac is available (see docs/team-workflow.md, "Linux Core checks"). Nothing in this file is
@@ -31,6 +33,9 @@ public final class OSAllocatedUnfairLock<State>: @unchecked Sendable {
     }
 }
 
+#endif
+
+#if os(Linux)
 /// macOS `renameatx_np` flags, mapped onto `renameat2(2)`; see `CLinuxCompat`.
 let RENAME_EXCL: Int32 = 1
 let RENAME_SWAP: Int32 = 2
@@ -58,7 +63,7 @@ extension stat {
 }
 #endif
 
-#if os(Linux)
+#if os(Linux) || os(Windows)
 import FoundationNetworking
 
 /// `URLRequest.allowsExpensiveNetworkAccess` / `allowsConstrainedNetworkAccess` exist only in
@@ -84,7 +89,7 @@ extension URLRequest {
 }
 #endif
 
-#if os(Linux)
+#if os(Linux) || os(Windows)
 import Crypto
 
 /// CryptoKit's `SHA256` is `Sendable`; swift-crypto's is a plain value type over the same state.

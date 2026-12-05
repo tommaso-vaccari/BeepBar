@@ -1,0 +1,19 @@
+BeepBar Core for Windows bundles the following third-party components.
+
+Swift runtime and Foundation (swiftCore.dll, Foundation*.dll, swift_*.dll, dispatch.dll,
+BlocksRuntime.dll, _FoundationICU.dll and related DLLs)
+  Copyright Apple Inc. and the Swift project authors.
+  Apache License 2.0 with Runtime Library Exception: https://swift.org/LICENSE.txt
+  ICU data: Unicode License v3, https://www.unicode.org/license.txt
+
+swift-crypto (linked statically)
+  Copyright Apple Inc. and the SwiftCrypto project authors.
+  Apache License 2.0: https://github.com/apple/swift-crypto/blob/main/LICENSE.txt
+  Includes BoringSSL: https://github.com/apple/swift-crypto/blob/main/Sources/CCryptoBoringSSL/LICENSE
+
+SQLite (sqlite3.dll)
+  Public domain: https://www.sqlite.org/copyright.html
+
+Microsoft Visual C++ runtime (vcruntime140*.dll, msvcp140*.dll)
+  Redistributed app-local under the Visual Studio redistribution terms:
+  https://learn.microsoft.com/visualstudio/releases/2022/redistribution

@@ -154,8 +154,7 @@ nonisolated struct CourseMaterialsModel {
     var footer: String {
         var parts = [tr("\(total) file", englishCount(total, "file", "files"))]
         if let syncedAt {
-            let formatter = DateFormatter(); formatter.dateFormat = "HH:mm"
-            let time = formatter.string(from: syncedAt)
+            let time = ClockText.time(syncedAt)
             parts.append(tr("sincronizzati alle \(time)", "synced at \(time)"))
         }
         if let excludedLink { parts.append(excludedLink) }

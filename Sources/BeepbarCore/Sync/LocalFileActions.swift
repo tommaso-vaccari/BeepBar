@@ -7,8 +7,8 @@ public enum LocalFileActionError: Error, Sendable, Equatable, LocalizedError {
     /// file that is now missing from disk (it still owns its place).
     case nameTaken
     case invalidName(NameProblem)
-    /// The file has an open conflict, an entry under Da risolvere or an unfinished download
-    /// (decision D5).
+    /// An entry under Da risolvere or an unfinished operation blocks a rename or move.
+    /// Trash also refuses open conflicts; renames and moves carry their local side (#367).
     case pendingChoice
     /// The file changed or disappeared since the page showed it (guarantee 3).
     case changed
@@ -85,9 +85,9 @@ public struct LocalTrashRecord: Sendable, Equatable {
 /// Rinomina, Sposta in and their Undo, for the course page (sync rules §1.1, §1.3, §1.5).
 ///
 /// A tracked file stays the same tracked file (guarantee 5): the rename and the baseline change
-/// together, through `pending_local_moves` (journal row, rename, one transaction), so a crash
-/// between them is settled by `LocalMoveJournal`. Contents are never read or changed: an edited
-/// file stays edited. A file BeepBar does not track is renamed like Finder would, with no sync
+/// together with any open conflict, through `pending_local_moves` (journal row, rename, one
+/// transaction), so a crash between them is settled by `LocalMoveJournal`. Contents are never
+/// read or changed: an edited file stays edited. A file BeepBar does not track is renamed like Finder would, with no sync
 /// effect.
 ///
 /// The action never runs at the same time as a sync or another file operation of the root: it
@@ -171,7 +171,11 @@ public actor LocalFileActions {
     ///
     /// "The same file" is the same tracked file for a file BeepBar tracks: an update from Moodle
     /// installs a new copy (a new identity) at the same place, and Undo must still work after it
-    /// (§1.3). For a file BeepBar does not track, only its identity can tell.
+    /// (§1.3). Being tracked at that place is not enough, though: the user may have put another
+    /// file there in Finder, which Undo must not rename back and adopt. So the file must still be
+    /// the one moved (`record.identity`) or the one whose identity the last sync recorded
+    /// (`isStillTrackedFile`). Equal contents alone cannot prove identity: the user may have
+    /// installed an identical copy. For an untracked file, only the record's identity can tell.
     public func undo(_ record: LocalMoveRecord) async throws -> LocalMoveRecord {
         do {
             return try await move(from: record.to, to: record.from, expectedIdentity: record.remoteID == nil ? record.identity : nil, origin: .undo, restoring: record)
@@ -206,13 +210,26 @@ public actor LocalFileActions {
         if let expectedIdentity, identity != expectedIdentity { throw LocalFileActionError.changed }
 
         let baselines = try await database.baselines(rootID: rootID)
-        let tracked = Self.trackedFile(at: source, in: baselines)
+        let tracked = try await trackedFile(at: source, identity: identity, in: baselines)
         // Undo of a tracked file: the file there must still be that tracked file, checked here,
         // inside the lease, so a sync that ran meanwhile cannot make it someone else's file.
-        if let restoring, tracked?.remoteID != restoring.remoteID { throw LocalFileActionError.changed }
-        if let tracked, try await database.hasPendingChoice(rootID: rootID, remoteID: tracked.remoteID) { throw LocalFileActionError.pendingChoice }
+        if let restoring {
+            guard tracked?.remoteID == restoring.remoteID else { throw LocalFileActionError.changed }
+            if let tracked, identity != restoring.identity, try await !isStillTrackedFile(tracked, identity: identity) { throw LocalFileActionError.changed }
+        }
+        if let tracked, try await database.hasPendingChoice(rootID: rootID, remoteID: tracked.remoteID, includingOpenConflicts: false) { throw LocalFileActionError.pendingChoice }
         let conflicts = try await database.conflicts(rootID: rootID)
-        if Self.isPartOfAConflict(source, conflicts) { throw LocalFileActionError.pendingChoice }
+        for conflict in conflicts {
+            // Only a tracked conflict's local side can move (#367). Never rename the private
+            // incoming copy, another file's choice, or a conflict already out of step with its
+            // baseline: the transaction must be able to carry every open choice to the new path.
+            if conflict.incomingPath.comparisonKey == source.comparisonKey { throw LocalFileActionError.pendingChoice }
+            if conflict.remoteID == tracked?.remoteID {
+                guard conflict.relativePath == tracked?.relativePath else { throw LocalFileActionError.pendingChoice }
+            } else if conflict.relativePath.comparisonKey == source.comparisonKey {
+                throw LocalFileActionError.pendingChoice
+            }
+        }
 
         // Only the letter case changes: the same file, on a disk that may ignore case.
         let caseOnly = source.comparisonKey == destination.comparisonKey
@@ -240,11 +257,34 @@ public actor LocalFileActions {
         return LocalMoveRecord(remoteID: tracked.remoteID, from: source, to: destination, identity: identity, previousPlacement: tracked.userPlacement)
     }
 
-    /// The tracked file at `path`: the exact spelling first, so on a case-sensitive disk an
-    /// untracked `Slide.pdf` next to the tracked `slide.pdf` is never taken for it.
-    static func trackedFile(at path: RelativePath, in baselines: [String: Baseline]) -> Baseline? {
-        baselines.values.first { $0.relativePath == path }
-            ?? baselines.values.first { $0.relativePath.comparisonKey == path.comparisonKey }
+    /// The tracked file at `path`, whose file has `identity`: the exact spelling first. A
+    /// baseline spelled with other letter case is the same file only on a disk that ignores case,
+    /// so it counts only when the file at the baseline's own spelling has that same identity
+    /// (`identityAt`). On a case-sensitive disk (Linux, a case-sensitive APFS volume) an untracked
+    /// `C/Slide.pdf` next to the tracked `C/slide.pdf` is another file: renaming or trashing it
+    /// must not move the tracked file's baseline or exclude it (review of #362, P1).
+    static func trackedFile(at path: RelativePath, identity: DirectoryIdentity, in baselines: [String: Baseline], identityAt: @Sendable (RelativePath) async throws -> DirectoryIdentity?) async throws -> Baseline? {
+        if let exact = baselines.values.first(where: { $0.relativePath == path }) { return exact }
+        for candidate in baselines.values.sorted(by: { $0.remoteID < $1.remoteID }) where candidate.relativePath.comparisonKey == path.comparisonKey {
+            if try await identityAt(candidate.relativePath) == identity { return candidate }
+        }
+        return nil
+    }
+
+    /// `trackedFile` with this root's file store; a file that cannot be read counts as changed,
+    /// so a transient error never turns a tracked file into an untracked one.
+    private func trackedFile(at path: RelativePath, identity: DirectoryIdentity, in baselines: [String: Baseline]) async throws -> Baseline? {
+        do {
+            return try await Self.trackedFile(at: path, identity: identity, in: baselines) { [fileStore] path in try await fileStore.regularFileIdentity(path) }
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw LocalFileActionError.changed }
+    }
+
+    /// Undo may follow the identity installed by a later sync, including subsequent edits to
+    /// that file. Contents alone must never authorize adopting a replacement (#362).
+    private func isStillTrackedFile(_ tracked: Baseline, identity: DirectoryIdentity) async throws -> Bool {
+        guard let recorded = try await database.localIdentities(rootID: rootID)[tracked.remoteID] else { return false }
+        return recorded.path == tracked.relativePath && recorded.identity == identity
     }
 
     /// Either half of a conflict: the user's copy or Moodle's copy kept beside it.
@@ -272,6 +312,12 @@ public actor LocalFileActions {
     /// Order (§2.5): exclusion journaled (`trashing`), Trash, then one transaction removes the
     /// baseline and makes the exclusion effective. A crash in between is settled by
     /// `ExclusionJournal` from the disk.
+    ///
+    /// Accepted trade-off: on macOS the file goes to the Trash by its own path (`restorable`),
+    /// not through a pinned hard link (#185), so Finder's «Put Back» returns it to its place.
+    /// The Trash API takes a path, so a change landing in the instant between the last check and
+    /// the move goes to the Trash with the file: recoverable, never deleted
+    /// (`FileStore.trashWithoutHardLink`, sync-behavior §2.2).
     public func moveToTrash(_ path: RelativePath, expectedIdentity: DirectoryIdentity?) async throws -> LocalTrashRecord {
         try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
             try await self.moveToTrashWithinLease(path, expectedIdentity: expectedIdentity)
@@ -281,6 +327,8 @@ public actor LocalFileActions {
     private func moveToTrashWithinLease(_ path: RelativePath, expectedIdentity: DirectoryIdentity?) async throws -> LocalTrashRecord {
         try Task.checkCancellation()
         try await settleJournals()
+        // Keep the content check across database awaits: timestamps alone can miss mmap writes
+        // and same-size edits on coarse timestamp filesystems. The Trash rechecks this snapshot.
         let snapshot: FileSnapshot
         do {
             guard case .present(let found) = try await fileStore.snapshotRegularFile(path) else { throw LocalFileActionError.changed }
@@ -292,7 +340,7 @@ public actor LocalFileActions {
         let identity = DirectoryIdentity(device: snapshot.device, inode: snapshot.inode)
         if let expectedIdentity, identity != expectedIdentity { throw LocalFileActionError.changed }
 
-        let tracked = Self.trackedFile(at: path, in: try await database.baselines(rootID: rootID))
+        let tracked = try await trackedFile(at: path, identity: identity, in: try await database.baselines(rootID: rootID))
         let conflicts = try await database.conflicts(rootID: rootID)
         if Self.isPartOfAConflict(path, conflicts) { throw LocalFileActionError.pendingChoice }
         guard let tracked else {
@@ -328,7 +376,8 @@ public actor LocalFileActions {
     /// creating missing folders, and tracks it again with the baseline it had, edits included.
     /// Only if it is still where the Trash put it, with the same identity, and its place is free;
     /// otherwise changes nothing. Works after a sync too: the next sync then applies a Moodle
-    /// update made meanwhile with the usual rules.
+    /// update made meanwhile with the usual rules; an exclusion a re-upload took over is found by
+    /// identity, and a file Moodle removed meanwhile comes back untracked.
     public func undo(_ record: LocalTrashRecord) async throws {
         guard let location = record.location else { throw LocalFileActionError.notInTrash }
         try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
@@ -340,10 +389,14 @@ public actor LocalFileActions {
         try Task.checkCancellation()
         try await settleJournals()
         var excluded: ExcludedItem?
-        if let remoteID = record.remoteID {
-            // «Scarica di nuovo» or a put-back by hand already settled it.
-            guard let item = try await database.excludedItems(rootID: rootID).first(where: { $0.remoteID == remoteID && $0.phase == .excluded }) else { throw LocalFileActionError.notInTrash }
-            excluded = item
+        if record.remoteID != nil {
+            // The exclusion is found by the file's identity when its remote id is not the
+            // record's: a sync handed it to Moodle's re-upload of the file (§2.2), which rewrites
+            // the id. When there is none, Moodle removed the file (or «Scarica di nuovo» dropped
+            // it): the file comes back untracked, as the spec promises Undo after a sync. A
+            // put-back by hand is caught below: the item is no longer in the Trash.
+            let items = try await database.excludedItems(rootID: rootID).filter { $0.phase == .excluded }
+            excluded = items.first { $0.remoteID == record.remoteID } ?? items.first { $0.identity == record.identity && $0.relativePath.comparisonKey == record.path.comparisonKey }
         }
         let baselines = try await database.baselines(rootID: rootID)
         let conflicts = try await database.conflicts(rootID: rootID)

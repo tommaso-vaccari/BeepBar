@@ -3091,6 +3091,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         defer {
             if courseMaterialsIdentity == identity {
                 courseMaterialsWorker = nil; courseMaterialsBusy = false
+                // A move, Undo or recovery may have moved an open conflict (#367), even if
+                // leaving the page cancelled publication. Refresh Activity for this identity.
+                refreshConflicts()
             }
         }
         do {

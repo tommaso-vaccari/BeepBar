@@ -10,7 +10,7 @@ These hold in every case described below.
 2. **Only what Moodle actually showed is evaluated.** A course that did not load in that sync (not accessible, server error, no network), a course you turned off, or one you are no longer enrolled in causes no change to its files.
 3. **Every action re-checks the state at the moment it runs.** If the file changed in the meantime, the action does nothing and stays pending. If the destination got taken, nothing is overwritten: a file moved to follow Moodle arrives with a number (section 4.1), any other action does nothing.
 4. **An app update never reorganizes anything on its own.** New rules apply to what happens on Moodle from then on.
-5. **[unreleased]** **A tracked file you rename or move stays the same file.** Your edits, an open conflict and later updates from Moodle follow it to its new place and name (section 2.1).
+5. **[unreleased]** **A tracked file you rename or move inside BeepBar stays the same file.** Your edits, an open conflict and later updates from Moodle follow it to its new place and name. Finder or Explorer renames are recognized under the conditions in section 2.1; files with open conflicts are excluded from that detection.
 
 ## Terms
 
@@ -57,12 +57,13 @@ These hold in every case described below.
 | The name is taken (a file or folder, tracked or not, including a tracked file now missing from disk) | Changes nothing | The name is taken |
 | The name is not valid (empty, `/`, `:` on the Mac; on Windows also `< > " \ \| ? *`, a final dot or space, `CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`) or too long | Changes nothing | Why |
 | Only the letter case changes (`slide.pdf` → `Slide.pdf`) | Renames it, also on disks that ignore case | As a rename |
-| The file has an open conflict, an entry under To resolve or an unfinished download | Changes nothing | «Risolvi prima la scelta in Novità» |
+| The file has an open conflict | Renames or moves your copy; the conflict follows it, including with Undo. Your contents stay unchanged until you choose | The new name or folder; the conflict remains open at the new path |
+| The file has an entry about a Moodle move or removal under To resolve, or an unfinished download | Changes nothing | «Risolvi prima la scelta in Novità» |
 | The file changed or disappeared since the page showed it | Changes nothing (guarantee 3) | The reason |
 | A file BeepBar does not track | A plain rename or move, as in Finder; no sync effect | — |
 | A sync is running | The action waits for the sync to finish, then runs; it never writes at the same time as the sync | The new name appears once it is on disk |
 
-Undo (⌘Z) puts back the previous name and folder if the file is still there and the old place is free, otherwise it changes nothing and says why. It works after a sync too: the contents stay what they are, updates included.
+Undo (⌘Z) puts back the previous name and folder if the file is still there (the same file, or the copy an update from Moodle installed) and the old place is free, otherwise it changes nothing and says why. It works after a sync too: the contents stay what they are, updates included.
 
 **In Finder or Explorer**, BeepBar notices at the next sync, by file identity (what the disk uses to tell one file from another across renames: device and inode on the Mac, volume and file ID on NTFS):
 
@@ -74,13 +75,16 @@ Undo (⌘Z) puts back the previous name and folder if the file is still there an
 | You move it to the Trash, or delete it | As before: downloaded again | "New" |
 | You duplicate it | The original stays tracked; the copy is yours | — |
 | An app saved it under another name by writing a new file | Not recognized: downloaded again | "New" |
-| A file tracked by an older version of BeepBar | Recognized only if exactly one untracked file of the course folder has exactly the contents downloaded last time; otherwise downloaded again | — |
+| A file tracked by an older version of BeepBar, without a recorded identity | Recognized only if Moodle still lists the downloaded revision with a known, positive size, and exactly one untracked file of the course folder has that size and exactly the contents downloaded last time; otherwise downloaded again | — |
+| The file has an open conflict | Its rename or move is not detected; the conflict stays at the recorded path | The conflict remains open |
 
-The course folder is read only when one of its tracked files is missing from its place; a file BeepBar cannot read is never taken as a match.
+The course folder is read only when one of its tracked files is missing from its place (a folder now at that place does not count: the file is skipped there and not looked for elsewhere); a file BeepBar cannot read is never taken as a match. A file already compared by contents for a file tracked by an older version is not read again while it stays unchanged.
+
+**[unreleased]** Identity includes the disk's device number, which macOS can change when a disk is mounted again (an external or network disk, a disk image). A file renamed in Finder before such a remount may then not be recognized: it is downloaded again at its place and your renamed copy stays, untracked. Nothing is lost.
 
 **Afterwards**: an update from the teacher replaces a file you did not edit in its place, keeping your name; an edited one becomes a conflict there. When Moodle moves the file, a file with *your name* moves to the new folder keeping its name, a file in *your place* stays where you put it; the same holds for «Organizza cartelle» (section 5). A file with your name or in your place that Moodle uploads again with the same contents stays where your copy is (section 4.2). Entries under To resolve follow the file.
 
-If BeepBar is interrupted during a rename made from BeepBar, the next start looks at the disk: if the file is still at the old place, nothing happened; if it is at the new place, it is tracked there, edited or not; otherwise the normal rules apply.
+If BeepBar is interrupted during a rename made from BeepBar, the next start looks at the disk: if the file is still at the old place, nothing happened; if it is at the new place, it is tracked there, edited or not, and any open conflict follows it. The tracked path and the conflict are saved together; its separate Moodle copy stays available for your choice at the new path. Otherwise the normal rules apply.
 
 On the first launch after updating nothing moves: BeepBar starts recording each file's identity at the next sync. Renames made in Finder before the update are recognized only by contents, as for files tracked by an older version.
 
@@ -116,11 +120,13 @@ While a file is excluded:
 
 **[unreleased]** Opening Materials does not make a sync fail as busy: a sync started during the folder listing waits until that consistent listing finishes. After each sync only the Materials page still on screen refreshes its folder; leaving the page or closing the window stops these reads. Refreshing rows does not cancel a queued file action. Leaving the page cancels actions still waiting; an action that has already completed keeps its Annulla record until the account or folder changes or the app quits.
 
-**Annulla** (⌘Z) brings the file back from the Trash to its place, creating missing folders, and tracks it as before: an edited file is still edited. Only if the file is still where the Trash put it and its place is free; otherwise nothing changes and BeepBar says why («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). After a sync it works the same way, and the next sync applies a Moodle update made meanwhile with the usual rules: replaced if you had not edited it, a conflict if you had. On Windows, Annulla is not available yet: put the file back from the Recycle Bin («Ripristina») or use «Scarica di nuovo».
+**Annulla** (⌘Z) brings the file back from the Trash to its place, creating missing folders, and tracks it as before: an edited file is still edited. Only if the file is still where the Trash put it and its place is free; otherwise nothing changes and BeepBar says why («Non è più nel Cestino: usa «Scarica di nuovo»», «Al suo posto ora c'è un altro file»). After a sync it works the same way, and the next sync applies a Moodle update made meanwhile with the usual rules: replaced if you had not edited it, a conflict if you had. If Moodle uploaded it again meanwhile with the same contents, it comes back tracked as the new copy; if Moodle removed it, it comes back as your file, untracked. On Windows, Annulla is not available yet: put the file back from the Recycle Bin («Ripristina») or use «Scarica di nuovo».
 
 **«Scarica di nuovo»** removes the exclusion; the file arrives at the next sync where it belongs now (Moodle's current place, a number if the name is taken). If your copy is back at its place (same file, or exactly the contents downloaded last time), it is tracked again and nothing is downloaded.
 
-If BeepBar is interrupted while moving a file to the Trash, the next start looks at the disk: the file still at its place means nothing happened; otherwise the exclusion is completed, without Annulla (putting it back yourself is still recognized).
+**[unreleased]** On macOS, restorable Trash uses the file's path so Finder's «Ripristina» (Put Back) returns it to its original place ([#185](https://github.com/tommaso-vaccari/BeepBar/issues/185)). BeepBar checks the file immediately before; a change made in the very instant of the move goes to the Trash with it, recoverable, never deleted.
+
+If BeepBar is interrupted while moving a file to the Trash, the next start looks at the disk: a file still at its place (even one an app saved again meanwhile) means nothing happened; otherwise the exclusion is completed, without Annulla (putting it back yourself is still recognized).
 
 ## 3. Conflicts
 
@@ -134,7 +140,7 @@ A conflict happens when a file was edited both by you and on Moodle. Moodle's ve
 | **Mantieni la mia** (keep mine) | Your version stays; Moodle's copy is discarded. A later update by the teacher opens a new conflict. |
 | **Usa la versione remota** (use the remote version) | Moodle's version replaces yours. If you edited the file again in the meantime, one updated conflict remains, never two. |
 
-While a conflict is open, that file is neither moved nor updated (see section 4).
+While a conflict is open, that file is neither moved nor updated automatically (see section 4). **[unreleased]** You can rename or move it inside BeepBar: the conflict follows your copy (section 2.1).
 
 ## 4. The teacher reorganizes or removes materials
 

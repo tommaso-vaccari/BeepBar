@@ -154,11 +154,18 @@ public struct LocalFileEntry: Sendable, Equatable {
     public let path: RelativePath
     public let identity: DirectoryIdentity
     public let size: Int64
+    /// The modification and status-change times, in nanoseconds, when the platform reports them
+    /// with the listing (`nil` on Windows). They let a file already compared by contents and
+    /// rejected be skipped while it stays unchanged (`SyncCoordinator.rejectedContentCandidates`).
+    public let modified: Int64?
+    public let changed: Int64?
 
-    public init(path: RelativePath, identity: DirectoryIdentity, size: Int64) {
+    public init(path: RelativePath, identity: DirectoryIdentity, size: Int64, modified: Int64? = nil, changed: Int64? = nil) {
         self.path = path
         self.identity = identity
         self.size = size
+        self.modified = modified
+        self.changed = changed
     }
 }
 

@@ -55,6 +55,8 @@ struct ComponentResolutionCard<Actions: View>: View {
     let subtitle: String
     let message: String
     var fileExtension = "pdf"
+    var subtitleDot: ColorToken? = nil
+    var note: String? = nil
     @ViewBuilder var actions: Actions
     var body: some View {
         VStack(alignment: .leading, spacing: ComponentMetrics.resolve.gap) {
@@ -62,11 +64,17 @@ struct ComponentResolutionCard<Actions: View>: View {
                 ComponentFileIcon(fileExtension: fileExtension)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    HStack(spacing: ComponentMetrics.dot.width) {
+                        if let subtitleDot { StatusDot(token: subtitleDot) }
+                        Text(subtitle)
+                    }.font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }
             }
             Text(message).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .lineSpacing(2).frame(minHeight: 34, alignment: .topLeading)
+            if let note {
+                Text(note).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            }
             VStack(spacing: 6) { actions }
         }.foregroundStyle(BeepbarStyle.Tokens.label.color).padding(ComponentMetrics.resolve.padding)
             .background(BeepbarStyle.Tokens.surface.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.resolve.radius))
@@ -218,6 +226,10 @@ struct ComponentTree: View {
 struct ComponentRow<Leading: View, Trailing: View>: View {
     let title: String
     let subtitle: String
+    var subtitleLineLimit: Int? = 1
+    var problem: String? = nil
+    /// An opening problem stays separate from the explanatory subtitle and keeps its warning paint.
+    var problemToken: ColorToken { BeepbarStyle.Tokens.warn }
     var selected = false
     var fresh = false
     @ViewBuilder var leading: Leading
@@ -228,11 +240,14 @@ struct ComponentRow<Leading: View, Trailing: View>: View {
             leading
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.system(size: 13, weight: fresh ? .bold : .medium)).lineLimit(1)
-                Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(subtitleLineLimit)
+                if let problem {
+                    Text(problem).font(.system(size: 11)).foregroundStyle(problemToken.color)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }.foregroundStyle(BeepbarStyle.Tokens.label.color)
-            .padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)
+            .padding(.horizontal, ComponentMetrics.row.horizontal).frame(minHeight: ComponentMetrics.row.height)
             .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color,
                         in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
             .onHover { hovering = $0 }

@@ -442,19 +442,6 @@ enum ActivityClickAction: Equatable {
     }
 }
 
-private extension MovedSyncItem {
-    /// Where the file went, or why it stayed. Built at display time so it follows a language switch.
-    func explanation(platform: String) -> String {
-        let place = folder.isEmpty ? tr("nella cartella del corso", "in the course folder") : tr("in “\(folder)”", "to “\(folder)”")
-        switch outcome {
-        case .moved:
-            return tr("Spostato \(place), come su \(platform)", "Moved \(place), as on \(platform)")
-        case .keptEdited:
-            let location = folder.isEmpty ? tr("nella cartella del corso", "in the course folder") : tr("in “\(folder)”", "in “\(folder)”")
-            return tr("Su \(platform) ora è \(location). L’hai modificato: scegli in Attività, sotto Da risolvere, se spostarlo", "Now \(location) on \(platform). You edited it: choose whether to move it under To resolve in Activity")
-        }
-    }
-}
 
 #if DEBUG
 /// Counts real row construction in hosted regressions; absent from production Release builds.

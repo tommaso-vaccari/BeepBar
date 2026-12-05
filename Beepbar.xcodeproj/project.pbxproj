@@ -55,6 +55,9 @@
 		C3380000000000000000B0A1 /* HomeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000A1 /* HomeModel.swift */; };
 		C3380000000000000000B0A2 /* HomeSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000A2 /* HomeSample.swift */; };
 		C337000000000000000005B1 /* HomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000005F1 /* HomeScreen.swift */; };
+		C343000000000000000000B1 /* NewsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C343000000000000000000F1 /* NewsModel.swift */; };
+		C343000000000000000000B2 /* NewsSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C343000000000000000000F2 /* NewsSample.swift */; };
+		C343000000000000000000B3 /* NewsComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C343000000000000000000F3 /* NewsComponents.swift */; };
 		C337000000000000000006B1 /* NewsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000006F1 /* NewsScreen.swift */; };
 		C342000000000000000001B1 /* WatchlistModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C342000000000000000001F1 /* WatchlistModel.swift */; };
 		C342000000000000000002B1 /* WatchlistAddSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C342000000000000000002F1 /* WatchlistAddSheet.swift */; };
@@ -149,6 +152,9 @@
 		C338000000000000000000A1 /* HomeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeModel.swift; sourceTree = "<group>"; };
 		C338000000000000000000A2 /* HomeSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSample.swift; sourceTree = "<group>"; };
 		C337000000000000000005F1 /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeScreen.swift; sourceTree = "<group>"; };
+		C343000000000000000000F1 /* NewsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsModel.swift; sourceTree = "<group>"; };
+		C343000000000000000000F2 /* NewsSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsSample.swift; sourceTree = "<group>"; };
+		C343000000000000000000F3 /* NewsComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/NewsComponents.swift; sourceTree = "<group>"; };
 		C337000000000000000006F1 /* NewsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsScreen.swift; sourceTree = "<group>"; };
 		C342000000000000000001F1 /* WatchlistModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistModel.swift; sourceTree = "<group>"; };
 		C342000000000000000002F1 /* WatchlistAddSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistAddSheet.swift; sourceTree = "<group>"; };
@@ -254,6 +260,7 @@
 				C3361B0000000000000006F1 /* ComponentFrames.swift */,
 				C3361B0000000000000005F1 /* ComponentPreviews.swift */,
 				C3361B0000000000000004F1 /* ComponentMedia.swift */,
+				C343000000000000000000F3 /* NewsComponents.swift */,
 				C3361B0000000000000003F1 /* ComponentCards.swift */,
 				C3361B0000000000000002F1 /* ComponentSurfaces.swift */,
 				C3361B0000000000000001F1 /* ComponentControls.swift */,
@@ -288,6 +295,8 @@
 				C338000000000000000000A1 /* HomeModel.swift */,
 				C338000000000000000000A2 /* HomeSample.swift */,
 				C337000000000000000005F1 /* HomeScreen.swift */,
+				C343000000000000000000F1 /* NewsModel.swift */,
+				C343000000000000000000F2 /* NewsSample.swift */,
 				C337000000000000000006F1 /* NewsScreen.swift */,
 				C337000000000000000007F1 /* WatchlistScreen.swift */,
 				C342000000000000000003F1 /* WatchlistSample.swift */,
@@ -463,6 +472,9 @@
 				C3380000000000000000B0A1 /* HomeModel.swift in Sources */,
 				C3380000000000000000B0A2 /* HomeSample.swift in Sources */,
 				C337000000000000000005B1 /* HomeScreen.swift in Sources */,
+				C343000000000000000000B1 /* NewsModel.swift in Sources */,
+				C343000000000000000000B2 /* NewsSample.swift in Sources */,
+				C343000000000000000000B3 /* NewsComponents.swift in Sources */,
 				C337000000000000000006B1 /* NewsScreen.swift in Sources */,
 				C337000000000000000007B1 /* WatchlistScreen.swift in Sources */,
 				C342000000000000000003B1 /* WatchlistSample.swift in Sources */,

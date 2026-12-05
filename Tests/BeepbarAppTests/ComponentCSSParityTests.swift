@@ -71,6 +71,26 @@ import Testing
         #expect(try Self.css.colour(".vt", "color", dark: false) == LectureMetrics.timeInk)
     }
 
+    /// News owns only layout glue; its insets, card gap and timestamp type follow the board CSS.
+    @Test func newsLayoutFollowsCSS() throws {
+        #expect(try Self.css.numbers(try #require(Self.css.value(".rcards", "gap"))).first == NewsMetrics.gap)
+        #expect(try Self.css.numbers(try #require(Self.css.value(".row .m", "font-size"))).first == NewsMetrics.metaFont)
+        let content = try Self.css.numbers(try #require(Self.css.value(".content", "padding")))
+        #expect(content == [NewsMetrics.contentInsets.top, NewsMetrics.contentInsets.trailing,
+                            NewsMetrics.contentInsets.bottom, NewsMetrics.contentInsets.leading])
+        let scroll = try Self.css.numbers(try #require(Self.css.value(".scroll", "padding")))
+        #expect(scroll == [0, NewsMetrics.scrollInset, NewsMetrics.scrollInset])
+        let source = try String(contentsOf: Self.root.appendingPathComponent("docs/new-ui/design/Prototipo.dc.html"), encoding: .utf8)
+        let start = try #require(source.range(of: "<sc-if value=\"{{isNews}}\""))
+        let end = try #require(source[start.lowerBound...].range(of: "</section>"))
+        let news = String(source[start.lowerBound..<end.upperBound])
+        let radiusPattern = try NSRegularExpression(pattern: #"--x: \{\{n.col\}\}; border-radius: ([0-9]+)px"#)
+        let radius = try #require(radiusPattern.firstMatch(in: news, range: NSRange(news.startIndex..., in: news)))
+        let number = String(news[try #require(Range(radius.range(at: 1), in: news))])
+        #expect(Double(number) == Double(NewsMetrics.recordingRadius))
+        #expect(news.contains("padding-top: \(Int(NewsMetrics.scrollTop))px"))
+    }
+
     /// CSS flex:none keeps the segment intrinsic even when its parent offers extra space.
     /// Check the policy used by the item frames without depending on system font measurements.
     @MainActor @Test func segmentsUseContentWidthByDefault() {

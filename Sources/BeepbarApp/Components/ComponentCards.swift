@@ -50,7 +50,7 @@ struct ComponentOption: View {
                 .background((recommended ? BeepbarStyle.Tokens.accent : hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.option.radius))
                 .opacity(recommended && hovering ? 0.92 : 1)
-        }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.option.radius)
+        }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.option.radius)
     }
 }
 
@@ -144,7 +144,7 @@ struct ComponentCalmRow: View {
                 .padding(.leading, 12).padding(.trailing, 10).frame(minHeight: ComponentMetrics.calm.height)
                 .background((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius))
-        }.buttonStyle(ComponentPressStyle(scale: 0.985)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.calm.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.985)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.calm.radius)
     }
 }
 
@@ -215,7 +215,7 @@ struct ComponentSteps: View {
             }
         }.font(.system(size: ComponentMetrics.steps.font)).padding(.bottom, 2)
             // `.osteps span, .osteps i { transition: color .25s, background-color .25s }`
-            .animation(.easeOut(duration: 0.25), value: current)
+            .motionAnimation(BeepbarStyle.Motion.ease, value: current)
     }
 }
 
@@ -295,7 +295,7 @@ struct ComponentRow<Leading: View, Trailing: View>: View {
             .padding(.horizontal, ComponentMetrics.row.horizontal).frame(minHeight: ComponentMetrics.row.height)
             .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color,
                         in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
-            .onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering)
+            .onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering)
     }
 }
 
@@ -370,7 +370,7 @@ struct ComponentMaterialChips: View {
                         .foregroundStyle(hovering ? .white : BeepbarStyle.Tokens.label.color)
                         .background((hovering ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.surface2).color, in: Capsule())
                         .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
-                }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.animation(BeepbarStyle.Motion.control, value: hovering).componentFocus(10)
+                }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(10)
             }
         }.font(.system(size: ComponentMetrics.materialChip.font, weight: .semibold))
             .fixedSize()  // `.ppl { flex: none }`: the chips keep their width, the histogram gives way

@@ -122,6 +122,8 @@ struct LecturePage<Video: View, Materials: View>: View {
         }
         .padding(.horizontal, LectureMetrics.gap).padding(.bottom, LectureMetrics.gap)
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
+        .modifier(EntranceModifier(duration: BeepbarStyle.Motion.pageDuration, pageOnly: false))
+        .respectReducedMotion()
     }
 
     /// Summary lookup is constant-time on a playback tick; do not scan upcoming lessons here.

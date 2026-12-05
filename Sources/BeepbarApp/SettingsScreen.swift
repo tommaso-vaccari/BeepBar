@@ -20,16 +20,29 @@ import BeepbarCore
 
     /// `--shell-preview` only: the window number to capture.
     var windowNumberForPreview: Int? { window?.windowNumber }
-    /// Sizes the window to the tab's content plus the title bar, keeping its top-left corner.
+    /// Fits the tab's content and centres it over the main window in a single frame change.
     private func fit(height: CGFloat) {
         guard let window, height > 0 else { return }
         let target = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: height + SettingsScreen.titleBarHeight))
         guard abs(window.frame.height - target.height) > 0.5 || abs(window.frame.width - target.width) > 0.5 else { return }
-        var frame = window.frame
-        frame.origin.y += frame.height - target.height
-        frame.size = NSSize(width: target.width, height: target.height)
-        window.setFrame(frame, display: true)
-        center(window)
+        let anchor = ConfigurationWindowController.shared.settingsAnchor
+        let visible = anchor.visible ?? NSScreen.main?.visibleFrame
+        let bounds = anchor.frame ?? visible ?? window.frame
+        let proposed = NSRect(x: (bounds.midX - target.width / 2).rounded(),
+                              y: (bounds.midY - target.height / 2).rounded(),
+                              width: target.width, height: target.height)
+        let frame = visible.map { ConfigurationWindowController.constrained(proposed, toVisible: $0) } ?? proposed
+        // Size and position together: resizing at the old origin and then centring caused two
+        // visible jumps on every tab switch. Initial layout and Reduce Motion stay immediate.
+        if window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = BeepbarStyle.Motion.windowResizeDuration
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+                window.animator().setFrame(frame, display: true)
+            }
+        } else {
+            window.setFrame(frame, display: true)
+        }
     }
 
     /// Settings belongs to the main window, never to its own remembered macOS placement.
@@ -148,6 +161,8 @@ struct SettingsScreen: View {
             header
             tabBody
         }
+        .windowPopEntrance()
+        .respectReducedMotion()
         .ignoresSafeArea(.container, edges: .top)
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)

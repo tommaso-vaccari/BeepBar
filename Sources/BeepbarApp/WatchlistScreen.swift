@@ -160,7 +160,7 @@ struct WatchlistPane: View {
                         }
                     }
                     // A lesson taken off the watchlist leaves as `row-out`, the rows below closing the gap.
-                    .animation(reduceMotion ? nil : .rowOut, value: model.rows.count)
+                    .motionAnimation(reduceMotion ? nil : .rowOut, value: model.rows.count)
                     .padding(.horizontal, ComponentMetrics.scrollPadding).padding(.bottom, ComponentMetrics.scrollPadding)
                 }
                 // The table's keys: arrows move the selection over the rows drawn, Return plays it.

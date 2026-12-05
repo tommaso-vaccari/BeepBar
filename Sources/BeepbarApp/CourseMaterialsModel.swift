@@ -10,6 +10,15 @@ nonisolated struct CourseMaterialsFile: Identifiable, Equatable, Sendable {
     let modified: Date
     let bytes: Int64
     var state: State = .synced
+    /// Captured by FileStore off the main actor. Mutations never trust the display path.
+    var rootPath: RelativePath? = nil
+    var identity: DirectoryIdentity? = nil
+    var remoteUpdatedAt: Date? = nil
+    var updatedOnMoodle = false
+    var isLocallyModified = false
+    var excludedEdits: String? {
+        isExcluded && isLocallyModified ? tr("Modifiche tue nel Cestino", "Your edits are in the Trash") : nil
+    }
     var name: String { (path as NSString).lastPathComponent }
     var fileExtension: String { (name as NSString).pathExtension }
     var isExcluded: Bool { state == .excluded || state == .trashed }
@@ -54,6 +63,13 @@ nonisolated enum CourseMaterialsAction: String, CaseIterable, Sendable {
     }
     static var wave5Help: String { tr("Disponibile con la wave 5.", "Available with wave 5.") }
     func enabled(for file: CourseMaterialsFile) -> Bool { !changesSync && !file.isExcluded }
+    /// Fixtures remain read-only; only a live owner can authorize a supported mutation.
+    func enabled(for file: CourseMaterialsFile, live: Bool) -> Bool {
+        guard changesSync else { return enabled(for: file) }
+        guard live else { return false }
+        if self == .include { return file.isExcluded }
+        return [.rename, .move, .trash].contains(self) && !file.isExcluded && file.identity != nil
+    }
     static func menu(for file: CourseMaterialsFile) -> [Self] {
         switch file.state {
         case .excluded: [.include]

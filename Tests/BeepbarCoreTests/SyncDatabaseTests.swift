@@ -8,6 +8,43 @@ import Testing
 @testable import BeepbarCore
 
 struct SyncDatabaseTests {
+    /// Account retirement forgets exclusions for all roots (including a pending Trash), while
+    /// retaining registered roots, scopes, unrelated baselines and bytes for later adoption.
+    @Test func forgetAllExclusionsRetiresEveryRootOnly() async throws {
+        let folder = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = try SyncDatabase(url: folder.appendingPathComponent("state.sqlite"))
+        let roots = [UUID(), UUID()]
+        let path = try RelativePath("Course/file.pdf")
+        let baseline = Baseline(remoteID: "kept", relativePath: path, sha256: "hash", remoteRevision: "v1")
+        let bytes = folder.appendingPathComponent("personal.txt")
+        try Data("personal edits".utf8).write(to: bytes)
+        for (index, root) in roots.enumerated() {
+            try await database.registerRoot(id: root, canonicalPath: folder.path + "/root-\(index)")
+            try await database.upsertScope(SyncScope(rootID: root, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+            try await database.upsertBaseline(rootID: root, baseline: baseline)
+            let item = ExcludedItem(remoteID: "excluded", courseID: 1, moduleID: 10, relativePath: path,
+                baseSHA256: "base", remoteRevision: "v1", placement: nil, userPlacement: nil,
+                localSHA256: "edited", isLocallyModified: true, identity: DirectoryIdentity(device: 1, inode: 2),
+                trashLocation: nil, latestRemoteRevision: "v1", remoteUpdatedAt: nil,
+                notifiedRevision: nil, excludedAt: Date(), phase: .trashing)
+            try await database.beginExclusion(rootID: root, item)
+            if index == 0 {
+                try await database.completeExclusion(rootID: root, remoteID: "excluded", at: nil, trashLocation: nil)
+            }
+            #expect(try await database.excludedItems(rootID: root).count == 1)
+        }
+        try await database.forgetAllExclusions()
+        try await database.forgetAllExclusions() // Retirement is safe to retry after an owner-write failure.
+        for (index, root) in roots.enumerated() {
+            #expect(try await database.excludedItems(rootID: root).isEmpty)
+            #expect(try await database.baseline(rootID: root, remoteID: "kept") == baseline)
+            #expect(try await database.scopes(rootID: root).count == 1)
+            #expect(try await database.rootID(canonicalPath: folder.path + "/root-\(index)") == root)
+        }
+        #expect(try String(contentsOf: bytes, encoding: .utf8) == "personal edits")
+    }
+
     /// Repeated queries reuse a cursor, while migration and explicit account cleanup finalize it.
     @Test func preparedStatementsAreReusedAndClearedAtLifecycleBoundaries() async throws {
         let root = try temporaryRoot()

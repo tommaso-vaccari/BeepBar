@@ -128,7 +128,8 @@ struct ComponentSegment: View {
         }
         .padding(ComponentMetrics.segment.padding)
         .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.segment.radius))
-        .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft, value: selection)
+        // `.seg.sl::before`: the cursor slides .34 s on `--spring-soft`; labels change colour in .2 s.
+        .animation(reduceMotion ? nil : OverlayCurve.springSoft(0.34), value: selection)
     }
 }
 
@@ -164,6 +165,8 @@ private struct ComponentTab: View {
                 .background((selected ? BeepbarStyle.Tokens.selectionStrong : hovering ? BeepbarStyle.Tokens.fill : ComponentTokens.clear).color,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.tab.radius))
         }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }
+            // `.tab` transitions background and colour in .2 s.
+            .animation(.easeOut(duration: 0.2), value: selected).animation(.easeOut(duration: 0.2), value: hovering)
             .componentFocus(ComponentMetrics.tab.radius).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -187,7 +190,10 @@ struct ComponentToggle: View {
                 }.frame(width: ComponentMetrics.toggle.width, height: ComponentMetrics.toggle.height)
         }.buttonStyle(.plain).componentFocus(ComponentMetrics.toggle.radius)
             .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressing) { _, state, _ in state = true })
-            .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft, value: isOn)
+            // `.tg`: the thumb travels .32 s on `cubic-bezier(.3,1.35,.5,1)`, the track changes colour in
+            // .25 s, and the thumb stretches to 22 pt while pressed (`width .18s ease`).
+            .animation(reduceMotion ? nil : .timingCurve(0.3, 1.35, 0.5, 1, duration: 0.32), value: isOn)
+            .animation(reduceMotion ? nil : OverlayCurve.ease(0.18), value: pressing)
             .accessibilityAddTraits(.isToggle)
             .accessibilityLabel(label).accessibilityValue(isOn ? tr("Attivo", "On") : tr("Spento", "Off"))
     }

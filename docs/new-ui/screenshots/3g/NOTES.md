@@ -9,6 +9,10 @@ Each image puts the board on the left and the app on the right. The app side com
 | `AppOrganize3.webp` | AppOrganize3 (step 3, Sposto, dark) | `--organize=3 --gallery-scheme=dark` |
 | `AppOrganize4.webp` | AppOrganize4 (step 4, Fatto) | `--organize=4` |
 | `AppUnsync.webp` | AppUnsync | `--unsync` |
+| `AppCourseMenu.webp` | AppCourseMenu (light) | `--page=home --context-menu-at=75,280 --menu-snapshot=<file>.png` |
+| `AppCourseMenuDark.webp` | AppCourseMenu (board is light only; dark app capture for reference) | same, plus `--gallery-scheme=dark` |
+
+All captures since 5 December 2026 pass `--language=it`: the preview controller resolves English when it starts in onboarding, so the flag sets the Italian boards' language in the isolated preview defaults.
 
 The sheet uses the synthetic NAML plan from board 2: 10 of 14 files move and progress stands at 6 of 10.
 
@@ -16,7 +20,7 @@ The sheet uses the synthetic NAML plan from board 2: 10 of 14 files move and pro
 
 - **Page behind the sheet.** The harness has no synthetic course page with lessons and materials, so the page behind each sheet is the plain course page. For the same reason, «Non sincronizzare più» shows the harness's temporary path instead of `~/Documents/Polimi/NMPDE`.
 - **Boards not captured.**
-  - AppCourseMenu and AppMenuView are native `NSMenu`s, which `screencapture -l` cannot capture on their own.
+  - AppMenuView is not part of this slice. AppCourseMenu is now captured in-process (see the fidelity pass below).
   - AppCourseOrganized needs a course whose files were really moved into week folders, and the harness has no such course.
 - **Colour picker.** «Colore» now uses the native SwiftUI palette picker. Compare its swatch spacing and selected ring on macOS 14 and 26; see the reference dimensions below.
 - **«Sincronizza solo questo corso».** Enabled under the same conditions as «Sincronizza ora». Until #365 implements single-course sync, the owner decision of 5 December 2026 is to run the normal full sync.
@@ -56,3 +60,24 @@ Base `912530849f81cab02158765bd999af45fe516a63`, branch `feature/new-ui-organize
 Changed files: `WeBeepAuthenticationController.swift`, `CourseLayoutOrganizer.swift`, `CourseOrganizeTests.swift`, both behavior specifications and this notes file. No new app source file was added; no pbxproj registration is needed. No user-facing string was added, no process-global language was changed, and AppKit/quit paths were not edited.
 
 Per the owner's edit-only instruction, no build, test execution (including failure demonstrations), mutation check, new independent review, screenshot, app launch, commit or push was performed. These edits are not verified passing results. The original reviewer still needs to check this P1 fix; the orchestrator must run the focused regressions and level-1 verification, with the full gate reserved for the final authorized push.
+
+
+## Fidelity pass — 5 December 2026 (epic #335)
+
+Branch `feature/new-ui-integration-merge`, base `794440d`. Captures from the isolated debug harness only; synthetic data.
+
+**Capturing the native menu.** `screencapture -l` cannot read the `NSPopupMenuWindow` (level 101). `--context-menu-at=x,y` sends a right-click to that point inside the harness window; `--menu-snapshot=<file>.png` then draws only the popup menu window into a PNG in-process with `cacheDisplay`. Nothing outside the harness process is clicked or captured. The app side of `AppCourseMenu*.webp` is that snapshot, not the full window.
+
+**AppCourseMenu.**
+
+- Matches: item order (Apri; Mostra nel Finder ⌥⌘R; Sincronizza solo questo corso; Apri su WeBeep; separator; Rinomina la cartella…; Colore; swatches; separator; Non sincronizzare più…), the ⌥⌘R shortcut, the hue order and the ten hex values. Those values match the prototype's `PAL` exactly in both light and dark.
+- Fixed: the «Colore» section header (`.mhd`) was missing. The picker now sits in `Section(tr("Colore", "Colour"))`, which renders as a native menu section header.
+- Left as is (native control): SwiftUI always puts a separator before a menu `Section`, so the app shows a separator between «Rinomina la cartella…» and «Colore» that the board does not have.
+- Left as is (native control): the `.palette` picker sets its own spacing. Swatches sit about 32 pt apart instead of 16 pt circles with 6 pt gaps, which makes the menu about 344 pt wide instead of about 240 pt.
+- Left as is (native control): the selection ring is the system accent ring, not the board's 2 pt surface gap plus 1.5 pt label-colour ring.
+- Reaching any of the board's last three points would mean replacing the native palette picker with a custom view. That drops native menu keyboard and VoiceOver behaviour, so it is left to the owner.
+- Sample difference: the harness gives NMPDE the raspberry hue, so raspberry is the selected swatch. The board's sample uses magenta. This is sample data, not menu logic.
+
+**AppSheetOrganize, AppOrganize2–4, AppUnsync.** Recaptured after the shared `ComponentChoice` line-height change (`cssLineHeight`, `.mac` 1.35). The choice cards keep the board's heights and spacing, and nothing new deviates. The known differences listed above still apply.
+
+**AppCourseOrganized / AppCourseOrganizedDark.** Still not captured: the harness has no course whose files were really moved into week folders.

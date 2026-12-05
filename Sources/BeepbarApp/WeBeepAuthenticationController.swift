@@ -1381,6 +1381,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// every root operation gated; otherwise the account and the persisted sync state are restored.
     private func applyBootstrap(_ result: BootstrapService.Result, launch: Bool = false) async {
         await refreshPendingModuleMoves()
+        await waitForOrganizeMove()
         // Before the blocked-recovery return: a launch without a credential deletes the saved
         // course list whether or not a pending operation blocks recovery, as documented (#98).
         // The rest of the credential handling waits for recovery, as before.
@@ -1682,7 +1683,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// The sync folder, its files and the course selection stay as they are; the Recordings
     /// feature is turned off and its Polimi session deleted, and so is the saved course list.
     func signOut(removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
-        guard hasStoredCredential, !isSyncActive, !isAuthenticating, !isVerifying, !isLoadingCourses else { return }
+        guard hasStoredCredential, !isSyncActive, !organizeMoveInProgress, !isAuthenticating, !isVerifying, !isLoadingCourses else { return }
         do {
 #if DEBUG
             if let deleteCredentialForTesting {
@@ -2277,6 +2278,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func chooseRoot() {
+        guard !organizeMoveInProgress else { return }
         let panel = NSOpenPanel()
         panel.title = tr("Scegli la cartella dei materiali BeepBar", "Choose the BeepBar materials folder")
         panel.message = tr("BeepBar creerà una sottocartella per ogni corso abilitato.", "BeepBar will create a subfolder for each enabled course.")
@@ -2311,7 +2313,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // itself or a parent) maps to one root instead of losing its baselines to a second record.
         let pickedURL = url.standardizedFileURL
         let selectedURL = pickedURL.resolvingSymlinksInPath()
-        guard !isSyncActive else { return }
+        guard !isSyncActive, !organizeMoveInProgress else { return }
         Task { [weak self] in await self?.useRoot(picked: pickedURL, resolved: selectedURL) }
     }
 
@@ -2338,8 +2340,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // start during them. Switching under it would hand its result to the new folder
             // (#167), so the folder stays as it was, quietly as in `chooseRoot` (and as the catch
             // below does when the sync's lease made the recovery fail). Keep no `await` between
-            // this check and the assignment below, or the window reopens.
-            guard !isSyncActive else { return }
+            // this check and the assignment below, or the window reopens. Organize's journal
+            // admission reserves this same main-actor turn against identity changes (#344).
+            guard !isSyncActive, !organizeMoveInProgress else { return }
             guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
             rootURL = selectedURL; rootID = selectedID; recoveryBlocked = false; hasPendingModuleMoves = false
             adopted = true
@@ -2969,7 +2972,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func startLogin() {
-        guard !isAuthenticating, !isVerifying else { return }
+        guard !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
         authenticationFeedback = nil
         isAuthenticating = true; status = tr("Autenticazione \(selectedSite.displayName) in corso…", "Signing in to \(selectedSite.displayName)…")
 #if DEBUG
@@ -2980,12 +2983,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func selectUniversity(_ university: MoodleUniversity) {
-        guard !hasStoredCredential, !isAuthenticating, !isVerifying else { return }
+        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
         selectSite(university == .polimi ? .polimi : MoodleSite.unipd[0])
     }
 
     func selectSite(_ site: MoodleSite) {
-        guard !hasStoredCredential, !isAuthenticating, !isVerifying, site != selectedSite else { return }
+        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, site != selectedSite else { return }
         clearSavedSyncResults()
         selectedSite = site
         operationDefaults.set(site.id, forKey: Self.selectedSiteKey)
@@ -3016,7 +3019,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     @discardableResult func validateConnection() -> Task<Void, Never>? {
-        guard !Self.isUIPreview, !isVerifying, !isAuthenticating else { return nil }
+        guard !Self.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress else { return nil }
         isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
         return Task { [weak self] in
             defer { self?.isVerifying = false }
@@ -3186,7 +3189,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard courseListEpoch == epoch else { throw CancellationError() }
         // `siteInfo` is `@Published` (the window reads `accountFullName`): an equal assignment
         // would still invalidate every view observing the controller on each sync (#94).
-        if self.siteInfo != siteInfo { self.siteInfo = siteInfo }
+        if self.siteInfo != siteInfo {
+            await waitForOrganizeMove()
+            guard courseListEpoch == epoch else { throw CancellationError() }
+            self.siteInfo = siteInfo
+        }
         return courses
     }
 
@@ -3387,6 +3394,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// arrived (empty for Unipd and when the window had none); they only become Recordings'
     /// session candidate once the token is validated and stored (#234), never before.
     @discardableResult private func completeLogin(_ result: Result<URL, LoginWindowError>, polimiCookies: [HTTPCookie] = []) -> Task<Void, Never>? {
+        guard !organizeMoveInProgress else { return nil }
         loginWindow = nil
         authenticationFeedback = nil
         // A cancelled or failed login leaves the current account and its course list untouched.
@@ -3618,6 +3626,37 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     // MARK: Organize folders (slice 3g, issue #344)
 
+    /// Identity-changing user actions refuse admission just as during sync. This flag is
+    /// reserved on the main actor in the same turn as the last identity check, and held until
+    /// Core finishes journal recovery, including its failure path. Never clear it on sign-out.
+    private var organizeMoveInProgress: Bool { organizeAdmissionID != nil }
+    /// Identifies the admitted apply so a rejected concurrent caller cannot release its reservation.
+    private var organizeAdmissionID: UUID?
+    private var organizeMoveWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Background identity cleanup waits asynchronously; it must not interrupt a journaled move.
+    private func waitForOrganizeMove() async {
+        while organizeMoveInProgress {
+            await withCheckedContinuation { organizeMoveWaiters.append($0) }
+        }
+    }
+
+    /// Releases the identity reservation only after Core has finished or left a recoverable journal.
+    private func finishOrganizeMove() {
+        organizeAdmissionID = nil
+        let waiters = organizeMoveWaiters
+        organizeMoveWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
+    }
+
+#if DEBUG
+    /// Deterministic suspension boundaries around journal admission, with no disk or actor blocking.
+    var organizeBeforeJournalAdmissionForTesting: (@MainActor () async throws -> Void)?
+    var organizeAfterJournalAdmissionForTesting: (@MainActor () async throws -> Void)?
+    var organizeMoveWaiterCountForTesting: Int { organizeMoveWaiters.count }
+    var organizeAfterJournalForTesting: (@MainActor () async throws -> Void)?
+#endif
+
     /// Captured before detached construction; never opens a descriptor on the caller's actor.
     private var organizeStoreFactory: @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
 
@@ -3643,6 +3682,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func validateOrganizeIdentity(_ identity: OrganizeIdentity) throws {
         try Task.checkCancellation()
         guard !recoveryBlocked else { throw ModulePathMigrationError.pendingRecovery }
+        guard !isAuthenticating, !isVerifying else { throw ModulePathMigrationError.planChanged }
         guard organizeIdentity(courseID: identity.courseID) == identity else {
             throw ModulePathMigrationError.planChanged
         }
@@ -3699,11 +3739,40 @@ enum MaterialsRunEnd: Equatable, Sendable {
         try validateOrganizeIdentity(identity)
         let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
         try validateOrganizeIdentity(identity)
+        // Only this apply can acquire admission: other applies are still behind the root gate.
+        // Its defer must not release another operation's reservation if it fails validation.
+        let admissionID = UUID()
+        defer {
+            if organizeAdmissionID == admissionID {
+                finishOrganizeMove()
+            }
+        }
         try await organizer.apply(preview, courseFolder: identity.courseFolder, token: token,
             validate: { [weak self] in
                 guard let self else { throw CancellationError() }
                 try await self.validateOrganizeIdentity(identity)
+            }, journal: { [self] move in
+                try await self.journalOrganizeMove(move, identity: identity, admissionID: admissionID, database: database)
             }, progress: progress)
+    }
+
+    /// Last validation and reservation share a main-actor turn with sign-out/site/root/login
+    /// admission (#344). SQLite and recovery remain off the main actor; identity writers are
+    /// refused or suspended until the caller releases the reservation after Core returns.
+    private func journalOrganizeMove(_ move: PendingLayoutMove, identity: OrganizeIdentity, admissionID: UUID, database: SyncDatabase) async throws {
+#if DEBUG
+        try await organizeBeforeJournalAdmissionForTesting?()
+#endif
+        try validateOrganizeIdentity(identity)
+        guard !organizeMoveInProgress else { throw ModulePathMigrationError.planChanged }
+        organizeAdmissionID = admissionID
+#if DEBUG
+        try await organizeAfterJournalAdmissionForTesting?()
+#endif
+        try await database.beginLayoutMove(move)
+#if DEBUG
+        try await organizeAfterJournalForTesting?()
+#endif
     }
 
     // MARK: Course colours (slice 3g, the course menu's «Colore»)
@@ -4577,6 +4646,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private func handleCredentialStorageError(_ error: CredentialStorageError) async {
         let epoch = courseListEpoch
         await credentialVault.invalidate()
+        await waitForOrganizeMove()
         guard courseListEpoch == epoch else { return }
         switch error {
         case .absent, .corrupt:

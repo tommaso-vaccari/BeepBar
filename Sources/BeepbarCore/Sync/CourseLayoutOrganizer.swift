@@ -79,7 +79,9 @@ public actor CourseLayoutOrganizer {
     /// `progress` is called with (files moved, files to move) after each file, from the
     /// organizer's executor, so the sheet's step 3 bar says how far the move really is (slice 3g).
     /// It is never called for a plan rejected before the journal is written.
-    public func apply(_ preview: CourseLayoutPreview, courseFolder: String, token: String, validate: @escaping @Sendable () async throws -> Void = {}, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
+    /// `journal`, when supplied, must validate and reserve identity admission without a
+    /// suspension between them, then write the journal; the reservation lasts through recovery.
+    public func apply(_ preview: CourseLayoutPreview, courseFolder: String, token: String, validate: @escaping @Sendable () async throws -> Void = {}, journal: (@Sendable (PendingLayoutMove) async throws -> Void)? = nil, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
         guard preview.rootID == rootID else { throw ModulePathMigrationError.planChanged }
         try await gate.withLeaseWhenFree(.organizingCourse(preview.courseID)) {
             // Admission must happen inside the lease: an account can change while waiting.
@@ -97,7 +99,10 @@ public actor CourseLayoutOrganizer {
             // Revalidate after the week-folder write suspension, before creating the journal.
             // Once journaled, recovery must finish the atomic move even if identity changes.
             try await validate()
-            try await self.database.beginLayoutMove(fresh.move)
+            // The app admits identity changes and this journal on the same actor. A final
+            // async validate alone leaves a gap before the database actor runs (#344).
+            if let journal { try await journal(fresh.move) }
+            else { try await self.database.beginLayoutMove(fresh.move) }
             guard try await LayoutMoveRecovery.recover(fresh.move, database: self.database, fileStore: self.fileStore, progress: progress) else { throw ModulePathMigrationError.unresolvedMove }
         }
     }

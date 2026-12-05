@@ -200,7 +200,7 @@ On the first sync after updating, the files the teacher removed from Moodle befo
 | "Organizza cartelle": you give a module its own folder | Preview, then the module's files are moved; edited files are moved without being overwritten; a taken destination blocks the operation. **[unreleased]** A file with *your name* moves keeping its name; a file in *your place* stays where it is |
 | "Ripristina layout Moodle" | Brings the module's files back to Moodle's structure, with the same preview |
 
-**[PR #344]** An Organize preview belongs to the account and sync folder that produced it. If either changes before the move starts, no files are moved and you must reopen Organize. If Moodle changes the plan before confirmation, BeepBar fetches the current course contents and shows a new preview; you must confirm that preview before any files move.
+**[unreleased]** An Organize preview belongs to the account and sync folder that produced it. If either changes before the move starts, no files are moved and you must reopen Organize. Once the move is admitted, disconnecting, signing in again or changing university or sync folder must wait until it finishes; these actions are refused while the move runs, as during sync. A background credential cleanup waits for the move to finish. If interrupted, the move is recovered from its journal. If Moodle changes the plan before confirmation, BeepBar fetches the current course contents and shows a new preview; you must confirm that preview before any files move.
 
 ## 6. Courses, network and automatic sync
 

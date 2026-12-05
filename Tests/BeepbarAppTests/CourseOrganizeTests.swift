@@ -366,6 +366,134 @@ import Testing
         #expect((try await install.database.scope(rootID: originalRoot, courseID: 1))?.layout == .webeep)
     }
 
+    /// Reproduces #344's exact gap: sign-out runs after Core's final validate returns, but
+    /// before the journal callback is admitted. No file, baseline, layout or journal may change.
+    @Test(.timeLimit(.minutes(1))) func signOutAfterLastValidationCreatesNoJournal() async throws {
+        let install = try await Install.make(files: ["a.pdf", "b.pdf"])
+        defer { install.remove() }
+        let controller = install.controller
+        controller.synchronizeNow()
+        await controller.waitForSyncForTesting()
+        let identity = try #require(controller.organizeIdentity(courseID: 1))
+        let rootID = try #require(identity.rootID)
+        let contents = try await controller.organizeContents(courseID: 1)
+        let preview = try await controller.previewCourseLayout(courseID: 1, to: .week, contents: contents, moveEditedFiles: true)
+        try #require(preview.files.count == 2)
+        let before = try install.snapshot()
+        let baselines = try await install.database.baselines(rootID: rootID)
+        let reachedBoundary = Flag()
+        controller.organizeBeforeJournalAdmissionForTesting = {
+            reachedBoundary.set()
+            controller.signOut()
+            #expect(!controller.hasStoredCredential)
+        }
+        do {
+            try await controller.applyCourseLayout(preview, identity: identity)
+            Issue.record("Signed-out identity was admitted to journaling")
+        } catch ModulePathMigrationError.planChanged {} // The identity rejection, not an unrelated failure.
+        #expect(reachedBoundary.value)
+        #expect(try install.snapshot() == before)
+        #expect(try await install.database.pendingLayoutMoves(rootID: rootID).isEmpty)
+        let after = try await install.database.baselines(rootID: rootID)
+        #expect(after.count == baselines.count)
+        for (id, baseline) in baselines {
+            #expect(after[id]?.relativePath == baseline.relativePath)
+            #expect(after[id]?.sha256 == baseline.sha256)
+        }
+        #expect((try await install.database.scope(rootID: rootID, courseID: 1))?.layout == .webeep)
+    }
+
+    /// Sign-out after admission must refuse just as during sync. The journal and all file
+    /// bytes survive, recovery commits every path, and sign-out works once the move finishes.
+    @Test(.timeLimit(.minutes(1))) func signOutDuringJournaledMovePreservesAtomicRecovery() async throws {
+        let install = try await Install.make(files: ["a.pdf", "b.pdf"])
+        defer { install.remove() }
+        let controller = install.controller
+        controller.synchronizeNow()
+        await controller.waitForSyncForTesting()
+        let identity = try #require(controller.organizeIdentity(courseID: 1))
+        let rootID = try #require(identity.rootID)
+        let contents = try await controller.organizeContents(courseID: 1)
+        let preview = try await controller.previewCourseLayout(courseID: 1, to: .week, contents: contents, moveEditedFiles: true)
+        try #require(preview.files.count == 2)
+        let before = try install.snapshot()
+        let reachedBoundary = Flag()
+        let reservedBeforeJournal = Flag()
+        controller.organizeAfterJournalAdmissionForTesting = {
+            reservedBeforeJournal.set()
+            let pendingBeforeJournal = try await install.database.pendingLayoutMoves(rootID: rootID)
+            #expect(pendingBeforeJournal.isEmpty)
+            controller.signOut()
+            controller.startLogin()
+            #expect(controller.hasStoredCredential)
+            #expect(!controller.isAuthenticating)
+            #expect(controller.organizeIdentity(courseID: 1) == identity)
+        }
+        controller.organizeAfterJournalForTesting = {
+            reachedBoundary.set()
+            let pendingAfterJournal = try await install.database.pendingLayoutMoves(rootID: rootID)
+            #expect(pendingAfterJournal.count == 1)
+            let duringMove = try install.snapshot()
+            #expect(duringMove == before)
+            controller.signOut()
+            #expect(controller.hasStoredCredential)
+            #expect(controller.organizeIdentity(courseID: 1) == identity)
+        }
+        try await controller.applyCourseLayout(preview, identity: identity)
+        #expect(reservedBeforeJournal.value)
+        #expect(reachedBoundary.value)
+        let after = try install.snapshot()
+        let baselines = try await install.database.baselines(rootID: rootID)
+        for file in preview.files {
+            #expect(after[file.oldPath.value] == nil)
+            #expect(after[file.newPath.value] == before[file.oldPath.value])
+            #expect(baselines[file.remoteID]?.relativePath == file.newPath)
+        }
+        #expect(after.count == before.count)
+        #expect(try await install.database.pendingLayoutMoves(rootID: rootID).isEmpty)
+        #expect((try await install.database.scope(rootID: rootID, courseID: 1))?.layout == .week)
+        controller.signOut()
+        #expect(!controller.hasStoredCredential)
+        #expect(try install.snapshot() == after)
+    }
+
+    /// Background credential loss cannot clear identity while a journal is being recovered.
+    /// It suspends without blocking the main actor, then resumes after the whole move commits.
+    @Test(.timeLimit(.minutes(1))) func credentialCleanupWaitsForJournaledMove() async throws {
+        let install = try await Install.make(files: ["a.pdf", "b.pdf"])
+        defer { install.remove() }
+        let controller = install.controller
+        controller.synchronizeNow()
+        await controller.waitForSyncForTesting()
+        let identity = try #require(controller.organizeIdentity(courseID: 1))
+        let rootID = try #require(identity.rootID)
+        let contents = try await controller.organizeContents(courseID: 1)
+        let preview = try await controller.previewCourseLayout(courseID: 1, to: .week, contents: contents, moveEditedFiles: true)
+        try #require(preview.files.count == 2)
+        let before = try install.snapshot()
+        var cleanup: Task<Void, Never>?
+        controller.organizeAfterJournalForTesting = {
+            cleanup = Task { @MainActor in
+                await controller.handleCredentialStorageErrorForTesting(.absent)
+            }
+            try await Self.waitUntil { controller.organizeMoveWaiterCountForTesting == 1 }
+            #expect(controller.hasStoredCredential)
+            #expect(controller.organizeIdentity(courseID: 1) == identity)
+            #expect(try await install.database.pendingLayoutMoves(rootID: rootID).count == 1)
+        }
+        try await controller.applyCourseLayout(preview, identity: identity)
+        await cleanup?.value
+        #expect(!controller.hasStoredCredential)
+        let after = try install.snapshot()
+        for file in preview.files {
+            #expect(after[file.oldPath.value] == nil)
+            #expect(after[file.newPath.value] == before[file.oldPath.value])
+        }
+        #expect(after.count == before.count)
+        #expect(try await install.database.pendingLayoutMoves(rootID: rootID).isEmpty)
+        #expect((try await install.database.scope(rootID: rootID, courseID: 1))?.layout == .week)
+    }
+
     /// Identity can change while Keychain loads a credential. The old operation must stop
     /// before fetching remote contents, creating a journal or changing any user file.
     @Test(.timeLimit(.minutes(1))) func identityChangeDuringCredentialLoadLeavesDiskUntouched() async throws {

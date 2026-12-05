@@ -260,7 +260,24 @@ struct CourseLessonsScreen<Materials: View>: View {
         if let problem = snapshot.openingProblem { RecordingsBanner(text: problem, systemImage: "play.slash") }
     }
 
-    @ViewBuilder private func content(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
+    /// Never replace known lessons during refresh, or mistake a filtered empty list for loading.
+    private func showsLoadingSkeleton(_ snapshot: CourseLessonsSnapshot) -> Bool {
+        snapshot.plan.fullState == .loading
+            || (snapshot.isLoading && snapshot.lessons.isEmpty && snapshot.listingProblem == nil)
+    }
+
+    private func content(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
+        ZStack {
+            if showsLoadingSkeleton(snapshot) {
+                CourseListSkeleton(kind: .lessons).transition(.opacity)
+            } else {
+                loadedContent(model, snapshot, source).transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.28), value: showsLoadingSkeleton(snapshot))
+    }
+
+    @ViewBuilder private func loadedContent(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
         if let full = snapshot.plan.fullState {
             CourseArchiveState(part: full, name: name, query: query, recordings: recordings)
         } else {

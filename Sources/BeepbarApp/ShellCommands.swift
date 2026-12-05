@@ -334,6 +334,8 @@ struct MenuCommandContext: Equatable {
     var lessonsSelected = 0
     /// The course page lists every lesson («Tutte») rather than «Da fare».
     var lessonsShowAll = false
+    /// The open course page's materials filter («all», «new», «mine»), for the Vista menu's check.
+    var materialsFilter = "all"
     var canGoBack = false
     var language: AppLanguage = .current
 
@@ -377,9 +379,12 @@ enum MenuCommandPolicy {
         case .appearanceAutomatic, .appearanceLight, .appearanceDark: return true
         default: break
         }
+        // The materials filters work with Recordings off too (the materials take the whole page).
+        if case .course? = context.page, context.hasWindow, context.keyWindow != .player,
+           [.materialsAll, .materialsNew, .materialsMine].contains(command) { return true }
         guard case .course? = context.page, context.hasWindow, context.showsRecordings, context.keyWindow != .player else { return false }
         switch command {
-        case .selectAllToWatch, .lessonsToWatch, .lessonsAll: return true
+        case .selectAllToWatch, .lessonsToWatch, .lessonsAll, .materialsAll, .materialsNew, .materialsMine: return true
         case .deselect, .markDone, .addToWatchlist: return context.lessonsSelected > 0
         default: return false
         }
@@ -522,7 +527,7 @@ enum ShellMenuCatalog {
                 entries += [sep(), .header(tr("Lezioni", "Lessons")),
                             item(.lessonsToWatch, tr("Da fare", "To Do"), checked: !context.lessonsShowAll), item(.lessonsAll, tr("Tutte", "All"), checked: context.lessonsShowAll),
                             .header(tr("Materiali", "Materials")),
-                            item(.materialsAll, tr("Tutti", "All"), checked: true), item(.materialsNew, tr("Nuovi", "New")), item(.materialsMine, tr("Tuoi", "Yours")),
+                            item(.materialsAll, tr("Tutti", "All"), checked: context.materialsFilter == "all"), item(.materialsNew, tr("Nuovi", "New"), checked: context.materialsFilter == "new"), item(.materialsMine, tr("Tuoi", "Yours"), checked: context.materialsFilter == "mine"),
                             item(.toggleExcluded, tr("Mostra i file esclusi", "Show Excluded Files"))]
             }
             entries += [sep(), .header(tr("Aspetto", "Appearance")),
@@ -628,6 +633,7 @@ enum ShellMenuCatalog {
             fileSelected: selectedFile != nil, selectedFile: selectedFile,
             lessonsSelected: page.map { if case .course = $0 { router.lessonSelectionCount } else { 0 } } ?? 0,
             lessonsShowAll: router.lessonsShowAll,
+            materialsFilter: router.materialsFilter,
             canGoBack: router.canGoBack, language: authentication.language
         )
     }
@@ -711,6 +717,9 @@ enum ShellMenuCatalog {
         // The open course page owns the selection and the filter: the router hands it the command.
         case .selectAllToWatch, .deselect, .lessonsToWatch, .lessonsAll:
             window.router.lessonCommand = Self.lessonCommand(command)
+        case .materialsAll: window.router.materialsFilterCommand = "all"
+        case .materialsNew: window.router.materialsFilterCommand = "new"
+        case .materialsMine: window.router.materialsFilterCommand = "mine"
         default: pendingSliceAction(command)
         }
         return nil

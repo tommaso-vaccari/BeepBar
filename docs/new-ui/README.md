@@ -23,3 +23,5 @@ Work coordinated by the [plan](../new-ui-plan.md). Integration branch: `feature/
 ## Board images
 
 `design/boards/` holds the 63 boards exported from the canvas (3 Dec 2026), converted to WebP q92 at the same resolution to keep the repo light (12 MB instead of 74). For a new export: same names as `boards.json`, then `cwebp -q 92 -m 6`. The AI board is not exported.
+
+Menu bar icon handoff: [spec 08](spec/08-menu-bar-icon.md), [reference implementation (not compiled)](spec/MenuBarIcon.swift.txt), and [state sheet](design/assets/menubar-icon/menubar-icon-states.png). Updated companion specifications live in `spec/01-visual-system.md`, `spec/02-screens.md`, `spec/04-motion.md`, and `spec/06-implementation-notes.md`. The owner size exception is documented in spec 08 (#335).

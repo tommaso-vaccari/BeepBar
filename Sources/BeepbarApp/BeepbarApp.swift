@@ -199,21 +199,22 @@ final class StatusItemController: NSObject {
 
     @MainActor init(authentication: WeBeepAuthenticationController) {
         self.authentication = authentication
-        // The template uses NSStatusBar.system.thickness for its height and is wider than
-        // a square item. Reserve its full width plus padding and draw at native size (#335).
-        statusItem = NSStatusBar.system.statusItem(withLength: MenuBarIcon.size.width + 8)
+        // Fixed template canvas, centered at native size even in taller notch menu bars (#335).
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         panel = MenuPanelController(authentication: authentication)
         super.init()
         statusItem.button?.imageScaling = .scaleNone
+        statusItem.button?.imagePosition = .imageOnly
+        statusItem.button?.alignment = .center
         iconAnimator = MenuBarIconAnimator(button: statusItem.button)
-        Self.setIcon(authentication.menuBarSnapshot, animated: false, animator: iconAnimator, on: statusItem)
+        Self.setIcon(authentication.menuBarSnapshot, animated: false, animator: iconAnimator)
         // Updates arrive from the main actor (see `onMenuBarIconChange`), never from an AppKit
         // callback into this class.
         // `authentication` owns this closure, so it is captured weakly (the snapshot is read on the
         // main actor, in the same turn that pushed the change).
-        authentication.onMenuBarIconChange = { [weak authentication, statusItem, iconAnimator] _, _ in
+        authentication.onMenuBarIconChange = { [weak authentication, iconAnimator] _ in
             guard let authentication else { return }
-            Self.setIcon(authentication.menuBarSnapshot, animated: true, animator: iconAnimator, on: statusItem)
+            Self.setIcon(authentication.menuBarSnapshot, animated: true, animator: iconAnimator)
         }
         authentication.onMenuPanelChange = { [panel] snapshot in panel.update(snapshot) }
 #if !UI_PERFORMANCE_HARNESS
@@ -225,13 +226,9 @@ final class StatusItemController: NSObject {
         PerformanceTrace.shared.event("ui.iconReady", category: .ui)
     }
 
-    /// Shows the snapshot's «Tocco» look through the animator (fill, fades and the finished-sync
-    /// pulse; see `MenuBarIconAnimator`); the label is what VoiceOver and the tooltip say
-    /// («BeepBar · sincronizzazione 40%»), so the state is never only a drawing.
-    @MainActor private static func setIcon(_ snapshot: MenuBarSnapshot, animated: Bool, animator: MenuBarIconAnimator?, on statusItem: NSStatusItem) {
-        animator?.apply(snapshot.iconState, fill: snapshot.iconFill, animated: animated)
-        statusItem.button?.setAccessibilityLabel(snapshot.iconLabel)
-        statusItem.button?.toolTip = snapshot.iconLabel
+    /// Only the main actor assigns the template image, state label and tooltip through the animator.
+    @MainActor private static func setIcon(_ snapshot: MenuBarSnapshot, animated: Bool, animator: MenuBarIconAnimator?) {
+        animator?.update(snapshot.iconState, successfulCompletion: snapshot.iconSyncSucceeded, animated: animated)
     }
 
     /// Whether a status item click asks for the secondary menu: the right button, or the left

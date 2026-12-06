@@ -474,7 +474,7 @@ struct RecordingsListing: Equatable {
         didSet { if watchSummaries != oldValue { onWatchSummaryChange?(watchSummaries) } }
     }
     /// Pushed from the main actor whenever `watchSummaries` changes (the pattern of
-    /// `WeBeepAuthenticationController.onMenuBarSymbolChange`): the menu never asks this
+    /// `WeBeepAuthenticationController.onMenuBarIconChange`): the menu never asks this
     /// controller from an AppKit callback. Each push is the full dictionary of courses known *in
     /// this controller*; see `watchSummaries` for why the first one is not the whole picture
     /// unless it follows a read of the saved summaries.

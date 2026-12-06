@@ -95,7 +95,7 @@ import BeepbarCore
 
     /// Shows the requested preview; `false` without `--panel=`.
     static func start(_ authentication: WeBeepAuthenticationController) -> Bool {
-        guard let state = value("panel") else { return false }
+        guard let state = arguments.contains("--menubar-icon-states") ? "icons" : value("panel") else { return false }
         NSApp.appearance = NSAppearance(named: value("gallery-scheme") == "dark" ? .darkAqua : .aqua)
         let content: AnyView
         if state == "icons" {
@@ -187,20 +187,40 @@ private struct PreviewWall: View {
     }
 }
 
-/// Every «Tocco» state at its optical menu bar size and at 4×, with the same aspect ratio.
+/// Static vector comparisons at native size, 2× and 3×; never creates a real status item.
 private struct IconsPreview: View {
+    private let states: [MenuBarIconState] = [.idle, .syncing(progress: 0), .syncing(progress: nil),
+        .syncing(progress: 0.25), .syncing(progress: 0.5), .syncing(progress: 0.75),
+        .syncing(progress: 1), .cancelling, .needsYou, .retrying, .dimmed, .idle]
+
     var body: some View {
-        HStack(alignment: .top, spacing: 28) {
-            ForEach(MenuBarIconState.allCases, id: \.self) { state in
-                VStack(spacing: 10) {
-                    Image(nsImage: MenuBarIcon.image(for: state)).renderingMode(.template)
-                    Image(nsImage: MenuBarIcon.image(for: state)).renderingMode(.template).resizable().interpolation(.high).frame(width: MenuBarIcon.size.width * 4, height: MenuBarIcon.size.height * 4)
-                    Text(state.rawValue).font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(BeepbarStyle.Tokens.label.color)
+        VStack(spacing: 16) {
+            strip(dark: false)
+            strip(dark: true)
+        }.padding(16)
+    }
+
+    private func strip(dark: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ForEach(states.indices, id: \.self) { index in
+                let state = states[index]
+                VStack(spacing: 12) {
+                    ForEach([1, 2, 3], id: \.self) { scale in
+                        Image(nsImage: MenuBarIcon.image(for: state, fill: fill(state), pop: index == states.count - 1 ? 1.18 : 1))
+                            .renderingMode(.template).resizable()
+                            .frame(width: MenuBarIcon.size.width * CGFloat(scale), height: MenuBarIcon.size.height * CGFloat(scale))
+                    }
+                    Text(index == states.count - 1 ? tr("Completata · picco", "Done · pop peak") : state.accessibilityText).font(.system(size: 10)).frame(width: 100)
+                }.frame(width: 100)
             }
-        }
-        .padding(28)
+        }.foregroundStyle(dark ? Color.white : Color.black)
+            .padding(16).background(dark ? Color(white: 0.12) : Color(white: 0.95))
+    }
+
+    private func fill(_ state: MenuBarIconState) -> CGFloat {
+        if case .syncing(let p) = state { return CGFloat(p ?? 0.04) }
+        if state == .cancelling { return 0.5 }
+        return 0
     }
 }
 #endif

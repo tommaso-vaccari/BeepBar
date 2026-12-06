@@ -183,6 +183,13 @@ import BeepbarCore
             guard parts.count == 2, let content = window.contentView else { continue }
             let location = NSPoint(x: parts[0], y: content.bounds.height - parts[1])
             let before = (router.organizingCourseID, router.showsShortcuts, router.syncingCourseID, router.unsyncingCourseID)
+            window.makeKeyAndOrderFront(nil)
+            // Hover first (as a real pointer does) so hover-only controls exist when the click lands.
+            if let move = NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                window.sendEvent(move)
+            }
+            try? await Task.sleep(for: .milliseconds(300))
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 if let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
@@ -191,7 +198,7 @@ import BeepbarCore
             }
             try? await Task.sleep(for: .milliseconds(400))
             let after = (router.organizingCourseID, router.showsShortcuts, router.syncingCourseID, router.unsyncingCourseID)
-            fputs("shell-preview-click \(item) organize=\(after.0 != before.0) shortcuts=\(after.1 != before.1) other=\(after.2 != before.2 || after.3 != before.3)\n", stderr)
+            fputs("shell-preview-click \(item) windows=\(NSApp.windows.filter(\.isVisible).map { String(describing: type(of: $0)) + ":" + $0.title }) organize=\(after.0 != before.0) shortcuts=\(after.1 != before.1) other=\(after.2 != before.2 || after.3 != before.3)\n", stderr)
             router.showsShortcuts = false
             router.organizingCourseID = nil
         }

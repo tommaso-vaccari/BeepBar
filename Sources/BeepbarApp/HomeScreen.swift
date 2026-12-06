@@ -845,7 +845,8 @@ private struct HomeFileRow: View {
                 IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename")) { perform(.rename) }
                 IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash")) { perform(.trash) }
             }.padding(.leading, 20).padding(.trailing, 6)
-                .background(LinearGradient(colors: [.clear, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing))
+                .background(LinearGradient(colors: [.clear, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing)
+                    .allowsHitTesting(false)) // paint only: a click on the fade must reach the row
                 .opacity(hovering || selected || focused ? 1 : 0)
                 .offset(x: hovering || selected || focused ? 0 : 6)
                 .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: hovering || selected || focused)
@@ -858,6 +859,8 @@ private struct HomeFileRow: View {
         .focusable().focused($focused).focusEffectDisabled()
         .onKeyPress(.space) { perform(.preview); return .handled }
         .onKeyPress(.return) { perform(.rename); return .handled }
+        // Tab must not walk the focus out of a selected file to the sidebar's gear, where Return/Space opens Settings.
+        .onKeyPress(.tab) { selected || focused ? .handled : .ignored }
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: Text(tr("Anteprima", "Quick Look"))) { perform(.preview) }

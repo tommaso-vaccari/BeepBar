@@ -57,7 +57,7 @@ struct ComponentPanelCard<Content: View>: View {
             .background(LinearGradient(colors: [wash.0.color, wash.1.color], startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
             .background((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color, in: shape)
             .hairlineRing(cornerRadius: ComponentMetrics.card.radius)
-            .onHover { hovering = $0 }
+            .onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
     }
 }
 
@@ -83,7 +83,7 @@ struct ComponentPanelBanner: View {
                 .padding(.leading, 12).padding(.trailing, 10).frame(minHeight: ComponentMetrics.calm.height)
                 .background((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius))
-        }.buttonStyle(ComponentPressStyle(scale: 0.985)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.calm.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.985)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(ComponentMetrics.calm.radius)
             .accessibilityLabel("\(title), \(detail)").accessibilityHint(actionTitle)
     }
 }
@@ -111,7 +111,7 @@ struct ComponentCompactMark: View {
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .frame(width: PanelMetrics.compactMark.width, height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
-        }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.mark.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(ComponentMetrics.mark.radius)
             .help(label).accessibilityLabel(label)
     }
 }
@@ -135,7 +135,7 @@ struct ComponentFilesAction: View {
                 .padding(ComponentMetrics.ctaPadding).frame(height: ComponentMetrics.cta.height)
                 .background((hovering ? ComponentTokens.ctaHover : ComponentTokens.cta).color, in: RoundedRectangle(cornerRadius: ComponentMetrics.cta.radius))
                 .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
-        }.buttonStyle(ComponentPressStyle(scale: 0.97)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.cta.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(ComponentMetrics.cta.radius)
     }
 }
 
@@ -153,6 +153,6 @@ struct ComponentOpenAppButton: View {
             }.foregroundStyle(BeepbarStyle.Tokens.label.color)
                 .padding(PanelMetrics.openPadding).frame(height: PanelMetrics.open.height)
                 .background(hovering ? BeepbarStyle.Tokens.fill2.color : .clear, in: RoundedRectangle(cornerRadius: PanelMetrics.open.radius))
-        }.buttonStyle(ComponentPressStyle(scale: 0.97)).onHover { hovering = $0 }.componentFocus(PanelMetrics.open.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(PanelMetrics.open.radius)
     }
 }

@@ -207,7 +207,7 @@ struct MenuPanelCardView: View {
             actionRow
         }
         .scaleEffect(namePressed && !reduceMotion ? 0.985 : 1)
-        .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.3), value: namePressed)
+        .motionAnimation(namePressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: namePressed)
         .panelEntrance(delay: delay, duration: 0.34)
     }
 
@@ -236,7 +236,7 @@ struct MenuPanelCardView: View {
                 .frame(width: PanelMetrics.chevron.width, height: PanelMetrics.chevron.height)
                 .foregroundStyle(BeepbarStyle.Tokens.tertiary.color).accessibilityHidden(true)
                 .offset(x: rowHovered && !reduceMotion ? 2 : 0)
-                .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.25), value: rowHovered)
+                .motionAnimation(BeepbarStyle.Motion.hover(rowHovered), value: rowHovered)
         }
         .onHover { rowHovered = $0 }
         .frame(height: PanelMetrics.cardHead.height)
@@ -490,7 +490,7 @@ private struct PanelIconButton: View {
         .buttonStyle(ComponentPressStyle(scale: 0.88))
         .componentFocus(14)
         .onHover { hovering = $0 }
-        .animation(BeepbarStyle.Motion.hover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .help(label)
         .accessibilityLabel(label)
         .onAppear { withAnimation(glyph != .sync ? .spring(duration: 0.3, bounce: 0.3) : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45)) { shown = true } }

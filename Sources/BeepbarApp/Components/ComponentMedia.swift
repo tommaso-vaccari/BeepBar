@@ -62,7 +62,7 @@ struct ComponentPlayButton: View {
                 .background((ghost ? ComponentTokens.coverGhost : cover ? ComponentTokens.coverButton : hovering ? ComponentTokens.ctaHover : ComponentTokens.cta).color, in: RoundedRectangle(cornerRadius: cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius))
                 .overlay(Capsule().strokeBorder(ghost ? .white.opacity(0.3) : cover ? .clear : BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
         }
-        .buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
+        .buttonStyle(ComponentPressStyle(scale: cover ? 0.96 : 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(cover ? ComponentMetrics.coverButton.radius : ComponentMetrics.cta.radius)
     }
 }
 
@@ -93,7 +93,7 @@ struct ComponentVideoChip: View {
             // `.vchip.donechip.just`: `donepulse` (.42 s spring, 6 % at 40 %) when the lesson becomes done.
             .confirmationPulse(done, amount: 1.06)
             .motionAnimation(BeepbarStyle.Motion.control, value: done)
-            .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
+            .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
             .accessibilityAddTraits(done ? .isSelected : [])
     }
 }
@@ -144,7 +144,7 @@ struct ComponentMarkButton: View {
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .padding(undo ? ComponentMetrics.undoPadding : ComponentMetrics.markPadding).frame(height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
-        }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.mark.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(ComponentMetrics.mark.radius)
     }
 }
 
@@ -168,7 +168,7 @@ struct ComponentTileButton: View {
                 .frame(width: ComponentMetrics.footerIcon.width, height: ComponentMetrics.footerIcon.height)
                 .foregroundStyle((hovering ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
                 .background(hovering ? BeepbarStyle.Tokens.fill2.color : .clear, in: Circle())
-        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(16).help(label).accessibilityLabel(label)
+        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(16).help(label).accessibilityLabel(label)
     }
 }
 

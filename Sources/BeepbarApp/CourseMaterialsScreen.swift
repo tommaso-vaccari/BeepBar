@@ -379,13 +379,23 @@ struct CourseMaterialsContent: View {
         actions.select(file.id); samplePage = 0; samplePreview = file
     }
 
+    /// Live rename/trash handlers, or nil for the read-only preview fixture (#348).
+    private func liveActions(for file: CourseMaterialsFile) -> ComponentMaterialsLive? {
+        let live = source.mutate != nil && !source.isPreviewFixture
+        guard live else { return nil }
+        return ComponentMaterialsLive(rename: { perform(.rename, file) }, trash: { perform(.trash, file) },
+            renameEnabled: !source.busy && CourseMaterialsAction.rename.enabled(for: file, live: live),
+            trashEnabled: !source.busy && CourseMaterialsAction.trash.enabled(for: file, live: live))
+    }
+
     @ViewBuilder private func materialsRow(_ row: CourseMaterialsRow) -> some View {
         if let file = row.file {
             ComponentMaterialsRow(title: file.name, fileExtension: file.fileExtension, depth: row.depth,
                                   selected: actions.selection == file.id, fresh: file.state == .new, badge: file.badge,
                                   modified: fileText[file.id]?.date ?? "—", size: fileText[file.id]?.size ?? "", hueIndex: source.hueIndex,
                                   select: { actions.select(file.id); focused = true },
-                                  preview: { focused = true; perform(.preview, file) }, lazyMenuItems: { exampleMenu(file) }, mutationHelp: CourseMaterialsAction.wave5Help) {
+                                  preview: { focused = true; perform(.preview, file) }, lazyMenuItems: { exampleMenu(file) }, mutationHelp: CourseMaterialsAction.wave5Help,
+                                  live: liveActions(for: file)) {
                 if renaming?.id == file.id {
                     TextField(tr("Nuovo nome", "New name"), text: $newName)
                         .textFieldStyle(.plain).padding(.horizontal, 8).frame(height: 24)
@@ -405,9 +415,6 @@ struct CourseMaterialsContent: View {
                 } else { Text(file.name).modifier(RenameFlashMotion(trigger: flashName == file.name, wash: false)) }
             }
             .modifier(RenameFlashMotion(trigger: flashName == file.name))
-            .modifier(CourseMaterialsLiveActions(file: file, selected: actions.selection == file.id,
-                live: source.mutate != nil && !source.isPreviewFixture, busy: source.busy,
-                items: { exampleMenu(file) }, perform: { perform($0, file) }))
             .contentShape(Rectangle())
             .dropdownContextMenu { exampleMenu(file) }
             .accessibilityElement(children: .combine)
@@ -580,39 +587,6 @@ struct CourseMaterialsContent: View {
     }
     private static func size(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-}
-
-/// Supplies live hover targets over 3c's read-only component without changing the shared board
-/// fixture. The same dispatch policy is used by these buttons and the context menu (#348).
-private struct CourseMaterialsLiveActions: ViewModifier {
-    let file: CourseMaterialsFile
-    let selected: Bool
-    let live: Bool
-    let busy: Bool
-    let items: () -> [ComponentMenu.Item]
-    let perform: (CourseMaterialsAction) -> Void
-    @State private var hovering = false
-    @State private var menuOpen = false
-    func body(content: Content) -> some View {
-        content.onHover { hovering = $0 }.overlay(alignment: .trailing) {
-            if live && (hovering || selected || menuOpen) {
-                HStack(spacing: ComponentMaterialsMetrics.actionGap) {
-                    IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Preview (Space)")) { perform(.preview) }
-                    IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename")) { perform(.rename) }
-                        .disabled(busy || !CourseMaterialsAction.rename.enabled(for: file, live: live))
-                    IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash")) { perform(.trash) }
-                        .disabled(busy || !CourseMaterialsAction.trash.enabled(for: file, live: live))
-                    IconButton(systemImage: "ellipsis", label: tr("Altre azioni", "More actions")) { menuOpen.toggle() }
-                        .dropdownPresenting($menuOpen, items: items)
-                }
-                .padding(.leading, ComponentMaterialsMetrics.actionLeading)
-                .background(LinearGradient(colors: [ComponentTokens.clear.color,
-                    (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color],
-                    startPoint: .leading, endPoint: .trailing))
-                .padding(.trailing, ComponentMaterialsMetrics.actionRight)
-            }
-        }
     }
 }
 

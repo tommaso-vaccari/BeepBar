@@ -65,6 +65,14 @@ nonisolated enum ComponentMaterialsTapPolicy {
     }
 }
 
+/// Live handlers for the row's hover actions (rename and trash enablement come from the model).
+struct ComponentMaterialsLive {
+    var rename: () -> Void
+    var trash: () -> Void
+    var renameEnabled: Bool
+    var trashEnabled: Bool
+}
+
 /// A tree-table row with a name slot for the wave-5-disabled inline rename field.
 struct ComponentMaterialsRow<Name: View>: View {
     let title: String
@@ -85,6 +93,10 @@ struct ComponentMaterialsRow<Name: View>: View {
     /// Only resolve destinations when the popup is actually presented (#335 hang).
     var lazyMenuItems: (() -> [ComponentMenu.Item])? = nil
     var mutationHelp = ""
+    /// Live rename/trash handlers. `nil` keeps the read-only fixture buttons (disabled, with
+    /// `mutationHelp`). They live on the row itself so there is a single action overlay and a
+    /// single hover region (a second overlay used to draw over the date and lose the hover).
+    var live: ComponentMaterialsLive? = nil
     @ViewBuilder var name: Name
     @State private var hovering = false
     @State private var menuOpen = false
@@ -107,8 +119,10 @@ struct ComponentMaterialsRow<Name: View>: View {
             // than painting over it; a translucent hover gradient cannot hide date glyphs.
             Text(modified).frame(width: ComponentMaterialsMetrics.dateWidth, alignment: .trailing)
                 .opacity(showsActions ? 0 : 1).accessibilityHidden(showsActions)
+                .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
             Text(size).frame(width: ComponentMaterialsMetrics.sizeWidth, alignment: .trailing)
                 .opacity(showsActions ? 0 : 1).accessibilityHidden(showsActions)
+                .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
         }
         .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
         .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -123,15 +137,14 @@ struct ComponentMaterialsRow<Name: View>: View {
         // Selection is delivered independently of the double-click recognizer's timeout.
         .simultaneousGesture(TapGesture(count: 1).onEnded { handleTap(count: 1) })
         .simultaneousGesture(TapGesture(count: 2).onEnded { handleTap(count: 2) })
-        .onHover { hovering = $0 }
         .overlay(alignment: .trailing) {
             if showsActions, let preview {
                 HStack(spacing: ComponentMaterialsMetrics.actionGap) {
                     IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Preview (Space)"), action: preview)
-                    IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), action: {})
-                        .disabled(true).help(mutationHelp)
-                    IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: {})
-                        .disabled(true).help(mutationHelp)
+                    IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), action: live?.rename ?? {})
+                        .disabled(!(live?.renameEnabled ?? false)).help(live == nil ? mutationHelp : "")
+                    IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: live?.trash ?? {})
+                        .disabled(!(live?.trashEnabled ?? false)).help(live == nil ? mutationHelp : "")
                     IconButton(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), action: { menuOpen.toggle() })
                         .dropdownPresenting($menuOpen) { lazyMenuItems?() ?? menuItems }
                 }
@@ -142,6 +155,11 @@ struct ComponentMaterialsRow<Name: View>: View {
                 .transition(.opacity.combined(with: .offset(x: 6)))
             }
         }
+        // The hover is tracked AFTER the overlay: `.onHover` only covers the view it modifies, so
+        // placed before the overlay the trailing buttons were outside it and moving the pointer
+        // onto them ended the hover, removing the actions before they could be clicked.
+        .onHover { hovering = $0 }
+        .onAppear { if title.contains("Lecture 16"), CommandLine.arguments.contains("--tmp-hover") { hovering = true } } // TMPHOVER
         .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
     }
 

@@ -830,6 +830,9 @@ private struct HomeFileRow: View {
             if file.isNew { Pill(text: tr("Nuovo", "New"), style: .new) }
             Text(HomeFormat.when(file.when)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                // The actions replace the time instead of painting over it.
+                .opacity(hovering || selected || focused ? 0 : 1)
+                .motionAnimation(BeepbarStyle.Motion.hover, value: hovering || selected || focused)
         }
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
         .padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)

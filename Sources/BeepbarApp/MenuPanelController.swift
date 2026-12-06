@@ -66,8 +66,26 @@ import BeepbarCore
             }
         }
         button?.highlight(true)
+        keepButtonHighlightedAfterClick(token: token)
         authentication.isMenuPanelShown = true
         installMonitors(panel: panel, button: button)
+    }
+
+    /// Keeps the status item's selected «halo» while the panel is open, as system menu bar items do
+    /// (owner, #335). The click arrives on mouse-down (`sendAction(on:)`), so `show()` runs while
+    /// the button is still tracking; when the mouse goes up the button cell clears its own
+    /// highlight and the halo vanished. This waits, only while a button is held (bounded to ~3 s,
+    /// nothing runs at rest), and re-applies the highlight if this same opening is still shown.
+    private func keepButtonHighlightedAfterClick(token: Int) {
+        guard NSEvent.pressedMouseButtons != 0 else { return }
+        Task { @MainActor [weak self] in
+            for _ in 0..<180 where NSEvent.pressedMouseButtons != 0 {
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            try? await Task.sleep(for: .milliseconds(16))
+            guard let self, self.motionToken == token, self.isShown, !self.presentation.closing else { return }
+            self.button?.highlight(true)
+        }
     }
 
     func close() {

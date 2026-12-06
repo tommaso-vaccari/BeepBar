@@ -1,3 +1,4 @@
+import AppKit
 import BeepbarCore
 import SwiftUI
 
@@ -32,18 +33,40 @@ nonisolated enum ComponentTokens {
     static let ctaHover = ColorToken(light: BeepbarStyle.Tokens.field.light, dark: cta.dark)
 }
 
-/// CSS keyboard focus is an outset 3 pt ring, never a change to the control's layout.
+/// Whether the last input was the keyboard, i.e. CSS `:focus-visible`: a click or the sheet's initial
+/// focus never draws the ring, Tab and arrow navigation do. The monitor only records a flag (no state
+/// is touched from AppKit); the ring reads it when focus moves, which always follows the key event.
+final class KeyboardModality: @unchecked Sendable {
+    static let shared = KeyboardModality()
+    private let lock = NSLock()
+    private var keyboard = false
+    private var monitor: Any?
+    var isKeyboard: Bool { lock.lock(); defer { lock.unlock() }; return keyboard }
+    @MainActor func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [self] event in
+            lock.lock(); keyboard = event.type == .keyDown; lock.unlock()
+            return event
+        }
+    }
+}
+
+/// CSS keyboard focus is an outset 3 pt ring, never a change to the control's layout. The system's own
+/// focus ring is switched off: the mockup has no native blue outline, only this one, and only for the keyboard.
 private struct ComponentFocus: ViewModifier {
     let radius: CGFloat
     @FocusState private var focused: Bool
+    @State private var visible = false
     func body(content: Content) -> some View {
-        content.focused($focused).overlay {
-            if focused {
+        content.focusEffectDisabled().focused($focused).overlay {
+            if focused && visible {
                 RoundedRectangle(cornerRadius: radius + ComponentMetrics.focusInset)
                     .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: ComponentMetrics.focusWidth)
                     .padding(-ComponentMetrics.focusInset).allowsHitTesting(false)
             }
         }
+        .onAppear { KeyboardModality.shared.start() }
+        .onChange(of: focused) { _, now in visible = now && KeyboardModality.shared.isKeyboard }
     }
 }
 

@@ -342,6 +342,16 @@ struct BeepbarShellView: View {
             }
             // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
             if case .lecture(let route) = shownPage {
+                // Previous / next lesson of the course (same action as the Lesson menu's, ⌥⌘→ for next).
+                let model = recordings.lectureModel(for: route)
+                ShellCap {
+                    ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Lezione precedente", "Previous lesson"), iconSize: 11, iconWeight: .semibold) {
+                        if let previous = model.previous, route.owner == recordings.manualLessonOwner { openLecture(previous, route.courseID) }
+                    }.disabled(model.previous == nil)
+                    ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Lezione successiva", "Next lesson"), iconSize: 11, iconWeight: .semibold) {
+                        if let next = model.next, route.owner == recordings.manualLessonOwner { openLecture(next, route.courseID) }
+                    }.disabled(model.next == nil)
+                }
                 ShellCap {
                     ToolbarButton(systemImage: "globe", accessibilityLabel: tr("Apri nel browser", "Open in Browser")) { recordings.openInBrowser(route.recording) }
                     ToolbarButton(systemImage: "link", accessibilityLabel: tr("Copia il link", "Copy Link")) { recordings.copyLink(route.recording) }

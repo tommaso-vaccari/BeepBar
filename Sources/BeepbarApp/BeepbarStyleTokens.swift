@@ -590,5 +590,7 @@ struct LessonCompletionFrame: ViewModifier {
             .scaleEffect(closed && !reduceMotion ? 0.96 : 1)
             .clipped()
             .allowsHitTesting(!completing)
+            // Undo before the removal re-opens the row (it is not inside a `withAnimation`).
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.32), value: closed)
     }
 }

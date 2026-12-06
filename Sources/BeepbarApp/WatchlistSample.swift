@@ -87,6 +87,18 @@ struct WatchlistSampleScreen: View {
                               initialCourse: sample.opensAddSheet ? 101 : nil) { _, _, _ in .success(()) }
             }
             .task { if sample.opensAddSheet { addingLesson = true } }
+            // Harness only: `--auto-done=<id,id>` ticks lessons 1.5 s after opening, `--auto-undo` unticks them 4 s later
+            // (for screenshots of the strike-and-close and of Undo without driving the UI).
+            .task {
+                guard let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--auto-done=") }) else { return }
+                let ids = arg.dropFirst("--auto-done=".count).split(separator: ",").map(String.init)
+                try? await Task.sleep(for: .seconds(1.5))
+                for id in ids { done.insert(id) }
+                guard CommandLine.arguments.contains("--auto-undo") else { return }
+                let wait = CommandLine.arguments.first(where: { $0.hasPrefix("--undo-after=") }).flatMap { Double($0.dropFirst(13)) } ?? 4
+                try? await Task.sleep(for: .seconds(wait))
+                for id in ids { done.remove(id) }
+            }
     }
 }
 

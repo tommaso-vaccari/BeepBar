@@ -149,7 +149,10 @@ struct ComponentMaterialsRow<Name: View>: View {
                         .dropdownPresenting($menuOpen) { lazyMenuItems?() ?? menuItems }
                 }
                 .padding(.leading, ComponentMaterialsMetrics.actionLeading)
-                .background(LinearGradient(colors: [ComponentTokens.clear.color, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing))
+                .background(LinearGradient(colors: [ComponentTokens.clear.color, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing)
+                    // The fade is only paint: as a hit target it swallowed clicks on the date/size area of a hovered
+                    // row, so they neither selected nor opened the file. Only the buttons take clicks.
+                    .allowsHitTesting(false))
                 .padding(.trailing, ComponentMaterialsMetrics.actionRight)
                 // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
                 .transition(.opacity.combined(with: .offset(x: 6)))

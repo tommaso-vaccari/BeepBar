@@ -389,7 +389,12 @@ enum RecordingPlayerError: Error {
         for effect in effects {
             switch effect {
             case .attachInline: attachInlineVideo()
-            case .exitFullscreen: if let window, window.styleMask.contains(.fullScreen) { toggleFullScreen(window) }
+            case .exitFullscreen:
+                if let window, window.styleMask.contains(.fullScreen) { toggleFullScreen(window) }
+                // Not in a Space (the harness's windowed simulation, or the Space already left): no
+                // `windowDidExitFullScreen` is coming, so finish the transition now or the video
+                // would stay on the native window forever (#13).
+                else { showNativeFullscreenControls(); sessionEvent(.fullscreenExited) }
             case .vetoClose, .stopPlayback: break
             }
         }
@@ -399,6 +404,10 @@ enum RecordingPlayerError: Error {
     func attachInlineVideo() {
         guard prefersInlinePlayback, session.host == .inline, let host = inlineHost, let view = playerView else { return }
         if view.superview !== host {
+            // Whatever way the video comes home (exit, close, PiP restore), the fullscreen chrome
+            // stays behind: it is a subview of this very view and would otherwise be drawn, scaled,
+            // inside the page's box (#13).
+            showNativeFullscreenControls()
             window?.contentView = nil
             view.removeFromSuperview()
             // Pinned with constraints, not a frame: the host is still 0 x 0 on the first SwiftUI
@@ -414,6 +423,9 @@ enum RecordingPlayerError: Error {
         if view.responds(to: NSSelectorFromString("setControlsStyle:")) { view.setValue(0, forKey: "controlsStyle") }
         window?.orderOut(nil)
         host.connect(to: self)
+        // A view coming back from a fullscreen window keeps its old, scaled layer geometry until
+        // it is laid out in its new parent; without this the surface stayed black (#13).
+        view.needsLayout = true
         zoomGeometryChanged()
     }
 

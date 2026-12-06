@@ -253,8 +253,9 @@ struct BeepbarShellView: View {
             LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
                           open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
                           video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
-                          materials: { if let source { CourseMaterialsContent(source: source, router: router).id(source.identity) } },
+                          materials: { if let source { CourseMaterialsContent(source: source, router: router, embedded: true).id(source.identity) } },
                           showsMaterials: showsMaterials)
+                .task(id: "\(route.hashValue)-\(recordings.access == .ready)") { recordings.ensureLectureScope(route) }
         }
     }
 

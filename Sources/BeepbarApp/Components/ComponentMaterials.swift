@@ -303,22 +303,19 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
                         EmptyView()
                     }
                 }
-                // Quick Look and the toast outlive their state for their exit (`ql-out`, `toast-out`):
-                // each has one slot that keeps the last content while it plays.
+                // Quick Look holds its exit frame; ComponentToast owns its own timeout and exit.
                 let quickLook = presented.first { $0.kind == .quickLook }
                 HeldPresence(isPresented: quickLook != nil, exitDuration: 0.16) {
                     if let quickLook { quickLook.content(proxy.size).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 } held: { view, shown in view.modifier(QuickLookMotion(shown: shown)) }
                 let trash = presented.first { $0.kind == .trash }
-                HeldPresence(isPresented: trash != nil, exitDuration: OverlayToast.exitDuration) {
-                    if let trash {
-                        trash.content(proxy.size)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, ComponentMetrics.header.horizontal)
-                            .padding(.bottom, Self.trashBottomInset)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    }
-                } held: { view, shown in view.toastMotion(isShown: shown) }
+                if let trash {
+                    trash.content(proxy.size)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, ComponentMetrics.header.horizontal)
+                        .padding(.bottom, Self.trashBottomInset)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
             }
         }
     }

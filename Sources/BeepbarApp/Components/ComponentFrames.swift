@@ -222,3 +222,46 @@ struct ComponentNextCard: View {
         }.buttonStyle(ComponentPressStyle()).componentFocus(14)
     }
 }
+
+/// A toast owns only its presentation lifetime, never the action's Undo record (#335).
+/// Hover consumes no remaining time; replacement gets fresh state through the owner's `.id`.
+struct ComponentToast<Content: View>: View {
+    @ViewBuilder var content: (_ dismiss: @escaping () -> Void) -> Content
+    @State private var mounted = true
+    @State private var shown = true
+    @State private var hovering = false
+    @State private var remaining: Duration = .seconds(6)
+    @State private var started: ContinuousClock.Instant?
+
+    var body: some View {
+        ZStack {
+            if mounted {
+                content({ mounted = false })
+                    .toastMotion(isShown: shown)
+                    .allowsHitTesting(shown)
+                    .onHover { inside in
+                        guard shown, hovering != inside else { return }
+                        if inside, let started {
+                            remaining = max(.zero, remaining - started.duration(to: .now))
+                        }
+                        started = nil
+                        hovering = inside
+                    }
+            }
+        }
+        .task(id: mounted && !hovering) {
+            guard mounted, shown, !hovering else { return }
+            started = .now
+            do {
+                try await Task.sleep(for: remaining)
+                try Task.checkCancellation()
+                started = nil
+                shown = false
+                // Keep the glass mounted for `.toast.out` before removing presentation only.
+                try await Task.sleep(for: .seconds(OverlayToast.exitDuration))
+                try Task.checkCancellation()
+                mounted = false
+            } catch { /* Hover or removal cancels the one-shot wait. */ }
+        }
+    }
+}

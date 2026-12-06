@@ -401,9 +401,15 @@ enum RecordingPlayerError: Error {
         if view.superview !== host {
             window?.contentView = nil
             view.removeFromSuperview()
-            view.frame = host.bounds
-            view.autoresizingMask = [.width, .height]
+            // Pinned with constraints, not a frame: the host is still 0 x 0 on the first SwiftUI
+            // pass, and a zero frame plus autoresizing never recovers (AVKit's content view stayed
+            // 0 x 0 and the video was invisible under the controls). Removing the view from the
+            // host drops these constraints; `presentNativeVideo` restores the frame-based layout.
+            view.translatesAutoresizingMaskIntoConstraints = false
             host.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: host.leadingAnchor), view.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                view.topAnchor.constraint(equalTo: host.topAnchor), view.bottomAnchor.constraint(equalTo: host.bottomAnchor)])
         }
         if view.responds(to: NSSelectorFromString("setControlsStyle:")) { view.setValue(0, forKey: "controlsStyle") }
         window?.orderOut(nil)
@@ -417,6 +423,7 @@ enum RecordingPlayerError: Error {
         sessionEvent(keepingNativeControls ? .showNativeControls : .enterFullscreen)
         guard let view = playerView, let window else { return }
         view.removeFromSuperview()
+        view.translatesAutoresizingMaskIntoConstraints = true
         view.frame = NSRect(origin: .zero, size: window.contentLayoutRect.size)
         view.autoresizingMask = [.width, .height]
         window.contentView = view

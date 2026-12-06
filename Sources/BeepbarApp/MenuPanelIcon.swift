@@ -17,11 +17,19 @@ import AppKit
 /// item, from AppKit's own call. Created here, outside any actor, the handler has no isolation
 /// to verify, so AppKit never enters main-actor code through it (issues #30, #31).
 enum MenuBarIcon {
-    /// The status item's glyph size in points (`.mbt .ic`: 18 px).
-    nonisolated static let size = NSSize(width: 18, height: 18)
-    /// The menu bar glyph's stroke width on the 24-unit grid (`stroke-width="1.8"` on the
-    /// prototype's `.mbt .ic`; the board's big previews use 1.7).
-    nonisolated static let strokeWidth: CGFloat = 1.8
+    /// Fill the actual status bar height with 1 pt of clear space above and below the ink
+    /// (#335). Fit the stroked cap, not its padded 24-unit SVG viewBox; keep its aspect ratio.
+    nonisolated static let size: NSSize = {
+        let height = NSStatusBar.system.thickness
+        let scale = inkHeight / (13 + strokeWidth)
+        return NSSize(width: ceil((19 + strokeWidth) * scale + 2), height: height)
+    }()
+    /// The cap's ink height: the tallest neighbouring outline icons measured in the owner's
+    /// menu bar are 16–17 pt; the owner chose 13.3 after trying 10.5, 17 and 15 (#335).
+    nonisolated static let inkHeight: CGFloat = 13.3
+    /// A ~2.2 pt optical stroke in a 22 pt bar, matching neighbouring outline icons without
+    /// letting a larger canvas turn the prototype's stroke into an overly heavy glyph.
+    nonisolated static let strokeWidth: CGFloat = 1.6
     /// Cap opacity while syncing (`.mbt.syncing .tocw > .ic{opacity:.3}`) and while offline or
     /// paused (`.mbt.dim .ic{opacity:.45}`).
     nonisolated static let syncingCapAlpha: CGFloat = 0.3
@@ -55,13 +63,17 @@ enum MenuBarIcon {
         return image
     }
 
-    /// Draws `state` into `rect` (24-unit grid scaled to fit, y down as in the SVG).
+    /// Draws the board's cap at optical menu bar size, y down as in the SVG. State marks
+    /// stay inside the same canvas, including their round stroke caps; no state is rescaled by
+    /// AppKit independently, so the fill, dimming and completion pulse keep the same size.
     nonisolated static func draw(_ state: MenuBarIconState, in rect: NSRect, capAlpha: CGFloat? = nil, fill: Double = 1) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         defer { context.restoreGState() }
-        let scale = min(rect.width, rect.height) / 24
-        context.translateBy(x: rect.minX, y: rect.minY)
+        let scale = min((rect.width - 2) / (19 + strokeWidth), min(rect.height - 2, inkHeight * rect.height / size.height) / (13 + strokeWidth))
+        // Stroked bounds: x 1.7…22.3, y 4.2…18.8. The 13-unit cap height plus its
+        // stroke fills the bar minus 2 pt. All state marks (including the halo) fit here too.
+        context.translateBy(x: rect.midX - 12 * scale, y: rect.midY - 11.5 * scale)
         context.scaleBy(x: scale, y: scale)
         let alpha = capAlpha ?? CGFloat(restingCapAlpha(for: state))
         NSColor.black.withAlphaComponent(alpha).set()
@@ -78,11 +90,12 @@ enum MenuBarIcon {
         NSColor.black.set()
         for path in markPaths(state) { stroke(path) }
         if state == .attention {
-            // `.tb-dot`: 6 px dot with a 1.5 px halo, in 24-unit terms r 3.2 and 2 (px / .75).
+            // Keep the entire halo within the cap's stroked bounds. Its upper-right position
+            // still reads as a badge without forcing every state to shrink to accommodate it.
             context.setBlendMode(.clear)
-            NSBezierPath(ovalIn: NSRect(x: 20 - 5.2, y: 4 - 5.2, width: 10.4, height: 10.4)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 18.5 - 3.6, y: 7.8 - 3.6, width: 7.2, height: 7.2)).fill()
             context.setBlendMode(.normal)
-            NSBezierPath(ovalIn: NSRect(x: 20 - 3.2, y: 4 - 3.2, width: 6.4, height: 6.4)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 18.5 - 2.6, y: 7.8 - 2.6, width: 5.2, height: 5.2)).fill()
         }
     }
 
@@ -114,18 +127,19 @@ enum MenuBarIcon {
         return [board, crown, tassel]
     }
 
-    /// The stroked marks: the offline slash `M3 2.5 21.5 21`, the pause bars `M19 1.5v5M22 1.5v5`.
+    /// The board's slash and pause bars, inset into the optical canvas so their strokes
+    /// remain whole at the new size. The cap itself keeps the literal board paths.
     nonisolated static func markPaths(_ state: MenuBarIconState) -> [NSBezierPath] {
         switch state {
         case .offline:
             let slash = NSBezierPath()
-            slash.move(to: NSPoint(x: 3, y: 2.5))
-            slash.line(to: NSPoint(x: 21.5, y: 21))
+            slash.move(to: NSPoint(x: 3, y: 5))
+            slash.line(to: NSPoint(x: 21.5, y: 18))
             return [slash]
         case .paused:
             let bars = NSBezierPath()
-            bars.move(to: NSPoint(x: 19, y: 1.5)); bars.line(to: NSPoint(x: 19, y: 6.5))
-            bars.move(to: NSPoint(x: 22, y: 1.5)); bars.line(to: NSPoint(x: 22, y: 6.5))
+            bars.move(to: NSPoint(x: 19, y: 5)); bars.line(to: NSPoint(x: 19, y: 9.5))
+            bars.move(to: NSPoint(x: 21.5, y: 5)); bars.line(to: NSPoint(x: 21.5, y: 9.5))
             return [bars]
         case .idle, .syncing, .attention:
             return []
@@ -165,7 +179,7 @@ final class MenuBarIconAnimator {
     private var cache: [Int: NSImage] = [:]
 
     private static let fillDuration = 0.32, alphaDuration = 0.3, pulseDuration = 0.5
-    /// 52 steps over the fill's 13 units: a quarter unit, under half a device pixel at 2×.
+    /// 52 steps over the fill's 13 units: a quarter unit, under one device pixel at 2×.
     private static let fillSteps = 52.0
     private static let alphaSteps = 20.0
 

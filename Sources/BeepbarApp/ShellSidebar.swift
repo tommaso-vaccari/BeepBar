@@ -113,6 +113,7 @@ struct ShellSidebar: View {
     /// Whether the rows hold the keyboard focus: set by a click on a row and by Tab, so the arrow
     /// keys move the selection afterwards, as in the system list this panel replaced.
     @FocusState private var rowsFocused: Bool
+    @State private var watchlistProgressRevision = 0
     private struct NavigationInputs: Equatable {
         let groups: ShellLiveState.GroupInputs
         let query: String
@@ -224,8 +225,14 @@ struct ShellSidebar: View {
         }
         // `.side` starts 8 pt from the window's top and the rows below its traffic-light strip
         // (`.lights`), so they begin `ShellMetrics.sidebarContentTop` (44 pt) from the window's
-        // top, inside the toolbar band, not below it.
+        // top, inside the toolbar band, not below it. A content margin only offsets the rows at rest:
+        // scrolling slid them up under the traffic lights. The mask clips the drawing at that line
+        // and the indicator's margin starts it there, as the mockup's `.scroll` (a flex child below
+        // `.lights`) clips at its own top edge. A padding on the ScrollView instead stopped the
+        // LazyVStack from realising its rows.
         .contentMargins(.top, ShellMetrics.sidebarContentTop, for: .scrollContent)
+        .contentMargins(.top, ShellMetrics.sidebarContentTop, for: .scrollIndicators)
+        .mask(alignment: .bottom) { Rectangle().padding(.top, ShellMetrics.sidebarContentTop) }
         .ignoresSafeArea(.container, edges: .top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             AccountFooter(authentication: authentication, recordings: recordings, router: router, openSettings: openSettings, requestSignOut: requestSignOut)
@@ -238,6 +245,7 @@ struct ShellSidebar: View {
         .toolbar(removing: .sidebarToggle)
         .background { ShellSidebarPanel() }
         .navigationSplitViewColumnWidth(min: Self.columnWidth, ideal: Self.columnWidth, max: 320)
+        .onReceive(recordings.watchProgress.$entries) { _ in watchlistProgressRevision &+= 1 }
         .onAppear { if showsRecordings { authentication.seedWatchSummariesIfNeeded() } }
         .onChange(of: showsRecordings) { _, on in if on { authentication.seedWatchSummariesIfNeeded() } }
     }
@@ -247,6 +255,7 @@ struct ShellSidebar: View {
     private func counts(for page: ShellPage) -> SidebarPageRow.Counts {
         switch page {
         case .watchlist:
+            let _ = watchlistProgressRevision
             #if DEBUG
             if ShellPreview.isRunning { return .init(plain: WatchlistSample.lessons().count) }
             #endif

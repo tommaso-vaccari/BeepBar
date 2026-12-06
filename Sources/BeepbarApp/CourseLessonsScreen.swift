@@ -58,6 +58,8 @@ struct CourseLessonsScreen<Materials: View>: View {
     /// Lessons whose state changed during this visit: «Da fare» keeps them so a row does not
     /// vanish under the pointer the moment it is ticked.
     @State private var pinned: Set<String> = []
+    @State private var coverConfirmation = 0
+    @State private var completionOrder: [String: Int] = [:]
     @State private var addingLesson = false
     @State private var addingOwner: Int?
     @State private var deleting: RecmanRecording?
@@ -215,7 +217,7 @@ struct CourseLessonsScreen<Materials: View>: View {
                     ComponentPlayButton(title: tr("Accedi con Polimi per riprodurre", "Sign in with Polimi to play"), hueIndex: hue, variant: .cover, loginRequired: true) { recordings.signIn() }
                 }
                 if let latest = model.markTarget {
-                    ComponentPlayButton(title: tr("In aula", "In class"), hueIndex: hue, variant: .coverGlass) { mark([latest.id], source) }
+                    ComponentPlayButton(title: tr("In aula", "In class"), hueIndex: hue, variant: .coverGlass, confirmation: coverConfirmation) { mark([latest.id], source); coverConfirmation += 1 }
                         .disabled(!latest.canEdit)
                         .help(tr("Seguita in aula: segna «\(latest.title)» come fatta", "Attended in class: mark “\(latest.title)” as done"))
                 }
@@ -267,7 +269,24 @@ struct CourseLessonsScreen<Materials: View>: View {
         if let problem = snapshot.openingProblem { RecordingsBanner(text: problem, systemImage: "play.slash") }
     }
 
-    @ViewBuilder private func content(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
+    /// Never replace known lessons during refresh, or mistake a filtered empty list for loading.
+    private func showsLoadingSkeleton(_ snapshot: CourseLessonsSnapshot) -> Bool {
+        snapshot.plan.fullState == .loading
+            || (snapshot.isLoading && snapshot.lessons.isEmpty && snapshot.listingProblem == nil)
+    }
+
+    private func content(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
+        ZStack {
+            if showsLoadingSkeleton(snapshot) {
+                CourseListSkeleton(kind: .lessons).transition(.opacity)
+            } else {
+                loadedContent(model, snapshot, source).transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.28), value: showsLoadingSkeleton(snapshot))
+    }
+
+    @ViewBuilder private func loadedContent(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
         if let full = snapshot.plan.fullState {
             CourseArchiveState(part: full, name: name, query: query, recordings: recordings)
         } else {
@@ -316,7 +335,7 @@ struct CourseLessonsScreen<Materials: View>: View {
                                         ComponentMenu.Item(id: "oldest", title: tr("Meno recenti prima", "Oldest first"), checked: current == .oldestFirst, action: { sort = .oldestFirst })]
                             }
                         ForEach(week.rows) { row in
-                            CourseLessonRow(model: row, isSelected: selection.contains(row.id),
+                            CourseLessonRow(model: row, isSelected: selection.contains(row.id), completionOrder: completionOrder[row.id] ?? 0,
                                             play: { play(row.id, source) },
                                             toggleDone: { toggle(row, source) },
                                             toggleWatchlist: { source.toggleWatchlist(row.id) })
@@ -330,7 +349,7 @@ struct CourseLessonsScreen<Materials: View>: View {
                                         if item == .deleteLesson { deleting = source.recording(row.id) } else { source.perform(item, row.id) }
                                     })
                                     if sampleSource == nil, openLecture != nil {
-                                        items.insert(RecordingMenuItems.playInWindow(enabled: row.playEnabled) { source.play(row.id) }, at: 0)
+                                        items.insert(RecordingMenuItems.playInWindow(enabled: row.playEnabled) { if let recording = source.recording(row.id) { recordings.playInSeparateWindow(recording) } }, at: 0)
                                     }
                                     return items
                                 }
@@ -415,6 +434,7 @@ struct CourseLessonsScreen<Materials: View>: View {
     }
 
     private func mark(_ ids: [String], _ source: CourseLessonsSource) {
+        completionOrder = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($0.element, min($0.offset, 5)) })
         for id in ids {
             pinned.insert(id)
             source.setDone(id, true)

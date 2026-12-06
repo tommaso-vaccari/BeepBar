@@ -73,6 +73,8 @@ struct ShellAddWebexLessonSheet: View {
 struct WatchlistActions {
     var play: (String) -> Void = { _ in }
     var toggleDone: (String, Bool) -> Void = { _, _ in }
+    /// Capture the exact prior progress before the tick; the live owner rejects another account.
+    var captureDoneUndo: (String) -> (@MainActor () async -> Bool)? = { _ in nil }
     /// The bookmark button: take the lesson off the Watchlist (or, for a linked lesson, ask to delete it).
     var remove: (String) -> Void = { _ in }
     /// The right-click menu's content for a lesson.
@@ -95,6 +97,14 @@ struct WatchlistPane: View {
     var sort: WatchlistSort = .default
     var setSort: (WatchlistSort) -> Void = { _ in }
     var toggleGroup: (WatchlistGroup) -> Void = { _ in }
+    @StateObject private var lessonPresentation = LessonCompletionPresentation<WatchlistLesson>()
+    @State private var undoDone: (@MainActor () async -> Bool)?
+    @State private var undoID = UUID()
+    @State private var undoTitle: String?
+    @State private var undoLessonID: String?
+    @State private var showsUndo = false
+    @State private var undoFailed = false
+    @State private var undoing = false
     @State private var selection: String?
     @FocusState private var listFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -122,15 +132,35 @@ struct WatchlistPane: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.pane.radius))
+        .onChange(of: model, initial: true) { _, value in
+            let rows = value.rows
+            lessonPresentation.update(rows, completed: Set(rows.filter(\.isDone).map(\.id)), reduceMotion: reduceMotion,
+                                      group: { WatchlistGroup.of($0).key })
+        }
+        .onDisappear { lessonPresentation.cancel() }
+        .overlay(alignment: .bottom) {
+            if showsUndo, let fallbackTitle = undoTitle {
+                let title = model.rowModels[undoLessonID ?? ""]?.title ?? fallbackTitle
+                UndoBanner(text: undoFailed
+                    ? tr("Impossibile annullare: la lezione resta segnata come fatta", "Couldn't undo: the lesson stays marked as done")
+                    : tr("\(title) segnata come fatta", "\(title) marked as done")) { undoCompletion() }
+                    .id(undoID).padding(ComponentMetrics.contentGap)
+            }
+        }
+        .background {
+            if undoDone != nil {
+                Button("") { undoCompletion() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
+            }
+        }
         // A row that left the list (removed, or filtered out by the search) must not stay selected:
         // Return could otherwise act on a row nobody sees.
-        .onChange(of: model.rows.map(\.id)) { _, ids in
+        .onChange(of: model.visibleIDs) { _, ids in
             if let selection, !ids.contains(selection) { self.selection = nil }
         }
     }
 
     @ViewBuilder private var content: some View {
-        switch model.empty {
+        switch lessonPresentation.entries.isEmpty && model.empty == nil ? WatchlistEmpty.nothingSaved : model.empty {
         case .nothingSaved?:
             PagePlaceholder {
                 Label(tr("La watchlist è vuota", "Your watchlist is empty"), systemImage: "bookmark")
@@ -144,20 +174,28 @@ struct WatchlistPane: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(model.sections) { section in
-                            groupHeader(section)
-                            ForEach(section.rows) { lesson in
-                                LessonRow(model: model.rowModels[lesson.id] ?? lesson.rowModel, isSelected: selection == lesson.id, isInWatchlist: true,
-                                          playInRow: true, playEnabled: canPlay && !lesson.unavailable,
-                                          play: { actions.play(lesson.id) },
-                                          toggleDone: { actions.toggleDone(lesson.id, !lesson.isDone) },
-                                          toggleWatchlist: { actions.remove(lesson.id) })
-                                    .id(lesson.id)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture(count: 2) { actions.play(lesson.id) }
-                                    .onTapGesture { selection = lesson.id; listFocused = true }
-                                    .dropdownContextMenu { actions.menu(lesson.id) }
-                                    .transition(.rowOut)
+                        ForEach(WatchlistGroup.allCases, id: \.self) { group in
+                            if let entries = lessonPresentation.groups[group.key], !entries.isEmpty {
+                                groupHeader(WatchlistSection(group: group, rows: [], count: entries.count, isCollapsed: false))
+                                ForEach(entries) { entry in
+                                    let lesson = entry.row
+                                    let visual = lesson.rowModel.completionVisual(entry.completing)
+                                    LessonRow(model: visual, isSelected: selection == lesson.id, isInWatchlist: true,
+                                              isCompleting: entry.completing, completionOrder: entry.order,
+                                              playInRow: true, playEnabled: canPlay && !lesson.unavailable,
+                                              play: { actions.play(lesson.id) },
+                                              toggleDone: { markDone(lesson) },
+                                              toggleWatchlist: { actions.remove(lesson.id) })
+                                        .id(lesson.id)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture(count: 2) { actions.play(lesson.id) }
+                                        .onTapGesture { selection = lesson.id; listFocused = true }
+                                        .dropdownContextMenu { actions.menu(lesson.id) }
+                                        .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
+                                        .transition(.rowOut)
+                                }
+                            } else if let section = model.sections.first(where: { $0.group == group }), section.isCollapsed {
+                                groupHeader(section)
                             }
                         }
                     }
@@ -170,7 +208,7 @@ struct WatchlistPane: View {
                 .onKeyPress(.downArrow) { moveSelection(.down, proxy) }
                 .onKeyPress(.upArrow) { moveSelection(.up, proxy) }
                 .onKeyPress(.return) {
-                    guard let id = WatchlistKeyboard.playTarget(selection, in: model.rows) else { return .ignored }
+                    guard let id = WatchlistKeyboard.playTarget(selection, in: lessonPresentation.activeRows) else { return .ignored }
                     actions.play(id)
                     return .handled
                 }
@@ -178,8 +216,32 @@ struct WatchlistPane: View {
         }
     }
 
+    private func markDone(_ lesson: WatchlistLesson) {
+        let captured = actions.captureDoneUndo(lesson.id)
+        undoDone = captured ?? { actions.toggleDone(lesson.id, false); return true }
+        undoTitle = lesson.title
+        undoLessonID = lesson.id
+        undoFailed = false
+        showsUndo = true
+        undoID = UUID()
+        actions.toggleDone(lesson.id, true)
+    }
+
+    private func undoCompletion() {
+        guard let action = undoDone, !undoing else { return }
+        let id = undoID
+        undoing = true
+        Task { @MainActor in
+            let restored = await action()
+            guard id == undoID else { undoing = false; return }
+            undoing = false
+            if restored { showsUndo = false; undoDone = nil }
+            else { undoFailed = true; showsUndo = true }
+        }
+    }
+
     private func moveSelection(_ step: WatchlistKeyboard.Step, _ proxy: ScrollViewProxy) -> KeyPress.Result {
-        guard let next = WatchlistKeyboard.move(selection, step, in: model.rows.map(\.id)) else { return .ignored }
+        guard let next = WatchlistKeyboard.move(selection, step, in: lessonPresentation.activeIDs) else { return .ignored }
         selection = next
         proxy.scrollTo(next)
         return .handled
@@ -430,6 +492,16 @@ private struct WatchlistLiveScreen: View {
                 else { recordings.play(bookmark.recording) }
             },
             toggleDone: { id, done in if let bookmark = byID[id] { recordings.setDone(bookmark.recording, done) } },
+            captureDoneUndo: { id in
+                guard let bookmark = byID[id], let owner = recordings.manualLessonOwner else { return nil }
+                let recording = bookmark.recording
+                let prior = recordings.committedEntry(of: recording)
+                let site = authentication.selectedSite.id
+                return {
+                    guard recordings.manualLessonOwner == owner, authentication.selectedSite.id == site else { return false }
+                    return await recordings.restoreDone(recording, to: prior)
+                }
+            },
             remove: { id in if let bookmark = byID[id] { perform(.removeFromWatchlist, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: true) } },
             menu: { id in
                 guard let bookmark = byID[id] else { return [] }
@@ -440,7 +512,7 @@ private struct WatchlistLiveScreen: View {
                                                                 canToggleLinkedBookmark: toggleableLinkedIDs.contains(bookmark.recording.id)),
                     perform: { perform($0, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: false) })
                 if openLecture != nil {
-                    items.insert(RecordingMenuItems.playInWindow(enabled: canPlay) { recordings.play(bookmark.recording) }, at: 0)
+                    items.insert(RecordingMenuItems.playInWindow(enabled: canPlay) { recordings.playInSeparateWindow(bookmark.recording) }, at: 0)
                 }
                 return items
             })

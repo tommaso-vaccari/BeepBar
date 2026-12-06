@@ -925,6 +925,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     /// A snapshot only; views never query the filesystem or database while drawing (#348).
     @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:]
+    /// The active read, distinct from a missing cache entry or a completed empty listing.
+    @Published private(set) var courseMaterialsLoadingCourseID: Int64?
     @Published private(set) var courseMaterialsIdentity = UUID()
     @Published private(set) var courseMaterialsProblem: CourseMaterialsFailure?
     @Published private(set) var courseMaterialsBusy = false
@@ -1338,6 +1340,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // menu panel harness sets its own five on top of this.
         courses = ShellPreview.courses.filter { $0.id != 105 }
         enabledCourseIDs = Set(courses.prefix(4).map(\.id))
+        // `--many-courses=N` (harness only): N extra synced courses, so the sidebar's list
+        // overflows and its scrolling can be captured.
+        if let extra = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--many-courses=") }).flatMap({ Int($0.dropFirst(15)) }) {
+            let more = (0..<extra).map { RemoteCourseSummary(id: Int64(300 + $0), shortName: "X\($0)", displayName: "Sample Course \($0 + 1)", isVisible: true, startDate: nil, endDate: nil) }
+            courses.insert(contentsOf: more, at: 4)
+            enabledCourseIDs.formUnion(more.map(\.id))
+        }
         // The board's folders, «~/Documents/Polimi/NAML»: a path under the home folder that is only
         // written on screen, never created or read, so no machine path (a temporary folder) ends
         // up in a committed screenshot.
@@ -2959,12 +2968,19 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseMaterialsReadID = UUID()
         courseMaterialsRepository = nil
         courseMaterialsCourseID = nil
+        courseMaterialsLoadingCourseID = nil
         courseMaterialsFiles = [:]; courseMaterialsUndo = []; courseMaterialsUpdates = []
         courseMaterialsProblem = nil; courseMaterialsBusy = false; courseMaterialsReadFailed = false
         if forgetExclusions, let database {
             courseMaterialsCleanup = CourseMaterialsRepository.forget(database: database,
                 gate: operationGate, after: courseMaterialsCleanup)
         }
+    }
+
+    /// Memory-only eligibility also lets the page show placeholders before its entry task starts.
+    var canLoadCourseMaterials: Bool {
+        hasStoredCredential && accountState != .notConnected && !recoveryBlocked
+            && rootID != nil && rootURL != nil && database != nil
     }
 
     /// Creates exactly one actions owner for this identity, sharing SyncCoordinator's gate.
@@ -3067,16 +3083,28 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let readID = UUID()
         courseMaterialsRead?.cancel()
         courseMaterialsReadID = readID
+        courseMaterialsLoadingCourseID = requestedCourse
         let read = Task { try await repository.listing(courseID: requestedCourse) }
         courseMaterialsRead = read
-        defer { if courseMaterialsReadID == readID { courseMaterialsRead = nil } }
+        defer {
+            if courseMaterialsReadID == readID {
+                courseMaterialsRead = nil
+                courseMaterialsLoadingCourseID = nil
+            }
+        }
         do {
             let files = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
             #if DEBUG
             await beforeMaterialsReadPublicationForTesting?()
             #endif
             guard courseMaterialsIdentity == identity, courseMaterialsReadID == readID, !Task.isCancelled else { return }
-            courseMaterialsFiles = files
+            // A course without a stored scope is still a successful, genuinely empty read.
+            // Preserve that distinction so the page cannot remain in its initial loading state.
+            var completed = files
+            completed[requestedCourse] = files[requestedCourse] ?? []
+            // Home presents recent materials across courses. Preserve the other account-scoped
+            // listings while refreshing one; resetCourseMaterials clears them on identity change.
+            courseMaterialsFiles.merge(completed, uniquingKeysWith: { _, refreshed in refreshed })
             if courseMaterialsReadFailed { courseMaterialsProblem = nil; courseMaterialsReadFailed = false }
         } catch is CancellationError { }
         catch {
@@ -3091,6 +3119,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func courseMaterialsPageDisappeared(courseID: Int64? = nil) {
         guard courseID == nil || courseMaterialsCourseID == courseID else { return }
         courseMaterialsCourseID = nil
+        courseMaterialsLoadingCourseID = nil
         courseMaterialsRead?.cancel(); courseMaterialsRead = nil
         courseMaterialsReadID = UUID()
     }

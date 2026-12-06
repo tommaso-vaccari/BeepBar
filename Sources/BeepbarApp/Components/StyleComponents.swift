@@ -62,12 +62,36 @@ struct ProgressHistogram: View {
     var entranceDelay: Double? = nil
     @Environment(\.colorScheme) private var scheme
 
+    /// The most bars one histogram draws. The mockup's `.hist` has `flex: 1` bars and no limit
+    /// (its boards show 20), but a real course has 45-80 lessons: at 2 pt of gap the bars of a
+    /// grid card would shrink to hairlines, so past this many lessons neighbouring ones share a
+    /// bar (`barLessons`). One rule for every histogram: Home, the panel and the gallery.
+    static let maxBars = 30
+
+    /// What the histogram draws for `lessons`: all of them up to `maxBars`; beyond that,
+    /// consecutive lessons are merged into `maxBars` buckets keeping their order. A bucket's
+    /// height is the mean of its lessons' bar fill (so the overall shape and the share watched
+    /// survive) and it is outlined blue when any lesson in it is new, so a new lesson is never
+    /// hidden by the merge. Pure and cheap: O(lessons), run once per body.
+    nonisolated static func barLessons(_ lessons: [LessonProgress]) -> [LessonProgress] {
+        guard lessons.count > maxBars else { return lessons }
+        return (0..<maxBars).map { bucket in
+            let slice = lessons[(bucket * lessons.count / maxBars)..<((bucket + 1) * lessons.count / maxBars)]
+            let mean = slice.reduce(0.0) { $0 + $1.barFill } / Double(slice.count)
+            return LessonProgress(watched: mean, isNew: slice.contains { $0.isNew && !$0.isDone })
+        }
+    }
+
     var body: some View {
         let fill = CoursePalette.hues[hueIndex].solid(for: scheme).color
         HStack(alignment: .bottom, spacing: barSpacing) {
-            ForEach(Array(lessons.enumerated()), id: \.offset) { _, lesson in
+            ForEach(Array(Self.barLessons(lessons).enumerated()), id: \.offset) { _, lesson in
                 RoundedRectangle(cornerRadius: barRadius, style: .continuous)
                     .fill(BeepbarStyle.Tokens.fill2.color)
+                    // `.hb{flex:1}`: a bar is as wide as the row leaves it, never as wide as it
+                    // would like to be. A shape's ideal width is 10 pt, and an HStack of many bars
+                    // reported the sum to the panel's grid, which grew its columns past the panel.
+                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
                     .overlay(alignment: .bottom) {
                         GeometryReader { proxy in
                             RoundedRectangle(cornerRadius: barRadius, style: .continuous)
@@ -86,6 +110,7 @@ struct ProgressHistogram: View {
                     }
             }
         }
+        .frame(maxWidth: .infinity)
         .frame(height: height)
         .wipeEntrance(delay: entranceDelay)
         .accessibilityElement(children: .ignore)
@@ -487,63 +512,93 @@ private struct IconPressStyle: ButtonStyle {
     }
 }
 
-/// The 24 pt "done" checkbox (`.chk`): an 18 pt rounded square, green with a white tick once done.
-///
-/// Marking it done plays `chk-pop` (the box snaps in from .6 with the spring, empty first and green
-/// from 40 %) and `chk-draw` (the tick is drawn left to right in .24 s, 80 ms later). Only a change
-/// made while the row is on screen plays it, never the first draw of an already-done row.
+/// The handoff's `.chk`: 20 pt Reminders-style circle inside a 24 pt target.
+/// Only a false→true change blooms the fill, ripples the ring and draws the stroke;
+/// opening an already completed lesson remains still. Finite keyframes avoid coalescing a
+/// reset and its destination into one render, and require no task or timer while idle.
 struct DoneCheckbox: View {
     let isDone: Bool
     let label: String
     let toggle: () -> Void
-    @Environment(\.colorScheme) private var scheme
+    var cascade = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
-    /// `chk-pop`'s scale and the green fill's progress, and `chk-draw`'s reveal, each 0...1.
-    @State private var popped = true
-    @State private var drawn = true
+    @State private var pulse = 0
+
+    private struct Phase {
+        var scale = 1.0
+        var fill = 1.0
+        var stroke = 1.0
+        var ring = 1.0
+    }
 
     var body: some View {
+        let calm = reduceMotion
+        let hovered = hovering
+        let delay = Double(min(cascade, 5)) * 0.045
         Button(action: toggle) {
-            RoundedRectangle(cornerRadius: ComponentMetrics.checkmark.radius, style: .continuous)
-                .fill(isDone && popped ? BeepbarStyle.Tokens.ok.color : .clear)
-                .overlay {
-                    if !isDone || !popped {
-                        RoundedRectangle(cornerRadius: ComponentMetrics.checkmark.radius, style: .continuous)
-                            .strokeBorder((hovering ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.tertiary).color, lineWidth: 1.5)
-                    }
-                }
-                .overlay {
-                    if isDone {
-                        // `.chk .ic`: the mockup's 12 px stroked check, revealed left to right by `chk-draw`.
-                        CheckmarkShape().trim(from: 0, to: drawn ? 1 : 0)
-                            .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 2.6 / 24 * 12, lineCap: .round, lineJoin: .round))
+            Color.clear.frame(width: 20, height: 20)
+                .keyframeAnimator(initialValue: Phase(), trigger: pulse) { view, phase in
+                    view.overlay {
+                        Circle().strokeBorder((hovered ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.tertiary).color,
+                                              lineWidth: 1.25).opacity(isDone ? 0 : 1)
+                        Circle().stroke(BeepbarStyle.Tokens.ok.color.opacity(hovered && !isDone ? 0.1 : 0), lineWidth: 3)
+                            .padding(-1.5)
+                        Circle()
+                            .fill(LinearGradient(stops: [
+                                .init(color: BeepbarStyle.Tokens.ok.color.opacity(0.8), location: 0),
+                                .init(color: BeepbarStyle.Tokens.ok.color, location: 0.7)
+                            ], startPoint: .top, endPoint: .bottom))
+                            .background(Circle().fill(.white))
+                            .overlay(Circle().strokeBorder(.black.opacity(0.1), lineWidth: 0.5))
+                            .overlay {
+                                Circle().strokeBorder(.white.opacity(0.45), lineWidth: 0.5)
+                                    .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
+                            }
+                            .shadow(color: BeepbarStyle.Tokens.ok.color.opacity(0.55), radius: 0.75, y: 0.5)
+                            .scaleEffect(isDone ? (calm ? 1 : phase.fill) : 0.3)
+                            .opacity(isDone ? (calm ? 1 : 0.4 + phase.fill * 0.6) : 0)
+                        Circle().stroke(BeepbarStyle.Tokens.ok.color, lineWidth: 1.5 - phase.ring)
+                            .scaleEffect(1 + phase.ring * 0.75)
+                            .opacity(!calm && isDone ? 0.55 * (1 - phase.ring) : 0)
+                        CheckmarkShape().trim(from: 0, to: isDone ? (calm ? 1 : phase.stroke) : 0)
+                            .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
                             .frame(width: 12, height: 12)
+                    }.scaleEffect(calm || !isDone ? 1 : phase.scale)
+                } keyframes: { _ in
+                    KeyframeTrack(\.scale) {
+                        LinearKeyframe(1, duration: delay)
+                        CubicKeyframe(0.88, duration: 0.059)
+                        CubicKeyframe(1.1, duration: 0.172)
+                        CubicKeyframe(1, duration: 0.189)
+                    }
+                    KeyframeTrack(\.fill) {
+                        LinearKeyframe(0, duration: 0)
+                        LinearKeyframe(0, duration: delay)
+                        SpringKeyframe(1, duration: 0.3, spring: .init(duration: 0.3, bounce: 0.2))
+                    }
+                    KeyframeTrack(\.stroke) {
+                        LinearKeyframe(0, duration: 0)
+                        LinearKeyframe(0, duration: delay + 0.11)
+                        CubicKeyframe(1, duration: 0.24)
+                    }
+                    KeyframeTrack(\.ring) {
+                        LinearKeyframe(0, duration: 0)
+                        LinearKeyframe(0, duration: delay + 0.06)
+                        CubicKeyframe(1, duration: 0.4)
                     }
                 }
-                .scaleEffect(popped ? 1 : 0.6)
-                .frame(width: ComponentMetrics.checkmark.width, height: ComponentMetrics.checkmark.height)
-                .frame(width: ComponentMetrics.checkbox.width, height: ComponentMetrics.checkbox.height)
-                .contentShape(Rectangle())
+                .frame(width: 24, height: 24).contentShape(Circle())
         }
-        .buttonStyle(ComponentPressStyle(scale: ComponentInteraction.checkboxScale))
-        .componentFocus(ComponentMetrics.checkbox.radius)
+        .buttonStyle(ComponentPressStyle(scale: 0.86))
+        .componentFocus(12)
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.control, value: isDone)
-        .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
-        .onChange(of: isDone) { _, done in
-            guard done, !reduceMotion else { popped = true; drawn = true; return }
-            var instant = Transaction()
-            instant.disablesAnimations = true
-            withTransaction(instant) { popped = false; drawn = false }
-            Task { @MainActor in
-                withAnimation(BeepbarStyle.Motion.spring(0.38)) { popped = true }
-                withAnimation(BeepbarStyle.Motion.ease(0.24, delay: 0.08)) { drawn = true }
-            }
-        }
+        .motionAnimation(BeepbarStyle.Motion.ease(0.18), value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.easeIn(0.16), value: isDone)
+        .onChange(of: isDone) { _, done in if done && !reduceMotion { pulse += 1 } }
         .accessibilityLabel(label)
         .accessibilityValue(isDone ? tr("Fatta", "Done") : tr("Da fare", "To do"))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -593,6 +648,20 @@ struct LessonRowModel: Identifiable, Equatable {
     var courseAccessibilityName: String? = nil
 }
 
+extension LessonRowModel {
+    /// A retained snapshot keeps its title and place while showing the confirmed checked state.
+    /// Progress and «Nuova» cease to apply as soon as the existing owner commits completion.
+    func completionVisual(_ completing: Bool) -> Self {
+        guard completing else { return self }
+        var result = self
+        result.isDone = true
+        result.progress = nil
+        let prefix = tr("Nuova · ", "New · ")
+        if result.subtitle.hasPrefix(prefix) { result.subtitle.removeFirst(prefix.count) }
+        return result
+    }
+}
+
 /// A lesson as a 40 pt row: done checkbox, course chip, title and subtitle, optional progress bar,
 /// duration, and play / watchlist actions that appear on hover, focus or selection. Structure only:
 /// the caller supplies the actions.
@@ -600,6 +669,8 @@ struct LessonRow: View {
     let model: LessonRowModel
     var isSelected = false
     var isInWatchlist = false
+    var isCompleting = false
+    var completionOrder = 0
     var playInRow = false
     var playEnabled = true
     var play: () -> Void = {}
@@ -620,7 +691,7 @@ struct LessonRow: View {
     var body: some View {
         let showsActions = Self.actionsVisible(hovering: hovering, selected: isSelected, focusWithin: focused != nil)
         HStack(spacing: ComponentMetrics.row.gap) {
-            DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone)
+            DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone, cascade: completionOrder)
                 .focused($focused, equals: .done)
                 .disabled(!model.checkboxEnabled)
                 .opacity(model.checkboxVisible ? 1 : 0)
@@ -632,10 +703,13 @@ struct LessonRow: View {
                     .foregroundStyle((model.isDone ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
                     .motionAnimation(BeepbarStyle.Motion.ease, value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
                     .lineLimit(1)
+                    .modifier(LessonStrikeModifier(completing: isCompleting, order: completionOrder))
                 Text(model.subtitle)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .lineLimit(1)
+                    .opacity(isCompleting ? 0.55 : 1)
+                    .motionAnimation(BeepbarStyle.Motion.ease(0.3).delay(0.15 + Double(completionOrder) * 0.07), value: isCompleting)
             }
             Spacer(minLength: 0)
             if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex) }
@@ -998,24 +1072,27 @@ struct UndoBanner: View {
     let undo: () -> Void
 
     var body: some View {
-        HStack(spacing: ComponentMetrics.toast.gap) {
-            Image(systemName: icon.rawValue)
-                .font(.system(size: 12, weight: icon == .done ? .heavy : .regular))
-                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            Text(text)
-                .font(BeepbarStyle.font(ComponentMetrics.toast.font))
-                .foregroundStyle(BeepbarStyle.Tokens.label.color)
-                .lineLimit(wraps ? nil : 1)
-                .accessibilityIdentifier("component-undo-message")
-            Button(tr("Annulla", "Undo"), action: undo)
-                .buttonStyle(BeepbarButtonStyle()).fixedSize()
-                .help(tr("Annulla (⌘Z)", "Undo (⌘Z)"))
+        ComponentToast { dismiss in
+            HStack(spacing: ComponentMetrics.toast.gap) {
+                Group {
+                    if icon == .done { DrawnCheck(size: 14, color: BeepbarStyle.Tokens.secondary.color) }
+                    else { Image(systemName: icon.rawValue).font(.system(size: 12)) }
+                }.foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                Text(text)
+                    .font(BeepbarStyle.font(ComponentMetrics.toast.font))
+                    .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                    .lineLimit(wraps ? nil : 1)
+                    .accessibilityIdentifier("component-undo-message")
+                Button(tr("Annulla", "Undo")) { dismiss(); undo() }
+                    .buttonStyle(BeepbarButtonStyle()).fixedSize()
+                    .help(tr("Annulla (⌘Z)", "Undo (⌘Z)"))
+            }
+            .padding(ComponentMetrics.toastPadding)
+            .frame(height: wraps ? nil : ComponentMetrics.toast.height)
+            .frame(minHeight: ComponentMetrics.toast.height)
+            .componentGlass(ComponentMetrics.toast.radius, menu: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.updatesFrequently)
         }
-        .padding(ComponentMetrics.toastPadding)
-        .frame(height: wraps ? nil : ComponentMetrics.toast.height)
-        .frame(minHeight: ComponentMetrics.toast.height)
-        .componentGlass(ComponentMetrics.toast.radius, menu: true)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.updatesFrequently)
     }
 }

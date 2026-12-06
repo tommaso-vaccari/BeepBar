@@ -37,6 +37,7 @@ struct CourseLessonRowModel: Identifiable, Equatable {
 struct CourseLessonRow: View {
     let model: CourseLessonRowModel
     var isSelected = false
+    var completionOrder = 0
     var play: () -> Void = {}
     var toggleDone: () -> Void = {}
     var toggleWatchlist: () -> Void = {}
@@ -47,7 +48,7 @@ struct CourseLessonRow: View {
     var body: some View {
         let showsActions = LessonRow.actionsVisible(hovering: hovering, selected: isSelected, focusWithin: focused != nil)
         HStack(spacing: ComponentMetrics.row.gap) {
-            DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone)
+            DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone, cascade: completionOrder)
                 .focused($focused, equals: .done)
                 .disabled(!model.checkboxEnabled)
                 .opacity(model.checkboxVisible ? 1 : 0)

@@ -74,7 +74,10 @@ struct ComponentButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: ComponentMetrics.button.gap) {
-                if let systemImage { Image(systemName: systemImage).frame(width: 14, height: 14) }
+                if let systemImage {
+                    if systemImage == "checkmark" { CheckmarkShape().stroke(style: StrokeStyle(lineWidth: 2.8 / 24 * 14, lineCap: .round, lineJoin: .round)).frame(width: 14, height: 14) }
+                    else { Image(systemName: systemImage).frame(width: 14, height: 14) }
+                }
                 Text(title)
             }
         }.buttonStyle(BeepbarButtonStyle(kind: kind, large: large))

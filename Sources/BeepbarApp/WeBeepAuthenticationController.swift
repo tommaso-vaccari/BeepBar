@@ -1821,6 +1821,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             }
             _ = controller.confirmEmail(WatchlistPreviewBrowser.studentEmail)
             controller.signIn()
+            WatchlistE2EScript.start(controller, courses: courses, visible: enabledCourseIDs.intersection(courses.map(\.id)))
         }
 #endif
         return controller

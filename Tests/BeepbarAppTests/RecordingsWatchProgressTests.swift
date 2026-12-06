@@ -1550,6 +1550,46 @@ struct RecordingsWatchProgressTests {
         #expect(controller.watchlistCount() == 2)
     }
 
+    /// Being on the Watchlist is the bookmark, not the progress: a bookmarked lesson that is done still counts
+    /// beside «Watchlist» (the page lists it too), and bookmarking an already-done lesson adds one. Guards the
+    /// 6 Dec 2026 bug where the count (and the page) skipped done lessons, so a Watchlist of watched lessons read 0.
+    @Test func theWatchlistCountIncludesDoneLessons() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "Synthetic")
+        #expect(controller.setDone(recording("a"), true))
+        await controller.settleWatchProgress()
+        #expect(controller.watchProgress.isCompleted(recording("a")))
+        #expect(controller.watchlistCount() == 1, "a done bookmark is still on the Watchlist")
+        #expect(controller.setDone(recording("b"), true))
+        await controller.settleWatchProgress()
+        controller.toggleWatchlist(recording("b"), courseName: "Synthetic")
+        #expect(controller.watchlistCount() == 2, "bookmarking a watched lesson adds it")
+        controller.turnOff()
+    }
+
+    /// A tick on the Watchlist page takes the lesson off by removing its bookmark (`setWatchlisted(_, false)`), which
+    /// survives a relaunch; its Undo puts back the very bookmark saved before (course name, «unavailable»). Both are
+    /// idempotent. Fails if the removal is not persisted, the Undo re-creates a different bookmark, or a repeat toggles.
+    @Test func takingOffAndPuttingBackIsExactAndPersisted() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "Synthetic")
+        var saved = try #require(controller.study.bookmarks.first)
+        saved.unavailable = true
+        #expect(controller.setWatchlisted(saved, false) && controller.setWatchlisted(saved, false))
+        #expect(controller.study.bookmarks.isEmpty && controller.watchlistCount() == 0)
+        let relaunched = makeController()
+        relaunched.pageAppeared()
+        #expect(relaunched.study.bookmarks.isEmpty, "the removal is saved")
+        #expect(controller.setWatchlisted(saved, true) && controller.setWatchlisted(saved, true))
+        #expect(controller.study.bookmarks == [saved], "the same bookmark, once")
+        let again = makeController()
+        again.pageAppeared()
+        #expect(again.study.bookmarks == [saved])
+        controller.turnOff()
+    }
+
     /// A lesson added by its link gets the bar and the checkbox an archive lecture has: known
     /// (0 %) as soon as it is added, moved by ticks in memory only, saved at a pause, ticked and
     /// un-ticked by the student, and all of it back after a restart. Saved with the lessons,

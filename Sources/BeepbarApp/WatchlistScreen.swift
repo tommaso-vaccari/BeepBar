@@ -72,7 +72,14 @@ struct ShellAddWebexLessonSheet: View {
 /// controllers and on the harness's sample.
 struct WatchlistActions {
     var play: (String) -> Void = { _ in }
-    var toggleDone: (String, Bool) -> Void = { _, _ in }
+    /// Ticks (`true`) or un-ticks a lesson; true when the change was accepted (a box whose save is
+    /// in flight, or a signed-out account, refuses it).
+    var toggleDone: (String, Bool) -> Bool = { _, _ in true }
+    /// Whether a tick may take the lesson off the Watchlist (`WatchlistTick`).
+    var canTakeOff: (String) -> Bool = { _ in true }
+    /// Takes the lesson off the Watchlist for a tick (its bookmark removed, no confirmation); true
+    /// when it is off, so the pane keeps the row for its strike-and-close.
+    var takeOff: (String) -> Bool = { _ in false }
     /// Capture the exact prior progress before the tick; the live owner rejects another account.
     var captureDoneUndo: (String) -> (@MainActor () async -> Bool)? = { _ in nil }
     /// The bookmark button: take the lesson off the Watchlist (or, for a linked lesson, ask to delete it).
@@ -98,6 +105,9 @@ struct WatchlistPane: View {
     var setSort: (WatchlistSort) -> Void = { _ in }
     var toggleGroup: (WatchlistGroup) -> Void = { _ in }
     @StateObject private var lessonPresentation = LessonCompletionPresentation<WatchlistLesson>()
+    /// Lessons a tick on this page just took off the Watchlist: no longer in `model`, kept drawn
+    /// until their strike-and-close ends (`WatchlistLeaving`).
+    @State private var leaving: Set<String> = []
     @State private var undoDone: (@MainActor () async -> Bool)?
     @State private var undoID = UUID()
     @State private var undoTitle: String?
@@ -132,12 +142,27 @@ struct WatchlistPane: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.pane.radius))
-        .onChange(of: model, initial: true) { _, value in
-            let rows = value.rows
-            lessonPresentation.update(rows, completed: Set(rows.filter(\.isDone).map(\.id)), reduceMotion: reduceMotion,
-                                      group: { WatchlistGroup.of($0).key })
-        }
+        .onChange(of: model, initial: true) { _, value in present(value) }
+        // `cancel()` empties the rows drawn; a pane that comes back with the same model (the window
+        // reopened on the Watchlist) gets no `onChange`, so it would draw neither rows nor the empty
+        // state. Present again on every appearance.
+        .onAppear { present(model) }
         .onDisappear { lessonPresentation.cancel() }
+#if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: WatchlistHarness.tickNotification)) { note in
+            guard let id = note.object as? String, let lesson = lessonPresentation.activeRows.first(where: { $0.id == id }) else {
+                WatchlistHarness.log("tick-refused id=\(note.object as? String ?? "?") (not drawn)")
+                return
+            }
+            markDone(lesson)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: WatchlistHarness.undoNotification)) { _ in undoCompletion() }
+        .onReceive(lessonPresentation.$entries) { entries in
+            guard WatchlistHarness.traces else { return }
+            let ids = entries.map(\.id)
+            WatchlistHarness.log("drawn=\(ids) leaving=\(leaving.sorted()) empty=\(ids.isEmpty ? String(describing: model.empty) : "nil") total=\(model.total)")
+        }
+#endif
         .overlay(alignment: .bottom) {
             if showsUndo, let fallbackTitle = undoTitle {
                 let title = model.rowModels[undoLessonID ?? ""]?.title ?? fallbackTitle
@@ -225,15 +250,32 @@ struct WatchlistPane: View {
         }
     }
 
+    /// Hands the model's rows to the presentation. Only lessons a tick just took off the list are
+    /// `completed` (they strike and close); a done lesson still on the Watchlist is an ordinary row.
+    private func present(_ value: WatchlistModel) {
+        let rows = value.rows
+#if DEBUG
+        if WatchlistHarness.traces { WatchlistHarness.log("model total=\(value.total) empty=\(String(describing: value.empty)) rows=\(rows.map { "\($0.id)\($0.isDone ? "[done]" : "")\($0.known ? "" : "[unknown]")\($0.unavailable ? "[unavailable]" : "")" })") }
+#endif
+        leaving = WatchlistLeaving.pending(leaving, rows: rows)
+        lessonPresentation.update(rows, completed: leaving, reduceMotion: reduceMotion, group: { WatchlistGroup.of($0).key })
+    }
+
     private func markDone(_ lesson: WatchlistLesson) {
+        let tick = WatchlistTick.of(lesson, removable: actions.canTakeOff(lesson.id))
+        // A done row (bookmarked after it was watched) un-ticks like any other list's: no banner.
+        guard tick != .undo else { _ = actions.toggleDone(lesson.id, false); return }
         let captured = actions.captureDoneUndo(lesson.id)
-        undoDone = captured ?? { actions.toggleDone(lesson.id, false); return true }
+        guard actions.toggleDone(lesson.id, true) else { return }
+        undoDone = captured ?? { _ = actions.toggleDone(lesson.id, false); return true }
         undoTitle = lesson.title
         undoLessonID = lesson.id
         undoFailed = false
         showsUndo = true
         undoID = UUID()
-        actions.toggleDone(lesson.id, true)
+        // The bookmark is removed synchronously, so the next model no longer lists the row: mark it
+        // leaving before that model arrives.
+        if tick == .doneAndRemove, actions.takeOff(lesson.id) { leaving.insert(lesson.id) }
     }
 
     private func undoCompletion() {
@@ -516,7 +558,12 @@ private struct WatchlistLiveScreen: View {
                 if let openLecture { openLecture(bookmark.recording, nil) }
                 else { recordings.play(bookmark.recording) }
             },
-            toggleDone: { id, done in if let bookmark = byID[id] { recordings.setDone(bookmark.recording, done) } },
+            toggleDone: { id, done in byID[id].map { recordings.setDone($0.recording, done) } ?? false },
+            canTakeOff: { id in byID[id].map { Self.removable($0, toggleableLinkedIDs: toggleableLinkedIDs) } ?? false },
+            // A tick on this page takes the lesson off the Watchlist by removing its bookmark
+            // (`WatchlistTick`): it stays gone after a relaunch, and a lesson bookmarked again later,
+            // done or not, is listed again.
+            takeOff: { id in byID[id].map { recordings.setWatchlisted($0, false) } ?? false },
             captureDoneUndo: { id in
                 guard let bookmark = byID[id], let owner = recordings.manualLessonOwner else { return nil }
                 let recording = bookmark.recording
@@ -524,6 +571,9 @@ private struct WatchlistLiveScreen: View {
                 let site = authentication.selectedSite.id
                 return {
                     guard recordings.manualLessonOwner == owner, authentication.selectedSite.id == site else { return false }
+                    // The bookmark first, exactly as it was (synchronous, so the row is back at
+                    // once), then the progress, which waits for the tick's own save.
+                    _ = recordings.setWatchlisted(bookmark, true)
                     return await recordings.restoreDone(recording, to: prior)
                 }
             },
@@ -541,6 +591,12 @@ private struct WatchlistLiveScreen: View {
                 }
                 return items
             })
+    }
+
+    /// Whether a tick may take the lesson off the list: an archive bookmark always; a lesson added by
+    /// link only when its course is in the sidebar (otherwise the Watchlist is its only copy).
+    private static func removable(_ bookmark: RecordingsStudyState.Bookmark, toggleableLinkedIDs: Set<String>) -> Bool {
+        !ManualWebexLesson.isManual(bookmark.recording) || toggleableLinkedIDs.contains(bookmark.recording.id)
     }
 
     /// The handler behind the right-click menu and the bookmark button. Deleting only asks:

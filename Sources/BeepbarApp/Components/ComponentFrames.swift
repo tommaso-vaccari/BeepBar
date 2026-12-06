@@ -73,6 +73,9 @@ struct ComponentCourseCover<Actions: View>: View {
                         LinearGradient(stops: [.init(color: ComponentTokens.coverShade[0].color, location: 0), .init(color: ComponentTokens.coverShade[1].color, location: 0.55), .init(color: ComponentTokens.coverShade[2].color, location: 1)], startPoint: .leading, endPoint: .trailing)
                     }
                 }
+                // The backdrop (picture, hue, shade) is never interactive; see `CourseArtwork`. Only
+                // the background: the cover's own Play buttons stay clickable.
+                .allowsHitTesting(false)
             }.clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.cover.radius))
             // The picture's settle replays whenever the course changes (`nv0`/`nv1`), and on first appearance.
             .onAppear { settle() }

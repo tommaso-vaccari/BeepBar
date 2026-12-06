@@ -52,6 +52,9 @@ enum CourseOrganizeScreen {
         }
         menu.addItem(.separator())
         item(tr("Rinomina la cartella…", "Rename Folder…"), enabled: CourseMenuPolicy.canChangeCourse(authentication)) { router.renamingCourseID = course.id }
+        // The mockup's Organize step 1 has no «Cartelle dei moduli…» button, so the per-module folder editor
+        // lives here, next to the other folder actions of the course.
+        item(tr("Cartelle dei moduli…", "Module Folders…"), enabled: CourseMenuPolicy.canChangeCourse(authentication)) { router.moduleFoldersCourseID = course.id }
         let selected = authentication.chosenCourseHues(for: [course.id])[course.id] ?? course.hueIndex
         let palette = CourseColorMenuView(selected: selected, enabled: authentication.courseColorScope != nil,
                                           courseID: course.id, menu: menu) { index, id in
@@ -699,8 +702,7 @@ private final class ProgressRelay: Sendable {
 struct CourseOrganizeOverlay: View {
     @ObservedObject var flow: CourseOrganizeFlow
     var showInFinder: () -> Void = {}
-    /// Today's per-module folder editor (`ModuleDestinationsSheet`), kept reachable from the
-    /// «Per modulo» choice: the boards have no place for it (open question, NOTES).
+    /// Unused by step 1 (the boards have no such button); the editor moved to the course menu.
     var editModuleFolders: (() -> Void)?
     var onClosed: () -> Void = {}
 
@@ -742,7 +744,7 @@ struct CourseOrganizeOverlay: View {
         .motionAnimation(OverlayCurve.ease(0.3), value: flow.step)
         .padding(ComponentMetrics.sheet.padding)
         .frame(width: 640, alignment: .leading)
-        .componentGlass(ComponentMetrics.sheet.radius, menu: true)
+        .organizeSheetFill(ComponentMetrics.sheet.radius)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Organizza le cartelle", "Organize Folders"))
         .accessibilityAddTraits(.isModal)
@@ -779,9 +781,6 @@ struct CourseOrganizeOverlay: View {
         }
         errorLine
         HStack(spacing: 8) {
-            if flow.target == .module, let editModuleFolders {
-                Button(tr("Cartelle dei moduli…", "Module Folders…")) { flow.close(); editModuleFolders() }.buttonStyle(BeepbarButtonStyle(kind: .ghost))
-            }
             Spacer(minLength: 0)
             Button(tr("Annulla", "Cancel")) { flow.close() }.buttonStyle(BeepbarButtonStyle()).keyboardShortcut(.cancelAction)
             Button(tr("Continua", "Continue")) { flow.continueToPreview() }.buttonStyle(BeepbarButtonStyle(kind: .primary))
@@ -1093,5 +1092,18 @@ struct CourseRenameSheet: View {
         guard let summary = authentication.courses.first(where: { $0.id == course.id }) else { return }
         submitted = true
         authentication.renameFolder(for: summary, to: name)
+    }
+}
+
+private extension View {
+    /// `.sheet.lgm`: `rgba(248,248,251,.82)` over a 26 px blur at 1.8 saturation, a hairline rim and the
+    /// 0 18 44 -12 shadow. On macOS 26 `glassEffect` tinted the sheet grey-purple and let the cover show
+    /// through, so the sheet is drawn as the mockup describes it: a flat translucent fill over a material.
+    func organizeSheetFill(_ radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(ComponentTokens.glassMenu.color, in: shape)
+            .background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.36), radius: 22, y: 18)
     }
 }

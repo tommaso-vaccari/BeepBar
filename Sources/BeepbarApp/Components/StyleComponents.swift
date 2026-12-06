@@ -925,6 +925,8 @@ private struct BeepbarButtonBody: View {
     /// Observe the Button's focus, not its non-focusable label, so keyboard focus draws a ring (#336).
     @Environment(\.isFocused) private var buttonFocused
     @State private var hovering = false
+    /// `:focus-visible`: the ring follows keyboard focus only (see `KeyboardModality`).
+    @State private var keyboardFocused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -939,14 +941,17 @@ private struct BeepbarButtonBody: View {
             .opacity(!isEnabled ? ComponentInteraction.disabledOpacity : kind == .primary && hovering ? ComponentInteraction.primaryHoverOpacity : 1)
             .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: isEnabled, reduceMotion: reduceMotion, amount: ComponentInteraction.buttonScale))
             .overlay {
-                if buttonFocused {
+                if buttonFocused && keyboardFocused {
                     RoundedRectangle(cornerRadius: (large ? ComponentMetrics.largeButton.radius : ComponentMetrics.button.radius) + ComponentMetrics.focusInset)
                         .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: ComponentMetrics.focusWidth)
                         .padding(-ComponentMetrics.focusInset).allowsHitTesting(false)
                 }
             }
             .contentShape(Capsule())
+            .focusEffectDisabled()
             .onHover { hovering = $0 }
+            .onAppear { KeyboardModality.shared.start() }
+            .onChange(of: buttonFocused) { _, now in keyboardFocused = now && KeyboardModality.shared.isKeyboard }
             .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
     }
 

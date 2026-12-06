@@ -192,8 +192,11 @@ struct LecturePlayerChrome: View {
     var menuVisibility: (Bool) -> Void = { _ in }
     var controlFocusChanged: (Bool) -> Void = { _ in }
     @State private var menu: MenuKind?
+    /// Where each menu-opening control sits in the bar, so the fullscreen popover can stand over it.
+    @State private var chipFrames: [String: CGRect] = [:]
+    private static let space = "lecture-chrome"
     @FocusState private var focusedControl: String?
-    private enum MenuKind: Equatable { case speed, audio, zoom, keys }
+    private enum MenuKind: String, Equatable { case speed, audio, zoom, keys }
 
     init(presentation: LecturePlayerPresentation, hueIndex: Int, fullscreen: Bool = false,
          done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false,
@@ -206,7 +209,14 @@ struct LecturePlayerChrome: View {
         self.mark = mark
         self.menuVisibility = menuVisibility
         self.controlFocusChanged = controlFocusChanged
-        _menu = State(initialValue: initialAudioOpen ? .audio : nil)
+        var initial: MenuKind? = initialAudioOpen ? .audio : nil
+        #if DEBUG
+        // Harness only: `--lecture-menu-sim=speed|zoom|keys|audio` opens that popover at launch.
+        if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lecture-menu-sim=") }) {
+            initial = MenuKind(rawValue: String(arg.dropFirst("--lecture-menu-sim=".count)))
+        }
+        #endif
+        _menu = State(initialValue: initial)
     }
 
     var body: some View {
@@ -214,13 +224,11 @@ struct LecturePlayerChrome: View {
             if fullscreen { ComponentFullscreenPlayerBar { controls } }
             else { ComponentPlayerBar { controls } }
         }
-        .overlay(alignment: .bottomTrailing) {
+        .coordinateSpace(name: Self.space)
+        .onPreferenceChange(ChipFramesKey.self) { chipFrames = $0 }
+        .overlay(alignment: .bottomLeading) {
             if let menu {
-                ComponentVideoMenu(heading: heading(menu), items: items(menu))
-                    // `.vpop`: .2 s ease from scale .94 and 6 pt down, origin at its bottom right.
-                    .modifier(MenuEntrance(anchor: UnitPoint(x: 0.75, y: 1), scale: 0.94, dy: 6))
-                    .id(menu)
-                    .padding(.bottom, ComponentMetrics.player.height + LectureMetrics.gap)
+                menuView(menu)
             }
         }
         .onChange(of: menu) { _, value in
@@ -231,6 +239,21 @@ struct LecturePlayerChrome: View {
         .onDisappear { presentation.controlsMenuChanged(false) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Controlli del video", "Video controls"))
+    }
+
+
+    /// `.vpop`: the popover stands 8 pt above the bar. Inline it keeps the bar's trailing corner; in
+    /// fullscreen the bar is 52 pt high, centred and wider, so the popover is centred over the chip
+    /// that opened it (clamped inside the bar) instead of being laid out for the inline bar (#335 bug 16).
+    @ViewBuilder private func menuView(_ kind: MenuKind) -> some View {
+        let bar = fullscreen ? LectureMetrics.fullscreenHeight : ComponentMetrics.player.height
+        let gap = fullscreen ? 8 : LectureMetrics.gap
+        ComponentVideoMenu(heading: heading(kind), items: items(kind))
+            .modifier(MenuEntrance(anchor: UnitPoint(x: 0.5, y: 1), scale: 0.94, dy: 6))
+            .id(kind)
+            .padding(.bottom, bar + gap)
+            .frame(maxWidth: .infinity, alignment: .bottomLeading)
+            .modifier(MenuPlacement(fullscreen: fullscreen, chip: chipFrames[kind.rawValue]))
     }
 
     private var controls: some View {
@@ -252,17 +275,22 @@ struct LecturePlayerChrome: View {
             ComponentVideoChip(title: RecordingPlayerPolicy.speedLabel(value.speed), ticks: true) { toggle(.speed) }
                 .disabled(!LectureControlPolicy.enabled(.speed(value.speed), state: value.state))
                 .focused($focusedControl, equals: "speed")
+                .reportChip("speed")
             if let audio = RecordingPlayerPolicy.audioSelector(value.audio) {
                 ComponentVideoChip(title: audio.segments[audio.selected].label, symbol: "waveform", ticks: true) { toggle(.audio) }
                     .help(audio.segments[audio.selected].toolTip)
                     .focused($focusedControl, equals: "audio")
+                    .reportChip("audio")
             }
             if fullscreen {
                 IconButton(systemImage: "plus.magnifyingglass", label: tr("Zoom (⌘+ ⌘−)", "Zoom (⌘+ ⌘−)")) { toggle(.zoom) }
                     .focused($focusedControl, equals: "zoom")
-                ComponentVideoChip(title: done ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), symbol: "checkmark", done: done, action: mark).disabled(!canMark)
+                    .reportChip("zoom")
+                // No «Segna come fatta» here: the fullscreen bar carries transport, speed, audio, zoom and
+                // shortcuts only; marking a lesson done belongs to the page (#335 bug 15).
                 IconButton(systemImage: "keyboard", label: tr("Scorciatoie (⌘/)", "Shortcuts (⌘/)")) { toggle(.keys) }
                     .focused($focusedControl, equals: "keys")
+                    .reportChip("keys")
             } else {
                 control("pip", tr("Apri il player e i controlli nativi", "Open player and native controls"), .nativeControls)
                 control("arrow.up.left.and.arrow.down.right", tr("Schermo intero (F)", "Full screen (F)"), .shortcut(.toggleFullScreen))
@@ -445,7 +473,12 @@ final class LectureInlineHost: NSView {
         Task { @MainActor [weak self] in
             guard let self, self.window != nil else { return }
             self.observeWindowClose()
-            if let controller = self.controller { self.connect(to: controller) }
+            if let controller = self.controller {
+                self.connect(to: controller)
+                // The host now has a window and a real size: re-pin the video if the first pass
+                // (when it was 0 x 0) left it elsewhere (#335 bug 17). Idempotent when already attached.
+                if controller.inlineHost === self { controller.attachInlineVideo() }
+            }
         }
     }
 }
@@ -504,4 +537,30 @@ private struct LectureWindowVideo: NSViewRepresentable {
     let view: NSView
     func makeNSView(context: Context) -> NSView { view }
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+private struct ChipFramesKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+private extension View {
+    func reportChip(_ id: String) -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(key: ChipFramesKey.self, value: [id: proxy.frame(in: .named("lecture-chrome"))])
+        })
+    }
+}
+
+/// Inline: the popover keeps the bar's trailing corner (as before). Fullscreen: centred over its chip.
+private struct MenuPlacement: ViewModifier {
+    let fullscreen: Bool
+    let chip: CGRect?
+    func body(content: Content) -> some View {
+        if fullscreen, let chip {
+            content.offset(x: max(0, chip.midX - 124))
+        } else {
+            content.frame(maxWidth: .infinity, alignment: .bottomTrailing)
+        }
+    }
 }

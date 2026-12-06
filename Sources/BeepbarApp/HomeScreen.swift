@@ -827,9 +827,11 @@ private struct HomeFileRow: View {
                     Text(file.folder.map { "\(link.abbreviation) · \($0)" } ?? link.abbreviation).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if file.isNew { Pill(text: tr("Nuovo", "New"), style: .new) }
-            Text(HomeFormat.when(file.when)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
-                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            Group {
+                if file.isNew { Pill(text: tr("Nuovo", "New"), style: .new) }
+                Text(HomeFormat.when(file.when)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            }.opacity(hovering || selected || focused ? 0 : 1)   // the overlaid actions cover them (#335 bug 20)
         }
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
         .padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)

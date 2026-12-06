@@ -680,6 +680,8 @@ struct LessonRow: View {
     /// Which control of the row has keyboard focus: the row's actions show then, as `.row:focus-within`.
     @FocusState private var focused: Control?
     enum Control: Hashable { case done, play, watchlist }
+    /// Width of the course chip's slot: the 50 pt chip plus room for a six-letter abbreviation.
+    private static let badgeSlot: CGFloat = 60
 
     /// Whether the hover actions are visible. Pure so it is tested: they show on hover, when the
     /// row is selected, and whenever any control in the row has keyboard focus. They are never
@@ -696,7 +698,10 @@ struct LessonRow: View {
                 .disabled(!model.checkboxEnabled)
                 .opacity(model.checkboxVisible ? 1 : 0)
                 .accessibilityHidden(!model.checkboxVisible)
+            // A fixed slot (the widest usual chip), so titles start at the same x in every row even
+            // when a long abbreviation such as «NMPDE» grows its chip past the 50 pt minimum (#335 bug 21).
             CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex, accessibilityName: model.courseAccessibilityName)
+                .frame(minWidth: Self.badgeSlot, alignment: .leading)
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.title)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew && !model.isDone ? .bold : .medium))
@@ -712,11 +717,15 @@ struct LessonRow: View {
                     .motionAnimation(BeepbarStyle.Motion.ease(0.3).delay(0.15 + Double(completionOrder) * 0.07), value: isCompleting)
             }
             Spacer(minLength: 0)
-            if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex) }
-            Text(model.meta)
-                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
-                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                .lineLimit(1)
+            // While the overlaid actions are shown they cover the right edge: the length and the bar
+            // step aside instead of showing through the translucent row fill (#335 bug 20).
+            Group {
+                if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex) }
+                Text(model.meta)
+                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .lineLimit(1)
+            }.opacity(showsActions && !playInRow ? 0 : 1)
             if playInRow {
                 HStack(spacing: 2) {
                     playButton

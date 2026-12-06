@@ -513,9 +513,13 @@ private struct IconPressStyle: ButtonStyle {
 }
 
 /// The handoff's `.chk`: 20 pt Reminders-style circle inside a 24 pt target.
-/// Only a false→true change blooms the fill, ripples the ring and draws the stroke;
-/// opening an already completed lesson remains still. Finite keyframes avoid coalescing a
-/// reset and its destination into one render, and require no task or timer while idle.
+///
+/// The resting look (off, hover, on, on+hover, in any row state) is a pure function of `isDone` and
+/// `hovering`, drawn by implicit animations that always converge on the target: it cannot be left
+/// half-drawn (a white tick on no green fill, owner bug of 6 Dec). Only the one-shot extras of a
+/// false->true change (`chk-pop` scale, `chk-ring` ripple) run in a keyframe animator, and their
+/// resting values draw nothing, so a stalled animator is invisible. The cascade delay staggers a
+/// multi-select. No task or timer runs while idle.
 struct DoneCheckbox: View {
     let isDone: Bool
     let label: String
@@ -525,10 +529,9 @@ struct DoneCheckbox: View {
     @State private var hovering = false
     @State private var pulse = 0
 
+    /// `chk-pop`'s scale and `chk-ring`'s progress; at rest 1 and 1 (ring invisible).
     private struct Phase {
         var scale = 1.0
-        var fill = 1.0
-        var stroke = 1.0
         var ring = 1.0
     }
 
@@ -536,51 +539,49 @@ struct DoneCheckbox: View {
         let calm = reduceMotion
         let hovered = hovering
         let delay = Double(min(cascade, 5)) * 0.045
+        // `.chk i::before` scale .3 -> 1 (`chk-fill`, spring .3 s) and `.ic path` draw (`chk-stroke`,
+        // .24 s from 110 ms) on; `ease-in` .16 s back off.
+        let fillAnimation: Animation? = calm ? nil : (isDone ? .spring(duration: 0.3, bounce: 0.2).delay(delay) : .timingCurve(0.4, 0, 1, 1, duration: 0.16))
+        let strokeAnimation: Animation? = calm ? nil : (isDone ? .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.24).delay(delay + 0.11) : .timingCurve(0.4, 0, 1, 1, duration: 0.14))
         Button(action: toggle) {
             Color.clear.frame(width: 20, height: 20)
+                .overlay {
+                    Circle().strokeBorder((hovered ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.tertiary).color, lineWidth: 1.25)
+                        .opacity(isDone ? 0 : 1)
+                    Circle().stroke(BeepbarStyle.Tokens.ok.color.opacity(hovered && !isDone ? 0.1 : 0), lineWidth: 3)
+                        .padding(-1.5)
+                    Circle()
+                        .fill(LinearGradient(stops: [
+                            .init(color: BeepbarStyle.Tokens.ok.color.opacity(0.8), location: 0),
+                            .init(color: BeepbarStyle.Tokens.ok.color, location: 0.7)
+                        ], startPoint: .top, endPoint: .bottom))
+                        .overlay(Circle().strokeBorder(.black.opacity(0.1), lineWidth: 0.5))
+                        .overlay {
+                            Circle().strokeBorder(.white.opacity(0.45), lineWidth: 0.5)
+                                .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
+                        }
+                        .shadow(color: BeepbarStyle.Tokens.ok.color.opacity(0.55), radius: 0.75, y: 0.5)
+                        .scaleEffect(isDone ? 1 : 0.3)
+                        .opacity(isDone ? 1 : 0)
+                        .animation(fillAnimation, value: isDone)
+                    CheckmarkShape().trim(from: 0, to: isDone ? 1 : 0)
+                        .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                        .frame(width: 12, height: 12)
+                        .animation(strokeAnimation, value: isDone)
+                }
                 .keyframeAnimator(initialValue: Phase(), trigger: pulse) { view, phase in
-                    view.overlay {
-                        Circle().strokeBorder((hovered ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.tertiary).color,
-                                              lineWidth: 1.25).opacity(isDone ? 0 : 1)
-                        Circle().stroke(BeepbarStyle.Tokens.ok.color.opacity(hovered && !isDone ? 0.1 : 0), lineWidth: 3)
-                            .padding(-1.5)
-                        Circle()
-                            .fill(LinearGradient(stops: [
-                                .init(color: BeepbarStyle.Tokens.ok.color.opacity(0.8), location: 0),
-                                .init(color: BeepbarStyle.Tokens.ok.color, location: 0.7)
-                            ], startPoint: .top, endPoint: .bottom))
-                            .background(Circle().fill(.white))
-                            .overlay(Circle().strokeBorder(.black.opacity(0.1), lineWidth: 0.5))
-                            .overlay {
-                                Circle().strokeBorder(.white.opacity(0.45), lineWidth: 0.5)
-                                    .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
-                            }
-                            .shadow(color: BeepbarStyle.Tokens.ok.color.opacity(0.55), radius: 0.75, y: 0.5)
-                            .scaleEffect(isDone ? (calm ? 1 : phase.fill) : 0.3)
-                            .opacity(isDone ? (calm ? 1 : 0.4 + phase.fill * 0.6) : 0)
-                        Circle().stroke(BeepbarStyle.Tokens.ok.color, lineWidth: 1.5 - phase.ring)
-                            .scaleEffect(1 + phase.ring * 0.75)
-                            .opacity(!calm && isDone ? 0.55 * (1 - phase.ring) : 0)
-                        CheckmarkShape().trim(from: 0, to: isDone ? (calm ? 1 : phase.stroke) : 0)
-                            .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                            .frame(width: 12, height: 12)
-                    }.scaleEffect(calm || !isDone ? 1 : phase.scale)
+                    view.scaleEffect(calm ? 1 : phase.scale)
+                        .overlay {
+                            Circle().stroke(BeepbarStyle.Tokens.ok.color, lineWidth: 1.5 - phase.ring)
+                                .scaleEffect(1 + phase.ring * 0.75)
+                                .opacity(calm ? 0 : 0.55 * (1 - phase.ring))
+                        }
                 } keyframes: { _ in
                     KeyframeTrack(\.scale) {
                         LinearKeyframe(1, duration: delay)
                         CubicKeyframe(0.88, duration: 0.059)
                         CubicKeyframe(1.1, duration: 0.172)
                         CubicKeyframe(1, duration: 0.189)
-                    }
-                    KeyframeTrack(\.fill) {
-                        LinearKeyframe(0, duration: 0)
-                        LinearKeyframe(0, duration: delay)
-                        SpringKeyframe(1, duration: 0.3, spring: .init(duration: 0.3, bounce: 0.2))
-                    }
-                    KeyframeTrack(\.stroke) {
-                        LinearKeyframe(0, duration: 0)
-                        LinearKeyframe(0, duration: delay + 0.11)
-                        CubicKeyframe(1, duration: 0.24)
                     }
                     KeyframeTrack(\.ring) {
                         LinearKeyframe(0, duration: 0)
@@ -594,7 +595,6 @@ struct DoneCheckbox: View {
         .componentFocus(12)
         .onHover { hovering = $0 }
         .motionAnimation(BeepbarStyle.Motion.ease(0.18), value: hovering)
-        .motionAnimation(BeepbarStyle.Motion.easeIn(0.16), value: isDone)
         .onChange(of: isDone) { _, done in if done && !reduceMotion { pulse += 1 } }
         .accessibilityLabel(label)
         .accessibilityValue(isDone ? tr("Fatta", "Done") : tr("Da fare", "To do"))

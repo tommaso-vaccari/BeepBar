@@ -74,7 +74,7 @@ nonisolated struct WatchlistLesson: Equatable, Identifiable {
 nonisolated enum WatchlistGroup: Equatable, CaseIterable {
     /// Started and not done.
     case continuing
-    /// Not started, or done: the rest of the archive's lessons.
+    /// Not started, or done (a lesson bookmarked after it was watched): the rest of the archive's lessons.
     case queued
     /// Added from a Webex link, whatever their progress.
     case added
@@ -111,9 +111,8 @@ nonisolated struct WatchlistSection: Equatable, Identifiable {
     let group: WatchlistGroup
     /// The rows drawn: none while the group is collapsed.
     let rows: [WatchlistLesson]
-    /// How many lessons the group holds that are still on the Watchlist (not done), collapsed or
-    /// not. A done lesson has left the visible list (it only lingers for its strike-and-close), so
-    /// it never counts: the header, the page's subtitle and the sidebar agree.
+    /// How many lessons the group holds, collapsed or not, done ones included: every bookmark is a
+    /// row (see `WatchlistModel.make`), so the header, the page's subtitle and the sidebar agree.
     let count: Int
     let isCollapsed: Bool
     /// `.grp span`: how many lessons the group holds.
@@ -144,6 +143,36 @@ nonisolated enum WatchlistKeyboard {
     /// What Return plays: the selected row, if it is drawn and still in the archive.
     static func playTarget(_ selection: String?, in rows: [WatchlistLesson]) -> String? {
         rows.first { $0.id == selection && !$0.unavailable }?.id
+    }
+}
+
+/// What a click on a Watchlist row's checkbox does, apart from the view.
+nonisolated enum WatchlistTick: Equatable {
+    /// Not done and the lesson can be taken off the list: it is marked done and its bookmark is
+    /// removed in the same click, so it strikes through, closes and stays gone after a relaunch.
+    /// Undo puts both back.
+    case doneAndRemove
+    /// Not done, but the lesson cannot leave (a lesson added by link with no course in the sidebar
+    /// is the Watchlist's only copy of it): it is marked done and stays, ticked.
+    case doneAndStay
+    /// Already done (bookmarked after it was watched, or done elsewhere): the click un-ticks it, as
+    /// in every other list; it stays on the Watchlist.
+    case undo
+
+    static func of(_ lesson: WatchlistLesson, removable: Bool) -> WatchlistTick {
+        if lesson.isDone { return .undo }
+        return removable ? .doneAndRemove : .doneAndStay
+    }
+}
+
+/// The rows the pane keeps on screen for their strike-and-close after a tick took them off the
+/// Watchlist (`LessonCompletionPresentation`'s `completed`).
+nonisolated enum WatchlistLeaving {
+    /// What is still leaving once the model holds `rows`: a lesson the model lists again (Undo, or
+    /// bookmarked again from elsewhere) is back, never leaving, or it would be hidden while listed.
+    static func pending(_ leaving: Set<String>, rows: [WatchlistLesson]) -> Set<String> {
+        guard !leaving.isEmpty else { return leaving }
+        return leaving.subtracting(rows.map(\.id))
     }
 }
 
@@ -185,23 +214,27 @@ nonisolated struct WatchlistModel: Equatable {
         }
         let matching = ordered.filter { $0.matches(query) }
         let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        // Done lessons stay in `rows` (the pane needs them to play the strike-and-close and to know
-        // which retained rows were confirmed done) but are not counted, and a group holding only
-        // done lessons draws no header (`count == 0`).
+        // Every lesson given is a row, done or not. Being on the Watchlist is the bookmark (or a
+        // linked lesson's own flag), never the progress: a lesson bookmarked after it was watched,
+        // or watched to its end from the Lecture page, stays listed with its tick until the student
+        // takes it off. Ticking a row *on this page* is what takes it off (spec 02: «checking a
+        // lesson removes it from the watchlist»): the page removes the bookmark with the tick
+        // (`WatchlistTick`), so the row leaves because it is no longer given here.
+        // Filtering done lessons out at this point was the «Your watchlist is empty» bug of 6 Dec
+        // 2026: every bookmark of an already-watched lesson was saved but never drawn, and a
+        // Watchlist of watched lessons read as empty.
         let sections = WatchlistGroup.allCases.compactMap { group -> WatchlistSection? in
             let rows = matching.filter { WatchlistGroup.of($0) == group }
             guard !rows.isEmpty else { return nil }
             let hidden = !searching && collapsed.contains(group.key)
-            return WatchlistSection(group: group, rows: hidden ? [] : rows, count: rows.count { !$0.isDone }, isCollapsed: hidden)
+            return WatchlistSection(group: group, rows: hidden ? [] : rows, count: rows.count, isCollapsed: hidden)
         }
-        // Empty is about lessons still on the list: all done is an empty Watchlist, and a search
-        // that matches only done lessons matches nothing.
-        let live = lessons.filter { !$0.isDone }
-        let empty: WatchlistEmpty? = live.isEmpty ? .nothingSaved
-            : !matching.contains { !$0.isDone } ? .noMatches(query: query.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
-        var result = WatchlistModel(sections: sections, total: live.count, empty: empty)
+        // Empty only when nothing is on the Watchlist; a search that matches nothing says so.
+        let empty: WatchlistEmpty? = lessons.isEmpty ? .nothingSaved
+            : matching.isEmpty ? .noMatches(query: query.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
+        var result = WatchlistModel(sections: sections, total: lessons.count, empty: empty)
         result.rowModels = Dictionary(sections.flatMap(\.rows).map { ($0.id, $0.rowModel) }, uniquingKeysWith: { first, _ in first })
-        result.visibleIDs = sections.flatMap(\.rows).filter { !$0.isDone }.map(\.id)
+        result.visibleIDs = sections.flatMap(\.rows).map(\.id)
         return result
     }
 }

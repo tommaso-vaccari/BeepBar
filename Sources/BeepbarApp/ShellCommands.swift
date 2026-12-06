@@ -99,6 +99,8 @@ enum ShellCommand: Hashable, Sendable {
     case undo, selectAllToWatch, deselect, search
     // Vista
     case toggleSidebar
+    /// The Lecture page's «Prossime lezioni» card (⌥⌘L).
+    case toggleNextLessons
     case home, watchlist, news
     /// A synced course, by ID; its shortcut is its place in the list (⌘4 for the first).
     case openCourse(Int64)
@@ -138,6 +140,7 @@ enum ShellCommand: Hashable, Sendable {
         case .deselect: KeyCombo(key: .escape)
         case .search: .command("f")
         case .toggleSidebar: .command("s", .control)
+        case .toggleNextLessons: .command("l", .option)
         case .home: .command("1")
         case .watchlist: .command("2")
         case .news: .command("3")
@@ -185,7 +188,7 @@ enum ShellCommand: Hashable, Sendable {
         .about, .settings, .checkForUpdates, .quit, .syncNow, .stopSync, .addWebexLesson,
         .preview, .previewPrevious, .previewNext, .openWithDefaultApp, .showInFinder, .rename, .moveToTrash,
         .openFolder, .organizeFolders, .closeWindow, .undo, .selectAllToWatch, .deselect, .search,
-        .toggleSidebar, .home, .watchlist, .news, .lessonsToWatch, .lessonsAll, .materialsAll, .materialsNew, .materialsMine, .toggleExcluded,
+        .toggleSidebar, .toggleNextLessons, .home, .watchlist, .news, .lessonsToWatch, .lessonsAll, .materialsAll, .materialsNew, .materialsMine, .toggleExcluded,
         .appearanceAutomatic, .appearanceLight, .appearanceDark,
         .playPause, .back10, .forward10, .faster, .slower, .audioOff, .audioLeveled, .audioIsolated,
         .markDone, .addToWatchlist, .nextLesson, .fullScreen, .zoomIn, .zoomOut, .openOnWebex, .copyLessonLink,
@@ -412,6 +415,9 @@ enum MenuCommandPolicy {
         case .selectAllToWatch: return context.hasWindow && onCourse && context.showsRecordings
         case .deselect: return context.hasWindow && (context.lessonsSelected > 0 || context.fileSelected)
         case .search, .home, .news, .shortcuts, .toggleSidebar: return navigable
+        case .toggleNextLessons:
+            if case .lecture? = context.page { return navigable && context.hasWindow }
+            return false
         case .watchlist: return navigable && context.showsRecordings
         case .openCourse(let id): return navigable && context.courses.contains { $0.id == id }
         case .lessonsToWatch, .lessonsAll: return context.hasWindow && onCourse && context.showsRecordings
@@ -515,7 +521,8 @@ enum ShellMenuCatalog {
         case .view:
             let page = context.page
             var entries: [ShellMenuEntry] = [
-                item(.toggleSidebar, tr("Mostra/Nascondi barra laterale", "Show/Hide Sidebar")), sep(),
+                item(.toggleSidebar, tr("Mostra/Nascondi barra laterale", "Show/Hide Sidebar")),
+                item(.toggleNextLessons, LectureLayoutDefaults.nextLessonsHidden ? tr("Mostra prossime lezioni", "Show Next Lessons") : tr("Nascondi prossime lezioni", "Hide Next Lessons")), sep(),
                 item(.home, tr("Home", "Home"), checked: page == .home),
                 item(.watchlist, tr("Watchlist", "Watchlist"), checked: page == .watchlist),
                 item(.news, tr("Novità", "What's New"), checked: page == .news), sep(),
@@ -689,6 +696,7 @@ enum ShellMenuCatalog {
         case .closeWindow: window.close()
         case .search: window.focusSearch(authentication)
         case .toggleSidebar: window.router.toggleSidebar()
+        case .toggleNextLessons: LectureLayoutPreference.shared.toggle()
         case .home: window.show(authentication, route: .page(.home))
         case .watchlist: window.show(authentication, route: .page(.watchlist))
         case .news: window.show(authentication, route: .page(.news))

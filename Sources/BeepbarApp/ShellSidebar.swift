@@ -113,7 +113,6 @@ struct ShellSidebar: View {
     /// Whether the rows hold the keyboard focus: set by a click on a row and by Tab, so the arrow
     /// keys move the selection afterwards, as in the system list this panel replaced.
     @FocusState private var rowsFocused: Bool
-    @State private var watchlistProgressRevision = 0
     private struct NavigationInputs: Equatable {
         let groups: ShellLiveState.GroupInputs
         let query: String
@@ -245,7 +244,6 @@ struct ShellSidebar: View {
         .toolbar(removing: .sidebarToggle)
         .background { ShellSidebarPanel() }
         .navigationSplitViewColumnWidth(min: Self.columnWidth, ideal: Self.columnWidth, max: 320)
-        .onReceive(recordings.watchProgress.$entries) { _ in watchlistProgressRevision &+= 1 }
         .onAppear { if showsRecordings { authentication.seedWatchSummariesIfNeeded() } }
         .onChange(of: showsRecordings) { _, on in if on { authentication.seedWatchSummariesIfNeeded() } }
     }
@@ -255,11 +253,13 @@ struct ShellSidebar: View {
     private func counts(for page: ShellPage) -> SidebarPageRow.Counts {
         switch page {
         case .watchlist:
-            let _ = watchlistProgressRevision
             #if DEBUG
             if ShellPreview.isRunning { return .init(plain: WatchlistSample.lessons().count) }
             #endif
-            return .init(plain: recordings.watchlistCount(visibleCourseIDs: authentication.enabledCourseIDs))
+            // The page's own set (`WatchlistLiveScreen`: the synced courses WeBeep lists), so a
+            // linked lesson pinned there because its course is gone counts here too.
+            let visible = authentication.enabledCourseIDs.intersection(authentication.courses.map(\.id))
+            return .init(plain: recordings.watchlistCount(visibleCourseIDs: visible))
         case .news:
             return .init(plain: ActivityTableModel.changeCount(authentication.lastSyncSummary),
                          warning: ShellLiveState.pendingChoices(authentication))

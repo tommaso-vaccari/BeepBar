@@ -114,6 +114,73 @@ struct WatchlistModelTests {
         #expect(none.empty == .noMatches(query: "zzz") && none.shown == 0 && none.total == 4)
     }
 
+    // MARK: Being on the Watchlist is the bookmark, not the progress (6 Dec 2026 «watchlist is empty» bug)
+
+    /// A Watchlist whose every lesson is done (bookmarked after it was watched, or watched from the Lecture
+    /// page) lists them all, counts them and is not empty. Guards the reported bug: `make` dropped done lessons,
+    /// so the owner's saved bookmarks of watched lessons read «La watchlist è vuota» and the sidebar 0.
+    @Test func doneBookmarksAreListedAndCounted() {
+        let lessons = [Self.lesson("x", rank: 0, day: 3, fraction: 1, done: true), Self.lesson("y", rank: 1, day: 1, fraction: 1, done: true)]
+        let model = WatchlistModel.make(lessons: lessons, query: "")
+        #expect(model.empty == nil)
+        #expect(model.rows.map(\.id) == ["x", "y"] && model.visibleIDs == ["x", "y"])
+        #expect(model.total == 2 && model.subtitle == "2 lezioni")
+        #expect(model.sections.map(\.group) == [.queued] && model.sections.map(\.count) == [2])
+    }
+
+    /// The empty state means nothing is on the Watchlist: only no lessons at all is «nothing saved»; a search
+    /// that matches only a done lesson shows it, not «no matches». Fails if emptiness is judged on not-done lessons.
+    @Test func emptyMeansNoLessonsAtAll() {
+        let done = [Self.lesson("x", title: "Krylov", done: true)]
+        #expect(WatchlistModel.make(lessons: done, query: "").empty == nil)
+        let found = WatchlistModel.make(lessons: done + [Self.lesson("y", title: "Streams")], query: "krylov")
+        #expect(found.empty == nil && found.rows.map(\.id) == ["x"] && found.total == 2)
+        #expect(WatchlistModel.make(lessons: done, query: "zzz").empty == .noMatches(query: "zzz"))
+    }
+
+    /// A click on a row's box: a not-done lesson that can leave is ticked and taken off; one that cannot (a linked
+    /// lesson with no course in the sidebar) is ticked and stays; a done one is un-ticked and stays. Fails if a done
+    /// row's click ticks again (the old pane always ticked) or a removable lesson is only ticked.
+    @Test func tickDecision() {
+        let open = Self.lesson("a"), done = Self.lesson("b", fraction: 1, done: true)
+        #expect(WatchlistTick.of(open, removable: true) == .doneAndRemove)
+        #expect(WatchlistTick.of(open, removable: false) == .doneAndStay)
+        #expect(WatchlistTick.of(done, removable: true) == .undo && WatchlistTick.of(done, removable: false) == .undo)
+    }
+
+    /// A row stays «leaving» (drawn for its strike-and-close) only while the model no longer lists it: listed again
+    /// (Undo, bookmarked again elsewhere) it is an ordinary row. Fails if a returned lesson stays hidden as leaving.
+    @Test func leavingEndsWhenTheLessonIsListedAgain() {
+        let rows = [Self.lesson("a"), Self.lesson("b")]
+        #expect(WatchlistLeaving.pending(["c"], rows: rows) == ["c"])
+        #expect(WatchlistLeaving.pending(["a", "c"], rows: rows) == ["c"])
+        #expect(WatchlistLeaving.pending([], rows: rows).isEmpty)
+    }
+
+    /// The live mapping never drops a bookmark: one whose course no sidebar course owns and whose listing is not
+    /// loaded (state unknown) is still a row, named from its saved course name, after the known courses; a known,
+    /// done one is a done row. Fails if a bookmark without loaded metadata or a done bookmark is filtered out.
+    @MainActor @Test func mappingKeepsEveryBookmark() {
+        func recording(_ id: String, code: String) -> RecmanRecording {
+            RecmanRecording(id: id, courseCode: code, academicYear: 2026, title: "Lezione \(id)", recordedAt: Date(timeIntervalSince1970: 1_790_000_000),
+                            kind: "Lezione", duration: "90 min", size: nil, previewURL: URL(string: "https://example.invalid/\(id)")!)
+        }
+        let known = recording("k", code: "058167"), orphan = recording("o", code: "099999")
+        let bookmarks = [RecordingsStudyState.Bookmark(recording: known, courseName: "Numerical Analysis"),
+                         RecordingsStudyState.Bookmark(recording: orphan, courseName: "Old course", unavailable: true)]
+        let progress = RecordingsWatchProgressModel()
+        progress.setEntries([RecordingsStudyState.identity(known): RecordingWatchEntry(furthest: 1, completed: .manual)],
+                            for: [RecordingsStudyState.identity(known)])
+        let course = RemoteCourseSummary(id: 7, shortName: "NAML", displayName: "058167 - NUMERICAL ANALYSIS [2026-27]", isVisible: true, startDate: nil, endDate: nil)
+        let lessons = WatchlistMapping.lessons(bookmarks: bookmarks, manual: ManualWebexLessons(), allCourses: [course], links: [:], syncedOrder: [7],
+                                               numbers: [:], values: .init(progress, canEdit: true), isNew: { _ in false })
+        #expect(lessons.map(\.id) == bookmarks.map(\.id))
+        #expect(lessons[0].isDone && lessons[0].known)
+        #expect(!lessons[1].known && !lessons[1].isDone && lessons[1].unavailable && lessons[1].courseAbbreviation == CourseAbbreviation.make("Old course"))
+        let model = WatchlistModel.make(lessons: lessons, query: "")
+        #expect(model.total == 2 && model.empty == nil && Set(model.rows.map(\.id)) == Set(bookmarks.map(\.id)))
+    }
+
     /// Search matches the title, the course name, its short name and the lesson kind, ignoring case and
     /// accents, and a blank query matches all. Fails if a field stops being searched.
     @Test func searchFilters() {

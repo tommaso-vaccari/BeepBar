@@ -119,6 +119,7 @@ import BeepbarCore
         // The Watchlist page and the «Aggiungi» sheet draw the prototype's lessons (`WatchlistSample`).
         if page == .watchlist { WatchlistSample.start(addSheet: arguments.contains("--add-sheet")) }
         controller.show(authentication, route: .page(page))
+        installSampleArtwork(authentication)
         controller.router.previewSyncState = value("sync-state").flatMap(ShellSyncState.init(rawValue:))
         if arguments.contains("--shortcuts") { controller.router.showsShortcuts = true }
         if let step = value("organize").flatMap(Int.init) { controller.router.showOrganizeForPreview(organizeFlow(step: step)) }
@@ -145,12 +146,55 @@ import BeepbarCore
                 fputs("shell-preview-minimum \(Int(window.contentMinSize.width))x\(Int(window.contentMinSize.height)) frame \(Int(window.frame.width))x\(Int(window.frame.height))\n", stderr)
                 fputs("shell-preview-window \(window.windowNumber)\n", stderr)
                 if let point = value("context-menu-at") { openContextMenu(in: window, at: point) }
+                // `--click-at=x,y[;x,y…]` (points from the content's top-left): real mouse-down/up events
+                // through `NSWindow.sendEvent`, then the router's state, to prove which control took each click.
+                if let spec = value("click-at") { await clickProbe(in: window, spec: spec, router: controller.router) }
                 // `--sidebar-scroll=N` (with a short `--height=`): scrolls the sidebar's list N pt,
                 // to check that its rows clip below the traffic-light strip.
                 if let offset = value("sidebar-scroll").flatMap(Double.init) { scrollSidebar(in: window, by: offset) }
             }
         }
         return true
+    }
+
+    /// `--artwork=tall|wide` (harness only): course pictures for 101 (the given shape) and 102 (the other),
+    /// none for 103+, so the cover's picture can be compared with the plain hue. Drawn locally, no network.
+    private static func installSampleArtwork(_ authentication: WeBeepAuthenticationController) {
+        guard let shape = value("artwork") else { return }
+        func picture(_ size: NSSize, _ colour: NSColor) -> NSImage {
+            NSImage(size: size, flipped: false) { rect in
+                colour.setFill(); rect.fill()
+                NSColor.white.withAlphaComponent(0.4).setFill()
+                NSBezierPath(ovalIn: rect.insetBy(dx: rect.width * 0.2, dy: rect.height * 0.2)).fill()
+                return true
+            }
+        }
+        let tall = picture(NSSize(width: 300, height: 1200), .systemOrange)
+        let wide = picture(NSSize(width: 1600, height: 300), .systemTeal)
+        authentication.courseArtwork.installPreviewImage(shape == "tall" ? tall : wide, for: 101)
+        authentication.courseArtwork.installPreviewImage(shape == "tall" ? wide : tall, for: 102)
+    }
+
+    /// `--click-at=x,y[;x,y...]`: real mouse-down/up events through `NSWindow.sendEvent` at points from the
+    /// content's top-left, then which router state changed, to prove which control took each click.
+    private static func clickProbe(in window: NSWindow, spec: String, router: ShellRouter) async {
+        for item in spec.split(separator: ";") {
+            let parts = item.split(separator: ",").compactMap { Double($0) }
+            guard parts.count == 2, let content = window.contentView else { continue }
+            let location = NSPoint(x: parts[0], y: content.bounds.height - parts[1])
+            let before = (router.organizingCourseID, router.showsShortcuts, router.syncingCourseID, router.unsyncingCourseID)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    window.sendEvent(event)
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            let after = (router.organizingCourseID, router.showsShortcuts, router.syncingCourseID, router.unsyncingCourseID)
+            fputs("shell-preview-click \(item) organize=\(after.0 != before.0) shortcuts=\(after.1 != before.1) other=\(after.2 != before.2 || after.3 != before.3)\n", stderr)
+            router.showsShortcuts = false
+            router.organizingCourseID = nil
+        }
     }
 
     /// `--context-menu-at=x,y` (points from the window's top-left): right-clicks there inside the

@@ -83,6 +83,15 @@ import BeepbarCore
         return images.object(forKey: slot.key as NSString).map { Image(nsImage: $0) }
     }
 
+#if DEBUG
+    /// Harness only (`--artwork`): shows `image` for a course without any network or account.
+    func installPreviewImage(_ image: NSImage, for courseID: Int64) {
+        let slot = slot(for: courseID)
+        images.setObject(image, forKey: slot.key as NSString)
+        slot.revision &+= 1
+    }
+#endif
+
     private func drain() {
         guard let loader else { return }
         while workers.count < 3, !queue.isEmpty {
@@ -128,6 +137,12 @@ struct CourseArtwork: View {
                 image.resizable().scaledToFill()
                     .frame(width: proxy.size.width, height: proxy.size.height).clipped()
             }
-        }.accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
+        // Decorative, and it must never take a click. `.clipped()` and the cover's `clipShape` clip
+        // only what is drawn: a picture whose shape differs from the cover's (a tall one scaled to
+        // fill) keeps hit-testing outside it, up over the title bar's Organize, sync and search
+        // controls, and being later in the page's stack it won every click there.
+        .allowsHitTesting(false)
     }
 }

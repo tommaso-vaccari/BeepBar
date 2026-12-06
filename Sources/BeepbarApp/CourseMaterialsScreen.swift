@@ -304,6 +304,9 @@ struct CourseMaterialsContent: View {
             guard !renameFocused, focused, let file = model.previewTarget(selection: actions.selection) else { return .ignored }
             perform(.preview, file); return .handled
         }
+        // Tab must not carry the focus from the selected file to the sidebar's gear button, where the next
+        // Return/Space would open Settings instead of acting on the file. Inside the rename field Tab stays untouched.
+        .onKeyPress(.tab) { !renameFocused && actions.selection != nil ? .handled : .ignored }
         .onKeyPress(.escape) {
             if renaming != nil { renaming = nil; renameProblem = nil; pendingRename = nil; return .handled }
             guard actions.escape(panelOpen: samplePreview != nil || (contextExampleID != nil && !contextDismissed) || showsExcluded) else { return .ignored }

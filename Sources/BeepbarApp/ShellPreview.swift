@@ -304,6 +304,16 @@ import BeepbarCore
             if let number = SettingsWindowController.shared.windowNumberForPreview {
                 fputs("shell-preview-window \(number)\n", stderr)
             }
+            // `--then-tab=<tab>`: switches pane after a delay and logs the window frame before and
+            // after, to prove the window keeps the first pane's size.
+            if let next = value("then-tab").flatMap(SettingsTab.init(rawValue:)) {
+                fputs("shell-preview-frame-before \(SettingsWindowController.shared.frameForPreview)\n", stderr)
+                try? await Task.sleep(for: .milliseconds(900))
+                SettingsWindowController.shared.selectTabForPreview(next)
+                try? await Task.sleep(for: .milliseconds(1200))
+                fputs("shell-preview-frame-after \(SettingsWindowController.shared.frameForPreview)\n", stderr)
+                fputs("shell-preview-window \(SettingsWindowController.shared.windowNumberForPreview ?? 0)\n", stderr)
+            }
             // `--snapshot=<png>`: renders the window's views offscreen, for when the window cannot
             // be captured from the screen (it is on another Space, e.g. behind a full-screen app).
             if let path = value("snapshot") {

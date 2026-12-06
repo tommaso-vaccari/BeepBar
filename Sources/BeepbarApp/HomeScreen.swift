@@ -831,7 +831,10 @@ private struct HomeFileRow: View {
                 if file.isNew { Pill(text: tr("Nuovo", "New"), style: .new) }
                 Text(HomeFormat.when(file.when)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            }.opacity(hovering || selected || focused ? 0 : 1)   // the overlaid actions cover them (#335 bug 20)
+            }
+            // The actions replace the pill and time instead of painting over them (#335 bug 20).
+            .opacity(hovering || selected || focused ? 0 : 1)
+            .motionAnimation(BeepbarStyle.Motion.hover, value: hovering || selected || focused)
         }
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
         .padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)

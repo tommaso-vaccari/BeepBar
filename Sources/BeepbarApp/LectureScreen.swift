@@ -2,6 +2,57 @@ import AppKit
 import SwiftUI
 import BeepbarCore
 
+/// Whether the Lecture page shows the «Prossime lezioni» card. One process-wide, non-identity
+/// preference (UserDefaults, no account or course data) shared by every lecture: the toolbar
+/// button, the Vista menu item and ⌥⌘L all call `toggle()`, the page and the button read it.
+enum LectureLayoutDefaults {
+    nonisolated static let key = "lecture.nextLessonsHidden"
+    /// Read by the pure menu catalog (not main-actor) to word the Vista item.
+    nonisolated static var nextLessonsHidden: Bool { UserDefaults.standard.bool(forKey: key) }
+}
+
+@MainActor
+final class LectureLayoutPreference: ObservableObject {
+    static let shared = LectureLayoutPreference()
+    /// The isolated harness never reads or writes the app's defaults (it shares the bundle id).
+    private let persists: Bool
+
+    @Published private(set) var nextLessonsHidden: Bool
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let arguments = ProcessInfo.processInfo.arguments
+        persists = !arguments.contains("--ui-preview")
+        nextLessonsHidden = persists ? defaults.bool(forKey: LectureLayoutDefaults.key) : false
+#if DEBUG
+        // Harness only: `--next-lessons=hidden` starts with the card hidden and
+        // `--next-lessons-toggle-after=SECONDS` flips it once after that delay.
+        if !persists {
+            if arguments.contains("--next-lessons=hidden") { nextLessonsHidden = true }
+            if let value = arguments.first(where: { $0.hasPrefix("--next-lessons-toggle-after=") })?.split(separator: "=").last,
+               let seconds = Double(value) {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    self?.toggle()
+                }
+            }
+        }
+#endif
+    }
+
+    /// Animated with the shared selection spring (the card slides out while the video column
+    /// widens in the same transaction); Reduce Motion falls back to a short fade.
+    func toggle() { set(hidden: !nextLessonsHidden) }
+
+    func set(hidden: Bool) {
+        guard hidden != nextLessonsHidden else { return }
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(reduced ? BeepbarStyle.Motion.reduced : BeepbarStyle.Motion.selection) { nextLessonsHidden = hidden }
+        if persists { defaults.set(hidden, forKey: LectureLayoutDefaults.key) }
+    }
+}
+
 /// Identity of one presentation owner. A new course/year or player creates a fresh StateObject.
 struct LecturePageIdentity: Hashable {
     let recording: String
@@ -118,10 +169,16 @@ struct LecturePage<Video: View, Materials: View>: View {
     var showsAudioMenu = false
     var problem: BilingualText? = nil
 
+    @ObservedObject private var layout = LectureLayoutPreference.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var progress: RecordingsPresentation.WatchRow { values.row(for: model.recording) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: LectureMetrics.gap) {
+        // The card is removed from layout (not just faded) so the video column takes the width.
+        // The video column keeps its identity in both states, so the AppKit-hosted player view
+        // is resized in place, never re-created or detached.
+        HStack(alignment: .top, spacing: layout.nextLessonsHidden ? 0 : LectureMetrics.gap) {
             ScrollView {
                 VStack(alignment: .leading, spacing: LectureMetrics.gap) {
                     ComponentLectureVideo(video: video, controls: LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, initialAudioOpen: showsAudioMenu))
@@ -140,6 +197,7 @@ struct LecturePage<Video: View, Materials: View>: View {
                     }
                 }
             }
+            if !layout.nextLessonsHidden {
             ComponentSurface {
                 VStack(spacing: 0) {
                     ComponentPaneHeader(title: tr("Prossime lezioni", "Next lessons"), note: upcomingNote) {}
@@ -154,6 +212,8 @@ struct LecturePage<Video: View, Materials: View>: View {
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }.frame(width: LectureMetrics.sidebar)
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .padding(.horizontal, LectureMetrics.gap).padding(.bottom, LectureMetrics.gap)
         .foregroundStyle(BeepbarStyle.Tokens.label.color)

@@ -13,6 +13,7 @@ struct BeepbarShellView: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var router: ShellRouter
+    @ObservedObject private var lectureLayout = LectureLayoutPreference.shared
     /// Owned here so the account menu shares one dialog with Settings' Account section.
     @State private var showSignOutConfirmation = false
     /// The window's size, for the aura behind the sidebar column (`ShellAuraLayer`).
@@ -351,6 +352,13 @@ struct BeepbarShellView: View {
                     ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Lezione successiva", "Next lesson"), iconSize: 11, iconWeight: .semibold) {
                         if let next = model.next, route.owner == recordings.manualLessonOwner { openLecture(next, route.courseID) }
                     }.disabled(model.next == nil)
+                }
+                // Show or hide the «Prossime lezioni» card (⌥⌘L); the video takes the full width when hidden.
+                ShellCap {
+                    ToolbarButton(systemImage: "sidebar.right",
+                                  accessibilityLabel: lectureLayout.nextLessonsHidden
+                                      ? tr("Mostra prossime lezioni (⌥⌘L)", "Show next lessons (⌥⌘L)")
+                                      : tr("Nascondi prossime lezioni (⌥⌘L)", "Hide next lessons (⌥⌘L)")) { lectureLayout.toggle() }
                 }
                 ShellCap {
                     ToolbarButton(systemImage: "globe", accessibilityLabel: tr("Apri nel browser", "Open in Browser")) { recordings.openInBrowser(route.recording) }

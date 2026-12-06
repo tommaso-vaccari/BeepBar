@@ -8,41 +8,55 @@ import BeepbarCore
 // the result in `MenuBarSnapshot.panel`; the panel's view reads only that snapshot, so opening the
 // panel does no network, disk or database work.
 
-/// The «Tocco» icon's five looks (`MenuIcon` board): the cap alone when nothing needs saying, a
-/// small spinning-ring badge while syncing, a filled dot when the student is needed, a slash when
-/// offline and two bars while Data Saver pauses. Every look carries an accessibility label, so the
-/// mark is never the only signal.
-enum MenuBarIconState: String, CaseIterable, Equatable, Sendable {
-    case idle, syncing, attention, offline, paused
+/// What the menu bar icon shows. Three problem levels, as in #271:
+/// dimmed = no connection / paused, ring = BeepBar retries by itself, dot = only the user can fix it.
+enum MenuBarIconState: Equatable, Hashable, Sendable {
+    case idle
+    /// `progress` 0...1, or nil while the total isn't known yet (checking).
+    case syncing(progress: Double?)
+    /// Stop pressed: the fill drains back to empty, no pop.
+    case cancelling
+    case needsYou
+    case retrying
+    case dimmed
+}
 
-    /// The look for a sync state. Exhaustive with no `default`, so a new state must pick a look.
-    /// The attention dot covers what only the student can fix (the prototype's `dotStates`):
-    /// files to resolve, an expired sign-in, an incomplete sync, a missing folder.
-    nonisolated static func state(for sync: ShellSyncState) -> MenuBarIconState {
-        switch sync {
-        case .ok, .norec, .caughtup: .idle
-        case .syncing: .syncing
-        case .pending, .polimi, .webeep, .incomplete, .nofolder: .attention
-        case .offline: .offline
-        case .saver: .paused
+extension MenuBarIconState {
+    /// Exhaustive on purpose, no `default`: a new state or failure must be placed on a level here
+    /// (same rule as today's `menuBarSymbol(for:pause:)`, which this replaces).
+    nonisolated static func from(_ syncState: AppSyncState, pause: DataSaverPause?, progress: SyncProgress?,
+                     recordingsSignInExpired: Bool) -> MenuBarIconState {
+        if pause != nil { return .dimmed }
+        let base: MenuBarIconState = switch syncState {
+        case .checking: .syncing(progress: nil)
+        case .syncing:
+            .syncing(progress: progress.flatMap { $0.total > 0 ? Double($0.completed) / Double($0.total) : nil })
+        case .cancelling: .cancelling
+        case .partial: .retrying
+        case .failed(let failure): switch failure {
+            case .connectivity: .dimmed
+            case .serviceUnavailable, .partialSync: .retrying
+            case .authenticationExpired, .incompatibleResponse, .credentialUnavailable, .local: .needsYou
+            }
+        case .conflicts, .recoveryBlocked, .loginRequired, .needsFolder: .needsYou
+        case .starting, .readyUnchecked, .synced: .idle
         }
+        // An expired Polimi sign-in (recordings) also needs the user, but never hides a sync in progress.
+        if base == .idle && recordingsSignInExpired { return .needsYou }
+        return base
     }
 
-    /// The status item's label (`tocAria`), read by VoiceOver and shown as its tooltip.
-    nonisolated static func accessibilityLabel(for sync: ShellSyncState, percent: Int?) -> String {
-        switch sync {
-        case .ok, .caughtup: tr("BeepBar · tutto aggiornato", "BeepBar · up to date")
-        case .norec: "BeepBar"
-        case .syncing:
-            if let percent { tr("BeepBar · sincronizzazione in corso, \(percent)%", "BeepBar · syncing, \(percent)%") }
-            else { tr("BeepBar · sincronizzazione in corso", "BeepBar · syncing") }
-        case .pending: tr("BeepBar · serve una tua scelta", "BeepBar · needs your choice")
-        case .polimi: tr("BeepBar · accesso Polimi scaduto", "BeepBar · Polimi sign-in expired")
-        case .webeep: tr("BeepBar · accesso a WeBeep scaduto", "BeepBar · WeBeep sign-in expired")
-        case .offline: tr("BeepBar · nessuna connessione", "BeepBar · no connection")
-        case .saver: tr("BeepBar · in pausa", "BeepBar · paused")
-        case .incomplete: tr("BeepBar · sincronizzazione incompleta", "BeepBar · sync incomplete")
-        case .nofolder: tr("BeepBar · manca la cartella", "BeepBar · folder missing")
+    /// Accessibility label and tooltip. Bilingual like every string in the app.
+    nonisolated var accessibilityText: String {
+        switch self {
+        case .idle: tr("BeepBar · tutto aggiornato", "BeepBar · up to date")
+        case .syncing(let p):
+            if let p { tr("BeepBar · sincronizzazione in corso, \(Int(p * 100))%", "BeepBar · syncing, \(Int(p * 100))%") }
+            else { tr("BeepBar · controllo le novità", "BeepBar · checking for updates") }
+        case .cancelling: tr("BeepBar · interrompo la sincronizzazione", "BeepBar · stopping the sync")
+        case .needsYou: tr("BeepBar · serve una tua scelta", "BeepBar · needs your attention")
+        case .retrying: tr("BeepBar · sincronizzazione incompleta, riprovo da solo", "BeepBar · sync incomplete, retrying on its own")
+        case .dimmed: tr("BeepBar · in pausa o senza connessione", "BeepBar · paused or offline")
         }
     }
 }

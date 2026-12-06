@@ -768,19 +768,19 @@ struct RecordingsListing: Equatable {
         let study: RecordingsStudyState
         let manual: ManualWebexLessons
         let visible: Set<Int64>
-        let progress: Int
     }
     private var watchlistCountCache = DerivedValueCache<WatchlistCountInputs, Int>()
 
-    /// Done lessons leave the visible Watchlist, while the saved bookmark remains available to
-    /// Undo. Cache the count by committed progress, so sidebar redraws don't rescan its lessons.
+    /// The sidebar's count beside «Watchlist»: every row the page lists (`WatchlistModel.total`),
+    /// the archive bookmarks plus the linked lessons `watchlistEntries` shows, done ones included.
+    /// Being on the Watchlist is the bookmark, not the progress: a tick on the Watchlist page takes
+    /// the bookmark away itself (`setWatchlisted`). Counting by progress here made a Watchlist of
+    /// watched lessons read 0 (6 Dec 2026). `visibleCourseIDs` must be the page's own set (the
+    /// synced courses WeBeep lists), or a pinned linked lesson counts on one side only.
+    /// Cached on its inputs, so sidebar redraws don't rescan the lessons.
     func watchlistCount(visibleCourseIDs: Set<Int64> = []) -> Int {
-        watchlistCountCache.value(for: .init(study: study, manual: manualLessons, visible: visibleCourseIDs,
-                                            progress: watchProgress.stateRevision)) { _ in
-            study.bookmarks.count { !watchProgress.entry(for: $0.recording).isCompleted }
-                + manualLessons.lessons.count {
-                    RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs) && $0.progress?.isCompleted != true
-                }
+        watchlistCountCache.value(for: .init(study: study, manual: manualLessons, visible: visibleCourseIDs)) { _ in
+            study.bookmarks.count + manualLessons.lessons.count { RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs) }
         }
     }
 
@@ -1046,6 +1046,37 @@ struct RecordingsListing: Equatable {
             if state.contains(recording) { state.bookmarks.removeAll { $0.id == RecordingsStudyState.identity(recording) } }
             else { state.bookmarks.append(.init(recording: recording, courseName: courseName)) }
         }
+    }
+
+    /// Puts a lesson on the Watchlist or takes it off, idempotently (unlike `toggleWatchlist`, a
+    /// repeated call changes nothing): a tick on the Watchlist page takes the lesson off, and its
+    /// Undo puts back `bookmark` exactly as it was saved (course name, «unavailable»). A lesson
+    /// added by link changes only its own flag, never its existence or progress (#286), and only
+    /// when its course is known: one without is the Watchlist's only copy and always listed.
+    /// Same account and readability checks as `toggleWatchlist`. True when the lesson now is where
+    /// it was asked to be.
+    @discardableResult
+    func setWatchlisted(_ bookmark: RecordingsStudyState.Bookmark, _ on: Bool) -> Bool {
+        let recording = bookmark.recording
+        if ManualWebexLesson.isManual(recording) {
+            loadStudy()
+            guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(),
+                  var lesson = manualLessons.lesson(id: recording.id), lesson.courseID != nil else { return false }
+            guard lesson.isWatchlisted != on else { return true }
+            lesson.isWatchlisted = on
+            var updated = manualLessons
+            updated.replace(lesson)
+            if !saveManualLessons(updated, owner: owner) {
+                studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
+                return false
+            }
+            return true
+        }
+        updateStudy { state in
+            if on { if !state.contains(recording) { state.bookmarks.append(bookmark) } }
+            else { state.bookmarks.removeAll { $0.id == bookmark.id } }
+        }
+        return study.contains(recording) == on
     }
 
     func selectDestination(_ destination: RecordingsDestination) {

@@ -141,6 +141,9 @@ struct CourseMaterialsContent: View {
     var trashExample = false
     /// The shell's router, for the Vista menu's Tutti / Nuovi / Tuoi (`materialsFilterCommand`). nil in fixtures.
     var router: ShellRouter? = nil
+    /// Inside the Lecture page, whose own surface and «Materiali di questa lezione» header already
+    /// frame the list: only the rows are drawn (otherwise the page showed two headers, #335 bug 19).
+    var embedded = false
     @State private var filter = "all"
     @State private var sort: CourseMaterialsModel.Sort = .name
     @State private var ascending = true
@@ -168,8 +171,9 @@ struct CourseMaterialsContent: View {
     init(source: CourseMaterialsSource, initialFilter: CourseMaterialsModel.Filter = .all,
          initiallyShowsExcluded: Bool = false, renameExampleID: String? = nil,
          contextExampleID: String? = nil, quickLookExample: Bool = false, trashExample: Bool = false,
-         actionsOwner: CourseMaterialsActions? = nil, router: ShellRouter? = nil) {
+         actionsOwner: CourseMaterialsActions? = nil, router: ShellRouter? = nil, embedded: Bool = false) {
         self.source = source
+        self.embedded = embedded
         self.router = router
         _actions = StateObject(wrappedValue: actionsOwner ?? CourseMaterialsActions())
         self.initialFilter = initialFilter
@@ -225,17 +229,23 @@ struct CourseMaterialsContent: View {
         }
     }
 
+    @ViewBuilder private func surface<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if embedded { content() } else { ComponentSurface { content() } }
+    }
+
     var body: some View {
         // Read presentation state during body evaluation, not inside SwiftUI's deferred
         // preference transform, so opening/closing the panel invalidates this publisher.
         let overlays = boardOverlays
-        ComponentSurface {
+        surface {
             VStack(spacing: 0) {
-                ComponentPaneHeader(title: tr("Materiali", "Materials"), note: tr("\(model.total) file", englishCount(model.total, "file", "files"))) {
-                    ComponentSegment(items: CourseMaterialsModel.Filter.allCases.map { .init(id: $0.rawValue, title: $0.title) }, selection: $filter)
-                }
-                ComponentMaterialsHeader(selected: sort.rawValue, ascending: ascending) { key in
-                    if key == sort.rawValue { ascending.toggle() } else { sort = .init(rawValue: key) ?? .name; ascending = true }
+                if !embedded {
+                    ComponentPaneHeader(title: tr("Materiali", "Materials"), note: tr("\(model.total) file", englishCount(model.total, "file", "files"))) {
+                        ComponentSegment(items: CourseMaterialsModel.Filter.allCases.map { .init(id: $0.rawValue, title: $0.title) }, selection: $filter)
+                    }
+                    ComponentMaterialsHeader(selected: sort.rawValue, ascending: ascending) { key in
+                        if key == sort.rawValue { ascending.toggle() } else { sort = .init(rawValue: key) ?? .name; ascending = true }
+                    }
                 }
                 ScrollView {
                     LazyVStack(spacing: 0) {

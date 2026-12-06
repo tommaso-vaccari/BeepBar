@@ -374,12 +374,40 @@ enum RecordingPlayerError: Error {
     /// presentation. The native window is retained only for explicit PiP/native controls and fullscreen.
     var prefersInlinePlayback = false
     weak var inlineHost: LectureInlineHost?
-    private var nativeVideoRequested = false
+    /// Which surface shows the video, and what a host transition may do to the player (#13).
+    /// Hosts attach and detach the view; only `PlayerSession`'s `.stopPlayback` ends playback.
+    private(set) var session = PlayerSession()
+
+    /// Feeds one host event to the session and executes what it asks, except the veto, which the
+    /// caller (`windowShouldClose`) answers itself. Returns the effects so callers can inspect them.
+    @discardableResult
+    func sessionEvent(_ event: PlayerSession.Event) -> [PlayerSession.Effect] {
+        session.prefersInline = prefersInlinePlayback
+        session.inlineAvailable = inlineHost?.window != nil
+        let effects = session.apply(event)
+        Self.log.notice("player session \(String(describing: event), privacy: .public) -> host \(String(describing: self.session.host), privacy: .public), effects \(effects.count)")
+        for effect in effects {
+            switch effect {
+            case .attachInline: attachInlineVideo()
+            case .exitFullscreen:
+                if let window, window.styleMask.contains(.fullScreen) { toggleFullScreen(window) }
+                // Not in a Space (the harness's windowed simulation, or the Space already left): no
+                // `windowDidExitFullScreen` is coming, so finish the transition now or the video
+                // would stay on the native window forever (#13).
+                else { showNativeFullscreenControls(); sessionEvent(.fullscreenExited) }
+            case .vetoClose, .stopPlayback: break
+            }
+        }
+        return effects
+    }
 
     func attachInlineVideo() {
-        guard prefersInlinePlayback, !nativeVideoRequested, let host = inlineHost, let view = playerView,
-              window?.styleMask.contains(.fullScreen) != true else { return }
+        guard prefersInlinePlayback, session.host == .inline, let host = inlineHost, let view = playerView else { return }
         if view.superview !== host {
+            // Whatever way the video comes home (exit, close, PiP restore), the fullscreen chrome
+            // stays behind: it is a subview of this very view and would otherwise be drawn, scaled,
+            // inside the page's box (#13).
+            showNativeFullscreenControls()
             window?.contentView = nil
             view.removeFromSuperview()
             // Pinned with constraints, not a frame: the host is still 0 x 0 on the first SwiftUI
@@ -395,13 +423,16 @@ enum RecordingPlayerError: Error {
         if view.responds(to: NSSelectorFromString("setControlsStyle:")) { view.setValue(0, forKey: "controlsStyle") }
         window?.orderOut(nil)
         host.connect(to: self)
+        // A view coming back from a fullscreen window keeps its old, scaled layer geometry until
+        // it is laid out in its new parent; without this the surface stayed black (#13).
+        view.needsLayout = true
         zoomGeometryChanged()
     }
 
     /// The mockup's fullscreen uses the existing board overlay on this very same video view.
     /// Native controls remain an explicit escape hatch for AVKit's public PiP button.
     func presentNativeVideo(keepingNativeControls: Bool = true) {
-        nativeVideoRequested = keepingNativeControls
+        sessionEvent(keepingNativeControls ? .showNativeControls : .enterFullscreen)
         guard let view = playerView, let window else { return }
         view.removeFromSuperview()
         view.translatesAutoresizingMaskIntoConstraints = true
@@ -662,8 +693,8 @@ enum RecordingPlayerError: Error {
         // student's zoom, like its position.
         // The audio selector belongs to one lecture: the caller sets it again right after `play`.
         let recordingChanged = recordingID != self.recordingID
+        sessionEvent(.opened(newLesson: recordingChanged))
         if recordingChanged {
-            nativeVideoRequested = false
             applyZoom(.fit)
             audioState = nil
         }
@@ -785,8 +816,7 @@ enum RecordingPlayerError: Error {
     }
 
     func returnToInlineVideo() {
-        nativeVideoRequested = false
-        attachInlineVideo()
+        sessionEvent(.showInline)
     }
 
     func pause() {
@@ -881,6 +911,26 @@ enum RecordingPlayerError: Error {
     /// a window that already closed: both call `completePendingClose()` first, which runs the
     /// same `finishClosing` now. The window is retained by the hop, so its identity cannot be
     /// reused by a new window before it runs.
+    /// In the shell, the native window only hosts the video for PiP/native controls/fullscreen.
+    /// Closing it (the red button, or AVKit's PiP restore) hands the video back to the lecture
+    /// page instead of closing the lecture: `windowWillClose` would stop playback and release the
+    /// player, leaving a black surface and the "Playback is stopped" banner.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window else { return true }
+        // The session decides: with a lecture page to return to, the close is refused and the
+        // video goes home (leaving fullscreen first); otherwise the window is the only surface.
+        return !sessionEvent(.windowCloseRequested).contains(.vetoClose)
+    }
+
+    /// Entering fullscreen from the native window's own button also moves the session.
+    nonisolated func windowWillEnterFullScreen(_ notification: Notification) {
+        guard let entering = notification.object as? NSWindow else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.window === entering else { return }
+            self.sessionEvent(.enterFullscreen)
+        }
+    }
+
     nonisolated func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
         let id = ObjectIdentifier(closing)
@@ -899,15 +949,10 @@ enum RecordingPlayerError: Error {
         let announced = closingWindows.withLock { $0.remove(ObjectIdentifier(closing)) != nil }
         // Not the current window: `close()` already released it, or a Play replaced it.
         guard announced, closing === window else { return }
-        // Closing the standalone window (native controls, Picture in Picture, full screen) while
-        // the Lecture page is on screen hands the lecture back to the page and keeps playing,
-        // instead of stopping it and leaving the page with an empty video. The window object is
-        // kept (not released on close) and ordered out again by `attachInlineVideo`.
-        if prefersInlinePlayback, inlineHost?.window?.isVisible == true {
-            showNativeFullscreenControls()
-            returnToInlineVideo()
-            return
-        }
+        // A window that closes without being asked to (AppKit closed it anyway) is a host going
+        // away, not the lesson ending: with a page to return to, the video goes home and the
+        // player keeps playing (#13).
+        guard sessionEvent(.windowClosed).contains(.stopPlayback) else { return }
         checkpointIfMeaningful(.closed)
         stopPlayback()
         onClose?(recordingID)
@@ -1678,6 +1723,8 @@ enum RecordingPlayerError: Error {
     /// The periodic time observer goes with the item observers, before `player` is dropped:
     /// its token can only be removed from the player that holds it.
     private func stopPlayback() {
+        Self.log.notice("player stopped, host \(String(describing: self.session.host), privacy: .public)")
+        _ = session.apply(.closeLesson)
         generation += 1
         isCurrentItemReady = false
         isStartSettled = false

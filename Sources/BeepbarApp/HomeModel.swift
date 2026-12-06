@@ -51,6 +51,9 @@ nonisolated struct HomeFile: Equatable, Identifiable {
     /// The folder inside the course («Slide»), when the source knows it: a sync summary names the
     /// file and the course only.
     var folder: String? = nil
+    /// The cached listing identity; actions re-resolve it through the current account owner.
+    var material: CourseMaterialsFile? = nil
+    var materialScope: UUID? = nil
 
     var fileExtension: String { (name as NSString).pathExtension.lowercased() }
 }
@@ -73,6 +76,7 @@ nonisolated struct HomeCourseInput: Equatable {
     var lessons: [HomeLesson] = []
     /// The files the last sync added to the course.
     var newFiles: [HomeFile] = []
+    var recentFiles: [HomeFile] = []
     /// Polimi sign-in is needed to play (the card offers «Accedi» in place of Play).
     var needsPlaySignIn = false
     /// Whether `lessons` is the real list. While it is not `.loaded`, the card shows `summary`.
@@ -201,11 +205,15 @@ nonisolated struct HomeModel: Equatable {
     let fileRows: [(file: HomeFile, link: ShellCourseLink)]
     let newFilesTotal: Int
     let toResolve: Int
+    var completedLessonIDs: Set<String> = []
+    var otherFileRows: [(file: HomeFile, link: ShellCourseLink)] = []
+    var isSearching = false
+    var matchingNewFilesTotal = 0
 
     static func == (lhs: HomeModel, rhs: HomeModel) -> Bool {
         lhs.cards == rhs.cards && lhs.toWatchTotal == rhs.toWatchTotal && lhs.hoursTotal == rhs.hoursTotal
             && lhs.lessonRows == rhs.lessonRows && lhs.moreLessons == rhs.moreLessons
-            && lhs.fileRows.map(\.file) == rhs.fileRows.map(\.file) && lhs.newFilesTotal == rhs.newFilesTotal && lhs.toResolve == rhs.toResolve
+            && lhs.fileRows.map(\.file) == rhs.fileRows.map(\.file) && lhs.newFilesTotal == rhs.newFilesTotal && lhs.toResolve == rhs.toResolve && lhs.completedLessonIDs == rhs.completedLessonIDs && lhs.otherFileRows.map(\.file) == rhs.otherFileRows.map(\.file) && lhs.isSearching == rhs.isSearching && lhs.matchingNewFilesTotal == rhs.matchingNewFilesTotal
     }
 
     /// The remaining watch time of `lessons`, in minutes: a lesson in progress counts what is left.
@@ -218,13 +226,19 @@ nonisolated struct HomeModel: Equatable {
         minutes <= 0 ? 0 : max(1, Int((Double(minutes) / 60).rounded()))
     }
 
-    static func make(courses: [HomeCourseInput], toResolve: Int) -> HomeModel {
+    static func make(courses: [HomeCourseInput], toResolve: Int, query: String = "") -> HomeModel {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        func matches(_ text: String) -> Bool { needle.isEmpty || text.localizedStandardContains(needle) }
         var cards: [HomeCard] = []
         var allLeft: [HomeLessonRow] = []
         var minutes = 0
+        var recentFiles: [(file: HomeFile, link: ShellCourseLink)] = []
+        var completed: Set<String> = []
         var newFiles: [(file: HomeFile, link: ShellCourseLink)] = []
         for course in courses {
             let ordered = course.lessons.sorted { ($0.date, $0.number) < ($1.date, $1.number) }
+            completed.formUnion(ordered.filter(\.isDone).map(\.id))
+            recentFiles += course.recentFiles.map { ($0, course.link) }
             let left = ordered.filter { !$0.isDone }
             let started = left.first { $0.fraction > 0 }
             // Until the list arrives the saved counts stand in for it; the list wins once loaded.
@@ -244,17 +258,26 @@ nonisolated struct HomeModel: Equatable {
                 hasLessons: total > 0, needsPlaySignIn: course.needsPlaySignIn, lastFileName: latestFile?.name,
                 lessonsState: course.lessonsState))
         }
+        allLeft = allLeft.filter { matches($0.lesson.rowTitle + " " + $0.link.abbreviation + " " + $0.link.name) }
+        let newFilesTotal = newFiles.count
+        newFiles = newFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
+        recentFiles = recentFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
         allLeft.sort { ($0.lesson.date, $0.lesson.number) > ($1.lesson.date, $1.lesson.number) }
         newFiles.sort { $0.file.when > $1.file.when }
+        recentFiles.sort { ($0.file.when, $0.file.id) > ($1.file.when, $1.file.id) }
+        let shownFiles = newFilesTotal == 0 ? Array(recentFiles.prefix(toResolve > 0 ? 5 : 6)) : Array(newFiles.prefix(fileLimit))
+        let newIDs = Set(newFiles.map { $0.file.id })
+        let otherFiles = newFilesTotal > 0 && needle.isEmpty
+            ? Array(recentFiles.filter { !newIDs.contains($0.file.id) }.prefix(max(0, 5 - shownFiles.count))) : []
         return HomeModel(
             cards: cards, toWatchTotal: cards.reduce(0) { $0 + $1.toWatch }, hoursTotal: hours(fromMinutes: minutes),
             lessonRows: Array(allLeft.prefix(lessonLimit)), moreLessons: max(0, allLeft.count - lessonLimit),
-            fileRows: Array(newFiles.prefix(fileLimit)), newFilesTotal: newFiles.count, toResolve: toResolve)
+            fileRows: shownFiles, newFilesTotal: newFilesTotal, toResolve: toResolve, completedLessonIDs: completed, otherFileRows: otherFiles, isSearching: !needle.isEmpty, matchingNewFilesTotal: newFiles.count)
     }
 
     var summary: String { tr("\(toWatchTotal) da guardare · ~\(hoursTotal) h", "\(toWatchTotal) to watch · ~\(hoursTotal) h") }
     var moreLessonsNote: String { moreLessons > 0 ? tr("Altre \(moreLessons) nei corsi", "\(moreLessons) more in your courses") : "" }
-    var filesNote: String { newFilesTotal > 0 ? tr("\(newFilesTotal) da ieri", "\(newFilesTotal) since yesterday") : tr("nessun file nuovo", "no new files") }
+    var filesNote: String { matchingNewFilesTotal > 0 ? tr("\(matchingNewFilesTotal) da ieri", "\(matchingNewFilesTotal) since yesterday") : tr("nessun file nuovo", "no new files") }
 }
 
 /// «In aula»: marks a lesson done and keeps what is needed to take it back exactly (the banner's
@@ -280,6 +303,7 @@ nonisolated struct HomeModel: Equatable {
     }
 
     struct Mark: Equatable {
+        let id = UUID()
         let lesson: HomeLesson
         let scope: Scope
         /// The stored entry before the tick; nil when the lesson had none.

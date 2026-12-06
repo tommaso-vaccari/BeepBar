@@ -28,6 +28,7 @@ final class LectureTimeObservation: @unchecked Sendable {
         var support = RateSupport.unknown
         var audio: AudioEnhancementState? = nil
         var problem: String? = nil
+        var muted = false
     }
     @Published private(set) var snapshot: Snapshot
 #if DEBUG
@@ -65,6 +66,11 @@ final class LectureTimeObservation: @unchecked Sendable {
             }
         }
         observations = [player.observe(\.rate, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.serial == token else { return }
+                self.refresh()
+            }
+        }, player.observe(\.isMuted, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.serial == token else { return }
                 self.refresh()
@@ -147,7 +153,7 @@ final class LectureTimeObservation: @unchecked Sendable {
                            speed: player.defaultRate,
                            support: RateSupport(fastForward: player.currentItem?.canPlayFastForward == true,
                                                 slowForward: player.currentItem?.canPlaySlowForward == true), audio: controller.audioState,
-                           problem: controller.inlineProblemMessage)
+                           problem: controller.inlineProblemMessage, muted: player.isMuted)
         if snapshot != new { snapshot = new }
     }
 

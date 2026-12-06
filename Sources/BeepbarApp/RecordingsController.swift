@@ -764,10 +764,23 @@ struct RecordingsListing: Equatable {
         }
     }
 
-    /// The sidebar count includes both archive and linked lessons in the Watchlist.
+    private struct WatchlistCountInputs: Equatable {
+        let study: RecordingsStudyState
+        let manual: ManualWebexLessons
+        let visible: Set<Int64>
+        let progress: Int
+    }
+    private var watchlistCountCache = DerivedValueCache<WatchlistCountInputs, Int>()
+
+    /// Done lessons leave the visible Watchlist, while the saved bookmark remains available to
+    /// Undo. Cache the count by committed progress, so sidebar redraws don't rescan its lessons.
     func watchlistCount(visibleCourseIDs: Set<Int64> = []) -> Int {
-        study.bookmarks.count + manualLessons.lessons.count {
-            RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs)
+        watchlistCountCache.value(for: .init(study: study, manual: manualLessons, visible: visibleCourseIDs,
+                                            progress: watchProgress.stateRevision)) { _ in
+            study.bookmarks.count { !watchProgress.entry(for: $0.recording).isCompleted }
+                + manualLessons.lessons.count {
+                    RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs) && $0.progress?.isCompleted != true
+                }
         }
     }
 
@@ -1405,7 +1418,20 @@ struct RecordingsListing: Equatable {
 
     /// Plays the recording in BeepBar's own player; when that isn't possible, opens its Webex
     /// player in the default browser, as Play did before native playback.
-    func play(_ recording: RecmanRecording) { open(recording, .play) }
+    ///
+    /// Inside the new shell every Play goes through `shellLectureOpener`, which navigates to
+    /// the Lecture page and plays inline there, as the mockup does (owner decision, 5 Dec 2026).
+    /// The separate player window is only the fallback for hosts without the shell.
+    func play(_ recording: RecmanRecording, courseID: Int64? = nil) {
+        if let shellLectureOpener { shellLectureOpener(recording, courseID); return }
+        open(recording, .play)
+    }
+
+    /// The explicit «Play in a separate window» menu item: skips the shell's lecture page.
+    func playInSeparateWindow(_ recording: RecmanRecording) { open(recording, .play) }
+
+    /// Set by `BeepbarShellView` while it is on screen: opens the Lecture page and starts inline playback.
+    var shellLectureOpener: (@MainActor (RecmanRecording, Int64?) -> Void)?
 
     /// Shell-only playback, preserving the selected Moodle scope through recovery/audio changes.
     func playFromLecture(_ route: LectureRoute) {

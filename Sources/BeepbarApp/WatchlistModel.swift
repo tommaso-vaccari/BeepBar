@@ -93,9 +93,9 @@ nonisolated enum WatchlistGroup: Equatable, CaseIterable {
 
     var title: String {
         switch self {
-        case .continuing: tr("Da continuare", "Continue")
+        case .continuing: tr("Da continuare", "Continue watching")
         case .queued: tr("In coda", "Up next")
-        case .added: tr("Aggiunte da link", "Added from links")
+        case .added: tr("Aggiunte da link", "Added from a link")
         }
     }
 
@@ -161,6 +161,7 @@ nonisolated struct WatchlistModel: Equatable {
     let empty: WatchlistEmpty?
     /// Formatted row text belongs to this language-scoped projection, not selection redraws.
     var rowModels: [String: LessonRowModel] = [:]
+    var visibleIDs: [String] = []
 
     /// Lessons drawn (a collapsed group draws none).
     var shown: Int { sections.reduce(0) { $0 + $1.rows.count } }
@@ -190,8 +191,9 @@ nonisolated struct WatchlistModel: Equatable {
         }
         let empty: WatchlistEmpty? = lessons.isEmpty ? .nothingSaved
             : matching.isEmpty ? .noMatches(query: query.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
-        var result = WatchlistModel(sections: sections, total: lessons.count, empty: empty)
+        var result = WatchlistModel(sections: sections, total: lessons.count { !$0.isDone }, empty: empty)
         result.rowModels = Dictionary(sections.flatMap(\.rows).map { ($0.id, $0.rowModel) }, uniquingKeysWith: { first, _ in first })
+        result.visibleIDs = sections.flatMap(\.rows).filter { !$0.isDone }.map(\.id)
         return result
     }
 }

@@ -311,6 +311,10 @@ final class RecordingPlayerWindow: NSWindow {
     nonisolated(unsafe) var isVideoZoomed = false
     /// Additive Lecture commands, pushed only while its fullscreen chrome is visible.
     nonisolated(unsafe) var lectureStudyHandler: (@MainActor @Sendable (LectureStudyShortcut) -> Void)?
+    /// Pointer or key activity while the Lecture fullscreen chrome is installed, so it can show
+    /// again and restart its idle timer. Hops to the main actor like every other handler; nil
+    /// (the default) costs nothing per event.
+    nonisolated(unsafe) var activityHandler: (@MainActor @Sendable () -> Void)?
     /// The pinch or pan drag under way.
     nonisolated(unsafe) private(set) var gestures = PlayerGestureTracker()
     /// The view showing the video, looked up on first need and checked on every use:
@@ -320,6 +324,7 @@ final class RecordingPlayerWindow: NSWindow {
     nonisolated(unsafe) var playerControlsNeedSpace = false
 
     nonisolated override func sendEvent(_ event: NSEvent) {
+        if let activity = activityHandler, Self.countsAsActivity(event.type) { Task { @MainActor in activity() } }
         if takeShortcut(event) { return }
         if let pointer = PlayerPointerEvent(event), handlePointer(pointer) { return }
         // The same event, on the same (main) thread AppKit called us on: `NSEvent` is not
@@ -339,8 +344,22 @@ final class RecordingPlayerWindow: NSWindow {
         return super.performKeyEquivalent(with: forwarded)
     }
 
+    private nonisolated static func countsAsActivity(_ type: NSEvent.EventType) -> Bool {
+        switch type {
+        case .mouseMoved, .leftMouseDown, .leftMouseDragged, .scrollWheel, .keyDown: true
+        default: false
+        }
+    }
+
     /// Takes the event if it is one of the player's keys, running its shortcut through a hop.
     private nonisolated func takeShortcut(_ event: NSEvent) -> Bool {
+        // Esc leaves full screen, as in every macOS video player. Plain Esc only, and only while
+        // full screen: in the inline player Esc keeps its normal meaning (closing a menu).
+        if event.type == .keyDown, event.keyCode == 53, styleMask.contains(.fullScreen),
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty, let handler = shortcutHandler {
+            if !event.isARepeat { Task { @MainActor in handler(.toggleFullScreen) } }
+            return true
+        }
         if playerControlsNeedSpace, event.type == .keyDown, event.characters == " " { return false }
         if let handler = lectureStudyHandler,
            let command = LectureStudyShortcut.resolve(key: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) {

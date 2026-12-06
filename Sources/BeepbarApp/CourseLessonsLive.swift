@@ -140,7 +140,7 @@ struct CourseLessonsSnapshot {
                         ?? RecordingsPresentation.BulkAction(allDone: false, enabled: false),
                     folderText: folder)
             },
-            play: { id in if let recording = byID[id] { recordings.play(recording) } },
+            play: { id in if let recording = byID[id] { recordings.play(recording, courseID: courseID) } },
             setDone: { id, done in if let recording = byID[id] { recordings.setDone(recording, done) } },
             toggleWatchlist: { id in if let recording = byID[id] { recordings.toggleWatchlist(recording, courseName: name) } },
             menu: { id in

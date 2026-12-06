@@ -27,6 +27,7 @@ struct ComponentChoice: View {
                 .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius)
                     .stroke(selected ? BeepbarStyle.Tokens.accent.color : BeepbarStyle.Tokens.hair.color, lineWidth: selected ? 2 : 0.5))
         }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.choice.radius)
+            .motionAnimation(BeepbarStyle.Motion.radio, value: selected)
             .opacity(enabled ? 1 : ComponentInteraction.choiceDisabledOpacity).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -50,7 +51,7 @@ struct ComponentOption: View {
                 .background((recommended ? BeepbarStyle.Tokens.accent : hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.option.radius))
                 .opacity(recommended && hovering ? 0.92 : 1)
-        }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.option.radius)
+        }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(ComponentMetrics.option.radius)
     }
 }
 
@@ -144,7 +145,7 @@ struct ComponentCalmRow: View {
                 .padding(.leading, 12).padding(.trailing, 10).frame(minHeight: ComponentMetrics.calm.height)
                 .background((hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill).color,
                             in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius))
-        }.buttonStyle(ComponentPressStyle(scale: 0.985)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(ComponentMetrics.calm.radius)
+        }.buttonStyle(ComponentPressStyle(scale: 0.985)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(ComponentMetrics.calm.radius)
     }
 }
 
@@ -296,7 +297,7 @@ struct ComponentRow<Leading: View, Trailing: View>: View {
             .padding(.horizontal, ComponentMetrics.row.horizontal).frame(minHeight: ComponentMetrics.row.height)
             .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color,
                         in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
-            .onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering)
+            .onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
     }
 }
 
@@ -329,7 +330,6 @@ struct ComponentSwatches: View {
 /// chosen button; the buttons only recolour (`color .2s`). Reduce Motion moves it without the slide.
 struct ComponentViewToggle: View {
     @Binding var grid: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(spacing: 2) {
             // `.vtg`: three plain lines (`M4 6h16M4 12h16M4 18h16`), no bullets.
@@ -342,7 +342,7 @@ struct ComponentViewToggle: View {
                 .frame(width: ComponentMetrics.viewToggle.width, height: ComponentMetrics.viewToggle.height)
                 .shadow(color: .black.opacity(0.15), radius: 0.75, y: 0.5)
                 .offset(x: grid ? ComponentMetrics.viewToggle.width + 2 : 0)
-                .animation(reduceMotion ? nil : OverlayCurve.spring(0.34), value: grid)
+                .motionAnimation(BeepbarStyle.Motion.selection, value: grid)
         }
         .padding(2).background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: 9))
     }
@@ -351,7 +351,7 @@ struct ComponentViewToggle: View {
             glyph
                 .frame(width: ComponentMetrics.viewToggle.width, height: ComponentMetrics.viewToggle.height)
                 .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
-                .animation(.easeOut(duration: 0.2), value: selected)
+                .motionAnimation(BeepbarStyle.Motion.selection, value: selected)
                 .contentShape(RoundedRectangle(cornerRadius: ComponentMetrics.viewToggle.radius))
         }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).componentFocus(7).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -386,7 +386,7 @@ struct ComponentMaterialChips: View {
                         .foregroundStyle(hovering ? .white : BeepbarStyle.Tokens.label.color)
                         .background((hovering ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.surface2).color, in: Capsule())
                         .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
-                }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.control, value: hovering).componentFocus(10)
+                }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(10)
             }
         }.font(.system(size: ComponentMetrics.materialChip.font, weight: .semibold))
             .fixedSize()  // `.ppl { flex: none }`: the chips keep their width, the histogram gives way

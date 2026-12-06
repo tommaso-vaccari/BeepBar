@@ -720,8 +720,8 @@ private struct HomeCardView: View {
         // `.pcard { transition: background-color .2s, scale .3s var(--ease) }`, `.pcard:has(> .pca:active) { scale: .985 }`
         .scaleEffect(headerPressed && !reduceMotion ? 0.985 : 1)
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
-        .motionAnimation(BeepbarStyle.Motion.ease(0.3), value: headerPressed)
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .motionAnimation(headerPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: headerPressed)
     }
 
     private var header: some View {
@@ -741,7 +741,7 @@ private struct HomeCardView: View {
                 .frame(width: 12, height: 12)
                 // `.pca:hover .chev { translate: 2px 0 }`, `.25s var(--ease)`
                 .offset(x: headerHovering && !reduceMotion ? 2 : 0)
-                .motionAnimation(BeepbarStyle.Motion.ease(0.25), value: headerHovering)
+                .motionAnimation(BeepbarStyle.Motion.hover(headerHovering), value: headerHovering)
         }
         .frame(height: ComponentMetrics.cardTile.height)
         .contentShape(Rectangle())
@@ -834,7 +834,7 @@ private struct HomeFileRow: View {
             }
             // The actions replace the pill and time instead of painting over them (#335 bug 20).
             .opacity(hovering || selected || focused ? 0 : 1)
-            .motionAnimation(BeepbarStyle.Motion.hover, value: hovering || selected || focused)
+            .motionAnimation(BeepbarStyle.Motion.hover(hovering || selected || focused), value: hovering || selected || focused)
         }
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
         .padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)
@@ -849,7 +849,7 @@ private struct HomeFileRow: View {
                     .allowsHitTesting(false)) // paint only: a click on the fade must reach the row
                 .opacity(hovering || selected || focused ? 1 : 0)
                 .offset(x: hovering || selected || focused ? 0 : 6)
-                .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: hovering || selected || focused)
+                .motionAnimation(BeepbarStyle.Motion.hover(hovering || selected || focused), value: hovering || selected || focused)
                 .allowsHitTesting(hovering || selected || focused)
                 .disabled(file.material == nil)
         }
@@ -862,6 +862,8 @@ private struct HomeFileRow: View {
         // Tab must not walk the focus out of a selected file to the sidebar's gear, where Return/Space opens Settings.
         .onKeyPress(.tab) { selected || focused ? .handled : .ignored }
         .onHover { hovering = $0 }
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.selection, value: selected)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: Text(tr("Anteprima", "Quick Look"))) { perform(.preview) }
     }

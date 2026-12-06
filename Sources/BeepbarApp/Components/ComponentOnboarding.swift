@@ -96,6 +96,7 @@ struct ComponentOnboardingRow<Icon: View, Actions: View>: View {
         .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius)
             .stroke(selected ? BeepbarStyle.Tokens.accent.color : BeepbarStyle.Tokens.hair.color,
                     lineWidth: selected ? OnboardingMetrics.selectedRing : OnboardingMetrics.hairline))
+        .motionAnimation(BeepbarStyle.Motion.radio, value: selected)
     }
 }
 

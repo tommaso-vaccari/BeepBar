@@ -88,7 +88,7 @@ struct CourseLessonRow: View {
         .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
+        .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.title)
         .accessibilityValue(model.subtitle)

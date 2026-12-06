@@ -134,11 +134,10 @@ struct LecturePage<Video: View, Materials: View>: View {
                             VStack(spacing: 0) {
                                 ComponentPaneHeader(title: tr("Materiali di questa lezione", "Materials for this lesson"),
                                                     note: tr("doppio clic per l'anteprima", "double-click to preview")) {}
-                                materials.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                materials.frame(maxWidth: .infinity, alignment: .topLeading)
                             }
-                        }.frame(minHeight: LectureMetrics.sidebar)
+                        }
                     }
-                    navigation
                 }
             }
             ComponentSurface {
@@ -190,18 +189,6 @@ struct LecturePage<Video: View, Materials: View>: View {
                 toggleWatchlist(model.recording)
             }.disabled(!LectureControlPolicy.canEditWatchlist(canEditStudy: canEditStudy, progress: progress))
 
-        }
-    }
-
-    private var navigation: some View {
-        HStack(spacing: LectureMetrics.metaGap) {
-            ComponentButton(title: tr("Lezione precedente", "Previous lesson"), systemImage: "chevron.left") {
-                if let previous = model.previous { open(previous) }
-            }.disabled(model.previous == nil)
-            Spacer(minLength: 0)
-            ComponentButton(title: tr("Lezione successiva", "Next lesson"), systemImage: "chevron.right") {
-                if let next = model.next { open(next) }
-            }.disabled(model.next == nil)
         }
     }
 

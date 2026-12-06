@@ -229,6 +229,12 @@ struct CourseMaterialsContent: View {
         }
     }
 
+    /// The pane scrolls itself; embedded in the Lecture page it takes only its rows' height, so the
+    /// page's own scroll view owns scrolling and the card does not stretch into empty space.
+    @ViewBuilder private func scroller<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if embedded { content() } else { ScrollView { content() } }
+    }
+
     @ViewBuilder private func surface<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         if embedded { content() } else { ComponentSurface { content() } }
     }
@@ -247,7 +253,7 @@ struct CourseMaterialsContent: View {
                         if key == sort.rawValue { ascending.toggle() } else { sort = .init(rawValue: key) ?? .name; ascending = true }
                     }
                 }
-                ScrollView {
+                scroller {
                     LazyVStack(spacing: 0) {
                         if model.rows.isEmpty { ComponentTableFooter(text: model.emptyText) }
                         ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in

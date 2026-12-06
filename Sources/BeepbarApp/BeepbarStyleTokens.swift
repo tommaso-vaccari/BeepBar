@@ -195,20 +195,34 @@ extension BeepbarStyle {
     static let hairline: CGFloat = 0.5
 
     /// One motion vocabulary for pages, controls and overlays (#335). The four curves are
-    /// copied from app.css; hover and press get a slightly longer native settling time.
+    /// derived from app.css; physical springs preserve velocity when interactions are interrupted.
     /// Nothing repeats: these tokens describe discrete changes only.
     nonisolated enum Motion {
         static let pageDuration = 0.34
         static let windowResizeDuration = 0.3
         static let reducedDuration = 0.12
         static let spring = spring(0.38)
-        static let springSoft = springSoft(0.35)
+        static let springSoft = springSoft(0.34)
         static let ease = ease(0.25)
         static let easeIn = easeIn(0.2)
-        static let hover = ease(0.18)
+        /// Pointer contact follows app.css (150 ms); departure lingers softly for 250 ms.
+        static let hover = ease(0.15)
+        static func hover(_ entering: Bool) -> Animation {
+            entering ? hover : .easeInOut(duration: 0.25)
+        }
+        /// A quiet, velocity-preserving spring shared by every moving selection indicator.
+        /// The prototype specifies 340 ms; damping 0.84 keeps overshoot barely perceptible.
+        static let selection = springSoft
+        /// Switch travel follows app.css's 320 ms thumb; fill and stretch have separate channels.
+        static let toggle = springSoft(0.32)
+        static let toggleFill = ease(0.25)
+        static let toggleStretch = ease(0.18)
+        /// Radio selection settles without changing its resting ring or colour.
+        static let radio = spring(0.26)
         static let control = ease(0.2)
-        static let press = ease(0.1)
-        static let release = spring(0.36)
+        /// app.css active contact is 80 ms ease-out; release settles over a 320 ms spring.
+        static let press = Animation.easeOut(duration: 0.08)
+        static let release = spring(0.32)
         static let page = ease(pageDuration)
         static let progress = ease(0.45)
         static let reduced = ease(reducedDuration)
@@ -221,13 +235,13 @@ extension BeepbarStyle {
         static func easeIn(_ duration: Double) -> Animation {
             Animation.timingCurve(0.4, 0, 1, 1, duration: duration)
         }
-        /// `--spring`: the CSS overshoot, shared by badges, checkmarks and toasts.
+        /// Physical equivalent of `--spring`: discrete confirmations, with continuous retargeting.
         static func spring(_ duration: Double, delay: Double = 0) -> Animation {
-            Animation.timingCurve(0.34, 1.56, 0.64, 1, duration: duration).delay(delay)
+            Animation.spring(duration: duration, bounce: 0.18).delay(delay)
         }
-        /// `--spring-soft`: a smaller overshoot for sliding selections.
+        /// Physical equivalent of `--spring-soft`: retain velocity across rapid selection changes.
         static func springSoft(_ duration: Double) -> Animation {
-            Animation.timingCurve(0.3, 1.3, 0.5, 1, duration: duration)
+            Animation.spring(response: duration, dampingFraction: 0.84, blendDuration: 0)
         }
     }
 }
@@ -436,6 +450,21 @@ private struct AccessibleMotion<Value: Equatable>: ViewModifier {
     }
 }
 
+/// Keep the indicator alive geometrically across selection changes, without insertion/removal
+/// fades. Each control owns its namespace; Reduce Motion bypasses geometry interpolation entirely.
+private struct MotionSelection: ViewModifier {
+    let namespace: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewBuilder func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.matchedGeometryEffect(id: "selection", in: namespace)
+                .transition(.identity)
+        }
+    }
+}
+
 /// Stops explicit animation transactions from crossing into a reduced-motion window.
 private struct ReducedMotionPolicy: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -450,6 +479,11 @@ extension View {
     /// A discrete value change, animated only while the accessibility setting allows it.
     func motionAnimation<Value: Equatable>(_ animation: Animation?, value: Value) -> some View {
         modifier(AccessibleMotion(animation: animation, value: value))
+    }
+
+    /// One sliding highlight per control; keep namespace ownership above the selectable items.
+    func motionSelection(in namespace: Namespace.ID) -> some View {
+        modifier(MotionSelection(namespace: namespace))
     }
 
     /// Apply to a window root to cover explicit `withAnimation` in its descendants too.

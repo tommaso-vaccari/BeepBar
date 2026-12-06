@@ -114,6 +114,7 @@ struct ShellSidebar: View {
     /// keys move the selection afterwards, as in the system list this panel replaced.
     @FocusState private var rowsFocused: Bool
     @State private var watchlistProgressRevision = 0
+    @Namespace private var selectionCursor
     private struct NavigationInputs: Equatable {
         let groups: ShellLiveState.GroupInputs
         let query: String
@@ -160,7 +161,7 @@ struct ShellSidebar: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings }, id: \.self) { page in
-                    SidebarItem(selected: shown == page, action: { open(page) }) {
+                    SidebarItem(selected: shown == page, cursor: selectionCursor, action: { open(page) }) {
                         SidebarPageRow(page: page, counts: counts(for: page), selected: shown == page)
                     }
                     .id(page)
@@ -175,7 +176,7 @@ struct ShellSidebar: View {
                 ForEach(groups.synced) { course in
                     let page = ShellPage.course(course.id)
                     CourseContextMenu(menu: CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router)) {
-                        SidebarItem(selected: shown == page, action: { open(page) }) {
+                        SidebarItem(selected: shown == page, cursor: selectionCursor, action: { open(page) }) {
                             SidebarCourseRow(course: course, shortcut: shortcuts[course.id], selected: shown == page)
                                 .equatable()
                         }
@@ -191,7 +192,7 @@ struct ShellSidebar: View {
                     SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
                     ForEach(groups.unsynced) { course in
                         // Keep the current page selected until the student confirms this course's sync.
-                        SidebarItem(selected: false, action: { open(.course(course.id)) }) {
+                        SidebarItem(selected: false, cursor: selectionCursor, action: { open(.course(course.id)) }) {
                             SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: false)
                                 .equatable()
                         }
@@ -201,6 +202,7 @@ struct ShellSidebar: View {
                 }
             }
             .padding(.horizontal, ShellMetrics.panelInset + ShellMetrics.panelPadding)
+            .motionAnimation(BeepbarStyle.Motion.selection, value: shown)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
@@ -790,6 +792,7 @@ private struct SidebarSectionHeader: View {
 /// shown, `--fill` under the pointer. A plain button, so a click opens the page.
 private struct SidebarItem<Content: View>: View {
     let selected: Bool
+    let cursor: Namespace.ID
     let action: () -> Void
     @ViewBuilder let content: Content
     @State private var hovering = false
@@ -799,15 +802,21 @@ private struct SidebarItem<Content: View>: View {
             content
                 .padding(.horizontal, ShellMetrics.rowPadding)
                 .frame(maxWidth: .infinity, minHeight: ShellMetrics.rowHeight, maxHeight: ShellMetrics.rowHeight, alignment: .leading)
-                .background(selected ? ShellMetrics.rowSelectedFill.color : hovering ? ShellMetrics.rowHoverFill.color : .clear,
-                            in: RoundedRectangle(cornerRadius: ShellMetrics.rowRadius, style: .continuous))
+                .background {
+                    RoundedRectangle(cornerRadius: ShellMetrics.rowRadius, style: .continuous)
+                        .fill(ShellMetrics.rowHoverFill.color)
+                        .opacity(hovering && !selected ? 1 : 0)
+                        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+                    if selected {
+                        RoundedRectangle(cornerRadius: ShellMetrics.rowRadius, style: .continuous)
+                            .fill(ShellMetrics.rowSelectedFill.color)
+                            .motionSelection(in: cursor)
+                    }
+                }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale))
         .onHover { hovering = $0 }
-        // `.it { transition: background-color .15s }`: the selection and the hover wash fade.
-        .motionAnimation(BeepbarStyle.Motion.control, value: selected)
-        .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

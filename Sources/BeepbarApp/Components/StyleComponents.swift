@@ -416,7 +416,7 @@ struct CourseTile: View {
         .hairlineRing(cornerRadius: radius)
         .contentShape(shape)
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .accessibilityElement(children: .combine)
     }
 
@@ -470,7 +470,7 @@ struct IconButton: View {
         .buttonStyle(IconPressStyle(scale: ComponentInteraction.iconScale, rotation: pressRotation))
         .componentFocus(ComponentMetrics.icon.radius)
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.hover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .help(label)
         .accessibilityLabel(label)
     }
@@ -497,7 +497,7 @@ private struct SwapPose: ViewModifier {
 }
 
 /// Press feedback of `IconButton`: the shared scale (see `ComponentPressStyle`) plus an optional
-/// turn of the glyph, quick on press (.1 s) and sprung back on release (.35 s).
+/// turn of the glyph, quick on press (.08 s) and sprung back on release (.32 s).
 private struct IconPressStyle: ButtonStyle {
     var scale: CGFloat
     var rotation: Double
@@ -594,7 +594,7 @@ struct DoneCheckbox: View {
         .buttonStyle(ComponentPressStyle(scale: 0.86))
         .componentFocus(12)
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.ease(0.18), value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .onChange(of: isDone) { _, done in if done && !reduceMotion { pulse += 1 } }
         .accessibilityLabel(label)
         .accessibilityValue(isDone ? tr("Fatta", "Done") : tr("Da fare", "To do"))
@@ -750,12 +750,12 @@ struct LessonRow: View {
                 .opacity(showsActions ? 1 : 0)
                 // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
                 .offset(x: showsActions ? 0 : 6)
-                .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
+                .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
                 .allowsHitTesting(showsActions)
             }
         }
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
+        .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
         .accessibilityElement(children: .contain)
         // The buttons are hidden with opacity 0, which removes them from the VoiceOver tree, and
         // accessibility focus does not drive `focused`. The same actions are therefore exposed on
@@ -831,7 +831,7 @@ struct FileRow: View {
         .background(isSelected ? BeepbarStyle.Tokens.rowSelected.color : (hovering ? BeepbarStyle.Tokens.rowHover.color : .clear),
                     in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.hover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .accessibilityElement(children: .combine)
     }
 
@@ -952,7 +952,8 @@ private struct BeepbarButtonBody: View {
             .onHover { hovering = $0 }
             .onAppear { KeyboardModality.shared.start() }
             .onChange(of: buttonFocused) { _, now in keyboardFocused = now && KeyboardModality.shared.isKeyboard }
-            .motionAnimation(BeepbarStyle.Motion.control, value: hovering)
+            .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+            .motionAnimation(configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: configuration.isPressed)
     }
 
     private var weight: Font.Weight {
@@ -1026,7 +1027,7 @@ struct ToolbarButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.hover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .help(accessibilityLabel)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isOn ? .isSelected : [])

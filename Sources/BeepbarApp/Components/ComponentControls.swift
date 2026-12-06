@@ -124,7 +124,6 @@ struct ComponentSegment: View {
     @Binding var selection: String
     @Environment(\.colorScheme) private var scheme
     @Namespace private var cursor
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(spacing: ComponentMetrics.segment.gap) {
             ForEach(items) { item in
@@ -148,7 +147,7 @@ struct ComponentSegment: View {
                             RoundedRectangle(cornerRadius: ComponentMetrics.segmentItem.radius)
                                 .fill(ComponentTokens.segmentSelected.color)
                                 .shadow(color: .black.opacity(0.16), radius: 2, y: 0.5)
-                                .matchedGeometryEffect(id: "selection", in: cursor)
+                                .motionSelection(in: cursor)
                         }
                     }
                 }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.segmentItem.radius)
@@ -157,8 +156,8 @@ struct ComponentSegment: View {
         }
         .padding(ComponentMetrics.segment.padding)
         .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.segment.radius))
-        // `.seg.sl::before`: the cursor slides .34 s on `--spring-soft`; labels change colour in .2 s.
-        .motionAnimation(reduceMotion ? nil : OverlayCurve.springSoft(0.34), value: selection)
+        // One spring transaction moves the pill and interpolates its labels, including rapid reversals.
+        .motionAnimation(BeepbarStyle.Motion.selection, value: selection)
     }
 }
 
@@ -167,18 +166,21 @@ struct ComponentTabs: View {
     struct Item: Identifiable { let id: String; let title: String; let symbol: String }
     let items: [Item]
     @Binding var selection: String
+    @Namespace private var cursor
     var body: some View {
         HStack(spacing: ComponentMetrics.tabs.gap) {
             ForEach(items) { item in
-                ComponentTab(item: item, selected: selection == item.id) { selection = item.id }
+                ComponentTab(item: item, selected: selection == item.id, cursor: cursor) { selection = item.id }
             }
         }.padding(ComponentMetrics.tabs.padding).contentShape(RoundedRectangle(cornerRadius: ComponentMetrics.tabs.radius))
+            .motionAnimation(BeepbarStyle.Motion.selection, value: selection)
     }
 }
 
 private struct ComponentTab: View {
     let item: ComponentTabs.Item
     let selected: Bool
+    let cursor: Namespace.ID
     let action: () -> Void
     @State private var hovering = false
     var body: some View {
@@ -191,11 +193,18 @@ private struct ComponentTab: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
             }.frame(width: ComponentMetrics.tab.width, height: ComponentMetrics.tab.height)
                 .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
-                .background((selected ? BeepbarStyle.Tokens.selectionStrong : hovering ? BeepbarStyle.Tokens.fill : ComponentTokens.clear).color,
-                            in: RoundedRectangle(cornerRadius: ComponentMetrics.tab.radius))
+                .background {
+                    RoundedRectangle(cornerRadius: ComponentMetrics.tab.radius)
+                        .fill(BeepbarStyle.Tokens.fill.color)
+                        .opacity(hovering && !selected ? 1 : 0)
+                        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+                    if selected {
+                        RoundedRectangle(cornerRadius: ComponentMetrics.tab.radius)
+                            .fill(BeepbarStyle.Tokens.selectionStrong.color)
+                            .motionSelection(in: cursor)
+                    }
+                }
         }.buttonStyle(ComponentPressStyle()).onHover { hovering = $0 }
-            // `.tab` transitions background and colour in .2 s.
-            .motionAnimation(BeepbarStyle.Motion.control, value: selected).motionAnimation(BeepbarStyle.Motion.control, value: hovering)
             .componentFocus(ComponentMetrics.tab.radius).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -205,24 +214,23 @@ struct ComponentToggle: View {
     let label: String
     @Binding var isOn: Bool
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var pressing = false
     var body: some View {
         Button { isOn.toggle() } label: {
             Capsule().fill((isOn ? BeepbarStyle.Tokens.accent : BeepbarStyle.Tokens.fill2).color)
+                .motionAnimation(BeepbarStyle.Motion.toggleFill, value: isOn)
                 .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
                 .overlay(alignment: .topLeading) {
                     Capsule().fill(isOn ? ComponentTokens.toggleThumb.color : .white)
                         .frame(width: pressing && enabled ? ComponentMetrics.togglePressedWidth : ComponentMetrics.thumb.width, height: ComponentMetrics.thumb.height)
                         .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                        .motionAnimation(BeepbarStyle.Motion.toggleStretch, value: pressing)
                         .offset(x: ComponentMetrics.thumb.left + (isOn ? (pressing && enabled ? ComponentMetrics.togglePressedTravel : ComponentMetrics.toggleTravel) : 0), y: ComponentMetrics.thumb.top)
+                        .motionAnimation(BeepbarStyle.Motion.toggle, value: isOn)
+                        .motionAnimation(BeepbarStyle.Motion.toggleStretch, value: pressing)
                 }.frame(width: ComponentMetrics.toggle.width, height: ComponentMetrics.toggle.height)
         }.buttonStyle(.plain).componentFocus(ComponentMetrics.toggle.radius)
             .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressing) { _, state, _ in state = true })
-            // `.tg`: the thumb travels .32 s on `cubic-bezier(.3,1.35,.5,1)`, the track changes colour in
-            // .25 s, and the thumb stretches to 22 pt while pressed (`width .18s ease`).
-            .motionAnimation(reduceMotion ? nil : .timingCurve(0.3, 1.35, 0.5, 1, duration: 0.32), value: isOn)
-            .motionAnimation(reduceMotion ? nil : OverlayCurve.ease(0.18), value: pressing)
             .accessibilityAddTraits(.isToggle)
             .accessibilityLabel(label).accessibilityValue(isOn ? tr("Attivo", "On") : tr("Spento", "Off"))
     }
@@ -233,7 +241,8 @@ struct ComponentRadio: View {
     var selected: Bool
     var body: some View {
         Circle().strokeBorder((selected ? BeepbarStyle.Tokens.accent : BeepbarStyle.Tokens.tertiary).color, lineWidth: selected ? 5 : 1.5)
-            .frame(width: ComponentMetrics.radio.width, height: ComponentMetrics.radio.height).accessibilityHidden(true)
+            .frame(width: ComponentMetrics.radio.width, height: ComponentMetrics.radio.height)
+            .motionAnimation(BeepbarStyle.Motion.radio, value: selected).accessibilityHidden(true)
     }
 }
 

@@ -20,11 +20,17 @@ import BeepbarCore
 
     /// `--shell-preview` only: the window number to capture.
     var windowNumberForPreview: Int? { window?.windowNumber }
-    /// Fits the tab's content and centres it over the main window in a single frame change.
+    /// `--shell-preview` only: the window frame, and a tab switch as the user's click would do it.
+    var frameForPreview: NSRect { window?.frame ?? .zero }
+    func selectTabForPreview(_ tab: SettingsTab) { model.tab = tab }
+    /// Sizes the window to the FIRST pane shown after it was created, then locks that height: later
+    /// panes never resize the window (shorter ones leave the space empty, taller ones scroll inside
+    /// it, see `SettingsScreen.tabBody`). `model.lockedHeight` is reset whenever the window is built,
+    /// so closing and reopening applies the rule again from the pane it opens on.
     private func fit(height: CGFloat) {
-        guard let window, height > 0 else { return }
+        guard let window, height > 0, model.lockedHeight == nil else { return }
+        model.lockedHeight = height
         let target = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: height + SettingsScreen.titleBarHeight))
-        guard abs(window.frame.height - target.height) > 0.5 || abs(window.frame.width - target.width) > 0.5 else { return }
         let anchor = ConfigurationWindowController.shared.settingsAnchor
         let visible = anchor.visible ?? NSScreen.main?.visibleFrame
         let bounds = anchor.frame ?? visible ?? window.frame
@@ -32,17 +38,8 @@ import BeepbarCore
                               y: (bounds.midY - target.height / 2).rounded(),
                               width: target.width, height: target.height)
         let frame = visible.map { ConfigurationWindowController.constrained(proposed, toVisible: $0) } ?? proposed
-        // Size and position together: resizing at the old origin and then centring caused two
-        // visible jumps on every tab switch. Initial layout and Reduce Motion stay immediate.
-        if window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = BeepbarStyle.Motion.windowResizeDuration
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
-                window.animator().setFrame(frame, display: true)
-            }
-        } else {
-            window.setFrame(frame, display: true)
-        }
+        // Never animated: this runs once, before the window is first shown to the user's eye.
+        window.setFrame(frame, display: true)
     }
 
     /// Settings belongs to the main window, never to its own remembered macOS placement.
@@ -86,6 +83,7 @@ import BeepbarCore
             window.makeKeyAndOrderFront(nil)
             return
         }
+        model.lockedHeight = nil
         let controller = NSHostingController(rootView: SettingsScreen(authentication: authentication, model: model,
                                                                       onHeightChange: { [weak self] in self?.fit(height: $0) }))
         // The mockup's window is 680 pt wide and as tall as its tab: not resizable, sized by `fit`.
@@ -125,6 +123,9 @@ import BeepbarCore
     @Published var tab: SettingsTab = .general
     /// `--shell-preview --forget` only: opens the study-data alert for the Account board.
     @Published var showForget = false
+    /// Content height of the first pane shown since the window was built; nil until measured.
+    /// While nil the screen lays out at its natural height; once set the window is fixed at it.
+    @Published var lockedHeight: CGFloat?
 }
 
 /// The mockup's Settings (`.setw`): the tab strip under the title, then the tab's groups of rows.
@@ -159,13 +160,14 @@ struct SettingsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            tabBody
+            if model.lockedHeight == nil { tabBody } else { scrollingTabBody }
         }
         .windowPopEntrance()
         .respectReducedMotion()
         .ignoresSafeArea(.container, edges: .top)
         .frame(width: Self.width)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: model.lockedHeight)
+        .fixedSize(horizontal: false, vertical: model.lockedHeight == nil)
         // The window is as tall as the tab (the mockup's `.setw`). The hosting controller's own
         // preferred size leaves out the title bar's safe area, which left the window that much too
         // short, so the height is measured here and the window sized by `SettingsWindowController`.
@@ -213,6 +215,15 @@ struct SettingsScreen: View {
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
         .frame(maxWidth: .infinity)
         .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: BeepbarStyle.hairline) }
+    }
+
+    /// After the window size is locked: the pane scrolls inside the fixed window when taller than
+    /// it (indicators only when needed), and `.id` gives every pane a fresh scroll position at the top.
+    private var scrollingTabBody: some View {
+        ScrollView(.vertical) { tabBody }
+            .scrollBounceBehavior(.basedOnSize)
+            .id(model.tab)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder private var tabBody: some View {

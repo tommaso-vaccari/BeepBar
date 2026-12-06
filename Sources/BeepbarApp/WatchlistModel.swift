@@ -111,7 +111,9 @@ nonisolated struct WatchlistSection: Equatable, Identifiable {
     let group: WatchlistGroup
     /// The rows drawn: none while the group is collapsed.
     let rows: [WatchlistLesson]
-    /// How many lessons the group holds, collapsed or not.
+    /// How many lessons the group holds that are still on the Watchlist (not done), collapsed or
+    /// not. A done lesson has left the visible list (it only lingers for its strike-and-close), so
+    /// it never counts: the header, the page's subtitle and the sidebar agree.
     let count: Int
     let isCollapsed: Bool
     /// `.grp span`: how many lessons the group holds.
@@ -183,15 +185,21 @@ nonisolated struct WatchlistModel: Equatable {
         }
         let matching = ordered.filter { $0.matches(query) }
         let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // Done lessons stay in `rows` (the pane needs them to play the strike-and-close and to know
+        // which retained rows were confirmed done) but are not counted, and a group holding only
+        // done lessons draws no header (`count == 0`).
         let sections = WatchlistGroup.allCases.compactMap { group -> WatchlistSection? in
             let rows = matching.filter { WatchlistGroup.of($0) == group }
             guard !rows.isEmpty else { return nil }
             let hidden = !searching && collapsed.contains(group.key)
-            return WatchlistSection(group: group, rows: hidden ? [] : rows, count: rows.count, isCollapsed: hidden)
+            return WatchlistSection(group: group, rows: hidden ? [] : rows, count: rows.count { !$0.isDone }, isCollapsed: hidden)
         }
-        let empty: WatchlistEmpty? = lessons.isEmpty ? .nothingSaved
-            : matching.isEmpty ? .noMatches(query: query.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
-        var result = WatchlistModel(sections: sections, total: lessons.count { !$0.isDone }, empty: empty)
+        // Empty is about lessons still on the list: all done is an empty Watchlist, and a search
+        // that matches only done lessons matches nothing.
+        let live = lessons.filter { !$0.isDone }
+        let empty: WatchlistEmpty? = live.isEmpty ? .nothingSaved
+            : !matching.contains { !$0.isDone } ? .noMatches(query: query.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
+        var result = WatchlistModel(sections: sections, total: live.count, empty: empty)
         result.rowModels = Dictionary(sections.flatMap(\.rows).map { ($0.id, $0.rowModel) }, uniquingKeysWith: { first, _ in first })
         result.visibleIDs = sections.flatMap(\.rows).filter { !$0.isDone }.map(\.id)
         return result

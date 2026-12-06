@@ -152,15 +152,20 @@ struct WatchlistPane: View {
                 Button("") { undoCompletion() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
             }
         }
-        // A row that left the list (removed, or filtered out by the search) must not stay selected:
-        // Return could otherwise act on a row nobody sees.
-        .onChange(of: model.visibleIDs) { _, ids in
-            if let selection, !ids.contains(selection) { self.selection = nil }
+        // A row that left the list (removed, filtered out by the search, or done and closed) must not
+        // stay selected: Return could otherwise act on a row nobody sees. Judged on the rows drawn
+        // (`entries`), not on the model: a lesson just ticked keeps its selection wash through its
+        // strike-and-close instead of losing it the moment it is saved.
+        .onChange(of: lessonPresentation.entries) { _, entries in
+            if let selection, !entries.contains(where: { $0.id == selection }) { self.selection = nil }
         }
     }
 
     @ViewBuilder private var content: some View {
-        switch lessonPresentation.entries.isEmpty && model.empty == nil ? WatchlistEmpty.nothingSaved : model.empty {
+        // `model.empty` speaks of lessons still on the list; rows drawn but closing (a lesson just
+        // ticked) keep the list up until they are gone. `model.empty == nil` also covers the first
+        // frame, before `onChange(initial:)` has filled the presentation: no empty-state flash.
+        switch lessonPresentation.entries.isEmpty ? model.empty : nil {
         case .nothingSaved?:
             PagePlaceholder {
                 Label(tr("La watchlist è vuota", "Your watchlist is empty"), systemImage: "bookmark")
@@ -177,6 +182,7 @@ struct WatchlistPane: View {
                         ForEach(WatchlistGroup.allCases, id: \.self) { group in
                             if let entries = lessonPresentation.groups[group.key], !entries.isEmpty {
                                 groupHeader(WatchlistSection(group: group, rows: [], count: entries.count, isCollapsed: false))
+                                    .transition(.opacity)
                                 ForEach(entries) { entry in
                                     let lesson = entry.row
                                     let visual = lesson.rowModel.completionVisual(entry.completing)
@@ -192,15 +198,18 @@ struct WatchlistPane: View {
                                         .onTapGesture { selection = lesson.id; listFocused = true }
                                         .dropdownContextMenu { actions.menu(lesson.id) }
                                         .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
-                                        .transition(.rowOut)
+                                        .transition(.asymmetric(insertion: .modifier(active: WatchlistRowBack(active: true), identity: WatchlistRowBack(active: false)),
+                                                                removal: WatchlistTransition.rowOutRemoval))
                                 }
-                            } else if let section = model.sections.first(where: { $0.group == group }), section.isCollapsed {
+                            } else if let section = model.sections.first(where: { $0.group == group }), section.isCollapsed, section.count > 0 {
                                 groupHeader(section)
                             }
                         }
                     }
-                    // A lesson taken off the watchlist leaves as `row-out`, the rows below closing the gap.
-                    .motionAnimation(reduceMotion ? nil : .rowOut, value: model.rows.count)
+                    // A lesson taken off the watchlist leaves as `row-out`, the rows below closing the gap; one
+                    // brought back by Undo after its close re-enters as `row-back`. Keyed on the rows drawn,
+                    // not on the model (which still holds done lessons).
+                    .motionAnimation(reduceMotion ? nil : .rowOut, value: lessonPresentation.entries.count)
                     .padding(.horizontal, ComponentMetrics.scrollPadding).padding(.bottom, ComponentMetrics.scrollPadding)
                 }
                 // The table's keys: arrows move the selection over the rows drawn, Return plays it.
@@ -260,6 +269,22 @@ struct WatchlistPane: View {
              ComponentMenu.Item(id: "oldest", title: tr("Meno recenti prima", "Oldest first"), checked: sort == .oldestFirst, action: { setSort(.oldestFirst) })]
         }
     }
+}
+
+/// `row-back` (app.css): a lesson that Undo brings back after it left grows 0 -> 40 pt, fading in,
+/// with the selection wash fading out over it (0.45 s `ease`).
+private struct WatchlistRowBack: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        content
+            .frame(height: active ? 0 : ComponentMetrics.row.height, alignment: .top)
+            .clipped()
+            .opacity(active ? 0 : 1)
+    }
+}
+
+private enum WatchlistTransition {
+    static var rowOutRemoval: AnyTransition { .opacity.combined(with: .scale(scale: 0.97)) }
 }
 
 // MARK: - Live

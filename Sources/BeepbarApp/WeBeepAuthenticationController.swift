@@ -383,10 +383,8 @@ struct MenuBarSnapshot: Sendable {
     /// The «Tocco» icon's look and its label (wave 4, issue #347), pushed to the status item with
     /// `onMenuBarIconChange` in the same main-actor turn as the state.
     var iconState: MenuBarIconState = .idle
-    var iconLabel = "BeepBar"
-    /// How full the syncing icon is (0…1; `MenuBarIcon.fill(forFraction:)`). Follows the sync
-    /// progress, which already refreshes the snapshot; only read while `iconState` is `.syncing`.
-    var iconFill = MenuBarIcon.minimumFill
+    /// Only `.synced` authorizes a completion pop; refreshed with syncState.
+    var iconSyncSucceeded = false
     /// Everything the menu bar panel draws (`MenuPanelView`), in the current language.
     var panel: MenuPanelSnapshot = .empty
 }
@@ -481,9 +479,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // on the main thread.
     //
     // `refreshMenuBarSnapshot()` is called from `didSet` on every stored property that feeds
-    // `menuBarAction`/`menuBarTitle`/`menuBarActionTitle`/`menuBarDetail`/`menuBarSymbol` (currently: syncState,
+    // `menuBarAction`/`menuBarTitle`/`menuBarActionTitle`/`menuBarDetail`/iconState/iconSyncSucceeded (currently: syncState,
     // accountState, hasStoredCredential, recoveryBlocked, conflicts, rootURL, activeOperationID,
-    // dataSaverPause), and
+    // dataSaverPause). iconSyncSucceeded additionally compares stateBeforeSync, captured before
+    // publishing checking/syncing and cleared after activeOperationID's end-of-run refresh, and
     // `setLanguage(_:)` calls it since every label depends on `AppLanguage.current`. The
     // recordings lines (`recordingMenuLines`) are fed by courses, lastRunCourses (stands in for
     // `courses` while it is empty), enabledCourseIDs,
@@ -503,18 +502,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // `didSet { refreshMenuBarSnapshot() }` to that property too, or the menu bar will silently
     // go stale instead of crashing loudly.
     private(set) nonisolated(unsafe) var menuBarSnapshot = MenuBarSnapshot(title: "", detail: "", actionTitle: "", openTitle: "", quitTitle: "", recordingsTitle: "", recordingLines: [])
-    /// Pushes `menuBarSymbol` from the main actor whenever it changes. The status item drew this
-    /// SF Symbol until wave 4 (issue #347), which replaced it with the «Tocco» icon
-    /// (`onMenuBarIconChange`); the symbol and this hook stay for their tests and as the pattern
-    /// the icon push follows: never read from an AppKit callback (same reason as
-    /// `menuBarSnapshot`).
-    var onMenuBarSymbolChange: (@MainActor (String) -> Void)?
-    private var lastMenuBarSymbol: String?
-    /// Pushes the «Tocco» icon's look and label from the main actor in the same turn as the state
-    /// that changed it (AGENTS.md, Performance: «icon updates in the same main-actor turn»). Set
-    /// once by StatusItemController's `@MainActor` init, like `onMenuBarSymbolChange`.
-    var onMenuBarIconChange: (@MainActor (MenuBarIconState, String) -> Void)?
-    private var lastMenuBarIcon: (state: MenuBarIconState, label: String)?
+    /// Main-actor push; AppKit callbacks read only the snapshot and hop for actions.
+    var onMenuBarIconChange: (@MainActor (MenuBarIconState) -> Void)?
+    private var lastMenuBarIcon: MenuBarIconState?
+    private var lastMenuBarIconLabel: String?
     /// Pushes a new panel snapshot while the panel is open (`isMenuPanelShown`), so it redraws in
     /// place; nothing is pushed while it is closed (quiet at rest). Set by `MenuPanelController`'s
     /// owner on the main actor.
@@ -1947,34 +1938,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    /// Lets the icon itself say whether a sync is running or something needs attention, since the
-    /// menu closes as soon as "Sincronizza ora" is clicked.
-    var menuBarSymbol: String { Self.menuBarSymbol(for: syncState, pause: visibleDataSaverPause) }
-
-    /// `pause` is the pause the user sees (`visibleDataSaverPause`), not the stored one: when it
-    /// shows, the icon says so instead of the warning a "Connessione assente" underneath would give,
-    /// matching the calm pause in the menu and the window.
-    ///
-    /// Problem states have three levels (#271), so the icon tells apart what to do about them:
-    /// no connection (`wifi.slash`), a problem BeepBar retries by itself at the next check
-    /// (`clock.arrow.circlepath`: platform unreachable, some materials not updated), and
-    /// something only the user can fix (`exclamationmark.triangle`). Both switches are exhaustive
-    /// on purpose, with no `default`: a new state or failure must be placed on a level here.
-    nonisolated static func menuBarSymbol(for syncState: AppSyncState, pause: DataSaverPause? = nil) -> String {
-        if pause != nil { return "pause.circle" }
-        return switch syncState {
-        case .checking, .syncing, .cancelling: "arrow.down.circle"
-        case .partial: "clock.arrow.circlepath"
-        case .failed(let failure): switch failure {
-        case .connectivity: "wifi.slash"
-        case .serviceUnavailable, .partialSync: "clock.arrow.circlepath"
-        case .authenticationExpired, .incompatibleResponse, .credentialUnavailable, .local: "exclamationmark.triangle"
-        }
-        case .conflicts, .recoveryBlocked, .loginRequired, .needsFolder: "exclamationmark.triangle"
-        case .starting, .readyUnchecked, .synced: "arrow.triangle.2.circlepath"
-        }
-    }
-
     var menuBarTitle: String {
         visibleDataSaverPause?.title ?? syncState.title
     }
@@ -2028,10 +1991,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // is open (and at its opening, `refreshMenuPanel`): a closed panel costs one state
         // resolution per refresh, nothing proportional to the courses (quiet at rest).
         let inputs = menuPanelInputs(includeCourses: isMenuPanelShown)
-        let percent = inputs.syncFraction.map { Int(($0 * 100).rounded()) }
-        menuBarSnapshot.iconState = MenuBarIconState.state(for: inputs.state)
-        menuBarSnapshot.iconLabel = MenuBarIconState.accessibilityLabel(for: inputs.state, percent: percent)
-        menuBarSnapshot.iconFill = MenuBarIcon.fill(forFraction: inputs.syncFraction)
+        menuBarSnapshot.iconState = MenuBarIconState.from(syncState, pause: visibleDataSaverPause,
+            progress: progressStore.progress, recordingsSignInExpired: (panelRecordingsEnabled ?? recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)) && panelRecordingsNeedsSignIn)
+        // A restored earlier success (cancel, deferred run, folder replacement) must not pop.
+        // stateBeforeSync is captured before publishing the running state; activeOperationID's
+        // existing didSet refreshes again when the operation ends.
+        if case .synced = syncState, activeOperationID != nil, syncState != stateBeforeSync {
+            menuBarSnapshot.iconSyncSucceeded = true
+        }
+        else { menuBarSnapshot.iconSyncSucceeded = false }
         if isMenuPanelShown || lastMenuPanel == nil {
             let panel = makeMenuPanelSnapshot(inputs)
             lastMenuPanel = panel
@@ -2041,15 +2009,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
             }
         }
         menuBarSnapshot.panel = lastMenuPanel ?? .empty
-        let symbol = menuBarSymbol
-        if symbol != lastMenuBarSymbol {
-            lastMenuBarSymbol = symbol
-            onMenuBarSymbolChange?(symbol)
-        }
-        let icon = (menuBarSnapshot.iconState, menuBarSnapshot.iconLabel)
-        if lastMenuBarIcon?.state != icon.0 || lastMenuBarIcon?.label != icon.1 {
-            lastMenuBarIcon = (icon.0, icon.1)
-            onMenuBarIconChange?(icon.0, icon.1)
+        let icon = menuBarSnapshot.iconState
+        let label = icon.accessibilityText
+        if lastMenuBarIcon != icon || lastMenuBarIconLabel != label {
+            lastMenuBarIcon = icon
+            lastMenuBarIconLabel = label
+            onMenuBarIconChange?(icon)
         }
     }
 

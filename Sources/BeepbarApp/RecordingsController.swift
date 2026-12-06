@@ -1441,6 +1441,18 @@ struct RecordingsListing: Equatable {
         open(route.recording, .play, lectureRoute: route)
     }
 
+    /// «Prossime lezioni» reads the selected course's loaded archive (`lectureModel(for:)` never
+    /// loads anything). A lecture opened from Home or the Watchlist arrives without that listing,
+    /// so the list was empty (#335, bug 18): ask for it, once, behind whatever is already queued.
+    /// Uses the background enqueue so it never replaces a page's own listings or acknowledges anything.
+    func ensureLectureScope(_ route: LectureRoute) {
+        guard isEnabled, access == .ready, route.owner == manualLessonOwner,
+              let course = courses().first(where: { $0.id == route.courseID }),
+              let key = RecmanCourseKey(course: course),
+              listings[key]?.recordings == nil, listings[key]?.isLoading != true else { return }
+        enqueueBackground([key])
+    }
+
     /// Leaving the shell lecture invalidates outstanding resolution/recovery before closing the
     /// engine, so a late sign-in or stream response cannot restart invisible playback (#335).
     func leaveInlineLecture(_ route: LectureRoute) {

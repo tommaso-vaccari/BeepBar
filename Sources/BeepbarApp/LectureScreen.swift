@@ -217,8 +217,11 @@ struct LecturePage<Video: View, Materials: View>: View {
                         Text(LectureModel.day(recording.recordedAt)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
                             .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     }.frame(maxWidth: .infinity, alignment: .leading)
+                    // Tabular digits in a right-aligned column (`.row .m`), so the lengths line up.
                     Text(recording.minutes.map(LectureModel.minutes) ?? recording.duration)
-                        .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                        .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit().lineLimit(1)
+                        .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                        .frame(minWidth: 44, alignment: .trailing)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
         }.frame(height: ComponentMetrics.row.height).padding(.horizontal, ComponentMetrics.row.horizontal)
@@ -446,7 +449,11 @@ final class LectureFullscreenOverlay: NSHostingView<AnyView> {
         let local = convert(point, from: superview)
         let top = isFlipped ? local.y : bounds.height - local.y
         guard Self.containsControl(x: local.x, top: top, width: bounds.width, height: bounds.height, menuOpen: menuOpen) else { return nil }
-        return super.hitTest(point)
+        // The overlay itself, not SwiftUI's inner hit view: AppKit asks the view under the pointer
+        // `acceptsFirstMouse`, and an inner view says no, so the first click after the Space
+        // transition only focused the window and the controls looked dead (#335 bug 14). The
+        // hosting view routes the event to the SwiftUI control either way.
+        return super.hitTest(point) == nil ? nil : self
     }
 
     /// Wires the idle timer to the player window's activity and the presentation's state.
@@ -541,7 +548,7 @@ extension RecordingPlayerController {
         Task { @MainActor [weak self] in
             guard let self, self.window === exited, !exited.styleMask.contains(.fullScreen) else { return }
             self.showNativeFullscreenControls()
-            self.returnToInlineVideo()
+            self.sessionEvent(.fullscreenExited)
         }
     }
 
@@ -573,7 +580,9 @@ extension RecordingPlayerController {
         lectureFullscreenOverlay = overlay
         (overlay as? LectureFullscreenOverlay)?.startAutoHide(isPlaying: { [weak self] in self?.isPlaying == true },
                                                               window: window as? RecordingPlayerWindow)
-        // Controls and key shortcuts need the key window; fullscreen can leave focus elsewhere.
-        window?.makeKey()
+        // Controls and key shortcuts need the key window; fullscreen can leave focus elsewhere
+        // (bug 14): activate the app too, since the Space transition may leave another app active.
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
     }
 }

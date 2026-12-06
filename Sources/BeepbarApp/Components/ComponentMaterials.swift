@@ -159,7 +159,6 @@ struct ComponentMaterialsRow<Name: View>: View {
         // placed before the overlay the trailing buttons were outside it and moving the pointer
         // onto them ended the hover, removing the actions before they could be clicked.
         .onHover { hovering = $0 }
-        .onAppear { if title.contains("Lecture 16"), CommandLine.arguments.contains("--tmp-hover") { hovering = true } } // TMPHOVER
         .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
     }
 

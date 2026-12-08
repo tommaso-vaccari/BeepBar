@@ -37,8 +37,9 @@ struct MenuPanelTests {
     // MARK: Icon
 
     private static let iconSummary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 0), added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
-    /// One representative of every icon level.
-    private static let iconStates: [MenuBarIconState] = [.idle, .syncing(progress: nil), .syncing(progress: 0.4), .cancelling, .needsYou, .retrying, .dimmed]
+    /// One representative of every icon level that draws differently (`.cancelling` is drawn exactly
+    /// as `.syncing`: the animator drains the fill, the still image is the same).
+    private static let iconStates: [MenuBarIconState] = [.idle, .syncing(progress: nil), .syncing(progress: 0.4), .needsYou, .retrying, .dimmed]
 
     /// Every sync state has its icon level (#271): calm, syncing, needs the user, retrying, dimmed.
     /// Mutation: map any state to another level. Offline and paused used to be two icons; both
@@ -69,14 +70,14 @@ struct MenuPanelTests {
         #expect(Set(labels).count == labels.count, "each level is told apart")
     }
 
-    /// The drawn icon is an 18 pt template (so macOS tints it for the menu bar) and each state
+    /// The drawn icon is a template (so macOS tints it for the menu bar) and each state
     /// draws differently. Mutations: drop `isTemplate`; skip a state's mark or the badge.
     @Test func iconImagesAreTemplatesAndDiffer() throws {
         var bitmaps: [MenuBarIconState: Data] = [:]
         for state in Self.iconStates {
-            let image = MenuBarIcon.image(for: state)
+            let image = MenuBarIcon.image(for: state, fill: state == .syncing(progress: 0.4) ? 0.4 : 0)
             #expect(image.isTemplate)
-            #expect(image.size == NSSize(width: 18, height: 18))
+            #expect(image.size == MenuBarIcon.size)
             let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 72, pixelsHigh: 72, bitsPerSample: 8, samplesPerPixel: 4,
                                                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
             NSGraphicsContext.saveGraphicsState()
@@ -501,7 +502,8 @@ struct MenuPanelTests {
         controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
         #expect(panels.count == 1)
         #expect(panels.last?.banner?.action == .banner(.resolve), "remote changes count as choices to make")
-        #expect(icons.last == .needsYou)
+        // The icon no longer follows remote changes (only `AppSyncState`), so no icon push here.
+        #expect(icons.isEmpty)
         controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
         #expect(panels.count == 1, "an identical panel is not pushed again")
         controller.setSyncStateForTesting(.syncing)

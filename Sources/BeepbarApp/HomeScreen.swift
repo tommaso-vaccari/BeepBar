@@ -465,8 +465,7 @@ private struct HomeContent: View {
         pane {
             ComponentPaneHeader(title: model.newFilesTotal == 0 ? tr("Materiali recenti", "Recent materials") : tr("Nuovi materiali", "New materials"), note: filesNote(model)) {
                 ComponentLink(title: model.newFilesTotal == 0 ? tr("Tutti i file ›", "All files ›") : tr("Tutte le novità ›", "All updates ›")) {
-                    if model.newFilesTotal == 0, let course = model.cards.first { open(HomeTarget.course(course.link.id).route) }
-                    else { open(HomeTarget.news.route) }
+                    open(model.filesLinkTarget.route)
                 }
             }
             ScrollView {

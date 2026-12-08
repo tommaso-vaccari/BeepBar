@@ -207,9 +207,27 @@ import BeepbarCore
     @Test func linkTargets() {
         #expect(HomeTarget.watchlist.route == .page(.watchlist))
         #expect(HomeTarget.news.route == .page(.news))
+        #expect(HomeTarget.newsFiles.route == .newsFiles)
         #expect(HomeTarget.toResolve.route == .resolve)
         #expect(HomeTarget.allCourses.route == .page(.unsynced))
         #expect(HomeTarget.course(7).route == .page(.course(7)))
+    }
+
+    /// The «Nuovi materiali» pane's link target (#374) is Novità on its «File» tab whether or not
+    /// there are new files and whatever courses exist. This pins the model's `filesLinkTarget`
+    /// only; that `HomeScreen` opens it (and not a course card) is not covered here. Red if the
+    /// model's target depends on the files again or becomes `.course`.
+    @Test func filesLinkAlwaysLeadsToTheFileList() {
+        func file(_ i: Int) -> HomeFile { HomeFile(id: "f\(i)", name: "f\(i).pdf", courseID: 1, when: Date(timeIntervalSince1970: Double(i) * 1000), isNew: true) }
+        // New files present: «Tutte le novità ›».
+        let withNew = HomeModel.make(courses: [HomeCourseInput(link: link(1), newFiles: (1...3).map { file($0) })], toResolve: 0)
+        #expect(withNew.filesLinkTarget == .newsFiles)
+        #expect(withNew.filesLinkTarget.route == .newsFiles)
+        // No new files: «Tutti i file ›», the case that used to open the first course.
+        let withoutNew = HomeModel.make(courses: [HomeCourseInput(link: link(1), recentFiles: (1...3).map { file($0) })], toResolve: 0)
+        #expect(withoutNew.newFilesTotal == 0)
+        #expect(withoutNew.filesLinkTarget == .newsFiles)
+        #expect(withoutNew.filesLinkTarget.route == .newsFiles)
     }
 
     // MARK: «In aula»

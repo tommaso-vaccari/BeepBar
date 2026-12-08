@@ -122,6 +122,26 @@ struct ShellNavigationTests {
         #expect(router.page == .home && router.history.isEmpty && !router.showsShortcuts && router.organizingCourseID == nil)
     }
 
+    /// The Home «Nuovi materiali» link opens Novità on the File tab (#374): the route resolves to
+    /// it, the router lands on Novità with a `.files` request and not the resolve scroll, and
+    /// «Da risolvere» keeps its own route. Mutation: send the link to `.resolve` or to a bare page.
+    @MainActor @Test func newsFilesRouteOpensTheFileTab() throws {
+        #expect(ShellRouter.resolve(.newsFiles, storedDestination: nil, showsRecordings: false) == .newsFiles)
+        #expect(ShellRouter.resolve(.resolve, storedDestination: nil, showsRecordings: false) == .page(.news, scrollToResolve: true))
+        let router = ShellRouter()
+        router.apply(.newsFiles, needsOnboarding: false)
+        #expect(router.page == .news)
+        #expect(router.activityScrollRequest?.target == .files)
+        #expect(!router.openedToResolve)
+        router.goToResolve()
+        #expect(router.activityScrollRequest?.target == .toResolve && router.openedToResolve)
+        router.goToNewsFiles()
+        #expect(router.activityScrollRequest?.target == .files && !router.openedToResolve)
+        let onboarding = ShellRouter()
+        onboarding.apply(.newsFiles, needsOnboarding: true)
+        #expect(onboarding.page == .home && onboarding.activityScrollRequest == nil)
+    }
+
     /// First launch after updating: every route BeepBar 2.x could produce (notifications already
     /// delivered, the menu bar, the Recordings page) lands on a page that exists. Recordings goes
     /// to the destination the student last chose; with Recordings off, Home.

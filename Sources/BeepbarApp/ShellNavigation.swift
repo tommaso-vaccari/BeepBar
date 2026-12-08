@@ -59,6 +59,9 @@ enum ShellRoute: Equatable, Sendable {
     case page(ShellPage)
     /// Novità, scrolled to «Da risolvere» (the old "resolveActivity" route).
     case resolve
+    /// Novità on its «File» tab (the Home «Nuovi materiali» link). New in the redesign: no
+    /// notification stores it, so adding it leaves every stored raw value as it was.
+    case newsFiles
     /// The Recordings destination the student last chose (the old Recordings page): the Watchlist
     /// or a course, read from `RecordingsController.study.destination`.
     case recordings
@@ -79,15 +82,18 @@ enum ShellRoute: Equatable, Sendable {
 }
 
 /// What a route resolves to: a page of the window (with Novità optionally scrolled to «Da
-/// risolvere»), or the Settings window.
+/// risolvere»), Novità on the File tab, or the Settings window.
 enum ShellRouteTarget: Equatable, Sendable {
     case page(ShellPage, scrollToResolve: Bool)
+    case newsFiles
     case settings(SettingsSection)
 }
 
 /// The part of Novità a pending-choice route asks to reveal.
 enum ActivityScrollTarget: Equatable {
     case toResolve
+    /// Novità on its «File» tab, no scrolling.
+    case files
 }
 
 /// A single Novità entry refresh, optionally requesting a scroll to the choices.
@@ -249,6 +255,14 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         navigate(to: .news)
     }
 
+    /// Novità on its «File» tab. Like `goToResolve`, a second request while Novità is open
+    /// switches the tab again (each request is a new value).
+    func goToNewsFiles() {
+        openedToResolve = false
+        activityScrollRequest = ActivityScrollRequest(target: .files)
+        navigate(to: .news)
+    }
+
     /// Back to the previous page, skipping pages that cannot be drawn any more (`isValid` false):
     /// a course unsynced since, the Watchlist after Recordings was turned off. Nothing happens
     /// with an empty history.
@@ -315,11 +329,13 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     ///   destination the student last chose: the Watchlist, or that course; with nothing chosen,
     ///   the Watchlist. With Recordings off, Home.
     /// - `.resolve` opens Novità scrolled to «Da risolvere».
+    /// - `.newsFiles` opens Novità on the File tab.
     /// - `.settings(nil)` is Settings on General.
     nonisolated static func resolve(_ route: ShellRoute, storedDestination: RecordingsDestination?, showsRecordings: Bool) -> ShellRouteTarget {
         switch route {
         case .page(let page): return .page(page, scrollToResolve: false)
         case .resolve: return .page(.news, scrollToResolve: true)
+        case .newsFiles: return .newsFiles
         case .settings(let section): return .settings(section ?? .general)
         case .recordings:
             guard showsRecordings else { return .page(.home, scrollToResolve: false) }
@@ -333,8 +349,12 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// Opens a resolved page target. Settings is not a page of this window: the caller opens
     /// the Settings window for it.
     func open(_ target: ShellRouteTarget) {
-        guard case .page(let page, let scrollToResolve) = target else { return }
-        if scrollToResolve { goToResolve() } else { go(page) }
+        switch target {
+        case .page(let page, let scrollToResolve):
+            if scrollToResolve { goToResolve() } else { go(page) }
+        case .newsFiles: goToNewsFiles()
+        case .settings: return
+        }
     }
 
     /// A stale view cannot consume a newer route. Clearing the request also survives view rebuilds.

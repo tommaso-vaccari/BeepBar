@@ -284,8 +284,8 @@ nonisolated struct HomeModel: Equatable {
 
     /// The «Nuovi materiali» pane's link target. Both its labels — «Tutte le novità ›» when there
     /// are new files and «Tutti i file ›» when there are none — lead to Novità on its «File» tab,
-    /// the list of files, as in the prototype (#374). It never points at an arbitrary course: the pane is a cross-course list, so the
-    /// link must be too.
+    /// the list of files, as in the prototype (#374). It never points at an arbitrary course: the
+    /// pane is a cross-course list, so the link must be too.
     var filesLinkTarget: HomeTarget { .newsFiles }
 }
 

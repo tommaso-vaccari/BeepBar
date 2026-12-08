@@ -575,27 +575,29 @@ import Testing
 
     // MARK: The menu bar icon
 
-    /// Proves that the menu bar icon shows the pause, pushed to the status item, instead of the
-    /// warning an earlier "Connessione assente" gives, and goes back when the pause ends. Guards
-    /// against a warning triangle next to a menu that says all is calm.
+    /// Proves that the pause changes the pushed menu bar icon: a calm `.idle` state goes `.dimmed`
+    /// while a Data Saver pause is visible and back to `.idle` when the pause ends, and the menu's
+    /// text, not the icon, tells the pause from being offline (both are `.dimmed`, #271). Guards
+    /// against a pause the status item never shows.
     @Test func theIconShowsThePause() async throws {
         let harness = try await Harness(networks: [.hotspot])
         defer { harness.remove() }
         let pushed = IconLog()
         harness.controller.onMenuBarIconChange = { pushed.states.append($0) }
         harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.failed(.connectivity))
-        #expect(pushed.states.last == .dimmed)
+        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        // `.idle` is the status item's starting icon, so nothing is pushed for it.
+        #expect(harness.controller.menuBarSnapshot.iconState == .idle)
+        #expect(harness.controller.menuBarSnapshot.title != "In pausa per Risparmio dati")
 
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.visibleDataSaverPause == .hotspot)
-        // Offline and a pause used to be two glyphs ("wifi.slash", "pause.circle"); both are
-        // `.dimmed` now, so the pause is told from offline only by the menu text.
         #expect(pushed.states.last == .dimmed)
+        #expect(harness.controller.menuBarSnapshot.title == "In pausa per Risparmio dati")
 
         harness.controller.setDataSaver(enabled: false)
-        #expect(pushed.states.last == .dimmed)
-        #expect(harness.controller.menuBarSnapshot.iconState == .dimmed)
+        #expect(harness.controller.visibleDataSaverPause == nil)
+        #expect(pushed.states == [.dimmed, .idle], "idle, then dimmed for the pause, then idle again")
     }
 
     /// Proves the icon for each case: the pause the user sees wins over the state underneath, and

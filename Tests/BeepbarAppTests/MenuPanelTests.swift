@@ -59,6 +59,12 @@ struct MenuPanelTests {
         #expect(MenuBarIconState.from(.synced(Self.iconSummary), pause: .hotspot, progress: nil, recordingsSignInExpired: false) == .dimmed)
         #expect(level(.synced(Self.iconSummary), expired: true) == .needsYou, "an expired Polimi sign-in needs the user")
         #expect(level(.syncing, expired: true) == .syncing(progress: nil), "but never hides a sync in progress")
+        // Progress maps to the fill: completed / total, or unknown while the total is.
+        func progress(_ completed: Int, _ total: Int) -> SyncProgress {
+            SyncProgress(completed: completed, total: total, added: 0, updated: 0, preservedLocal: 0, unchanged: completed, conflicts: 0, failures: 0, perCourse: [])
+        }
+        #expect(level(.syncing, progress: progress(2, 5)) == .syncing(progress: 0.4))
+        #expect(level(.syncing, progress: progress(0, 0)) == .syncing(progress: nil))
     }
 
     /// The icon's words say the state (it is never only a drawing), with the percentage while
@@ -482,8 +488,8 @@ struct MenuPanelTests {
     }
 
     /// The controller pushes the open panel once per change and never while it is closed (quiet
-    /// at rest); the icon follows the state in the same turn; remote changes count in the banner.
-    /// Mutations: push while closed; drop the identical-snapshot guard; drop the `remoteChanges`
+    /// at rest); the icon follows the sync state in the same turn; remote changes count in the
+    /// banner but not in the icon. Mutations: push while closed; drop the identical-snapshot guard; drop the `remoteChanges`
     /// refresh.
     @Test func controllerPushesOnlyToTheOpenPanel() throws {
         let controller = try makeController()
@@ -502,8 +508,9 @@ struct MenuPanelTests {
         controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
         #expect(panels.count == 1)
         #expect(panels.last?.banner?.action == .banner(.resolve), "remote changes count as choices to make")
-        // The icon no longer follows remote changes (only `AppSyncState`), so no icon push here.
-        #expect(icons.isEmpty)
+        // The icon follows `AppSyncState` only: remote changes alone do not raise `.needsYou`
+        // (an open product question; same behavior as the released `menuBarSymbol`).
+        #expect(controller.menuBarSnapshot.iconState == .idle)
         controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
         #expect(panels.count == 1, "an identical panel is not pushed again")
         controller.setSyncStateForTesting(.syncing)

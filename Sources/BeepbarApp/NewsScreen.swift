@@ -228,6 +228,7 @@ private struct NewsContent: View {
                     tab = NewsTab.resolve.rawValue
                     proxy.scrollTo("news-to-resolve", anchor: .top)
                 }
+                if request.target == .files { tab = NewsTab.files.rawValue }
                 if !sample { authentication.refreshConflicts() }
             }
         }

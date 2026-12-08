@@ -36,32 +36,44 @@ struct MenuPanelTests {
 
     // MARK: Icon
 
-    /// Every sync state has its icon, as the MenuIcon board pairs them. Mutation: map any state
-    /// to another case (e.g. `.saver` to `.idle`, `.pending` to `.idle`).
+    private static let iconSummary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 0), added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+    /// One representative of every icon level.
+    private static let iconStates: [MenuBarIconState] = [.idle, .syncing(progress: nil), .syncing(progress: 0.4), .cancelling, .needsYou, .retrying, .dimmed]
+
+    /// Every sync state has its icon level (#271): calm, syncing, needs the user, retrying, dimmed.
+    /// Mutation: map any state to another level. Offline and paused used to be two icons; both
+    /// are `.dimmed` now. The old per-`ShellSyncState` table is gone: the icon reads `AppSyncState`.
     @Test func iconStateFollowsEverySyncState() {
-        let expected: [ShellSyncState: MenuBarIconState] = [
-            .ok: .idle, .norec: .idle, .caughtup: .idle, .syncing: .syncing,
-            .pending: .attention, .polimi: .attention, .webeep: .attention, .incomplete: .attention, .nofolder: .attention,
-            .offline: .offline, .saver: .paused,
-        ]
-        #expect(Set(expected.keys) == Set(ShellSyncState.allCases), "the table covers every state")
-        for (state, icon) in expected { #expect(MenuBarIconState.state(for: state) == icon, "\(state)") }
+        func level(_ state: AppSyncState, progress: SyncProgress? = nil, expired: Bool = false) -> MenuBarIconState {
+            MenuBarIconState.from(state, pause: nil, progress: progress, recordingsSignInExpired: expired)
+        }
+        #expect(level(.synced(Self.iconSummary)) == .idle)
+        #expect(level(.starting) == .idle)
+        #expect(level(.checking) == .syncing(progress: nil))
+        #expect(level(.cancelling) == .cancelling)
+        #expect(level(.loginRequired) == .needsYou)
+        #expect(level(.needsFolder) == .needsYou)
+        #expect(level(.partial(Self.iconSummary)) == .retrying)
+        #expect(level(.failed(.connectivity)) == .dimmed)
+        #expect(MenuBarIconState.from(.synced(Self.iconSummary), pause: .hotspot, progress: nil, recordingsSignInExpired: false) == .dimmed)
+        #expect(level(.synced(Self.iconSummary), expired: true) == .needsYou, "an expired Polimi sign-in needs the user")
+        #expect(level(.syncing, expired: true) == .syncing(progress: nil), "but never hides a sync in progress")
     }
 
     /// The icon's words say the state (it is never only a drawing), with the percentage while
     /// syncing. Mutation: drop the percent, or give two states the same label.
     @Test func iconLabelNamesTheState() {
-        #expect(MenuBarIconState.accessibilityLabel(for: .syncing, percent: 40) == "BeepBar · sincronizzazione in corso, 40%")
-        #expect(MenuBarIconState.accessibilityLabel(for: .syncing, percent: nil) == "BeepBar · sincronizzazione in corso")
-        let labels = [ShellSyncState.pending, .polimi, .webeep, .offline, .saver, .incomplete, .nofolder, .ok].map { MenuBarIconState.accessibilityLabel(for: $0, percent: nil) }
-        #expect(Set(labels).count == labels.count, "each attention state is told apart")
+        #expect(MenuBarIconState.syncing(progress: 0.4).accessibilityText == "BeepBar · sincronizzazione in corso, 40%")
+        #expect(MenuBarIconState.syncing(progress: nil).accessibilityText == "BeepBar · controllo le novità")
+        let labels = [MenuBarIconState.idle, .syncing(progress: nil), .cancelling, .needsYou, .retrying, .dimmed].map(\.accessibilityText)
+        #expect(Set(labels).count == labels.count, "each level is told apart")
     }
 
     /// The drawn icon is an 18 pt template (so macOS tints it for the menu bar) and each state
     /// draws differently. Mutations: drop `isTemplate`; skip a state's mark or the badge.
     @Test func iconImagesAreTemplatesAndDiffer() throws {
         var bitmaps: [MenuBarIconState: Data] = [:]
-        for state in MenuBarIconState.allCases {
+        for state in Self.iconStates {
             let image = MenuBarIcon.image(for: state)
             #expect(image.isTemplate)
             #expect(image.size == NSSize(width: 18, height: 18))
@@ -74,7 +86,7 @@ struct MenuPanelTests {
             let data = try #require(rep.representation(using: .png, properties: [:]))
             bitmaps[state] = data
         }
-        #expect(Set(bitmaps.values).count == MenuBarIconState.allCases.count, "every state draws its own icon")
+        #expect(Set(bitmaps.values).count == Self.iconStates.count, "every state draws its own icon")
     }
 
     // MARK: Header and banner
@@ -479,7 +491,7 @@ struct MenuPanelTests {
         var panels: [MenuPanelSnapshot] = []
         var icons: [MenuBarIconState] = []
         controller.onMenuPanelChange = { panels.append($0) }
-        controller.onMenuBarIconChange = { state, _ in icons.append(state) }
+        controller.onMenuBarIconChange = { icons.append($0) }
         controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
         #expect(panels.isEmpty, "a closed panel is never pushed")
 
@@ -489,11 +501,11 @@ struct MenuPanelTests {
         controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
         #expect(panels.count == 1)
         #expect(panels.last?.banner?.action == .banner(.resolve), "remote changes count as choices to make")
-        #expect(icons.last == .attention)
+        #expect(icons.last == .needsYou)
         controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
         #expect(panels.count == 1, "an identical panel is not pushed again")
         controller.setSyncStateForTesting(.syncing)
-        #expect(icons.last == .syncing)
+        #expect(icons.last == .syncing(progress: nil))
         #expect(panels.last?.header.button == .stop)
     }
 

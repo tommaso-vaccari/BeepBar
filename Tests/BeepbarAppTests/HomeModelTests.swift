@@ -212,6 +212,22 @@ import BeepbarCore
         #expect(HomeTarget.course(7).route == .page(.course(7)))
     }
 
+    /// The «Nuovi materiali» pane's link (#374) leads to Novità, the list of files, whether or not
+    /// there are new files and whatever courses exist. Red if it ever points at an arbitrary course
+    /// (`model.cards.first`) instead of the cross-course file list.
+    @Test func filesLinkAlwaysLeadsToTheFileList() {
+        func file(_ i: Int) -> HomeFile { HomeFile(id: "f\(i)", name: "f\(i).pdf", courseID: 1, when: Date(timeIntervalSince1970: Double(i) * 1000), isNew: true) }
+        // New files present: «Tutte le novelty ›».
+        let withNew = HomeModel.make(courses: [HomeCourseInput(link: link(1), newFiles: (1...3).map { file($0) })], toResolve: 0)
+        #expect(withNew.filesLinkTarget == .news)
+        #expect(withNew.filesLinkTarget.route == .page(.news))
+        // No new files: «Tutti i file ›», the case that used to open the first course.
+        let withoutNew = HomeModel.make(courses: [HomeCourseInput(link: link(1), recentFiles: (1...3).map { file($0) })], toResolve: 0)
+        #expect(withoutNew.newFilesTotal == 0)
+        #expect(withoutNew.filesLinkTarget == .news)
+        #expect(withoutNew.filesLinkTarget.route == .page(.news))
+    }
+
     // MARK: «In aula»
 
     /// A stand-in for the study-state store that behaves like the real one where it matters:

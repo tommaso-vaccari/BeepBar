@@ -213,9 +213,10 @@ import BeepbarCore
         #expect(HomeTarget.course(7).route == .page(.course(7)))
     }
 
-    /// The «Nuovi materiali» pane's link (#374) leads to Novità on its «File» tab, the list of files, whether or not
-    /// there are new files and whatever courses exist. Red if it ever points at an arbitrary course
-    /// (`model.cards.first`) instead of the cross-course file list.
+    /// The «Nuovi materiali» pane's link target (#374) is Novità on its «File» tab whether or not
+    /// there are new files and whatever courses exist. This pins the model's `filesLinkTarget`
+    /// only; that `HomeScreen` opens it (and not a course card) is not covered here. Red if the
+    /// model's target depends on the files again or becomes `.course`.
     @Test func filesLinkAlwaysLeadsToTheFileList() {
         func file(_ i: Int) -> HomeFile { HomeFile(id: "f\(i)", name: "f\(i).pdf", courseID: 1, when: Date(timeIntervalSince1970: Double(i) * 1000), isNew: true) }
         // New files present: «Tutte le novità ›».

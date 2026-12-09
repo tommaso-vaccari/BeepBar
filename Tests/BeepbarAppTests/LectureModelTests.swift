@@ -399,3 +399,185 @@ extension LectureRoutingTests {
         #expect(LectureFullscreenOverlay.containsControl(x: 500, top: 780, width: 1000, height: 800))
     }
 }
+
+@MainActor
+extension LectureRoutingTests {
+    /// A superview-hosted overlay at a known size, like the one added over AVPlayerView.
+    private func overlay(width: CGFloat = 1000, height: CGFloat = 800) -> (LectureFullscreenOverlay, NSView) {
+        let parent = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        let overlay = LectureFullscreenOverlay(rootView: AnyView(Button("x") {}.frame(maxWidth: .infinity, maxHeight: .infinity)))
+        overlay.frame = parent.bounds
+        parent.addSubview(overlay)
+        // SwiftUI only hit-tests once laid out in a window; never shown, so nothing reaches the display.
+        let window = NSWindow(contentRect: parent.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = parent
+        Self.keep.append(window)
+        parent.layoutSubtreeIfNeeded()
+        return (overlay, parent)
+    }
+
+    nonisolated(unsafe) private static var keep: [NSWindow] = []
+
+    /// AppKit hands `hitTest` a point in the superview's space (bottom-left origin here).
+    private func hit(_ overlay: LectureFullscreenOverlay, parent: NSView, x: CGFloat, top: CGFloat) -> NSView? {
+        let y = overlay.isFlipped == parent.isFlipped ? top : parent.bounds.height - top
+        return overlay.hitTest(NSPoint(x: x, y: y))
+    }
+
+    /// #382: a control laid out away from the fixed zones (e.g. shifted by a safe-area inset)
+    /// must still be hit; the reported frame wins over the constants, and the video stays clear.
+    @Test func hitTestFollowsReportedControlFrames() {
+        let (overlay, parent) = overlay()
+        // Old behaviour: the exit chip centre at top 100 is outside the fixed 0...56 zone.
+        #expect(!LectureFullscreenOverlay.containsControl(x: 60, top: 100, width: 1000, height: 800))
+        overlay.controlFrames = [CGRect(x: 20, y: 80, width: 120, height: 40), CGRect(x: 70, y: 700, width: 860, height: 52)]
+        #expect(overlay.containsControl(x: 80, top: 100))
+        #expect(overlay.containsControl(x: 500, top: 726))
+        #expect(overlay.containsControl(x: 80, top: 100 + LectureFullscreenOverlay.hitSlop))
+        #expect(!overlay.containsControl(x: 500, top: 400))
+        // Outside every reported frame the click reaches AVKit, even in the old constant zones.
+        #expect(!overlay.containsControl(x: 500, top: 20))
+        overlay.menuOpen = true
+        #expect(overlay.containsControl(x: 500, top: 400))
+        _ = parent
+    }
+
+    /// Hidden chrome never swallows a click; once shown again the same point is hit again.
+    @Test func hiddenChromeIsClickThroughAndPokeRestoresIt() async {
+        let (overlay, parent) = overlay()
+        overlay.controlFrames = [CGRect(x: 20, y: 700, width: 960, height: 52)]
+        overlay.chrome.onChange = { [weak overlay] visible in overlay?.chromeHidden = !visible }
+        overlay.chrome.canHide = { true }
+        #expect(hit(overlay, parent: parent, x: 500, top: 726) === overlay)
+        // Real idle auto-hide (3 s while "playing"), not a hand-set flag.
+        overlay.chrome.poke()
+        try? await Task.sleep(for: .seconds(3.4))
+        #expect(overlay.chromeHidden)
+        #expect(hit(overlay, parent: parent, x: 500, top: 726) == nil)
+        // Pointer or key activity shows it again, and the hit test follows.
+        overlay.chrome.poke()
+        #expect(!overlay.chromeHidden)
+        #expect(hit(overlay, parent: parent, x: 500, top: 726) === overlay)
+        overlay.chrome.stop()
+    }
+
+    /// The auto-hide never strands the chrome: while it is hidden, `poke` (any activity) shows it.
+    @Test func pokeAfterAutoHideShowsChromeAgain() {
+        let chrome = LectureChromeVisibility()
+        var states: [Bool] = []
+        chrome.onChange = { states.append($0) }
+        chrome.canHide = { false }
+        chrome.poke()
+        #expect(chrome.visible && states.isEmpty)
+        chrome.menuOpen = true
+        chrome.menuOpen = false
+        #expect(chrome.visible)
+        chrome.stop()
+    }
+
+    /// Esc leaves full screen directly, whatever the chrome shows, and only while in full screen.
+    @Test func escapeLeavesFullScreenOnlyInFullScreen() {
+        func key(_ code: UInt16, _ type: NSEvent.EventType = .keyDown, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                             characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: code)!
+        }
+        #expect(RecordingPlayerWindow.isFullScreenEscape(key(53), fullScreen: true))
+        #expect(!RecordingPlayerWindow.isFullScreenEscape(key(53), fullScreen: false))
+        #expect(!RecordingPlayerWindow.isFullScreenEscape(key(53, flags: .command), fullScreen: true))
+        #expect(!RecordingPlayerWindow.isFullScreenEscape(key(53, .keyUp), fullScreen: true))
+        #expect(!RecordingPlayerWindow.isFullScreenEscape(key(36), fullScreen: true))
+    }
+}
+
+/// Inline lecture player chrome (#383): popover placement, audio rows and the loading surface.
+@MainActor struct LectureInlineChromeTests {
+    private func elements(_ element: Any, depth: Int = 0) -> [AnyObject] {
+        guard depth < 40 else { return [] }
+        let object = element as AnyObject
+        let children: [Any] = (object.accessibilityChildren?() ?? nil) ?? []
+        return [object] + children.flatMap { elements($0, depth: depth + 1) }
+    }
+
+    /// Hosts `view` in an invisible window and polls the accessibility tree until `ready`.
+    private func hosted<V: View>(_ view: V, size: NSSize, ready: ([AnyObject]) -> Bool) async throws -> [AnyObject] {
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderFront(nil)
+        AssistiveClient.acquire()
+        defer { window.close(); AssistiveClient.release() }
+        var found: [AnyObject] = []
+        for _ in 0..<50 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            found = elements(window)
+            if ready(found) { break }
+        }
+        return found
+    }
+
+    /// Inline the popover is centred over its chip and kept inside the bar; the old code left it at
+    /// the far left whatever chip opened it. Fullscreen keeps its original centring.
+    @Test func inlinePopoverSitsOverItsChipInsideTheBar() {
+        let width = ComponentVideoMenu.width
+        let bar: CGFloat = 700
+        func x(_ chip: CGRect?, fullscreen: Bool = false) -> CGFloat {
+            LecturePlayerChrome.popoverX(chip: chip, barWidth: bar, fullscreen: fullscreen)
+        }
+        #expect(x(CGRect(x: 400, y: 0, width: 60, height: 28)) == 430 - width / 2)
+        #expect(x(CGRect(x: 0, y: 0, width: 40, height: 28)) == 0)
+        #expect(x(CGRect(x: 650, y: 0, width: 40, height: 28)) == bar - width)
+        #expect(x(nil) == bar - width)
+        #expect(LecturePlayerChrome.popoverX(chip: CGRect(x: 0, y: 0, width: 10, height: 10), barWidth: 100, fullscreen: false) == 0)
+        #expect(x(CGRect(x: 650, y: 0, width: 40, height: 28), fullscreen: true) == 670 - width / 2)
+        #expect(x(CGRect(x: 0, y: 0, width: 40, height: 28), fullscreen: true) == 0)
+    }
+
+    /// The tooltip begins with «feature: name», the row's own title: only what follows is shown.
+    @Test func audioRowSubtitleDropsTheRepeatedTitle() {
+        #expect(LecturePlayerChrome.audioSubtitle("Enhanced audio: Off") == nil)
+        #expect(LecturePlayerChrome.audioSubtitle("Enhanced audio: Off\n") == nil)
+        #expect(LecturePlayerChrome.audioSubtitle("Enhanced audio: Off\nInstall ffmpeg to enable it.") == "Install ffmpeg to enable it.")
+        let failed = RecordingPlayerPolicy.audioSelector(.failed(BilingualText("Errore", "Failed"), preferred: .levelled))
+        let subtitles = failed?.segments.map { LecturePlayerChrome.audioSubtitle($0.toolTip) }
+        #expect(subtitles?.allSatisfy { $0 != nil } == true)
+        #expect(RecordingPlayerPolicy.audioSelector(.off(preferred: .levelled))?.segments.allSatisfy { LecturePlayerChrome.audioSubtitle($0.toolTip) == nil } == true)
+    }
+
+    /// The popover is laid over a 44 pt bar and so proposed only that height; rows with a subtitle
+    /// must still get their own height and stay one under the other.
+    @Test func menuRowsDoNotOverlapInABarSizedProposal() async throws {
+        let items: [ComponentMenu.Item] = (0..<3).map {
+            .init(id: "r\($0)", title: "Title \($0)", subtitle: "A subtitle that is long enough to wrap onto a second line in the menu \($0)")
+        }
+        let view = ComponentVideoMenu(heading: "Heading", items: items)
+            .frame(width: 300, height: ComponentMetrics.player.height, alignment: .bottomLeading)
+            .frame(width: 300, height: 400, alignment: .bottomLeading)
+        func isRow(_ element: AnyObject) -> Bool { (element.accessibilityIdentifier?() ?? "").hasPrefix("component-menu-item-") }
+        let rows = try await hosted(view, size: NSSize(width: 300, height: 400)) { $0.filter(isRow).count == 3 }.filter(isRow)
+        try #require(rows.count == 3)
+        var frames: [CGRect] = []
+        for row in rows { frames.append(try #require(row.accessibilityFrame?())) }
+        frames.sort { $0.minY < $1.minY }
+        for (a, b) in zip(frames, frames.dropFirst()) { #expect(a.intersection(b).height < 0.5, "rows overlap: \(a) \(b)") }
+        // A title over a wrapped subtitle needs well over the single-line minimum; squeezed to it
+        // (24 pt), the two texts drew over each other.
+        for frame in frames { #expect(frame.height > ComponentMetrics.menuItem.height + 20, "row squeezed to \(frame.height)") }
+    }
+
+    /// The spinner exists only while the item loads, with its own accessible name.
+    @Test func loadingSpinnerOnlyWhileLoading() async throws {
+        func spinners(loading: Bool) async throws -> [AnyObject] {
+            let view = ComponentLectureVideo(video: Color.black, controls: EmptyView(), loading: loading).frame(width: 320, height: 200)
+            return try await hosted(view, size: NSSize(width: 320, height: 200)) { _ in false }
+                .filter { ($0.accessibilityIdentifier?() ?? "") == "lecture-loading" }
+        }
+        let shown = try await spinners(loading: true)
+        #expect(!shown.isEmpty)
+        #expect(shown.contains { ($0.accessibilityLabel?() ?? "").isEmpty == false })
+        #expect(try await spinners(loading: false).isEmpty)
+    }
+}

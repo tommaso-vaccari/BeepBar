@@ -2658,6 +2658,20 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    /// What the student has opened of the last sync's file news (#384); see `FileNewsSeen`.
+    @Published private(set) var fileNewsSeen = FileNewsSeen()
+    var lastSyncSummaryIdentity: SyncSummaryIdentity? { lastSyncSummary.map(SyncSummaryIdentity.init) }
+    /// Opening a course or Novità reads its file news. Other pages change nothing.
+    func markFileNewsSeen(opening page: ShellPage) {
+        var next = fileNewsSeen
+        switch page {
+        case .course(let id): next.openCourse(id, summary: lastSyncSummaryIdentity)
+        case .news: next.openNews(summary: lastSyncSummaryIdentity)
+        default: return
+        }
+        if next != fileNewsSeen { fileNewsSeen = next }
+    }
+
     var lastSyncSummary: SyncCompletionSummary? {
         switch syncState {
         case .synced(let summary), .partial(let summary): return summary

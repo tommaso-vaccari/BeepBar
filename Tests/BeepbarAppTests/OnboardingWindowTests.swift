@@ -49,12 +49,48 @@ extension ProbeHostedUI {
         #expect(controller.currentWindowForTesting == nil)
         #expect(authentication.needsOnboarding)
         controller.show(authentication)
-        defer { controller.close() }
+        defer { controller.closeForTesting() }
         let reopened = try #require(controller.currentWindowForTesting)
         #expect(reopened !== first)
         #expect(reopened.isVisible)
         #expect(!reopened.styleMask.contains(.resizable))
         #expect(reopened.contentView?.frame.size == NSSize(width: 640, height: 560))
+    }
+
+    /// The shell window's close button / ⌘W minimizes instead of closing (so the Dock icon and the
+    /// window object survive), while onboarding still closes. Fails if `windowShouldClose` goes
+    /// back to allowing the close or starts applying to onboarding.
+    @Test func closeMinimizesOnlyTheMainWindow() async throws {
+        _ = NSApplication.shared // `show` activates the app; a filtered run has no NSApp yet.
+        let authentication = fixture()
+        let controller = ConfigurationWindowController(savesFrame: false)
+        controller.show(authentication)
+        defer { controller.closeForTesting() }
+        let onboarding = try #require(controller.currentWindowForTesting)
+        #expect(controller.windowShouldClose(onboarding), "onboarding closes as before")
+
+        authentication.setNeedsOnboardingForTesting(false)
+        for _ in 0..<50 where controller.currentWindowForTesting === onboarding {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let main = try #require(controller.currentWindowForTesting)
+        #expect(!controller.windowShouldClose(main), "the close button must not close the main window")
+        for _ in 0..<50 where !main.isMiniaturized {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(main.isMiniaturized)
+        #expect(controller.currentWindowForTesting === main, "no windowWillClose rebuild")
+        // A Dock reopen goes through `show`, which must bring the minimized window back.
+        controller.show(authentication)
+        #expect(!main.isMiniaturized)
+        #expect(controller.currentWindowForTesting === main)
+    }
+
+    /// In native full screen AppKit won't minimize, so close must leave full screen. Pure decision:
+    /// a real full-screen window cannot be made in a test.
+    @Test func closeLeavesFullScreenOnlyInFullScreen() {
+        #expect(ConfigurationWindowController.closeLeavesFullScreen(styleMask: [.titled, .closable, .fullScreen]))
+        #expect(!ConfigurationWindowController.closeLeavesFullScreen(styleMask: [.titled, .closable, .resizable]))
     }
 
     /// The flag written by Finish automatically replaces the visible onboarding window. The
@@ -64,7 +100,7 @@ extension ProbeHostedUI {
         let authentication = fixture()
         let controller = ConfigurationWindowController(savesFrame: false)
         controller.show(authentication)
-        defer { controller.close() }
+        defer { controller.closeForTesting() }
         let onboarding = try #require(controller.currentWindowForTesting)
         authentication.setNeedsOnboardingForTesting(false)
         for _ in 0..<50 where controller.currentWindowForTesting === onboarding {

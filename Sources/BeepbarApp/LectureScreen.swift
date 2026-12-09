@@ -152,6 +152,26 @@ private struct LecturePlaybackStatus: View {
     }
 }
 
+/// The video stays out of any observer: `LecturePlayerChrome` observes the presentation itself and
+/// only the overlay follows the loading state, so the 1 Hz playback position never rebuilds
+/// `ComponentLectureVideo` or the inline video host. The spinner is centred on the same frame.
+private struct LectureVideoStage<Video: View>: View {
+    let presentation: LecturePlayerPresentation
+    let video: Video
+    let hueIndex: Int
+    let showsAudioMenu: Bool
+    var body: some View {
+        ComponentLectureVideo(video: video, controls: LecturePlayerChrome(presentation: presentation, hueIndex: hueIndex, initialAudioOpen: showsAudioMenu))
+            .overlay { LectureLoadingOverlay(presentation: presentation) }
+    }
+}
+
+/// The only observer of the presentation in the stage; draws the spinner while loading.
+struct LectureLoadingOverlay: View {
+    @ObservedObject var presentation: LecturePlayerPresentation
+    var body: some View { if presentation.snapshot.state == .loading { ComponentLectureLoading() } }
+}
+
 /// The board composition receives values/callbacks only, so DEBUG fixtures use exactly the
 /// same page as live content. The loaded ordering is prepared outside the progress reader.
 struct LecturePage<Video: View, Materials: View>: View {
@@ -181,7 +201,7 @@ struct LecturePage<Video: View, Materials: View>: View {
         HStack(alignment: .top, spacing: layout.nextLessonsHidden ? 0 : LectureMetrics.gap) {
             ScrollView {
                 VStack(alignment: .leading, spacing: LectureMetrics.gap) {
-                    ComponentLectureVideo(video: video, controls: LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, initialAudioOpen: showsAudioMenu))
+                    LectureVideoStage(presentation: presentation, video: video, hueIndex: model.hueIndex, showsAudioMenu: showsAudioMenu)
                     header
                     if let problem {
                         ComponentWarningBanner(title: problem.text, subtitle: "") {}.help(problem.text)
@@ -275,6 +295,22 @@ struct LecturePage<Video: View, Materials: View>: View {
     }
 }
 
+private enum LectureZoneSpace { static let name = "lecture-fullscreen-zones" }
+
+private struct LectureZonesKey: PreferenceKey {
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
+}
+
+private extension View {
+    /// Reports this view's laid-out frame to `LectureFullscreenOverlay.controlFrames`.
+    func reportZone() -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(key: LectureZonesKey.self, value: [proxy.frame(in: .named(LectureZoneSpace.name))])
+        })
+    }
+}
+
 /// Fullscreen board chrome, using the same controller/actions and committed progress as the
 /// page. The caller supplies the existing video surface; fullscreen never starts a second stream.
 struct LectureFullscreen<Video: View>: View {
@@ -292,6 +328,13 @@ struct LectureFullscreen<Video: View>: View {
     var nativeControls: (() -> Void)? = nil
     /// Idle auto-hide of the chrome while playing; nil keeps it always visible (the sample board).
     var visibility: LectureChromeVisibility? = nil
+    /// Exit chip action. The native overlay passes the controller's own toggle, which does not
+    /// depend on the presentation still matching the playing recording: leaving full screen must
+    /// work in every state (#382).
+    var exit: (() -> Void)? = nil
+    /// Real laid-out frames of the controls, top-left origin in this view's space, for the AppKit
+    /// overlay's hit test (a hand-kept constant zone drifted from the layout, #382).
+    var reportZones: (([CGRect]) -> Void)? = nil
 
     var body: some View {
         GeometryReader { proxy in
@@ -315,9 +358,10 @@ struct LectureFullscreen<Video: View>: View {
                             .frame(height: LectureMetrics.fullscreenHeight + LectureMetrics.fullscreenBottom + 48)
                     }.allowsHitTesting(false).chromeFade(visibility)
                 }
-                topBar.chromeFade(visibility)
+                topBar.reportZone().chromeFade(visibility)
                 if let next = model.next {
                     ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next")) { open(next) }
+                        .reportZone()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)
                         .appearMotion(.slide(16), delay: 0.28, duration: 0.4)
@@ -329,12 +373,15 @@ struct LectureFullscreen<Video: View>: View {
                     Spacer(minLength: 0)
                     LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
                                         done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility)
+                        .reportZone()
                         .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
                         .frame(maxWidth: .infinity)
                         .appearMotion(.rise, delay: 0.1, duration: 0.36)
                 }.frame(maxWidth: .infinity).chromeFade(visibility)
             }.foregroundStyle(ComponentTokens.white.color)
                 .appearMotion(.fadeIn, duration: 0.28)
+                .coordinateSpace(name: LectureZoneSpace.name)
+                .onPreferenceChange(LectureZonesKey.self) { reportZones?($0) }
         }
     }
 
@@ -345,7 +392,7 @@ struct LectureFullscreen<Video: View>: View {
         let muted = presentation.snapshot.muted
         return HStack(spacing: LectureMetrics.gap) {
             ComponentVideoChip(title: tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
-                presentation.perform(.shortcut(.toggleFullScreen))
+                if let exit { exit() } else { presentation.perform(.shortcut(.toggleFullScreen)) }
             }.fixedSize()
             Text(model.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .bold)).lineLimit(1)
                 .truncationMode(.tail).layoutPriority(-1)
@@ -389,12 +436,15 @@ private struct LectureNativeFullscreen: View {
     var menuVisibility: (Bool) -> Void
     let player: RecordingPlayerController
     let visibility: LectureChromeVisibility
+    var reportZones: ([CGRect]) -> Void = { _ in }
     @State private var visible = false
     @State private var presentation: LecturePlayerPresentation
 
     init(recordings: RecordingsController, model: LectureModel, player: RecordingPlayerController,
-         visibility: LectureChromeVisibility, menuVisibility: @escaping (Bool) -> Void) {
+         visibility: LectureChromeVisibility, menuVisibility: @escaping (Bool) -> Void,
+         reportZones: @escaping ([CGRect]) -> Void = { _ in }) {
         self.visibility = visibility
+        self.reportZones = reportZones
         self.recordings = recordings
         self.model = model
         self.menuVisibility = menuVisibility
@@ -412,7 +462,7 @@ private struct LectureNativeFullscreen: View {
                               mark: { recordings.setDone(model.recording, !progress.isOn) },
                               toggleWatchlist: { recordings.toggleWatchlist(model.recording, courseName: model.courseName) },
                               open: { recordings.playNextFromLecture($0) }, video: EmptyView(), overlaysNativeVideo: true, menuVisibility: menuVisibility, nativeControls: { player.showNativeFullscreenControls() },
-                              visibility: visibility)
+                              visibility: visibility, exit: { player.performShortcut(.toggleFullScreen) }, reportZones: reportZones)
         }
         .onAppear { visible = true; presentation.start() }
         .onDisappear { visible = false; presentation.stop() }
@@ -487,7 +537,22 @@ final class LectureFullscreenOverlay: NSHostingView<AnyView> {
     nonisolated(unsafe) var menuOpen = false
     /// Mirrors `chrome.visible` for the hit test: a hidden bar must not swallow clicks meant for the video.
     nonisolated(unsafe) var chromeHidden = false
+    /// Laid-out control frames (top-left origin, this view's space) reported by the chrome. Empty
+    /// until the first layout; then `containsControl(x:top:)` uses them instead of the fixed zones.
+    nonisolated(unsafe) var controlFrames: [CGRect] = []
     let chrome = LectureChromeVisibility()
+
+    /// The chrome's own layout is the source of truth; the fixed zones remain only as the
+    /// pre-layout fallback. The tolerance keeps a click that lands a hair off a button working.
+    nonisolated func containsControl(x: CGFloat, top: CGFloat) -> Bool {
+        if menuOpen { return true }
+        guard !controlFrames.isEmpty else {
+            return Self.containsControl(x: x, top: top, width: bounds.width, height: bounds.height, menuOpen: false)
+        }
+        return controlFrames.contains { $0.insetBy(dx: -Self.hitSlop, dy: -Self.hitSlop).contains(CGPoint(x: x, y: top)) }
+    }
+    nonisolated static let hitSlop: CGFloat = 8
+
     /// The fullscreen window may not be key right after the transition (observed in a synthetic
     /// run); the first click on a control must act, not just focus the window.
     nonisolated override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -495,7 +560,7 @@ final class LectureFullscreenOverlay: NSHostingView<AnyView> {
         guard !chromeHidden else { return nil }
         let local = convert(point, from: superview)
         let top = isFlipped ? local.y : bounds.height - local.y
-        guard Self.containsControl(x: local.x, top: top, width: bounds.width, height: bounds.height, menuOpen: menuOpen) else { return nil }
+        guard containsControl(x: local.x, top: top) else { return nil }
         // The overlay itself, not SwiftUI's inner hit view: AppKit asks the view under the pointer
         // `acceptsFirstMouse`, and an inner view says no, so the first click after the Space
         // transition only focused the window and the controls looked dead (#335 bug 14). The
@@ -506,13 +571,16 @@ final class LectureFullscreenOverlay: NSHostingView<AnyView> {
     /// Wires the idle timer to the player window's activity and the presentation's state.
     /// Called on the main actor right after the overlay is added to the video view.
     @MainActor func startAutoHide(isPlaying: @escaping @MainActor () -> Bool, window: RecordingPlayerWindow?) {
+        // The chrome is laid out from the view's real bounds: a safe-area inset (notch, auto-hidden
+        // menu bar) would shift the controls away from where the hit zones were computed (#382).
+        safeAreaRegions = []
         chrome.onChange = { [weak self] visible in self?.chromeHidden = !visible }
         chrome.canHide = isPlaying
         chrome.pointerOverControls = { [weak self] in
             guard let self, let window = self.window else { return false }
             let local = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
             let top = self.isFlipped ? local.y : self.bounds.height - local.y
-            return Self.containsControl(x: local.x, top: top, width: self.bounds.width, height: self.bounds.height, menuOpen: self.menuOpen)
+            return self.containsControl(x: local.x, top: top)
         }
         window?.acceptsMouseMovedEvents = true
         window?.activityHandler = { [weak chrome] in chrome?.poke() }
@@ -542,7 +610,8 @@ extension RecordingPlayerController {
             self.installLectureStudyCommands(recordings: recordings, model: model)
             let overlay = LectureFullscreenOverlay(rootView: AnyView(EmptyView()))
             overlay.rootView = AnyView(LectureNativeFullscreen(recordings: recordings, model: model, player: self, visibility: overlay.chrome,
-                menuVisibility: { [weak overlay] in overlay?.menuOpen = $0; overlay?.chrome.menuOpen = $0 }))
+                menuVisibility: { [weak overlay] in overlay?.menuOpen = $0; overlay?.chrome.menuOpen = $0 },
+                reportZones: { [weak overlay] in overlay?.controlFrames = $0 }))
             return overlay
         }
         updateLectureFullscreenOverlay()

@@ -228,7 +228,11 @@ struct LecturePlayerChrome: View {
         .onPreferenceChange(ChipFramesKey.self) { chipFrames = $0 }
         .overlay(alignment: .bottomLeading) {
             if let menu {
-                menuView(menu)
+                // The overlay is exactly the bar, so its width is the clamp range for the popover.
+                GeometryReader { proxy in
+                    menuView(menu, barWidth: proxy.size.width)
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottomLeading)
+                }
             }
         }
         .onChange(of: menu) { _, value in
@@ -242,18 +246,38 @@ struct LecturePlayerChrome: View {
     }
 
 
-    /// `.vpop`: the popover stands 8 pt above the bar. Inline it keeps the bar's trailing corner; in
-    /// fullscreen the bar is 52 pt high, centred and wider, so the popover is centred over the chip
-    /// that opened it (clamped inside the bar) instead of being laid out for the inline bar (#335 bug 16).
-    @ViewBuilder private func menuView(_ kind: MenuKind) -> some View {
+    /// `.vpop`: the popover stands above the bar and over the chip that opened it. Inline the bar is
+    /// 44 pt high; fullscreen it is 52 pt, centred and wider (#335 bug 16, #383).
+    @ViewBuilder private func menuView(_ kind: MenuKind, barWidth: CGFloat) -> some View {
         let bar = fullscreen ? LectureMetrics.fullscreenHeight : ComponentMetrics.player.height
         let gap = fullscreen ? 8 : LectureMetrics.gap
         ComponentVideoMenu(heading: heading(kind), items: items(kind))
             .modifier(MenuEntrance(anchor: UnitPoint(x: 0.5, y: 1), scale: 0.94, dy: 6))
             .id(kind)
             .padding(.bottom, bar + gap)
-            .frame(maxWidth: .infinity, alignment: .bottomLeading)
-            .modifier(MenuPlacement(fullscreen: fullscreen, chip: chipFrames[kind.rawValue]))
+            // Leading-aligned by the caller's frame, then moved by a plain offset: a second
+            // full-width frame around an already full-width view cannot move it (#383).
+            .offset(x: Self.popoverX(chip: chipFrames[kind.rawValue], barWidth: barWidth, fullscreen: fullscreen))
+    }
+
+    /// Leading edge of the popover inside the bar. Fullscreen keeps the original centring over the
+    /// chip. Inline the popover is also centred over its chip, clamped so it stays inside the bar;
+    /// without a measured chip it falls back to the bar's trailing corner.
+    nonisolated static func popoverX(chip: CGRect?, barWidth: CGFloat, fullscreen: Bool,
+                                     menuWidth: CGFloat = ComponentVideoMenu.width) -> CGFloat {
+        let furthest = max(0, barWidth - menuWidth)
+        guard let chip else { return fullscreen ? 0 : furthest }
+        let centred = chip.midX - menuWidth / 2
+        return fullscreen ? max(0, centred) : min(furthest, max(0, centred))
+    }
+
+    /// What the audio row says beyond its title. The tooltip starts with «feature: name», which
+    /// repeats the row's title; only the lines after it (missing ffmpeg, failed audio and the retry
+    /// hint) are information, so a tooltip with nothing else gives no subtitle.
+    nonisolated static func audioSubtitle(_ toolTip: String) -> String? {
+        guard let newline = toolTip.firstIndex(of: "\n") else { return nil }
+        let rest = toolTip[toolTip.index(after: newline)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? nil : rest
     }
 
     private var controls: some View {
@@ -326,7 +350,7 @@ struct LecturePlayerChrome: View {
         case .audio:
             guard let audio = RecordingPlayerPolicy.audioSelector(presentation.snapshot.audio) else { return [] }
             return audio.segments.enumerated().map { index, segment in
-                .init(id: String(index), title: segment.label, subtitle: segment.toolTip,
+                .init(id: String(index), title: segment.label, subtitle: Self.audioSubtitle(segment.toolTip),
                       checked: index == audio.selected, disabled: segment.action == nil,
                       action: { presentation.perform(.audio(index)); menu = nil })
             }
@@ -549,18 +573,5 @@ private extension View {
         background(GeometryReader { proxy in
             Color.clear.preference(key: ChipFramesKey.self, value: [id: proxy.frame(in: .named("lecture-chrome"))])
         })
-    }
-}
-
-/// Inline: the popover keeps the bar's trailing corner (as before). Fullscreen: centred over its chip.
-private struct MenuPlacement: ViewModifier {
-    let fullscreen: Bool
-    let chip: CGRect?
-    func body(content: Content) -> some View {
-        if fullscreen, let chip {
-            content.offset(x: max(0, chip.midX - 124))
-        } else {
-            content.frame(maxWidth: .infinity, alignment: .bottomTrailing)
-        }
     }
 }

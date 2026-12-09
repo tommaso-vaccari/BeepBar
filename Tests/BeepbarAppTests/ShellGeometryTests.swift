@@ -617,7 +617,7 @@ extension ProbeHostedUI {
     }
 
     func close() {
-        if let windowController { windowController.close() } else { window.close() }
+        if let windowController { windowController.closeForTesting() } else { window.close() }
         fixture.dispose()
     }
 

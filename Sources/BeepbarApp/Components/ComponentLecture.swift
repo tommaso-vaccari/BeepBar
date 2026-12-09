@@ -32,13 +32,27 @@ nonisolated enum LectureMetrics {
 struct ComponentLectureVideo<Video: View, Controls: View>: View {
     let video: Video
     let controls: Controls
+    /// The item is not ready to play yet: a spinner stands on the surface instead of a bare black box.
+    var loading = false
     var body: some View {
         video.frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(LectureMetrics.videoBackground.color)
+            .overlay { if loading { ComponentLectureLoading() } }
             .overlay(alignment: .bottom) { controls.padding(LectureMetrics.gap) }
             .aspectRatio(LectureMetrics.videoRatio, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: LectureMetrics.videoRadius))
             .hairlineRing(cornerRadius: LectureMetrics.videoRadius)
+    }
+}
+
+/// Small centred spinner for the video surface while the item loads. Shown by the caller only in the
+/// loading state (never for failed or paused), so it carries no state of its own.
+struct ComponentLectureLoading: View {
+    var body: some View {
+        ProgressView().progressViewStyle(.circular).controlSize(.regular)
+            .environment(\.colorScheme, .dark)
+            .accessibilityLabel(tr("Caricamento…", "Loading…"))
+            .accessibilityIdentifier("lecture-loading")
     }
 }
 

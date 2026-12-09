@@ -18,6 +18,8 @@
 
 ### Improved
 
+- Clicking the BeepBar icon in the Dock always brings the main window back, even if it was minimized or another window was in front. The close button and ⌘W now minimize the main window to the Dock; quit from the menu bar or the Dock's Quit.
+
 - Home shows the lessons and time left for each synced course, progress by lesson and what to play next. Use In Class to mark a lesson you attended as done, then Undo or ⌘Z to take it back. The sidebar lists synced courses and lets you start syncing a course you haven’t added yet.
 
 - What’s New shows recent materials and lessons. Open To Resolve to review conflicts and files moved or removed online. Use ⌘1 for Home, ⌘2 for Watchlist and ⌘3 for What’s New.
@@ -34,6 +36,9 @@
 - BeepBar no longer sends anonymous usage statistics, and the “Telemetria” (“Telemetry”) option in Settings is gone. There is nothing to do after updating.
 
 ### Fixed
+
+- Lecture player: the audio menu opens in the right place, a loading indicator shows while a lecture starts, and the controls work in full screen.
+- A file badge you have seen disappears when you open its course or What’s New, and comes back only after a new sync.
 
 - Home automatically loads recordings for synced courses when you open it.
 - Course pages remember the last selected lesson filter, “To do” or “All”, after navigation and restart.

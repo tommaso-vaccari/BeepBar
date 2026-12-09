@@ -1,6 +1,6 @@
 import Foundation
 import os
-import BeepbarCore
+@testable import BeepbarCore
 
 /// A local Moodle for app tests: answers site info, the enrolled courses and course contents,
 /// serves file downloads, and records every request with the network restrictions it carried.
@@ -21,6 +21,7 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
         var courses: [(id: Int64, name: String)]
         var files: [Int64: [String]]
         var userID: Int
+        var fullName: String?
         var requests: [RecordedRequest] = []
         var onHotspot = false
         var offline = false
@@ -38,6 +39,8 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
         var heldEmails: [@Sendable () -> Void] = []
         var holdsCourseImages = false
         var heldCourseImages: [@Sendable () -> Void] = []
+        /// Tests awaiting the first held course picture (`waitUntilCourseImageHeld`).
+        var courseImageWaiters: [UUID: AsyncStream<Void>.Continuation] = [:]
     }
 
     /// What a download records as its `function`.
@@ -48,9 +51,9 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
     /// A fresh token whose account lists `courses`, in this order, as its enrolled courses, and
     /// `files` (one-byte files, by course) in their contents. `userID` is the Moodle user id its
     /// site info reports; tests that tell two accounts apart give them different ones.
-    static func register(courses: [(id: Int64, name: String)], files: [Int64: [String]] = [:], userID: Int = 7) -> String {
+    static func register(courses: [(id: Int64, name: String)], files: [Int64: [String]] = [:], userID: Int = 7, fullName: String? = nil) -> String {
         let token = UUID().uuidString
-        accounts.withLock { $0[token] = Account(courses: courses, files: files, userID: userID) }
+        accounts.withLock { $0[token] = Account(courses: courses, files: files, userID: userID, fullName: fullName) }
         return token
     }
 
@@ -94,6 +97,30 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
     /// `releaseCourseImages(token:)`: lets a test change the account while a picture is on its way.
     static func holdCourseImages(token: String) {
         accounts.withLock { $0[token]?.holdsCourseImages = true }
+    }
+
+    /// Returns once a course picture request is held by `holdCourseImages` (at once if one is):
+    /// an awaited signal from the mock instead of a timed poll.
+    static func waitUntilCourseImageHeld(token: String) async -> Bool {
+        let id = UUID()
+        let event = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let ready = accounts.withLock { accounts -> Bool in
+            if (accounts[token]?.heldCourseImages.count ?? 0) > 0 { return true }
+            accounts[token]?.courseImageWaiters[id] = event.continuation
+            return false
+        }
+        defer {
+            _ = accounts.withLock { $0[token]?.courseImageWaiters.removeValue(forKey: id) }
+            event.continuation.finish()
+        }
+        if ready { return true }
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask { for await _ in event.stream { return true }; return false }
+            group.addTask { do { try await Task.sleep(for: .seconds(45)) } catch { return false }; return false }
+            let result = await group.next() ?? false
+            group.cancelAll()
+            return result
+        }
     }
 
     static func heldCourseImageCount(token: String) -> Int {
@@ -166,8 +193,11 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
         accounts.withLock { $0[token]?.requests ?? [] }
     }
 
-    static func makeClient() -> WeBeepAPIClient {
-        WeBeepAPIClient(session: makeSession())
+    static func makeClient(courseImageTimeout: TimeInterval? = nil) -> WeBeepAPIClient {
+        if let courseImageTimeout {
+            return WeBeepAPIClient(policy: .production, session: makeSession(), courseImageRequestTimeout: courseImageTimeout)
+        }
+        return WeBeepAPIClient(session: makeSession())
     }
 
     /// A downloader whose requests stay in this protocol, for the files `register(files:)` lists.
@@ -228,12 +258,14 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
                 if found { this.client?.urlProtocol(this, didLoad: Data([1, 2, 3])) }
                 this.client?.urlProtocolDidFinishLoading(this)
             }
-            let held = Self.accounts.withLock { accounts in
-                guard accounts[token]?.holdsCourseImages == true else { return false }
+            let held = Self.accounts.withLock { accounts -> [AsyncStream<Void>.Continuation]? in
+                guard accounts[token]?.holdsCourseImages == true else { return nil }
                 accounts[token]?.heldCourseImages.append(deliver)
-                return true
+                defer { accounts[token]?.courseImageWaiters = [:] }
+                return accounts[token].map { Array($0.courseImageWaiters.values) } ?? []
             }
-            if !held { deliver() }
+            held?.forEach { $0.yield(()) }
+            if held == nil { deliver() }
             return
         }
         if isDownload {
@@ -276,7 +308,8 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
             return #"{"exception":"invalidtoken","errorcode":"invalidtoken"}"#
         case (let account?, "core_webservice_get_site_info"):
             let email = account.listsEmailFunction ? #",{"name":"\#(WeBeepAPIClient.ownEmailFunction)"}"# : ""
-            return #"{"userid":\#(account.userID),"siteurl":"https://webeep.polimi.it","functions":[{"name":"core_enrol_get_users_courses"},{"name":"core_course_get_contents"}\#(email)]}"#
+            let name = account.fullName.map { ",\"fullname\":\(String(data: try! JSONEncoder().encode($0), encoding: .utf8)!)" } ?? ""
+            return #"{"userid":\#(account.userID)\#(name),"siteurl":"https://webeep.polimi.it","functions":[{"name":"core_enrol_get_users_courses"},{"name":"core_course_get_contents"}\#(email)]}"#
         case (let account?, WeBeepAPIClient.ownEmailFunction):
             guard let email = account.email else { return "[]" }
             return #"[{"id":\#(account.userID),"email":"\#(email)"}]"#

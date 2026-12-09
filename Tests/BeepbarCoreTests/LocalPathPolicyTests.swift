@@ -178,4 +178,27 @@ struct LocalPathPolicyTests {
         let file = RemoteFileCandidate(id: "9:4:/pluginfile.php/a.pdf", courseID: 9, sectionID: 1, moduleID: 4, sectionName: "S", moduleName: "M", filename: "a.pdf", remoteFilePath: "/.BEEPBAR/", canonicalPluginPath: "/pluginfile.php/a.pdf", downloadURL: nil, size: 4, modifiedAt: nil, observedRevision: "1:4", isSupported: false)
         #expect(throws: LocalPathPolicyError.invalidRemotePath) { try LocalPathPolicy.destination(courseFolder: "Analisi", file: file) }
     }
+    #if os(Windows)
+    /// Moodle names that are valid remotely still produce a usable Windows destination.
+    @Test func generatedWindowsNamesAvoidDeviceAliasesAndSeparators() throws {
+        let file = RemoteFileCandidate(
+            id: "9:4:/pluginfile.php/a.pdf", courseID: 9, sectionID: 1, moduleID: 4,
+            sectionName: "Esami.", moduleName: "AUX", filename: "NUL.pdf",
+            remoteFilePath: #"/cartella\interna/"#, canonicalPluginPath: "/pluginfile.php/a.pdf",
+            downloadURL: nil, size: 4, modifiedAt: nil, observedRevision: "1:4", isSupported: true
+        )
+        let course = LocalPathPolicy.defaultCourseFolder("CON")
+        #expect(course == "_con")
+        #expect(try LocalPathPolicy.destination(courseFolder: course, file: file).value
+                == "_con/Esami._/_AUX/cartella_interna/_NUL.pdf")
+        #expect(throws: RelativePathError.invalid) { try LocalPathPolicy.moduleFolder("NUL") }
+        #expect(throws: RelativePathError.invalid) { try LocalPathPolicy.moduleFolder("Cafe\u{0301}") }
+        for folder in ["NUL", "Esami.", "Course/Nested", "Cafe\u{0301}"] {
+            #expect(throws: RelativePathError.invalid) {
+                try LocalPathPolicy.destination(courseFolder: folder, file: file)
+            }
+        }
+    }
+    #endif
+
 }

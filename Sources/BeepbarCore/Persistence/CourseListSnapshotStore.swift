@@ -4,8 +4,9 @@ import Foundation
 /// Application Support folder, next to `sync.sqlite` and the token (#98).
 ///
 /// An actor, so the encode/decode and file work run off the main actor: the controller awaits a
-/// result and never touches the file itself. Written like the token: created 0600, replaced
-/// whole with one rename, so a crash never leaves a half list and the names are never on disk
+/// result and never touches the file itself. Written like the token, through `PrivateFile`:
+/// created private (0600, or a user-only DACL on Windows), replaced whole with one rename, so
+/// a crash never leaves a half list and the names are never on disk
 /// under default permissions. The file holds course names, ids and image addresses only, never
 /// the token.
 ///
@@ -48,6 +49,12 @@ public actor CourseListSnapshotStore {
 
     public init(directory: @escaping @Sendable () throws -> URL) {
         self.directory = directory
+    }
+
+    /// Reads a matching snapshot without repairing or deleting the on-disk cache.
+    public func readOnlySnapshot(expecting identity: CourseListSnapshot.Identity, now: Date = Date()) -> CourseListSnapshot? {
+        guard let url = try? directory().appendingPathComponent(Self.fileName) else { return nil }
+        return try? read(url, expecting: identity, now: now)
     }
 
     /// The saved list for `identity`, if there is one this launch may show.
@@ -98,19 +105,12 @@ public actor CourseListSnapshotStore {
             return false
         }
         let folder = try directory()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try PrivateFile.ensureDirectory(folder)
         // A crash between creating and renaming a temporary file leaves it behind; like the token
         // store, the next write sweeps them up instead of waiting for a sign-out.
         try? removeTemporaries(in: folder)
-        let temporary = folder.appendingPathComponent("\(Self.tempPrefix)\(UUID().uuidString)\(Self.tempSuffix)")
-        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        if rename(temporary.path, folder.appendingPathComponent(Self.fileName).path) != 0 {
-            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            try? FileManager.default.removeItem(at: temporary)
-            throw error
-        }
+        try PrivateFile.replace(folder.appendingPathComponent(Self.fileName), with: data,
+                                temporaryName: "\(Self.tempPrefix)\(UUID().uuidString)\(Self.tempSuffix)")
         lastWritten = snapshot
         undecodedFileDate = nil
         return true

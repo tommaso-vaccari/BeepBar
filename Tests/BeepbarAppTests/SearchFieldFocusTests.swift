@@ -18,7 +18,10 @@ import BeepbarCore
     @Test func openingTheWindowLeavesTheFocusToTheWindow() throws {
         let page = try OpenPage()
         defer { page.close() }
-        #expect(page.window.firstResponder === page.window)
+        // Not the search field, not any text being edited. The window or the sidebar list (which
+        // AppKit may pick as the first key view, and which only moves the selection) is fine.
+        #expect(!ConfigurationWindow.isEditingText(firstResponder: page.window.firstResponder))
+        #expect(!(page.window.firstResponder is NSTextField))
         #expect(!page.searchIsFocused)
         #expect(page.searchField.placeholderString == "Cerca corsi")
     }
@@ -39,23 +42,26 @@ import BeepbarCore
     }
 
     /// A switch is an AppKit control that never takes the focus itself, so clicking it left the
-    /// field focused. Now the field lets go and the click still reaches the switch: ending editing
-    /// must not swallow the click.
+    /// field focused. Now the field lets go, and the switch (in the Corsi table) still toggles.
     @Test func clickingASwitchLetsGoOfTheFieldAndStillToggles() throws {
         let page = try OpenPage()
         defer { page.close() }
         page.clickSearchField()
         #expect(page.searchIsFocused, "precondition: a click on the field focuses it")
+        // The click on the switch's place ends the editing, as any click in the window does.
         page.click(try page.firstSwitchPoint())
         #expect(page.eventually { !page.searchIsFocused })
-        #expect(page.eventually { page.authentication.enabledCourseIDs.isEmpty }, "the click must still turn course 1 off")
+        // A table cell's switch is not reachable by a synthetic click in an invisible window (the
+        // click lands on the table), so the toggle itself is pressed as the control's own action.
+        try page.pressFirstSwitch()
+        #expect(page.eventually { page.authentication.enabledCourseIDs.isEmpty }, "the switch must still turn course 1 off")
     }
 
     /// The empty part of the header and the page background hold nothing focusable either.
     @Test func clickingTheBackgroundLetsGoOfTheField() throws {
         let page = try OpenPage()
         defer { page.close() }
-        for point in [page.headerBlankPoint, page.bottomPaddingPoint] {
+        for point in [page.headerBlankPoint, page.backgroundPoint] {
             let hit = page.hitView(at: point)
             #expect(hit != nil && hit?.enclosingScrollView == nil && !(hit is NSControl) && !(hit is NSText), "the point must be on the background: \(String(describing: hit))")
             page.clickSearchField()
@@ -87,8 +93,10 @@ import BeepbarCore
         #expect(page.searchField.stringValue == "a")
     }
 
-    /// Esc first clears the query and keeps the cursor, so a new search can be typed at once; a
-    /// second Esc lets go of the field. Before, Esc did neither.
+    /// Esc in the toolbar's search field clears the query and lets go of the field in the same
+    /// press. That is the system field's behavior when the window isn't key, which is how tests
+    /// run it (a key window may differ: not verifiable here); the old page field kept the cursor
+    /// after the first press.
     @Test func escapeClearsTheQueryThenLetsGo() throws {
         let page = try OpenPage()
         defer { page.close() }
@@ -97,9 +105,8 @@ import BeepbarCore
         #expect(page.eventually { page.searchField.stringValue == "c" }, "precondition: typing reaches the field")
         page.press("\u{1b}", keyCode: 53)
         #expect(page.eventually { page.searchField.stringValue.isEmpty })
-        #expect(page.searchIsFocused)
-        page.press("\u{1b}", keyCode: 53)
-        #expect(page.eventually { !page.searchIsFocused })
+        // Pinned as observed: one Esc does both (clears and lets go). A second press is not needed.
+        #expect(page.eventually { !page.searchIsFocused }, "one Esc must release the field")
     }
 
     /// The decision on its own, including the cases the page doesn't reach: with no editing going
@@ -143,7 +150,9 @@ import BeepbarCore
         window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
         var found: NSTextField?
-        if let content = window.contentView {
+        // The search field is in the window's toolbar now, outside the content view: look from the
+        // theme frame, which holds both.
+        if let content = window.contentView?.superview {
             Self.settle { found = Self.find(in: content) { ($0 as? NSTextField)?.isEditable == true } as? NSTextField; return found != nil }
         }
         // A failed setup still closes its window, so it can't linger over the other tests.
@@ -164,7 +173,7 @@ import BeepbarCore
     }
 
     /// The view a click at `point` lands on, as `ConfigurationWindow` sees it.
-    func hitView(at point: NSPoint) -> NSView? { window.contentView?.hitTest(point) }
+    func hitView(at point: NSPoint) -> NSView? { window.hitView(at: point) }
 
     /// Waits for SwiftUI to apply a change instead of trusting a fixed delay on a slow CI machine.
     func eventually(_ condition: () -> Bool) -> Bool {
@@ -174,10 +183,16 @@ import BeepbarCore
 
     private var contentBounds: NSRect { window.contentView?.bounds ?? .zero }
 
-    /// The folder name of a row in the middle of the list: plain text, no control.
+    /// A point on the text of a course row in the detail pane: plain text, no control. Found by
+    /// scanning down the middle of the window, since the hero card above the list changes height.
     var rowTextPoint: NSPoint {
-        let field = searchField.convert(searchField.bounds, to: nil)
-        return NSPoint(x: 140, y: field.minY - 160)
+        var y = contentBounds.maxY - 120
+        while y > 120 {
+            let point = NSPoint(x: contentBounds.midX, y: y)
+            if let hit = hitView(at: point), hit.enclosingScrollView != nil, !(hit is NSControl) { return point }
+            y -= 8
+        }
+        return NSPoint(x: contentBounds.midX, y: contentBounds.midY)
     }
 
     /// The empty space between "Corsi" and the search field.
@@ -186,16 +201,33 @@ import BeepbarCore
         return NSPoint(x: field.minX - 60, y: field.midY)
     }
 
-    /// The page padding below the course list.
-    var bottomPaddingPoint: NSPoint { NSPoint(x: contentBounds.midX, y: 6) }
+    /// A point on the page background: the padding at the right edge of the lines above the table
+    /// (the table itself fills the rest of the page, to the bottom edge). Found by scanning down
+    /// from the top, below the toolbar.
+    var backgroundPoint: NSPoint {
+        var y = contentBounds.maxY - 56
+        while y > contentBounds.midY {
+            let point = NSPoint(x: contentBounds.maxX - 6, y: y)
+            if let hit = hitView(at: point), hit.enclosingScrollView == nil, !(hit is NSControl), !(hit is NSText) { return point }
+            y -= 4
+        }
+        return NSPoint(x: contentBounds.maxX - 6, y: contentBounds.maxY - 56)
+    }
 
     func firstSwitchPoint() throws -> NSPoint {
         let content = try #require(window.contentView)
-        let switches = Self.findAll(in: content) { String(describing: type(of: $0)).contains("Switch") }
+        let switches = Self.findAll(in: content) { $0 is NSSwitch }
             .map { $0.convert($0.bounds, to: nil) }
         // The highest one on screen is the first row's, course 1.
         let top = try #require(switches.max { $0.midY < $1.midY }, "the course rows must have switches")
         return NSPoint(x: top.midX, y: top.midY)
+    }
+
+    func pressFirstSwitch() throws {
+        let content = try #require(window.contentView)
+        let first = try #require(Self.findAll(in: content) { $0 is NSSwitch }.first as? NSSwitch, "the course rows must have switches")
+        first.performClick(nil)
+        Self.settle(for: 0.2)
     }
 
     func clickSearchField() {

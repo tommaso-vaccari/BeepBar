@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import BeepbarCore
 @testable import BeepbarApp
@@ -64,6 +65,21 @@ struct WebexStreamResolverTests {
         }
     }
 
+    private struct ObservingTransport: WebexHTTPTransport {
+        let base: WebexURLSessionTransport
+        let apiCancelled: OSAllocatedUnfairLock<Bool?>
+
+        func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse {
+            do { return try await base.send(request, limit: limit) }
+            catch {
+                if request.url?.absoluteString == WebexStreamResolverTests.api {
+                    apiCancelled.withLock { $0 = error is CancellationError || (error as? URLError)?.code == .cancelled }
+                }
+                throw error
+            }
+        }
+    }
+
     private func resolver() -> WebexStreamResolver {
         WebexStreamResolver(transport: WebexStubProtocol.makeTransport())
     }
@@ -71,7 +87,7 @@ struct WebexStreamResolverTests {
     private func signedInBody(extra: [String: Any] = [:]) -> Data {
         var body: [String: Any] = ["requireLogin": 1, "canPlayback": true, "preventPlayback": false, "needPassword": false, "passwordProtected": false,
                                    "downloadRecordingInfo": ["downloadInfo": ["hlsURL": Self.hls, "mp4URL": "https://nfg1wss.webex.com/x.mp4"]],
-                                   "duration": 8160, "recordName": "Lezione sintetica"]
+                                   "duration": 8_160_000, "recordName": "Lezione sintetica"]
         extra.forEach { body[$0.key] = $0.value }
         return try! JSONSerialization.data(withJSONObject: body)
     }
@@ -127,6 +143,71 @@ struct WebexStreamResolverTests {
         let browser = FakeBrowser(cookies: [Self.cookie("ticket", value: "fresh", domain: ".webex.com")])
         _ = try await resolver().stream(player: URL(string: Self.page)!, email: email, driver: browser.driver)
         #expect(requestedURLs == [Self.api])
+    }
+
+    /// A recreated browser renews directly from the active player while Recman is unavailable.
+    @Test func sessionRecoversFromThePlayerWithoutLoadingRecman() async throws {
+        liveWebex()
+        let session = RecmanWebSession()
+        session.webexTransport = WebexStubProtocol.makeTransport()
+        await session.open(cookies: [Self.cookie("ticket", value: "fresh", domain: ".webex.com")])
+        defer { session.close() }
+        var previews = 0
+        session.startPlaybackPreview = { _, _ in previews += 1 }
+        let preview = URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do?evn_preview_link=&transfer_id=fixture")!
+        let recording = RecmanRecording(id: "fixture", courseCode: "123456", academicYear: 2026, title: "", recordedAt: Date(), kind: "", duration: "", size: nil, previewURL: preview)
+        let stream = try await session.recoverStream(for: recording, player: Self.player, email: email)
+        #expect(stream.url.absoluteString == Self.hls)
+        #expect(stream.player == Self.player)
+        #expect(previews == 0)
+        #expect(requestedURLs == [Self.player.absoluteString, Self.api])
+    }
+
+    /// A rejected player link triggers one archive lookup and uses the replacement.
+    @Test func rejectedPlayerFindsAReplacementInTheArchive() async throws {
+        liveWebex(ldr: .answer(status: 404))
+        let session = RecmanWebSession()
+        session.webexTransport = WebexStubProtocol.makeTransport()
+        await session.open(cookies: [Self.cookie("ticket", value: "fresh", domain: ".webex.com")])
+        defer { session.close() }
+        let archive = URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do")!
+        session.startArchiveEntry = { webView, _ in
+            webView.loadHTMLString("<select name='aa'></select><input name='contesto'><button name='EVN_SEARCH'></button>", baseURL: archive)
+        }
+        var previews = 0
+        session.startPlaybackPreview = { webView, _ in
+            previews += 1
+            webView.loadHTMLString("<a href='\(Self.page)'>Play</a>", baseURL: archive)
+        }
+        let preview = URL(string: archive.absoluteString + "?evn_preview_link=&transfer_id=fixture")!
+        let recording = RecmanRecording(id: "fixture", courseCode: "123456", academicYear: 2026, title: "", recordedAt: Date(), kind: "", duration: "", size: nil, previewURL: preview)
+        let stream = try await session.recoverStream(for: recording, player: Self.player, email: email)
+        #expect(stream.url.absoluteString == Self.hls)
+        #expect(stream.player?.absoluteString == Self.page)
+        #expect(previews == 1)
+        #expect(requestedURLs == [Self.player.absoluteString, Self.api])
+    }
+
+    /// If the archive cannot replace a rejected player, retain it for browser fallback.
+    @Test func rejectedPlayerRemainsAvailableWhenArchiveFails() async throws {
+        liveWebex(ldr: .answer(status: 404))
+        let session = RecmanWebSession()
+        session.webexTransport = WebexStubProtocol.makeTransport()
+        await session.open(cookies: [])
+        defer { session.close() }
+        session.startArchiveEntry = { webView, _ in
+            webView.loadHTMLString("<p>Unavailable</p>", baseURL: URL(string: "https://example.com/"))
+        }
+        let preview = URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do?evn_preview_link=&transfer_id=fixture")!
+        let recording = RecmanRecording(id: "fixture", courseCode: "123456", academicYear: 2026, title: "", recordedAt: Date(), kind: "", duration: "", size: nil, previewURL: preview)
+        do {
+            _ = try await session.recoverStream(for: recording, player: Self.player, email: email)
+            Issue.record("Expected archive failure")
+        } catch let failure as RecmanStreamFailure {
+            #expect(failure.player == Self.player)
+        } catch {
+            Issue.record("Lost the browser link: \(error)")
+        }
     }
 
     // MARK: Signing in
@@ -241,22 +322,32 @@ struct WebexStreamResolverTests {
 
     // MARK: Cancellation
 
-    /// Cancelling the Play while the API hangs ends it at once, and nothing follows.
+    /// Proves that cancelling the Play while the request to the API is pending ends that request in
+    /// the transport and follows nothing else (no browser step, no further request). Guards against a
+    /// cancellation that leaves the request running, or that sends the Play on to another step.
+    /// The transport's own error is observed before the resolver translates it: a request timeout
+    /// was otherwise reported as "cancelled", a false green (#243).
     @Test(.timeLimit(.minutes(1))) func cancellingMidRequestEndsAtOnce() async throws {
         liveWebex(api: .hang)
         let browser = FakeBrowser(cookies: [])
-        let resolver = resolver()
+        let apiCancelled = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let resolver = WebexStreamResolver(transport: ObservingTransport(base: WebexStubProtocol.makeTransport(), apiCancelled: apiCancelled))
         let email = self.email
         let task = Task { try await resolver.stream(player: Self.player, email: email, driver: browser.driver) }
-        for _ in 0..<500 where WebexStubProtocol.requests.count < 2 {
-            try await Task.sleep(for: .milliseconds(10))
+        let started = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await count in WebexStubProtocol.requestEvents where count >= 2 { return true }
+                return false
+            }
+            group.addTask { do { try await Task.sleep(for: .seconds(45)) } catch { return false }; return false }
+            let result = await group.next() ?? false
+            group.cancelAll()
+            return result
         }
-        try #require(WebexStubProtocol.requests.count == 2)
-        let clock = ContinuousClock()
-        let started = clock.now
+        guard started else { task.cancel(); Issue.record("Webex request did not start"); return }
         task.cancel()
         #expect(await outcome { try await task.value } == "cancelled")
-        #expect(clock.now - started < .seconds(5))
+        #expect(apiCancelled.withLock { $0 } == true)
         #expect(browser.events.isEmpty)
         #expect(requestedURLs == [Self.player.absoluteString, Self.api])
     }

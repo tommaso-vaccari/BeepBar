@@ -60,8 +60,21 @@ struct RecmanStreamFailure: Error {
     /// failure after the player link was found may come wrapped in `RecmanStreamFailure`, which
     /// hands the link back for that fallback.
     func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream
+    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream
+    /// What Webex says about a lesson added by link (its date and length), asked when the lesson
+    /// is added (#289) and never for a Play: with the Webex cookies already in the browser, it
+    /// never signs in and never shows a window, so a missing or lapsed Webex session simply
+    /// throws and the lesson keeps its added-date until its first Play. Default: unavailable.
+    func quietStream(for recording: RecmanRecording) async throws -> RecordingStream
     /// Stops whatever is running and discards the browser and its cookies.
     func close()
+}
+
+extension RecmanBrowsing {
+    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream {
+        try await stream(for: recording, email: email)
+    }
+    func quietStream(for recording: RecmanRecording) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
 }
 
 /// The hidden browser that reaches Polimi's lecture-recordings archive (Recman) and reads it.
@@ -116,6 +129,9 @@ struct RecmanStreamFailure: Error {
     private var loadWaiter: LoadWaiter?
     private var capturingPlayback = false
     private var capturedPlayback: URL?
+    /// Whether the last preview lookup ended because the archive answered the main frame with a
+    /// 5xx. Set only by `decidePolicyFor navigationResponse`, reset at the start of each lookup.
+    private var previewRejectedByServer = false
     /// Script calls in flight, so `close()`, a new operation and a cancelled task can end them
     /// (#112). Normally one at a time; a list rather than a single slot, so a call could never
     /// interrupt another one by taking its place.
@@ -148,6 +164,11 @@ struct RecmanStreamFailure: Error {
     /// Starts the Webex sign-in's first load. Tests load a local fixture at the login address
     /// instead, so nothing reaches Webex.
     var startWebexLogin: @MainActor (WKWebView, URL) -> Void = { webView, url in webView.load(URLRequest(url: url)) }
+    /// Starts the archive preview. Tests supply a local response in place of the Polimi request.
+    var startPlaybackPreview: @MainActor (WKWebView, URL) -> Void = { webView, url in webView.load(URLRequest(url: url)) }
+    /// Starts the single-sign-on load that enters the archive (`PolimiPage.entryURL`). Tests supply
+    /// a local page in place of the Polimi request, and count the entries.
+    var startArchiveEntry: @MainActor (WKWebView, URL) -> Void = { webView, url in webView.load(URLRequest(url: url)) }
     /// Puts the sign-in window on screen. Tests replace it so a run never takes the focus.
     var presentSignInWindow: @MainActor (NSWindow) -> Void = { window in
         window.center()
@@ -227,18 +248,81 @@ struct RecmanStreamFailure: Error {
     }
 
     func playbackURL(for recording: RecmanRecording) async throws -> URL {
+        // A lesson added by its Webex link (`ManualWebexLesson`) is its own player link: no
+        // archive session is needed (so no operation interrupts the running one), and one whose
+        // link the policy now refuses is never followed.
+        if ManualWebexLesson.isManual(recording) {
+            guard let link = ManualWebexLesson.playerLink(for: recording) else { throw RecmanBrowserError.playbackUnavailable }
+            return link
+        }
         let operation = beginOperation()
         guard RecmanURLPolicy.previewTransferID(recording.previewURL) == recording.id else { throw RecmanBrowserError.playbackUnavailable }
-        // The preview link works only inside a live Recman session.
+        // The preview link works only inside a live Recman session. `isOnArchive` reads the page
+        // the web view shows, not the server: that page can be a snapshot from before a sleep.
+        let enteredHere: Bool
         if try await !isOnArchive(operation: operation) {
             try await enterInBackground(operation: operation)
+            enteredHere = true
+        } else {
+            enteredHere = false
         }
+        do {
+            return try await previewPlayerLink(for: recording, operation: operation)
+        } catch RecmanBrowserError.unavailable where !enteredHere && previewRejectedByServer {
+            // The archive answered 5xx although the web view still shows its page. After the Mac
+            // slept, that page is a pre-sleep snapshot: the archive session behind it has expired
+            // and the archive answers 500 for it (not a sign-in redirect). The controller's
+            // retries would each reuse the same dead session and all get 500, ending on "Polimi
+            // isn't responding" for a lecture that only needs the single sign-on to run again.
+            // So enter once more (a real load of the entry address, see `enter`) and ask once
+            // more. A session this call entered itself is fresh, so a 5xx there is the server's
+            // and is not retried here.
+            diagnose("stream: step=archive-reentry reason=status-5xx")
+            do {
+                try await enterInBackground(operation: operation)
+            } catch {
+                diagnose("stream: step=archive-reentry result=\(Self.reentryResult(error))")
+                switch error {
+                case is CancellationError, RecmanBrowserError.needsSignIn: throw error
+                // Whatever else stopped the re-entry (a page that looks different, a timeout), the
+                // truthful cause is the 5xx that started it: the archive is not answering. Only
+                // `unavailable` keeps the controller's retries going; `unrecognized` would end
+                // them with "the archive looks different" for what is an outage.
+                default: throw RecmanBrowserError.unavailable
+                }
+            }
+            diagnose("stream: step=archive-reentry result=archive")
+            return try await previewPlayerLink(for: recording, operation: operation)
+        }
+    }
+
+    /// The label a failed re-entry carries in the diagnostics: the error's case only, never more.
+    private static func reentryResult(_ error: Error) -> String {
+        switch error {
+        case is CancellationError: "cancelled"
+        case RecmanBrowserError.needsSignIn: "needs-user"
+        case RecmanBrowserError.unavailable: "unavailable"
+        case RecmanBrowserError.unrecognized: "unrecognized"
+        default: "failed"
+        }
+    }
+
+    /// One preview lookup: loads the recording's preview in the (already entered) archive session
+    /// and returns the Webex player link it leads to. Both attempts of `playbackURL(for:)` go
+    /// through here, so they share the capture state and its cleanup: `capturingPlayback`,
+    /// `capturedPlayback` and the load waiter are set up on entry and released on every way out,
+    /// so nothing of a failed attempt is left for the entry or the second attempt to mistake for
+    /// a playback capture. `previewRejectedByServer` is reset here and set only by the 5xx branch
+    /// of the navigation-response delegate, so the caller can tell that `unavailable` from a
+    /// timeout or a network failure.
+    private func previewPlayerLink(for recording: RecmanRecording, operation: Int) async throws -> URL {
+        previewRejectedByServer = false
         capturingPlayback = true
         capturedPlayback = nil
         defer { capturingPlayback = false }
         let waiter = startWaiting()
         defer { stopWaiting(waiter) }
-        browser().load(URLRequest(url: recording.previewURL))
+        startPlaybackPreview(browser(), recording.previewURL)
         do {
             try await wait(for: waiter, operation: operation)
         } catch RecmanBrowserError.unrecognized {
@@ -267,7 +351,9 @@ struct RecmanStreamFailure: Error {
         }
         diagnose("stream: step=archive-player-link found form=\(WebexPlayerLink.isLoader(player) ? "loader" : "other")")
         do {
-            return try await stream(player: player, email: email)
+            var result = try await stream(player: player, email: email)
+            result.player = player
+            return result
         } catch is CancellationError {
             // Never wrapped: cancellation stays recognizable to every `is CancellationError`.
             throw CancellationError()
@@ -276,10 +362,45 @@ struct RecmanStreamFailure: Error {
         }
     }
 
+    /// Reuse the active lecture's validated player before returning to Recman.
+    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream {
+        guard RecmanURLPolicy.playbackURL(player) == player else { return try await stream(for: recording, email: email) }
+        do {
+            var result = try await stream(player: player, email: email)
+            result.player = player
+            return result
+        } catch RecmanBrowserError.playbackUnavailable {
+            do {
+                return try await stream(for: recording, email: email)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let failure as RecmanStreamFailure {
+                throw failure
+            } catch {
+                throw RecmanStreamFailure(player: player, underlying: error)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw RecmanStreamFailure(player: player, underlying: error)
+        }
+    }
+
+    func quietStream(for recording: RecmanRecording) async throws -> RecordingStream {
+        guard let player = ManualWebexLesson.playerLink(for: recording) else { throw RecmanBrowserError.playbackUnavailable }
+        // No email: `WebexStreamResolver.stream` stops with `needsEmail` where it would otherwise
+        // sign in, so this path can never start a Webex sign-in or put a window on screen.
+        return try await stream(player: player, email: nil, interactive: false)
+    }
+
     /// The stream of the player link `player`, as an operation of its own: the second half of
     /// `stream(for:email:)`, separate so `RecmanWebSessionTests` can start from a player link
     /// without Polimi's archive.
-    func stream(player: URL, email: PolimiEmail?) async throws -> RecordingStream {
+    ///
+    /// `interactive`: whether a Webex sign-in may show its window. A Play is the user's own
+    /// request, so it may; the quiet lookup at add time (`quietStream`) passes false and, with
+    /// no email, never reaches a sign-in at all.
+    func stream(player: URL, email: PolimiEmail?, interactive: Bool = true) async throws -> RecordingStream {
         let operation = beginOperation()
         let resolver = WebexStreamResolver(
             transport: webexTransport,
@@ -288,10 +409,10 @@ struct RecmanStreamFailure: Error {
         let driver = WebexSignInDriver(
             cookies: { [weak self] in await self?.cookies() ?? [] },
             forgetTicket: { [weak self] in await self?.forgetWebexTicket() },
-            // A Play is always the user's own request, so the sign-in may show its window.
+            // A Play may show the sign-in window (it is the user's own request); the quiet lookup may not.
             signIn: { [weak self] url in
                 guard let self else { throw CancellationError() }
-                try await self.signInToWebex(loginURL: url, interactive: true, operation: operation)
+                try await self.signInToWebex(loginURL: url, interactive: interactive, operation: operation)
             },
             ensureCurrent: { [weak self] in
                 guard let self else { throw CancellationError() }
@@ -521,8 +642,15 @@ struct RecmanStreamFailure: Error {
         }
     }
 
-    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
-        if let login = webexLogin { checkWebexTicket(login) }
+    /// `nonisolated` + hop (#241, #30): this class is `@MainActor`, and an isolated witness of an
+    /// Objective-C delegate method gets a thunk that verifies the main executor before the body
+    /// runs, the check that crashed with SIGBUS on the first AppKit callback after a wake from
+    /// sleep (`StatusItemController`). The same goes for every delegate method below that only
+    /// reports an event; the navigation events and the two that must answer WebKit synchronously are left isolated.
+    nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        Task { @MainActor [weak self] in
+            if let self, let login = self.webexLogin { self.checkWebexTicket(login) }
+        }
     }
 
     func close() {
@@ -568,7 +696,7 @@ struct RecmanStreamFailure: Error {
         })
         let webView = browser()
         webView.stopLoading()
-        webView.load(URLRequest(url: PolimiPage.entryURL))
+        startArchiveEntry(webView, PolimiPage.entryURL)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 if let outcome = entry.outcome {
@@ -913,13 +1041,29 @@ struct RecmanStreamFailure: Error {
         presentSignInWindow(window)
     }
 
-    func windowWillClose(_ notification: Notification) {
-        if let entry { feed(.windowClosed, to: entry) }
-        webexLogin?.finish(.failure(CancellationError()), reason: "window-closed")
+    /// `nonisolated` + hop, see `cookiesDidChange`. The hop runs one turn after the close, so a
+    /// window that was replaced in between (the session reopened its window) must not end the
+    /// sign-in of the new one: the closing window's identity, read before the hop, is compared
+    /// with the current window inside it. A notification without a window object counts as the
+    /// current one.
+    nonisolated func windowWillClose(_ notification: Notification) {
+        let closing = (notification.object as? NSWindow).map(ObjectIdentifier.init)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let closing, self.window.map(ObjectIdentifier.init) != closing { return }
+            if let entry { feed(.windowClosed, to: entry) }
+            webexLogin?.finish(.failure(CancellationError()), reason: "window-closed")
+        }
     }
 
     // MARK: WKNavigationDelegate
 
+    // The navigation events below (start, redirect, finish, fail) are left isolated on purpose,
+    // although the callbacks above hop (#241): `decidePolicyFor` answers WebKit synchronously and
+    // reads state (`webexLogin`, `capturingPlayback`, `entry`) that these events mutate. Hopping
+    // them would apply the mutations one turn late, and a policy decision for the next
+    // navigation could read stale state, a sign-in or playback behavior change that cannot be
+    // tested against a live login.
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard webView === self.webView else { return }
         loadID += 1
@@ -936,6 +1080,48 @@ struct RecmanStreamFailure: Error {
             restartStall(webexLogin)
             checkWebexTicket(webexLogin)
         }
+    }
+
+    /// A server error page can finish loading normally in WebKit, so two cases look at the status
+    /// of a main-frame response before the page is read:
+    /// - During a preview lookup it must reach the recovery as a temporary outage before we try
+    ///   to extract a player link. It also records that the cause was the server's answer
+    ///   (`previewRejectedByServer`): `playbackURL(for:)` uses it to tell a dead archive session
+    ///   from a timeout or a network failure, and enters the archive again once.
+    /// - During a background entry a 5xx ends the entry as failed (Polimi not responding). Left
+    ///   alone, the error page has no archive form and on the archive host is classified as
+    ///   "transit, then unrecognized", so an outage would read as "the archive looks different"
+    ///   and stop the recovery's retries; on a login host it would wait out the patience and read
+    ///   as "sign in". An interactive entry is left as it is: the user is looking at that page.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        guard webView === self.webView,
+              let status = Self.mainFrameServerErrorStatus(navigationResponse.response, isMainFrame: navigationResponse.isForMainFrame) else {
+            decisionHandler(.allow)
+            return
+        }
+        if capturingPlayback, let waiter = loadWaiter, loadID > waiter.after {
+            diagnose("stream: step=archive-player-link status=\(status)")
+            loadWaiter = nil
+            capturingPlayback = false
+            previewRejectedByServer = true
+            waiter.resolve(.failure(RecmanBrowserError.unavailable))
+            decisionHandler(.cancel)
+            return
+        }
+        if webexLogin == nil, let entry, entry.navigator.mode == .background {
+            // Not "stream:": this entry may belong to a listing or a sync refresh, not to a Play.
+            diagnose("entry: step=archive-entry status=\(status)")
+            feed(.loadFailed(id: loadID), to: entry)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    nonisolated static func mainFrameServerErrorStatus(_ response: URLResponse, isMainFrame: Bool) -> Int? {
+        guard isMainFrame, let response = response as? HTTPURLResponse,
+              (500...599).contains(response.statusCode) else { return nil }
+        return response.statusCode
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -996,7 +1182,11 @@ struct RecmanStreamFailure: Error {
         }
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Task { @MainActor [weak self] in self?.webContentProcessEnded(webView) }
+    }
+
+    private func webContentProcessEnded(_ webView: WKWebView) {
         guard webView === self.webView else { return }
         trace("web content process ended")
         loadWaiter?.resolve(.failure(RecmanBrowserError.unavailable))
@@ -1013,12 +1203,15 @@ struct RecmanStreamFailure: Error {
         guard let entry else { return }
         if entry.navigator.isWaitingForUser {
             // The user is looking at a blank window: start the way in again for them.
-            webView.load(URLRequest(url: PolimiPage.entryURL))
+            startArchiveEntry(webView, PolimiPage.entryURL)
         } else {
             feed(.loadFailed(id: loadID), to: entry)
         }
     }
 
+    // Left isolated on purpose (#241): WebKit needs the decision before this method returns,
+    // and it depends on main-actor state (`webexLogin`, `capturingPlayback`, `entry`), with no
+    // copy pushed from the main actor to read instead. Same for `createWebViewWith` below.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard webView === self.webView, let url = action.request.url else { decisionHandler(.cancel); return }
         let mainFrame = action.targetFrame?.isMainFrame ?? true

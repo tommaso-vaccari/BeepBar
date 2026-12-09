@@ -369,10 +369,21 @@ struct NotificationMappingTests {
 
     /// Each destination opens its page: swapping two would send the user to the wrong place.
     @Test func eachDestinationOpensItsPage() {
-        #expect(ShellPage(NotificationDestination.conflicts) == .conflicts)
+        let conflicts = ShellPage.destination(for: ShellPage(NotificationDestination.conflicts))
+        #expect(conflicts.page == .activity && conflicts.scrollTarget == .toResolve)
         #expect(ShellPage(NotificationDestination.activity) == .activity)
         #expect(ShellPage(NotificationDestination.home) == .home)
         #expect(ShellPage(NotificationDestination.recordings) == .recordings)
+    }
+
+    /// An already-delivered notification still decodes its legacy string and opens the resolver.
+    @MainActor @Test func oldConflictNotificationScrollsToPendingChoices() async {
+        let router = ShellRouter()
+        let responder = NotificationResponder { router.go(ShellPage($0)) }
+        responder.route(isDefaultAction: true, userInfo: [NotificationPolicy.destinationKey: "conflicts"])
+        for _ in 0..<20 where router.page != .activity { await Task.yield() }
+        #expect(router.page == .activity)
+        #expect(router.activityScrollRequest?.target == .toResolve)
     }
 
     /// A click on a notification whose userInfo says "recordings" opens Recordings; an unknown value

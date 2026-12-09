@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+### New
+
+- A new window layout: Courses and Activity now use native tables and lists (Activity has an All / New / Updated / Problems filter in the toolbar and no “Show more”), with a sidebar with Courses, Activity and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
+
+- Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.
+
+- When your Polimi sign-in expires, BeepBar now sends one notification, “Accesso al Politecnico scaduto” (“Polimi sign-in expired”), so you can sign in again in Recordings and keep getting new lectures. It arrives once per expiry, only if your Polimi sign-in had been working, and follows the Notifications switch; clicking it opens Recordings.
+- Add a Webex lesson directly from a course using “+”; it appears in that course and the Watchlist.
+
+- Add a lesson to the Watchlist by pasting its Webex link with the “+” button, for recordings the archive doesn't list. Choose a course to find the lesson in both that course and the Watchlist. The link copied from the Webex web app's address bar works too. Leave the title empty and the first Play fills in Webex's title and the length; the lesson then shows its progress bar and the “Fatta” (“Done”) checkbox like the others. In its course the lesson sits in the same list as the course's other recordings, in the week it was recorded: the date and length are taken from Webex when you add the link (if Webex isn't signed in, the first Play fills them in). The course's counts (recordings, lectures left, time left) and “Segna tutte come completate” (“Mark all as completed”) include it. When the course is visible in Recordings, use the bookmark to add or remove the lecture from the Watchlist while keeping it and its progress in the course. “Elimina lezione…” (“Delete lesson…”) in the lecture's right-click menu deletes it after asking.
+- “Audio migliorato” (“Enhanced audio”) in the player's title bar makes the teacher's voice easier to follow while the lecture plays: quiet recordings and a teacher who moves away from the microphone are brought to the same volume. A selector offers three modes: “Spento” (“Off”), “Voce isolata” (“Isolated voice”, the default), which plays only the voice without the classroom noise, and “Voce livellata” (“Levelled voice”), which keeps the lecture's original sound at an even volume, for recordings where isolating the voice cuts words. BeepBar includes everything needed for enhanced audio. With it on, a lecture takes a little over a second to start and after each jump to a part not heard yet; if it stops working, the lecture carries on with its original audio.
+
+### Improved
+
+- Attività (Activity) shows conflicts and files moved or removed online under “Da risolvere” (“To resolve”). Use ⌘1–⌘3 for Courses, Activity and Watchlist, respectively. Watchlist is available when Recordings is enabled.
+
+- The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.
+- The Watchlist groups lessons by course, with unassigned linked lessons in their own section. Click a course's name in the Watchlist to hide or show its lessons; while you search, matching lessons always show.
+
+- During synchronization, Courses shows how much of the current downloads has arrived. The menu shows the latest progress when you open it.
+- Recordings in a course are now a native table grouped by week, with Type, Date, Length and Progress columns and a highlighted selection. Right-click a lecture for “Apri nel browser” (“Open in browser”), “Copia link” (“Copy link”) and the Watchlist choice. The Watchlist is a table grouped by course, with the course in place of the Type. Lecture kinds are translated and sign-in, loading and empty states appear as short messages in the page.
+- Signing in to WeBeep with Polimi now also opens the Recordings archive: there is no second Polimi sign-in, and the first sync after signing in already loads your recordings, even if you never open the Recordings page. Turn Recordings off in Settings if you don't want that.
+- The blue dots stay on the new lectures while you are in the course, and once you leave it they count as read, so the “Segna novità come lette” (“Mark new recordings as read”) button is gone.
+- The orange dot in the Recordings sidebar is gone. Each course has a badge with how many lectures are left to watch, and the number beside “Watchlist” now includes bookmarked lessons added by link.
+- BeepBar no longer sends anonymous usage statistics, and the “Telemetria” (“Telemetry”) option in Settings is gone. There is nothing to do after updating.
+
+### Fixed
+
+- Activity and the menu show the latest completed sync after restarting with unresolved conflicts or after resolving the last file. Refreshing pending choices preserves the status of an incomplete or failed sync.
+
+- Enhanced audio no longer raises the microphone's background hiss during a long pause in a lecture.
+
+- After setup, Courses shows when the list is loading and tells you if you need to sign in or turn on a course before syncing. “Accedi” (“Sign in”) starts sign-in right away.
+- The lecture player's speed menu hides speeds above 2× when the current stream cannot play them.
+- Cancelling a sync or trying to sync with no courses selected keeps the previous result visible, including conflicts and incomplete syncs.
+
+- When an automatic sync fails because of a connection problem, BeepBar asks macOS to retry; macOS decides when.
+- Recordings keeps a valid Polimi sign-in across restarts when your Watchlist includes lessons added by Webex link.
+- Paste, copy and select all (⌘V, ⌘C, ⌘A) now work in the WeBeep sign-in window, so a password can be pasted.
+- BeepBar no longer quits unexpectedly when the Mac wakes from sleep with a lecture or the BeepBar window open.
+- A lecture left paused for a long time, or across your Mac's sleep, now resumes where you stopped, even when the Polimi archive is temporarily unavailable. BeepBar retries a few times if it loses the connection or the Polimi archive returns a temporary server error, and a lecture left open while the Mac sleeps now picks up by itself on wake instead of stopping with “Polimi isn't responding”.
+- A lecture you had un-ticked as done no longer completes itself again just because you resumed it past its last minutes and closed the player.
+- In Recordings, a course BeepBar has not listed yet no longer shows an empty pane when you aren't signed in with Polimi: it asks you to sign in, with the button right there.
+
 ## 2026-10-19
 
 ### Release highlights

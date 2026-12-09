@@ -35,15 +35,22 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
         "RecmanWebSession.swift", "RecmanScripts.swift", "WebexStreamResolver.swift",
         "RecordingPlayerController.swift", "RecordingPlayerControls.swift", "RecordingNowPlaying.swift",
         "PlayerZoom.swift", "RecordingsWatchProgressModel.swift",
+        # The player and the controller drive enhanced audio.
+        "AudioEnhancer.swift", "LiveAudioSession.swift", "VoiceIsolator.swift",
     ):
         shutil.copy(root / "Sources/BeepbarApp" / name, app / name)
     # Watchlist reconciliation now depends on the unchanged pure presentation rules.
     # Extract their source before the SwiftUI page rather than substitute the matcher.
     presentation = (root / "Sources/BeepbarApp/RecordingsPage.swift").read_text()
-    marker = "/// Registrazioni: the synced courses"
+    marker = "/// Registrazioni: the chosen course's (or the Watchlist's) recordings"
     if presentation.count(marker) != 1:
         raise SystemExit("Presentation extraction anchor changed; update the isolated fixture")
-    (app / "RecordingsPresentation.swift").write_text(presentation.split(marker, 1)[0])
+    probe = "    static var bulkScan: ((Int) -> Void)?"
+    if presentation.count(probe) != 1:
+        raise SystemExit("Debug probe extraction anchor changed; update the isolated fixture")
+    (app / "RecordingsPresentation.swift").write_text(
+        presentation.split(marker, 1)[0] + "\n#if DEBUG\n@MainActor enum RecordingsPageProbes {\n" + probe + "\n}\n#endif\n"
+    )
     def section(text, start, end):
         if text.count(start) != 1 or text.count(end) != 1:
             raise SystemExit("Source extraction anchor changed; update the isolated fixture")
@@ -67,7 +74,9 @@ enum WeBeepAuthenticationController {
     (tests / "RecordingsControllerTests.swift").write_text(text)
     core = fixture / "Tests/BeepbarCoreTests"
     core.mkdir(parents=True)
-    shutil.copy(root / "Tests/BeepbarCoreTests/RecordingsSeenStoreTests.swift", core)
+    # The seen-store tests share the private-access assertions with the other Core stores (#356).
+    for name in ("RecordingsSeenStoreTests.swift", "PrivateAccessAssertions.swift"):
+        shutil.copy(root / "Tests/BeepbarCoreTests" / name, core)
     (fixture / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "SeenValidation", platforms: [.macOS(.v14)], targets: [

@@ -4,6 +4,7 @@
 #if DEBUG
 import AppKit
 import SwiftUI
+import QuartzCore
 import BeepbarCore
 import os
 
@@ -53,6 +54,7 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
         var requests = 0
         var holdContents = false
         var heldRequests: [UIFixtureProtocol] = []
+        var contentsHeld: AsyncStream<Void>.Continuation?
     }
     static let accounts = OSAllocatedUnfairLock(initialState: [String: Account]())
 
@@ -116,11 +118,12 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             let data = try JSONSerialization.data(withJSONObject: body)
             guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) else { throw UIFixtureError.unexpectedResponse }
             pending.withLock { $0.response = response; $0.data = data }
-            let held = Self.accounts.withLock { values -> Bool in
-                guard let token = fields["wstoken"], fields["wsfunction"] == "core_course_get_contents", values[token]?.holdContents == true else { return false }
+            let (held, signal) = Self.accounts.withLock { values -> (Bool, AsyncStream<Void>.Continuation?) in
+                guard let token = fields["wstoken"], fields["wsfunction"] == "core_course_get_contents", values[token]?.holdContents == true else { return (false, nil) }
                 values[token]?.heldRequests.append(self)
-                return true
+                return (true, values[token]?.contentsHeld)
             }
+            signal?.yield(())
             if !held { deliver() }
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
@@ -147,20 +150,30 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
 @MainActor final class UIFixtureBrowser: RecmanBrowsing {
     var isOpen = false
     let count: Int
-    init(count: Int) { self.count = count }
+    /// Serve the design's five lessons (`WatchlistPreviewBrowser`) instead of `count` synthetic
+    /// ones: used by the offscreen snapshots only.
+    let showcase: Bool
+    init(count: Int, showcase: Bool = false) { self.count = count; self.showcase = showcase }
     static var cookie: HTTPCookie { HTTPCookie(properties: [.name: "fixture", .value: "synthetic", .domain: "aunicalogin.polimi.it", .path: "/", .secure: "TRUE"])! }
     func open(cookies: [HTTPCookie]) async { isOpen = true }
     func cookies() async -> [HTTPCookie] { [Self.cookie] }
     func signIn() async throws { throw UIFixtureError.unexpectedResponse }
     func playbackURL(for recording: RecmanRecording) async throws -> URL { throw UIFixtureError.unexpectedResponse }
-    /// The UI fixture never plays: no Webex request, so any native-playback attempt is a harness bug.
+    /// Refuse stream lookup without Webex; manual lessons may then fall back to the saved link.
     func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream { throw UIFixtureError.unexpectedResponse }
     func close() { isOpen = false }
     func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording] {
-        (0..<count).map { index in
+        if showcase { return WatchlistPreviewBrowser.showcaseLessons(for: key) }
+        return (0..<count).map { index in
             RecmanRecording(id: "fixture-\(index)", courseCode: key.courseCode, academicYear: key.academicYear, title: "Synthetic lecture \(index)", recordedAt: Date(timeIntervalSince1970: 1_791_504_000 - Double(index) * 3_600), kind: "Lecture", duration: "60 min", size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do?evn_preview_link&transfer_id=fixture-\(index)")!)
         }
     }
+}
+
+/// Captures external actions without opening a browser or changing the system pasteboard (#284).
+@MainActor final class UIFixtureActions {
+    var opened: [URL] = []
+    var copied: [URL] = []
 }
 
 /// Owns *every* persistent dependency. Destruction removes only this fresh UUID directory and
@@ -175,9 +188,10 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
     let database: SyncDatabase
     let defaults: UserDefaults
     let browser: UIFixtureBrowser
+    let actions: UIFixtureActions
     let scenario: UIFixtureScenario
 
-    static func make(_ scenario: UIFixtureScenario) async throws -> UIFixture {
+    static func make(_ scenario: UIFixtureScenario, showcase: Bool = false) async throws -> UIFixture {
         let parent = ProcessInfo.processInfo.environment["BEEPBAR_UI_FIXTURE_TEMP_ROOT"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &isDirectory), isDirectory.boolValue else { throw UIFixtureError.invalidArguments }
@@ -195,10 +209,11 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: courses[0].displayName, localFolder: "Synthetic course", enabled: true))
             guard let defaults = UserDefaults(suiteName: root.appending(path: "defaults").path) else { throw UIFixtureError.unexpectedResponse }
             let session = UIFixtureProtocol.session()
-            let browser = UIFixtureBrowser(count: scenario.recordingsCount)
+            let browser = UIFixtureBrowser(count: scenario.recordingsCount, showcase: showcase)
+            let actions = UIFixtureActions()
             let store = RecordingsSessionStore { root.appending(path: "recordings") }
             let vault = CredentialVault(read: { _ in token }, write: { _ in })
-            let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: WeBeepAPIClient(session: session), downloader: RemoteDownloader(session: session), credentialVault: vault, deleteCredential: {}, defaults: defaults, recordingsStore: store, recordingsBrowser: { browser })
+            let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: WeBeepAPIClient(session: session), downloader: RemoteDownloader(session: session), credentialVault: vault, deleteCredential: {}, defaults: defaults, recordingsStore: store, recordingsBrowser: { browser }, recordingsOpenURL: { actions.opened.append($0) }, recordingsCopy: { actions.copied.append($0) })
             // Validate the synthetic account through the injected refresh path; never enter
             // login/sign-out UI, which owns installed-account lifecycle side effects.
             await controller.refreshOnWindowOpen().value
@@ -208,8 +223,15 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
                 let items = (0..<scenario.activityCount).map { SyncedItem(id: "fixture-\($0)", name: "Synthetic slides \($0).pdf", kind: .added) }
                 controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 1_791_504_000), added: items.count, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [CourseSyncCount(courseID: 1, courseFolder: "Synthetic course", added: items.count, updated: 0, items: items)])))
             }
-            if scenario.name == "launch-offline" { UIFixtureProtocol.accounts.withLock { $0[token]?.offline = true } }
-            return UIFixture(root: root, rootID: rootID, token: token, session: session, controller: controller, database: database, defaults: defaults, browser: browser, scenario: scenario)
+            if scenario.name == "launch-offline" {
+                UIFixtureProtocol.accounts.withLock { $0[token]?.offline = true }
+                // The seeding above confirmed the list, which spares the fetch for five minutes
+                // (#277). This scenario measures the offline refresh at a reopen after that
+                // freshness ended, so the controller's clock is moved past it.
+                let offlineAt = ContinuousClock.now.advanced(by: WeBeepAuthenticationController.courseListOpenFreshness + .seconds(1))
+                controller.setCourseListClockForTesting { offlineAt }
+            }
+            return UIFixture(root: root, rootID: rootID, token: token, session: session, controller: controller, database: database, defaults: defaults, browser: browser, actions: actions, scenario: scenario)
         } catch {
             UIFixtureProtocol.accounts.withLock { $0[token] = nil }
             try? FileManager.default.removeItem(at: root)
@@ -217,8 +239,8 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    private init(root: URL, rootID: UUID, token: String, session: URLSession, controller: WeBeepAuthenticationController, database: SyncDatabase, defaults: UserDefaults, browser: UIFixtureBrowser, scenario: UIFixtureScenario) {
-        self.root = root; self.rootID = rootID; self.token = token; self.session = session; self.controller = controller; self.database = database; self.defaults = defaults; self.browser = browser; self.scenario = scenario
+    private init(root: URL, rootID: UUID, token: String, session: URLSession, controller: WeBeepAuthenticationController, database: SyncDatabase, defaults: UserDefaults, browser: UIFixtureBrowser, actions: UIFixtureActions, scenario: UIFixtureScenario) {
+        self.root = root; self.rootID = rootID; self.token = token; self.session = session; self.controller = controller; self.database = database; self.defaults = defaults; self.browser = browser; self.actions = actions; self.scenario = scenario
     }
 
     /// Call after sync is drained and the hosting tree is released, before deleting owned files.
@@ -239,10 +261,12 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
 @MainActor enum UIFixtureProgressBurst {
     nonisolated static let events = 10_000
 
+    /// `total` is the number of events (a multiple of ten); zero runs the same begin and end of a
+    /// run with no event in between, which #280's test uses as the baseline of publications.
     /// Returns the burst's sink so a test can prove the run is closed: a late event must die in
     /// the relay, off the main actor.
     @discardableResult
-    static func run(_ controller: WeBeepAuthenticationController) async -> @Sendable (SyncProgress) async -> Void {
+    static func run(_ controller: WeBeepAuthenticationController, events total: Int = events) async -> @Sendable (SyncProgress) async -> Void {
         let operationID = UUID()
         controller.setOperationForTesting(operationID)
         let sink = controller.beginTransferForTesting(operationID, automatic: false)
@@ -251,9 +275,9 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             // Ten bursts of 1,000 separated by a frame, so the throttle sees both back-to-back
             // events and pauses rather than one uninterrupted stream.
             for batch in 0..<10 {
-                for index in 1...(events / 10) {
-                    let completed = batch * (events / 10) + index
-                    await sink(SyncProgress(completed: completed, total: events, installed: completed, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
+                for index in 0..<(total / 10) {
+                    let completed = batch * (total / 10) + index + 1
+                    await sink(SyncProgress(completed: completed, total: total, installed: completed, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
                 }
                 try? await Task.sleep(for: .milliseconds(16))
             }
@@ -314,6 +338,78 @@ struct UIFixtureResources: Codable {
     }
 }
 
+/// Measures synchronous scroll/layout work and display-link delivery separately. Neither
+/// quantity is a compositor presentation timestamp; retain Instruments hitches alongside it.
+@MainActor final class UIFixtureScroll: NSObject {
+    var scroll: NSScrollView?
+    var link: CADisplayLink?
+    var continuation: CheckedContinuation<Void, Error>?
+    var workMilliseconds: [Double] = []
+    var deliveryMilliseconds: [Double] = []
+    var previous: CFTimeInterval?
+    var tickCount = 0
+    var distance: CGFloat = 0
+    var constructed = Set<String>()
+
+    func run(in view: NSView, count: Int) async throws {
+        func find(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap { find($0) }.first
+        }
+        guard let scroll = find(view), scroll.documentView != nil else { throw UIFixtureError.missingContent }
+        self.scroll = scroll
+        let link = view.displayLink(target: self, selector: #selector(tick(_:)))
+        self.link = link
+        ActivityPageProbes.row = { [weak self] in self?.constructed.insert($0) }
+        let timeout = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            self?.finish(error: UIFixtureError.missingContent)
+        }
+        defer { timeout.cancel(); link.invalidate(); self.link = nil; self.scroll = nil; ActivityPageProbes.row = nil }
+        let trace = PerformanceTrace.shared.begin("ui.fixtureActivityScroll", category: .ui)
+        defer { PerformanceTrace.shared.end("ui.fixtureActivityScroll", category: .ui, state: trace) }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            self.continuation = continuation
+            link.add(to: .main, forMode: .common)
+        }
+        guard workMilliseconds.count == 240, deliveryMilliseconds.count == 239, distance > 0,
+              constructed.contains("1/file/fixture-\(count - 1)") else { throw UIFixtureError.missingContent }
+    }
+
+    /// Deliberate exception to the "AppKit callbacks hop to the main actor" rule: the work to be
+    /// measured must run inside the display-link callback, and a hop would move it to a later
+    /// turn and change what is timed. Acceptable only because this type exists in the DEBUG
+    /// harness build alone and is never on a menu or quit path. Do not copy this into app code.
+    @objc private func tick(_ link: CADisplayLink) {
+        let start = CACurrentMediaTime()
+        if let previous { deliveryMilliseconds.append((start - previous) * 1000) }
+        previous = start
+        guard let scroll, let document = scroll.documentView else { finish(error: UIFixtureError.missingContent); return }
+        let maximum = max(0, document.bounds.height - scroll.contentView.bounds.height)
+        let y: CGFloat
+        switch tickCount {
+        case 120: y = maximum
+        case 121: y = 0
+        default: y = min(maximum, scroll.contentView.bounds.origin.y + 48)
+        }
+        distance += abs(y - scroll.contentView.bounds.origin.y)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        document.layoutSubtreeIfNeeded()
+        document.displayIfNeeded()
+        workMilliseconds.append((CACurrentMediaTime() - start) * 1000)
+        tickCount += 1
+        if tickCount == 240 { finish() }
+    }
+
+    private func finish(error: Error? = nil) {
+        link?.invalidate()
+        if let error { continuation?.resume(throwing: error) }
+        else { continuation?.resume() }
+        continuation = nil
+    }
+}
+
 struct UIFixtureCycle: Codable {
     let index: Int
     let keyMilliseconds: Double
@@ -332,6 +428,8 @@ struct UIFixtureReport: Encodable {
     let fixtureSetupMilliseconds: Double
     let iconConstructionMilliseconds: Double
     let cycles: [UIFixtureCycle]
+    let scrollWorkMilliseconds: [Double]?
+    let scrollDeliveryMilliseconds: [Double]?
     let idleSeconds: Int
     let idleBefore: UIFixtureResources?
     let idleAfter: UIFixtureResources?
@@ -359,6 +457,7 @@ struct UIFixtureReport: Encodable {
     var timedOut = false
     var generation = 0
     var cycles: [UIFixtureCycle] = []
+    var scrollMeasurement: UIFixtureScroll?
     var setupMilliseconds = 0.0
     var iconMilliseconds = 0.0
     var idleBefore: UIFixtureResources?
@@ -399,7 +498,6 @@ struct UIFixtureReport: Encodable {
         // The immutable fixture is automated: disabling controls prevents a user click/shortcut
         // from launching settings, a real browser, login, folder panels or updater preferences.
         let root = BeepbarShellView(authentication: fixture.controller, recordings: fixture.controller.recordings, router: router)
-            .environment(\.uiFixtureExpandedActivity, scenario.activityCount > 0)
             .environment(\.uiContentObserver, { [weak self] kind in
                 guard let self, self.generation == generation, self.contentMilliseconds[kind.rawValue] == nil else { return }
                 self.contentMilliseconds[kind.rawValue] = self.elapsed(since: self.openedAt)
@@ -454,6 +552,11 @@ struct UIFixtureReport: Encodable {
                     guard fixture.controller.isSyncActive else { throw UIFixtureError.unexpectedResponse }
                 }
                 try await open(fixture)
+                if scenario.activityCount > 0, ProcessInfo.processInfo.environment["BEEPBAR_UI_SCROLL_ALL"] == "1", let view = window?.contentView {
+                    let measurement = UIFixtureScroll()
+                    scrollMeasurement = measurement
+                    try await measurement.run(in: view, count: scenario.activityCount)
+                }
                 if scenario.name == "reopen-sync" {
                     guard fixture.controller.isSyncActive else { throw UIFixtureError.unexpectedResponse }
                 }
@@ -477,7 +580,7 @@ struct UIFixtureReport: Encodable {
                 idleRequests = UIFixtureProtocol.accounts.withLock { ($0[fixture.token]?.requests ?? 0) - requestsBefore }
             }
         } catch { failure = error }
-        let report = UIFixtureReport(scenario: scenario.name, valid: failure == nil && cycles.count == scenario.cycles, error: failure.map { String(describing: $0) }, courseCount: scenario.courseCount, activityCount: scenario.activityCount, recordingsCount: scenario.recordingsCount, fixtureSetupMilliseconds: setupMilliseconds, iconConstructionMilliseconds: iconMilliseconds, cycles: cycles, idleSeconds: scenario.idleSeconds, idleBefore: idleBefore, idleAfter: idleAfter, fixtureRequestsDuringIdle: idleRequests, limitations: [
+        let report = UIFixtureReport(scenario: scenario.name, valid: failure == nil && cycles.count == scenario.cycles, error: failure.map { String(describing: $0) }, courseCount: scenario.courseCount, activityCount: scenario.activityCount, recordingsCount: scenario.recordingsCount, fixtureSetupMilliseconds: setupMilliseconds, iconConstructionMilliseconds: iconMilliseconds, cycles: cycles, scrollWorkMilliseconds: scrollMeasurement?.workMilliseconds, scrollDeliveryMilliseconds: scrollMeasurement?.deliveryMilliseconds, idleSeconds: scenario.idleSeconds, idleBefore: idleBefore, idleAfter: idleAfter, fixtureRequestsDuringIdle: idleRequests, limitations: [
             "Synthetic controller DI startup; production credential/bootstrap/migration and process-loader latency are not measured.",
             "Content is SwiftUI onAppear of populated data; not compositor presentation. Key window latency is separate.",
             "Fixtures seed known courses online before offline refresh; this does not prove persisted course restoration at offline app launch (D10).",

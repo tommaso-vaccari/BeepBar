@@ -116,7 +116,7 @@ struct OnboardingView: View {
             accountBox
             VStack(alignment: .leading, spacing: 14) {
                 onboardingPoint(systemImage: "slider.horizontal.3", tint: .blue, text: tr("Frequenza del controllo automatico e aggiornamenti dell'app: sempre modificabili da Impostazioni.", "How often to check automatically and app updates: you can change both any time in Settings."))
-                onboardingPoint(systemImage: "exclamationmark.triangle.fill", tint: .orange, text: tr("Se un file cambia sia sul tuo Mac sia su \(authentication.selectedSite.platformName), lo trovi nella sezione Conflitti: decidi tu quale versione tenere.", "If a file changes both on your Mac and on \(authentication.selectedSite.platformName), you'll find it in the Conflicts section: you decide which version to keep."))
+                onboardingPoint(systemImage: "exclamationmark.triangle.fill", tint: .orange, text: tr("Se un file cambia sia sul tuo Mac sia su \(authentication.selectedSite.platformName), lo trovi in Attività, sotto Da risolvere: decidi tu quale versione tenere.", "If a file changes both on your Mac and on \(authentication.selectedSite.platformName), you'll find it under To resolve in Activity: you decide which version to keep."))
             }
             .padding(.top, 6)
         }
@@ -136,7 +136,7 @@ struct OnboardingView: View {
                 )
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("Accedi a \(authentication.selectedSite.displayName)", "Sign in to \(authentication.selectedSite.displayName)")).font(.callout.weight(.medium))
-                    Text(authentication.hasStoredCredential ? tr("Account collegato.", "Account connected.") : tr("Necessario per iniziare a sincronizzare i corsi.", "Needed to start syncing your courses."))
+                    Text(authentication.hasStoredCredential ? tr("Account collegato.", "Account connected.") : tr("Puoi accedere anche dopo; serve per sincronizzare i corsi.", "You can sign in later; it's needed to sync courses."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()

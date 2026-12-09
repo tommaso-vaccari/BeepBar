@@ -57,201 +57,318 @@ struct InertFileOpener: ActivityFileOpening {
     func reveal(_ url: URL) {}
 }
 
-/// What the last synchronization brought in, course by course.
+/// Pending choices and the last synchronization's virtualized table.
+///
+/// Observation: the page observes the controller (it needs the summary, the course names and the
+/// per-file problems) and nothing finer; rows are plain values (`ActivityTableRow`). The rows are
+/// derived once per change of the summary (compared by identity, not file by file), the filter or
+/// the course names through a `DerivedValueCache`, so a sync progress tick, a spinner flip or an
+/// unrelated controller change re-evaluates the body but neither refilters nor rebuilds a row
+/// list. The table itself builds only the rows in view, which replaces the old "Mostra altri"
+/// paging.
+///
+/// Opening: a file opens from its row's own action (the button of the File cell, or Return and a
+/// double click through the table's primary action), never from the selection. The selection
+/// moves with the arrow keys, Select All and programmatically; opening on it launched a document
+/// per row stepped over.
 struct ActivityPage: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
+    let scrollRequest: ActivityScrollRequest?
+    let openedToResolve: Bool
+    let consumeRequest: (ActivityScrollRequest) -> Bool
+    @State private var filter = ActivityFilter.all
+    @State private var selection: String?
+    @State private var rowsCache = DerivedValueCache<RowsInputs, [ActivityTableRow]>()
+
+    /// `initialFilter` lets a test host the page already on a filter (the segmented control is
+    /// the only other way to change it); the shell always opens on All.
+    init(authentication: WeBeepAuthenticationController, initialFilter: ActivityFilter = .all,
+         scrollRequest: ActivityScrollRequest? = nil, openedToResolve: Bool = false,
+         consumeRequest: @escaping (ActivityScrollRequest) -> Bool = { _ in false }) {
+        self.authentication = authentication
+        self.scrollRequest = scrollRequest
+        self.openedToResolve = openedToResolve
+        self.consumeRequest = consumeRequest
+        _filter = State(initialValue: initialFilter)
+    }
+
+    struct RowsInputs: Equatable {
+        let summary: SyncSummaryIdentity
+        let filter: ActivityFilter
+        let courses: [RemoteCourseSummary]
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let summary = authentication.lastSyncSummary {
-                    SectionHeader(title: tr("Ultima sincronizzazione", "Last sync"), subtitle: summary.completedAt.shortText)
-                        .uiContentReady(.activity)
-                    HStack(spacing: 8) {
-                        MetricTile(value: summary.added, label: tr("Nuovi", "New"), systemImage: "plus.circle.fill", tint: .green)
-                        MetricTile(value: summary.updated, label: tr("Aggiornati", "Updated"), systemImage: "arrow.triangle.2.circlepath.circle.fill", tint: .blue)
-                        MetricTile(value: summary.preservedLocal, label: tr("Modifiche tue", "Your changes"), systemImage: "lock.circle.fill", tint: .purple)
-                        MetricTile(value: summary.failures, label: tr("Non aggiornati", "Not updated"), systemImage: "exclamationmark.triangle.fill", tint: .orange)
+        ScrollViewReader { proxy in
+            activityContent
+                .onChange(of: scrollRequest, initial: true) { _, request in
+                    guard let request, consumeRequest(request) else { return }
+                    if request.target == .toResolve,
+                       let firstChoiceID = authentication.conflicts.first?.id ?? authentication.remoteChanges.first?.id {
+                        proxy.scrollTo(firstChoiceID, anchor: .top)
                     }
-                    if summary.affectedCourses.isEmpty {
-                        ContentUnavailableView(tr("Nessun corso con nuovi materiali", "No courses with new materials"), systemImage: "checkmark.circle", description: Text(tr("Tutto era già aggiornato.", "Everything was already up to date.")))
-                            .frame(minHeight: 220)
-                            .frame(maxWidth: .infinity)
-                            .card()
-                    } else {
-                        LazyVStack(spacing: 10) {
-                            ForEach(summary.affectedCourses) { course in
-                                CourseActivityCard(
-                                    course: course,
-                                    summaryCompletedAt: summary.completedAt,
-                                    platformName: authentication.selectedSite.platformName,
-                                    folderURL: authentication.rootURL?.appending(path: course.courseFolder, directoryHint: .isDirectory),
-                                    problems: authentication.activityItemProblems,
-                                    openItem: { id, name, showInFinder in
-                                        Task { await authentication.openActivityItem(id: id, name: name, showInFinder: showInFinder) }
-                                    }
-                                )
-                            }
-                        }
+                    authentication.refreshConflicts()
+                }
+        }
+        .toolbar {
+            if authentication.lastSyncSummary?.hasDetail == true {
+                ToolbarItem(placement: .primaryAction) {
+                    Picker(tr("Filtro", "Filter"), selection: $filter) {
+                        ForEach(ActivityFilter.allCases) { Text($0.title).tag($0) }
                     }
-                } else {
-                    SectionHeader(title: tr("Ultima sincronizzazione", "Last sync"))
-                    ContentUnavailableView(tr("Nessuna sincronizzazione recente", "No recent sync"), systemImage: "clock", description: Text(tr("Qui troverai i materiali arrivati con l’ultima sincronizzazione.", "Materials from the last sync will show up here.")))
-                        .frame(minHeight: 260)
-                        .frame(maxWidth: .infinity)
-                        .card()
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
             }
-            .padding(BeepbarStyle.pagePadding)
+            ToolbarItem(placement: .primaryAction) {
+                Button { authentication.refreshConflicts() } label: {
+                    Label(tr("Aggiorna file da risolvere", "Refresh files to resolve"), systemImage: "arrow.clockwise")
+                }
+                .help(tr("Aggiorna file da risolvere", "Refresh files to resolve"))
+            }
+        }
+    }
+
+    /// Stacking the bounded list above the table keeps both in the detail's safe area when choices
+    /// arrive mid-page. The last-sync table keeps its identity as the list appears and disappears.
+    private var activityContent: some View {
+        let showsPending = !authentication.conflicts.isEmpty || !authentication.remoteChanges.isEmpty
+        let hasBothChoiceGroups = !authentication.conflicts.isEmpty && !authentication.remoteChanges.isEmpty
+        return VStack(spacing: 0) {
+            if showsPending {
+                PendingChoicesView(authentication: authentication)
+                    .frame(height: hasBothChoiceGroups ? 300 : 220)
+                Divider()
+            } else {
+                if openedToResolve {
+                    Label(tr("Nessun file da risolvere.", "Nothing to resolve."), systemImage: "checkmark.seal")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                }
+                if let feedback = authentication.conflictChoiceFeedback {
+                    PendingChoicesView.feedback(feedback.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                }
+            }
+            lastSync
+                .frame(maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var lastSync: some View {
+        if let summary = authentication.lastSyncSummary {
+            // Ready as soon as the last-sync result is visible, including an empty filter.
+            populated(summary: summary)
+                .uiContentReady(.activity)
+        } else {
+            ContentUnavailableView(tr("Nessuna sincronizzazione recente", "No recent sync"), systemImage: "clock", description: Text(tr("Qui troverai i materiali arrivati con l’ultima sincronizzazione.", "Materials from the last sync will show up here.")))
+        }
+    }
+
+    @ViewBuilder private func populated(summary: SyncCompletionSummary) -> some View {
+        if summary.affectedCourses.isEmpty {
+            ContentUnavailableView(tr("Nessun corso con nuovi materiali", "No courses with new materials"), systemImage: "checkmark.circle", description: Text(tr("Tutto era già aggiornato.", "Everything was already up to date.")))
+        } else {
+            let rows = rowsCache.value(for: RowsInputs(summary: SyncSummaryIdentity(summary), filter: filter, courses: authentication.courses)) { inputs in
+#if DEBUG
+                UIBodyProbe.hit?("ActivityRowsDerived")
+#endif
+                return ActivityTableModel.rows(summary: summary, filter: inputs.filter, courseNames: Dictionary(inputs.courses.map { ($0.id, CoursesTableModel.displayName(of: $0)) }, uniquingKeysWith: { first, _ in first }))
+            }
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    SyncSummaryLabel(summary: summary)
+                    Spacer(minLength: 0)
+                }
+                .font(.callout)
+                .lineLimit(1)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                if rows.isEmpty {
+                    ContentUnavailableView {
+                        Label(tr("Niente in “\(filter.title)”", "Nothing under “\(filter.title)”"), systemImage: "line.3.horizontal.decrease.circle")
+                    } actions: {
+                        Button(tr("Mostra tutto", "Show All")) { filter = .all }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    activityTable(rows: rows, summary: summary)
+                }
+            }
+        }
+    }
+
+    private func activityTable(rows: [ActivityTableRow], summary: SyncCompletionSummary) -> some View {
+        let platform = authentication.selectedSite.platformName
+        let problems = authentication.activityItemProblems
+        // Formatted once for the page, not once per row: every row of a sync shares its time.
+        let time = summary.completedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(BeepbarStyle.locale))
+        let firstID = rows.first?.id
+        return Table(of: ActivityTableRow.self, selection: $selection) {
+            TableColumn("") { row in
+                ActivityIconCell(change: ActivityChange.of(row.row.content))
+            }
+            .width(24)
+            TableColumn(tr("File", "File")) { row in
+                ActivityFileCell(row: row, platform: platform, problem: Self.fileID(of: row.row.content).flatMap { problems[$0] }, open: { open(row, showInFinder: false) })
+                    .uiContentReady(.expandedActivity, enabled: row.id == firstID)
+            }
+            .width(min: 190)
+            TableColumn(tr("Corso", "Course")) { row in
+                Text(row.courseName).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .width(min: 110, ideal: 220)
+            TableColumn(tr("Modifica", "Change")) { row in
+                Text(ActivityChange.of(row.row.content).title).lineLimit(1)
+            }
+            .width(min: 90, ideal: 130)
+            TableColumn(tr("Ora", "Time")) { _ in
+                Text(time).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .width(min: 46, ideal: 60)
+            .alignment(.trailing)
+        } rows: {
+            Section {
+                ForEach(rows)
+            } header: {
+                // Quiet group label, smaller and lighter than the rows under it; a Table would
+                // otherwise draw it semibold.
+                Text(tr("Ultima sincronizzazione · \(summary.completedAt.shortText)", "Last sync · \(summary.completedAt.shortText)"))
+                    .font(.callout)
+                    .fontWeight(.regular)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .alternatingRowBackgrounds(.disabled)
+        // The selection only highlights. Opening is the File cell's button, and the table's
+        // primary action (Return, double click) for the keyboard.
+        .contextMenu(forSelectionType: String.self) { ids in
+            if ids.count == 1, let id = ids.first, let row = rows.first(where: { $0.id == id }), let name = Self.fileName(of: row.row.content) {
+                if ActivityClickAction(filename: name) == .open {
+                    Button(ActivityClickAction.open.title, systemImage: ActivityClickAction.open.systemImage) { open(row, showInFinder: false) }
+                }
+                Button(ActivityClickAction.showInFinder.title, systemImage: ActivityClickAction.showInFinder.systemImage) { open(row, showInFinder: true) }
+            }
+        } primaryAction: { ids in
+            if ids.count == 1, let id = ids.first, let row = rows.first(where: { $0.id == id }) { open(row, showInFinder: false) }
+        }
+    }
+
+    /// The remote id of the file a row stands for; nil for failures, which have nothing to open.
+    nonisolated static func fileID(of content: ActivityRow.Content) -> String? {
+        switch content {
+        case .file(let item): item.id
+        case .moved(let item): item.id
+        case .courseFailure, .failed: nil
+        }
+    }
+
+    nonisolated static func fileName(of content: ActivityRow.Content) -> String? {
+        switch content {
+        case .file(let item): item.name
+        case .moved(let item): item.name
+        case .courseFailure, .failed: nil
+        }
+    }
+
+    /// Opens (or shows) the file of a row through the same controller call as before. False when
+    /// the row has no file.
+    @discardableResult private func open(_ row: ActivityTableRow, showInFinder: Bool) -> Bool {
+        guard let id = Self.fileID(of: row.row.content), let name = Self.fileName(of: row.row.content) else { return false }
+        Task { await authentication.openActivityItem(id: id, name: name, showInFinder: showInFinder) }
+        return true
+    }
+}
+
+private struct ActivityIconCell: View {
+    let change: ActivityChange
+
+    var body: some View {
+        Image(systemName: change.systemImage)
+            .foregroundStyle(tint)
+            .accessibilityLabel(change.title)
+    }
+
+    private var tint: AnyShapeStyle {
+        switch change {
+        case .new: AnyShapeStyle(.tint)
+        case .updated: AnyShapeStyle(Color.green)
+        case .moved: AnyShapeStyle(.secondary)
+        case .keptCopy, .failed, .courseFailure: AnyShapeStyle(Color.orange)
         }
     }
 }
 
-private struct CourseActivityCard: View {
-    let course: CourseSyncCount
-    /// Identifies the summary the card belongs to: a new sync replaces the summary but keeps the
-    /// card (same course id), and its revealed rows must not carry over.
-    let summaryCompletedAt: Date
-    let platformName: String
-    let folderURL: URL?
-    let problems: [String: ActivityItemProblem]
-    /// (remote id, name, show in Finder instead of opening).
-    let openItem: (String, String, Bool) -> Void
-    @State private var isExpanded = false
-#if DEBUG
-    @Environment(\.uiFixtureExpandedActivity) private var fixtureExpanded
-#endif
-    /// How many rows of the expanded course exist as views; grows with "Mostra altri", goes back
-    /// to one page on collapse and on a new summary (`ActivityRowLayout.visibleCount`), and is
-    /// clamped to the course by `ActivityRowLayout.page`.
-    @State private var visibleRows = ActivityRowLayout.pageSize
+/// The File column: the name with its folder beside it, and under it whatever needs saying (why a
+/// file stayed, why it could not be updated, why a click did nothing). A flat layout: the table
+/// builds only the rows in view, and each one stays cheap.
+private struct ActivityFileCell: View {
+    let row: ActivityTableRow
+    let platform: String
+    let problem: ActivityItemProblem?
+    /// What a click on the file does; the page's own open call.
+    let open: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(BeepbarStyle.snappy) { isExpanded.toggle() }
-                visibleRows = ActivityRowLayout.visibleCount(keeping: visibleRows, isExpanded: isExpanded, sameSummary: true)
-            } label: {
-                HStack(spacing: 12) {
-                    SymbolTile(systemImage: "folder.fill", size: 30)
-                    Text(course.courseFolder)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    if course.added > 0 { CountPill(text: course.addedLabel, tint: .green) }
-                    if course.updated > 0 { CountPill(text: course.updatedLabel, tint: .blue) }
-                    if course.moved > 0 { CountPill(text: course.movedLabel, tint: .teal) }
-                    if course.keptInPlace > 0 { CountPill(text: course.keptInPlaceLabel, tint: .purple) }
-                    if course.courseFailure != nil { CountPill(text: tr("non sincronizzato", "not synced"), tint: .orange) }
-                    if !course.failedItems.isEmpty { CountPill(text: tr("\(course.failedItems.count) non aggiornati", "\(course.failedItems.count) not updated"), tint: .orange) }
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(isExpanded ? tr("Comprimi", "Collapse") : tr("Espandi", "Expand"))
-
 #if DEBUG
-            Color.clear.frame(height: 0).onAppear {
-                if fixtureExpanded { isExpanded = true }
-            }
+        let _ = ActivityPageProbes.row?(row.id)
 #endif
-            if isExpanded {
-                Divider().padding(.leading, 56)
-                // Only the first `visibleRows` rows exist as views (#99): the outer LazyVStack makes
-                // courses lazy, not the rows inside one, so a course with thousands of items used to
-                // build every row on expansion and on every redraw of the page. The page is a prefix
-                // of the course, so ids and positions never change while more rows are revealed.
-                let page = ActivityRowLayout.page(for: course, visible: visibleRows)
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(page.rows) { row in
-                        activityRow(row)
-                            .uiContentReady(.expandedActivity, enabled: row.id == page.rows.first?.id)
-                    }
-                    if let title = ActivityRowLayout.showMoreTitle(for: page) {
-                        HStack(spacing: 8) {
-                            Button(title, systemImage: "ellipsis.circle") {
-                                visibleRows = ActivityRowLayout.nextVisibleCount(after: visibleRows, total: ActivityRowLayout.rowCount(for: course))
-                            }
-                            .buttonStyle(.link)
-                            .font(.callout)
-                            if let caption = ActivityRowLayout.hiddenCaption(for: page) {
-                                Text(caption).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.top, 2)
-                    }
-                    if let folderURL {
-                        Button(tr("Mostra nel Finder", "Show in Finder"), systemImage: "folder") { Finder.reveal(folderURL) }
-                            .buttonStyle(.link)
-                            .font(.callout)
-                            .padding(.top, 2)
-                    }
-                }
-                .symbolRenderingMode(.hierarchical)
-                .padding(.leading, 56)
-                .padding(.trailing, 14)
-                .padding(.vertical, 12)
-                .transition(.opacity)
-            }
-        }
-        .card(padding: 0)
-        .clipShape(RoundedRectangle(cornerRadius: BeepbarStyle.cardRadius, style: .continuous))
-        .onChange(of: summaryCompletedAt) {
-            visibleRows = ActivityRowLayout.visibleCount(keeping: visibleRows, isExpanded: isExpanded, sameSummary: false)
+        if let name = ActivityPage.fileName(of: row.row.content) {
+            // The row's action: the whole cell is the button, so a click anywhere on the name or
+            // its notes opens the file as the old page's rows did. Plain style keeps the table's look.
+            // `.help` before the hint: both end up as the accessibility help, and the later one wins.
+            Button(action: open) { content }
+                .buttonStyle(.plain)
+                .help(help)
+                .accessibilityHint(ActivityClickAction(filename: name).accessibilityHint)
+        } else {
+            content.help(help)
         }
     }
 
-    /// One row of the page, drawn as the card always drew it: the course failure and failed items
-    /// as plain labels (there is no file to open), files and moved files as clickable rows.
-    @ViewBuilder private func activityRow(_ row: ActivityRow) -> some View {
-        switch row.content {
-        case .courseFailure(let failure):
-            Label {
-                Text(failure).font(.callout)
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Text(title).lineLimit(1)
+                Text(row.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-        case .file(let item):
-            fileRow(id: item.id, name: item.name) {
-                Text(item.name).font(.callout).lineLimit(1)
-            } icon: {
-                Image(systemName: item.kind == .added ? "plus.circle.fill" : "arrow.triangle.2.circlepath.circle.fill")
-                    .foregroundStyle(item.kind == .added ? .green : .blue)
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
-        case .moved(let item):
-            fileRow(id: item.id, name: item.name) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.name).font(.callout).lineLimit(1)
-                    Text(item.explanation(platform: platformName)).font(.caption).foregroundStyle(.secondary)
-                }
-            } icon: {
-                Image(systemName: item.outcome == .moved ? "arrow.right.circle.fill" : "lock.circle.fill")
-                    .foregroundStyle(item.outcome == .moved ? .teal : .purple)
+            if let problem {
+                Text(problem.message).font(.caption).foregroundStyle(.orange).lineLimit(2)
             }
-        case .failed(let item):
-            Label {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.name).font(.callout).lineLimit(1)
-                    Text(item.reason).font(.caption).foregroundStyle(.secondary)
-                }
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var title: String {
+        switch row.row.content {
+        case .courseFailure: tr("Corso non raggiungibile", "Course could not be read")
+        case .file(let item): item.name
+        case .moved(let item): item.name
+        case .failed(let item): item.name
         }
     }
 
-    /// A file that arrived or moved: a click opens it, the context menu also shows it in Finder.
-    /// Failed items aren't rows like this: there is no file to open.
-    private func fileRow<Title: View, Icon: View>(id: String, name: String, @ViewBuilder title: () -> Title, @ViewBuilder icon: () -> Icon) -> some View {
-        ActivityFileRow(action: ActivityClickAction(filename: name), name: name, problem: problems[id], title: title(), icon: icon()) { showInFinder in
-            openItem(id, name, showInFinder)
+    private var detail: String? {
+        switch row.row.content {
+        case .courseFailure(let failure): failure
+        case .file: nil
+        case .moved(let item): item.explanation(platform: platform)
+        case .failed(let item): item.reason
         }
+    }
+
+    private var help: String {
+        guard let name = ActivityPage.fileName(of: row.row.content) else { return detail ?? title }
+        return ActivityClickAction(filename: name).help(for: name)
     }
 }
 
@@ -298,65 +415,6 @@ enum ActivityClickAction: Equatable {
     }
 }
 
-/// One clickable file in an Attività card. On hover it shows what a click will do ("Apri" or
-/// "Mostra nel Finder") at the trailing edge, and the pointer becomes the link hand, so it reads
-/// as clickable without adding text to the list at rest. The hint keeps its space when hidden
-/// (opacity, not removal), so names don't shift while the pointer moves across rows.
-private struct ActivityFileRow<Title: View, Icon: View>: View {
-    let action: ActivityClickAction
-    let name: String
-    let problem: ActivityItemProblem?
-    let title: Title
-    let icon: Icon
-    /// `true` for the context menu's "Mostra nel Finder".
-    let open: (Bool) -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Button { open(false) } label: {
-                HStack(spacing: 8) {
-                    Label { title } icon: { icon }
-                    Spacer(minLength: 8)
-                    Label(action.title, systemImage: action.systemImage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .opacity(isHovered ? 1 : 0)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { isHovered = $0 }
-            .modifier(LinkPointer())
-            .help(action.help(for: name))
-            .accessibilityHint(action.accessibilityHint)
-            .contextMenu {
-                if action == .open { Button(ActivityClickAction.open.title) { open(false) } }
-                Button(ActivityClickAction.showInFinder.title) { open(true) }
-            }
-            if let problem {
-                Text(problem.message)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(.leading, 28)
-            }
-        }
-    }
-}
-
-/// The link pointer on macOS 15 and later; macOS 14 keeps the arrow rather than pushing and
-/// popping `NSCursor`, which leaves the cursor stack unbalanced when a hovered row disappears.
-private struct LinkPointer: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content.pointerStyle(.link)
-        } else {
-            content
-        }
-    }
-}
-
 private extension MovedSyncItem {
     /// Where the file went, or why it stayed. Built at display time so it follows a language switch.
     func explanation(platform: String) -> String {
@@ -366,7 +424,14 @@ private extension MovedSyncItem {
             return tr("Spostato \(place), come su \(platform)", "Moved \(place), as on \(platform)")
         case .keptEdited:
             let location = folder.isEmpty ? tr("nella cartella del corso", "in the course folder") : tr("in “\(folder)”", "in “\(folder)”")
-            return tr("Su \(platform) ora è \(location). L’hai modificato: scegli in Conflitti se spostarlo", "Now \(location) on \(platform). You edited it: choose in Conflicts whether to move it")
+            return tr("Su \(platform) ora è \(location). L’hai modificato: scegli in Attività, sotto Da risolvere, se spostarlo", "Now \(location) on \(platform). You edited it: choose whether to move it under To resolve in Activity")
         }
     }
 }
+
+#if DEBUG
+/// Counts real row construction in hosted regressions; absent from production Release builds.
+@MainActor enum ActivityPageProbes {
+    static var row: ((String) -> Void)?
+}
+#endif

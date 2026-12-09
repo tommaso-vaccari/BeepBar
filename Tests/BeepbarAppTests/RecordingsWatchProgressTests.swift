@@ -1343,6 +1343,18 @@ struct RecordingsWatchProgressTests {
         RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress).row(for: recording)
     }
 
+    /// #384: a lesson the user adds by hand is never news. Its synthetic row has no Recman course
+    /// key, so no seen snapshot can mark it unseen.
+    @Test func aLessonAddedByHandIsNeverNews() async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a", "b"])
+        let before = controller.newCount(for: course)
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        #expect(!controller.isNew(lesson.recording))
+        #expect(controller.newCount(for: course) == before)
+        controller.turnOff()
+    }
+
     /// "Mark all" covers the whole course (#289): the archive's rows and the lessons added by link
     /// and assigned to it, in both directions; the saved summary (menu bar, notifications) keeps
     /// counting the archive only. Guards against a linked lesson left unticked by the course button.

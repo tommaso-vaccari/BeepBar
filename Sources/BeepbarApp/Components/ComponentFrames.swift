@@ -200,10 +200,15 @@ struct ComponentQuickLook<Document: View>: View {
 
 /// .vpop: a player menu remains dark in either app appearance.
 struct ComponentVideoMenu: View {
+    nonisolated static let width: CGFloat = 248 // == ComponentMetrics.videoMenu.width; the menu frame and popover clamp share it
     let heading: String
     let items: [ComponentMenu.Item]
     var body: some View {
-        ComponentMenu(heading: heading, items: items, video: true).frame(width: 248).environment(\.colorScheme, .dark)
+        ComponentMenu(heading: heading, items: items, video: true).frame(width: Self.width)
+            // The player overlays this menu on a bar only 44 pt high, which is the height it is
+            // proposed. Without this the rows were squeezed into it and the title and subtitle drew
+            // over each other (#383): the menu always takes its own height.
+            .fixedSize(horizontal: false, vertical: true).environment(\.colorScheme, .dark)
     }
 }
 

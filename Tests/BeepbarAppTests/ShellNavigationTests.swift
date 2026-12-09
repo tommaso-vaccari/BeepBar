@@ -401,7 +401,7 @@ struct ShellNavigationTests {
         authentication.setNeedsOnboardingForTesting(true)
         let controller = ConfigurationWindowController(savesFrame: false)
         controller.show(authentication)
-        defer { controller.close() }
+        defer { controller.closeForTesting() }
         let onboarding = try #require(controller.currentWindowForTesting)
         #expect(onboarding.title == tr("Benvenuto in BeepBar", "Welcome to BeepBar"))
         #expect(onboarding.titleVisibility == .hidden)

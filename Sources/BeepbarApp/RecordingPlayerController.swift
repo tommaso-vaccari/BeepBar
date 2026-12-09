@@ -421,6 +421,9 @@ enum RecordingPlayerError: Error {
                 view.topAnchor.constraint(equalTo: host.topAnchor), view.bottomAnchor.constraint(equalTo: host.bottomAnchor)])
         }
         if view.responds(to: NSSelectorFromString("setControlsStyle:")) { view.setValue(0, forKey: "controlsStyle") }
+        // Inline, controlsStyle is already none; what AVKit can still draw is the keyboard focus ring
+        // of the player view under our bar (#383). Public NSView API; `presentNativeVideo` restores it.
+        view.focusRingType = .none
         window?.orderOut(nil)
         host.connect(to: self)
         // A view coming back from a fullscreen window keeps its old, scaled layer geometry until
@@ -435,6 +438,7 @@ enum RecordingPlayerError: Error {
         sessionEvent(keepingNativeControls ? .showNativeControls : .enterFullscreen)
         guard let view = playerView, let window else { return }
         view.removeFromSuperview()
+        view.focusRingType = .default
         view.translatesAutoresizingMaskIntoConstraints = true
         view.frame = NSRect(origin: .zero, size: window.contentLayoutRect.size)
         view.autoresizingMask = [.width, .height]

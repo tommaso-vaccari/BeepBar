@@ -283,7 +283,8 @@ private struct ComponentMenuItem: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title)
                     if let subtitle = item.subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(active ? activeInk : video ? .white.opacity(0.6) : BeepbarStyle.Tokens.secondary.color) }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                }.fixedSize(horizontal: false, vertical: true) // a wrapped subtitle grows the row instead of being squeezed over the title
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text(item.shortcut).font(.system(size: ComponentMetrics.menuKey.font)).tracking(0.5)
                     .foregroundStyle(item.disabled ? BeepbarStyle.Tokens.tertiary.color : active ? activeInk : BeepbarStyle.Tokens.secondary.color)
             }.font(.system(size: ComponentMetrics.menuItem.font))

@@ -12,6 +12,42 @@ struct PagesModelTests {
         return CourseSyncCount(courseID: id, courseFolder: "Course \(id)", added: added, updated: updated, items: items, failedItems: failed, courseFailure: failure, movedItems: moved)
     }
 
+    private func sync(at seconds: TimeInterval, _ courses: [CourseSyncCount]) -> SyncCompletionSummary {
+        SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: seconds), added: courses.reduce(0) { $0 + $1.added }, updated: 0, unchanged: 0,
+                              preservedLocal: 0, conflicts: 0, failures: 0, perCourse: courses)
+    }
+
+    /// #384: file news are read by opening their course or Novità, per sync summary.
+    @Test func openingACourseReadsItsFileBadgeUntilANewSync() {
+        let first = sync(at: 1_000, [count(1, added: 2), count(2, added: 1)])
+        var seen = FileNewsSeen()
+        #expect(ShellLiveState.newCounts(summary: first, seen: seen) == [1: 2, 2: 1])
+        seen.openCourse(1, summary: SyncSummaryIdentity(first))
+        #expect(ShellLiveState.newCounts(summary: first, seen: seen)[1] ?? 0 == 0)
+        #expect(ShellLiveState.newCounts(summary: first, seen: seen)[2] == 1, "other courses keep their badge")
+        let second = sync(at: 2_000, [count(1, added: 3)])
+        #expect(ShellLiveState.newCounts(summary: second, seen: seen)[1] == 3, "a new sync shows the badge again")
+        #expect(ShellLiveState.newCounts(summary: nil, seen: seen).isEmpty)
+        // A sync running has no summary: marks survive it, and the same summary coming back
+        // (cancelled sync) keeps them; another identity (account/site, new sync) never inherits.
+        let before = seen
+        seen.openCourse(2, summary: nil)
+        #expect(seen == before, "no summary, nothing to mark and nothing reset")
+        #expect(ShellLiveState.newCounts(summary: first, seen: seen)[1] ?? 0 == 0, "the same summary coming back keeps its marks")
+        #expect(ShellLiveState.newCounts(summary: second, seen: seen)[1] == 3, "another summary still shows its badge")
+    }
+
+    @Test func openingNewsReadsTheFileCountButNotTheSummaryAfter() {
+        let first = sync(at: 1_000, [count(1, added: 2)])
+        var seen = FileNewsSeen()
+        let before = ShellLiveState.newsCount(summary: first, seen: seen)
+        #expect(before > 0)
+        seen.openNews(summary: SyncSummaryIdentity(first))
+        #expect(ShellLiveState.newsCount(summary: first, seen: seen) == 0)
+        #expect(ShellLiveState.newsCount(summary: sync(at: 2_000, [count(1, added: 1)]), seen: seen) > 0)
+        #expect(!seen.seesNews(for: nil))
+    }
+
     private let failedItem = FailedSyncItem(id: "f", name: "bad.pdf", reason: "x")
     private let movedItem = MovedSyncItem(id: "m", name: "m.pdf", folder: "Sub", outcome: .moved)
     private let keptItem = MovedSyncItem(id: "k", name: "k.pdf", folder: "Sub", outcome: .keptEdited)

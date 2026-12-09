@@ -351,12 +351,19 @@ final class RecordingPlayerWindow: NSWindow {
         }
     }
 
+    /// Plain Esc while full screen. Static so a test can decide it without entering a real Space
+    /// (setting `.fullScreen` on an ordinary window throws). Esc never depends on the chrome being
+    /// visible: it is the way out when the overlay's buttons are hidden or unresponsive (#382).
+    nonisolated static func isFullScreenEscape(_ event: NSEvent, fullScreen: Bool) -> Bool {
+        event.type == .keyDown && event.keyCode == 53 && fullScreen
+            && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
+    }
+
     /// Takes the event if it is one of the player's keys, running its shortcut through a hop.
     private nonisolated func takeShortcut(_ event: NSEvent) -> Bool {
         // Esc leaves full screen, as in every macOS video player. Plain Esc only, and only while
         // full screen: in the inline player Esc keeps its normal meaning (closing a menu).
-        if event.type == .keyDown, event.keyCode == 53, styleMask.contains(.fullScreen),
-           event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty, let handler = shortcutHandler {
+        if Self.isFullScreenEscape(event, fullScreen: styleMask.contains(.fullScreen)), let handler = shortcutHandler {
             if !event.isARepeat { Task { @MainActor in handler(.toggleFullScreen) } }
             return true
         }

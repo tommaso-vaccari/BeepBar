@@ -12,8 +12,18 @@ import BeepbarCore
 
     /// New files per course from the last sync: the blue badge of a course row.
     static func newCounts(_ authentication: WeBeepAuthenticationController) -> [Int64: Int] {
-        guard let summary = authentication.lastSyncSummary else { return [:] }
-        return Dictionary(summary.perCourse.map { ($0.courseID, $0.added) }, uniquingKeysWith: +)
+        newCounts(summary: authentication.lastSyncSummary, seen: authentication.fileNewsSeen)
+    }
+    /// Courses the student already opened since this summary show no badge (#384).
+    nonisolated static func newCounts(summary: SyncCompletionSummary?, seen: FileNewsSeen) -> [Int64: Int] {
+        guard let summary else { return [:] }
+        let opened = seen.seenCourses(for: SyncSummaryIdentity(summary))
+        return Dictionary(summary.perCourse.filter { !opened.contains($0.courseID) }.map { ($0.courseID, $0.added) }, uniquingKeysWith: +)
+    }
+    /// The What's New row's file-change count: 0 once Novità was opened for this summary.
+    nonisolated static func newsCount(summary: SyncCompletionSummary?, seen: FileNewsSeen) -> Int {
+        guard let summary, !seen.seesNews(for: SyncSummaryIdentity(summary)) else { return 0 }
+        return ActivityTableModel.changeCount(summary)
     }
 
     typealias Groups = (synced: [ShellCourseLink], unsynced: [ShellCourseLink])
@@ -22,6 +32,7 @@ import BeepbarCore
         let enabled: Set<Int64>
         let summary: SyncSummaryIdentity?
         let colors: Int
+        let seen: Set<Int64>
         let site: String
         let account: Int?
     }
@@ -29,6 +40,7 @@ import BeepbarCore
     static func groupInputs(_ authentication: WeBeepAuthenticationController) -> GroupInputs {
         .init(courses: authentication.courses, enabled: authentication.enabledCourseIDs,
             summary: authentication.lastSyncSummary.map(SyncSummaryIdentity.init), colors: authentication.courseColorRevision,
+            seen: authentication.fileNewsSeen.seenCourses(for: authentication.lastSyncSummaryIdentity),
             site: authentication.selectedSite.id, account: authentication.recordingsOwnerUserID)
     }
     static func groups(_ authentication: WeBeepAuthenticationController, query: String = "") -> Groups {
@@ -263,7 +275,7 @@ struct ShellSidebar: View {
             let visible = authentication.enabledCourseIDs.intersection(authentication.courses.map(\.id))
             return .init(plain: recordings.watchlistCount(visibleCourseIDs: visible))
         case .news:
-            return .init(plain: ActivityTableModel.changeCount(authentication.lastSyncSummary),
+            return .init(plain: ShellLiveState.newsCount(summary: authentication.lastSyncSummary, seen: authentication.fileNewsSeen),
                          warning: ShellLiveState.pendingChoices(authentication))
         default: return .init()
         }

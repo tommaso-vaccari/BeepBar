@@ -113,20 +113,14 @@ struct BeepbarApp: App {
         ConfigurationWindowController.shared.show(authentication)
     }
 
-    /// Whether a Dock/Finder reopen must open the main window: unfinished setup always (even after
-    /// its window was closed and disposed), otherwise whenever no window is visible. BeepBar is a
-    /// menu-bar app, so a reopen with every window closed (or minimized) would otherwise do nothing.
-    nonisolated static func reopenShowsMainWindow(hasVisibleWindows: Bool, needsOnboarding: Bool) -> Bool {
-        needsOnboarding || !hasVisibleWindows
-    }
-
-    /// Reopening from the Dock/Finder opens the main window when none is visible. Read the live
-    /// onboarding gate only after the AppKit-to-main-actor hop. Returning `false` stops AppKit's
-    /// default handling, which would open nothing useful for this window-less app.
+    /// Reopening from the Dock/Finder always brings the main window to the front: `show`
+    /// deminiaturizes a minimized window and also covers a hidden or other-Space window, or
+    /// Settings/the player being the only visible window. Read the live onboarding gate only after
+    /// the AppKit-to-main-actor hop. Returning `false` stops AppKit's default handling, which would
+    /// open nothing useful for this window-less app.
     nonisolated func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         Task { @MainActor [weak self] in
-            guard let self, !PreviewMode.isActive,
-                  Self.reopenShowsMainWindow(hasVisibleWindows: flag, needsOnboarding: self.authentication.needsOnboarding) else { return }
+            guard let self, !PreviewMode.isActive else { return }
             ConfigurationWindowController.shared.show(self.authentication)
         }
         return false
@@ -402,6 +396,9 @@ final class StatusItemController: NSObject {
 #if DEBUG
     /// Observes the real lifecycle in isolated tests without searching other app windows.
     var currentWindowForTesting: NSWindow? { window }
+    /// Test teardown: really closes the window. `close()` is the user's ⌘W, which minimizes the
+    /// main window (`windowShouldClose`), so using it for cleanup leaked the window across tests.
+    func closeForTesting() { window?.close() }
 #endif
 
     /// Whether the window is on screen, for the menus' context.
@@ -565,6 +562,7 @@ final class StatusItemController: NSObject {
         // The title bar is drawn in the content (`ShellTitleBar`): no native title, no toolbar.
         window.titleVisibility = .hidden
         window.customTitleBar = true
+        window.closeMinimizes = true
         window.setContentSize(Self.defaultContentSize)
         // With `.fullSizeContentView` content and frame are the same size, title bar included.
         window.contentMinSize = Self.contentMinSize
@@ -648,6 +646,27 @@ final class StatusItemController: NSObject {
         }
     }
 
+    /// The main shell window's close button and ⌘W minimize it to the Dock instead of closing, so the
+    /// app keeps its Dock icon and `windowWillClose` (rebuild, `AppWindowActivation.closed`) does not
+    /// run. Onboarding keeps closing as before. Terminate (`NSApp.terminate`, Dock Quit, Sparkle) does
+    /// not ask windows `windowShouldClose`, so quitting is unaffected. Nonisolated and state-free for
+    /// the same reason as `windowWillClose`: the answer must be synchronous, so it reads only the
+    /// window's own flag, and the minimize is deferred to the main-actor hop.
+    nonisolated static func closeLeavesFullScreen(styleMask: NSWindow.StyleMask) -> Bool {
+        styleMask.contains(.fullScreen)
+    }
+
+    nonisolated func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let window = sender as? ConfigurationWindow, window.closeMinimizes else { return true }
+        // AppKit won't minimize a full-screen window, so X/⌘W leave full screen instead.
+        let leavesFullScreen = Self.closeLeavesFullScreen(styleMask: window.styleMask)
+        nonisolated(unsafe) let target = window
+        Task { @MainActor in
+            if leavesFullScreen { target.toggleFullScreen(nil) } else { target.miniaturize(nil) }
+        }
+        return false
+    }
+
     /// `nonisolated`, hop only: see `windowWillClose`.
     nonisolated func windowDidBecomeKey(_ notification: Notification) {
         Task { @MainActor [weak self] in
@@ -677,6 +696,9 @@ final class ConfigurationWindow: NSWindow {
     /// Set by the shell window: its title bar is drawn in the content (`ShellTitleBar`), so the
     /// traffic lights move to the mockup's position (`placeTrafficLights`).
     var customTitleBar = false
+    /// Set by the shell window only (not onboarding): the close button minimizes it, see
+    /// `ConfigurationWindowController.windowShouldClose`. Read from a nonisolated delegate callback.
+    nonisolated(unsafe) var closeMinimizes = false
 
     /// AppKit lays the title bar out again on every resize, full screen change and activation, so
     /// the lights are put back after each layout pass. Only window chrome is touched here, never

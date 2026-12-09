@@ -86,6 +86,10 @@ struct BeepbarShellView: View {
             .environment(\.shellSearchQuery, $router.searchQuery)
             .modifier(ComponentMaterialsOverlayHost(scope: .window))
             .environment(\.openLecture, openLecture)
+            // Opening a course or Novità reads the last sync's file news (#384); a newer sync
+            // while that page stays open is read as well, so its badge never shows beside it.
+            .onChange(of: shownPage, initial: true) { _, next in authentication.markFileNewsSeen(opening: next) }
+            .onChange(of: authentication.lastSyncSummaryIdentity) { authentication.markFileNewsSeen(opening: shownPage) }
             .onChange(of: shownPage) { previous, next in
                 if case .lecture = previous, case .lecture = next { return }
                 if case .lecture(let route) = previous { recordings.leaveInlineLecture(route) }

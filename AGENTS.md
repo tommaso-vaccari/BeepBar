@@ -2,7 +2,7 @@
 
 Read the local, ignored `AGENTS.override.md` if present. Start from current `dev` and check for overlapping work. Open the relevant GitHub issue when one exists. Keep decisions and handoff status in the issue or PR, with a link between them. The PR records the change, how it was verified and any material limits.
 
-Use a descriptive branch and target `dev` explicitly. A dependent PR can target its predecessor until it merges. Close issues the merged PR fully resolves. Commit, push, open or merge a PR, install a beta, or release only with the user's authorization. Use short English commit messages and PR descriptions.
+Use a descriptive branch and target `dev` explicitly. A dependent PR can target its predecessor until it merges. Close issues the merged PR fully resolves. Commit, push, open or merge a PR, install a beta, or release only with the user's authorization. Use short English commit messages and PR descriptions. An agent may sign its commits with a `Co-Authored-By` trailer (and PR descriptions with its session link when the harness provides one); use the exact trailer given in `AGENTS.override.md` or by the harness.
 
 ## Verification
 

@@ -273,6 +273,53 @@ struct RecordingPlayerMVPTests {
         #expect(abs(time(controller) - seconds) <= 1.01, "landed at \(time(controller))", sourceLocation: sourceLocation)
     }
 
+    @Test func inlineFullscreenShortcutKeepsThePlayerAndUsesTheShell() async throws {
+        let recorder = Recorder()
+        let controller = makeController(recorder: recorder)
+        controller.prefersInlinePlayback = true
+        try await playReady(controller)
+        try await park(controller, at: 20)
+        let player = try #require(controller.player)
+        var shellToggles = 0
+        controller.toggleInlineFullscreen = { shellToggles += 1 }
+
+        controller.performShortcut(.toggleFullScreen)
+        controller.performShortcut(.toggleFullScreen)
+
+        #expect(shellToggles == 2)
+        #expect(recorder.fullScreenToggles == 0)
+        #expect(controller.player === player)
+        #expect(abs(time(controller) - 20) <= 1.01)
+        controller.close()
+    }
+
+    @Test func fullscreenHostRoutesFAndEscapeButRespectsOpenMenus() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = LectureInlineHost(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        host.addSubview(NSView(frame: host.bounds))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let events = LectureInlineEvents()
+        events.host = host
+        events.isLectureFullscreen = true
+        var toggles = 0
+        events.shortcut = { if $0 == .toggleFullScreen { toggles += 1 } }
+        events.fullscreenToggle = { toggles += 1 }
+        func key(_ text: String, code: UInt16) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                             windowNumber: window.windowNumber, context: nil, characters: text,
+                             charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+        }
+        #expect(events.handle(key("f", code: 3)) == nil)
+        #expect(events.handle(key("\u{1b}", code: 53)) == nil)
+        await Self.drainHops()
+        #expect(toggles == 2)
+        events.controlsOpen = true
+        #expect(events.handle(key("\u{1b}", code: 53)) != nil)
+    }
+
     // MARK: Speed and pitch
 
     /// Every item uses the spoken-word pitch algorithm, explicitly. Guards against relying on a

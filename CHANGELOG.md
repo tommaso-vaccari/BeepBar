@@ -37,6 +37,7 @@
 
 ### Fixed
 
+- Lecture full screen stays in the main window, and the timeline no longer shifts as playback loads.
 - Lecture player: the audio menu opens in the right place, a loading indicator shows while a lecture starts, and the controls work in full screen.
 - A file badge you have seen disappears when you open its course or What’s New, and comes back only after a new sync.
 

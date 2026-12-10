@@ -223,10 +223,11 @@ struct ComponentScrubber: View {
 
 /// .vctl: the player glass bar. Contents are supplied by the player slice, not this library.
 struct ComponentPlayerBar<Content: View>: View {
+    var height: CGFloat = ComponentMetrics.player.height
     @ViewBuilder var content: Content
     var body: some View {
         HStack(spacing: ComponentMetrics.player.gap) { content }
-            .padding(.horizontal, ComponentMetrics.player.horizontal).frame(height: ComponentMetrics.player.height)
+            .padding(.horizontal, ComponentMetrics.player.horizontal).frame(height: height)
             .environment(\.componentVideoControls, true).environment(\.colorScheme, .dark).componentGlass(ComponentMetrics.player.radius, tint: ComponentTokens.videoBar)
     }
 }

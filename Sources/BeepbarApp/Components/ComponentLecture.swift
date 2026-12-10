@@ -60,7 +60,10 @@ struct ComponentLectureLoading: View {
 struct ComponentPlayerTime: View {
     let text: String
     var body: some View {
-        Text(text).font(BeepbarStyle.font(LectureMetrics.meta)).monospacedDigit()
+        ZStack(alignment: .trailing) {
+            Text("0:00:00").hidden().accessibilityHidden(true)
+            Text(text)
+        }.font(BeepbarStyle.font(LectureMetrics.meta)).monospacedDigit()
             .foregroundStyle(LectureMetrics.timeInk.color)
             .padding(.horizontal, LectureMetrics.timePadding).fixedSize()
     }

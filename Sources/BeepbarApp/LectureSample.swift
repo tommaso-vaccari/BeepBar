@@ -122,7 +122,9 @@ struct LectureSampleView: View {
                         mark: { mark(model.recording) }, toggleWatchlist: { bookmarked.toggle() }, open: { _ in },
                         video: EmptyView(), overlaysNativeVideo: true,
                         menuVisibility: { [weak overlay] in overlay?.menuOpen = $0; overlay?.chrome.menuOpen = $0 },
-                        nativeControls: { localPlayer.showNativeFullscreenControls() }, visibility: overlay.chrome))
+                        nativeControls: { localPlayer.showNativeFullscreenControls() }, visibility: overlay.chrome,
+                        exit: { localPlayer.performShortcut(.toggleFullScreen) },
+                        reportZones: { [weak overlay] in overlay?.controlFrames = $0 }))
                     return overlay
                 }
                 localPlayer.play(URL(fileURLWithPath: String(argument.dropFirst("--lecture-video=".count))),

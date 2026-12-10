@@ -24,6 +24,9 @@ struct BeepbarShellView: View {
     /// The window's subtitle as a hosted page set it (`WindowSubtitleReader`), for the title bar.
     @State private var windowSubtitle = ""
     @State private var searchFocused = false
+    @State private var lectureFullscreen = false
+    @State private var lectureFullscreenWindow: NSWindow?
+    @State private var lectureFullscreenTransition = false
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -42,6 +45,20 @@ struct BeepbarShellView: View {
             .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
             .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language))
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                lectureFullscreen = false
+                lectureFullscreenWindow = nil
+                lectureFullscreenTransition = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                lectureFullscreenTransition = false
+                if !lectureFullscreen { window.toggleFullScreen(nil) }
+            }
+            .onChange(of: authentication.needsOnboarding) { _, needsOnboarding in
+                if needsOnboarding { leaveLectureFullscreen() }
+            }
     }
 
     @ViewBuilder private var page: some View {
@@ -145,6 +162,20 @@ struct BeepbarShellView: View {
             }
             .onChange(of: authentication.courseMaterialsIdentity) { router.syncingCourseID = nil }
             .modifier(DropdownHost())
+            .overlay {
+                if lectureFullscreen, let window = lectureFullscreenWindow, case .lecture(let route) = shownPage {
+                    ShellLectureFullscreen(recordings: recordings, route: route, window: window,
+                        open: { openLecture($0, route.courseID) }, toggle: toggleLectureFullscreen,
+                        exit: { if let window = lectureFullscreenWindow { toggleLectureFullscreen(window) } })
+                        .ignoresSafeArea()
+                }
+            }
+            .onChange(of: shownPage) { _, page in
+                guard lectureFullscreen, case .lecture = page else {
+                    leaveLectureFullscreen()
+                    return
+                }
+            }
         }
     }
 
@@ -257,10 +288,41 @@ struct BeepbarShellView: View {
         LectureMaterialsHost(authentication: authentication, route: route) { showsMaterials, source in
             LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
                           open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
-                          video: { LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id, onWindowClose: { recordings.leaveInlineLecture(route) }) },
+                          video: {
+                              if !lectureFullscreen {
+                                  LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id,
+                                      onWindowClose: { recordings.leaveInlineLecture(route) }, toggleFullscreen: toggleLectureFullscreen)
+                              }
+                          },
                           materials: { if let source { CourseMaterialsContent(source: source, router: router, embedded: true).id(source.identity) } },
                           showsMaterials: showsMaterials)
                 .task(id: "\(route.hashValue)-\(recordings.access == .ready)") { recordings.ensureLectureScope(route) }
+        }
+    }
+
+    private func toggleLectureFullscreen(_ window: NSWindow) {
+        guard !lectureFullscreenTransition else { return }
+        if lectureFullscreen {
+            if window.styleMask.contains(.fullScreen) {
+                lectureFullscreenTransition = true
+                window.toggleFullScreen(nil)
+            }
+        } else {
+            lectureFullscreenWindow = window
+            lectureFullscreen = true
+            if !window.styleMask.contains(.fullScreen) {
+                lectureFullscreenTransition = true
+                window.toggleFullScreen(nil)
+            }
+        }
+    }
+
+    private func leaveLectureFullscreen() {
+        guard lectureFullscreen, let window = lectureFullscreenWindow else { return }
+        lectureFullscreen = false
+        if !lectureFullscreenTransition, window.styleMask.contains(.fullScreen) {
+            lectureFullscreenTransition = true
+            window.toggleFullScreen(nil)
         }
     }
 

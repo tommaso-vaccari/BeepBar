@@ -430,6 +430,79 @@ extension EnvironmentValues {
 
 /// The observation owner follows the fullscreen overlay's visible lifetime. Values continue
 /// to come from the committed progress reader; no playback callback is reassigned.
+struct ShellLectureFullscreen: View {
+    @ObservedObject var recordings: RecordingsController
+    let route: LectureRoute
+    let window: NSWindow
+    let open: (RecmanRecording) -> Void
+    let toggle: @MainActor @Sendable (NSWindow) -> Void
+    let exit: @MainActor @Sendable () -> Void
+
+    var body: some View {
+        ShellLectureFullscreenContent(recordings: recordings, route: route, window: window, open: open, toggle: toggle, exit: exit)
+            .id(LecturePageIdentity(recording: RecordingsStudyState.identity(route.recording),
+                                    player: recordings.lecturePlayer.map { ObjectIdentifier($0) }))
+    }
+}
+
+private struct ShellLectureFullscreenContent: View {
+    @ObservedObject var recordings: RecordingsController
+    let route: LectureRoute
+    let window: NSWindow
+    let open: (RecmanRecording) -> Void
+    let toggle: @MainActor @Sendable (NSWindow) -> Void
+    let exit: @MainActor @Sendable () -> Void
+    @State private var presentation: LecturePlayerPresentation
+    @State private var controlFrames: [CGRect] = []
+    @State private var visibility = LectureChromeVisibility()
+    @State private var visible = false
+
+    init(recordings: RecordingsController, route: LectureRoute, window: NSWindow, open: @escaping (RecmanRecording) -> Void,
+         toggle: @escaping @MainActor @Sendable (NSWindow) -> Void, exit: @escaping @MainActor @Sendable () -> Void) {
+        self.recordings = recordings
+        self.route = route
+        self.window = window
+        self.open = open
+        self.toggle = toggle
+        self.exit = exit
+        _presentation = State(initialValue: LecturePlayerPresentation(controller: recordings.lecturePlayer, recordingID: route.recording.id))
+    }
+
+    var body: some View {
+        let model = recordings.lectureModel(for: route)
+        WatchProgressReader(recordings: recordings) { values in
+            let progress = values.row(for: model.recording)
+            LectureFullscreen(model: model, presentation: presentation, progress: progress,
+                inWatchlist: LectureWatchlistPolicy.contains(model.recording, study: recordings.study, manual: recordings.manualLessons),
+                canEditWatchlist: LectureControlPolicy.canEditWatchlist(
+                    canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson), progress: progress),
+                mark: { recordings.setDone(model.recording, !progress.isOn) },
+                toggleWatchlist: { recordings.toggleWatchlist(model.recording, courseName: model.courseName) },
+                open: open,
+                video: LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id,
+                    onWindowClose: { recordings.leaveInlineLecture(route) }, toggleFullscreen: toggle, isLectureFullscreen: true,
+                    fullscreenControlFrames: controlFrames, fullscreenActivity: { visibility.poke() }),
+                menuVisibility: { visibility.menuOpen = $0 }, visibility: visibility, exit: exit,
+                reportZones: { controlFrames = $0 })
+        }
+        .onAppear {
+            visible = true
+            presentation.start()
+            visibility.canHide = { presentation.snapshot.state == .playing }
+            visibility.pointerOverControls = {
+                guard let content = window.contentView else { return false }
+                let point = content.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                let topPoint = CGPoint(x: point.x, y: content.bounds.height - point.y)
+                return controlFrames.contains { $0.contains(topPoint) }
+            }
+            visibility.poke()
+        }
+        .onDisappear { visible = false; presentation.stop(); visibility.stop() }
+        .onChange(of: presentation.snapshot.state) { _, _ in visibility.poke() }
+        .onReceive(recordings.objectWillChange) { _ in Task { @MainActor in if visible { presentation.start() } } }
+    }
+}
+
 private struct LectureNativeFullscreen: View {
     @ObservedObject var recordings: RecordingsController
     let model: LectureModel

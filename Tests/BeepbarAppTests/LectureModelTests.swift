@@ -232,6 +232,38 @@ struct LectureModelTests {
 /// Exercises rendered buttons, rather than only testing the data catalog. An omitted control
 /// or a decorative button whose action is removed fails this test before any player is needed.
 @MainActor @Suite(.serialized) struct LecturePlayerRenderedTests {
+    @Test func fullscreenExitRespondsToWindowMouseEvents() async throws {
+        let model = LectureSample.model
+        let presentation = LecturePlayerPresentation(controller: nil, recordingID: model.recording.id,
+            sample: .init(state: .paused, position: 10, duration: 100))
+        let progress = RecordingsWatchProgressModel()
+        let row = RecordingsPresentation.WatchValues(progress, canEdit: true).row(for: model.recording)
+        var exits = 0
+        let root = LectureFullscreen(model: model, presentation: presentation, progress: row,
+            inWatchlist: false, canEditWatchlist: true, mark: {}, toggleWatchlist: {}, open: { _ in },
+            video: LectureInlineVideo(player: nil, recordingID: model.recording.id, isLectureFullscreen: true),
+            exit: { exits += 1 })
+        let host = NSHostingView(rootView: root)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 800),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        AssistiveClient.acquire()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close(); AssistiveClient.release() }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        let point = NSPoint(x: 80, y: 800 - 28)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(exits == 1)
+    }
+
     @Test func renderedTransportButtonsDispatchActions() async throws {
         let presentation = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
             sample: .init(state: .paused, position: 10, duration: 100))
@@ -491,7 +523,7 @@ extension LectureRoutingTests {
 }
 
 /// Inline lecture player chrome (#383): popover placement, audio rows and the loading surface.
-@MainActor struct LectureInlineChromeTests {
+@MainActor @Suite(.serialized) struct LectureInlineChromeTests {
     private func elements(_ element: Any, depth: Int = 0) -> [AnyObject] {
         guard depth < 40 else { return [] }
         let object = element as AnyObject
@@ -518,6 +550,46 @@ extension LectureRoutingTests {
         }
         return found
     }
+
+    #if DEBUG
+    @Test(arguments: [CGFloat(316), CGFloat(640)]) func scrubberFrameStaysStableAsPlaybackLoads(width: CGFloat) async throws {
+        let loading = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
+            sample: .init(state: .loading))
+        let loaded = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
+            sample: .init(state: .paused, position: 100, duration: 7200, audio: .off(preferred: .levelled)))
+        let host = NSHostingView(rootView: LecturePlayerChrome(presentation: loading, hueIndex: 1).frame(width: width))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        AssistiveClient.acquire()
+        window.orderFront(nil)
+        defer { window.close(); AssistiveClient.release() }
+
+        func frame() async throws -> CGRect {
+            for _ in 0..<50 {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+                if let scrubber = elements(window).first(where: { $0.accessibilityIdentifier?() == "lecture-scrubber" }),
+                   let frame = scrubber.accessibilityFrame?(), frame.width > 0 { return frame }
+            }
+            throw CocoaError(.coderValueNotFound)
+        }
+        let before = try await frame()
+        host.rootView = LecturePlayerChrome(presentation: loaded, hueIndex: 1).frame(width: width)
+        let after = try await frame()
+        #expect(abs(before.minX - after.minX) < 1)
+        #expect(abs(before.width - after.width) < 1)
+        #expect(after.width >= 60)
+        let contentFrame = window.convertToScreen(host.convert(host.bounds, to: nil))
+        for id in ["lecture-transport-playPause", "lecture-transport-backward", "lecture-transport-forward",
+                   "lecture-speed", "lecture-audio", "lecture-fullscreen"] {
+            let control = try #require(elements(window).first { $0.accessibilityIdentifier?() == id })
+            let bounds = try #require(control.accessibilityFrame?())
+            #expect(bounds.minX >= contentFrame.minX - 1 && bounds.maxX <= contentFrame.maxX + 1, "clipped \(id): \(bounds)")
+        }
+    }
+    #endif
 
     /// Inline the popover is centred over its chip and kept inside the bar; the old code left it at
     /// the far left whatever chip opened it. Fullscreen keeps its original centring.

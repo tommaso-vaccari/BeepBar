@@ -194,6 +194,7 @@ struct LecturePlayerChrome: View {
     @State private var menu: MenuKind?
     /// Where each menu-opening control sits in the bar, so the fullscreen popover can stand over it.
     @State private var chipFrames: [String: CGRect] = [:]
+    @State private var compactInline = false
     private static let space = "lecture-chrome"
     @FocusState private var focusedControl: String?
     private enum MenuKind: String, Equatable { case speed, audio, zoom, keys }
@@ -222,7 +223,13 @@ struct LecturePlayerChrome: View {
     var body: some View {
         Group {
             if fullscreen { ComponentFullscreenPlayerBar { controls } }
-            else { ComponentPlayerBar { controls } }
+            else { ComponentPlayerBar(height: compactInline ? 88 : ComponentMetrics.player.height) { controls } }
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onAppear { compactInline = proxy.size.width < 500 }
+                    .onChange(of: proxy.size.width) { _, width in compactInline = width < 500 }
+            }
         }
         .coordinateSpace(name: Self.space)
         .onPreferenceChange(ChipFramesKey.self) { chipFrames = $0 }
@@ -249,7 +256,7 @@ struct LecturePlayerChrome: View {
     /// `.vpop`: the popover stands above the bar and over the chip that opened it. Inline the bar is
     /// 44 pt high; fullscreen it is 52 pt, centred and wider (#335 bug 16, #383).
     @ViewBuilder private func menuView(_ kind: MenuKind, barWidth: CGFloat) -> some View {
-        let bar = fullscreen ? LectureMetrics.fullscreenHeight : ComponentMetrics.player.height
+        let bar = fullscreen ? LectureMetrics.fullscreenHeight : compactInline ? 88 : ComponentMetrics.player.height
         let gap = fullscreen ? 8 : LectureMetrics.gap
         ComponentVideoMenu(heading: heading(kind), items: items(kind))
             .modifier(MenuEntrance(anchor: UnitPoint(x: 0.5, y: 1), scale: 0.94, dy: 6))
@@ -282,29 +289,66 @@ struct LecturePlayerChrome: View {
 
     private var controls: some View {
         let value = presentation.snapshot
-        return HStack(spacing: ComponentMetrics.player.gap) {
+        return Group {
+            if compactInline && !fullscreen {
+                VStack(spacing: 0) {
+                    HStack(spacing: ComponentMetrics.player.gap) { timeline(value) }
+                    HStack(spacing: ComponentMetrics.player.gap) { transport(value); Spacer(minLength: 0); options(value) }
+                }
+            } else {
+                HStack(spacing: ComponentMetrics.player.gap) { transport(value); timeline(value); options(value) }
+            }
+        }
+    }
+
+    @ViewBuilder private func transport(_ value: LecturePlayerPresentation.Snapshot) -> some View {
             ForEach(LectureTransportControl.allCases) { transport in
                 control(transport.symbol(playing: value.state == .playing), transport.label(playing: value.state == .playing), transport.action,
                         swaps: transport == .playPause, rotation: transport == .backward ? -30 : transport == .forward ? 30 : 0)
                     .accessibilityIdentifier("lecture-transport-\(transport.rawValue)")
                     .focused($focusedControl, equals: transport.rawValue)
             }
+    }
+
+    @ViewBuilder private func timeline(_ value: LecturePlayerPresentation.Snapshot) -> some View {
             ComponentPlayerTime(text: LectureModel.clock(value.position))
             ComponentScrubber(fraction: Binding(get: {
                 guard let duration = value.duration, let position = value.position else { return 0 }
                 return min(1, max(0, position / duration))
             }, set: { presentation.perform(.shortcut(.jump($0))) }), hueIndex: hueIndex)
                 .disabled(value.duration == nil || !LectureControlPolicy.enabled(.shortcut(.jump(0)), state: value.state))
+                .accessibilityIdentifier("lecture-scrubber")
             ComponentPlayerTime(text: LectureModel.clock(value.duration))
+    }
+
+    @ViewBuilder private func options(_ value: LecturePlayerPresentation.Snapshot) -> some View {
             ComponentVideoChip(title: RecordingPlayerPolicy.speedLabel(value.speed), ticks: true) { toggle(.speed) }
+                .accessibilityIdentifier("lecture-speed")
                 .disabled(!LectureControlPolicy.enabled(.speed(value.speed), state: value.state))
                 .focused($focusedControl, equals: "speed")
                 .reportChip("speed")
-            if let audio = RecordingPlayerPolicy.audioSelector(value.audio) {
-                ComponentVideoChip(title: audio.segments[audio.selected].label, symbol: "waveform", ticks: true) { toggle(.audio) }
-                    .help(audio.segments[audio.selected].toolTip)
-                    .focused($focusedControl, equals: "audio")
-                    .reportChip("audio")
+            ZStack {
+                if compactInline && !fullscreen {
+                    IconButton(systemImage: "waveform", label: RecordingPlayerPolicy.audioFeatureName()) { toggle(.audio) }
+                        .accessibilityIdentifier("lecture-audio")
+                        .opacity(value.audio == nil ? 0 : 1)
+                        .disabled(value.audio == nil)
+                        .accessibilityHidden(value.audio == nil)
+                        .help(RecordingPlayerPolicy.audioSelector(value.audio).map { $0.segments[$0.selected].toolTip } ?? "")
+                        .focused($focusedControl, equals: "audio")
+                        .reportChip("audio")
+                } else {
+                    ComponentVideoChip(title: tr("Spento", "Off"), symbol: "waveform").hidden().accessibilityHidden(true)
+                    ComponentVideoChip(title: AudioEnhancementKind.levelled.displayName, symbol: "waveform").hidden().accessibilityHidden(true)
+                    ComponentVideoChip(title: AudioEnhancementKind.isolated.displayName, symbol: "waveform").hidden().accessibilityHidden(true)
+                    if let audio = RecordingPlayerPolicy.audioSelector(value.audio) {
+                    ComponentVideoChip(title: audio.segments[audio.selected].label, symbol: "waveform", ticks: true) { toggle(.audio) }
+                        .accessibilityIdentifier("lecture-audio")
+                        .help(audio.segments[audio.selected].toolTip)
+                        .focused($focusedControl, equals: "audio")
+                        .reportChip("audio")
+                    }
+                }
             }
             if fullscreen {
                 IconButton(systemImage: "plus.magnifyingglass", label: tr("Zoom (⌘+ ⌘−)", "Zoom (⌘+ ⌘−)")) { toggle(.zoom) }
@@ -318,8 +362,8 @@ struct LecturePlayerChrome: View {
             } else {
                 control("pip", tr("Apri il player e i controlli nativi", "Open player and native controls"), .nativeControls)
                 control("arrow.up.left.and.arrow.down.right", tr("Schermo intero (F)", "Full screen (F)"), .shortcut(.toggleFullScreen))
+                    .accessibilityIdentifier("lecture-fullscreen")
             }
-        }
     }
 
     private func control(_ symbol: String, _ label: String, _ action: LecturePlayerAction, swaps: Bool = false, rotation: Double = 0) -> some View {
@@ -374,13 +418,27 @@ struct LectureInlineVideo: NSViewRepresentable {
     let player: RecordingPlayerController?
     let recordingID: String
     var onWindowClose: @MainActor @Sendable () -> Void = {}
+    var toggleFullscreen: (@MainActor (NSWindow) -> Void)? = nil
+    var isLectureFullscreen = false
+    var fullscreenControlFrames: [CGRect] = []
+    var fullscreenActivity: (@MainActor () -> Void)? = nil
 
     func makeNSView(context: Context) -> LectureInlineHost { LectureInlineHost() }
     func updateNSView(_ host: LectureInlineHost, context: Context) {
         host.onWindowClose = onWindowClose
+        host.isLectureFullscreen = isLectureFullscreen
+        host.fullscreenControlFrames = fullscreenControlFrames
+        host.fullscreenActivity = fullscreenActivity
+        if isLectureFullscreen, let toggleFullscreen { host.setFullscreenToggle(toggleFullscreen) }
         host.observeWindowClose()
         guard let player, player.recordingID == recordingID || !player.isOpen else { return }
         player.inlineHost = host
+        if let toggleFullscreen {
+            player.toggleInlineFullscreen = { [weak host] in
+                guard let window = host?.window else { return }
+                toggleFullscreen(window)
+            }
+        }
         player.attachInlineVideo()
     }
     static func dismantleNSView(_ host: LectureInlineHost, coordinator: ()) {
@@ -394,6 +452,10 @@ final class LectureInlineEvents: @unchecked Sendable {
     weak var host: LectureInlineHost?
     var zoomed = false
     var controlsOpen = false
+    var isLectureFullscreen = false
+    var fullscreenControlFrames: [CGRect] = []
+    var fullscreenToggle: (@MainActor @Sendable () -> Void)?
+    var fullscreenActivity: (@MainActor @Sendable () -> Void)?
     var gestures = PlayerGestureTracker()
     var shortcut: (@MainActor @Sendable (PlayerShortcut) -> Void)?
     var zoom: (@MainActor @Sendable (PlayerZoomInput) -> Void)?
@@ -401,7 +463,7 @@ final class LectureInlineEvents: @unchecked Sendable {
 
     func start() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .magnify, .scrollWheel, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .mouseMoved, .magnify, .scrollWheel, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             guard let self else { return event }
             return self.handle(event)
         }
@@ -413,10 +475,19 @@ final class LectureInlineEvents: @unchecked Sendable {
     }
     deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    func handle(_ event: NSEvent) -> NSEvent? {
         guard let host, let window = host.window, window.isVisible,
-              event.windowNumber == window.windowNumber, !host.isHiddenOrHasHiddenAncestor,
-              !host.subviews.isEmpty else { return event }
+              event.windowNumber == window.windowNumber, !host.isHiddenOrHasHiddenAncestor else { return event }
+        if isLectureFullscreen {
+            if let fullscreenActivity { Task { @MainActor in fullscreenActivity() } }
+            if event.type == .keyDown, !controlsOpen, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
+               let fullscreenToggle,
+               event.keyCode == 53 || RecordingPlayerPolicy.keyDecision(for: event)?.shortcut == .toggleFullScreen {
+                if !event.isARepeat { Task { @MainActor in fullscreenToggle() } }
+                return nil
+            }
+        }
+        guard !host.subviews.isEmpty else { return event }
         // Typing in search, sheets and text fields must retain normal editing shortcuts.
         if event.type == .keyDown {
             guard !controlsOpen, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
@@ -427,7 +498,11 @@ final class LectureInlineEvents: @unchecked Sendable {
         guard let pointer = PlayerPointerEvent(event), let zoom else { return event }
         let local = host.convert(pointer.location, from: nil)
         // Custom controls float 12 pt above the bottom; gestures belong only to the slide.
-        let overVideo = !controlsOpen && host.bounds.contains(local) && local.y > 68
+        let contentPoint = window.contentView?.convert(pointer.location, from: nil) ?? pointer.location
+        let topPoint = CGPoint(x: contentPoint.x, y: (window.contentView?.bounds.height ?? 0) - contentPoint.y)
+        let overControl = isLectureFullscreen && fullscreenControlFrames.contains { $0.contains(topPoint) }
+        let controlsHeight: CGFloat = !isLectureFullscreen && host.bounds.width < 524 ? 112 : 68
+        let overVideo = !controlsOpen && !overControl && host.bounds.contains(local) && local.y > controlsHeight
         if case .take(let input) = gestures.handle(pointer, isZoomed: zoomed, isOverVideo: { overVideo }) {
             if let input { Task { @MainActor in zoom(input) } }
             return nil
@@ -439,10 +514,49 @@ final class LectureInlineEvents: @unchecked Sendable {
 /// Holds only the visible surface and an input lease. Layout callbacks enqueue geometry work;
 /// closing its shell window checkpoints/releases playback without touching the app quit path.
 final class LectureInlineHost: NSView {
+    private static var mouseWindows: [ObjectIdentifier: (count: Int, previous: Bool)] = [:]
     nonisolated(unsafe) private let events = LectureInlineEvents()
     private weak var controller: RecordingPlayerController?
+    private weak var mouseWindow: NSWindow?
     private var closingObserver: NSObjectProtocol?
     var onWindowClose: (@MainActor @Sendable () -> Void)?
+    var isLectureFullscreen: Bool {
+        get { events.isLectureFullscreen }
+        set { events.isLectureFullscreen = newValue }
+    }
+    var fullscreenControlFrames: [CGRect] {
+        get { events.fullscreenControlFrames }
+        set { events.fullscreenControlFrames = newValue }
+    }
+    var fullscreenActivity: (@MainActor @Sendable () -> Void)? {
+        get { events.fullscreenActivity }
+        set { events.fullscreenActivity = newValue }
+    }
+    func setFullscreenToggle(_ toggle: @escaping @MainActor @Sendable (NSWindow) -> Void) {
+        events.host = self
+        events.fullscreenToggle = { [weak self] in if let window = self?.window { toggle(window) } }
+        events.start()
+        updateMouseWindow()
+    }
+
+    private func updateMouseWindow() {
+        let next = isLectureFullscreen ? window : nil
+        guard mouseWindow !== next else { return }
+        if let old = mouseWindow {
+            let key = ObjectIdentifier(old)
+            if let lease = Self.mouseWindows[key] {
+                if lease.count == 1 { old.acceptsMouseMovedEvents = lease.previous; Self.mouseWindows[key] = nil }
+                else { Self.mouseWindows[key] = (lease.count - 1, lease.previous) }
+            }
+        }
+        mouseWindow = next
+        if let next {
+            let key = ObjectIdentifier(next)
+            let lease = Self.mouseWindows[key] ?? (0, next.acceptsMouseMovedEvents)
+            Self.mouseWindows[key] = (lease.0 + 1, lease.1)
+            next.acceptsMouseMovedEvents = true
+        }
+    }
     var controlsOpen: Bool {
         get { events.controlsOpen }
         set { events.controlsOpen = newValue }
@@ -481,6 +595,8 @@ final class LectureInlineHost: NSView {
 
     func disconnect() {
         events.stop()
+        isLectureFullscreen = false
+        updateMouseWindow()
         if let closingObserver { NotificationCenter.default.removeObserver(closingObserver) }
         closingObserver = nil
         if controller?.inlineHost === self { controller?.inlineHost = nil }
@@ -496,6 +612,7 @@ final class LectureInlineHost: NSView {
         super.viewDidMoveToWindow()
         Task { @MainActor [weak self] in
             guard let self, self.window != nil else { return }
+            self.updateMouseWindow()
             self.observeWindowClose()
             if let controller = self.controller {
                 self.connect(to: controller)

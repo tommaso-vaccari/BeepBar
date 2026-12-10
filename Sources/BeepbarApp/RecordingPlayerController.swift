@@ -374,6 +374,7 @@ enum RecordingPlayerError: Error {
     /// presentation. The native window is retained only for explicit PiP/native controls and fullscreen.
     var prefersInlinePlayback = false
     weak var inlineHost: LectureInlineHost?
+    var toggleInlineFullscreen: (@MainActor () -> Void)?
     /// Which surface shows the video, and what a host transition may do to the player (#13).
     /// Hosts attach and detach the view; only `PlayerSession`'s `.stopPlayback` ends playback.
     private(set) var session = PlayerSession()
@@ -1113,7 +1114,9 @@ enum RecordingPlayerError: Error {
                 selectSpeed(speed)
             }
         case .toggleFullScreen:
-            if let window {
+            if prefersInlinePlayback, session.host == .inline, let toggleInlineFullscreen {
+                toggleInlineFullscreen()
+            } else if let window {
                 if prefersInlinePlayback, !window.styleMask.contains(.fullScreen) { presentNativeVideo(keepingNativeControls: false) }
                 toggleFullScreen(window)
             }

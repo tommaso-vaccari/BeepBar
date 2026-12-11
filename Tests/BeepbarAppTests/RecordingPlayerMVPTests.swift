@@ -293,6 +293,56 @@ struct RecordingPlayerMVPTests {
         controller.close()
     }
 
+    @Test func transientInlineHostLossDoesNotStopPlayback() async throws {
+        let controller = makeController()
+        controller.prefersInlinePlayback = true
+        defer { controller.close() }
+        try await playReady(controller)
+        try await park(controller, at: 20)
+        let player = try #require(controller.player)
+        let item = try #require(player.currentItem)
+        let video = try #require(controller.playerView)
+        controller.presentNativeVideo()
+        let nativeWindow = try #require(controller.window)
+        nativeWindow.orderFront(nil)
+        #expect(nativeWindow.isVisible)
+        #expect(!controller.windowShouldClose(nativeWindow))
+        #expect(!nativeWindow.isVisible)
+        #expect(controller.player === player)
+        #expect(player.currentItem === item)
+        #expect(player.rate == 0)
+        #expect(abs(time(controller) - 20) <= 1.01)
+
+        let page = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        let host = LectureInlineHost(frame: page.contentView!.bounds)
+        page.contentView = host
+        controller.inlineHost = host
+        controller.attachInlineVideo()
+        #expect(video.superview === host)
+        #expect(controller.player === player)
+        #expect(player.currentItem === item)
+        #expect(player.rate == 0)
+        let frame = page.frame
+        let expanded = LectureInlineHost(frame: page.contentView!.bounds)
+        page.contentView = expanded
+        controller.inlineHost = expanded
+        controller.attachInlineVideo()
+        #expect(video.superview === expanded)
+        page.contentView = host
+        controller.inlineHost = host
+        controller.attachInlineVideo()
+        #expect(video.superview === host)
+        #expect(page.frame == frame)
+        #expect(page.styleMask.contains(.resizable))
+        #expect(!page.styleMask.contains(.fullScreen))
+        #expect(controller.player === player)
+        #expect(player.currentItem === item)
+        #expect(player.rate == 0)
+        #expect(abs(time(controller) - 20) <= 1.01)
+        page.orderOut(nil)
+    }
+
     @Test func fullscreenHostRoutesFAndEscapeButRespectsOpenMenus() async throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
                               styleMask: [.titled], backing: .buffered, defer: false)

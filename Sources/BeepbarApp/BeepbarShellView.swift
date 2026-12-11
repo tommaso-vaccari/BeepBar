@@ -26,7 +26,6 @@ struct BeepbarShellView: View {
     @State private var searchFocused = false
     @State private var lectureFullscreen = false
     @State private var lectureFullscreenWindow: NSWindow?
-    @State private var lectureFullscreenTransition = false
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -45,17 +44,6 @@ struct BeepbarShellView: View {
             .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
             .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language))
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
-                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
-                lectureFullscreen = false
-                lectureFullscreenWindow = nil
-                lectureFullscreenTransition = false
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { notification in
-                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
-                lectureFullscreenTransition = false
-                if !lectureFullscreen { window.toggleFullScreen(nil) }
-            }
             .onChange(of: authentication.needsOnboarding) { _, needsOnboarding in
                 if needsOnboarding { leaveLectureFullscreen() }
             }
@@ -301,29 +289,17 @@ struct BeepbarShellView: View {
     }
 
     private func toggleLectureFullscreen(_ window: NSWindow) {
-        guard !lectureFullscreenTransition else { return }
         if lectureFullscreen {
-            if window.styleMask.contains(.fullScreen) {
-                lectureFullscreenTransition = true
-                window.toggleFullScreen(nil)
-            }
+            leaveLectureFullscreen()
         } else {
             lectureFullscreenWindow = window
             lectureFullscreen = true
-            if !window.styleMask.contains(.fullScreen) {
-                lectureFullscreenTransition = true
-                window.toggleFullScreen(nil)
-            }
         }
     }
 
     private func leaveLectureFullscreen() {
-        guard lectureFullscreen, let window = lectureFullscreenWindow else { return }
         lectureFullscreen = false
-        if !lectureFullscreenTransition, window.styleMask.contains(.fullScreen) {
-            lectureFullscreenTransition = true
-            window.toggleFullScreen(nil)
-        }
+        lectureFullscreenWindow = nil
     }
 
     /// Row actions enter the shell before starting today's playback flow. Neither the route

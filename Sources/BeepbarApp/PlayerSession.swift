@@ -55,10 +55,7 @@ struct PlayerSession: Equatable, Sendable {
     private(set) var host: Host = .none
     /// Whether the controller drives the shell's lecture page (it owns a video box to return to).
     var prefersInline = false
-    /// Whether that box exists right now (the page is on screen in a window).
-    var inlineAvailable = false
-
-    private var canReturnInline: Bool { prefersInline && inlineAvailable }
+    private var canReturnInline: Bool { prefersInline }
 
     mutating func apply(_ event: Event) -> [Effect] {
         switch event {

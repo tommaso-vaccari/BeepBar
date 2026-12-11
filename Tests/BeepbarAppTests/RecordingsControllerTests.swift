@@ -4,6 +4,7 @@ import AVFoundation
 import Foundation
 import os
 import Testing
+import SwiftUI
 @testable import BeepbarCore
 @testable import BeepbarApp
 
@@ -3605,6 +3606,31 @@ struct RecordingsControllerTests {
         #expect(Controller.playerFailureDiagnosis(.duringPlayback(nil, position: 30), recovery: .freshStream(at: 30))
             == "play: player failed phase=during-playback recovery=fresh-stream reason=player-failure error=none")
         #expect(!beforeReady.contains("secret") && !beforeReady.contains("http"))
+    }
+
+    @Test(arguments: [false, true]) func lecturePageKeepsLinkActionDuringTransition(copy: Bool) async throws {
+        defer { cleanUp() }
+        let controller = await readyController()
+        let gate = FakeRecmanBrowser.Gate()
+        defer { gate.release(); controller.windowClosed() }
+        browser.playbackResults["a"] = .success(playerLink("a"))
+        browser.playbackGates["a"] = gate
+        let host = NSHostingView(rootView: LectureScreen(recordings: controller, model: LectureSample.model,
+            player: nil, open: { _ in }, video: { EmptyView() }, materials: { EmptyView() }))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        await drainTasks()
+        controller.pageDisappeared()
+        if copy { controller.copyLink(recording("a")) } else { controller.openInBrowser(recording("a")) }
+        await settle("link lookup started") { gate.isWaiting }
+        await drainTasks()
+        gate.release()
+        await settle("link action completed") { copy ? world.copied == [playerLink("a")] : world.opened == [playerLink("a")] }
     }
 
     /// "Apri nel browser" in a row's menu opens the Webex player in the browser and never asks

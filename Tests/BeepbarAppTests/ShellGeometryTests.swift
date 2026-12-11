@@ -6,6 +6,31 @@ import Testing
 
 extension ProbeHostedUI {
     @MainActor struct ShellGeometryTests {
+        @Test func lectureLinkButtonsRespondToMouseClicks() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let url = try #require(URL(string: "https://example.com/synthetic-lecture"))
+            shell.fixture.browser.playerLink = url
+            let course = try #require(shell.authentication.courses.first)
+            let key = try #require(RecmanCourseKey(course: course))
+            shell.router.go(.course(course.id))
+            try await shell.settle { shell.authentication.recordings.listing(for: key)?.recordings?.first != nil }
+            let recording = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
+            shell.router.go(.lecture(LectureRoute(recording: recording, courseID: course.id,
+                                                   owner: shell.authentication.recordings.manualLessonOwner)))
+            shell.window.makeKeyAndOrderFront(nil)
+            for (label, copied) in [("Apri nel browser", false), ("Copia il link", true)] {
+                try await shell.settle { shell.element(containing: label) != nil }
+                let button = try #require(shell.element(containing: label))
+                let frame = shell.window.convertFromScreen(try #require(button.accessibilityFrame?()))
+                shell.click(NSPoint(x: frame.midX, y: frame.midY))
+                try await shell.settle { copied ? shell.fixture.actions.copied == [url] : shell.fixture.actions.opened == [url] }
+                #expect(copied ? shell.fixture.actions.copied == [url] : shell.fixture.actions.opened == [url])
+            }
+        }
+
         /// Every point of the title bar band right of the traffic lights belongs to the page's own
         /// views, also after the app was deactivated and activated again. AppKit lays the window's
         /// title bar out again on activation; if its container then covers the band, whatever sits

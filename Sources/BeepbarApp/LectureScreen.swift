@@ -108,6 +108,8 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
             LecturePlaybackStatus(recordings: recordings, presentation: presentation, retry: { open(model.recording) })
             WatchProgressReader(recordings: recordings) { values in
                 LecturePage(model: model, presentation: presentation, values: values,
+                            isOpening: recordings.access == .ready && recordings.openingProblem == nil && recordings.openingRecordingID == model.recording.id,
+                            hasOpeningProblem: recordings.openingProblem != nil || recordings.access != .ready,
                             canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson),
                             isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
                             setDone: { recordings.setDone($0, $1) },
@@ -115,8 +117,8 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
                             open: open, video: video, materials: materials, showsMaterials: showsMaterials, problem: recordings.studyProblem)
             }
         }
-        .onAppear { visible = true; presentation.start() }
-        .onDisappear { visible = false; presentation.stop() }
+        .onAppear { visible = true; recordings.pageAppeared(); presentation.start() }
+        .onDisappear { visible = false; presentation.stop(); recordings.pageDisappeared() }
         // Audio recovery/state changes publish through the existing recordings controller.
         .onReceive(recordings.objectWillChange) { _ in
             Task { @MainActor in
@@ -160,16 +162,27 @@ private struct LectureVideoStage<Video: View>: View {
     let video: Video
     let hueIndex: Int
     let showsAudioMenu: Bool
+    let isOpening: Bool
+    let hasOpeningProblem: Bool
     var body: some View {
         ComponentLectureVideo(video: video, controls: LecturePlayerChrome(presentation: presentation, hueIndex: hueIndex, initialAudioOpen: showsAudioMenu))
-            .overlay { LectureLoadingOverlay(presentation: presentation) }
+            .overlay { LectureLoadingOverlay(presentation: presentation, isOpening: isOpening, hasOpeningProblem: hasOpeningProblem).allowsHitTesting(false) }
     }
 }
 
 /// The only observer of the presentation in the stage; draws the spinner while loading.
 struct LectureLoadingOverlay: View {
     @ObservedObject var presentation: LecturePlayerPresentation
-    var body: some View { if presentation.snapshot.state == .loading { ComponentLectureLoading() } }
+    var isOpening = false
+    var hasOpeningProblem = false
+    nonisolated static func shows(isOpening: Bool, state: LectureControlPolicy.State, hasProblem: Bool) -> Bool {
+        !hasProblem && (state == .loading || (isOpening && state == .signedOut))
+    }
+    var body: some View {
+        if Self.shows(isOpening: isOpening, state: presentation.snapshot.state, hasProblem: hasOpeningProblem || presentation.snapshot.problem != nil) {
+            ComponentLectureLoading()
+        }
+    }
 }
 
 /// The board composition receives values/callbacks only, so DEBUG fixtures use exactly the
@@ -178,6 +191,8 @@ struct LecturePage<Video: View, Materials: View>: View {
     let model: LectureModel
     let presentation: LecturePlayerPresentation
     let values: RecordingsPresentation.WatchValues
+    var isOpening = false
+    var hasOpeningProblem = false
     let canEditStudy: Bool
     let isWatchlisted: (RecmanRecording) -> Bool
     let setDone: (RecmanRecording, Bool) -> Void
@@ -201,7 +216,7 @@ struct LecturePage<Video: View, Materials: View>: View {
         HStack(alignment: .top, spacing: layout.nextLessonsHidden ? 0 : LectureMetrics.gap) {
             ScrollView {
                 VStack(alignment: .leading, spacing: LectureMetrics.gap) {
-                    LectureVideoStage(presentation: presentation, video: video, hueIndex: model.hueIndex, showsAudioMenu: showsAudioMenu)
+                    LectureVideoStage(presentation: presentation, video: video, hueIndex: model.hueIndex, showsAudioMenu: showsAudioMenu, isOpening: isOpening, hasOpeningProblem: hasOpeningProblem)
                     header
                     if let problem {
                         ComponentWarningBanner(title: problem.text, subtitle: "") {}.help(problem.text)
@@ -324,6 +339,7 @@ struct LectureFullscreen<Video: View>: View {
     let open: (RecmanRecording) -> Void
     let video: Video
     var overlaysNativeVideo = false
+    var fillsAvailableSpace = false
     var menuVisibility: (Bool) -> Void = { _ in }
     var nativeControls: (() -> Void)? = nil
     /// Idle auto-hide of the chrome while playing; nil keeps it always visible (the sample board).
@@ -342,9 +358,9 @@ struct LectureFullscreen<Video: View>: View {
                 if !overlaysNativeVideo { LectureMetrics.fullscreenBackground.color }
                 // `.pfull`: fade .28 s; `.slide` zoomin .42 s; `.ptop` fade .3 s after .12 s; `.vctl` rise .36 s after .1 s;
                 // `.nxt` nxtin .4 s after .28 s (all `--ease`). Played once, when the fullscreen chrome appears.
-                video.padding(.top, LectureMetrics.slideTop)
-                    .padding(.bottom, LectureMetrics.slideBottom)
-                    .padding(.horizontal, min(LectureMetrics.slideHorizontal, proxy.size.width * LectureMetrics.gap / LectureMetrics.fullscreenTop))
+                video.padding(.top, fillsAvailableSpace ? 0 : LectureMetrics.slideTop)
+                    .padding(.bottom, fillsAvailableSpace ? 0 : LectureMetrics.slideBottom)
+                    .padding(.horizontal, fillsAvailableSpace ? 0 : min(LectureMetrics.slideHorizontal, proxy.size.width * LectureMetrics.gap / LectureMetrics.fullscreenTop))
                     .appearMotion(.zoomIn, duration: 0.42)
                 // The real recording fills the screen (letterboxed by AVKit), so the chrome floats
                 // over footage that can be as bright as a slide: soft scrims keep it legible where
@@ -391,7 +407,7 @@ struct LectureFullscreen<Video: View>: View {
     private var topBar: some View {
         let muted = presentation.snapshot.muted
         return HStack(spacing: LectureMetrics.gap) {
-            ComponentVideoChip(title: tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
+            ComponentVideoChip(title: fillsAvailableSpace ? tr("Torna alla lezione", "Back to lecture") : tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
                 if let exit { exit() } else { presentation.perform(.shortcut(.toggleFullScreen)) }
             }.fixedSize()
             Text(model.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .bold)).lineLimit(1)
@@ -442,6 +458,8 @@ struct ShellLectureFullscreen: View {
         ShellLectureFullscreenContent(recordings: recordings, route: route, window: window, open: open, toggle: toggle, exit: exit)
             .id(LecturePageIdentity(recording: RecordingsStudyState.identity(route.recording),
                                     player: recordings.lecturePlayer.map { ObjectIdentifier($0) }))
+            .id(LecturePageIdentity(recording: RecordingsStudyState.identity(route.recording),
+                                    player: recordings.lecturePlayer.map { ObjectIdentifier($0) }))
     }
 }
 
@@ -481,7 +499,14 @@ private struct ShellLectureFullscreenContent: View {
                 open: open,
                 video: LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id,
                     onWindowClose: { recordings.leaveInlineLecture(route) }, toggleFullscreen: toggle, isLectureFullscreen: true,
-                    fullscreenControlFrames: controlFrames, fullscreenActivity: { visibility.poke() }),
+                    fullscreenControlFrames: controlFrames, fullscreenActivity: { visibility.poke() })
+                    .overlay {
+                        LectureLoadingOverlay(presentation: presentation,
+                            isOpening: recordings.access == .ready && recordings.openingProblem == nil && recordings.openingRecordingID == route.recording.id,
+                            hasOpeningProblem: recordings.openingProblem != nil || recordings.access != .ready)
+                            .allowsHitTesting(false)
+                    },
+                fillsAvailableSpace: true,
                 menuVisibility: { visibility.menuOpen = $0 }, visibility: visibility, exit: exit,
                 reportZones: { controlFrames = $0 })
         }

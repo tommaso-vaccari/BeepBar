@@ -384,7 +384,6 @@ enum RecordingPlayerError: Error {
     @discardableResult
     func sessionEvent(_ event: PlayerSession.Event) -> [PlayerSession.Effect] {
         session.prefersInline = prefersInlinePlayback
-        session.inlineAvailable = inlineHost?.window != nil
         let effects = session.apply(event)
         Self.log.notice("player session \(String(describing: event), privacy: .public) -> host \(String(describing: self.session.host), privacy: .public), effects \(effects.count)")
         for effect in effects {
@@ -403,7 +402,9 @@ enum RecordingPlayerError: Error {
     }
 
     func attachInlineVideo() {
-        guard prefersInlinePlayback, session.host == .inline, let host = inlineHost, let view = playerView else { return }
+        guard prefersInlinePlayback, session.host == .inline else { return }
+        window?.orderOut(nil)
+        guard let host = inlineHost, let view = playerView else { return }
         if view.superview !== host {
             // Whatever way the video comes home (exit, close, PiP restore), the fullscreen chrome
             // stays behind: it is a subview of this very view and would otherwise be drawn, scaled,
@@ -425,7 +426,6 @@ enum RecordingPlayerError: Error {
         // Inline, controlsStyle is already none; what AVKit can still draw is the keyboard focus ring
         // of the player view under our bar (#383). Public NSView API; `presentNativeVideo` restores it.
         view.focusRingType = .none
-        window?.orderOut(nil)
         host.connect(to: self)
         // A view coming back from a fullscreen window keeps its old, scaled layer geometry until
         // it is laid out in its new parent; without this the surface stayed black (#13).

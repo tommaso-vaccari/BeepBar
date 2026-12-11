@@ -53,7 +53,8 @@ final class LectureTimeObservation: @unchecked Sendable {
     /// Idempotent across body updates. Player replacement reconnects observation, while item
     /// replacement (stream recovery) stays on the same player and the same observer.
     func start() {
-        guard let controller, controller.recordingID == recordingID else { return }
+        guard let controller else { return }
+        guard controller.recordingID == recordingID else { refresh(); return }
         guard let player = controller.player else { stop(); refresh(); return }
         if observedPlayer === player { refresh(); return }
         stop()
@@ -315,7 +316,8 @@ struct LecturePlayerChrome: View {
             ComponentScrubber(fraction: Binding(get: {
                 guard let duration = value.duration, let position = value.position else { return 0 }
                 return min(1, max(0, position / duration))
-            }, set: { presentation.perform(.shortcut(.jump($0))) }), hueIndex: hueIndex)
+            }, set: { presentation.perform(.shortcut(.jump($0))) }), hueIndex: hueIndex,
+                              showsThumb: value.duration != nil && LectureControlPolicy.enabled(.shortcut(.jump(0)), state: value.state))
                 .disabled(value.duration == nil || !LectureControlPolicy.enabled(.shortcut(.jump(0)), state: value.state))
                 .accessibilityIdentifier("lecture-scrubber")
             ComponentPlayerTime(text: LectureModel.clock(value.duration))
@@ -361,7 +363,7 @@ struct LecturePlayerChrome: View {
                     .reportChip("keys")
             } else {
                 control("pip", tr("Apri il player e i controlli nativi", "Open player and native controls"), .nativeControls)
-                control("arrow.up.left.and.arrow.down.right", tr("Schermo intero (F)", "Full screen (F)"), .shortcut(.toggleFullScreen))
+                control("arrow.up.left.and.arrow.down.right", tr("Espandi video (F)", "Expand video (F)"), .shortcut(.toggleFullScreen))
                     .accessibilityIdentifier("lecture-fullscreen")
             }
     }

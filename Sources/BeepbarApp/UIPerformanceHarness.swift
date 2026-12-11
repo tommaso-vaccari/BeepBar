@@ -149,6 +149,7 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
 /// session codec/store and listing state transitions using a synthetic reusable cookie.
 @MainActor final class UIFixtureBrowser: RecmanBrowsing {
     var isOpen = false
+    var playerLink: URL?
     let count: Int
     /// Serve the design's five lessons (`WatchlistPreviewBrowser`) instead of `count` synthetic
     /// ones: used by the offscreen snapshots only.
@@ -158,7 +159,10 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
     func open(cookies: [HTTPCookie]) async { isOpen = true }
     func cookies() async -> [HTTPCookie] { [Self.cookie] }
     func signIn() async throws { throw UIFixtureError.unexpectedResponse }
-    func playbackURL(for recording: RecmanRecording) async throws -> URL { throw UIFixtureError.unexpectedResponse }
+    func playbackURL(for recording: RecmanRecording) async throws -> URL {
+        guard let playerLink else { throw UIFixtureError.unexpectedResponse }
+        return playerLink
+    }
     /// Refuse stream lookup without Webex; manual lessons may then fall back to the saved link.
     func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream { throw UIFixtureError.unexpectedResponse }
     func close() { isOpen = false }

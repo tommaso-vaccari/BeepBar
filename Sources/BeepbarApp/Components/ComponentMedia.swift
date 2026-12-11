@@ -192,6 +192,7 @@ struct ComponentProgressTrack: View {
 struct ComponentScrubber: View {
     @Binding var fraction: Double
     var hueIndex = 1
+    var showsThumb = true
     @State private var hovering = false
     @State private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -201,8 +202,10 @@ struct ComponentScrubber: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.25)).frame(height: hovering ? 6 : 4)
                 Capsule().fill(CoursePalette.hues[hueIndex].dark.color).frame(width: x, height: hovering ? 6 : 4)
-                Circle().fill(.white).frame(width: 14, height: 14).shadow(color: .black.opacity(0.4), radius: 4, y: 1)
-                    .scaleEffect(hovering ? 1.15 : 1).offset(x: x - 7)
+                if showsThumb {
+                    Circle().fill(.white).frame(width: 14, height: 14).shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                        .scaleEffect(hovering ? 1.15 : 1).offset(x: x - 7)
+                }
             }.frame(height: ComponentMetrics.scrubber.height).contentShape(Rectangle())
                 // `.scrub i/b` grow .18 s ease; `.scrub b` and the thumb follow the position in .5 s ease
                 // (not while it is dragged, which must stay under the pointer); the thumb scales on a spring.

@@ -358,6 +358,16 @@ struct LectureRoutingTests {
 }
 
 extension LecturePlayerLifetimeTests {
+    @Test func startingForDifferentRecordingClearsStaleSnapshot() {
+        let controller = RecordingPlayerController(present: { _ in }, makePlayerView: { FakePlayerView() },
+            activationPolicy: ActivationPolicyControl(current: { .accessory }, set: { _ in }),
+            frameAutosaveName: nil, defaults: PlayerTestDefaults.throwaway(), nowPlaying: SilentNowPlaying())
+        let presentation = LecturePlayerPresentation(controller: controller, recordingID: "fixture",
+            sample: .init(state: .playing, position: 20))
+        presentation.start()
+        #expect(presentation.snapshot == .init())
+    }
+
     /// Page and fullscreen observe the very same native player. Starting twice is idempotent;
     /// hiding either releases only its token, and callbacks remain owned by Recordings.
     @Test func presentationsReuseNativePlayerAndStopIndependently() async throws {
@@ -652,4 +662,22 @@ extension LectureRoutingTests {
         #expect(shown.contains { ($0.accessibilityLabel?() ?? "").isEmpty == false })
         #expect(try await spinners(loading: false).isEmpty)
     }
+
+    #if DEBUG
+    @Test func inlineOpeningAndReadinessShowLoadingOnlyWhilePending() async throws {
+        func shows(_ state: LectureControlPolicy.State, opening: Bool, problem: String? = nil) async throws -> Bool {
+            let presentation = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
+                sample: .init(state: state, problem: problem))
+            let view = LectureLoadingOverlay(presentation: presentation, isOpening: opening).frame(width: 100, height: 100)
+            return try await hosted(view, size: NSSize(width: 100, height: 100)) { elements in
+                elements.contains { $0.accessibilityIdentifier?() == "lecture-loading" }
+            }.contains { $0.accessibilityIdentifier?() == "lecture-loading" }
+        }
+        #expect(try await shows(.signedOut, opening: true))
+        #expect(try await shows(.loading, opening: false))
+        #expect(try await !shows(.paused, opening: false))
+        #expect(try await !shows(.signedOut, opening: false))
+        #expect(try await !shows(.failed, opening: true, problem: "Unavailable"))
+    }
+    #endif
 }

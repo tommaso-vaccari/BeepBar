@@ -6,7 +6,6 @@ struct PlayerSessionTests {
     private func inlineSession() -> PlayerSession {
         var session = PlayerSession()
         session.prefersInline = true
-        session.inlineAvailable = true
         _ = session.apply(.opened(newLesson: true))
         return session
     }
@@ -72,11 +71,12 @@ struct PlayerSessionTests {
         #expect(session.apply(.windowClosed) == [.stopPlayback])
     }
 
-    @Test func pageGoneMeansTheWindowIsTheOnlySurface() {
+    @Test func temporaryHostAbsenceDoesNotEndTheLesson() {
         var session = inlineSession()
         _ = session.apply(.showNativeControls)
-        session.inlineAvailable = false
-        #expect(session.apply(.windowClosed) == [.stopPlayback])
+        #expect(session.apply(.windowCloseRequested) == [.vetoClose, .attachInline])
+        #expect(session.host == .inline)
+        #expect(session.apply(.closeLesson) == [.stopPlayback])
     }
 
     @Test func newLessonInFullscreenKeepsFullscreen() {

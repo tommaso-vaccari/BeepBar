@@ -112,7 +112,7 @@ struct ComponentMaterialsRow<Name: View>: View {
                     .foregroundStyle(BeepbarStyle.Tokens.label.color)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("materials-name")
-                if let badge { Pill(text: badge, style: fresh ? .new : .neutral).help(badge) }
+                if let badge { Pill(text: badge, style: fresh ? .new : .neutral, compressible: true).clipped().help(badge) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // Reserve the same columns in both states. The actions replace metadata rather

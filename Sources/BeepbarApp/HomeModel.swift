@@ -282,11 +282,7 @@ nonisolated struct HomeModel: Equatable {
     var moreLessonsNote: String { moreLessons > 0 ? tr("Altre \(moreLessons) nei corsi", "\(moreLessons) more in your courses") : "" }
     var filesNote: String { matchingNewFilesTotal > 0 ? tr("\(matchingNewFilesTotal) da ieri", "\(matchingNewFilesTotal) since yesterday") : tr("nessun file nuovo", "no new files") }
 
-    /// The «Nuovi materiali» pane's link target. Both its labels — «Tutte le novità ›» when there
-    /// are new files and «Tutti i file ›» when there are none — lead to Novità on its «File» tab,
-    /// the list of files, as in the prototype (#374). It never points at an arbitrary course: the
-    /// pane is a cross-course list, so the link must be too.
-    var filesLinkTarget: HomeTarget { .newsFiles }
+    var filesLinkTarget: HomeTarget? { newFilesTotal > 0 ? .newsFiles : nil }
 }
 
 /// «In aula»: marks a lesson done and keeps what is needed to take it back exactly (the banner's

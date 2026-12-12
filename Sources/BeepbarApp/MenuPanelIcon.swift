@@ -99,7 +99,7 @@ enum MenuBarIcon {
     private var shownFill: CGFloat = 0
     /// While the last bit of fill completes after the sync ended, keep drawing the fill.
     private var drawAs: MenuBarIconState?
-    private var timer: Timer?
+    private var animation: Task<Void, Never>?
 
     init(button: NSStatusBarButton?) {
         self.button = button
@@ -124,7 +124,7 @@ enum MenuBarIcon {
         }
         // A ready snapshot can arrive before the cancellation drain ends. Keep that drain;
         // problems or another run still interrupt it immediately.
-        if old == .cancelling, new == .idle, timer != nil { return }
+        if old == .cancelling, new == .idle, animation != nil { return }
         drawAs = nil
         switch new {
         case .syncing(let p):
@@ -159,9 +159,10 @@ enum MenuBarIcon {
         stop()
         guard !reduceMotion, shownFill != goal else { shownFill = goal; render(fill: goal); done?(); return }
         let from = shownFill, start = Date(), duration = 0.32
-        timer = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] t in
-            guard let self else { t.invalidate(); return }
-            MainActor.assumeIsolated {
+        animation = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(33))
+                guard !Task.isCancelled, let self else { return }
                 let k = self.reduceMotion ? 1 : min(1, Date().timeIntervalSince(start) / duration)
                 self.shownFill = from + (goal - from) * CGFloat(Self.easeOut(k))
                 self.render(fill: self.shownFill)
@@ -176,9 +177,10 @@ enum MenuBarIcon {
         shownFill = 0
         guard !reduceMotion else { render(fill: 0); return }
         let start = Date(), duration = 0.5
-        timer = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] t in
-            guard let self else { t.invalidate(); return }
-            MainActor.assumeIsolated {
+        animation = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(33))
+                guard !Task.isCancelled, let self else { return }
                 let k = self.reduceMotion ? 1 : min(1, Date().timeIntervalSince(start) / duration)
                 let s = k < 0.4 ? 1 + 0.18 * Self.easeOut(k / 0.4) : 1 + 0.18 * (1 - Self.easeOut((k - 0.4) / 0.6))
                 self.render(fill: 0, pop: CGFloat(s))
@@ -187,7 +189,7 @@ enum MenuBarIcon {
         }
     }
 
-    private func stop() { timer?.invalidate(); timer = nil }
+    private func stop() { animation?.cancel(); animation = nil }
 
     /// Close to cubic-bezier(.2,.8,.2,1) (the design's `ease`).
     private static func easeOut(_ t: Double) -> Double { 1 - pow(1 - t, 3) }

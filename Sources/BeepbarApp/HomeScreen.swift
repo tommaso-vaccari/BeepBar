@@ -102,7 +102,7 @@ struct HomeScreen: View {
     /// One course's lessons for Home, from its archive and linked recordings together. Pure over
     /// its inputs so the mapping (numbering, the checkbox's `known` and `canEdit`) is tested.
     static func lessons(courseID: Int64, recordings list: [RecmanRecording], values: RecordingsPresentation.WatchValues,
-                        isNew: (RecmanRecording) -> Bool, inWatchlist: (RecmanRecording) -> Bool) -> [HomeLesson] {
+                        isNew: (RecmanRecording) -> Bool, study: RecordingsStudyState, manual: ManualWebexLessons) -> [HomeLesson] {
         let numbers = RecmanPresentation.numbers(list)
         return list.map { recording in
             let row = values.row(for: recording)
@@ -111,7 +111,7 @@ struct HomeScreen: View {
                 title: RecmanPresentation.title(recording), date: recording.recordedAt,
                 minutes: RecmanPresentation.minutes(recording.duration), fraction: row.fraction, isDone: row.completed,
                 isNew: isNew(recording), canEdit: row.checkboxEnabled,
-                inWatchlist: inWatchlist(recording), recording: recording, known: row.known)
+                inWatchlist: LectureWatchlistPolicy.contains(recording, study: study, manual: manual), recording: recording, known: row.known)
         }
     }
 
@@ -169,7 +169,7 @@ struct HomeScreen: View {
             }
             guard archive != nil || !linked.isEmpty else { return input }
             input.lessons = lessons(courseID: link.id, recordings: (archive ?? []) + linked, values: values,
-                                    isNew: recordings.isNew, inWatchlist: recordings.study.contains)
+                                    isNew: recordings.isNew, study: recordings.study, manual: recordings.manualLessons)
             return input
         }
     }
@@ -272,7 +272,10 @@ private struct HomeContent: View {
         }
         .onDisappear { lessonPresentation.cancel(); fileActions.disappear() }
         .onChange(of: authentication.courseMaterialsIdentity) { fileActions.invalidate(); renamingFile = nil; showsFileUndo = false; selectedFileID = nil }
-        .onChange(of: authentication.courseMaterialsUndo) { fileUndoID = UUID() }
+        .onChange(of: authentication.materialsUndoDepth) { old, new in
+            showsFileUndo = new > old
+            fileUndoID = UUID()
+        }
         .quickLookPreview($fileActions.previewURL)
         .overlayAlert(isPresented: $confirmsFileExtension,
                       title: tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"),
@@ -309,7 +312,7 @@ private struct HomeContent: View {
         .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
-            if showsFileUndo, let record = authentication.courseMaterialsUndo.last {
+            if showsFileUndo, let record = authentication.latestMaterialsUndo {
                 UndoBanner(text: record.message, wraps: true) { undoFile(record) }
                     .id(fileUndoID).padding(.bottom, ComponentMetrics.homeGap * 2)
                     .disabled(authentication.courseMaterialsBusy)
@@ -331,7 +334,7 @@ private struct HomeContent: View {
         // ⌘Z takes back the last «In aula». A hidden button, present only while there is
         // something to undo, so ⌘Z is left to the text fields and the rest of the window otherwise.
         .background {
-            if showsFileUndo, let record = authentication.courseMaterialsUndo.last {
+            if showsFileUndo, let record = authentication.latestMaterialsUndo {
                 Button("") { undoFile(record) }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
             } else if marks.canUndo {
                 Button("") { undo() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true)
@@ -464,8 +467,8 @@ private struct HomeContent: View {
     private func filesPane(_ model: HomeModel) -> some View {
         pane {
             ComponentPaneHeader(title: model.newFilesTotal == 0 ? tr("Materiali recenti", "Recent materials") : tr("Nuovi materiali", "New materials"), note: filesNote(model)) {
-                ComponentLink(title: model.newFilesTotal == 0 ? tr("Tutti i file ›", "All files ›") : tr("Tutte le novità ›", "All updates ›")) {
-                    open(model.filesLinkTarget.route)
+                if let target = model.filesLinkTarget {
+                    ComponentLink(title: tr("Tutte le novità ›", "All updates ›")) { open(target.route) }
                 }
             }
             ScrollView {
@@ -505,15 +508,15 @@ private struct HomeContent: View {
                     .onSubmit { renameFile(confirmed: false) }
                     .onExitCommand { renamingFile = nil }
                 ComponentButton(title: tr("Annulla", "Cancel")) { renamingFile = nil }
-            }.padding(.horizontal, 8).frame(height: 40)
-            if let renameProblem { Text(renameProblem.message).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.bad.color) }
+            }.padding(.horizontal, ComponentMetrics.row.horizontal).frame(height: ComponentMetrics.row.height)
+            if let renameProblem { Text(renameProblem.message).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.bad.color) }
         } else {
             HomeFileRow(file: file, link: link, selected: selectedFileID == file.id,
                         select: { selectedFileID = file.id; fileActions.select(file.id) }, perform: { performFile($0, file) })
                 .dropdownContextMenu { fileMenu(file) }
         }
         if selectedFileID == file.id, let problem = fileActions.problem {
-            Text(problem.message).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            Text(problem.message).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
         }
     }
 
@@ -548,7 +551,7 @@ private struct HomeContent: View {
         // validated listing identity, then let the owner re-check the action under its lease.
         let course = rootPath.components.dropLast(material.path.split(separator: "/").count)
         guard let destination = try? RelativePath((Array(course) + folder.split(separator: "/").map(String.init)).joined(separator: "/")) else { return }
-        dismissedMarkID = marks.last?.id; showsFileUndo = true
+        dismissedMarkID = marks.last?.id; showsFileUndo = false
         fileActions.mutate(.move(material, destination), perform: mutate)
     }
 
@@ -563,7 +566,7 @@ private struct HomeContent: View {
             renamingFile = file; newFileName = material.name; renameProblem = nil
         } else if action == .trash {
             if !source.busy, let mutate = source.mutate {
-                dismissedMarkID = marks.last?.id; showsFileUndo = true
+                dismissedMarkID = marks.last?.id; showsFileUndo = false
                 fileActions.mutate(.trash(material), perform: mutate)
             }
         } else {
@@ -586,7 +589,7 @@ private struct HomeContent: View {
         case .confirmExtension: confirmsFileExtension = true
         case .ready:
             guard let source = authentication.courseMaterialsSource(courseID: file.courseID), !source.busy, let mutate = source.mutate else { return }
-            dismissedMarkID = marks.last?.id; showsFileUndo = true
+            dismissedMarkID = marks.last?.id; showsFileUndo = false
             fileActions.mutate(.rename(material, newFileName, extensionConfirmed: confirmed), perform: mutate)
             renamingFile = nil; renameProblem = nil
         }
@@ -737,7 +740,7 @@ private struct HomeCardView: View {
             Spacer(minLength: 0)
             if card.newLessons > 0 { ComponentMaterialChips(newLessons: card.newLessons, files: 0) }
             HomeChevron().stroke(BeepbarStyle.Tokens.tertiary.color, style: StrokeStyle(lineWidth: 2.2 / 24 * 12, lineCap: .round, lineJoin: .round))
-                .frame(width: 12, height: 12)
+                .frame(width: ComponentMetrics.homeChevron, height: ComponentMetrics.homeChevron)
                 // `.pca:hover .chev { translate: 2px 0 }`, `.25s var(--ease)`
                 .offset(x: headerHovering && !reduceMotion ? 2 : 0)
                 .motionAnimation(BeepbarStyle.Motion.hover(headerHovering), value: headerHovering)

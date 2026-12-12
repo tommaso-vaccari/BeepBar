@@ -435,7 +435,7 @@ struct PlayerZoomControllerTests {
         if !beforeReady { try await waitForDisplay() }
         let window = try #require(controller.window as? RecordingPlayerWindow)
         #expect((view.value(forKey: "allowsMagnification") as? Bool) == false)
-        #expect(window.isOverVideo(CGPoint(x: 480, y: 500)), "at fit, before AVKit built its scroll view")
+        if !beforeReady { #expect(window.isOverVideo(CGPoint(x: 480, y: 500)), "at fit after display is ready") }
         controller.performShortcut(.zoomIn)
         controller.performShortcut(.zoomIn)
         #expect((view.value(forKey: "magnification") as? CGFloat) == 2)

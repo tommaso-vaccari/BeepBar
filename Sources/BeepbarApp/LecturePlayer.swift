@@ -362,7 +362,6 @@ struct LecturePlayerChrome: View {
                     .focused($focusedControl, equals: "keys")
                     .reportChip("keys")
             } else {
-                control("pip", tr("Apri il player e i controlli nativi", "Open player and native controls"), .nativeControls)
                 control("arrow.up.left.and.arrow.down.right", tr("Espandi video (F)", "Expand video (F)"), .shortcut(.toggleFullScreen))
                     .accessibilityIdentifier("lecture-fullscreen")
             }
@@ -508,7 +507,7 @@ final class LectureInlineEvents: @unchecked Sendable {
         let topPoint = CGPoint(x: contentPoint.x, y: (window.contentView?.bounds.height ?? 0) - contentPoint.y)
         let overControl = isLectureFullscreen && fullscreenControlFrames.contains { $0.contains(topPoint) }
         let controlsHeight: CGFloat = !isLectureFullscreen && host.bounds.width < 524 ? 112 : 68
-        let overVideo = !controlsOpen && !overControl && host.bounds.contains(local) && local.y > controlsHeight
+        let overVideo = !controlsOpen && !overControl && host.visibleRect.contains(local) && local.y > controlsHeight
         if case .take(let input) = gestures.handle(pointer, isZoomed: zoomed, isOverVideo: { overVideo }) {
             if let input { Task { @MainActor in zoom(input) } }
             return nil

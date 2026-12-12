@@ -82,8 +82,11 @@ private struct MaterialsWiringFixture: Sendable {
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         let identity = controller.courseMaterialsIdentity
-        await controller.performCourseMaterials(.trash(file), identity: identity)
+        let source = try #require(controller.courseMaterialsSource(courseID: 1))
+        await controller.refreshCourseMaterials(courseID: 2)
+        await source.mutate?(.trash(file))
         #expect(controller.courseMaterialsProblem == nil)
+        #expect(controller.courseMaterialsSource(courseID: 1)?.undoDepth == 1)
         #expect(controller.courseMaterialsFiles[1]?.first?.state == .excluded)
         #expect(controller.courseMaterialsFiles[1]?.first?.isLocallyModified == true)
         #expect(controller.courseMaterialsFiles[1]?.first?.excludedEdits == tr("Modifiche tue nel Cestino", "Your edits are in the Trash"))
@@ -91,6 +94,7 @@ private struct MaterialsWiringFixture: Sendable {
         let undo = try #require(controller.courseMaterialsUndo.last)
         if case .trash(let record) = undo { #expect(record.wasLocallyModified) }
         else { Issue.record("Trash must retain its actual Core undo record") }
+        await controller.refreshCourseMaterials(courseID: 2)
         await controller.performCourseMaterials(.undo(undo), identity: identity)
         #expect(controller.courseMaterialsUndo.isEmpty)
         #expect(controller.courseMaterialsFiles[1]?.first?.state == .synced)

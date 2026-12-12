@@ -105,6 +105,7 @@ nonisolated enum ComponentMetrics {
     /// .home columns 2fr / 3fr (the 40 / 60 split) and .hright rows 1.2fr / 1fr.
     static let homeColumns: (left: CGFloat, right: CGFloat) = (2, 3)
     static let homeRows: (top: CGFloat, bottom: CGFloat) = (1.2, 1)
+    static let homeChevron: CGFloat = 12
     static let homeCardGap: CGFloat = 10
     /// `.hcards .pcard{max-height}`: a Home card grows to share the pane, never past this.
     static let homeCardMaxHeight: CGFloat = 176

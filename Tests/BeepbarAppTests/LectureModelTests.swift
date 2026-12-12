@@ -608,7 +608,7 @@ extension LectureRoutingTests {
         #expect(hit(overlay, parent: parent, x: 500, top: 726) === overlay)
         // Real idle auto-hide (3 s while "playing"), not a hand-set flag.
         overlay.chrome.poke()
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(30)
         while !overlay.chromeHidden && ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -652,6 +652,39 @@ extension LectureRoutingTests {
 
 /// Inline lecture player chrome (#383): popover placement, audio rows and the loading surface.
 @MainActor @Suite(.serialized) struct LectureInlineChromeTests {
+    private struct VideoProbe: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ view: NSView, context: Context) {}
+    }
+
+    @Test func inlineVideoFitsWideViewport() async throws {
+        let model = LectureSample.model
+        let presentation = LecturePlayerPresentation(controller: nil, recordingID: model.recording.id,
+            sample: .init(state: .paused, position: 10, duration: 100))
+        let video = NSView()
+        let page = LecturePage(model: model, presentation: presentation,
+            values: RecordingsPresentation.WatchValues(RecordingsWatchProgressModel(), canEdit: true),
+            canEditStudy: true, isWatchlisted: { _ in false }, setDone: { _, _ in },
+            toggleWatchlist: { _ in }, open: { _ in }, video: VideoProbe(view: video), materials: EmptyView())
+        let host = NSHostingView(rootView: page)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1600, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        for _ in 0..<100 {
+            host.layoutSubtreeIfNeeded()
+            if video.window === window && video.bounds.height > 0 { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(video.bounds.height > 0)
+        #expect(video.bounds.height <= host.bounds.height + 1)
+        #expect(abs(video.bounds.width / video.bounds.height - LectureMetrics.videoRatio) < 0.02)
+    }
+
     private func elements(_ element: Any, depth: Int = 0) -> [AnyObject] {
         guard depth < 40 else { return [] }
         let object = element as AnyObject

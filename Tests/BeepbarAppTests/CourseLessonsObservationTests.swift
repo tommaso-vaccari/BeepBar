@@ -49,7 +49,9 @@ import BeepbarCore
         await settle()
         try #require(router.lessonsShowAll)
         router.lessonCommand = .showToDo
-        await settle()
+        for _ in 0..<100 where router.lessonsShowAll {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(!router.lessonsShowAll)
         #expect(defaults.string(forKey: "courseLessonsFilter") == CourseLessonFilter.todo.rawValue)
         first.contentView = nil

@@ -542,6 +542,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet { if panelRecordingsNeedsSignIn != oldValue { refreshMenuBarSnapshot() } }
     }
     private var recordingsPanelSubscriptions: [AnyCancellable] = []
+    private var panelManualLessons = ManualWebexLessons()
     nonisolated static let menuPanelLayoutKey = "io.github.tvaccari.beepbar.menu-panel-layout.v1"
     nonisolated static let menuPanelProgressKey = "io.github.tvaccari.beepbar.menu-panel-progress.v1"
 #if DEBUG
@@ -841,6 +842,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // last known numbers without a request (lazy guarantee of `recordingsStorage`).
             let recordingsOn = (recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults))
                 && selectedSite.university == .polimi
+            if recordingsOn, recordingsStorage == nil,
+               let data = operationDefaults.data(forKey: RecordingsController.manualLessonsKey(owner: userID)),
+               let linked = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) {
+                updatePanelManualLessons(linked)
+            }
             watchSummaries = recordingsOn ? RecordingsController.storedWatchSummaries(in: operationDefaults, owner: userID) ?? [:] : [:]
         }
     }
@@ -921,7 +927,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var courseMaterialsIdentity = UUID()
     @Published private(set) var courseMaterialsProblem: CourseMaterialsFailure?
     @Published private(set) var courseMaterialsBusy = false
-    @Published private(set) var courseMaterialsUndo: [CourseMaterialsUndo] = []
+    @Published private var materialsHistory: [(record: CourseMaterialsUndo, course: Int64?)] = []
+    var latestMaterialsUndo: CourseMaterialsUndo? { materialsHistory.last?.record }
+    var materialsUndoDepth: Int { materialsHistory.count }
+    #if DEBUG
+    var courseMaterialsUndo: [CourseMaterialsUndo] { materialsHistory.map(\.record) }
+    #endif
     @Published private(set) var courseMaterialsUpdates: [ExcludedUpdate] = []
     private var courseMaterialsRepository: CourseMaterialsRepository?
     private var courseMaterialsCleanup: CourseMaterialsCleanup?
@@ -1792,6 +1803,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // emits before the property changes, so the emitted value is stored, never re-read.
         // Combine delivers on the setter's thread: the controller is `@MainActor`.
         recordingsPanelSubscriptions = [
+            controller.$manualLessons.dropFirst().sink { [weak self] value in
+                self?.updatePanelManualLessons(value)
+            },
             controller.$isEnabled.sink { [weak self] value in self?.panelRecordingsEnabled = value },
             controller.$sessionExpiration.sink { [weak self] value in self?.panelPolimiExpiration = value },
             controller.$access.sink { [weak self] value in
@@ -2031,6 +2045,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let recordings: Bool
         let colors: Int
         let language: String
+        let includeManual: Bool
     }
     private struct PanelCourses {
         let courses: [MenuPanelCourseInput]
@@ -2047,9 +2062,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     private let panelCourseCache = DerivedValueCache<PanelCoursesInputs, PanelCourses>()
     private let panelCardCache = DerivedValueCache<PanelCardsInputs, (cards: [MenuPanelCard], detail: String)>()
-    private func panelCoursesKey() -> PanelCoursesInputs {
+    private func panelCoursesKey(includeManual: Bool = true) -> PanelCoursesInputs {
         .init(revision: panelCoursesRevision, summary: lastSyncSummary.map(SyncSummaryIdentity.init),
-            recordings: menuPanelRecordingsOn, colors: courseColorRevision, language: BeepbarStyle.locale.identifier)
+            recordings: menuPanelRecordingsOn, colors: courseColorRevision, language: BeepbarStyle.locale.identifier, includeManual: includeManual)
     }
 
     /// Progress changes only the panel header; course cards retain their arrays and formatted text.
@@ -2061,6 +2076,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         return MenuPanelModel.make(inputs, cachedCards: projection.cards, cachedDetail: projection.detail)
     }
+
+    private func updatePanelManualLessons(_ lessons: ManualWebexLessons) {
+        guard panelManualLessons != lessons else { return }
+        panelManualLessons = lessons
+        panelCoursesRevision &+= 1
+        if isMenuPanelShown { refreshMenuBarSnapshot() }
+    }
+#if DEBUG
+    func setPanelManualLessonsForTesting(_ lessons: ManualWebexLessons) { updatePanelManualLessons(lessons) }
+#endif
 
     private var lastMenuPanel: MenuPanelSnapshot?
     private var lastPushedMenuPanel: MenuPanelSnapshot?
@@ -2079,8 +2104,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let summary = lastSyncSummary
         let recordingsOn = menuPanelRecordingsOn
         let source = courses.isEmpty ? lastRunCourses : courses
-        let data = panelCourseCache.value(for: panelCoursesKey()) { _ in
-            makePanelCourses(source: source, summary: summary, recordingsOn: recordingsOn)
+        let data = panelCourseCache.value(for: panelCoursesKey(includeManual: includeCourses)) { _ in
+            makePanelCourses(source: source, summary: summary, recordingsOn: recordingsOn, includeManual: includeCourses)
         }
         let lessonsToWatch = data.lessonsToWatch
         let pending = PendingChoicesSection.count(conflicts: conflicts.count, remoteChanges: remoteChanges.count)
@@ -2143,15 +2168,22 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     /// Enrollment parsing, summaries and latest-file lookups run once when those inputs change.
-    private func makePanelCourses(source: [RemoteCourseSummary], summary: SyncCompletionSummary?, recordingsOn: Bool) -> PanelCourses {
+    private func makePanelCourses(source: [RemoteCourseSummary], summary: SyncCompletionSummary?, recordingsOn: Bool, includeManual: Bool) -> PanelCourses {
+        let manual = recordingsOn && includeManual ? panelManualLessons.summaries() : [:]
         let enabled = source.filter { enabledCourseIDs.contains($0.id) }
         // Lessons left to watch, only when every synced course's summary is known: a partial
         // count would let the state claim «tutto visto» too early (`caughtup`).
         var lessonsToWatch: Int?
         if recordingsOn {
-            let keys = enabled.compactMap(RecmanCourseKey.init(course:))
-            let known = keys.compactMap { watchSummaries[$0] }
-            if !keys.isEmpty, known.count == keys.count {
+            let eligible = enabled.filter { RecmanCourseKey(course: $0) != nil || manual[$0.id] != nil }
+            let known = eligible.compactMap { course -> CourseWatchSummary? in
+                let key = RecmanCourseKey(course: course)
+                let archive = key.flatMap { watchSummaries[$0] }
+                if key != nil && archive == nil { return nil }
+                if let linked = manual[course.id] { return archive?.including(linked) ?? linked }
+                return archive
+            }
+            if !eligible.isEmpty, known.count == eligible.count {
                 lessonsToWatch = known.reduce(0) { $0 + max(0, $1.total - $1.done) }
             }
         }
@@ -2161,7 +2193,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let owner = recordingsOwnerUserID
         let courseInputs = links.map { link -> MenuPanelCourseInput in
             let key = recordingsOn ? byID[link.id].flatMap(RecmanCourseKey.init(course:)) : nil
-            let watch = key.flatMap { watchSummaries[$0] }
+            let archive = key.flatMap { watchSummaries[$0] }
+            let watch = manual[link.id].map { archive?.including($0) ?? $0 } ?? archive
             var target: RecordingMenuTarget?
             if let key, let owner, let next = watch?.next, RecordingsController.validatedNext(next, for: key) {
                 target = RecordingMenuTarget(owner: owner, courseID: link.id, key: key)
@@ -2170,6 +2203,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
             return MenuPanelCourseInput(
                 id: link.id, abbreviation: link.abbreviation, name: link.name, hueIndex: link.hueIndex,
                 key: key, summary: watch, playTarget: target,
+                canMarkAttended: archive.map { $0.done < $0.total } ?? false,
+                archiveUnknown: key != nil && archive == nil,
                 nextTitle: watch?.next.map(RecordingsPresentation.title),
                 nextMinutes: watch?.next.flatMap { RecmanRecording.minutes(inDuration: $0.duration) },
                 nextWatchedPercent: watchedPercent(of: watch?.next, courseID: link.id),
@@ -2194,6 +2229,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// None of the previous identity's timing, session or Undo may reach the next panel (#347).
     private func clearPanelIdentity() {
+        updatePanelManualLessons(ManualWebexLessons())
         panelLastSuccess = nil
         panelNextAttempt = nil
         panelPolimiExpiration = nil
@@ -2949,7 +2985,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseMaterialsRepository = nil
         courseMaterialsCourseID = nil
         courseMaterialsLoadingCourseID = nil
-        courseMaterialsFiles = [:]; courseMaterialsUndo = []; courseMaterialsUpdates = []
+        courseMaterialsFiles = [:]; materialsHistory = []; courseMaterialsUpdates = []
         courseMaterialsProblem = nil; courseMaterialsBusy = false; courseMaterialsReadFailed = false
         if forgetExclusions, let database {
             courseMaterialsCleanup = CourseMaterialsRepository.forget(database: database,
@@ -3047,9 +3083,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 guard self?.courseMaterialsIdentity == identity else { return .missing }
                 return result
             }, mutate: { [weak self] command in
-                await self?.performCourseMaterials(command, identity: identity)
+                await self?.performCourseMaterials(command, identity: identity, courseID: courseID)
             }, busy: courseMaterialsBusy, failure: courseMaterialsProblem,
-            undo: courseMaterialsUndo.last,
+            undo: materialsHistory.last?.record, undoDepth: materialsHistory.count,
             excludedUpdates: courseMaterialsUpdates.filter { $0.courseID == courseID })
     }
 
@@ -3117,12 +3153,21 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// One visible action at a time; the Core owns the wait and every point-of-action check.
     /// Cancellation is forwarded to the worker rather than merely hiding its eventual result.
-    func performCourseMaterials(_ command: CourseMaterialsCommand, identity: UUID) async {
+    func performCourseMaterials(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {
         guard courseMaterialsIdentity == identity, !courseMaterialsBusy, !Task.isCancelled,
               let repository = materialsRepository() else { return }
-        if case .undo(let record) = command, courseMaterialsUndo.last != record { return }
+        var affectedCourse = courseID ?? courseMaterialsCourseID
+        if case .undo(let record) = command {
+            guard let last = materialsHistory.last, last.record == record else { return }
+            affectedCourse = last.course ?? affectedCourse
+        }
         courseMaterialsBusy = true; courseMaterialsProblem = nil; courseMaterialsReadFailed = false
-        courseMaterialsRead?.cancel(); courseMaterialsReadID = UUID()
+        if courseMaterialsLoadingCourseID == affectedCourse {
+            courseMaterialsRead?.cancel()
+            courseMaterialsReadID = UUID()
+            courseMaterialsRead = nil
+            courseMaterialsLoadingCourseID = nil
+        }
         let worker = Task { try await repository.perform(command) }
         courseMaterialsWorker = worker
         defer {
@@ -3141,11 +3186,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // Core has committed. Page cancellation must not discard the only Undo record;
             // account/root retirement still rejects results belonging to another identity.
             guard courseMaterialsIdentity == identity else { return }
-            if case .undo = command { _ = courseMaterialsUndo.popLast() }
-            if let undo { courseMaterialsUndo.append(undo) }
+            if case .undo = command { _ = materialsHistory.popLast() }
+            if let undo { materialsHistory.append((undo, affectedCourse)) }
             if case .downloadAgain(let id) = command {
-                courseMaterialsUndo.removeAll { record in
-                    if case .trash(let trash) = record { return trash.remoteID == id }
+                materialsHistory.removeAll { entry in
+                    if case .trash(let trash) = entry.record { return trash.remoteID == id }
                     return false
                 }
             }
@@ -3156,7 +3201,21 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
         // Even a refused action may have settled a recovery journal before failing.
-        if let courseID = courseMaterialsCourseID { await refreshCourseMaterials(courseID: courseID) }
+        guard let affectedCourse else { return }
+        if affectedCourse == courseMaterialsCourseID {
+            await refreshCourseMaterials(courseID: affectedCourse)
+        } else {
+            do {
+                let listing = try await repository.listing(courseID: affectedCourse)
+                guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
+                courseMaterialsFiles[affectedCourse] = listing[affectedCourse] ?? []
+                if courseMaterialsReadFailed { courseMaterialsProblem = nil; courseMaterialsReadFailed = false }
+            } catch {
+                guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
+                courseMaterialsProblem = CourseMaterialsFailure(error)
+                courseMaterialsReadFailed = true
+            }
+        }
     }
 
     /// A click on a file in Attività (`showInFinder` for the context menu's "Mostra nel Finder").

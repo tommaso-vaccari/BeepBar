@@ -216,35 +216,54 @@ extension ProbeHostedUI {
             }
         }
 
-        /// On the «Non sincronizzati» page its rows show as selected, for the eye and VoiceOver
-        /// (the row's selected trait); a synced page leaves them unselected.
-        @Test func unsyncedRowsAreSelectedOnTheirPage() async throws {
+        @Test func unsyncedDisclosureCollapsesAndReopensCourses() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
             SidebarProbes.rowSelection = [:]
             let shell = try await MeasuredShell()
             defer { shell.close() }
             let courses = (1...4).map { RemoteCourseSummary(id: Int64($0), shortName: "C\($0)", displayName: "Corso \($0)", isVisible: true, startDate: nil, endDate: nil) }
             shell.authentication.setCoursesForTesting(courses)
             shell.authentication.setEnabledCourseIDsForTesting([1, 2])
-            let unsynced = Set(ShellLiveState.groups(shell.authentication).unsynced.map(\.name))
-            #expect(!unsynced.isEmpty)
-            shell.router.go(.unsynced)
-            try await shell.settle { unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == true } }
-            #expect(unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == true }, "\(SidebarProbes.rowSelection)")
-            shell.router.go(.home)
-            try await shell.settle { unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == false } }
-            #expect(unsynced.allSatisfy { SidebarProbes.rowSelection[$0] == false }, "off their page they are not selected")
+            let unsynced = ShellLiveState.groups(shell.authentication).unsynced
+            try #require(!unsynced.isEmpty)
+            let sidebar = try #require(shell.split?.splitViewItems.first?.viewController.view)
+            func disclosure() -> AnyObject? {
+                MeasuredShell.elements(sidebar).first {
+                    ($0.accessibilityRole?() ?? nil) == .button && MeasuredShell.strings(of: $0).contains { $0.contains("Non sincronizzati") }
+                }
+            }
+            func courseVisible() -> Bool {
+                MeasuredShell.elements(sidebar).contains { MeasuredShell.strings(of: $0).contains("Sincronizza \(unsynced[0].name)") }
+            }
+            try await shell.settle { disclosure() != nil && courseVisible() }
+            #expect(courseVisible())
+            let button = try #require(disclosure())
+            #expect(MeasuredShell.strings(of: button).contains("Espanso"))
+            let frame = shell.window.convertFromScreen(try #require(button.accessibilityFrame?()))
+            shell.window.makeKeyAndOrderFront(nil)
+            shell.click(NSPoint(x: frame.midX, y: frame.midY))
+            try await shell.settle { MeasuredShell.strings(of: disclosure() ?? button).contains("Compresso") && !courseVisible() }
+            #expect(MeasuredShell.strings(of: try #require(disclosure())).contains("Compresso"))
+            #expect(!courseVisible())
+            shell.click(NSPoint(x: frame.midX, y: frame.midY))
+            try await shell.settle { MeasuredShell.strings(of: disclosure() ?? button).contains("Espanso") && courseVisible() }
+            #expect(MeasuredShell.strings(of: try #require(disclosure())).contains("Espanso"))
+            #expect(courseVisible())
+            #expect(unsynced.allSatisfy { SidebarProbes.rowSelection[$0.name] == false })
         }
 
         /// The order the arrows step through and its ends, as pure decisions: no wrap, and a page
         /// that is not in the list (a hidden Watchlist) enters at the nearest end.
         @Test func arrowOrderFollowsTheRowsAndStopsAtTheEnds() {
-            let with = ShellSidebar.arrowOrder(showsRecordings: true, syncedCourseIDs: [7, 9], hasUnsynced: true)
-            #expect(with == [.home, .watchlist, .news, .course(7), .course(9), .unsynced])
+            let with = ShellSidebar.arrowOrder(showsRecordings: true, syncedCourseIDs: [7, 9], hasUnsynced: true, unsyncedCourseIDs: [11])
+            #expect(ShellSidebar.arrowOrder(showsRecordings: true, syncedCourseIDs: [7, 9], hasUnsynced: false, unsyncedCourseIDs: [11]) == [.home, .watchlist, .news, .course(7), .course(9)])
+            #expect(with == [.home, .watchlist, .news, .course(7), .course(9), .course(11)])
             let without = ShellSidebar.arrowOrder(showsRecordings: false, syncedCourseIDs: [], hasUnsynced: false)
             #expect(without == [.home, .news])
             #expect(ShellSidebar.pageAfterArrow(from: .home, step: 1, in: with) == .watchlist)
             #expect(ShellSidebar.pageAfterArrow(from: .home, step: -1, in: with) == nil)
-            #expect(ShellSidebar.pageAfterArrow(from: .unsynced, step: 1, in: with) == nil)
+            #expect(ShellSidebar.pageAfterArrow(from: .course(11), step: 1, in: with) == nil)
             #expect(ShellSidebar.pageAfterArrow(from: .course(9), step: -1, in: with) == .course(7))
             #expect(ShellSidebar.pageAfterArrow(from: .watchlist, step: 1, in: without) == .home)
         }
@@ -261,7 +280,7 @@ extension ProbeHostedUI {
             #expect(onboarding.toolbar == nil)
             #expect(shell.split == nil, "onboarding shows no split view")
             shell.authentication.setNeedsOnboardingForTesting(false)
-            try await shell.settle { shell.window !== onboarding && shell.window.pageTitle == "Home" && shell.search?.placeholderString == "Cerca" && shell.split != nil }
+            try await shell.settle { shell.window !== onboarding && shell.window.pageTitle == "Home" && shell.search?.placeholderAttributedString?.string == "Cerca" && shell.split != nil }
             #expect(shell.window !== onboarding, "Finish creates a separate main shell window")
             #expect(!onboarding.isVisible)
             #expect(shell.window.isVisible)
@@ -270,7 +289,7 @@ extension ProbeHostedUI {
             #expect(shell.window.pageTitle == "Home")
             #expect(!shell.window.subtitle.isEmpty, "Courses' subtitle")
             #expect(shell.toggle == nil, "no system sidebar toggle after onboarding either")
-            #expect(shell.search?.placeholderString == "Cerca")
+            #expect(shell.search?.placeholderAttributedString?.string == "Cerca")
             let split = try #require(shell.split)
             let host = try #require(shell.window.contentView)
             #expect(split.splitView.convert(split.splitView.bounds, to: host) == host.bounds)
@@ -288,6 +307,8 @@ extension ProbeHostedUI {
         /// keyboard button, on every page. Guards the minimum in `contentMinSize`: lower it
         /// below what the toolbar needs (900 pt collapses the search) and this fails.
         @Test(.timeLimit(.minutes(2))) func toolbarKeepsEveryControlAtTheMinimum() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
             defer { shell.close() }
             let authentication = shell.authentication
@@ -306,44 +327,19 @@ extension ProbeHostedUI {
                 try await Task.sleep(for: .milliseconds(200))
                 shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
                 let search = try #require(shell.search, "\(title): the search collapsed at \(shell.window.frame.width) pt")
-                let items = try #require(shell.window.toolbar?.items)
-                // Measure the toolbar item that hosts the field, i.e. the glass capsule the board
-                // sizes (`.srch`). The borderless NSSearchField itself extends 2 pt past each side
-                // of its host (AppKit's alignment-rect inset), so its own frame is not the capsule.
-                let searchItem = try #require(items.lazy.compactMap(\.view).first { search.isDescendant(of: $0) },
-                                              "\(title): the search is not in a toolbar item")
-                let searchFrame = searchItem.convert(searchItem.bounds, to: nil)
-                // #339 explicitly agreed a 120 pt compact course search; other pages keep 200.
-                let expectedSearchWidth: CGFloat = if case .course = shell.router.page { 120 } else { 200 }
-                #expect(searchFrame.width == expectedSearchWidth, "\(title): search capsule \(searchFrame.width) pt wide")
+                let searchFrame = search.convert(search.bounds, to: nil)
+                let capsuleWidth: CGFloat = if case .course = shell.router.page { 120 } else { 200 }
+                #expect(abs(searchFrame.width + 41 - capsuleWidth) <= 3, "\(title): search field \(searchFrame.width) pt wide")
                 #expect(searchFrame.minX >= 0 && searchFrame.maxX <= shell.window.frame.width)
-                let shown = items.compactMap { item -> (String, NSRect)? in
-                    guard let view = item.view, view.window === shell.window, !view.isHiddenOrHasHiddenAncestor else { return nil }
-                    return (item.itemIdentifier.rawValue, view.convert(view.bounds, to: nil))
-                }
-                // Back and forward, sync, search and keyboard have a view in the window, the
-                // search before the keyboard button as in the board.
                 #expect(shell.toggle == nil)
-                // Find the keyboard button by its help text (SwiftUI's `.help` becomes the item's
-                // tool tip), so an overflowed button cannot be stood in for by whichever item
-                // happens to be rightmost.
-                let keyboardItem = try #require(items.first { $0.toolTip?.hasPrefix("Scorciatoie da tastiera") == true },
-                                                "\(title): no keyboard shortcuts item")
-                let keyboardView = try #require(keyboardItem.view)
-                #expect(keyboardItem.isVisible && keyboardView.window === shell.window && !keyboardView.isHiddenOrHasHiddenAncestor,
-                        "\(title): the keyboard button was pushed out of the window into the overflow")
-                if keyboardView.window === shell.window {
-                    let keyboard = keyboardView.convert(keyboardView.bounds, to: nil)
-                    #expect(keyboard.minX >= searchFrame.maxX - 0.5, "\(title): the keyboard button comes after the search")
+                let status = ShellLiveState.syncPresentation(authentication, recordings: authentication.recordings, override: shell.router.previewSyncState)
+                for label in ["Indietro", "Avanti", status.line, "Sincronizza ora", "Scorciatoie da tastiera"] {
+                    let control = try #require(shell.element(containing: label), "\(title): missing \(label)")
+                    let frame = shell.window.convertFromScreen(try #require(control.accessibilityFrame?()))
+                    if label == "Scorciatoie da tastiera" { #expect(frame.minX >= searchFrame.maxX) }
+                    #expect(frame.width > 0 && frame.minX >= 0 && frame.maxX <= shell.window.frame.width + 0.5,
+                            "\(title): \(label) at \(frame)")
                 }
-                #expect(shown.count >= 4, "\(title): items in the window \(shown.map(\.0)) of \(items.map(\.itemIdentifier.rawValue))")
-                for (identifier, frame) in shown {
-                    #expect(frame.width >= 16 && frame.minX >= 0 && frame.maxX <= shell.window.frame.width + 0.5,
-                            "\(title): \(identifier) at \(frame)")
-                }
-                let sync = try #require(shown.map(\.1).sorted { $0.width > $1.width }.first { $0 != searchFrame },
-                                        "\(title): no sync control")
-                #expect(sync.width >= 60, "\(title): the sync line keeps its text, \(sync.width) pt")
             }
         }
 
@@ -379,11 +375,10 @@ extension ProbeHostedUI {
             }
 
             func check(_ title: String, search prompt: String? = nil) async throws {
-                try await shell.settle { shell.window.pageTitle == title && shell.search?.placeholderString == prompt }
+                try await shell.settle { shell.window.pageTitle == title && shell.search?.placeholderAttributedString?.string == prompt }
                 try await Task.sleep(for: .milliseconds(150))
                 #expect(shell.window.pageTitle == title)
-                #expect(shell.window.toolbar?.allowsUserCustomization == false)
-                #expect(shell.window.toolbar?.autosavesConfiguration == false)
+                #expect(shell.window.toolbar == nil)
                 let split = try #require(shell.split)
                 let detail = try #require(split.splitViewItems.last?.viewController.view)
                 let top = shell.window.contentLayoutRect.maxY
@@ -408,7 +403,7 @@ extension ProbeHostedUI {
                 if let prompt {
                     let search = try #require(shell.search, "\(title) should show \(prompt) at \(shell.window.frame.width) pt")
                     let frame = search.convert(search.bounds, to: nil)
-                    #expect(search.placeholderString == prompt)
+                    #expect(search.placeholderAttributedString?.string == prompt)
                     #expect(frame.minX >= 0 && frame.maxX < shell.window.frame.width && frame.maxY <= shell.window.frame.height)
                 } else {
                     #expect(shell.search == nil)
@@ -482,7 +477,7 @@ extension ProbeHostedUI {
                 try shell.expectBelowToolbar(title)
                 let chip = CourseAbbreviation.make(course.displayName)
                 #expect(shell.element(containing: chip) != nil, "the course must remain identifiable without a Course column")
-                #expect(shell.search?.placeholderString == "Cerca")
+                #expect(shell.search?.placeholderAttributedString?.string == "Cerca")
             }
         }
 
@@ -527,13 +522,20 @@ extension ProbeHostedUI {
             let key = try #require(RecmanCourseKey(course: course))
             shell.router.go(.course(course.id))
             try await shell.settle { shell.element(containing: "Synthetic lecture") != nil }
-            let row = try #require(shell.element(containing: "Synthetic lecture"))
+            let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
+            let visible = detail.convert(detail.bounds, to: nil)
+            let rows = MeasuredShell.elements(detail).filter { element in
+                guard let label = element.accessibilityLabel?(), label.contains("Synthetic lecture"),
+                      let screenFrame = element.accessibilityFrame?() else { return false }
+                let frame = shell.window.convertFromScreen(screenFrame)
+                return frame.minY >= visible.minY && frame.maxY <= shell.window.contentLayoutRect.maxY
+            }
+            let row = try #require(rows.max { ($0.accessibilityFrame?().maxY ?? 0) < ($1.accessibilityFrame?().maxY ?? 0) })
             let label = try #require(row.accessibilityLabel?())
-            // The lesson row's own label («1 · Synthetic lecture 999»); an empty one would match anything.
             try #require(label.contains("Synthetic lecture"), "the first match must be the labelled lesson row")
             let before = try #require(row.accessibilityFrame?()).maxY
             let lesson = try #require(recordings.listing(for: key)?.recordings?.first)
-            recordings.play(lesson)
+            recordings.playInSeparateWindow(lesson)
             try await shell.settle { recordings.openingProblem != nil }
             let problem = try #require(recordings.openingProblem).message
             try await shell.settle { shell.element(containing: problem) != nil && (shell.element(containing: label)?.accessibilityFrame?().maxY ?? before) < before }

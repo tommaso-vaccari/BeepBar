@@ -597,12 +597,15 @@ struct ShellSearchField: NSViewRepresentable {
     func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.text = $text
         context.coordinator.isFocused = $isFocused
+        guard context.coordinator.lastQuery != text else { return }
+        context.coordinator.lastQuery = text
         if field.stringValue != text { field.stringValue = text }
     }
 
     @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>
         var isFocused: Binding<Bool>
+        var lastQuery: String?
         weak var field: NSSearchField?
 
         init(text: Binding<String>, isFocused: Binding<Bool>) {
@@ -621,6 +624,7 @@ struct ShellSearchField: NSViewRepresentable {
         nonisolated func controlTextDidChange(_ notification: Notification) {
             Task { @MainActor [weak self] in
                 guard let self, let field = self.field, self.text.wrappedValue != field.stringValue else { return }
+                self.lastQuery = field.stringValue
                 self.text.wrappedValue = field.stringValue
             }
         }
@@ -628,9 +632,7 @@ struct ShellSearchField: NSViewRepresentable {
 
     /// Esc clears the query and lets go of the field in one press, as the system toolbar search
     /// did before this field replaced `.searchable` (`escapeClearsTheQueryThenLetsGo`). The
-    /// system field clears itself (and reports it through `controlTextDidChange`); its own field
-    /// editor adds the release, which is AppKit view state alone (the window's responder), no app
-    /// state. Esc reaches the field editor, not the field, so the editor is the hook.
+    /// field editor clears the query through normal text editing before releasing focus.
     ///
     /// The field takes the cursor only when the student asks for it: a click, or ⌘F through
     /// `focus()`. AppKit's key view loop would otherwise hand it the cursor, placeholder selected,
@@ -683,8 +685,14 @@ struct ShellSearchField: NSViewRepresentable {
 
     final class Editor: NSTextView {
         override func doCommand(by selector: Selector) {
-            super.doCommand(by: selector)
-            if selector == #selector(NSResponder.cancelOperation(_:)) { window?.makeFirstResponder(nil) }
+            guard selector == #selector(NSResponder.cancelOperation(_:)) else {
+                super.doCommand(by: selector)
+                return
+            }
+            if !string.isEmpty {
+                insertText("", replacementRange: NSRange(location: 0, length: (string as NSString).length))
+            }
+            window?.makeFirstResponder(nil)
         }
     }
 }

@@ -173,7 +173,7 @@ extension ProbeHostedUI {
         window.setContentSize(ConfigurationWindowController.defaultContentSize)
         window.orderFront(nil)
         func find(_ view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable, field.placeholderString == "Cerca" { return field }
+            if let field = view as? NSTextField, field.isEditable, field.placeholderAttributedString?.string == "Cerca" { return field }
             return view.subviews.lazy.compactMap(find).first
         }
         var found: NSTextField?

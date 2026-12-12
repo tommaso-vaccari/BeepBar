@@ -274,6 +274,10 @@ import BeepbarCore
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         let host = NSHostingView(rootView: makeView(authentication.menuBarSnapshot.panel))
         host.sizingOptions = [.intrinsicContentSize]
+        host.wantsLayer = true
+        host.layer?.cornerRadius = PanelMetrics.panel.radius
+        host.layer?.cornerCurve = .continuous
+        host.layer?.masksToBounds = true
         panel.contentView = host
         self.panel = panel
         self.host = host
@@ -300,6 +304,7 @@ import BeepbarCore
         let anchor = Self.buttonFrame(button)
         let screen = (button?.window?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         panel.setFrame(Self.frame(size: size, anchor: anchor, screen: screen), display: true)
+        panel.invalidateShadow()
     }
 
     private static func buttonFrame(_ button: NSStatusBarButton?) -> NSRect? {

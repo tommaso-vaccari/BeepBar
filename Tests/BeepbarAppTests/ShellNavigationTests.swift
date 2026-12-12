@@ -52,7 +52,7 @@ struct ShellNavigationTests {
         #expect(ShellPage.shown(.watchlist, syncedCourseIDs: [], showsRecordings: false) == .home)
         #expect(ShellPage.shown(.watchlist, syncedCourseIDs: [], showsRecordings: true) == .watchlist)
         #expect(ShellPage.shown(.news, syncedCourseIDs: [], showsRecordings: false) == .news)
-        #expect(ShellPage.shown(.unsynced, syncedCourseIDs: [], showsRecordings: false) == .unsynced)
+        #expect(ShellPage.shown(.unsynced, syncedCourseIDs: [], showsRecordings: false) == .home)
     }
 
     /// The back stack: the page left goes on top, the same page twice adds nothing, the stack is
@@ -203,7 +203,7 @@ struct ShellNavigationTests {
         // Another day this year: day, month and time, no year.
         let yesterday = text(try at(2026, 11, 29, 10, 30), italian)
         #expect(yesterday == "29 nov, 10:30", "got \(yesterday)")
-        #expect(text(try at(2026, 1, 2, 9, 5), italian) == "2 gen, 09:05")
+        #expect(text(try at(2026, 1, 2, 9, 5), italian) == "2 gen, 9:05")
         // An earlier year: day, month and year, no time.
         let lastYear = text(try at(2025, 11, 30, 10, 30), italian)
         #expect(lastYear == "30 nov 2025", "got \(lastYear)")
@@ -361,6 +361,7 @@ struct ShellNavigationTests {
 
 /// The shell in a real (invisible) configuration window: the toolbar title follows the page, and
 /// every way back from Settings returns to the previous page.
+extension ProbeHostedUI {
 @MainActor @Suite(.serialized) struct ShellWindowTests {
     private func open(router: ShellRouter = ShellRouter()) throws -> (ConfigurationWindow, ShellRouter, WeBeepAuthenticationController, URL) {
         _ = NSApplication.shared
@@ -413,8 +414,12 @@ struct ShellNavigationTests {
         #expect(main !== onboarding)
         #expect(!onboarding.isVisible)
         #expect(main.isVisible)
-        #expect(main.title == "Home", "after onboarding the new window carries the page's title")
-        #expect(main.titleVisibility == .visible)
+        #expect(main.title == NSWindow.dockTitle)
+        for _ in 0..<100 where main.pageTitle != "Home" {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(main.pageTitle == "Home")
+        #expect(main.titleVisibility == .hidden)
     }
 
     @Test func theWindowTitleFollowsThePage() throws {
@@ -424,8 +429,8 @@ struct ShellNavigationTests {
         // The mockup's Home subtitle: today's date (nothing synced or watched to count here).
         let today = ShellSubtitle.home(date: Date(), lessonsToWatch: nil, newFiles: 0, locale: BeepbarStyle.locale, calendar: .current)
         #expect(window.subtitle == today, "the subtitle says today's date: \(window.subtitle)")
-        #expect(window.toolbar != nil, "the hosted window needs a real toolbar for the title, items and search")
-        #expect(window.toolbarStyle == .unified)
+        #expect(window.title == NSWindow.dockTitle)
+        #expect(window.titleVisibility == .hidden)
         router.go(.news)
         settle { window.pageTitle == "Novità" }
         #expect(window.pageTitle == "Novità")
@@ -491,4 +496,6 @@ struct ShellNavigationTests {
         settle { router.showsShortcuts }
         #expect(router.showsShortcuts, "⌘/ opens the shortcuts sheet")
     }
+}
+
 }

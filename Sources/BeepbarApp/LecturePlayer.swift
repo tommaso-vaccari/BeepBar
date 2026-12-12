@@ -427,6 +427,7 @@ struct LectureInlineVideo: NSViewRepresentable {
 
     func makeNSView(context: Context) -> LectureInlineHost { LectureInlineHost() }
     func updateNSView(_ host: LectureInlineHost, context: Context) {
+        guard !host.isSuperseded else { return }
         host.onWindowClose = onWindowClose
         host.isLectureFullscreen = isLectureFullscreen
         host.fullscreenControlFrames = fullscreenControlFrames
@@ -434,6 +435,9 @@ struct LectureInlineVideo: NSViewRepresentable {
         if isLectureFullscreen, let toggleFullscreen { host.setFullscreenToggle(toggleFullscreen) }
         host.observeWindowClose()
         guard let player, player.recordingID == recordingID || !player.isOpen else { return }
+        if let previous = player.inlineHost, previous !== host {
+            previous.supersede()
+        }
         player.inlineHost = host
         if let toggleFullscreen {
             player.toggleInlineFullscreen = { [weak host] in
@@ -484,7 +488,7 @@ final class LectureInlineEvents: @unchecked Sendable {
             if let fullscreenActivity { Task { @MainActor in fullscreenActivity() } }
             if event.type == .keyDown, !controlsOpen, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
                let fullscreenToggle,
-               event.keyCode == 53 || RecordingPlayerPolicy.keyDecision(for: event)?.shortcut == .toggleFullScreen {
+               RecordingPlayerWindow.isFullScreenEscape(event, fullScreen: true) || RecordingPlayerPolicy.keyDecision(for: event)?.shortcut == .toggleFullScreen {
                 if !event.isARepeat { Task { @MainActor in fullscreenToggle() } }
                 return nil
             }
@@ -517,7 +521,8 @@ final class LectureInlineEvents: @unchecked Sendable {
 /// closing its shell window checkpoints/releases playback without touching the app quit path.
 final class LectureInlineHost: NSView {
     private static var mouseWindows: [ObjectIdentifier: (count: Int, previous: Bool)] = [:]
-    nonisolated(unsafe) private let events = LectureInlineEvents()
+    let events = LectureInlineEvents()
+    private(set) var isSuperseded = false
     private weak var controller: RecordingPlayerController?
     private weak var mouseWindow: NSWindow?
     private var closingObserver: NSObjectProtocol?
@@ -595,6 +600,12 @@ final class LectureInlineHost: NSView {
         }
     }
 
+    // SwiftUI can update the outgoing host once more after its replacement claimed the video.
+    func supersede() {
+        isSuperseded = true
+        disconnect()
+    }
+
     func disconnect() {
         events.stop()
         isLectureFullscreen = false
@@ -613,7 +624,7 @@ final class LectureInlineHost: NSView {
     nonisolated override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         Task { @MainActor [weak self] in
-            guard let self, self.window != nil else { return }
+            guard let self, !self.isSuperseded, self.window != nil else { return }
             self.updateMouseWindow()
             self.observeWindowClose()
             if let controller = self.controller {

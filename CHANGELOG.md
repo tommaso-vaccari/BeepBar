@@ -37,6 +37,9 @@
 
 ### Fixed
 
+- Lectures retry a temporary connection failure once and stay queued if a course refresh times out. Returning from expanded mode keeps the video attached.
+- Expanded lectures show sign-in and Retry when playback fails. Back to lecture stays clear of the window controls, and copying a lecture link gives visible confirmation.
+
 - Opening or copying a lecture link continues when entering its page.
 - Expanding a lecture keeps it in the main window. Returning to the lesson preserves playback, and pausing no longer closes the player when its video view is temporarily unavailable.
 - Lecture player: the audio menu opens in the right place, a loading indicator shows while a lecture starts, and the controls work in full screen.

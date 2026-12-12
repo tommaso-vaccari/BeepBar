@@ -105,11 +105,11 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
 
     var body: some View {
         VStack(spacing: LectureMetrics.gap) {
-            LecturePlaybackStatus(recordings: recordings, presentation: presentation, retry: { open(model.recording) })
+            LecturePlaybackStatus(recordings: recordings, presentation: presentation, recording: model.recording, open: open)
             WatchProgressReader(recordings: recordings) { values in
                 LecturePage(model: model, presentation: presentation, values: values,
-                            isOpening: recordings.access == .ready && recordings.openingProblem == nil && recordings.openingRecordingID == model.recording.id,
-                            hasOpeningProblem: recordings.openingProblem != nil || recordings.access != .ready,
+                            isOpening: recordings.isOpeningLecture(model.recording),
+                            hasOpeningProblem: recordings.lectureFailure(for: model.recording)?.action == .play || recordings.access != .ready,
                             canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson),
                             isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
                             setDone: { recordings.setDone($0, $1) },
@@ -133,22 +133,36 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
 private struct LecturePlaybackStatus: View {
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var presentation: LecturePlayerPresentation
-    let retry: () -> Void
+    let recording: RecmanRecording
+    let open: (RecmanRecording) -> Void
+
+    private func retry() {
+        switch recordings.lectureFailure(for: recording)?.action {
+        case .browser: recordings.openInBrowser(recording)
+        case .copyLink: recordings.copyLink(recording)
+        case .play, nil: open(recording)
+        }
+    }
 
     var body: some View {
         if recordings.access != .ready {
-            RecordingsBanner(text: tr("Accedi con Polimi per riprodurre questa lezione.", "Sign in with Polimi to play this lesson."),
-                             systemImage: "person.badge.key", tint: .secondary) {
+            let message = if case .needsSignIn(let problem?) = recordings.access {
+                problem.message
+            } else {
+                tr("Accedi con Polimi per riprodurre questa lezione.", "Sign in with Polimi to play this lesson.")
+            }
+            RecordingsBanner(text: message, systemImage: "person.badge.key", tint: .secondary) {
                 if recordings.access == .signingIn { ComponentSpinner() }
                 else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() } }
             }
-        } else if let message = recordings.openingProblem?.message ?? presentation.snapshot.problem {
+        } else if let message = recordings.lectureFailure(for: recording)?.problem.message ?? presentation.snapshot.problem {
             RecordingsBanner(text: message, systemImage: "play.slash") {
                 Button(tr("Riprova", "Retry"), action: retry)
+                    .accessibilityIdentifier("lecture-retry")
             }
-        } else if presentation.snapshot.state == .signedOut, recordings.openingRecordingID == nil {
+        } else if presentation.snapshot.state == .signedOut, recordings.openingAction(for: recording) == nil {
             RecordingsBanner(text: tr("La riproduzione è ferma.", "Playback is stopped."), systemImage: "play") {
-                Button(tr("Riproduci", "Play"), action: retry)
+                Button(tr("Riproduci", "Play")) { open(recording) }
             }
         }
     }
@@ -365,9 +379,9 @@ struct LectureFullscreen<Video: View>: View {
                 // The real recording fills the screen (letterboxed by AVKit), so the chrome floats
                 // over footage that can be as bright as a slide: soft scrims keep it legible where
                 // the mockup's black frame did that by itself.
-                if overlaysNativeVideo {
+                if overlaysNativeVideo || fillsAvailableSpace {
                     VStack(spacing: 0) {
-                        LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(colors: [.black.opacity(0.82), .black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom)
                             .frame(height: LectureMetrics.fullscreenTop + 36)
                         Spacer(minLength: 0)
                         LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
@@ -410,6 +424,8 @@ struct LectureFullscreen<Video: View>: View {
             ComponentVideoChip(title: fillsAvailableSpace ? tr("Torna alla lezione", "Back to lecture") : tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
                 if let exit { exit() } else { presentation.perform(.shortcut(.toggleFullScreen)) }
             }.fixedSize()
+                .accessibilityIdentifier("lecture-exit")
+                .background(.black.opacity(0.55), in: Capsule())
             Text(model.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .bold)).lineLimit(1)
                 .truncationMode(.tail).layoutPriority(-1)
             Text("\(model.abbreviation) · \(model.date)").font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(LectureMetrics.timeInk.color)
@@ -427,7 +443,9 @@ struct LectureFullscreen<Video: View>: View {
             ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"),
                                symbol: inWatchlist ? "bookmark.fill" : "bookmark", action: toggleWatchlist)
                 .disabled(!canEditWatchlist).fixedSize()
-        }.frame(height: LectureMetrics.fullscreenTop).padding(.horizontal, LectureMetrics.fullscreenHorizontal)
+        }.frame(height: LectureMetrics.fullscreenTop)
+            .padding(.leading, fillsAvailableSpace ? ShellTitleBarMetrics.lightsClearance + ShellTitleBarMetrics.gap : LectureMetrics.fullscreenHorizontal)
+            .padding(.trailing, LectureMetrics.fullscreenHorizontal)
             .appearMotion(.fadeIn, delay: 0.12, duration: 0.3)
     }
 }
@@ -456,8 +474,6 @@ struct ShellLectureFullscreen: View {
 
     var body: some View {
         ShellLectureFullscreenContent(recordings: recordings, route: route, window: window, open: open, toggle: toggle, exit: exit)
-            .id(LecturePageIdentity(recording: RecordingsStudyState.identity(route.recording),
-                                    player: recordings.lecturePlayer.map { ObjectIdentifier($0) }))
             .id(LecturePageIdentity(recording: RecordingsStudyState.identity(route.recording),
                                     player: recordings.lecturePlayer.map { ObjectIdentifier($0) }))
     }
@@ -502,9 +518,18 @@ private struct ShellLectureFullscreenContent: View {
                     fullscreenControlFrames: controlFrames, fullscreenActivity: { visibility.poke() })
                     .overlay {
                         LectureLoadingOverlay(presentation: presentation,
-                            isOpening: recordings.access == .ready && recordings.openingProblem == nil && recordings.openingRecordingID == route.recording.id,
-                            hasOpeningProblem: recordings.openingProblem != nil || recordings.access != .ready)
+                            isOpening: recordings.isOpeningLecture(route.recording),
+                            hasOpeningProblem: recordings.lectureFailure(for: route.recording)?.action == .play || recordings.access != .ready)
                             .allowsHitTesting(false)
+                    }
+                    .overlay {
+                        LecturePlaybackStatus(recordings: recordings, presentation: presentation, recording: route.recording, open: open)
+                            .environment(\.colorScheme, .dark)
+                            .background(.black.opacity(0.85))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .reportZone()
+                            .frame(maxWidth: 600)
+                            .padding(.horizontal, LectureMetrics.fullscreenHorizontal)
                     },
                 fillsAvailableSpace: true,
                 menuVisibility: { visibility.menuOpen = $0 }, visibility: visibility, exit: exit,

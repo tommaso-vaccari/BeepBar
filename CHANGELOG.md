@@ -22,7 +22,7 @@
 - Playback removes a bookmarked lesson from Watchlist at 98%. The course keeps the lesson and its progress. Unassigned Webex links stay in Watchlist.
 
 - Collapse Not synced in the sidebar to hide courses you don’t use. Saved lessons keep their bookmark visible.
-- Minimizing the window releases the idle recordings browser after its session is saved.
+- Minimizing the main window releases its views and idle recordings browser and stops watching for network recovery. Reopening from the Dock restores your page.
 
 - Clicking the BeepBar icon in the Dock always brings the main window back, even if it was minimized or another window was in front. The close button and ⌘W now minimize the main window to the Dock; quit from the menu bar or the Dock's Quit.
 

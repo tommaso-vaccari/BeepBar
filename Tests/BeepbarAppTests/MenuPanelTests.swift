@@ -46,7 +46,7 @@ struct MenuPanelTests {
     /// are `.dimmed` now. The old per-`ShellSyncState` table is gone: the icon reads `AppSyncState`.
     @Test func iconStateFollowsEverySyncState() {
         func level(_ state: AppSyncState, progress: SyncProgress? = nil, expired: Bool = false) -> MenuBarIconState {
-            MenuBarIconState.from(state, pause: nil, progress: progress, recordingsSignInExpired: expired)
+            MenuBarIconState.from(state, pause: nil, progress: progress, pendingChoices: false, recordingsSignInExpired: expired)
         }
         #expect(level(.synced(Self.iconSummary)) == .idle)
         #expect(level(.starting) == .idle)
@@ -56,7 +56,6 @@ struct MenuPanelTests {
         #expect(level(.needsFolder) == .needsYou)
         #expect(level(.partial(Self.iconSummary)) == .retrying)
         #expect(level(.failed(.connectivity)) == .dimmed)
-        #expect(MenuBarIconState.from(.synced(Self.iconSummary), pause: .hotspot, progress: nil, recordingsSignInExpired: false) == .dimmed)
         #expect(level(.synced(Self.iconSummary), expired: true) == .needsYou, "an expired Polimi sign-in needs the user")
         #expect(level(.syncing, expired: true) == .syncing(progress: nil), "but never hides a sync in progress")
         // Progress maps to the fill: completed / total, or unknown while the total is.
@@ -65,6 +64,46 @@ struct MenuPanelTests {
         }
         #expect(level(.syncing, progress: progress(2, 5)) == .syncing(progress: 0.4))
         #expect(level(.syncing, progress: progress(0, 0)) == .syncing(progress: nil))
+    }
+
+    /// The order when several things are true at once: pause, run, pending choice, state, Polimi.
+    /// Mutation: swap or drop any rung of `MenuBarIconState.from`.
+    @Test func iconPriority() {
+        func level(_ state: AppSyncState, pause: DataSaverPause? = nil, pending: Bool = false, expired: Bool = false) -> MenuBarIconState {
+            MenuBarIconState.from(state, pause: pause, progress: nil, pendingChoices: pending, recordingsSignInExpired: expired)
+        }
+        // A pause always reads as a pause, also during a check or a sync.
+        for state: AppSyncState in [.synced(Self.iconSummary), .checking, .syncing, .cancelling, .failed(.connectivity), .loginRequired] {
+            #expect(level(state, pause: .hotspot, pending: true, expired: true) == .dimmed, "\(state)")
+        }
+        // A run in progress is never hidden by a waiting choice.
+        #expect(level(.checking, pending: true) == .syncing(progress: nil))
+        #expect(level(.syncing, pending: true) == .syncing(progress: nil))
+        #expect(level(.cancelling, pending: true) == .cancelling)
+        // At rest a waiting choice wins over idle, retrying and offline.
+        for state: AppSyncState in [.synced(Self.iconSummary), .readyUnchecked, .partial(Self.iconSummary), .failed(.serviceUnavailable), .failed(.connectivity)] {
+            #expect(level(state, pending: true) == .needsYou, "\(state)")
+        }
+        #expect(level(.partial(Self.iconSummary), expired: true) == .retrying)
+        #expect(level(.failed(.connectivity), expired: true) == .dimmed)
+    }
+
+    /// Remote changes alone raise the dot on the status item with the panel never opened, and
+    /// resolving them drops it (#379). Mutation: don't pass the pending count to the icon.
+    @Test func remoteChangesUpdateTheClosedPanelsIcon() throws {
+        let controller = try makeController()
+        var icons: [MenuBarIconState] = []
+        controller.onMenuBarIconChange = { icons.append($0) }
+        controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
+        controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
+        #expect(controller.menuBarSnapshot.iconState == .needsYou)
+        #expect(icons.last == .needsYou)
+        controller.setSyncStateForTesting(.syncing)
+        #expect(icons.last == .syncing(progress: nil))
+        controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
+        #expect(icons.last == .needsYou)
+        controller.setConflictsForTesting([], remoteChanges: [])
+        #expect(icons.last == .idle)
     }
 
     /// The icon's words say the state (it is never only a drawing), with the percentage while
@@ -489,8 +528,7 @@ struct MenuPanelTests {
     }
 
     /// The controller pushes the open panel once per change and never while it is closed (quiet
-    /// at rest); the icon follows the sync state in the same turn; remote changes count in the
-    /// banner but not in the icon. Mutations: push while closed; drop the identical-snapshot guard; drop the `remoteChanges`
+    /// at rest); the icon and the banner follow remote changes in the same turn. Mutations: push while closed; drop the identical-snapshot guard; drop the `remoteChanges`
     /// refresh.
     @Test func controllerPushesOnlyToTheOpenPanel() throws {
         let controller = try makeController()
@@ -509,9 +547,7 @@ struct MenuPanelTests {
         controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
         #expect(panels.count == 1)
         #expect(panels.last?.banner?.action == .banner(.resolve), "remote changes count as choices to make")
-        // The icon follows `AppSyncState` only: remote changes alone do not raise `.needsYou`
-        // (an open product question; same behavior as the released `menuBarSymbol`).
-        #expect(controller.menuBarSnapshot.iconState == .idle)
+        #expect(controller.menuBarSnapshot.iconState == .needsYou)
         controller.setConflictsForTesting([], remoteChanges: ShellPreview.pendingChanges)
         #expect(panels.count == 1, "an identical panel is not pushed again")
         controller.setSyncStateForTesting(.syncing)

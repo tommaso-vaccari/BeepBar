@@ -7,8 +7,13 @@ import BeepbarCore
 extension ProbeHostedUI {
 /// Opt-in capture of the real window. Alpha stays at zero throughout the test.
 @MainActor struct ShellSnapshotTests {
-    @Test(.timeLimit(.minutes(2))) func renderShell() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_SHELL_SNAPSHOT_DIR"] else { return }
+    /// The captures write PNGs for a person to look at, so they run only when a folder is asked
+    /// for; without one the suite reports them as skipped, with the reason (#306).
+    private nonisolated static let snapshotDirectory = ProcessInfo.processInfo.environment["BEEPBAR_SHELL_SNAPSHOT_DIR"]
+    private nonisolated static let snapshotSkip: Comment = "PNG capture for visual review only: set BEEPBAR_SHELL_SNAPSHOT_DIR to a folder to run it"
+
+    @Test(.enabled(if: Self.snapshotDirectory != nil, Self.snapshotSkip), .timeLimit(.minutes(2))) func renderShell() async throws {
+        let directory = try #require(Self.snapshotDirectory)
         let output = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
@@ -17,7 +22,7 @@ extension ProbeHostedUI {
             shell.window.makeKeyAndOrderFront(nil)
             let course = try #require(shell.authentication.courses.first)
             let key = try #require(RecmanCourseKey(course: course))
-            try await shell.settle { shell.search?.placeholderString == "Cerca corsi" }
+            try await shell.settle { shell.window.pageTitle == "Home" && shell.search?.placeholderAttributedString?.string == "Cerca" }
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             try await capture("courses")
             if suffix == "light" {
@@ -40,8 +45,9 @@ extension ProbeHostedUI {
             shell.router.goToResolve()
             try await shell.settle { shell.router.activityScrollRequest == nil }
             shell.router.go(.home)
-            try await shell.settle { shell.toggle != nil && shell.window.pageTitle == "Home" }
-            try shell.clickToggle()
+            try await shell.settle { shell.window.pageTitle == "Home" }
+            // The system toggle is removed from the toolbar, so collapse as ⌃⌘S does.
+            try #require(try shell.pressSidebarShortcut())
             try await shell.settle { sidebarCollapseLaidOut() }
             try #require(sidebarCollapseLaidOut())
             try await capture("courses-collapsed")
@@ -69,8 +75,8 @@ extension ProbeHostedUI {
 
     /// Opt-in captures of the Recordings table with the design's data: the course in light and
     /// dark, the Watchlist, the window at its minimum width, and the empty state of a search.
-    @Test(.timeLimit(.minutes(3))) func renderRecordingsTable() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_SHELL_SNAPSHOT_DIR"] else { return }
+    @Test(.enabled(if: Self.snapshotDirectory != nil, Self.snapshotSkip), .timeLimit(.minutes(3))) func renderRecordingsTable() async throws {
+        let directory = try #require(Self.snapshotDirectory)
         let output = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         defer { RecordingsController.previewUnseenIDs = []; RecordingsController.previewProgress = [:] }

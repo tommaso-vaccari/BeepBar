@@ -610,7 +610,7 @@ import Testing
         (.synced(lastResult), nil, .idle)
     ])
     func iconForEachCase(_ state: AppSyncState, _ pause: DataSaverPause?, _ expected: MenuBarIconState) {
-        #expect(MenuBarIconState.from(state, pause: pause, progress: nil, recordingsSignInExpired: false) == expected)
+        #expect(MenuBarIconState.from(state, pause: pause, progress: nil, pendingChoices: false, recordingsSignInExpired: false) == expected)
     }
 
     // MARK: The setting

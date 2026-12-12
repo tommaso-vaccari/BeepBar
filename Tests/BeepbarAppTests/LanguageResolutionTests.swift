@@ -50,7 +50,7 @@ struct MenuBarSymbolTests {
     private static let summary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 0), added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
 
     private static func level(_ state: AppSyncState, pause: DataSaverPause? = nil) -> MenuBarIconState {
-        MenuBarIconState.from(state, pause: pause, progress: nil, recordingsSignInExpired: false)
+        MenuBarIconState.from(state, pause: pause, progress: nil, pendingChoices: false, recordingsSignInExpired: false)
     }
 
     /// Checking and syncing show the indeterminate sync level (no progress given); cancelling has its own.

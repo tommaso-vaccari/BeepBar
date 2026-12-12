@@ -19,6 +19,7 @@
 ### Improved
 
 - The menu bar counts Webex lessons added by hand, including courses made up entirely of linked lessons.
+- The menu bar icon now shows that you need to choose when files moved or removed on Moodle are waiting, not only for conflicts.
 - Playback removes a bookmarked lesson from Watchlist at 98%. The course keeps the lesson and its progress. Unassigned Webex links stay in Watchlist.
 
 - Collapse Not synced in the sidebar to hide courses you don’t use. Saved lessons keep their bookmark visible.

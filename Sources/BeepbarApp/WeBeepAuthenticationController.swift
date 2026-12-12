@@ -2007,7 +2007,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // resolution per refresh, nothing proportional to the courses (quiet at rest).
         let inputs = menuPanelInputs(includeCourses: isMenuPanelShown)
         menuBarSnapshot.iconState = MenuBarIconState.from(syncState, pause: visibleDataSaverPause,
-            progress: progressStore.progress, recordingsSignInExpired: (panelRecordingsEnabled ?? recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)) && panelRecordingsNeedsSignIn)
+            progress: progressStore.progress,
+            pendingChoices: PendingChoicesSection.count(conflicts: conflicts.count, remoteChanges: remoteChanges.count) > 0,
+            recordingsSignInExpired: (panelRecordingsEnabled ?? recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)) && panelRecordingsNeedsSignIn)
         // A restored earlier success (cancel, deferred run, folder replacement) must not pop.
         // stateBeforeSync is captured before publishing the running state; activeOperationID's
         // existing didSet refreshes again when the operation ends.

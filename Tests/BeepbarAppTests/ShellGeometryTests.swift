@@ -6,6 +6,43 @@ import Testing
 
 extension ProbeHostedUI {
     @MainActor struct ShellGeometryTests {
+        /// The synced course's right-click menu is a native `NSMenu`: its items must send our own
+        /// selector, and choosing «Non sincronizzare più…» must show the confirmation (#372).
+        @Test func sidebarCourseMenuItemsReachTheirActions() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let courses = (1...2).map { RemoteCourseSummary(id: Int64($0), shortName: "C\($0)", displayName: "Course \($0)", isVisible: true, startDate: nil, endDate: nil) }
+            shell.authentication.setCoursesForTesting(courses)
+            shell.authentication.setEnabledCourseIDsForTesting([1, 2])
+            let course = try #require(ShellLiveState.groups(shell.authentication).synced.first { $0.id == 2 })
+            let menu = CourseOrganizeScreen.courseMenu(course: course, authentication: shell.authentication, router: shell.router)
+            for item in menu.items where item.target != nil {
+                // Checked before performing: with the wrong selector AppKit raises instead of failing.
+                try #require(item.action.map(NSStringFromSelector) == "runMenuAction:", "\(item.title)")
+            }
+            func perform(_ title: String) throws {
+                let index = menu.indexOfItem(withTitle: title)
+                try #require(index >= 0 && menu.items[index].isEnabled, "\(title)")
+                menu.performActionForItem(at: index)
+            }
+            try perform(tr("Apri", "Open"))
+            try await shell.settle { shell.router.page == .course(2) }
+            #expect(shell.router.page == .course(2))
+            try perform(tr("Non sincronizzare più…", "Stop Syncing…"))
+            func confirmButton() -> AnyObject? {
+                guard let content = shell.window.contentView else { return nil }
+                return MeasuredShell.elements(content).first {
+                    ($0.accessibilityRole?() ?? nil) == .button && MeasuredShell.strings(of: $0).contains(tr("Non sincronizzare", "Stop syncing"))
+                }
+            }
+            try await shell.settle { confirmButton() != nil }
+            _ = try #require(confirmButton()).accessibilityPerformPress?()
+            try await shell.settle { !shell.authentication.enabledCourseIDs.contains(2) }
+            #expect(shell.authentication.enabledCourseIDs == [1])
+        }
+
         @Test func lectureLinkButtonsRespondToMouseClicks() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }

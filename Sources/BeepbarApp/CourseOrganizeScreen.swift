@@ -32,7 +32,7 @@ enum CourseOrganizeScreen {
         menu.minimumWidth = 240
         func item(_ title: String, enabled: Bool = true, key: String = "", action: @escaping @MainActor @Sendable () -> Void) {
             let target = CourseMenuAction(action)
-            let item = NSMenuItem(title: title, action: #selector(CourseMenuAction.perform(_:)), keyEquivalent: key)
+            let item = NSMenuItem(title: title, action: #selector(CourseMenuAction.runMenuAction(_:)), keyEquivalent: key)
             item.target = target
             item.representedObject = target // NSMenuItem's target is weak.
             item.isEnabled = enabled

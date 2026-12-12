@@ -384,6 +384,20 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         open(target)
     }
 
+    func suspendPresentation() {
+        syncingCourseID = nil
+        organizingCourseID = nil
+        organizeRestore = false
+        if organizeFlow?.step == .moving { organizeFlow?.inBackground = true } else { organizeFlow = nil }
+        renamingCourseID = nil
+        unsyncingCourseID = nil
+        moduleFoldersCourseID = nil
+        settingsExcludedCourseID = nil
+        selectedActivityFile = nil
+        lessonSelectionCount = 0
+        lessonCommand = nil
+    }
+
     /// Back to the initial state when the window closes: the next window opens on Home, as it
     /// always did.
     func reset() {

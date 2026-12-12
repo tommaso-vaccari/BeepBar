@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import BeepbarApp
+import BeepbarCore
 
 struct OnboardingWindowPolicyTests {
     /// Window selection follows the existing gate, including existing installs and missing roots.
@@ -79,11 +80,152 @@ extension ProbeHostedUI {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(main.isMiniaturized)
+        for _ in 0..<50 where main.contentView != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(main.contentView == nil)
         #expect(controller.currentWindowForTesting === main, "no windowWillClose rebuild")
         // A Dock reopen goes through `show`, which must bring the minimized window back.
         controller.show(authentication)
         #expect(!main.isMiniaturized)
         #expect(controller.currentWindowForTesting === main)
+        #expect(main.contentView != nil)
+    }
+
+    @Test func minimizedWindowDropsAndRestoresItsHost() async throws {
+        _ = NSApplication.shared
+        let authentication = fixture()
+        authentication.setNeedsOnboardingForTesting(false)
+        let controller = ConfigurationWindowController(savesFrame: false)
+        controller.show(authentication)
+        defer { controller.closeForTesting() }
+        let window = try #require(controller.currentWindowForTesting)
+        controller.router.go(.news)
+        let page = controller.router.page
+        weak var host = window.contentViewController
+        #expect(host != nil)
+        window.miniaturize(nil)
+        for _ in 0..<50 where window.contentView != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(window.isMiniaturized)
+        #expect(window.contentView == nil)
+        #expect(host == nil)
+        window.deminiaturize(nil)
+        for _ in 0..<50 where window.contentView == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(controller.currentWindowForTesting === window)
+        #expect(window.contentView != nil)
+        #expect(controller.router.page == page)
+    }
+
+    /// Installing a new content controller resizes the window: restoring must keep the frame.
+    @Test func restoringKeepsTheWindowFrame() async throws {
+        _ = NSApplication.shared
+        let authentication = fixture()
+        authentication.setNeedsOnboardingForTesting(false)
+        let controller = ConfigurationWindowController(savesFrame: false)
+        controller.show(authentication)
+        defer { controller.closeForTesting() }
+        let window = try #require(controller.currentWindowForTesting)
+        window.setFrame(NSRect(x: 80, y: 80, width: 1103, height: 687), display: false)
+        let frame = window.frame
+        window.miniaturize(nil)
+        for _ in 0..<50 where window.contentView != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        controller.show(authentication)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(window.contentView != nil)
+        #expect(window.frame == frame)
+    }
+
+    /// Releasing the view tree must run the video host's teardown: its close observer and event
+    /// monitor would otherwise pile up on the window that stays, one per minimize.
+    @Test func releasingTheTreeDisconnectsTheLectureVideoHost() async throws {
+        _ = NSApplication.shared
+        final class Count { var closes = 0 }
+        let count = Count()
+        let window = ConfigurationWindowController.makeWindow(content: LectureInlineVideo(
+            player: nil, recordingID: "lecture", onWindowClose: { count.closes += 1 }))
+        window.alphaValue = 0
+        window.orderFront(nil)
+        defer { window.close() }
+        func host(in view: NSView?) -> LectureInlineHost? {
+            guard let view else { return nil }
+            if let host = view as? LectureInlineHost { return host }
+            return view.subviews.lazy.compactMap(host(in:)).first
+        }
+        for _ in 0..<50 where host(in: window.contentView) == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        weak var video = host(in: window.contentView)
+        #expect(video != nil)
+        try await Task.sleep(for: .milliseconds(100))
+        window.contentViewController = nil
+        window.contentView = nil
+        for _ in 0..<50 where video != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(video == nil)
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(count.closes == 0, "the released host still observes the window")
+    }
+
+    /// A page changed while the view tree is gone never reaches the shell's `onChange`.
+    @Test func leavingALecturePageWhileReleasedEndsIt() {
+        let recording = RecmanRecording(id: "a", courseCode: "054321", academicYear: 2026, title: "Lecture",
+            recordedAt: Date(timeIntervalSince1970: 0), kind: "Lecture", duration: "60 min", size: nil,
+            previewURL: URL(string: "https://example.invalid/a")!)
+        #expect(ConfigurationWindowController.leavesLecture(shownOn: .home))
+        #expect(ConfigurationWindowController.leavesLecture(shownOn: .course(1)))
+        #expect(!ConfigurationWindowController.leavesLecture(shownOn:
+            .lecture(LectureRoute(recording: recording, courseID: 1, owner: 1))))
+    }
+
+    @Test func closingSuspendedWindowDoesNotRestoreIt() async throws {
+        _ = NSApplication.shared
+        let authentication = fixture()
+        authentication.setNeedsOnboardingForTesting(false)
+        let controller = ConfigurationWindowController(savesFrame: false)
+        controller.show(authentication)
+        let window = try #require(controller.currentWindowForTesting)
+        window.miniaturize(nil)
+        for _ in 0..<50 where window.contentView != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(window.contentView == nil)
+        window.close()
+        for _ in 0..<50 where controller.currentWindowForTesting != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(controller.currentWindowForTesting == nil)
+    }
+
+    @Test func accountChangeWhileMinimizedClearsNavigation() async throws {
+        _ = NSApplication.shared
+        let authentication = fixture()
+        authentication.setNeedsOnboardingForTesting(false)
+        authentication.setMaterialsAccountForTesting(1)
+        let controller = ConfigurationWindowController(savesFrame: false)
+        controller.show(authentication)
+        defer { controller.closeForTesting() }
+        let window = try #require(controller.currentWindowForTesting)
+        controller.router.go(.news)
+        controller.router.searchQuery = "previous account"
+        window.miniaturize(nil)
+        for _ in 0..<50 where window.contentView != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(window.contentView == nil)
+        let identity = authentication.courseMaterialsIdentity
+        authentication.setMaterialsAccountForTesting(2)
+        #expect(authentication.courseMaterialsIdentity != identity)
+        controller.show(authentication)
+        #expect(controller.router.page == .home)
+        #expect(controller.router.searchQuery.isEmpty)
     }
 
     /// In native full screen AppKit won't minimize, so close must leave full screen. Pure decision:

@@ -648,7 +648,7 @@ extension WindowsFileStoreTests {
         let root = container.appendingPathComponent(String(repeating: "r", count: padding))
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try FileStore(root: root)
-        let rootID = UUID()
+        let rootID = Foundation.UUID()
         let database = try SyncDatabase(url: container.appendingPathComponent("state.sqlite"))
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))

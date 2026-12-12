@@ -22,10 +22,17 @@ enum MenuBarIconState: Equatable, Hashable, Sendable {
 }
 
 extension MenuBarIconState {
-    /// Exhaustive on purpose, no `default`: a new state or failure must be placed on a level here
-    /// (same rule as today's `menuBarSymbol(for:pause:)`, which this replaces).
+    /// The only place that ranks what the icon shows when several things are true at once.
+    /// Highest first:
+    /// 1. a pause the user sees (`visibleDataSaverPause`): always dimmed, even over a run;
+    /// 2. a run in progress (checking, syncing, cancelling): its fill is never hidden;
+    /// 3. files waiting for a choice (conflicts or Moodle's remote changes): the dot, also over
+    ///    "retries by itself" and offline, like the panel's banner;
+    /// 4. the last state's own level;
+    /// 5. an expired Polimi sign-in, only where the icon would otherwise be idle.
+    /// Exhaustive on purpose, no `default`: a new state or failure must be placed on a level here.
     nonisolated static func from(_ syncState: AppSyncState, pause: DataSaverPause?, progress: SyncProgress?,
-                     recordingsSignInExpired: Bool) -> MenuBarIconState {
+                     pendingChoices: Bool, recordingsSignInExpired: Bool) -> MenuBarIconState {
         if pause != nil { return .dimmed }
         let base: MenuBarIconState = switch syncState {
         case .checking: .syncing(progress: nil)
@@ -41,7 +48,11 @@ extension MenuBarIconState {
         case .conflicts, .recoveryBlocked, .loginRequired, .needsFolder: .needsYou
         case .starting, .readyUnchecked, .synced: .idle
         }
-        // An expired Polimi sign-in (recordings) also needs the user, but never hides a sync in progress.
+        switch base {
+        case .syncing, .cancelling: return base
+        case .idle, .needsYou, .retrying, .dimmed: break
+        }
+        if pendingChoices { return .needsYou }
         if base == .idle && recordingsSignInExpired { return .needsYou }
         return base
     }

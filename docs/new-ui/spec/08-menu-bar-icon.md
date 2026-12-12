@@ -33,11 +33,13 @@ Three problem levels, as decided in #271 (what to do about it), each with its ow
 | **Idle** | full cap | `.starting`, `.readyUnchecked`, `.synced` |
 | **Syncing** | cap at **30%** + full-opacity copy clipped from the bottom up to the progress | `.syncing` (progress = `completed / total` from `SyncProgressStore`), `.checking` (total unknown → shows a **4% sliver**) |
 | **Cancelling** | fill drains back to 0, no pop | `.cancelling` |
-| **Needs you** | full cap + **filled dot** | `.conflicts`, `.recoveryBlocked`, `.loginRequired`, `.needsFolder`, `.failed(.authenticationExpired / .incompatibleResponse / .credentialUnavailable / .local)`, Polimi sign-in for recordings expired |
+| **Needs you** | full cap + **filled dot** | Conflicts or remote changes waiting for a choice, `.conflicts`, `.recoveryBlocked`, `.loginRequired`, `.needsFolder`, `.failed(.authenticationExpired / .incompatibleResponse / .credentialUnavailable / .local)`, Polimi sign-in for recordings expired |
 | **Retries by itself** | full cap + **ring** | `.partial`, `.failed(.serviceUnavailable / .partialSync)` |
 | **Offline / paused** | cap at **40%** | `.failed(.connectivity)`, Data Saver pause shown |
 
 Keep the switch exhaustive with no `default` (same rule as today): a new state must be placed on a level.
+
+When several apply, highest first: a visible Data Saver pause (dimmed, also over a run); a check or sync in progress; a waiting choice (also over ring and offline); the last state's own level; an expired Polimi sign-in (only where the icon would be idle). `MenuBarIconState.from` is the only place that decides this.
 
 ## 3 · Animation
 
@@ -55,7 +57,7 @@ Implementation notes:
 
 - Redraw only while something moves (a `Timer` at 30 fps for 0.32–0.5 s). At rest nothing runs, in line with «quiet at rest».
 - Drawing a 24×18 template vector image is cheap. Don't cache bitmaps for each %.
-- Set the image from the main actor only, as today with `onMenuBarSymbolChange`. Rename it to `onMenuBarIconChange(MenuBarIconState)`, called when `syncState`, the visible Data Saver pause, the recordings sign-in or `progressStore.progress` change.
+- Set the image from the main actor only, as today with `onMenuBarSymbolChange`. Rename it to `onMenuBarIconChange(MenuBarIconState)`, called when `syncState`, the pending choices, the visible Data Saver pause, the recordings sign-in or `progressStore.progress` change.
 
 ## 4 · Status item
 

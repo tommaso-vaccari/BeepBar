@@ -397,6 +397,7 @@ extension ComponentMenuButton where Label == AnyView {
             AnyView(ZStack {
                 if busy { ComponentSpinner() } else { Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)) }
             }.frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
+                .contentShape(Rectangle())
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color))
         })
     }

@@ -43,6 +43,30 @@ extension ProbeHostedUI {
             #expect(shell.authentication.enabledCourseIDs == [1])
         }
 
+        @Test func courseToolbarMenuOpensFromEdgeOfButton() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let course = try #require(ShellLiveState.groups(shell.authentication).synced.first)
+            shell.router.go(.course(course.id))
+            func element(_ label: String) -> AnyObject? {
+                guard let content = shell.window.contentView else { return nil }
+                return MeasuredShell.elements(content).first { MeasuredShell.strings(of: $0).contains(label) }
+            }
+            try await shell.settle { element(tr("Altre azioni", "More actions")) != nil }
+            let button = try #require(element(tr("Altre azioni", "More actions")))
+            let frame = shell.window.convertFromScreen(try #require(button.accessibilityFrame?()))
+            shell.window.makeKeyAndOrderFront(nil)
+            shell.click(NSPoint(x: frame.minX + 2, y: frame.midY))
+            try await shell.settle { element(tr("Aggiorna le registrazioni", "Refresh the recordings")) != nil }
+            #expect(element(tr("Aggiorna le registrazioni", "Refresh the recordings")) != nil)
+            let stop = try #require(element(tr("Non sincronizzare più…", "Stop Syncing…")))
+            _ = stop.accessibilityPerformPress?()
+            try await shell.settle { shell.router.unsyncingCourseID == course.id }
+            #expect(shell.router.unsyncingCourseID == course.id)
+        }
+
         @Test func lectureLinkButtonsRespondToMouseClicks() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }

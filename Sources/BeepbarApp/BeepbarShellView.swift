@@ -148,7 +148,10 @@ struct BeepbarShellView: View {
                     return !authentication.enabledCourseIDs.contains(id) && authentication.courses.contains { $0.id == id }
                 }
             }
-            .onChange(of: authentication.courseMaterialsIdentity) { router.syncingCourseID = nil }
+            .onChange(of: authentication.courseMaterialsIdentity) {
+                router.syncingCourseID = nil
+                router.unsyncingCourseID = nil
+            }
             .modifier(DropdownHost())
             .accessibilityHidden(lectureFullscreen)
             .overlay {

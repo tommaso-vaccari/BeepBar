@@ -28,6 +28,7 @@ enum CourseOrganizeScreen {
     /// row in AppKit so the board's palette can keep its exact geometry without changing other menus.
     @MainActor static func courseMenu(course: ShellCourseLink, authentication: WeBeepAuthenticationController, router: ShellRouter) -> NSMenu {
         let menu = NSMenu()
+        let identity = authentication.courseMaterialsIdentity
         menu.autoenablesItems = false
         menu.minimumWidth = 240
         func item(_ title: String, enabled: Bool = true, key: String = "", action: @escaping @MainActor @Sendable () -> Void) {
@@ -66,7 +67,10 @@ enum CourseOrganizeScreen {
         row.view = host
         menu.addItem(row)
         menu.addItem(.separator())
-        item(tr("Non sincronizzare più…", "Stop Syncing…"), enabled: CourseMenuPolicy.canSetSync(authentication, courseID: course.id)) { router.unsyncingCourseID = course.id }
+        item(tr("Non sincronizzare più…", "Stop Syncing…"), enabled: CourseMenuPolicy.canSetSync(authentication, courseID: course.id)) {
+            guard identity == authentication.courseMaterialsIdentity else { return }
+            router.unsyncingCourseID = course.id
+        }
         return menu
     }
 
@@ -1018,6 +1022,14 @@ struct CourseUnsyncAlert: View {
     let course: ShellCourseLink
     let dismiss: () -> Void
     @State private var presented = true
+    @State private var identity: UUID
+
+    init(authentication: WeBeepAuthenticationController, course: ShellCourseLink, dismiss: @escaping () -> Void) {
+        self.authentication = authentication
+        self.course = course
+        self.dismiss = dismiss
+        _identity = State(initialValue: authentication.courseMaterialsIdentity)
+    }
 
     /// Runs the exit (`alertout`, .16 s) before the router drops the alert.
     private func close() {
@@ -1032,13 +1044,14 @@ struct CourseUnsyncAlert: View {
                 CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, size: 56, cornerRadius: 14)
             } actions: {
                 Button(tr("Non sincronizzare", "Stop syncing")) {
-                    guard CourseMenuPolicy.canSetSync(authentication, courseID: course.id),
+                    guard identity == authentication.courseMaterialsIdentity,
+                          CourseMenuPolicy.canSetSync(authentication, courseID: course.id),
                           let summary = authentication.courses.first(where: { $0.id == course.id }) else { return }
                     authentication.setCourse(summary, enabled: false)
                     close()
                 }
                 .buttonStyle(BeepbarButtonStyle(kind: .primary)).keyboardShortcut(.defaultAction)
-                .disabled(!CourseMenuPolicy.canSetSync(authentication, courseID: course.id))
+                .disabled(identity != authentication.courseMaterialsIdentity || !CourseMenuPolicy.canSetSync(authentication, courseID: course.id))
                 Button(tr("Annulla", "Cancel"), action: close).buttonStyle(BeepbarButtonStyle()).keyboardShortcut(.cancelAction)
             }
         }

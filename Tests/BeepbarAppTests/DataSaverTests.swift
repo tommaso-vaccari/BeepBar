@@ -559,6 +559,11 @@ import Testing
         await harness.controller.waitForCourseLoadForTesting()
         #expect(harness.controller.accountState == .expired)
         #expect(harness.controller.dataSaverPause == nil)
+        // Credential expiry disables the scheduler: no stale next-attempt time may survive
+        // in the menu panel, even if its presentation asks for the retry line (#347).
+        harness.controller.menuPanelStateOverride = .incomplete
+        #expect(!harness.controller.menuPanelInputs().presentation.subtitle.contains("riprovo alle"))
+        harness.controller.menuPanelStateOverride = nil
 
         let renewed = MoodleRecordingProtocol.register(courses: [(1, "Course")], files: [1: ["a.txt"]])
         await harness.controller.completeLoginForTesting(moodleLoginCallback(token: renewed))
@@ -570,36 +575,42 @@ import Testing
 
     // MARK: The menu bar icon
 
-    /// Proves that the menu bar icon shows the pause, pushed to the status item, instead of the
-    /// warning an earlier "Connessione assente" gives, and goes back when the pause ends. Guards
-    /// against a warning triangle next to a menu that says all is calm.
+    /// Proves that the pause changes the pushed menu bar icon: a calm `.idle` state goes `.dimmed`
+    /// while a Data Saver pause is visible and back to `.idle` when the pause ends, and the menu's
+    /// text, not the icon, tells the pause from being offline (both are `.dimmed`, #271). Guards
+    /// against a pause the status item never shows.
     @Test func theIconShowsThePause() async throws {
         let harness = try await Harness(networks: [.hotspot])
         defer { harness.remove() }
-        let pushed = SymbolLog()
-        harness.controller.onMenuBarSymbolChange = { pushed.symbols.append($0) }
+        let pushed = IconLog()
+        harness.controller.onMenuBarIconChange = { pushed.states.append($0) }
         harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.failed(.connectivity))
-        #expect(pushed.symbols.last == "wifi.slash")
+        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        // `.idle` is the status item's starting icon, so nothing is pushed for it.
+        #expect(harness.controller.menuBarSnapshot.iconState == .idle)
+        #expect(harness.controller.menuBarSnapshot.title != "In pausa per Risparmio dati")
 
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.visibleDataSaverPause == .hotspot)
-        #expect(pushed.symbols.last == "pause.circle")
+        #expect(pushed.states.last == .dimmed)
+        #expect(harness.controller.menuBarSnapshot.title == "In pausa per Risparmio dati")
 
         harness.controller.setDataSaver(enabled: false)
-        #expect(pushed.symbols.last == "wifi.slash")
+        #expect(harness.controller.visibleDataSaverPause == nil)
+        #expect(pushed.states == [.dimmed, .idle], "idle, then dimmed for the pause, then idle again")
     }
 
     /// Proves the icon for each case: the pause the user sees wins over the state underneath, and
-    /// without one the state decides as before.
+    /// without one the state decides as before. (Offline and a Data Saver pause now share the
+    /// `.dimmed` level; the old distinct "wifi.slash" and "pause.circle" symbols collapsed.)
     @Test(arguments: [
-        (AppSyncState.failed(.connectivity), DataSaverPause?.some(.hotspot), "pause.circle"),
-        (.synced(lastResult), .lowDataMode, "pause.circle"),
-        (.failed(.connectivity), nil, "wifi.slash"),
-        (.synced(lastResult), nil, "arrow.triangle.2.circlepath")
+        (AppSyncState.failed(.connectivity), DataSaverPause?.some(.hotspot), MenuBarIconState.dimmed),
+        (.synced(lastResult), .lowDataMode, .dimmed),
+        (.failed(.connectivity), nil, .dimmed),
+        (.synced(lastResult), nil, .idle)
     ])
-    func iconForEachCase(_ state: AppSyncState, _ pause: DataSaverPause?, _ expected: String) {
-        #expect(WeBeepAuthenticationController.menuBarSymbol(for: state, pause: pause) == expected)
+    func iconForEachCase(_ state: AppSyncState, _ pause: DataSaverPause?, _ expected: MenuBarIconState) {
+        #expect(MenuBarIconState.from(state, pause: pause, progress: nil, recordingsSignInExpired: false) == expected)
     }
 
     // MARK: The setting
@@ -648,8 +659,8 @@ import Testing
 }
 
 /// The icons the controller pushed to the status item, in order.
-@MainActor private final class SymbolLog {
-    var symbols: [String] = []
+@MainActor private final class IconLog {
+    var states: [MenuBarIconState] = []
 }
 
 /// Answers the controller's network reads in order, repeating the last answer, and counts them.

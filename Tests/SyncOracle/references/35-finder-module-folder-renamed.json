@@ -1,0 +1,166 @@
+{
+  "behavior": "1.2 A module folder renamed in Finder becomes the module's folder (D3)",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 2,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Lab 1/Esercizi/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/Lab 1/Esercizi/b.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/a.pdf": "a",
+          "Analisi/Lab 1/Esercizi/b.pdf": "b"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Lab 1/Esercitazioni/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/Lab 1/Esercitazioni/b.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [
+          "1/150 -> Lab 1/Esercitazioni"
+        ],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercitazioni/": "",
+          "Analisi/Lab 1/Esercitazioni/a.pdf": "a",
+          "Analisi/Lab 1/Esercitazioni/b.pdf": "b"
+        }
+      },
+      "step": 3
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 1,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Lab 1/Esercitazioni/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/Lab 1/Esercitazioni/b.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)"
+          },
+          {
+            "contents": "c",
+            "path": "Analisi/Lab 1/Esercitazioni/c.pdf",
+            "remoteID": "1:150:/:c.pdf",
+            "revision": "hash(c)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [
+          "1/150 -> Lab 1/Esercitazioni"
+        ],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercitazioni/": "",
+          "Analisi/Lab 1/Esercitazioni/a.pdf": "a",
+          "Analisi/Lab 1/Esercitazioni/b.pdf": "b",
+          "Analisi/Lab 1/Esercitazioni/c.pdf": "c"
+        }
+      },
+      "step": 5
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 import os
@@ -136,7 +137,7 @@ enum AppSyncState: Equatable {
         case .syncing: tr("I file locali non vengono mai sovrascritti senza una scelta.", "Local files are never overwritten without your choice.")
         case .cancelling: tr("I file incompleti non verranno installati.", "Incomplete files won't be installed.")
         case .synced(let summary): summary.detail
-        case .conflicts(_, let summary): summary?.conflictDetail ?? tr("Scegli quale versione mantenere in Attività, sotto Da risolvere.", "Choose which version to keep under To resolve in Activity.")
+        case .conflicts(_, let summary): summary?.conflictDetail ?? tr("Scegli quale versione mantenere in Novità, sotto Da risolvere.", "Choose which version to keep under To Resolve in What’s New.")
         case .partial(let summary): summary.partialDetail
         case .failed(let failure): failure.detail
         case .recoveryBlocked: tr("Il recupero locale non è stato completato. Riprova dal menu o scegli un'altra cartella.", "Local recovery wasn't completed. Retry from the menu or choose another folder.")
@@ -234,7 +235,7 @@ struct SyncCompletionSummary: Codable, Equatable, Sendable {
         return parts.isEmpty ? tr("Nessuna novità", "Nothing new") : parts.joined(separator: " · ")
     }
 
-    var conflictDetail: String { detail + tr(" Apri Attività e scegli quale versione mantenere sotto Da risolvere.", " Open Activity and choose which version to keep under To resolve.") }
+    var conflictDetail: String { detail + tr(" Apri Novità e scegli quale versione mantenere sotto Da risolvere.", " Open What’s New and choose which version to keep under To Resolve.") }
     var partialDetail: String {
         let failedCourses = perCourse.filter { $0.courseFailure != nil }.count
         return SyncCopy.partialDetail(failedFiles: max(0, failures - failedCourses), failedCourses: failedCourses)
@@ -347,7 +348,7 @@ extension CourseSyncCount {
     var updatedLabel: String { updated == 1 ? tr("1 aggiornato", "1 updated") : tr("\(updated) aggiornati", "\(updated) updated") }
     var movedLabel: String { moved == 1 ? tr("1 spostato", "1 moved") : tr("\(moved) spostati", "\(moved) moved") }
     var keptInPlace: Int { movedItems.count - moved }
-    var keptInPlaceLabel: String { keptInPlace == 1 ? tr("1 da scegliere in Attività", "1 to decide in Activity") : tr("\(keptInPlace) da scegliere in Attività", "\(keptInPlace) to decide in Activity") }
+    var keptInPlaceLabel: String { keptInPlace == 1 ? tr("1 da scegliere in Novità", "1 to resolve in What’s New") : tr("\(keptInPlace) da scegliere in Novità", "\(keptInPlace) to resolve in What’s New") }
 }
 
 enum AccountState: Equatable {
@@ -379,6 +380,21 @@ struct MenuBarSnapshot: Sendable {
     /// most `WeBeepAuthenticationController.maxRecordingMenuLines`, already in the current
     /// language. Empty means the menu has no recordings section at all.
     let recordingLines: [RecordingMenuLine]
+    /// The «Tocco» icon's look and its label (wave 4, issue #347), pushed to the status item with
+    /// `onMenuBarIconChange` in the same main-actor turn as the state.
+    var iconState: MenuBarIconState = .idle
+    /// Only `.synced` authorizes a completion pop; refreshed with syncState.
+    var iconSyncSucceeded = false
+    /// Everything the menu bar panel draws (`MenuPanelView`), in the current language.
+    var panel: MenuPanelSnapshot = .empty
+}
+
+/// The lecture the panel's «In aula» just ticked, so its «Annulla» can untick it.
+struct MenuPanelUndo: Equatable {
+    /// A late accepted reversal must not clear a newer mark of the same lecture (#347).
+    let id = UUID()
+    let courseID: Int64
+    let recording: RecmanRecording
 }
 
 /// What a click on a course's recordings line in the menu bar carries to the main actor: who,
@@ -463,25 +479,75 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // on the main thread.
     //
     // `refreshMenuBarSnapshot()` is called from `didSet` on every stored property that feeds
-    // `menuBarAction`/`menuBarTitle`/`menuBarActionTitle`/`menuBarDetail`/`menuBarSymbol` (currently: syncState,
+    // `menuBarAction`/`menuBarTitle`/`menuBarActionTitle`/`menuBarDetail`/iconState/iconSyncSucceeded (currently: syncState,
     // accountState, hasStoredCredential, recoveryBlocked, conflicts, rootURL, activeOperationID,
-    // dataSaverPause), and
+    // dataSaverPause). iconSyncSucceeded additionally compares stateBeforeSync, captured before
+    // publishing checking/syncing and cleared after activeOperationID's end-of-run refresh, and
     // `setLanguage(_:)` calls it since every label depends on `AppLanguage.current`. The
     // recordings lines (`recordingMenuLines`) are fed by courses, lastRunCourses (stands in for
     // `courses` while it is empty), enabledCourseIDs,
     // courseFolders, watchSummaries and siteInfo (the account is the `owner` of each line's click
     // target, so a menu drawn for one account never plays for another), whose `didSet` calls
     // `recordingMenuInputsChanged()`, which rebuilds the lines (text, tooltip and click target)
-    // and then calls `refreshMenuBarSnapshot()`. If you make
+    // and then calls `refreshMenuBarSnapshot()` (always, since the panel's cards read the same
+    // inputs even when the lines don't change).
+    // The panel and the «Tocco» icon (`menuPanelInputs`, wave 4, issue #347) also read
+    // remoteChanges, automaticSyncEnabled, automaticSyncInterval, menuPanelLayout, menuPanelProgressStyle, menuPanelUndo,
+    // panelLastSuccess (updated by syncState, cleared with rootURL),
+    // panelNextAttempt (scheduler lifecycle, cleared with rootURL), panelPolimiExpiration,
+    // the sync progress (`progressAccepted` refreshes) and the Recordings switch and Polimi
+    // session (`panelRecordingsEnabled`, `panelRecordingsNeedsSignIn`, fed from the Recordings
+    // controller's publishers in `makeRecordings`); each of those has the same `didSet`. If you make
     // those computed properties depend on anything else, add a matching
     // `didSet { refreshMenuBarSnapshot() }` to that property too, or the menu bar will silently
     // go stale instead of crashing loudly.
     private(set) nonisolated(unsafe) var menuBarSnapshot = MenuBarSnapshot(title: "", detail: "", actionTitle: "", openTitle: "", quitTitle: "", recordingsTitle: "", recordingLines: [])
-    /// Pushes the status item's icon from the main actor whenever `menuBarSymbol` changes, so
-    /// StatusItemController never has to read it from an AppKit callback (same reason as
-    /// `menuBarSnapshot`). Set once by StatusItemController's `@MainActor` init.
-    var onMenuBarSymbolChange: (@MainActor (String) -> Void)?
-    private var lastMenuBarSymbol: String?
+    /// Main-actor push; AppKit callbacks read only the snapshot and hop for actions.
+    var onMenuBarIconChange: (@MainActor (MenuBarIconState) -> Void)?
+    private var lastMenuBarIcon: MenuBarIconState?
+    private var lastMenuBarIconLabel: String?
+    /// Pushes a new panel snapshot while the panel is open (`isMenuPanelShown`), so it redraws in
+    /// place; nothing is pushed while it is closed (quiet at rest). Set by `MenuPanelController`'s
+    /// owner on the main actor.
+    var onMenuPanelChange: (@MainActor (MenuPanelSnapshot) -> Void)?
+    /// Set by `MenuPanelController` as it shows and hides the panel.
+    var isMenuPanelShown = false
+    /// The panel's course layout, the student's choice from the layout switch, saved on change.
+    @Published private(set) var menuPanelLayout: MenuPanelLayout = .list {
+        didSet { if menuPanelLayout != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// How the cards show lessons. Chosen in Settings from slice 3h; read once at launch here.
+    @Published private(set) var menuPanelProgressStyle: MenuPanelProgressStyle = .histogram {
+        didSet { if menuPanelProgressStyle != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// Account- and root-scoped timing survives `.failed`, whose `lastSyncSummary` is nil (#347).
+    private var panelLastSuccess: Date?
+    private var panelNextAttempt: Date? {
+        didSet { if panelNextAttempt != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// Session expiry pushed by the existing Recordings lifecycle (#347).
+    private var panelPolimiExpiration: Date? {
+        didSet { if panelPolimiExpiration != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// The lecture «In aula» ticked, until panel close or an accepted reversal (#347).
+    private var menuPanelUndo: MenuPanelUndo? {
+        didSet { if menuPanelUndo != oldValue { refreshMenuBarSnapshot() } }
+    }
+    /// The Recordings controller's switch and Polimi session as its publishers last sent them
+    /// (`makeRecordings`); `nil` until the controller exists, when the saved switch stands in.
+    private var panelRecordingsEnabled: Bool? {
+        didSet { if panelRecordingsEnabled != oldValue { refreshMenuBarSnapshot() } }
+    }
+    private var panelRecordingsNeedsSignIn = false {
+        didSet { if panelRecordingsNeedsSignIn != oldValue { refreshMenuBarSnapshot() } }
+    }
+    private var recordingsPanelSubscriptions: [AnyCancellable] = []
+    nonisolated static let menuPanelLayoutKey = "io.github.tvaccari.beepbar.menu-panel-layout.v1"
+    nonisolated static let menuPanelProgressKey = "io.github.tvaccari.beepbar.menu-panel-progress.v1"
+#if DEBUG
+    /// The `--ui-preview --panel=<state>` harness's state, shown instead of the resolved one.
+    var menuPanelStateOverride: ShellSyncState? { didSet { refreshMenuBarSnapshot() } }
+#endif
 
     // Invariant for the window: every stored property a view reads, directly or through a
     // computed property (`isSyncActive`, `canSynchronize`, `lastSyncSummary`…), must be
@@ -612,7 +678,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var authenticationFeedback: BilingualText?
     @Published private(set) var status = tr("Avvio BeepBar…", "Starting BeepBar…")
     @Published private(set) var syncState: AppSyncState = .starting {
-        didSet { notificationGeneration += 1; refreshMenuBarSnapshot() }
+        didSet {
+            notificationGeneration += 1
+            // Update on state transitions, never on a panel open (#347).
+            if let summary = lastSyncSummary, summary.failures == 0 {
+                panelLastSuccess = summary.completedAt
+            }
+            refreshMenuBarSnapshot()
+        }
     }
     @Published private(set) var accountState: AccountState = .notConnected {
         didSet { refreshMenuBarSnapshot() }
@@ -620,7 +693,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var selectedSite: MoodleSite
     @Published private(set) var rootURL: URL? {
         didSet {
-            if rootURL != oldValue { clearTerminalRuns() }
+            if rootURL != oldValue {
+                clearTerminalRuns()
+                resetCourseMaterials(forgetExclusions: false)
+                // A never-synced folder must not inherit the previous folder's success or retry
+                // while its persisted state is restored, or in later failed states (#347).
+                panelLastSuccess = nil
+                panelNextAttempt = nil
+            }
             refreshMenuBarSnapshot()
         }
     }
@@ -638,13 +718,18 @@ enum MaterialsRunEnd: Equatable, Sendable {
             recordingMenuInputsChanged()
         }
     }
-    @Published private(set) var automaticSyncEnabled: Bool
+    /// Feeds the panel's «riprovo alle» (`MenuPanelModel.nextAttempt`), hence the refresh.
+    @Published private(set) var automaticSyncEnabled: Bool {
+        didSet { refreshMenuBarSnapshot() }
+    }
     /// The "Notifiche" switch (#64). On unless the user turned it off; see `NotificationPolicy`.
     @Published private(set) var notificationsEnabled: Bool
     /// macOS's permission for BeepBar's notifications, `nil` until first read. Shown under the
     /// switch when macOS blocks them, since only System Settings can change that.
     @Published private(set) var notificationAuthorization: NotificationAuthorization?
-    @Published private(set) var automaticSyncInterval: Int
+    @Published private(set) var automaticSyncInterval: Int {
+        didSet { refreshMenuBarSnapshot() }
+    }
     /// The "Risparmio dati" switch: off unless the user turns it on. When on, automatic sync
     /// pauses on a phone hotspot or a Low Data Mode network; «Sincronizza ora» always downloads.
     @Published private(set) var dataSaverEnabled: Bool
@@ -677,9 +762,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet { refreshMenuBarSnapshot() }
     }
     @Published private(set) var resolvingConflictID: UUID?
-    /// Files Moodle moved or removed that wait for the user's choice in Activity. Not shown in the
-    /// menu bar or in notifications (sync behavior document, section 7), so no menu bar refresh.
-    @Published private(set) var remoteChanges: [RemoteChange] = []
+    /// Files Moodle moved or removed that wait for the user's choice in Activity. No text of their
+    /// own in the menu bar or in notifications (sync behavior document, section 7), but they count
+    /// in the panel's «N file da risolvere» banner and the icon's dot, like the toolbar's
+    /// (wave 4, issue #347), hence the menu bar refresh.
+    @Published private(set) var remoteChanges: [RemoteChange] = [] {
+        didSet { if remoteChanges.count != oldValue.count { refreshMenuBarSnapshot() } }
+    }
     @Published private(set) var resolvingRemoteChangeID: UUID?
     /// A module move left half done that recovery cannot finish; the user can abandon it.
     @Published private(set) var hasPendingModuleMoves = false
@@ -706,12 +795,22 @@ enum MaterialsRunEnd: Equatable, Sendable {
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
+    let shellGroupsCache = DerivedValueCache<ShellLiveState.GroupInputs, ShellLiveState.Groups>()
+    let shellFilteredGroupsCache = DerivedValueCache<ShellLiveState.FilterInputs, ShellLiveState.Groups>()
+    let courseArtwork = CourseArtworkCache()
+
     @Published private var siteInfo: WeBeepSiteInfo? {
         didSet {
             // Only a controller that already exists can hold another account's session; one
             // created later checks the saved session's owner when it reads it.
             guard siteInfo?.userID != oldValue?.userID else { return }
-            if oldValue != nil { clearTerminalRuns() }
+            courseArtwork.reset()
+            resetCourseMaterials(forgetExclusions: oldValue != nil)
+            if let userID = siteInfo?.userID { bindAcceptedMaterialsAccount(userID) }
+            if oldValue != nil {
+                clearTerminalRuns()
+                clearPanelIdentity()
+            }
             // A recordings follow-up belongs to the account it started for (its owner namespace
             // and keys): another account, or none, stops it and publishes nothing.
             cancelRecordingsFollowUp()
@@ -777,6 +876,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
     /// Test seams for the sidebar tests: set what the page reads, as a commit or a rename would.
     func setWatchSummariesForTesting(_ summaries: [RecmanCourseKey: CourseWatchSummary]) { watchSummaries = summaries }
+    /// The panel harness's watched shares per course (the board's NAML «38%»).
+    var watchedPercentForTesting: [Int64: Int] = [:] { didSet { panelCoursesRevision += 1 } }
+    /// First launch has no stored credential. The shared shell sample sets one, which makes the
+    /// onboarding's site choice read as busy (dimmed, disabled), so the onboarding harness clears it.
+    func clearStoredCredentialForPreview() { hasStoredCredential = false; accountState = .notConnected }
+    /// The board's «Collegato come Fabio Zorloni» (AppOnboarding3): a made-up name, memory only.
+    func setPreviewAccountName(_ name: String) {
+        siteInfo = WeBeepSiteInfo(userID: 1, siteURL: selectedSite.baseURL, availableFunctions: [], fullName: name)
+    }
     func setCourseFoldersForTesting(_ folders: [Int64: String]) { courseFolders = folders }
 #endif
     /// The enrolled courses the last automatic run fetched from WeBeep (`fetchEnrolledCourses`),
@@ -803,7 +911,27 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// rebuild is coalesced during `restoreScopes`.
     private(set) var menuRebuildCountForTesting = 0
 #endif
-    private var database: SyncDatabase?
+    private var database: SyncDatabase? {
+        didSet { resetCourseMaterials(forgetExclusions: false) }
+    }
+    /// A snapshot only; views never query the filesystem or database while drawing (#348).
+    @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:]
+    /// The active read, distinct from a missing cache entry or a completed empty listing.
+    @Published private(set) var courseMaterialsLoadingCourseID: Int64?
+    @Published private(set) var courseMaterialsIdentity = UUID()
+    @Published private(set) var courseMaterialsProblem: CourseMaterialsFailure?
+    @Published private(set) var courseMaterialsBusy = false
+    @Published private(set) var courseMaterialsUndo: [CourseMaterialsUndo] = []
+    @Published private(set) var courseMaterialsUpdates: [ExcludedUpdate] = []
+    private var courseMaterialsRepository: CourseMaterialsRepository?
+    private var courseMaterialsCleanup: CourseMaterialsCleanup?
+    private var courseMaterialsAcceptedAccountStore: CourseMaterialsAcceptedAccountStore?
+    private var courseMaterialsWorker: Task<CourseMaterialsUndo?, Error>?
+    private var courseMaterialsRead: Task<[Int64: [CourseMaterialsFile]], Error>?
+    private var courseMaterialsReadID = UUID()
+    private var courseMaterialsCourseID: Int64?
+    private var courseMaterialsReadFailed = false
+
     /// Created on first use (the window, a sign-out), so a launch with the window closed doesn't
     /// read anything for a feature that may be off.
     private var recordingsStorage: RecordingsController?
@@ -911,6 +1039,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var rootID: UUID? {
         didSet {
             if rootID != oldValue {
+                resetCourseMaterials(forgetExclusions: false)
                 clearTerminalRuns()
                 notificationGeneration += 1
                 conflictChoiceFeedback = nil
@@ -924,6 +1053,27 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var schedulerGeneration = 0
     private var schedulerRegistrationGeneration = 0
 #if DEBUG
+    private var materialsFileStoreForTesting: FileStore?
+    /// Suspension seams after real work, before the epoch/cancellation publication guard.
+    var beforeMaterialsPublicationForTesting: (@MainActor () async -> Void)?
+    var beforeMaterialsReadPublicationForTesting: (@MainActor () async -> Void)?
+    /// Injects a synthetic Trash so action tests never access the user's Trash.
+    func setMaterialsFileStoreForTesting(_ store: FileStore) {
+        resetCourseMaterials(forgetExclusions: false)
+        materialsFileStoreForTesting = store
+    }
+    func waitForMaterialsCleanupForTesting() async throws { try await courseMaterialsCleanup?.run() }
+    func saveMaterialsCredentialForTesting(_ token: String, accountID: Int) async throws {
+        try await saveValidatedMaterialsCredential(token, accountID: accountID)
+    }
+    func failMaterialsCleanupForTesting() {
+        courseMaterialsCleanup = CourseMaterialsCleanup { throw SyncDatabaseError.execution }
+    }
+    func makeMaterialsRepositoryForTesting() -> CourseMaterialsRepository? { materialsRepository() }
+
+    func setMaterialsAccountForTesting(_ userID: Int) {
+        siteInfo = WeBeepSiteInfo(userID: userID, siteURL: selectedSite.baseURL, availableFunctions: [])
+    }
     private var recordingsStoreForTesting: RecordingsSessionStore?
     private var recordingsBrowserForTesting: (@MainActor () -> RecmanBrowsing)?
     private var recordingsOpenURLForTesting: (@MainActor (URL) -> Void)?
@@ -963,10 +1113,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// A stored choice always wins. Without one, installs set up before the setting existed stay
     /// Italian (the only language they ever had) instead of flipping to the system language on
-    /// update; a fresh install starts from the system language, changeable in onboarding.
-    nonisolated static func resolveLanguage(stored: String?, needsOnboarding: Bool, preferredLanguages: [String]) -> AppLanguage {
+    /// update; a fresh install starts in English, changeable in onboarding (#346).
+    nonisolated static func resolveLanguage(stored: String?, needsOnboarding: Bool) -> AppLanguage {
         if let stored, let language = AppLanguage(rawValue: stored) { return language }
-        return needsOnboarding ? AppLanguage.preferred(from: preferredLanguages) : .italian
+        return needsOnboarding ? OnboardingModel.initialLanguage(stored: stored) : .italian
     }
 
     override init() {
@@ -986,7 +1136,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if resolvedRootURL != nil {
             Self.markOnboardingCompletedAtLaunch(in: Self.defaults)
         }
-        let resolvedLanguage = Self.resolveLanguage(stored: Self.defaults.string(forKey: Self.languageKey), needsOnboarding: resolvedNeedsOnboarding, preferredLanguages: Locale.preferredLanguages)
+        let resolvedLanguage = Self.resolveLanguage(stored: Self.defaults.string(forKey: Self.languageKey), needsOnboarding: resolvedNeedsOnboarding)
         language = resolvedLanguage
         AppLanguage.current = resolvedLanguage
         status = tr("Avvio BeepBar…", "Starting BeepBar…")
@@ -1010,6 +1160,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         downloader = RemoteDownloader(policy: apiClient.policy)
         database = nil
         super.init()
+        loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
         BeepbarLog.lifecycle.notice("Controller initialized automaticSync=\(self.automaticSyncEnabled, privacy: .public) intervalSeconds=\(self.automaticSyncInterval, privacy: .public) dataSaver=\(self.dataSaverEnabled, privacy: .public)")
 #if DEBUG
@@ -1024,6 +1175,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         if Self.isUIPreview {
             needsOnboarding = false
+            // The new shell's harness (issue #337): the prototype's five courses plus two not synced.
+            if ProcessInfo.processInfo.arguments.contains("--shell-preview") {
+                rootURL = FileManager.default.temporaryDirectory
+                loadShellPreviewSample()
+                return
+            }
             // Real Polimi course names ("058167 - NAME [2026-27]", one per line) can be passed in
             // BEEPBAR_PREVIEW_COURSES to try Recordings against the real archive: the mock names
             // carry no code or year, so they have no recordings.
@@ -1129,9 +1286,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
         self.downloader = downloader ?? RemoteDownloader(policy: self.apiClient.policy)
         self.database = database
         self.rootID = rootID
+        self.courseMaterialsAcceptedAccountStore = CourseMaterialsAcceptedAccountStore {
+            testRootURL.appendingPathComponent(".beepbar/materials-account-identity", isDirectory: true)
+        }
         hasBootstrapped = true
         super.init()
         accountState = .connected
+        loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
     }
 
@@ -1162,6 +1323,46 @@ enum MaterialsRunEnd: Equatable, Sendable {
         syncTask = task
     }
 
+    /// The prototype's sample (NAML, AMSC, PC, NMPDE, QP synced; two not; last sync at 10:42), for
+    /// the `--shell-preview` harness and the Xcode `#Preview`s of the boards (#337). Call it only on
+    /// an isolated controller (`--ui-preview` or `init(testRootURL:)`): it sets state, saves nothing.
+    func loadShellPreviewSample() {
+        // The boards' sidebar: four synced courses and two not synced (no Quantum Physics). The
+        // menu panel harness sets its own five on top of this.
+        courses = ShellPreview.courses.filter { $0.id != 105 }
+        enabledCourseIDs = Set(courses.prefix(4).map(\.id))
+        // `--many-courses=N` (harness only): N extra synced courses, so the sidebar's list
+        // overflows and its scrolling can be captured.
+        if let extra = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--many-courses=") }).flatMap({ Int($0.dropFirst(15)) }) {
+            let more = (0..<extra).map { RemoteCourseSummary(id: Int64(300 + $0), shortName: "X\($0)", displayName: "Sample Course \($0 + 1)", isVisible: true, startDate: nil, endDate: nil) }
+            courses.insert(contentsOf: more, at: 4)
+            enabledCourseIDs.formUnion(more.map(\.id))
+        }
+        // The board's folders, «~/Documents/Polimi/NAML»: a path under the home folder that is only
+        // written on screen, never created or read, so no machine path (a temporary folder) ends
+        // up in a committed screenshot.
+        rootURL = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Documents/Polimi", directoryHint: .isDirectory)
+        courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, CourseAbbreviation.make($0.displayName)) })
+        hasStoredCredential = true
+        accountState = .connected
+        setSyncState(.synced(ShellPreview.lastSync))
+        remoteChanges = ShellPreview.pendingChanges
+    }
+
+    /// The Recordings switch and Polimi session as the controller's publishers would send them.
+    func setMenuPanelRecordingsForTesting(enabled: Bool, needsSignIn: Bool = false, expiration: Date? = nil) {
+        panelPolimiExpiration = expiration
+        panelRecordingsEnabled = enabled
+        panelRecordingsNeedsSignIn = needsSignIn
+    }
+
+    /// The panel's layout and progress style without touching the saved preference.
+    func setMenuPanelStyleForTesting(layout: MenuPanelLayout, progress: MenuPanelProgressStyle) {
+        menuPanelLayout = layout
+        menuPanelProgressStyle = progress
+        refreshMenuBarSnapshot()
+    }
+
     func setSyncStateForTesting(_ state: AppSyncState) {
         setSyncState(state)
     }
@@ -1175,6 +1376,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         self.courses = courses
         courseListFreshness = courses.isEmpty ? .unknown : .current
     }
+
+    /// Which courses are synced, for tests that need a long sidebar (#337).
+    func setEnabledCourseIDsForTesting(_ ids: Set<Int64>) { enabledCourseIDs = ids }
 
     /// Stands for the lists Activity would load from the database, so a hosted page
     /// can be shown (and its buttons pressed) without staging real conflicting files.
@@ -1319,6 +1523,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func setRootIDForTesting(_ id: UUID) { rootID = id }
 
+    /// Observes the actual preview/apply descriptor factory without opening the installed root.
+    func setOrganizeStoreFactoryForTesting(_ factory: @escaping @Sendable (URL) throws -> FileStore) {
+        organizeStoreFactory = factory
+    }
+
     /// Takes the folder lease as `operation`, as a running sync holds it.
     func acquireOperationGateForTesting(_ operation: RootOperation) async throws -> Lease {
         try await operationGate.acquire(operation)
@@ -1354,12 +1563,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// every root operation gated; otherwise the account and the persisted sync state are restored.
     private func applyBootstrap(_ result: BootstrapService.Result, launch: Bool = false) async {
         await refreshPendingModuleMoves()
+        await waitForOrganizeMove()
         // Before the blocked-recovery return: a launch without a credential deletes the saved
         // course list whether or not a pending operation blocks recovery, as documented (#98).
         // The rest of the credential handling waits for recovery, as before.
         // An expired list is pruned at every launch with a credential, blocked recovery included:
         // no sync runs then, so nothing else would enforce the age limit.
-        if Self.credentialIsGone(result.credential) { clearSavedSyncResults(); forgetCourseList() } else { pruneExpiredCourseList() }
+        if Self.credentialIsGone(result.credential) {
+            resetCourseMaterials(forgetExclusions: true)
+            clearSavedSyncResults(); forgetCourseList()
+        } else { pruneExpiredCourseList() }
         if result.recoveryBlocked {
             bootstrapCredentialAwaitingRecovery = result.credential
             recoveryBlocked = true
@@ -1575,6 +1788,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // Pushed from the main actor (never read from the menu's AppKit callback). Each push is
         // the controller's whole picture, `[:]` included: that one is a reset.
         controller.onWatchSummaryChange = { [weak self] summaries in self?.watchSummaries = summaries }
+        // The panel's Recordings switch and Polimi session (wave 4, issue #347). `@Published`
+        // emits before the property changes, so the emitted value is stored, never re-read.
+        // Combine delivers on the setter's thread: the controller is `@MainActor`.
+        recordingsPanelSubscriptions = [
+            controller.$isEnabled.sink { [weak self] value in self?.panelRecordingsEnabled = value },
+            controller.$sessionExpiration.sink { [weak self] value in self?.panelPolimiExpiration = value },
+            controller.$access.sink { [weak self] value in
+                self?.panelRecordingsNeedsSignIn = if case .needsSignIn = value { true } else { false }
+            },
+        ]
         // A menu Play that failed with no Recordings page on screen (session lapsed, lecture
         // can't be opened): show that course's page, where the message or "Accedi con Polimi"
         // explains it. Called on the main actor, never for a window Play.
@@ -1598,6 +1821,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             }
             _ = controller.confirmEmail(WatchlistPreviewBrowser.studentEmail)
             controller.signIn()
+            WatchlistE2EScript.start(controller, courses: courses, visible: enabledCourseIDs.intersection(courses.map(\.id)))
         }
 #endif
         return controller
@@ -1614,10 +1838,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// read the client, the account and the token; the request itself is `fetchCourseImage`'s
     /// (bounded, no redirects, image only, token never logged). A picture that arrives after the
     /// account or the site changed is refused: it belongs to the previous identity.
-    private func courseImage(_ url: URL) async throws -> Data {
+    func courseImage(_ url: URL) async throws -> Data {
         let client = apiClient
         let userID = siteInfo?.userID
+        try Task.checkCancellation()
         let token = try await credentialVault.load(.nonInteractive)
+        try Task.checkCancellation()
+        guard apiClient === client, siteInfo?.userID == userID else { throw CancellationError() }
         let data = try await client.fetchCourseImage(url, token: token)
         // The account clause is what `aCoursePictureArrivingAfterAnAccountChangeIsDropped` pins.
         // `apiClient === client` is a defensive duplicate for a site change: `selectSite` swaps
@@ -1655,7 +1882,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// The sync folder, its files and the course selection stay as they are; the Recordings
     /// feature is turned off and its Polimi session deleted, and so is the saved course list.
     func signOut(removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
-        guard hasStoredCredential, !isSyncActive, !isAuthenticating, !isVerifying, !isLoadingCourses else { return }
+        guard hasStoredCredential, !isSyncActive, !organizeMoveInProgress, !isAuthenticating, !isVerifying, !isLoadingCourses else { return }
         do {
 #if DEBUG
             if let deleteCredentialForTesting {
@@ -1670,6 +1897,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             setSyncState(.failed(.local(BilingualText("Impossibile eliminare il token salvato. Riprova a disconnetterti.", "Couldn't remove the stored token. Try disconnecting again."))))
             return
         }
+        resetCourseMaterials(forgetExclusions: true)
         queueStatementCacheClear()
         Task { await credentialVault.invalidate() }
         Self.defaults.removeObject(forKey: Self.credentialExpiredKey)
@@ -1708,34 +1936,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         case is PendingCourseFolderRenameError: return pendingFolderRenameMessage.text
         case is FileStoreError: return tr("Impossibile accedere ai file del corso. Controlla la cartella e riprova.", "Couldn't access the course files. Check the folder and try again.")
         default: return tr("Operazione non riuscita. Riprova.", "Operation failed. Try again.")
-        }
-    }
-
-    /// Lets the icon itself say whether a sync is running or something needs attention, since the
-    /// menu closes as soon as "Sincronizza ora" is clicked.
-    var menuBarSymbol: String { Self.menuBarSymbol(for: syncState, pause: visibleDataSaverPause) }
-
-    /// `pause` is the pause the user sees (`visibleDataSaverPause`), not the stored one: when it
-    /// shows, the icon says so instead of the warning a "Connessione assente" underneath would give,
-    /// matching the calm pause in the menu and the window.
-    ///
-    /// Problem states have three levels (#271), so the icon tells apart what to do about them:
-    /// no connection (`wifi.slash`), a problem BeepBar retries by itself at the next check
-    /// (`clock.arrow.circlepath`: platform unreachable, some materials not updated), and
-    /// something only the user can fix (`exclamationmark.triangle`). Both switches are exhaustive
-    /// on purpose, with no `default`: a new state or failure must be placed on a level here.
-    nonisolated static func menuBarSymbol(for syncState: AppSyncState, pause: DataSaverPause? = nil) -> String {
-        if pause != nil { return "pause.circle" }
-        return switch syncState {
-        case .checking, .syncing, .cancelling: "arrow.down.circle"
-        case .partial: "clock.arrow.circlepath"
-        case .failed(let failure): switch failure {
-        case .connectivity: "wifi.slash"
-        case .serviceUnavailable, .partialSync: "clock.arrow.circlepath"
-        case .authenticationExpired, .incompatibleResponse, .credentialUnavailable, .local: "exclamationmark.triangle"
-        }
-        case .conflicts, .recoveryBlocked, .loginRequired, .needsFolder: "exclamationmark.triangle"
-        case .starting, .readyUnchecked, .synced: "arrow.triangle.2.circlepath"
         }
     }
 
@@ -1788,10 +1988,299 @@ enum MaterialsRunEnd: Equatable, Sendable {
             recordingsTitle: recordings.title,
             recordingLines: recordings.lines
         )
-        let symbol = menuBarSymbol
-        if symbol != lastMenuBarSymbol {
-            lastMenuBarSymbol = symbol
-            onMenuBarSymbolChange?(symbol)
+        // The panel and the icon (wave 4, issue #347). The cards are built only while the panel
+        // is open (and at its opening, `refreshMenuPanel`): a closed panel costs one state
+        // resolution per refresh, nothing proportional to the courses (quiet at rest).
+        let inputs = menuPanelInputs(includeCourses: isMenuPanelShown)
+        menuBarSnapshot.iconState = MenuBarIconState.from(syncState, pause: visibleDataSaverPause,
+            progress: progressStore.progress, recordingsSignInExpired: (panelRecordingsEnabled ?? recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)) && panelRecordingsNeedsSignIn)
+        // A restored earlier success (cancel, deferred run, folder replacement) must not pop.
+        // stateBeforeSync is captured before publishing the running state; activeOperationID's
+        // existing didSet refreshes again when the operation ends.
+        if case .synced = syncState, activeOperationID != nil, syncState != stateBeforeSync {
+            menuBarSnapshot.iconSyncSucceeded = true
+        }
+        else { menuBarSnapshot.iconSyncSucceeded = false }
+        if isMenuPanelShown || lastMenuPanel == nil {
+            let panel = makeMenuPanelSnapshot(inputs)
+            lastMenuPanel = panel
+            if isMenuPanelShown, panel != lastPushedMenuPanel {
+                lastPushedMenuPanel = panel
+                onMenuPanelChange?(panel)
+            }
+        }
+        menuBarSnapshot.panel = lastMenuPanel ?? .empty
+        let icon = menuBarSnapshot.iconState
+        let label = icon.accessibilityText
+        if lastMenuBarIcon != icon || lastMenuBarIconLabel != label {
+            lastMenuBarIcon = icon
+            lastMenuBarIconLabel = label
+            onMenuBarIconChange?(icon)
+        }
+    }
+
+    // MARK: Menu bar panel (wave 4, issue #347)
+
+    /// The last panel built (`menuBarSnapshot.panel` keeps it across refreshes made while the
+    /// panel is closed) and the last one pushed to the open panel, so an identical publication is
+    /// never pushed twice (AGENTS.md principle 4).
+    private var panelCoursesRevision = 0
+    private struct PanelCoursesInputs: Equatable {
+        let revision: Int
+        let summary: SyncSummaryIdentity?
+        let recordings: Bool
+        let colors: Int
+        let language: String
+    }
+    private struct PanelCourses {
+        let courses: [MenuPanelCourseInput]
+        let lessonsToWatch: Int?
+        let failedCourse: String?
+    }
+    private struct PanelCardsInputs: Equatable {
+        let courses: PanelCoursesInputs
+        let state: ShellSyncState
+        let layout: MenuPanelLayout
+        let progress: MenuPanelProgressStyle
+        let undo: Int64?
+        let includesCourses: Bool
+    }
+    private let panelCourseCache = DerivedValueCache<PanelCoursesInputs, PanelCourses>()
+    private let panelCardCache = DerivedValueCache<PanelCardsInputs, (cards: [MenuPanelCard], detail: String)>()
+    private func panelCoursesKey() -> PanelCoursesInputs {
+        .init(revision: panelCoursesRevision, summary: lastSyncSummary.map(SyncSummaryIdentity.init),
+            recordings: menuPanelRecordingsOn, colors: courseColorRevision, language: BeepbarStyle.locale.identifier)
+    }
+
+    /// Progress changes only the panel header; course cards retain their arrays and formatted text.
+    private func makeMenuPanelSnapshot(_ inputs: MenuPanelInputs) -> MenuPanelSnapshot {
+        let projection = panelCardCache.value(for: .init(courses: panelCoursesKey(), state: inputs.state, layout: inputs.layout,
+            progress: inputs.progressStyle, undo: inputs.undoCourseID, includesCourses: !inputs.courses.isEmpty)) { _ in
+            (inputs.courses.map { MenuPanelModel.card($0, inputs: inputs) },
+             MenuPanelModel.sectionDetail(state: inputs.state, courses: inputs.courses))
+        }
+        return MenuPanelModel.make(inputs, cachedCards: projection.cards, cachedDetail: projection.detail)
+    }
+
+    private var lastMenuPanel: MenuPanelSnapshot?
+    private var lastPushedMenuPanel: MenuPanelSnapshot?
+
+    /// Whether Recordings is on for the panel: Polimi only, then the controller's switch as its
+    /// publisher last sent it, else the saved switch (which never creates the controller).
+    private var menuPanelRecordingsOn: Bool {
+        selectedSite.university == .polimi
+            && (panelRecordingsEnabled ?? recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults))
+    }
+
+    /// Reads the controller into the panel's plain inputs. Memory only: no network, disk or
+    /// database access (the summaries are the Recordings controller's last push). The course
+    /// list is the sidebar's (`ShellSidebarModel.groups`), so names, order and hues match.
+    func menuPanelInputs(includeCourses: Bool = true, now: Date = Date()) -> MenuPanelInputs {
+        let summary = lastSyncSummary
+        let recordingsOn = menuPanelRecordingsOn
+        let source = courses.isEmpty ? lastRunCourses : courses
+        let data = panelCourseCache.value(for: panelCoursesKey()) { _ in
+            makePanelCourses(source: source, summary: summary, recordingsOn: recordingsOn)
+        }
+        let lessonsToWatch = data.lessonsToWatch
+        let pending = PendingChoicesSection.count(conflicts: conflicts.count, remoteChanges: remoteChanges.count)
+        var state = ShellSyncState.resolve(.init(
+            syncState: syncState,
+            isSyncActive: isSyncActive,
+            dataSaverPaused: visibleDataSaverPause != nil,
+            pendingChoices: pending,
+            recordingsEnabled: recordingsOn,
+            polimiSignInNeeded: recordingsOn && panelRecordingsNeedsSignIn,
+            lessonsToWatch: lessonsToWatch
+        ))
+#if DEBUG
+        if let menuPanelStateOverride { state = menuPanelStateOverride }
+#endif
+        let progress = progressStore.progress
+        let fraction: Double? = state == .syncing && progress.total > 0 ? Double(progress.completed) / Double(progress.total) : nil
+        let time = { (date: Date) in AccountPresentation.syncTimeText(date, now: now, calendar: .current, locale: BeepbarStyle.locale) }
+        let retry = panelNextAttempt.map { max($0, now) }
+        var lastSync = panelLastSuccess.map(time)
+#if DEBUG
+        if menuPanelStateOverride != nil, lastSync == nil { lastSync = "10:42" }
+#endif
+        var presentation = ShellSyncPresentation.make(state, .init(
+            lastSync: lastSync,
+            newFiles: summary?.added ?? 0,
+            pendingChoices: pending,
+            progress: state == .syncing ? Self.progressDetail(progress) : nil,
+            retryAt: retry.map(time),
+            failedCourse: data.failedCourse,
+            folder: rootURL.map(CoursesTableModel.displayPath(of:))
+        ))
+        // The panel draws the subtitle, not `line`, which carries this text in the shared
+        // presentation. A new root must visibly say it has never been synced (#347).
+        if case .readyUnchecked = syncState, lastSync == nil, state == .ok || state == .norec {
+            presentation.subtitle = tr("Non ancora sincronizzato", "Not synced yet")
+        }
+        // A failure has no summary, but must not erase this root's last success or scheduled retry.
+        // Keep this panel copy local: the shared toolbar presentation keeps its own layout (#347).
+        if case .failed = syncState {
+            var detail = presentation.subtitle
+            if state != .webeep, let lastSync {
+                detail += tr(" · ultimo aggiornamento: \(lastSync)", " · last updated: \(lastSync)")
+            }
+            if state != .incomplete, state != .offline, let retry {
+                detail += tr(" · riprovo alle \(time(retry))", " · retrying at \(time(retry))")
+            }
+            presentation.subtitle = detail
+        }
+        var inputs = MenuPanelInputs(
+            state: state, presentation: presentation, syncFraction: fraction,
+            menuAction: menuBarAction, menuActionTitle: menuBarActionTitle,
+            canSynchronize: canSynchronize, hasRoot: rootURL != nil,
+            layout: menuPanelLayout, progressStyle: menuPanelProgressStyle,
+            undoCourseID: menuPanelUndo?.courseID,
+            polimiExpiration: recordingsOn && !panelRecordingsNeedsSignIn ? panelPolimiExpiration : nil, now: now)
+        guard includeCourses else { return inputs }
+        inputs.courses = data.courses
+        return inputs
+    }
+
+    /// Enrollment parsing, summaries and latest-file lookups run once when those inputs change.
+    private func makePanelCourses(source: [RemoteCourseSummary], summary: SyncCompletionSummary?, recordingsOn: Bool) -> PanelCourses {
+        let enabled = source.filter { enabledCourseIDs.contains($0.id) }
+        // Lessons left to watch, only when every synced course's summary is known: a partial
+        // count would let the state claim «tutto visto» too early (`caughtup`).
+        var lessonsToWatch: Int?
+        if recordingsOn {
+            let keys = enabled.compactMap(RecmanCourseKey.init(course:))
+            let known = keys.compactMap { watchSummaries[$0] }
+            if !keys.isEmpty, known.count == keys.count {
+                lessonsToWatch = known.reduce(0) { $0 + max(0, $1.total - $1.done) }
+            }
+        }
+        let perCourse = Dictionary((summary?.perCourse ?? []).map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
+        let links = ShellSidebarModel.groups(courses: source.map { (id: $0.id, name: $0.displayName) }, enabledIDs: enabledCourseIDs, chosen: chosenCourseHues(for: source.map(\.id))).synced
+        let byID = Dictionary(source.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let owner = recordingsOwnerUserID
+        let courseInputs = links.map { link -> MenuPanelCourseInput in
+            let key = recordingsOn ? byID[link.id].flatMap(RecmanCourseKey.init(course:)) : nil
+            let watch = key.flatMap { watchSummaries[$0] }
+            var target: RecordingMenuTarget?
+            if let key, let owner, let next = watch?.next, RecordingsController.validatedNext(next, for: key) {
+                target = RecordingMenuTarget(owner: owner, courseID: link.id, key: key)
+            }
+            let counts = perCourse[link.id]
+            return MenuPanelCourseInput(
+                id: link.id, abbreviation: link.abbreviation, name: link.name, hueIndex: link.hueIndex,
+                key: key, summary: watch, playTarget: target,
+                nextTitle: watch?.next.map(RecordingsPresentation.title),
+                nextMinutes: watch?.next.flatMap { RecmanRecording.minutes(inDuration: $0.duration) },
+                nextWatchedPercent: watchedPercent(of: watch?.next, courseID: link.id),
+                newFiles: counts?.added ?? 0,
+                latestFileName: counts?.items.last(where: { $0.kind == .added })?.name)
+        }
+        return PanelCourses(courses: courseInputs, lessonsToWatch: lessonsToWatch,
+            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(links.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { first, _ in first })))
+    }
+
+    /// The watched share of a course's next lecture from the entries the recordings model already
+    /// committed in memory (no read, no write), as a whole percent in 1...99. Nil when the model has
+    /// not loaded that listing yet: the card then shows the length, as before.
+    private func watchedPercent(of next: RecmanRecording?, courseID: Int64) -> Int? {
+        #if DEBUG
+        if let demo = watchedPercentForTesting[courseID] { return demo }
+        #endif
+        guard let next, let entry = recordingsStorage?.watchProgress.entries[RecordingsStudyState.identity(next)], !entry.isCompleted else { return nil }
+        let percent = Int((entry.furthest * 100).rounded())
+        return (1...99).contains(percent) ? percent : nil
+    }
+
+    /// None of the previous identity's timing, session or Undo may reach the next panel (#347).
+    private func clearPanelIdentity() {
+        panelLastSuccess = nil
+        panelNextAttempt = nil
+        panelPolimiExpiration = nil
+        menuPanelUndo = nil
+    }
+
+    /// The panel is opening: rebuild it from memory so «alle 10:42» and «riprovo alle» are
+    /// current. `MenuPanelController.show` sets `isMenuPanelShown` right after; the build here
+    /// includes the cards whatever that flag says.
+    func refreshMenuPanel() {
+        let panel = makeMenuPanelSnapshot(menuPanelInputs())
+        lastMenuPanel = panel
+        lastPushedMenuPanel = panel
+        menuBarSnapshot.panel = panel
+    }
+
+    /// The layout switch: saved at once (a small preference write on the student's own click).
+    func setMenuPanelLayout(_ layout: MenuPanelLayout) {
+        guard layout != menuPanelLayout else { return }
+        operationDefaults.set(layout.rawValue, forKey: Self.menuPanelLayoutKey)
+        menuPanelLayout = layout
+    }
+
+    /// Settings changes the same style the panel reads, and republishes an open panel immediately.
+    func setMenuPanelProgressStyle(_ style: MenuPanelProgressStyle) {
+        guard style != menuPanelProgressStyle else { return }
+        operationDefaults.set(style.rawValue, forKey: Self.menuPanelProgressKey)
+        menuPanelProgressStyle = style
+    }
+
+    /// Reads the saved layout and progress style; called once from `init`.
+    private func loadMenuPanelPreferences() {
+        menuPanelLayout = operationDefaults.string(forKey: Self.menuPanelLayoutKey).flatMap(MenuPanelLayout.init(rawValue:)) ?? .list
+        menuPanelProgressStyle = operationDefaults.string(forKey: Self.menuPanelProgressKey).flatMap(MenuPanelProgressStyle.init(rawValue:)) ?? .histogram
+#if DEBUG
+        if Self.isUIPreview {
+            let arguments = ProcessInfo.processInfo.arguments
+            if let value = arguments.first(where: { $0.hasPrefix("--panel-layout=") })?.split(separator: "=").last.flatMap({ MenuPanelLayout(rawValue: String($0)) }) { menuPanelLayout = value }
+            if let value = arguments.first(where: { $0.hasPrefix("--panel-progress=") })?.split(separator: "=").last.flatMap({ MenuPanelProgressStyle(rawValue: String($0)) }) { menuPanelProgressStyle = value }
+        }
+#endif
+    }
+
+    /// The panel closed: «Annulla» is offered only while the panel that showed the tick is open.
+    func clearMenuPanelUndo() {
+        menuPanelUndo = nil
+    }
+
+    /// The panel's banner button, each to the place that settles it: the choices to make, a
+    /// WeBeep or Polimi sign-in, the folder in Settings.
+    func performMenuPanelBanner(_ action: ShellSyncPresentation.Action) {
+        switch action {
+        case .resolve:
+            ConfigurationWindowController.shared.show(self, route: .resolve)
+        case .signInWeBeep:
+            // Today's menu action when it is the sign-in (or the Keychain retry), so the panel
+            // does exactly what «Accedi» did; otherwise a plain login.
+            if menuBarAction == .signIn || menuBarAction == .retryCredentialStorage { performMenuBarAction() } else { startLogin() }
+        case .signInPolimi:
+            recordings.signIn()
+        case .chooseFolder:
+            ConfigurationWindowController.shared.show(self, route: .settings(.general))
+        }
+    }
+
+    /// «In aula»: ticks the course's latest lecture not done yet, through the same `setDone`
+    /// path as the window's checkbox, and keeps it for «Annulla». Returns `false` when it can't
+    /// (listing not loaded, nothing editable): the caller opens the course page instead.
+    func markAttendedFromMenuPanel(courseID: Int64, key: RecmanCourseKey) -> Bool {
+        guard menuPanelRecordingsOn, let controller = recordingsStorage, controller.canEditProgress,
+              let recordings = controller.listing(for: key)?.recordings else { return false }
+        let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
+        guard let lecture = MenuPanelModel.attendedLecture(recordings, row: values.row(for:)) else { return false }
+        guard controller.setDone(lecture, true) else { return false }
+        menuPanelUndo = MenuPanelUndo(courseID: courseID, recording: lecture)
+        return true
+    }
+
+    /// «Annulla»: un-ticks the lecture «In aula» ticked, when it is still that course's.
+    func undoAttendedFromMenuPanel(courseID: Int64) {
+        guard let undo = menuPanelUndo, undo.courseID == courseID else { return }
+        guard let controller = recordingsStorage else { return }
+        let reversal = controller.undoDoneAfterPendingSave(undo.recording)
+        Task { @MainActor [weak self] in
+            let accepted = await reversal.value
+            // A refused reversal remains retryable; never clear a newer mark (#347).
+            if accepted, self?.menuPanelUndo == undo { self?.menuPanelUndo = nil }
         }
     }
 
@@ -1805,6 +2294,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// nothing when no summary is known (every launch without Recordings), since the pure builder
     /// returns before any course.
     private func recordingMenuInputsChanged() {
+        panelCoursesRevision &+= 1
+        courseArtwork.configure(scope: .init(site: selectedSite.id, account: siteInfo?.userID),
+            courses: courses.isEmpty ? lastRunCourses : courses, enabled: enabledCourseIDs,
+            loader: { [weak self] url in
+                guard let self else { throw CancellationError() }
+                return try await self.courseImage(url)
+            })
         if menuRebuildHolds > 0 { menuRebuildPending = true; return }
 #if DEBUG
         menuRebuildCountForTesting += 1
@@ -1812,8 +2308,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // `lastRunCourses` only while `courses` is empty: a window-less launch still gets its
         // lines from what the last automatic run fetched, and a loaded list changes nothing.
         let lines = Self.recordingMenuLines(courses: courses.isEmpty ? lastRunCourses : courses, enabledIDs: enabledCourseIDs, summaries: watchSummaries, owner: recordingsOwnerUserID, folders: courseFolders)
-        guard lines != recordingMenuLines else { return }
-        recordingMenuLines = lines
+        if lines != recordingMenuLines { recordingMenuLines = lines }
+        // Always: the panel's cards and the icon read these inputs even when no line changes
+        // (a course synced without a summary, a summary of a course left out of the lines).
         refreshMenuBarSnapshot()
     }
 
@@ -1934,7 +2431,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
         if let showRecordingsPageForTesting { showRecordingsPageForTesting(courseID); return }
 #endif
-        ConfigurationWindowController.shared.show(self, page: .recordings)
+        ConfigurationWindowController.shared.show(self, route: .recordings)
     }
 
     /// `onMenuPlayNeedsPage` hands over an archive key: the synced course with that key that the
@@ -1949,7 +2446,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
         if let showRecordingsPageForTesting { showRecordingsPageForTesting(nil); return }
 #endif
-        ConfigurationWindowController.shared.show(self, page: .recordings)
+        ConfigurationWindowController.shared.show(self, route: .recordings)
     }
 
     /// One short line for the status menu; the full sentences live in the window.
@@ -2069,6 +2566,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// Results are keyed by reusable folder ID, so retiring an account must remove all its results.
     private func clearSavedSyncResults() {
+        clearPanelIdentity()
         lastSavedSummary = nil
         for key in operationDefaults.dictionaryRepresentation().keys where key.hasPrefix(Self.lastSuccessfulSummaryKey) || key.hasPrefix(Self.lastSuccessfulReconciliationKey) {
             operationDefaults.removeObject(forKey: key)
@@ -2160,6 +2658,20 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    /// What the student has opened of the last sync's file news (#384); see `FileNewsSeen`.
+    @Published private(set) var fileNewsSeen = FileNewsSeen()
+    var lastSyncSummaryIdentity: SyncSummaryIdentity? { lastSyncSummary.map(SyncSummaryIdentity.init) }
+    /// Opening a course or Novità reads its file news. Other pages change nothing.
+    func markFileNewsSeen(opening page: ShellPage) {
+        var next = fileNewsSeen
+        switch page {
+        case .course(let id): next.openCourse(id, summary: lastSyncSummaryIdentity)
+        case .news: next.openNews(summary: lastSyncSummaryIdentity)
+        default: return
+        }
+        if next != fileNewsSeen { fileNewsSeen = next }
+    }
+
     var lastSyncSummary: SyncCompletionSummary? {
         switch syncState {
         case .synced(let summary), .partial(let summary): return summary
@@ -2168,18 +2680,26 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    /// Shared admission for Sync now and the course menu's temporary full-sync action (#365).
+    nonisolated static func canStartManualSync(connected: Bool, hasCredential: Bool, hasRoot: Bool,
+        hasCourses: Bool, syncing: Bool, loadingCourses: Bool, recoveryBlocked: Bool) -> Bool {
+        connected && hasCredential && hasRoot && hasCourses && !syncing && !loadingCourses && !recoveryBlocked
+    }
+
     var canSynchronize: Bool {
-        accountState == .connected && hasStoredCredential && rootURL != nil && !enabledCourseIDs.isEmpty && !isSyncActive && !isLoadingCourses && !recoveryBlocked
+        Self.canStartManualSync(connected: accountState == .connected, hasCredential: hasStoredCredential,
+            hasRoot: rootURL != nil, hasCourses: !enabledCourseIDs.isEmpty, syncing: isSyncActive,
+            loadingCourses: isLoadingCourses, recoveryBlocked: recoveryBlocked)
     }
 
     func performMenuBarAction() {
         switch menuBarAction {
         case .cancelSync: cancelSynchronization()
-        case .openConflicts: ConfigurationWindowController.shared.show(self, page: .resolveActivity)
+        case .openConflicts: ConfigurationWindowController.shared.show(self, route: .resolve)
         case .signIn: startLogin()
         case .retryCredentialStorage: validateConnection()
         case .retryRecovery: retryRecovery()
-        case .openSettings: ConfigurationWindowController.shared.show(self, page: .settings, section: .general)
+        case .openSettings: ConfigurationWindowController.shared.show(self, route: .settings(.general))
         case .synchronize: synchronizeNow()
         }
     }
@@ -2242,6 +2762,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func chooseRoot() {
+        guard !organizeMoveInProgress else { return }
         let panel = NSOpenPanel()
         panel.title = tr("Scegli la cartella dei materiali BeepBar", "Choose the BeepBar materials folder")
         panel.message = tr("BeepBar creerà una sottocartella per ogni corso abilitato.", "BeepBar will create a subfolder for each enabled course.")
@@ -2276,7 +2797,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // itself or a parent) maps to one root instead of losing its baselines to a second record.
         let pickedURL = url.standardizedFileURL
         let selectedURL = pickedURL.resolvingSymlinksInPath()
-        guard !isSyncActive else { return }
+        guard !isSyncActive, !organizeMoveInProgress else { return }
         Task { [weak self] in await self?.useRoot(picked: pickedURL, resolved: selectedURL) }
     }
 
@@ -2303,8 +2824,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // start during them. Switching under it would hand its result to the new folder
             // (#167), so the folder stays as it was, quietly as in `chooseRoot` (and as the catch
             // below does when the sync's lease made the recovery fail). Keep no `await` between
-            // this check and the assignment below, or the window reopens.
-            guard !isSyncActive else { return }
+            // this check and the assignment below, or the window reopens. Organize's journal
+            // admission reserves this same main-actor turn against identity changes (#344).
+            guard !isSyncActive, !organizeMoveInProgress else { return }
             guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
             rootURL = selectedURL; rootID = selectedID; recoveryBlocked = false; hasPendingModuleMoves = false
             adopted = true
@@ -2356,6 +2878,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         isWindowOpen = false
         isPreparingCourseList = false
         stopWatchingForNetworkReturn()
+        courseMaterialsPageDisappeared()
     }
 
     func setLanguage(_ newLanguage: AppLanguage) {
@@ -2416,6 +2939,226 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if enabled && !wasEnabled { Task { await requestNotificationPermissionIfNeeded() } }
         configureBackgroundScheduler()
     }
+    /// Root/account changes invalidate publications before cancelling work. Atomic Core changes
+    /// already in progress finish under the lease; cleanup waits behind them (#348).
+    private func resetCourseMaterials(forgetExclusions: Bool) {
+        courseMaterialsIdentity = UUID()
+        courseMaterialsWorker?.cancel(); courseMaterialsWorker = nil
+        courseMaterialsRead?.cancel(); courseMaterialsRead = nil
+        courseMaterialsReadID = UUID()
+        courseMaterialsRepository = nil
+        courseMaterialsCourseID = nil
+        courseMaterialsLoadingCourseID = nil
+        courseMaterialsFiles = [:]; courseMaterialsUndo = []; courseMaterialsUpdates = []
+        courseMaterialsProblem = nil; courseMaterialsBusy = false; courseMaterialsReadFailed = false
+        if forgetExclusions, let database {
+            courseMaterialsCleanup = CourseMaterialsRepository.forget(database: database,
+                gate: operationGate, after: courseMaterialsCleanup)
+        }
+    }
+
+    /// Memory-only eligibility also lets the page show placeholders before its entry task starts.
+    var canLoadCourseMaterials: Bool {
+        hasStoredCredential && accountState != .notConnected && !recoveryBlocked
+            && rootID != nil && rootURL != nil && database != nil
+    }
+
+    /// Creates exactly one actions owner for this identity, sharing SyncCoordinator's gate.
+    private func materialsRepository() -> CourseMaterialsRepository? {
+        guard hasStoredCredential, accountState != .notConnected, !recoveryBlocked,
+              let rootID, let rootURL, let database else { return nil }
+        if let courseMaterialsRepository { return courseMaterialsRepository }
+        #if DEBUG
+        let store = materialsFileStoreForTesting
+        #else
+        let store: FileStore? = nil
+        #endif
+        let repository = CourseMaterialsRepository(rootID: rootID, rootURL: rootURL,
+            database: database, gate: operationGate, cleanup: courseMaterialsCleanup, fileStore: store)
+        courseMaterialsRepository = repository
+        return repository
+    }
+
+    /// All consumers of exclusion state, including sync, wait for account retirement before
+    /// competing for the gate. Sharing the gate alone does not order two waiting consumers.
+    private func awaitMaterialsCleanup() async throws {
+        let identity = courseMaterialsIdentity
+        do { try await courseMaterialsCleanup?.run() }
+        catch { throw CourseMaterialsCleanupError() }
+        try Task.checkCancellation()
+        guard identity == courseMaterialsIdentity else { throw CancellationError() }
+    }
+
+    /// Retire the previous account before its replacement credential becomes durable. If cleanup
+    /// fails, a restart still sees the previous credential (or none after sign-out), never the
+    /// new account paired with old exclusions. Same-account token renewal keeps exclusions/Undo.
+    private func saveValidatedMaterialsCredential(_ token: String, accountID: Int) async throws {
+        let store = materialsAcceptedAccountStore()
+        let siteID = selectedSite.id
+        let identity = courseMaterialsIdentity
+        let storedOwner = try await store.account(siteID: siteID)
+        guard identity == courseMaterialsIdentity, siteID == selectedSite.id else { throw CancellationError() }
+        if (siteInfo?.userID ?? storedOwner) != accountID { resetCourseMaterials(forgetExclusions: true) }
+        try await awaitMaterialsCleanup()
+        try await store.save(accountID: accountID, siteID: siteID)
+        try Task.checkCancellation()
+        try await credentialVault.save(token)
+    }
+
+    private func materialsAcceptedAccountStore() -> CourseMaterialsAcceptedAccountStore {
+        if let courseMaterialsAcceptedAccountStore { return courseMaterialsAcceptedAccountStore }
+        let store: CourseMaterialsAcceptedAccountStore
+        if Self.isUIPreview || Self.isUIPreviewOnboarding {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("materials-preview-owner-\(UUID())")
+            store = CourseMaterialsAcceptedAccountStore { folder }
+        } else { store = .installed() }
+        courseMaterialsAcceptedAccountStore = store
+        return store
+    }
+
+    /// First validation after launch has no in-memory siteInfo. Compare its durable owner before
+    /// any listing/sync can use exclusions, then remember it. An unchanged record writes nothing.
+    private func bindAcceptedMaterialsAccount(_ accountID: Int) {
+        let store = materialsAcceptedAccountStore()
+        let siteID = selectedSite.id
+        let previous = courseMaterialsCleanup
+        let database = self.database
+        let gate = operationGate
+        courseMaterialsCleanup = CourseMaterialsCleanup {
+            try await previous?.run()
+            let owner = try await store.account(siteID: siteID)
+            if owner != accountID, let database {
+                try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
+                    try await database.forgetAllExclusions()
+                }
+            }
+            try await store.save(accountID: accountID, siteID: siteID)
+        }
+    }
+
+    /// The page receives closures bound to this root/account epoch, never a mutable root path.
+    func courseMaterialsSource(courseID: Int64) -> CourseMaterialsSource? {
+        guard let repository = materialsRepository() else { return nil }
+        let identity = courseMaterialsIdentity
+        return CourseMaterialsSource(files: courseMaterialsFiles[courseID] ?? [], identity: identity,
+            resolve: { [weak self] file in
+                guard self?.courseMaterialsIdentity == identity else { return .missing }
+                let result = await repository.resolve(file)
+                guard self?.courseMaterialsIdentity == identity else { return .missing }
+                return result
+            }, mutate: { [weak self] command in
+                await self?.performCourseMaterials(command, identity: identity)
+            }, busy: courseMaterialsBusy, failure: courseMaterialsProblem,
+            undo: courseMaterialsUndo.last,
+            excludedUpdates: courseMaterialsUpdates.filter { $0.courseID == courseID })
+    }
+
+    /// Refresh on entry, after every action and after sync. A late older read cannot overwrite a
+    /// newer one; cancellation from a disappearing page also cancels a gate wait.
+    func refreshCourseMaterials(courseID: Int64? = nil) async {
+        guard let requestedCourse = courseID ?? courseMaterialsCourseID ?? enabledCourseIDs.sorted().first,
+              let repository = materialsRepository(), !Task.isCancelled else { return }
+        courseMaterialsCourseID = requestedCourse
+        let identity = courseMaterialsIdentity
+        let readID = UUID()
+        courseMaterialsRead?.cancel()
+        courseMaterialsReadID = readID
+        courseMaterialsLoadingCourseID = requestedCourse
+        let read = Task { try await repository.listing(courseID: requestedCourse) }
+        courseMaterialsRead = read
+        defer {
+            if courseMaterialsReadID == readID {
+                courseMaterialsRead = nil
+                courseMaterialsLoadingCourseID = nil
+            }
+        }
+        do {
+            let files = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
+            #if DEBUG
+            await beforeMaterialsReadPublicationForTesting?()
+            #endif
+            guard courseMaterialsIdentity == identity, courseMaterialsReadID == readID, !Task.isCancelled else { return }
+            // A course without a stored scope is still a successful, genuinely empty read.
+            // Preserve that distinction so the page cannot remain in its initial loading state.
+            var completed = files
+            completed[requestedCourse] = files[requestedCourse] ?? []
+            // Home presents recent materials across courses. Preserve the other account-scoped
+            // listings while refreshing one; resetCourseMaterials clears them on identity change.
+            courseMaterialsFiles.merge(completed, uniquingKeysWith: { _, refreshed in refreshed })
+            if courseMaterialsReadFailed { courseMaterialsProblem = nil; courseMaterialsReadFailed = false }
+        } catch is CancellationError { }
+        catch {
+            guard courseMaterialsIdentity == identity, courseMaterialsReadID == readID, !Task.isCancelled else { return }
+            courseMaterialsProblem = CourseMaterialsFailure(error)
+            courseMaterialsReadFailed = true
+        }
+    }
+
+    /// Only the page on screen subscribes to post-sync folder reads. Invalidate an in-flight
+    /// read too, so its completion cannot restore the subscription after disappearance.
+    func courseMaterialsPageDisappeared(courseID: Int64? = nil) {
+        guard courseID == nil || courseMaterialsCourseID == courseID else { return }
+        courseMaterialsCourseID = nil
+        courseMaterialsLoadingCourseID = nil
+        courseMaterialsRead?.cancel(); courseMaterialsRead = nil
+        courseMaterialsReadID = UUID()
+    }
+
+    private func requestCourseMaterialsRefresh() {
+        // Refresh a known listing only; background sync never scans a page nobody opened.
+        guard !isTerminating, courseMaterialsRepository != nil, let courseID = courseMaterialsCourseID else { return }
+        let identity = courseMaterialsIdentity
+        Task { [weak self] in
+            guard let self, !self.isTerminating, self.courseMaterialsIdentity == identity,
+                  self.courseMaterialsCourseID == courseID else { return }
+            await self.refreshCourseMaterials(courseID: courseID)
+        }
+    }
+
+    /// One visible action at a time; the Core owns the wait and every point-of-action check.
+    /// Cancellation is forwarded to the worker rather than merely hiding its eventual result.
+    func performCourseMaterials(_ command: CourseMaterialsCommand, identity: UUID) async {
+        guard courseMaterialsIdentity == identity, !courseMaterialsBusy, !Task.isCancelled,
+              let repository = materialsRepository() else { return }
+        if case .undo(let record) = command, courseMaterialsUndo.last != record { return }
+        courseMaterialsBusy = true; courseMaterialsProblem = nil; courseMaterialsReadFailed = false
+        courseMaterialsRead?.cancel(); courseMaterialsReadID = UUID()
+        let worker = Task { try await repository.perform(command) }
+        courseMaterialsWorker = worker
+        defer {
+            if courseMaterialsIdentity == identity {
+                courseMaterialsWorker = nil; courseMaterialsBusy = false
+                // A move, Undo or recovery may have moved an open conflict (#367), even if
+                // leaving the page cancelled publication. Refresh Activity for this identity.
+                refreshConflicts()
+            }
+        }
+        do {
+            let undo = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            #if DEBUG
+            await beforeMaterialsPublicationForTesting?()
+            #endif
+            // Core has committed. Page cancellation must not discard the only Undo record;
+            // account/root retirement still rejects results belonging to another identity.
+            guard courseMaterialsIdentity == identity else { return }
+            if case .undo = command { _ = courseMaterialsUndo.popLast() }
+            if let undo { courseMaterialsUndo.append(undo) }
+            if case .downloadAgain(let id) = command {
+                courseMaterialsUndo.removeAll { record in
+                    if case .trash(let trash) = record { return trash.remoteID == id }
+                    return false
+                }
+            }
+        } catch is CancellationError { return }
+        catch {
+            guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
+            courseMaterialsProblem = CourseMaterialsFailure(error)
+        }
+        guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
+        // Even a refused action may have settled a recovery journal before failing.
+        if let courseID = courseMaterialsCourseID { await refreshCourseMaterials(courseID: courseID) }
+    }
+
     /// A click on a file in Attività (`showInFinder` for the context menu's "Mostra nel Finder").
     /// The file is looked up by its remote id in the sync database now, not when the sync ran, so
     /// a file a later sync moved still opens. What is at that path is checked by `FileStore`,
@@ -2635,6 +3378,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let targets = selected.map { SyncTarget(courseID: $0.id, localFolder: self.folder(for: $0)) }
                 let token = try await self.credentialVault.load()
                 guard self.currentOperation(operationID) else { return }
+                try await self.awaitMaterialsCleanup()
+                guard self.currentOperation(operationID) else { return }
                 let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: self.operationGate, apiClient: self.apiClient, downloader: self.downloader, platformName: self.selectedSite.platformName)
                 let run = self.beginTransfer(operationID, automatic: false)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .manual, networkAccess: .unrestricted, progress: self.progressSink(operationID, run: run))
@@ -2648,6 +3393,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.recordRunEnd(operationID, .credentialUnavailable)
                 await self.handleCredentialStorageError(error)
                 self.endOperation(operationID)
+            } catch is CourseMaterialsCleanupError {
+                await self?.failedSync(operationID, error: nil, automatic: false, materialsCleanupFailed: true)
             } catch is RootOperationGateError {
                 self?.busySync(operationID)
             } catch let error as RemoteMoveRecoveryError {
@@ -2934,7 +3681,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func startLogin() {
-        guard !isAuthenticating, !isVerifying else { return }
+        guard !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
         authenticationFeedback = nil
         isAuthenticating = true; status = tr("Autenticazione \(selectedSite.displayName) in corso…", "Signing in to \(selectedSite.displayName)…")
 #if DEBUG
@@ -2945,12 +3692,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func selectUniversity(_ university: MoodleUniversity) {
-        guard !hasStoredCredential, !isAuthenticating, !isVerifying else { return }
+        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
         selectSite(university == .polimi ? .polimi : MoodleSite.unipd[0])
     }
 
     func selectSite(_ site: MoodleSite) {
-        guard !hasStoredCredential, !isAuthenticating, !isVerifying, site != selectedSite else { return }
+        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, site != selectedSite else { return }
+        resetCourseMaterials(forgetExclusions: true)
         clearSavedSyncResults()
         selectedSite = site
         operationDefaults.set(site.id, forKey: Self.selectedSiteKey)
@@ -2981,7 +3729,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     @discardableResult func validateConnection() -> Task<Void, Never>? {
-        guard !Self.isUIPreview, !isVerifying, !isAuthenticating else { return nil }
+        guard !Self.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress else { return nil }
         isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
         return Task { [weak self] in
             defer { self?.isVerifying = false }
@@ -3151,7 +3899,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard courseListEpoch == epoch else { throw CancellationError() }
         // `siteInfo` is `@Published` (the window reads `accountFullName`): an equal assignment
         // would still invalidate every view observing the controller on each sync (#94).
-        if self.siteInfo != siteInfo { self.siteInfo = siteInfo }
+        if self.siteInfo != siteInfo {
+            await waitForOrganizeMove()
+            guard courseListEpoch == epoch else { throw CancellationError() }
+            self.siteInfo = siteInfo
+        }
         return courses
     }
 
@@ -3352,6 +4104,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// arrived (empty for Unipd and when the window had none); they only become Recordings'
     /// session candidate once the token is validated and stored (#234), never before.
     @discardableResult private func completeLogin(_ result: Result<URL, LoginWindowError>, polimiCookies: [HTTPCookie] = []) -> Task<Void, Never>? {
+        guard !organizeMoveInProgress else { return nil }
         loginWindow = nil
         authenticationFeedback = nil
         // A cancelled or failed login leaves the current account and its course list untouched.
@@ -3366,7 +4119,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             do {
                 guard let self else { return }
                 let siteInfo = try await self.apiClient.validateToken(token)
-                try await self.credentialVault.save(token)
+                try await self.saveValidatedMaterialsCredential(token, accountID: siteInfo.userID)
                 self.queueStatementCacheClear()
                 // Only a token that was accepted and stored replaces the previous account's state,
                 // including the course list saved for the previous sign-in, even if it is the same
@@ -3581,6 +4334,197 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
+    // MARK: Organize folders (slice 3g, issue #344)
+
+    /// Identity-changing user actions refuse admission just as during sync. This flag is
+    /// reserved on the main actor in the same turn as the last identity check, and held until
+    /// Core finishes journal recovery, including its failure path. Never clear it on sign-out.
+    /// Read by Settings so the account and folder controls are disabled rather than enabled
+    /// and silently ignored while a move holds the reservation.
+    var organizeMoveInProgress: Bool { organizeAdmissionID != nil }
+    /// Identifies the admitted apply so a rejected concurrent caller cannot release its reservation.
+    /// Published so the controls that read `organizeMoveInProgress` follow its transitions.
+    @Published private(set) var organizeAdmissionID: UUID?
+    private var organizeMoveWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Background identity cleanup waits asynchronously; it must not interrupt a journaled move.
+    private func waitForOrganizeMove() async {
+        while organizeMoveInProgress {
+            await withCheckedContinuation { organizeMoveWaiters.append($0) }
+        }
+    }
+
+    /// Releases the identity reservation only after Core has finished or left a recoverable journal.
+    private func finishOrganizeMove() {
+        organizeAdmissionID = nil
+        let waiters = organizeMoveWaiters
+        organizeMoveWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
+    }
+
+#if DEBUG
+    /// Deterministic suspension boundaries around journal admission, with no disk or actor blocking.
+    var organizeBeforeJournalAdmissionForTesting: (@MainActor () async throws -> Void)?
+    var organizeAfterJournalAdmissionForTesting: (@MainActor () async throws -> Void)?
+    var organizeMoveWaiterCountForTesting: Int { organizeMoveWaiters.count }
+    var organizeAfterJournalForTesting: (@MainActor () async throws -> Void)?
+#endif
+
+    /// Captured before detached construction; never opens a descriptor on the caller's actor.
+    private var organizeStoreFactory: @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
+
+    /// Who an «Organizza le cartelle» result belongs to: the sync folder, the site and account
+    /// signed in, the course and its folder. The flow captures it when it starts and compares it
+    /// with the current one before showing results and admitting mutations. The generation also
+    /// rejects leaving and returning to the same account, site or root while a preview is open.
+    func organizeIdentity(courseID: Int64) -> OrganizeIdentity? {
+        guard let course = courses.first(where: { $0.id == courseID }) else { return nil }
+        return OrganizeIdentity(rootID: rootID, siteID: selectedSite.id, accountID: siteInfo?.userID, courseID: courseID, courseFolder: folder(for: course), generation: terminalIdentityGeneration)
+    }
+
+    /// The layout the course has on disk now, as `CourseLayoutOrganizer` last committed it
+    /// (`sync_scopes.layout`, scoped to this sync folder). A course without a scope yet follows
+    /// WeBeep, as the Core's default.
+    func courseLayout(courseID: Int64) async -> CourseLayout {
+        await bootstrapTask?.value
+        guard let database, let rootID else { return .webeep }
+        return ((try? await database.scope(rootID: rootID, courseID: courseID))?.layout) ?? .webeep
+    }
+
+    /// Rechecks the preview's admission identity after suspension and under the mutation gate.
+    func validateOrganizeIdentity(_ identity: OrganizeIdentity) throws {
+        try Task.checkCancellation()
+        guard !recoveryBlocked else { throw ModulePathMigrationError.pendingRecovery }
+        guard !isAuthenticating, !isVerifying else { throw ModulePathMigrationError.planChanged }
+        guard organizeIdentity(courseID: identity.courseID) == identity else {
+            throw ModulePathMigrationError.planChanged
+        }
+    }
+
+    /// Reads fresh Moodle contents for opening the sheet and rebuilding a changed preview.
+    func organizeContents(courseID: Int64) async throws -> RemoteCourseContents {
+        guard let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
+        await bootstrapTask?.value
+        try validateOrganizeIdentity(identity)
+        let token = try await credentialVault.load()
+        try validateOrganizeIdentity(identity)
+        let contents = try await apiClient.fetchContents(courseID: courseID, token: token)
+        try validateOrganizeIdentity(identity)
+        return contents
+    }
+
+    /// Descriptor opening belongs off the main actor as well as the organizer's later work.
+    /// Captured inputs prevent detached construction from consulting a newer account or root.
+    nonisolated static func makeCourseOrganizer(rootID: UUID, rootURL: URL, database: SyncDatabase,
+        gate: RootOperationGate, apiClient: WeBeepAPIClient,
+        makeStore: @escaping @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
+    ) async throws -> CourseLayoutOrganizer {
+        try await Task.detached {
+            CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try makeStore(rootURL), gate: gate, apiClient: apiClient)
+        }.value
+    }
+
+    /// Computes a preview using the sync's gate; no descriptor is opened on the main actor.
+    func previewCourseLayout(courseID: Int64, to layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool) async throws -> CourseLayoutPreview {
+        guard let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
+        await bootstrapTask?.value
+        try validateOrganizeIdentity(identity)
+        guard let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
+        let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
+        try validateOrganizeIdentity(identity)
+        let preview = try await organizer.preview(courseID: courseID, courseFolder: identity.courseFolder, to: layout, contents: contents, moveEditedFiles: moveEditedFiles,
+            validate: { [weak self] in
+                guard let self else { throw CancellationError() }
+                try await self.validateOrganizeIdentity(identity)
+            })
+        try validateOrganizeIdentity(identity)
+        return preview
+    }
+
+    /// Applies only the identity confirmed by the sheet. Checks repeat after credential loading,
+    /// construction, gate admission and remote revalidation, before the Core writes its journal.
+    func applyCourseLayout(_ preview: CourseLayoutPreview, identity: OrganizeIdentity, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
+        guard identity.courseID == preview.courseID, identity.rootID == preview.rootID else { throw ModulePathMigrationError.planChanged }
+        await bootstrapTask?.value
+        try validateOrganizeIdentity(identity)
+        guard let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
+        let token = try await credentialVault.load()
+        try validateOrganizeIdentity(identity)
+        let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
+        try validateOrganizeIdentity(identity)
+        // Only this apply can acquire admission: other applies are still behind the root gate.
+        // Its defer must not release another operation's reservation if it fails validation.
+        let admissionID = UUID()
+        defer {
+            if organizeAdmissionID == admissionID {
+                finishOrganizeMove()
+            }
+        }
+        try await organizer.apply(preview, courseFolder: identity.courseFolder, token: token,
+            validate: { [weak self] in
+                guard let self else { throw CancellationError() }
+                try await self.validateOrganizeIdentity(identity)
+            }, journal: { [self] move in
+                try await self.journalOrganizeMove(move, identity: identity, admissionID: admissionID, database: database)
+            }, progress: progress)
+    }
+
+    /// Last validation and reservation share a main-actor turn with sign-out/site/root/login
+    /// admission (#344). SQLite and recovery remain off the main actor; identity writers are
+    /// refused or suspended until the caller releases the reservation after Core returns.
+    private func journalOrganizeMove(_ move: PendingLayoutMove, identity: OrganizeIdentity, admissionID: UUID, database: SyncDatabase) async throws {
+#if DEBUG
+        try await organizeBeforeJournalAdmissionForTesting?()
+#endif
+        try validateOrganizeIdentity(identity)
+        guard !organizeMoveInProgress else { throw ModulePathMigrationError.planChanged }
+        organizeAdmissionID = admissionID
+#if DEBUG
+        try await organizeAfterJournalAdmissionForTesting?()
+#endif
+        try await database.beginLayoutMove(move)
+#if DEBUG
+        try await organizeAfterJournalForTesting?()
+#endif
+    }
+
+    // MARK: Course colours (slice 3g, the course menu's «Colore»)
+
+    /// Bumped after the student picks a colour, so the sidebar and the tiles redraw.
+    @Published private(set) var courseColorRevision = 0
+    /// The stored choices of `courseColorScope`, read once per scope instead of on every body.
+    private var courseColorCache: (scope: CourseColorScope, preferences: CourseColorPreferences)?
+
+    /// Colours belong to one account on one site (`CourseColorStore`): nil while nobody is
+    /// signed in, so no choice can be read for, or written to, the wrong account.
+    var courseColorScope: CourseColorScope? {
+        siteInfo.map { CourseColorScope(siteID: selectedSite.id, accountID: $0.userID) }
+    }
+
+    /// The palette index the student chose for each of `courseIDs` (courses without a choice
+    /// are absent and keep their automatic colour).
+    func chosenCourseHues(for courseIDs: [Int64]) -> [Int64: Int] {
+        guard let scope = courseColorScope else { return [:] }
+        if courseColorCache?.scope != scope {
+            courseColorCache = (scope, CourseColorStore(defaults: operationDefaults).load(scope))
+        }
+        return courseColorCache?.preferences.chosen(for: courseIDs) ?? [:]
+    }
+
+    /// «Colore» in the course menu. Writes only when the choice changes (`CourseColorStore`).
+    func chooseCourseColor(_ paletteIndex: Int, for courseID: Int64) {
+        guard let scope = courseColorScope else { return }
+        guard CourseColorStore(defaults: operationDefaults).choose(paletteIndex: paletteIndex, for: courseID, in: scope) else { return }
+        courseColorCache = nil
+        courseColorRevision += 1
+    }
+
+#if DEBUG
+    /// Tests only: the gate every root operation of this controller takes, to prove that
+    /// Organize waits for the sync's lease on the very same instance (issue #344).
+    var operationGateForTesting: RootOperationGate { operationGate }
+#endif
+
     func deleteUnavailableModuleRule(for course: RemoteCourseSummary, moduleID: Int64) async throws {
         await bootstrapTask?.value
         guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
@@ -3692,6 +4636,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard activeOperationID == operationID, operationIdentityEpoch == courseListEpoch, self.rootID == rootID, !Task.isCancelled else { return }
         conflicts = open
         remoteChanges = changes
+        courseMaterialsUpdates = progress.excludedUpdates
         let ordered = Self.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
         if courses != ordered { courses = ordered }
         if let encoded, open.isEmpty {
@@ -3735,9 +4680,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
             recoveryBlocked: recoveryBlocked
         )
         guard BackgroundSchedulePolicy.shouldSchedule(policy) else {
+            panelNextAttempt = nil
             BeepbarLog.scheduler.notice("Scheduler disabled enabled=\(configuration.enabled, privacy: .public) connected=\(configuration.connected, privacy: .public) root=\(configuration.rootConfigured, privacy: .public) courses=\(self.enabledCourseIDs.count, privacy: .public) recoveryBlocked=\(configuration.recoveryBlocked, privacy: .public)")
             return
         }
+        // A manual or failed run does not re-register this scheduler. Its next estimate
+        // belongs to registration/callback completion, never to the last run's end (#347).
+        panelNextAttempt = Date().addingTimeInterval(TimeInterval(automaticSyncInterval))
 #if DEBUG
         guard registersBackgroundActivity else { return }
 #endif
@@ -3750,6 +4699,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     completion(.finished)
                     return
                 }
+                self.panelNextAttempt = nil
                 BeepbarLog.scheduler.notice("Scheduler callback started")
                 let trace = PerformanceTrace.shared.begin("scheduler.callback", category: .scheduler)
                 defer { PerformanceTrace.shared.end("scheduler.callback", category: .scheduler, state: trace) }
@@ -3757,6 +4707,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let run = Task { @MainActor [weak self] in await self?.runAutomaticSync() ?? .finished }
                 self.schedulerCallbackTask = run
                 let outcome = await run.value
+                if self.schedulerRegistrationGeneration == registrationGeneration {
+                    // A deferred retry is chosen by macOS, so do not invent its time (#347).
+                    self.panelNextAttempt = outcome.isDeferred ? nil : Date().addingTimeInterval(TimeInterval(self.automaticSyncInterval))
+                }
                 if self.schedulerCallbackTask == run { self.schedulerCallbackTask = nil }
                 BeepbarLog.scheduler.notice("Scheduler callback completed outcome=\(outcome.diagnosticName, privacy: .public)")
                 completion(outcome.schedulerResult)
@@ -3873,6 +4827,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 if self.lastRunCourses != enrolledCourses { self.lastRunCourses = enrolledCourses }
                 let enrolled = Set(enrolledCourses.map(\.id))
                 let targets = Self.automaticTargets(scopes: automaticScopes, enrolledCourseIDs: enrolled)
+                try await self.awaitMaterialsCleanup()
+                guard self.currentOperation(operationID) else { return }
                 let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName)
                 let run = self.beginTransfer(operationID, automatic: true)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .automatic, networkAccess: networkAccess, progress: self.progressSink(operationID, run: run))
@@ -3893,6 +4849,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.recordRunEnd(operationID, .credentialUnavailable)
                 await self.handleCredentialStorageError(error)
                 self.endOperation(operationID)
+            } catch is CourseMaterialsCleanupError {
+                await self?.failedSync(operationID, error: nil, automatic: true, materialsCleanupFailed: true)
             } catch is RootOperationGateError {
                 self?.deferredAutomaticSync(operationID)
             } catch let error as RemoteMoveRecoveryError {
@@ -4351,7 +5309,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     ///
     /// `pendingFolderRename`: the run refused because a course-folder rename is unfinished
     /// (`PendingCourseFolderRenameError`, #183); the retry action recovers it before more work.
-    private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, automatic: Bool, unreadableMove: RelativePath? = nil, pendingFolderRename: Bool = false) async {
+    private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, automatic: Bool, unreadableMove: RelativePath? = nil, pendingFolderRename: Bool = false, materialsCleanupFailed: Bool = false) async {
         guard currentOperation(operationID) else { return }
         recordRunEnd(operationID, error.map(MaterialsRunEnd.serviceFailure) ?? .localFailure)
         BeepbarLog.sync.error("Synchronization failed automatic=\(automatic, privacy: .public) errorType=\(error.map { String(reflecting: type(of: $0)) } ?? (unreadableMove != nil ? "unreadableMove" : pendingFolderRename ? "pendingFolderRename" : "unknown"), privacy: .public)")
@@ -4365,6 +5323,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 recoveryBlocked = true
                 setSyncState(.recoveryBlocked)
             }
+            else if materialsCleanupFailed { setSyncState(.failed(.local(CourseMaterialsCleanupError.message))) }
             else { setSyncState(.failed(.partialSync)) }
             issue = automatic ? .partialSync : nil
         }
@@ -4415,9 +5374,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private func handleCredentialStorageError(_ error: CredentialStorageError) async {
         let epoch = courseListEpoch
         await credentialVault.invalidate()
+        await waitForOrganizeMove()
         guard courseListEpoch == epoch else { return }
         switch error {
         case .absent, .corrupt:
+            resetCourseMaterials(forgetExclusions: true)
             siteInfo = nil
             hasStoredCredential = false
             accountState = .notConnected
@@ -4440,6 +5401,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         launchSyncRestore = nil
         // Quitting: nothing new starts on the way out (no Keychain or network work, #168).
         guard !isTerminating else { return }
+        requestCourseMaterialsRefresh()
         // The course list the window asked for while this sync ran (#98). An open window still
         // showing a connection failure is retried too: `loadCourses` returns during a sync before
         // it clears the error, and a sync over a confirmed list doesn't refresh it, so the banner

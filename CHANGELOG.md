@@ -4,7 +4,9 @@
 
 ### New
 
-- A new window layout: Courses and Activity now use native tables and lists (Activity has an All / New / Updated / Problems filter in the toolbar and no “Show more”), with a sidebar with Courses, Activity and Recordings, your name and sync status at the bottom (with the date of the last sync when it was not today), and the search in the window's toolbar. Settings now open inside the same window; go back with “Torna a BeepBar” (“Back to BeepBar”), Esc, ⌘[ or the gear.
+- BeepBar has a new Home, course pages with lessons and materials, and a redesigned Watchlist and What’s New. Use ⌘F to search courses, lessons and files. Settings opens in a separate window with General, Sync, Lessons, Account and Advanced tabs.
+
+- Organize course materials by week, by module or as on WeBeep. Preview the changes before applying them. BeepBar keeps files in their assigned weeks when Moodle changes its course structure.
 
 - Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.
 
@@ -16,19 +18,38 @@
 
 ### Improved
 
-- Attività (Activity) shows conflicts and files moved or removed online under “Da risolvere” (“To resolve”). Use ⌘1–⌘3 for Courses, Activity and Watchlist, respectively. Watchlist is available when Recordings is enabled.
+- Clicking the BeepBar icon in the Dock always brings the main window back, even if it was minimized or another window was in front. The close button and ⌘W now minimize the main window to the Dock; quit from the menu bar or the Dock's Quit.
 
-- The menu bar icon now tells apart being offline, a problem BeepBar retries by itself, and something that needs you.
+- Home shows the lessons and time left for each synced course, progress by lesson and what to play next. Use In Class to mark a lesson you attended as done, then Undo or ⌘Z to take it back. The sidebar lists synced courses and lets you start syncing a course you haven’t added yet.
+
+- What’s New shows recent materials and lessons. Open To Resolve to review conflicts and files moved or removed online. Use ⌘1 for Home, ⌘2 for Watchlist and ⌘3 for What’s New.
+
+- Click the BeepBar icon for the sync status, files to resolve and the next lesson you can play. The icon shows when BeepBar is offline or needs your attention.
+- BeepBar keeps tracking materials you rename or move inside the app. Moving a tracked file to the Trash from BeepBar excludes it from sync until you restore it or choose Download again.
 - The Watchlist groups lessons by course, with unassigned linked lessons in their own section. Click a course's name in the Watchlist to hide or show its lessons; while you search, matching lessons always show.
 
 - During synchronization, Courses shows how much of the current downloads has arrived. The menu shows the latest progress when you open it.
-- Recordings in a course are now a native table grouped by week, with Type, Date, Length and Progress columns and a highlighted selection. Right-click a lecture for “Apri nel browser” (“Open in browser”), “Copia link” (“Copy link”) and the Watchlist choice. The Watchlist is a table grouped by course, with the course in place of the Type. Lecture kinds are translated and sign-in, loading and empty states appear as short messages in the page.
+- Lessons open on their own page and play there with video controls. Course and Watchlist rows have a Play button. Right-click a lesson to play it in a separate window, open it on Webex, copy its link or change its Watchlist status. Course pages group lessons by week and let you switch between To Do and All.
 - Signing in to WeBeep with Polimi now also opens the Recordings archive: there is no second Polimi sign-in, and the first sync after signing in already loads your recordings, even if you never open the Recordings page. Turn Recordings off in Settings if you don't want that.
 - The blue dots stay on the new lectures while you are in the course, and once you leave it they count as read, so the “Segna novità come lette” (“Mark new recordings as read”) button is gone.
 - The orange dot in the Recordings sidebar is gone. Each course has a badge with how many lectures are left to watch, and the number beside “Watchlist” now includes bookmarked lessons added by link.
 - BeepBar no longer sends anonymous usage statistics, and the “Telemetria” (“Telemetry”) option in Settings is gone. There is nothing to do after updating.
 
 ### Fixed
+
+- Lectures retry a temporary connection failure once and stay queued if a course refresh times out. Returning from expanded mode keeps the video attached.
+- Expanded lectures show sign-in and Retry when playback fails. Back to lecture stays clear of the window controls, and copying a lecture link gives visible confirmation.
+
+- Opening or copying a lecture link continues when entering its page.
+- Expanding a lecture keeps it in the main window. Returning to the lesson preserves playback, and pausing no longer closes the player when its video view is temporarily unavailable.
+- Lecture player: the audio menu opens in the right place, a loading indicator shows while a lecture starts, and the controls work in full screen.
+- A file badge you have seen disappears when you open its course or What’s New, and comes back only after a new sync.
+
+- Home automatically loads recordings for synced courses when you open it.
+- Course pages remember the last selected lesson filter, “To do” or “All”, after navigation and restart.
+- The standalone lecture player shows playback and enhanced audio controls, with a button to reveal the native AVKit controls.
+- The course toolbar opens the displayed course's folder and lets you reopen Organize while its previous sheet closes. The course menu offers Stop Syncing, and unsynced courses show where to start syncing them.
+- Clicking the BeepBar menu bar icon again closes its panel even if the click has already moved focus away from it.
 
 - Activity and the menu show the latest completed sync after restarting with unresolved conflicts or after resolving the last file. Refreshing pending choices preserves the status of an incomplete or failed sync.
 

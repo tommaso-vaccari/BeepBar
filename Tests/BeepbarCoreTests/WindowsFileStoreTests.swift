@@ -633,4 +633,79 @@ struct WindowsFileStoreTests {
         #expect(try Data(contentsOf: document) == localEdit)
     }
 }
+
+extension WindowsFileStoreTests {
+    /// #364: the final absolute destination (including a collision number) must fit the
+    /// Explorer/Recycle Bin limit. A 260-unit path refuses the entire plan, preserving layout.
+    @Test(arguments: [259, 260], [false, true])
+    func organizeValidatesFinalWindowsPathLength(_ length: Int, _ collision: Bool) async throws {
+        let fm = FileManager.default
+        let container = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: container, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: container) }
+        let padding = 175 - container.path.utf16.count - 1
+        try #require(padding > 0)
+        let root = container.appendingPathComponent(String(repeating: "r", count: padding))
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let store = try FileStore(root: root)
+        let rootID = UUID()
+        let database = try SyncDatabase(url: container.appendingPathComponent("state.sqlite"))
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+        let date = Date(timeIntervalSince1970: 1_759_752_000)
+        let week = WeekLayout.weekStart(of: date)
+        let prefix = "Course/" + WeekLayout.folderName(weekStart: week) + "/M/"
+        let stemLength = length - root.standardizedFileURL.path.utf16.count - 1 - prefix.utf16.count - 4 - (collision ? 4 : 0)
+        try #require(stemLength > 0)
+        let filename = String(repeating: "a", count: stemLength) + ".pdf"
+        let payload = try JSONSerialization.data(withJSONObject: [["id": 1, "name": "", "modules": [["id": 100, "name": "M", "modname": "folder", "contents": [["type": "file", "filename": filename, "filepath": "/", "filesize": 1, "timecreated": date.timeIntervalSince1970, "timemodified": 1, "fileurl": "https://webeep.polimi.it/webservice/pluginfile.php/1/file.pdf"]]]]]])
+        let client = WeBeepAPIClient(policy: .production, transport: FixtureHTTPTransport { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, payload)
+        })
+        let contents = try await client.fetchContents(courseID: 1, token: "synthetic")
+        let file = try #require(contents.sections.first?.modules.first?.files.first)
+        let old = try LocalPathPolicy.destination(courseFolder: "Course", file: file)
+        try fm.createDirectory(at: root.appendingPathComponent(old.value).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: root.appendingPathComponent(old.value))
+        guard case .present(let snapshot) = try await store.snapshotRegularFile(old) else { Issue.record("missing source"); return }
+        try await database.upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: file.id, relativePath: old, sha256: snapshot.sha256, remoteRevision: file.observedRevision, courseID: 1, moduleID: 100))
+        let organizer = CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: store, gate: RootOperationGate(), apiClient: client)
+        // A collision introduced after a valid preview must also be refused by apply, before
+        // journaling, when its final numbered path is now 260 units.
+        let earlierPreview: CourseLayoutPreview?
+        if collision && length == 260 {
+            earlierPreview = try await organizer.preview(courseID: 1, courseFolder: "Course", to: .week, contents: contents)
+        } else { earlierPreview = nil }
+        let preferred = try RelativePath(prefix + filename)
+        if collision {
+            // A tracked file not listed on Moodle keeps this name; the moving file gets (2).
+            try await database.upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: "occupant", relativePath: preferred, sha256: "other", remoteRevision: "1", courseID: 1, moduleID: 100))
+        }
+        let final: RelativePath
+        if collision { final = try LocalPathPolicy.destinationByAddingSuffix(2, to: preferred) }
+        else { final = preferred }
+        #expect(root.standardizedFileURL.path.utf16.count + 1 + final.value.utf16.count == length)
+        if length == 260 {
+            await #expect(throws: LocalFileActionError.invalidName(.tooLong)) {
+                _ = try await organizer.preview(courseID: 1, courseFolder: "Course", to: .week, contents: contents)
+            }
+            if let earlierPreview {
+                await #expect(throws: LocalFileActionError.invalidName(.tooLong)) {
+                    try await organizer.apply(earlierPreview, courseFolder: "Course", token: "synthetic")
+                }
+            }
+            #expect(try await store.containsRegularFile(old))
+            #expect(try await database.baseline(rootID: rootID, remoteID: file.id)?.relativePath == old)
+            #expect(try await database.scope(rootID: rootID, courseID: 1)?.layout == .webeep)
+            #expect(try await database.pendingLayoutMoves(rootID: rootID).isEmpty)
+        } else {
+            let preview = try await organizer.preview(courseID: 1, courseFolder: "Course", to: .week, contents: contents)
+            #expect(preview.files.first?.newPath == final)
+            try await organizer.apply(preview, courseFolder: "Course", token: "synthetic")
+            #expect(try await store.containsRegularFile(final))
+            #expect(try await database.scope(rootID: rootID, courseID: 1)?.layout == .week)
+        }
+    }
+}
+
 #endif

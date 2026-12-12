@@ -208,9 +208,18 @@ struct RecordingsListing: Equatable {
     nonisolated static let studyDeletionPendingKey = "io.github.tvaccari.beepbar.study-deletion-pending.v1"
     @Published private(set) var sessionDeletionFailed = false
     private var sessionExpirationTask: Task<Void, Never>?
+    /// Existing lifecycle read, retained until its owner is known; never read by the panel (#347).
+    private var savedSessionExpiration: Date?
 
     @Published private(set) var isEnabled: Bool
-    @Published private(set) var access: RecordingsAccess
+    /// Pushed from the existing lifecycle read, never fetched by the panel (#347).
+    @Published private(set) var sessionExpiration: Date?
+    @Published private(set) var access: RecordingsAccess {
+        didSet {
+            if access == .ready { publishSessionExpiration() }
+            else { sessionExpiration = nil }
+        }
+    }
     /// How many course listings stay in memory (#100), the page's own included. The page's courses
     /// are pinned and never evicted, even past the bound, so reopening one stays immediate; the
     /// others (courses deselected since, bookmarked courses of other years) fill what is left and
@@ -223,9 +232,27 @@ struct RecordingsListing: Equatable {
 
     @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing>
     /// The recording whose player is being looked up, for its row's spinner.
-    @Published private(set) var openingRecordingID: String?
+    @Published private var opening: (recording: RecmanRecording, action: OpenAction)?
+    var openingRecordingID: String? { opening?.recording.id }
+
+    func openingAction(for recording: RecmanRecording) -> OpenAction? {
+        guard let opening, RecordingsStudyState.identity(opening.recording) == RecordingsStudyState.identity(recording) else { return nil }
+        return opening.action
+    }
+
+    @Published private(set) var copiedRecordingIdentity: String?
     /// Why the last attempt to open a recording failed, until the next one.
-    @Published private(set) var openingProblem: RecordingsProblem?
+    @Published private var openingFailure: (id: String?, action: OpenAction, problem: RecordingsProblem)?
+    var openingProblem: RecordingsProblem? { openingFailure?.problem }
+
+    func lectureFailure(for recording: RecmanRecording) -> (action: OpenAction, problem: RecordingsProblem)? {
+        guard let failure = openingFailure, failure.id == RecordingsStudyState.identity(recording) else { return nil }
+        return (failure.action, failure.problem)
+    }
+
+    func isOpeningLecture(_ recording: RecmanRecording) -> Bool {
+        access == .ready && openingAction(for: recording) == .play
+    }
     private var seenHistory: RecordingsSeenHistory
     #if DEBUG
     /// Only the `--ui-preview --watchlist-preview` demo sets these (a fixture: no real data).
@@ -262,6 +289,13 @@ struct RecordingsListing: Equatable {
     private let fetchProfileEmail: @MainActor () async -> String?
     /// Created by the first Play that has a stream, never earlier.
     private var player: RecordingPlaying?
+    /// Presentation access only; never creates a player or replaces its playback callbacks.
+    @Published private(set) var lecturePlayer: RecordingPlayerController?
+    /// Presentation notification only, including Next from fullscreen; no playback callback is replaced.
+    @Published private(set) var presentedLecture: LectureRoute?
+    /// Explicit opt-in from the shell; legacy openings never inherit its fullscreen chrome.
+    private var lecturePlaybackRoute: LectureRoute?
+    private var lectureModelCache = LectureModelCache()
     /// The lectures whose reports are still accepted, by recording id. Filled before a `play` (the
     /// lecture it replaces reports inside that call) and cut down to the new lecture right after;
     /// emptied before the player is closed for an identity change, so the close's last report is
@@ -298,6 +332,34 @@ struct RecordingsListing: Equatable {
     /// the switch did before there was a choice, so a student who had it on hears the same.
     nonisolated static func resolveEnhancedAudioKind(_ stored: String?) -> AudioEnhancementKind {
         stored.flatMap(AudioEnhancementKind.init(rawValue:)) ?? .isolated
+    }
+
+    /// What Settings shows for «Audio migliorato»: the kind the next lecture starts with, or nil
+    /// for Spento. Read from the same two keys the player writes (`prefersEnhancedAudioKey`,
+    /// `enhancedAudioKindKey`), so the two never disagree.
+    var audioPreference: AudioEnhancementKind? {
+        defaults.bool(forKey: Self.prefersEnhancedAudioKey) ? preferredEnhancedAudioKind : nil
+    }
+
+    /// Settings' «Audio migliorato» choice, written exactly as the player's selector writes it
+    /// (`selectAudio`): a kind sets both keys, Spento clears only the flag and leaves the last
+    /// kind. Takes effect from the next lecture; a lecture already playing keeps its own state.
+    func setAudioPreference(_ kind: AudioEnhancementKind?) {
+        if let kind { defaults.set(kind.rawValue, forKey: Self.enhancedAudioKindKey) }
+        defaults.set(kind != nil, forKey: Self.prefersEnhancedAudioKey)
+    }
+
+    nonisolated static let controlCenterKey = "io.github.tvaccari.beepbar.control-center.v1"
+
+    /// Defaults to the existing publication behavior; an explicit off also stops the current
+    /// player's publisher and media commands, without interrupting playback or checkpoints.
+    var controlCenterEnabled: Bool { defaults.object(forKey: Self.controlCenterKey) as? Bool ?? true }
+
+    func setControlCenterEnabled(_ enabled: Bool) {
+        guard enabled != controlCenterEnabled else { return }
+        objectWillChange.send()
+        defaults.set(enabled, forKey: Self.controlCenterKey)
+        (player as? RecordingPlayerController)?.setControlCenterEnabled(enabled)
     }
 
     private var preferredEnhancedAudioKind: AudioEnhancementKind {
@@ -361,7 +423,8 @@ struct RecordingsListing: Equatable {
     /// thrown away anyway (`request == openingRequest`). Cancelling it ends the browser operation
     /// (`RecmanWebSession.stream`, its sign-in window included) with `CancellationError`, which
     /// `drain` skips like any superseded request.
-    private var runningPlay: (request: Int, recordingID: String, task: Task<Void, Error>)?
+    private var runningPlay: (request: Int, task: Task<Void, Error>)?
+    private var runningLink: Task<URL, Error>?
 
     // MARK: Menu bar Play state
 
@@ -430,7 +493,7 @@ struct RecordingsListing: Equatable {
         didSet { if watchSummaries != oldValue { onWatchSummaryChange?(watchSummaries) } }
     }
     /// Pushed from the main actor whenever `watchSummaries` changes (the pattern of
-    /// `WeBeepAuthenticationController.onMenuBarSymbolChange`): the menu never asks this
+    /// `WeBeepAuthenticationController.onMenuBarIconChange`): the menu never asks this
     /// controller from an AppKit callback. Each push is the full dictionary of courses known *in
     /// this controller*; see `watchSummaries` for why the first one is not the whole picture
     /// unless it follows a read of the saved summaries.
@@ -596,6 +659,11 @@ struct RecordingsListing: Equatable {
     /// Outcomes decided before their caller attached its continuation; taken when it does.
     private var backgroundResults: [Int: RecordingsSyncOutcome] = [:]
     private var backgroundWaiterSerial = 0
+    /// Sync refreshes in a row that ended with Polimi not answering. A refresh nobody asked for
+    /// raises the page banner only from the third one on (`automaticFailuresBeforeBanner`): one
+    /// timeout after a sync is noise, not news. Any list that loads resets it.
+    private var automaticUnavailableStreak = 0
+    static let automaticFailuresBeforeBanner = 3
 
     /// The courses some sync refresh is still waiting for. The page's `enqueue`, closing the
     /// window (`suspend`) and `dropQueuedListings` keep these queued: only `clearQueue` (which
@@ -715,10 +783,23 @@ struct RecordingsListing: Equatable {
         }
     }
 
-    /// The sidebar count includes both archive and linked lessons in the Watchlist.
+    private struct WatchlistCountInputs: Equatable {
+        let study: RecordingsStudyState
+        let manual: ManualWebexLessons
+        let visible: Set<Int64>
+    }
+    private var watchlistCountCache = DerivedValueCache<WatchlistCountInputs, Int>()
+
+    /// The sidebar's count beside «Watchlist»: every row the page lists (`WatchlistModel.total`),
+    /// the archive bookmarks plus the linked lessons `watchlistEntries` shows, done ones included.
+    /// Being on the Watchlist is the bookmark, not the progress: a tick on the Watchlist page takes
+    /// the bookmark away itself (`setWatchlisted`). Counting by progress here made a Watchlist of
+    /// watched lessons read 0 (6 Dec 2026). `visibleCourseIDs` must be the page's own set (the
+    /// synced courses WeBeep lists), or a pinned linked lesson counts on one side only.
+    /// Cached on its inputs, so sidebar redraws don't rescan the lessons.
     func watchlistCount(visibleCourseIDs: Set<Int64> = []) -> Int {
-        study.bookmarks.count + manualLessons.lessons.count {
-            RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs)
+        watchlistCountCache.value(for: .init(study: study, manual: manualLessons, visible: visibleCourseIDs)) { _ in
+            study.bookmarks.count + manualLessons.lessons.count { RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs) }
         }
     }
 
@@ -920,7 +1001,7 @@ struct RecordingsListing: Equatable {
     /// course (summaries, the menu bar, acknowledgements).
     private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int) {
         let identity = RecordingsStudyState.identity(recording)
-        let isTick = if case .manual = event { true } else { false }
+        let isTick = event.isTick
         defer { if isTick { watchProgress.setPending(false, for: identity) } }
         guard let writer = manualLessonsWriter, writer == owner, var lesson = manualLessons.lesson(id: recording.id) else { return }
         // An ended session's position now lives in the entry: as in `commitProgress`.
@@ -929,6 +1010,7 @@ struct RecordingsListing: Equatable {
         switch event {
         case .checkpoint(let session, let closes): new = RecordingWatchProgress.applyCheckpoint(lesson.progress, session: session, closes: closes)
         case .manual(let done): new = RecordingWatchProgress.setManual(lesson.progress, done: done)
+        case .restoreManual(let prior): new = RecordingWatchProgress.restoreManual(lesson.progress, prior: prior)
         }
         guard let new else { return }
         lesson.progress = new
@@ -985,6 +1067,37 @@ struct RecordingsListing: Equatable {
         }
     }
 
+    /// Puts a lesson on the Watchlist or takes it off, idempotently (unlike `toggleWatchlist`, a
+    /// repeated call changes nothing): a tick on the Watchlist page takes the lesson off, and its
+    /// Undo puts back `bookmark` exactly as it was saved (course name, «unavailable»). A lesson
+    /// added by link changes only its own flag, never its existence or progress (#286), and only
+    /// when its course is known: one without is the Watchlist's only copy and always listed.
+    /// Same account and readability checks as `toggleWatchlist`. True when the lesson now is where
+    /// it was asked to be.
+    @discardableResult
+    func setWatchlisted(_ bookmark: RecordingsStudyState.Bookmark, _ on: Bool) -> Bool {
+        let recording = bookmark.recording
+        if ManualWebexLesson.isManual(recording) {
+            loadStudy()
+            guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(),
+                  var lesson = manualLessons.lesson(id: recording.id), lesson.courseID != nil else { return false }
+            guard lesson.isWatchlisted != on else { return true }
+            lesson.isWatchlisted = on
+            var updated = manualLessons
+            updated.replace(lesson)
+            if !saveManualLessons(updated, owner: owner) {
+                studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
+                return false
+            }
+            return true
+        }
+        updateStudy { state in
+            if on { if !state.contains(recording) { state.bookmarks.append(bookmark) } }
+            else { state.bookmarks.removeAll { $0.id == bookmark.id } }
+        }
+        return study.contains(recording) == on
+    }
+
     func selectDestination(_ destination: RecordingsDestination) {
         loadStudy()
         if !canEditStudy { study.destination = destination }
@@ -1027,7 +1140,7 @@ struct RecordingsListing: Equatable {
         access = .off
         listings.removeAll()
         listings.pin([])
-        openingProblem = nil
+        openingFailure = nil
         playbackURLs.removeAll()
         pageKeys = []
         selectedKey = nil
@@ -1125,6 +1238,8 @@ struct RecordingsListing: Equatable {
     /// cost is one more "Accedi con Polimi" in that rare case. Nothing in memory, nothing done:
     /// the account becoming known at a normal launch stays free.
     func webBeepAccountChanged(to userID: Int) {
+        if sessionOwner != userID { sessionExpiration = nil }
+        else { publishSessionExpiration() }
         // Loading study data publishes the incoming account's manual progress into the same
         // model. Inspect the existing state first so that progress cannot invalidate the
         // session while its saved owner is still being read (#263).
@@ -1312,7 +1427,7 @@ struct RecordingsListing: Equatable {
             if case .open(_, let action, _) = job { action != .play } else { false }
         }
         for job in queue where dropped(job) {
-            if case .open(let recording, _, _) = job, openingRecordingID == recording.id { openingRecordingID = nil }
+            if case .open(let recording, _, _) = job, openingRecordingID == recording.id { opening = nil }
         }
         queue.removeAll(where: dropped)
     }
@@ -1339,6 +1454,7 @@ struct RecordingsListing: Equatable {
         let onPage = Set(keys + [selected].compactMap { $0 })
         if listings.pinnedKeys != onPage { listings.pin(onPage) }
         guard access == .ready else { return }
+        startInitialSessionCheckIfDue()
         // The initial check enqueues these keys itself once it knows a session exists.
         guard initialSessionCheck == nil else { return }
         enqueue(keys, selected: selected, force: force)
@@ -1352,7 +1468,83 @@ struct RecordingsListing: Equatable {
 
     /// Plays the recording in BeepBar's own player; when that isn't possible, opens its Webex
     /// player in the default browser, as Play did before native playback.
-    func play(_ recording: RecmanRecording) { open(recording, .play) }
+    ///
+    /// Inside the new shell every Play goes through `shellLectureOpener`, which navigates to
+    /// the Lecture page and plays inline there, as the mockup does (owner decision, 5 Dec 2026).
+    /// The separate player window is only the fallback for hosts without the shell.
+    func play(_ recording: RecmanRecording, courseID: Int64? = nil) {
+        if let shellLectureOpener { shellLectureOpener(recording, courseID); return }
+        open(recording, .play)
+    }
+
+    /// The explicit «Play in a separate window» menu item: skips the shell's lecture page.
+    func playInSeparateWindow(_ recording: RecmanRecording) { open(recording, .play) }
+
+    /// Set by `BeepbarShellView` while it is on screen: opens the Lecture page and starts inline playback.
+    var shellLectureOpener: (@MainActor (RecmanRecording, Int64?) -> Void)?
+
+    /// Shell-only playback, preserving the selected Moodle scope through recovery/audio changes.
+    func playFromLecture(_ route: LectureRoute) {
+        guard route.owner == manualLessonOwner else { return }
+        if currentLectureID != route.recording.id { player?.pause() }
+        (player as? RecordingPlayerController)?.returnToInlineVideo()
+        open(route.recording, .play, lectureRoute: route)
+    }
+
+    /// «Prossime lezioni» reads the selected course's loaded archive (`lectureModel(for:)` never
+    /// loads anything). A lecture opened from Home or the Watchlist arrives without that listing,
+    /// so the list was empty (#335, bug 18): ask for it, once, behind whatever is already queued.
+    /// Uses the background enqueue so it never replaces a page's own listings or acknowledges anything.
+    func ensureLectureScope(_ route: LectureRoute) {
+        guard isEnabled, access == .ready, route.owner == manualLessonOwner,
+              let course = courses().first(where: { $0.id == route.courseID }),
+              let key = RecmanCourseKey(course: course),
+              listings[key]?.recordings == nil, listings[key]?.isLoading != true else { return }
+        enqueueBackground([key])
+    }
+
+    /// Leaving the shell lecture invalidates outstanding resolution/recovery before closing the
+    /// engine, so a late sign-in or stream response cannot restart invisible playback (#335).
+    func leaveInlineLecture(_ route: LectureRoute) {
+        guard lecturePlaybackRoute == route else { return }
+        lecturePlaybackRoute = nil
+        presentedLecture = nil
+        copiedRecordingIdentity = nil
+        openingRequest += 1
+        playbackIntent += 1
+        cancelScheduledRecovery()
+        runningPlay?.task.cancel()
+        queue.removeAll { job in
+            if case .open(_, .play, _) = job { return true }
+            if case .recover = job { return true }
+            return false
+        }
+        opening = nil
+        player?.close()
+    }
+
+    /// Fullscreen Next retains the originating shell course, including archive twins.
+    func playNextFromLecture(_ recording: RecmanRecording) {
+        let route = LectureRoute.make(recording: recording, preferredID: lecturePlaybackRoute?.courseID,
+            courses: courses(), manual: manualLessons, owner: manualLessonOwner)
+        playFromLecture(route)
+    }
+
+    /// Applies a shell menu study action to the shown route, with current write/account guards.
+    func performLectureStudy(_ command: ShellCommand, route: LectureRoute) {
+        guard route.owner == manualLessonOwner else { return }
+        let progress = RecordingsPresentation.WatchValues(watchProgress, canEdit: canEditProgress).row(for: route.recording)
+        switch command {
+        case .markDone:
+            if progress.checkboxEnabled { setDone(route.recording, !progress.isOn) }
+        case .addToWatchlist:
+            if LectureControlPolicy.canEditWatchlist(canEditStudy: canEditStudy &&
+                LectureWatchlistPolicy.canToggle(route.recording, manual: manualLessons, canEditManual: canAddManualLesson), progress: progress) {
+                toggleWatchlist(route.recording, courseName: lectureModel(for: route).courseName)
+            }
+        default: break
+        }
+    }
 
     /// Opens the recording's Webex player in the default browser, without trying BeepBar's own
     /// player: the menu item that says so. Like Copy link, it is answered from the cached link
@@ -1398,6 +1590,14 @@ struct RecordingsListing: Equatable {
         }
         guard resumeOwner() == owner else { return true }
         guard let key = Self.courseKey(of: recording), Self.validatedNext(recording, for: key) else { return false }
+        // An already embedded lecture belongs to its visible page; a menu re-Play must keep
+        // that route's cleanup lease instead of orphaning playback when the student leaves it.
+        if stillShowing(recording), let native = player as? RecordingPlayerController, native.prefersInlinePlayback {
+            native.bringToFront()
+            return true
+        }
+        lecturePlaybackRoute = nil
+        (player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self, model: nil)
         if stillShowing(recording) {
             // The player's own front API, not `NSApp.activate()`: a minimized window has to be
             // restored from the Dock, or the click does nothing visible (issue #193).
@@ -1443,30 +1643,37 @@ struct RecordingsListing: Equatable {
         return visiblePages == 0 ? menuPlay.key : nil
     }
 
-    private func open(_ recording: RecmanRecording, _ action: OpenAction) {
+    private func open(_ recording: RecmanRecording, _ action: OpenAction, lectureRoute: LectureRoute? = nil) {
         guard isEnabled, access == .ready else { return }
+        if action == .play {
+            lecturePlaybackRoute = lectureRoute
+            // Clear chrome immediately, including a coalesced Play of the same lesson.
+            (player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self,
+                model: currentLectureID == recording.id ? lectureRoute.map { lectureModel(for: $0) } : nil)
+        }
         // The same lecture's Play is already being looked up and is still the latest click (a
         // double click on the row's Play): it serves this one too. Re-queueing would restart the
         // whole lookup after the first one finished, only to throw the first result away (#194).
-        if action == .play, let runningPlay, runningPlay.request == openingRequest, runningPlay.recordingID == recording.id,
+        if action == .play, let runningPlay, runningPlay.request == openingRequest, openingAction(for: recording) == .play,
            !queue.contains(where: { if case .recover = $0 { true } else { false } }) {
             return
         }
         // A newer click replaces a menu Play: its failure is no longer the menu's.
         menuPlay = nil
         openingRequest += 1
+        runningLink?.cancel()
+        runningPlay?.task.cancel()
         if action == .play {
             playbackIntent += 1
             // The student moved on: a recovery waiting out its backoff is over, and its notice
             // goes with it even if this Play never reaches the player (#241).
             cancelScheduledRecovery()
-            // A newer Play stops the one being looked up rather than waiting for it (#194).
-            runningPlay?.task.cancel()
             // And an added lesson's quiet lookup (#289), which the Play would otherwise wait for.
             runningLearn?.cancel()
         }
-        openingProblem = nil
-        openingRecordingID = recording.id
+        openingFailure = nil
+        opening = (recording, action)
+        copiedRecordingIdentity = nil
         // The cached path must replace pending openings too, or a slow lookup can later
         // overwrite the clipboard with the link chosen before the cached one.
         // A new Play replaces a waiting recovery (the student moved on); Copy link doesn't: it
@@ -1478,7 +1685,7 @@ struct RecordingsListing: Equatable {
         }
         // Only the link can be answered from memory (Copy link, Open in browser): a native Play
         // always asks for a fresh stream, since its address is short-lived and tied to a sign-in.
-        if action != .play, let url = playbackURLs[recording.id] {
+        if action != .play, let url = playbackURLs[RecordingsStudyState.identity(recording)] {
             finishOpening(recording, url: url, action: action)
             return
         }
@@ -1491,13 +1698,22 @@ struct RecordingsListing: Equatable {
         markOpened(recording)
         switch action {
         case .play, .browser: openURL(url)
-        case .copyLink: copy(url)
+        case .copyLink:
+            copy(url)
+            copiedRecordingIdentity = RecordingsStudyState.identity(recording)
+            Task { [weak self, request = openingRequest] in
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, self.openingRequest == request else { return }
+                self.copiedRecordingIdentity = nil
+            }
         }
     }
 
     /// The row stops spinning and the recording stops being new.
     private func markOpened(_ recording: RecmanRecording) {
-        if openingRecordingID == recording.id { openingRecordingID = nil }
+        if openingRecordingID == recording.id {
+            opening = nil
+        }
         if let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) { scheduleAcknowledge([recording.id], for: key, opening: openingRequest) }
     }
 
@@ -1599,7 +1815,7 @@ struct RecordingsListing: Equatable {
             } catch {
                 guard self.isCurrentHistory(history, owner: owner, generation: generation) else { return }
                 self.listings[key]?.problem = .historyUnavailable
-                if let opening, opening == self.openingRequest { self.openingProblem = .historyUnavailable }
+                if let opening, opening == self.openingRequest { self.openingFailure = (nil, .play, .historyUnavailable) }
                 self.log.error("Couldn't save recording history")
             }
         }
@@ -1701,6 +1917,10 @@ struct RecordingsListing: Equatable {
         if key == runningKey { return false }
         if force || queue.contains(.list(key)) { return true }
         if listings[key]?.problem == .historyUnavailable { return true }
+        // Polimi not answering is a verdict on one moment, not on the list: with a fresh list
+        // behind it the course would otherwise skip every refresh until `freshness` lapsed, and
+        // the banner would stay up although Polimi answers again.
+        if listings[key]?.problem == .unavailable { return true }
         guard let updatedAt = listings[key]?.updatedAt else { return true }
         return now().timeIntervalSince(updatedAt) > Self.freshness
     }
@@ -1886,6 +2106,40 @@ struct RecordingsListing: Equatable {
 
     private enum Outcome { case next, stop, stopWithoutSaving }
 
+    /// Longest one course listing may hold the worker. Every step inside has its own timeout
+    /// (30 s entry, 10 s per script), but a listing chains several, and a step that never answers
+    /// would otherwise keep the worker, and the spinner of every queued course, forever.
+    var listingDeadline: Duration = .seconds(120)
+
+    /// `browser.recordings(for:)` that is abandoned (cancelled, `unavailable`) at
+    /// `listingDeadline`, so the worker always moves on. The abandoned browser operation is
+    /// interrupted by the next one the worker starts.
+    private func listWithDeadline(_ key: RecmanCourseKey, browser: any RecmanBrowsing) async throws -> [RecmanRecording] {
+        let work = Task { try await browser.recordings(for: key) }
+        let deadline = listingDeadline
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[RecmanRecording], Error>) in
+                var resumed = false
+                let timer = Task { @MainActor in
+                    do { try await Task.sleep(for: deadline) } catch { return }
+                    guard !resumed else { return }
+                    resumed = true
+                    work.cancel()
+                    continuation.resume(throwing: RecmanBrowserError.unavailable)
+                }
+                Task { @MainActor in
+                    let result = await work.result
+                    timer.cancel()
+                    guard !resumed else { return }
+                    resumed = true
+                    continuation.resume(with: result)
+                }
+            }
+        } onCancel: {
+            work.cancel()
+        }
+    }
+
     private func drain(_ generation: Int) async {
         let browser = currentBrowser()
         // The same account's saved cookies, tried once if the entry with a fresh candidate is
@@ -1902,6 +2156,7 @@ struct RecordingsListing: Equatable {
             if saved.candidateSerial != nil { fileFallback = saved.fileCookies }
         }
         guard generation == self.generation else { return }
+        var retriedLectureRequest: Int?
         var succeeded = false
         var saves = true
         while generation == self.generation, !queue.isEmpty {
@@ -1910,7 +2165,7 @@ struct RecordingsListing: Equatable {
                 switch job {
                 case .list(let key):
                     runningKey = key
-                    let recordings = try await browser.recordings(for: key)
+                    let recordings = try await listWithDeadline(key, browser: browser)
                     guard generation == self.generation else { return }
                     // The archive answered: this session is proven (see `armExpiryNotice`).
                     armExpiryNotice()
@@ -1919,15 +2174,17 @@ struct RecordingsListing: Equatable {
                     runningKey = nil
                     finishBackgroundKey(key, recorded)
                 case .open(let recording, .copyLink, let request):
-                    let url = try await playerLink(for: recording, browser: browser)
+                    let url = try await linkLookup(for: recording, browser: browser)
                     guard generation == self.generation else { return }
-                    playbackURLs[recording.id] = url
-                    if request == openingRequest { finishOpening(recording, url: url, action: .copyLink) }
+                    guard request == openingRequest else { continue }
+                    playbackURLs[RecordingsStudyState.identity(recording)] = url
+                    finishOpening(recording, url: url, action: .copyLink)
                 case .open(let recording, .browser, let request):
-                    let url = try await playerLink(for: recording, browser: browser)
+                    let url = try await linkLookup(for: recording, browser: browser)
                     guard generation == self.generation else { return }
-                    playbackURLs[recording.id] = url
-                    if request == openingRequest { finishOpening(recording, url: url, action: .browser) }
+                    guard request == openingRequest else { continue }
+                    playbackURLs[RecordingsStudyState.identity(recording)] = url
+                    finishOpening(recording, url: url, action: .browser)
                 case .open(let recording, .play, let request):
                     runningPlayGeneration = generation
                     defer { if runningPlayGeneration == generation { runningPlayGeneration = nil } }
@@ -1941,7 +2198,7 @@ struct RecordingsListing: Equatable {
                         defer { if self.runningPlay?.request == request { self.runningPlay = nil } }
                         try await self.playNatively(recording, request: request, browser: browser, generation: generation)
                     }
-                    runningPlay = (request, recording.id, lookup)
+                    runningPlay = (request, lookup)
                     defer { if runningPlay?.request == request { runningPlay = nil } }
                     try await withTaskCancellationHandler {
                         try await lookup.value
@@ -1981,6 +2238,20 @@ struct RecordingsListing: Equatable {
             } catch {
                 guard generation == self.generation else { return }
                 if case .open(_, _, let request) = job, request != openingRequest { continue }
+                if case RecmanBrowserError.unavailable = error,
+                   case .open(let recording, .play, let request) = job,
+                   retriedLectureRequest != request,
+                   LectureOverlayPolicy.installs(route: lecturePlaybackRoute, recording: recording, owner: manualLessonOwner) {
+                    retriedLectureRequest = request
+                    let cookies = await browser.cookies()
+                    guard generation == self.generation else { return }
+                    guard request == openingRequest else { continue }
+                    await browser.open(cookies: cookies)
+                    guard generation == self.generation else { return }
+                    guard request == openingRequest else { continue }
+                    queue.insert(job, at: 0)
+                    continue
+                }
                 if case RecmanBrowserError.needsSignIn = error, !fileFallback.isEmpty {
                     let cookies = fileFallback
                     fileFallback = []
@@ -1988,6 +2259,7 @@ struct RecordingsListing: Equatable {
                     browser.close()
                     await browser.open(cookies: cookies)
                     guard generation == self.generation else { return }
+                    if case .open(_, _, let request) = job, request != openingRequest { continue }
                     queue.insert(job, at: 0)
                     continue
                 }
@@ -2018,12 +2290,24 @@ struct RecordingsListing: Equatable {
 
     // MARK: Native playback (#148)
 
+    private func linkLookup(for recording: RecmanRecording, browser: RecmanBrowsing) async throws -> URL {
+        let task = Task { try await playerLink(for: recording, browser: browser) }
+        runningLink = task
+        let generation = self.generation
+        defer { if generation == self.generation { runningLink = nil } }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
     /// The Webex player link of a recording, from memory when it was found before.
     private func playerLink(for recording: RecmanRecording, browser: RecmanBrowsing, found: URL? = nil) async throws -> URL {
         if let found { return found }
         // A lesson added by its Webex link has no archive row to look up: its link is the player.
         if let manual = ManualWebexLesson.playerLink(for: recording) { return manual }
-        if let cached = playbackURLs[recording.id] { return cached }
+        if let cached = playbackURLs[RecordingsStudyState.identity(recording)] { return cached }
         let generation = self.generation
         let url = try await browser.playbackURL(for: recording)
         // The archive answered for a lesson that lives in it (not a manual Webex link, not a cached
@@ -2174,9 +2458,9 @@ struct RecordingsListing: Equatable {
             guard Self.streamFailureOutcome(cause) == .browser else { throw cause }
             log.notice("Native playback not available: opening the browser")
             let url = try await playerLink(for: recording, browser: browser, found: found)
-            guard generation == self.generation else { return }
-            playbackURLs[recording.id] = url
-            if request == openingRequest { finishOpening(recording, url: url, action: .play) }
+            guard generation == self.generation, request == openingRequest else { return }
+            playbackURLs[RecordingsStudyState.identity(recording)] = url
+            finishOpening(recording, url: url, action: .play)
             return
         }
         guard generation == self.generation else { return }
@@ -2235,8 +2519,15 @@ struct RecordingsListing: Equatable {
         pendingPlayID = recording.id
         let metadata = playbackMetadata(for: recording, stream: stream)
         playbackMetadata = (recording.id, metadata)
+        (player as? RecordingPlayerController)?.prefersInlinePlayback = LectureOverlayPolicy.installs(route: lecturePlaybackRoute, recording: recording, owner: manualLessonOwner)
         player.play(played.url, title: recording.title.isEmpty ? (stream.title ?? "") : recording.title, cookies: [], startAt: startAt, recordingID: recording.id, metadata: metadata)
         pendingPlayID = nil
+        if let native = player as? RecordingPlayerController {
+            let route = lecturePlaybackRoute
+            let installs = LectureOverlayPolicy.installs(route: route, recording: recording, owner: manualLessonOwner)
+            presentedLecture = installs ? route : nil
+            native.configureLectureFullscreen(recordings: self, model: installs ? route.map { lectureModel(for: $0) } : nil)
+        }
         publishAudioState()
         nowPlaying = nowPlaying.filter { $0.key == recording.id }
         recoveredLectures = recoveredLectures.intersection(nowPlaying.keys)
@@ -2291,10 +2582,25 @@ struct RecordingsListing: Equatable {
             self?.playerClosed(id: id)
         }
         self.player = player
+        lecturePlayer = player as? RecordingPlayerController
         return player
     }
 
     var isPlayerOpen: Bool { player?.isOpen ?? false }
+    /// Whether the player's window is the key window: the «Lezione» menu's commands act only then
+    /// (issue #337), as the player's own keys do.
+    var isPlayerWindowKey: Bool {
+        guard let native = player as? RecordingPlayerController else { return false }
+        return native.window?.isKeyWindow == true || (native.prefersInlinePlayback && native.inlineHost?.window?.isKeyWindow == true)
+    }
+
+    /// A «Lezione» menu command for the open player (issue #337): the same entry point as the
+    /// player window's own keys (`RecordingPlayerController.performShortcut`). Nothing without an
+    /// open player, or with a test double.
+    func performPlayerShortcut(_ shortcut: PlayerShortcut) {
+        guard isPlayerOpen, let player = player as? RecordingPlayerController else { return }
+        player.performShortcut(shortcut)
+    }
 
     /// For code that raised BeepBar to a regular app and finds a lecture open when it is done
     /// (`WeBeepAuthenticationController.chooseRoot`): the player restores `policy` when it closes.
@@ -2716,19 +3022,78 @@ struct RecordingsListing: Equatable {
     /// a failed save says so with the history banner and leaves the saved value. Un-ticking also
     /// forgets the crossing the playing session has seen, at once rather than at commit: a close
     /// queued behind the un-tick must already carry the reset session.
-    func setDone(_ recording: RecmanRecording, _ done: Bool) {
+    @discardableResult
+    func setDone(_ recording: RecmanRecording, _ done: Bool) -> Bool {
         // The key first: a recording without a valid course key can't be written, and must not
         // leave its checkbox pending forever. A manual lesson has none and is saved with the
         // lessons instead (`applyManualProgress`, which clears the pending state itself).
-        guard let owner = resumeOwner(), Self.courseKey(of: recording) != nil || ManualWebexLesson.isManual(recording) else { return }
+        guard let owner = resumeOwner(), Self.courseKey(of: recording) != nil || ManualWebexLesson.isManual(recording) else { return false }
         let identity = RecordingsStudyState.identity(recording)
-        guard !watchProgress.pending.contains(identity) else { return }
+        guard !watchProgress.pending.contains(identity) else { return false }
         if !done {
             sessions[recording.id]?.progress.resetCrossing()
             untickCounts[identity, default: 0] += 1
         }
         watchProgress.setPending(true, for: identity)
         enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0])
+        return true
+    }
+
+    /// Undo waits for the mark's durable save, otherwise setDone rejects a pending row (#347).
+    /// Capture the history as well as the owner: a sign-out and sign-in to the same account
+    /// while suspended must not apply the old panel's reversal to a new session.
+    func undoDoneAfterPendingSave(_ recording: RecmanRecording) -> Task<Bool, Never> {
+        let history = seenHistory
+        let owner = resumeOwner()
+        let previous = progressChain
+        // Capture at the click, before a Task can begin under a replacement identity (#347).
+        return Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, let owner, self.isCurrentIdentity(history, owner: owner) else { return false }
+            return self.setDone(recording, false)
+        }
+    }
+
+    /// The stored entry of `recording` as the model last committed it, nil when it has none:
+    /// what Home's «In aula» captures before ticking so «Annulla» can put it back exactly.
+    func committedEntry(of recording: RecmanRecording) -> RecordingWatchEntry? {
+        watchProgress.entries[RecordingsStudyState.identity(recording)]
+    }
+
+    /// Takes back a tick made by `setDone` (Home's «Annulla», issue #338): restores `prior`, the
+    /// entry captured before the tick, including `autoCompletionBlocked`, which a plain un-tick
+    /// would set. Resolves true only once the restore is committed and the lecture no longer
+    /// reads as done.
+    ///
+    /// It is queued behind every write already in flight (`progressChain`), the tick it undoes
+    /// included, so an «Annulla» pressed before the tick finished saving waits for it instead of
+    /// being refused as `setDone` refuses a click on a pending box. False when nothing was
+    /// restored: the save failed, the identity changed meanwhile, or the lecture is done by
+    /// something else now (played to its end), which an undo must not take back.
+    func restoreDone(_ recording: RecmanRecording, to prior: RecordingWatchEntry?) async -> Bool {
+        guard let owner = resumeOwner(), Self.courseKey(of: recording) != nil || ManualWebexLesson.isManual(recording) else { return false }
+        let identity = RecordingsStudyState.identity(recording)
+        let event = RecordingProgressEvent.restoreManual(prior: prior)
+        guard let key = Self.courseKey(of: recording) else {
+            // A lesson added by link has no archive history: the lessons' own store saves it
+            // synchronously, so no write can be in flight.
+            watchProgress.setPending(true, for: identity)
+            applyManualProgress(event, to: recording, owner: owner)
+            return manualLessons.lesson(id: recording.id)?.progress?.isCompleted != true
+        }
+        watchProgress.setPending(true, for: identity)
+        let history = seenHistory
+        let reset = historyResetTask
+        let previous = progressChain
+        let epoch = untickCounts[identity, default: 0]
+        let commit = Task { [weak self] () -> Bool in
+            await previous?.value
+            await reset?.value
+            return await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: nil, untickEpoch: epoch) != nil
+        }
+        progressChain = Task { _ = await commit.value }
+        let committed = await commit.value
+        return committed && resumeOwner() == owner && !watchProgress.entry(for: recording).isCompleted
     }
 
     /// One serial operation for the full course listing: one store transaction for every lecture
@@ -2929,7 +3294,7 @@ struct RecordingsListing: Equatable {
     @discardableResult
     private func commitProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, key: RecmanCourseKey, owner: Int, history: RecordingsSeenHistory, serial: Int?, untickEpoch: Int) async -> Bool? {
         let identity = RecordingsStudyState.identity(recording)
-        let isManual = if case .manual = event { true } else { false }
+        let isManual = event.isTick
         guard isCurrentIdentity(history, owner: owner) else { return nil }
         let result: RecordingProgressResult
         do {
@@ -3201,7 +3566,7 @@ struct RecordingsListing: Equatable {
         guard access == .ready else {
             // No Polimi session to look anything up with: the student has to sign in again.
             switch failure {
-            case .beforeReady: openingProblem = .playbackUnavailable
+            case .beforeReady: openingFailure = (RecordingsStudyState.identity(recording), .play, .playbackUnavailable)
             // The window stays open, paused where the stream stopped: it says why (#197).
             case .duringPlayback: reportStoppedLecture(recording, message: Self.signInToContinueMessage)
             }
@@ -3345,7 +3710,7 @@ struct RecordingsListing: Equatable {
                 if (cause as? RecmanBrowserError) == .needsEmail {
                     // Same decision as for Play: no Webex page for the student, only the sentence.
                     // The window stays, paused at the place it stopped, and says it too (#197).
-                    openingProblem = RecordingsProblem(cause)
+                    openingFailure = (RecordingsStudyState.identity(recording), .play, RecordingsProblem(cause))
                     reportStoppedLecture(recording, message: RecordingsProblem(cause).message)
                     log.notice("Fresh stream needs a confirmed email")
                     return
@@ -3356,7 +3721,7 @@ struct RecordingsListing: Equatable {
         do {
             let url = try await playerLink(for: recording, browser: browser, found: found)
             guard isCurrent() else { endReopeningNotice(for: recording); return }
-            playbackURLs[recording.id] = url
+            playbackURLs[RecordingsStudyState.identity(recording)] = url
             // The window of a lecture that can't continue is no use next to the browser. Closing
             // it reports the position, so the student's place is kept.
             if currentLectureID == recording.id { player?.close() }
@@ -3368,7 +3733,7 @@ struct RecordingsListing: Equatable {
                 throw error
             }
             if error is CancellationError { throw error }
-            openingProblem = RecordingsProblem(error)
+            openingFailure = (RecordingsStudyState.identity(recording), .play, RecordingsProblem(error))
             // A second mid-lecture failure leaves its window open: it says why too (#197).
             reportStoppedLecture(recording, message: RecordingsProblem(error).message)
             log.error("Couldn't open a failed lecture in the browser")
@@ -3457,6 +3822,7 @@ struct RecordingsListing: Equatable {
             listing.historyReadFailed = false
             listing.isLoading = queue.contains(.list(key))
             listing.problem = nil
+            automaticUnavailableStreak = 0
             listing.updatedAt = now()
             // Publish the list and its history (seen IDs and watch progress) together, in one
             // main-actor turn. A failed refresh retains the previous triple, so a newly returned
@@ -3518,14 +3884,23 @@ struct RecordingsListing: Equatable {
         log.error("Recordings request failed problem=\(String(describing: problem), privacy: .public)")
         switch job {
         case .list(let key):
-            listings[key, default: RecordingsListing()].problem = problem
+            // A sync refresh's course that finds Polimi silent says nothing on the page until it
+            // keeps happening; the listing's earlier list stays as it was.
+            if problem == .unavailable, backgroundKeys.contains(key) {
+                automaticUnavailableStreak += 1
+                if automaticUnavailableStreak >= Self.automaticFailuresBeforeBanner {
+                    listings[key, default: RecordingsListing()].problem = problem
+                }
+            } else {
+                listings[key, default: RecordingsListing()].problem = problem
+            }
             listings[key]?.isLoading = queue.contains(.list(key))
             // One course that couldn't be read is counted and the batch goes on; Polimi not
             // answering ends every waiter as `.unavailable` below instead.
             if problem != .unavailable { finishBackgroundKey(key, .failed) }
-        case .open(let recording, _, _):
-            if openingRecordingID == recording.id { openingRecordingID = nil }
-            openingProblem = problem
+        case .open(let recording, let action, _):
+            if openingRecordingID == recording.id { opening = nil }
+            openingFailure = (RecordingsStudyState.identity(recording), action, problem)
             // `openingProblem` is shown by the page; with none on screen a menu Play asks for it.
             needsPage = takeMenuPlayNeedingPage(failing: job, queued: false)
         case .recover, .learn:
@@ -3535,18 +3910,34 @@ struct RecordingsListing: Equatable {
         }
         // Offline or Polimi down: every other request would wait for the same timeout.
         guard problem == .unavailable else { return .next }
+        // A listing timeout says nothing about a lecture the user queued while it was loading.
+        var pendingLecture: RecmanRecording?
+        if case .list = job, let pending = opening, pending.action == .play,
+           let index = queue.firstIndex(of: .open(pending.recording, .play, openingRequest)),
+           LectureOverlayPolicy.installs(route: lecturePlaybackRoute, recording: pending.recording, owner: manualLessonOwner) {
+            pendingLecture = pending.recording
+            queue.remove(at: index)
+        }
         // A menu Play dropped with the rest says why on its course's page.
         needsPage = needsPage ?? takeMenuPlayNeedingPage(failing: nil, queued: true)
         for job in queue {
             switch job {
-            case .list(let key): listings[key]?.problem = problem
+            case .list(let key):
+                // Quiet for a course only a sync refresh waits for, below the streak.
+                if backgroundKeys.contains(key), automaticUnavailableStreak < Self.automaticFailuresBeforeBanner { break }
+                listings[key]?.problem = problem
             // A Play or Copy still waiting is dropped with the rest: it says why instead of the
             // click doing nothing.
-            case .open: openingProblem = problem
+            case .open(let recording, let action, _): openingFailure = (RecordingsStudyState.identity(recording), action, problem)
             case .recover, .learn: break
             }
         }
         clearQueue(background: .unavailable)
+        if let pendingLecture {
+            opening = (pendingLecture, .play)
+            queue.append(.open(pendingLecture, .play, openingRequest))
+            return .next
+        }
         return .stop
     }
 
@@ -3556,7 +3947,7 @@ struct RecordingsListing: Equatable {
     private func clearQueue(background end: BackgroundEnd) {
         queue.removeAll()
         runningKey = nil
-        openingRecordingID = nil
+        opening = nil
         for key in listings.keys where listings[key]?.isLoading == true {
             listings[key]?.isLoading = false
         }
@@ -3586,6 +3977,7 @@ struct RecordingsListing: Equatable {
 
     /// Stops the worker and any sign-in for good: they belong to an older generation from now on.
     private func invalidate() {
+        copiedRecordingIdentity = nil
         // A pending explicit acknowledgement may commit after the page closes. Its old
         // generation cannot publish, so force a history reload when this list returns.
         for key in pendingAcknowledgements.values { listings[key]?.updatedAt = nil }
@@ -3595,6 +3987,7 @@ struct RecordingsListing: Equatable {
         // Its job goes with the queue below; nothing of it is left to report.
         menuPlay = nil
         worker?.cancel()
+        runningLink = nil
         worker = nil
         signInTask?.cancel()
         signInTask = nil
@@ -3954,6 +4347,7 @@ struct RecordingsListing: Equatable {
             return []
         }
         sessionOwner = snapshot.ownerUserID
+        publishSessionExpiration()
         legacyOwner = snapshot.ownerUserID
         // What the file says, unless the student has already changed it in this launch. An
         // address that isn't a Polimi one (a damaged or foreign file) is simply not an address.
@@ -4012,6 +4406,7 @@ struct RecordingsListing: Equatable {
             // The cycle's cached read now describes an older file.
             sessionLoad = nil
         case .unchanged:
+            publishSessionExpiration()
             retireCandidate(afterSavingFor: owner, epoch: epoch)
             if vault.epoch == epoch, defaults.bool(forKey: Self.sessionDiscardedKey) {
                 defaults.removeObject(forKey: Self.sessionDiscardedKey)
@@ -4026,6 +4421,16 @@ struct RecordingsListing: Equatable {
         }
     }
 
+    /// Reuse the lifecycle read when offline bootstrap finally learns the saved owner (#347).
+    /// Reading again here would add disk work to every browser opening.
+    private func publishSessionExpiration() {
+        guard isEnabled, access == .ready, let owner = sessionOwner, owner == ownerUserID() else {
+            sessionExpiration = nil
+            return
+        }
+        sessionExpiration = savedSessionExpiration
+    }
+
     private func scheduleSessionExpiration() {
         sessionExpirationTask?.cancel()
         let expiryRead = vault.expirationDate()
@@ -4033,6 +4438,12 @@ struct RecordingsListing: Equatable {
         sessionExpirationTask = Task { [weak self] in
             let expiry = await expiryRead.value
             guard let expiry, !Task.isCancelled else { return }
+            // The init also schedules expiry before the file's owner is validated. Only a
+            // lifecycle-validated session may publish its countdown to the panel (#347).
+            if let self, self.vault.epoch == epoch {
+                self.savedSessionExpiration = expiry
+                self.publishSessionExpiration()
+            }
             do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) }
             catch { return }
             guard let self, self.vault.epoch == epoch else { return }
@@ -4051,6 +4462,8 @@ struct RecordingsListing: Equatable {
     }
 
     private func discardSessionFile() {
+        savedSessionExpiration = nil
+        sessionExpiration = nil
         sessionExpirationTask?.cancel()
         defaults.set(true, forKey: Self.sessionDeletionPendingKey)
         defaults.set(true, forKey: Self.sessionDiscardedKey)
@@ -4107,5 +4520,19 @@ struct RecordingsListing: Equatable {
     /// file from outside the vault.
     func settleSessionFile() async {
         await vault.settle()
+    }
+}
+
+extension RecordingsController {
+    /// A snapshot of already-loaded data only. Reading this never queues a listing or touches
+    /// the filesystem; a course's linked Webex rows use its Moodle ID, not their archive code.
+    func lectureModel(for route: LectureRoute) -> LectureModel {
+        let loadedCourses = courses()
+        let course = loadedCourses.first { $0.id == route.courseID }
+        let archive = course.flatMap(RecmanCourseKey.init(course:)).flatMap { listings[$0]?.recordings } ?? []
+        let linked = route.courseID.map { manualLessons.recordings(courseID: $0) } ?? []
+        let name = course?.displayName ?? ""
+        return lectureModelCache.resolve(.init(route: route, recording: route.recording, courseName: name,
+            courseIDs: loadedCourses.map(\.id), archive: archive, linked: linked))
     }
 }

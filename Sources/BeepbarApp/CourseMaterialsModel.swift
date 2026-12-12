@@ -1,0 +1,241 @@
+import Foundation
+import BeepbarCore
+
+/// A read-only listing entry, supplied by a controller rather than discovered while drawing.
+/// `path` is relative to the course, for presentation only; actions resolve `id` again.
+nonisolated struct CourseMaterialsFile: Identifiable, Equatable, Sendable {
+    enum State: Sendable, Equatable { case synced, new, modified, personal, excluded, trashed }
+    let id: String
+    let path: String
+    let modified: Date
+    let bytes: Int64
+    var state: State = .synced
+    /// Captured by FileStore off the main actor. Mutations never trust the display path.
+    var rootPath: RelativePath? = nil
+    var identity: DirectoryIdentity? = nil
+    var remoteUpdatedAt: Date? = nil
+    var updatedOnMoodle = false
+    var isLocallyModified = false
+    var excludedEdits: String? {
+        isExcluded && isLocallyModified ? tr("Modifiche tue nel Cestino", "Your edits are in the Trash") : nil
+    }
+    var name: String { (path as NSString).lastPathComponent }
+    var fileExtension: String { (name as NSString).pathExtension }
+    var isExcluded: Bool { state == .excluded || state == .trashed }
+    var badge: String? {
+        switch state {
+        case .new: tr("Nuovo", "New")
+        case .modified: tr("Modificato da te", "Edited by you")
+        case .personal: tr("Tuo", "Yours")
+        default: nil
+        }
+    }
+}
+
+/// Decisions shared by the table, its context menu and keyboard preview (#340).
+nonisolated enum CourseMaterialsAction: String, CaseIterable, Sendable {
+    case preview, open, reveal, rename, move, copyPath, trash, exclude, restore, include
+    var changesSync: Bool { [.rename, .move, .trash, .exclude, .restore, .include].contains(self) }
+    var title: String {
+        switch self {
+        case .preview: tr("Anteprima", "Preview")
+        case .open: tr("Apri", "Open")
+        case .reveal: tr("Mostra nel Finder", "Show in Finder")
+        case .rename: tr("Rinomina", "Rename")
+        case .move: tr("Sposta in", "Move to")
+        case .copyPath: tr("Copia il percorso", "Copy Path")
+        case .trash: tr("Sposta nel Cestino", "Move to Trash")
+        case .exclude: tr("Escludi", "Exclude")
+        case .restore: tr("Ripristina", "Restore")
+        case .include: tr("Scarica di nuovo", "Download again")
+        }
+    }
+    var shortcut: String {
+        switch self {
+        case .preview: tr("Spazio", "Space")
+        case .open: "⌘↓"
+        case .reveal: "⌥⌘R"
+        case .rename: "⏎"
+        case .copyPath: "⌥⌘C"
+        case .trash: "⌘⌫"
+        default: ""
+        }
+    }
+    static var wave5Help: String { tr("Disponibile con la wave 5.", "Available with wave 5.") }
+    func enabled(for file: CourseMaterialsFile) -> Bool { !changesSync && !file.isExcluded }
+    /// Fixtures remain read-only; only a live owner can authorize a supported mutation.
+    func enabled(for file: CourseMaterialsFile, live: Bool) -> Bool {
+        guard changesSync else { return enabled(for: file) }
+        guard live else { return false }
+        if self == .include { return file.isExcluded }
+        return [.rename, .move, .trash].contains(self) && !file.isExcluded && file.identity != nil
+    }
+    static func menu(for file: CourseMaterialsFile) -> [Self] {
+        switch file.state {
+        case .excluded: [.include]
+        case .trashed: [.restore, .include]
+        default: [.preview, .open, .reveal, .rename, .move, .copyPath, .trash, .exclude]
+        }
+    }
+}
+
+/// A flattened tree preserves folder identity across filters and collapse operations.
+nonisolated struct CourseMaterialsRow: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let depth: Int
+    let count: Int
+    let file: CourseMaterialsFile?
+    var isFolder: Bool { file == nil }
+}
+
+/// Pure presentation of an injected listing. No database, file or controller work occurs here.
+nonisolated struct CourseMaterialsModel {
+    enum Filter: String, CaseIterable { case all, new, mine
+        var title: String {
+            switch self { case .all: tr("Tutti", "All"); case .new: tr("Nuovi", "New"); case .mine: tr("Tuoi", "Yours") }
+        }
+    }
+    enum Sort: String, CaseIterable { case name, date, size
+        var title: String {
+            switch self { case .name: tr("Nome", "Name"); case .date: tr("Modificato", "Modified"); case .size: tr("Dimensione", "Size") }
+        }
+    }
+    let files: [CourseMaterialsFile]
+    var syncedAt: Date?
+    var filter: Filter = .all
+    var sort: Sort = .name
+    var ascending = true
+    var collapsed: Set<String> = ["Esami"]
+
+    init(files: [CourseMaterialsFile], syncedAt: Date? = nil, filter: Filter = .all,
+         sort: Sort = .name, ascending: Bool = true, collapsed: Set<String> = ["Esami"]) {
+        self.files = files; self.syncedAt = syncedAt; self.filter = filter
+        self.sort = sort; self.ascending = ascending; self.collapsed = collapsed
+    }
+
+    private let listingCache = DerivedValueCache<[CourseMaterialsFile], Listing>()
+    private let rowsCache = DerivedValueCache<RowInputs, [CourseMaterialsRow]>()
+    private struct Listing {
+        let active: [CourseMaterialsFile]
+        let excluded: [CourseMaterialsFile]
+        let folders: [String]
+    }
+    private struct RowInputs: Equatable {
+        let files: [CourseMaterialsFile]
+        let filter: Filter
+        let sort: Sort
+        let ascending: Bool
+        let collapsed: Set<String>
+    }
+    private var listing: Listing {
+        listingCache.value(for: files) { files in
+            var active: [CourseMaterialsFile] = [], excluded: [CourseMaterialsFile] = []
+            var folders = [""]
+            var seen: Set<String> = [""]
+            for file in files {
+                if file.isExcluded { excluded.append(file); continue }
+                active.append(file)
+                let folder = (file.path as NSString).deletingLastPathComponent
+                if seen.insert(folder).inserted { folders.append(folder) }
+            }
+            return Listing(active: active, excluded: excluded, folders: folders)
+        }
+    }
+    var active: [CourseMaterialsFile] { listing.active }
+    var excluded: [CourseMaterialsFile] { listing.excluded }
+    /// Shared by all rows; filtering out the current folder happens only when a menu opens.
+    var destinationFolders: [String] { listing.folders }
+    var total: Int { active.count }
+    var excludedLink: String? {
+        guard !excluded.isEmpty else { return nil }
+        return excluded.count == 1 ? tr("1 escluso", "1 excluded") : tr("\(excluded.count) esclusi", "\(excluded.count) excluded")
+    }
+    var footer: String {
+        var parts = [tr("\(total) file", englishCount(total, "file", "files"))]
+        if let syncedAt {
+            let time = ClockText.time(syncedAt)
+            parts.append(tr("sincronizzati alle \(time)", "synced at \(time)"))
+        }
+        if let excludedLink { parts.append(excludedLink) }
+        return parts.joined(separator: " · ")
+    }
+    var emptyText: String {
+        switch filter {
+        case .all: tr("Nessun materiale in questo corso.", "No materials in this course.")
+        case .new: tr("Nessun file nuovo.", "No new files.")
+        case .mine: tr("Nessun file tuo o modificato da te.", "No personal files or files edited by you.")
+        }
+    }
+    var matching: [CourseMaterialsFile] {
+        active.filter { file in
+            switch filter {
+            case .all: true
+            case .new: file.state == .new
+            case .mine: file.state == .modified || file.state == .personal
+            }
+        }
+    }
+
+    /// Only visible files can become preview targets: hidden folders and stale selections cannot.
+    func previewTarget(selection: String?) -> CourseMaterialsFile? {
+        rows.first { $0.file?.id == selection }?.file
+    }
+
+    /// Navigation follows the rendered tree, including sorting, filtering and collapsed folders.
+    /// Ends never wrap, and a stale target cannot jump to an unrelated first file.
+    func adjacentPreview(selection: String?, offset: Int) -> CourseMaterialsFile? {
+        let visible = rows.compactMap(\.file)
+        guard let index = visible.firstIndex(where: { $0.id == selection }),
+              visible.indices.contains(index + offset) else { return nil }
+        return visible[index + offset]
+    }
+
+    var rows: [CourseMaterialsRow] {
+        rowsCache.value(for: RowInputs(files: files, filter: filter, sort: sort, ascending: ascending, collapsed: collapsed)) { _ in
+            makeRows()
+        }
+    }
+
+    private func makeRows() -> [CourseMaterialsRow] {
+        let visible = matching
+        func ordered(_ entries: [CourseMaterialsFile]) -> [CourseMaterialsFile] {
+            entries.sorted { lhs, rhs in
+                let comparison: ComparisonResult
+                switch sort {
+                case .name: comparison = lhs.name.localizedStandardCompare(rhs.name)
+                case .date: comparison = lhs.modified.compare(rhs.modified)
+                case .size: comparison = lhs.bytes == rhs.bytes ? .orderedSame : lhs.bytes < rhs.bytes ? .orderedAscending : .orderedDescending
+                }
+                if comparison == .orderedSame { return lhs.id < rhs.id }
+                return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+            }
+        }
+        func walk(_ prefix: String, depth: Int, entries: [CourseMaterialsFile]) -> [CourseMaterialsRow] {
+            var folders: [String] = []
+            var children: [String: [CourseMaterialsFile]] = [:]
+            var leaves: [CourseMaterialsFile] = []
+            for file in entries {
+                let rest = prefix.isEmpty ? file.path : String(file.path.dropFirst(prefix.count + 1))
+                if let slash = rest.firstIndex(of: "/"), slash != rest.startIndex {
+                    let folder = String(rest[..<slash])
+                    if children[folder] == nil { folders.append(folder) }
+                    children[folder, default: []].append(file)
+                } else { leaves.append(file) }
+            }
+            // Folder order follows the listing (the board uses Slide, Esercitazioni, Problem set).
+            // Sort applies to the files within each folder, retaining that course organization.
+            var result: [CourseMaterialsRow] = []
+            for folder in folders {
+                let path = prefix.isEmpty ? folder : prefix + "/" + folder
+                let nested = children[folder] ?? []
+                let count = nested.count
+                result.append(CourseMaterialsRow(id: "folder:" + path, name: folder, depth: depth, count: count, file: nil))
+                if filter != .all || !collapsed.contains(path) { result += walk(path, depth: depth + 1, entries: nested) }
+            }
+            result += ordered(leaves).map { CourseMaterialsRow(id: "file:" + $0.id, name: $0.name, depth: depth, count: 0, file: $0) }
+            return result
+        }
+        return walk("", depth: 0, entries: visible)
+    }
+}

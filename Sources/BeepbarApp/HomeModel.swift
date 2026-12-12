@@ -1,0 +1,410 @@
+import BeepbarCore
+import Foundation
+
+// The Home page's data (issue #338, slice 3a), as plain values, so every number, word and
+// ordering the page shows can be tested without a controller. `HomeScreen` maps the existing
+// controllers onto these inputs (cached data only: reading them starts no network or disk work)
+// and draws the result with the wave 1b components.
+
+/// One lesson of a synced course, as Home needs it.
+nonisolated struct HomeLesson: Equatable, Identifiable {
+    /// The study-state identity (`RecordingsStudyState.identity`), unique across courses.
+    let id: String
+    let courseID: Int64
+    /// The lesson's place in its course, oldest first, as students count them («L16»).
+    let number: Int
+    let title: String
+    let date: Date
+    let minutes: Int?
+    /// 0...1, the furthest point reached.
+    let fraction: Double
+    let isDone: Bool
+    /// Not seen since the list was last opened (the blue outline on the histogram bar).
+    let isNew: Bool
+    /// The stored state of this lesson is known and a tick can be saved now. A lesson whose
+    /// state is not known yet is never offered «In aula»: an empty box would claim «not done».
+    let canEdit: Bool
+    let inWatchlist: Bool
+    /// The archive row behind it, for Play, the tick and the Watchlist; `nil` in the harness.
+    let recording: RecmanRecording?
+    /// The stored state of this lesson has been read (`RecordingsWatchProgressModel.known`). False:
+    /// its checkbox is hidden, like the Recordings table's, because an empty box would say «not
+    /// done» for a lesson the store may say is done. `canEdit` is the stricter «a click can be saved now».
+    var known = true
+
+    /// «Lezione 24 · Graph neural networks» (`.lrow` title): the number first, as students say it.
+    var rowTitle: String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? tr("Lezione \(number)", "Lesson \(number)") : tr("Lezione \(number) · \(name)", "Lesson \(number) · \(name)")
+    }
+
+    var progress: LessonProgress { LessonProgress(watched: isDone ? 1 : fraction, isNew: isNew && !isDone) }
+}
+
+/// A file the last sync brought, as Home lists it.
+nonisolated struct HomeFile: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let courseID: Int64
+    let when: Date
+    let isNew: Bool
+    /// The folder inside the course («Slide»), when the source knows it: a sync summary names the
+    /// file and the course only.
+    var folder: String? = nil
+    /// The cached listing identity; actions re-resolve it through the current account owner.
+    var material: CourseMaterialsFile? = nil
+    var materialScope: UUID? = nil
+
+    var fileExtension: String { (name as NSString).pathExtension.lowercased() }
+}
+
+/// Whether a course's lesson list has arrived. Distinct from «the course has no lessons»: before
+/// the list arrives `lessons` is empty too, and the card must not claim «Nessuna novità» then.
+nonisolated enum HomeLessonsState: Equatable {
+    /// The list is here (or Recordings is off, or the course has none in the archive).
+    case loaded
+    /// Recordings is on for the course and its list has not arrived yet.
+    case loading
+    /// The list could not be read and no earlier list exists.
+    case failed
+}
+
+/// A synced course with what Home can say about it.
+nonisolated struct HomeCourseInput: Equatable {
+    let link: ShellCourseLink
+    /// The course's lessons, in any order. Empty while Recordings is off or not loaded yet.
+    var lessons: [HomeLesson] = []
+    /// The files the last sync added to the course.
+    var newFiles: [HomeFile] = []
+    var recentFiles: [HomeFile] = []
+    /// Polimi sign-in is needed to play (the card offers «Accedi» in place of Play).
+    var needsPlaySignIn = false
+    /// Whether `lessons` is the real list. While it is not `.loaded`, the card shows `summary`.
+    var lessonsState: HomeLessonsState = .loaded
+    /// The last saved counts of the course (`CourseWatchSummary`), used only while the list is not
+    /// loaded; the real list wins as soon as it arrives.
+    var summary: CourseWatchSummary? = nil
+}
+
+/// Where a Home link goes. Pure, so the three links the brief names are tested.
+nonisolated enum HomeTarget: Equatable {
+    case watchlist
+    case news
+    case toResolve
+    /// Novità on its «File» tab.
+    case newsFiles
+    case allCourses
+    case course(Int64)
+
+    var route: ShellRoute {
+        switch self {
+        case .watchlist: .page(.watchlist)
+        case .news: .page(.news)
+        case .toResolve: .resolve
+        case .newsFiles: .newsFiles
+        case .allCourses: .page(.unsynced)
+        case .course(let id): .page(.course(id))
+        }
+    }
+}
+
+/// One course card (`.pcard`).
+nonisolated struct HomeCard: Equatable, Identifiable {
+    var id: Int64 { link.id }
+    let link: ShellCourseLink
+    let total: Int
+    let toWatch: Int
+    /// Hours left, rounded, at least 1 while anything is left; 0 when nothing is.
+    let hoursLeft: Int
+    let newLessons: Int
+    let newFiles: Int
+    let histogram: [LessonProgress]
+    let status: ProgressStatus
+    /// The lesson the play button resumes or starts: the one in progress, else the oldest left.
+    let next: HomeLesson?
+    /// What «In aula» marks: the most recent lesson not done.
+    let markTarget: HomeLesson?
+    let hasLessons: Bool
+    let needsPlaySignIn: Bool
+    /// The newest new file's name, for the line under a course with no lessons.
+    let lastFileName: String?
+    /// `.loaded` for a real list. Otherwise the counts, if any, come from the saved summary and
+    /// the card offers no play button (the summary alone is not trusted to play).
+    var lessonsState: HomeLessonsState = .loaded
+
+    var isPending: Bool { lessonsState != .loaded }
+
+    /// The quiet note for a card whose list is not here: «Caricamento…» or «Non aggiornato».
+    var pendingNote: String? {
+        switch lessonsState {
+        case .loaded: nil
+        case .loading: tr("Caricamento…", "Loading…")
+        case .failed: tr("Non aggiornato", "Not up to date")
+        }
+    }
+
+    /// The line under the course name (`.pca .nm small`).
+    var meta: String {
+        // «Nessuna novità» only for a loaded course: a pending one without saved counts says why it is empty.
+        if isPending, !hasLessons, let pendingNote { return pendingNote }
+        guard hasLessons else {
+            return newFiles == 0 ? tr("Nessuna novità", "Nothing new") : newFiles == 1 ? tr("1 file nuovo", "1 new file") : tr("\(newFiles) file nuovi", "\(newFiles) new files")
+        }
+        if toWatch == 0 { return tr("\(total) lezioni, tutte fatte", "\(total) lessons, all done") }
+        return tr("\(toWatch) da guardare · ~\(hoursLeft) h", "\(toWatch) to watch · ~\(hoursLeft) h")
+    }
+
+    /// What the play button does: start the Polimi sign-in when playing needs it (the button then
+    /// reads «Accedi con Polimi per riprodurre»), else play `next`. Nil when there is nothing to play.
+    enum PlayAction: Equatable {
+        case signIn
+        case play(HomeLesson)
+    }
+
+    var playAction: PlayAction? {
+        guard let next else { return nil }
+        return needsPlaySignIn ? .signIn : .play(next)
+    }
+
+    var doneText: String { tr("Tutte le \(total) lezioni fatte", "All \(total) lessons done") }
+    var doneCount: Int { total - toWatch }
+
+    /// The play button's label (`ctaTitle`): «L16 · title».
+    var nextTitle: String? { next.map { "L\($0.number) · \($0.title)" } }
+}
+
+/// One line of «Da guardare».
+nonisolated struct HomeLessonRow: Equatable, Identifiable {
+    var id: String { lesson.id }
+    let lesson: HomeLesson
+    let link: ShellCourseLink
+
+    /// The `LessonRow` for it. The checkbox follows today's Recordings table: hidden (it keeps its
+    /// place) while the stored state is unknown, disabled while a save of it is in flight or
+    /// ticks are not allowed (`HomeLesson.canEdit`).
+    var rowModel: LessonRowModel {
+        LessonRowModel(
+            id: lesson.id, title: lesson.rowTitle,
+            subtitle: (lesson.isNew ? tr("Nuova · ", "New · ") : "") + HomeFormat.day(lesson.date), courseAbbreviation: link.abbreviation,
+            hueIndex: link.hueIndex, isDone: lesson.isDone, isNew: lesson.isNew,
+            progress: lesson.fraction > 0 && !lesson.isDone ? lesson.fraction : nil,
+            meta: HomeFormat.lessonMeta(lesson), checkboxVisible: lesson.known, checkboxEnabled: lesson.known && lesson.canEdit)
+    }
+}
+
+/// The whole page.
+nonisolated struct HomeModel: Equatable {
+    /// How many lessons «Da guardare» lists before «Altre N nei corsi».
+    static let lessonLimit = 8
+    /// How many files «Nuovi materiali» lists.
+    static let fileLimit = 6
+
+    let cards: [HomeCard]
+    let toWatchTotal: Int
+    let hoursTotal: Int
+    let lessonRows: [HomeLessonRow]
+    /// Lessons left beyond `lessonLimit`.
+    let moreLessons: Int
+    let fileRows: [(file: HomeFile, link: ShellCourseLink)]
+    let newFilesTotal: Int
+    let toResolve: Int
+    var completedLessonIDs: Set<String> = []
+    var otherFileRows: [(file: HomeFile, link: ShellCourseLink)] = []
+    var isSearching = false
+    var matchingNewFilesTotal = 0
+
+    static func == (lhs: HomeModel, rhs: HomeModel) -> Bool {
+        lhs.cards == rhs.cards && lhs.toWatchTotal == rhs.toWatchTotal && lhs.hoursTotal == rhs.hoursTotal
+            && lhs.lessonRows == rhs.lessonRows && lhs.moreLessons == rhs.moreLessons
+            && lhs.fileRows.map(\.file) == rhs.fileRows.map(\.file) && lhs.newFilesTotal == rhs.newFilesTotal && lhs.toResolve == rhs.toResolve && lhs.completedLessonIDs == rhs.completedLessonIDs && lhs.otherFileRows.map(\.file) == rhs.otherFileRows.map(\.file) && lhs.isSearching == rhs.isSearching && lhs.matchingNewFilesTotal == rhs.matchingNewFilesTotal
+    }
+
+    /// The remaining watch time of `lessons`, in minutes: a lesson in progress counts what is left.
+    nonisolated static func minutesLeft(_ lessons: [HomeLesson]) -> Int {
+        lessons.filter { !$0.isDone }.reduce(0) { $0 + Int((Double($1.minutes ?? 0) * (1 - min(max($1.fraction, 0), 1))).rounded()) }
+    }
+
+    /// Minutes as the page writes hours: rounded, never 0 while something is left.
+    nonisolated static func hours(fromMinutes minutes: Int) -> Int {
+        minutes <= 0 ? 0 : max(1, Int((Double(minutes) / 60).rounded()))
+    }
+
+    static func make(courses: [HomeCourseInput], toResolve: Int, query: String = "") -> HomeModel {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        func matches(_ text: String) -> Bool { needle.isEmpty || text.localizedStandardContains(needle) }
+        var cards: [HomeCard] = []
+        var allLeft: [HomeLessonRow] = []
+        var minutes = 0
+        var recentFiles: [(file: HomeFile, link: ShellCourseLink)] = []
+        var completed: Set<String> = []
+        var newFiles: [(file: HomeFile, link: ShellCourseLink)] = []
+        for course in courses {
+            let ordered = course.lessons.sorted { ($0.date, $0.number) < ($1.date, $1.number) }
+            completed.formUnion(ordered.filter(\.isDone).map(\.id))
+            recentFiles += course.recentFiles.map { ($0, course.link) }
+            let left = ordered.filter { !$0.isDone }
+            let started = left.first { $0.fraction > 0 }
+            // Until the list arrives the saved counts stand in for it; the list wins once loaded.
+            let saved = course.lessonsState == .loaded ? nil : course.summary.flatMap { $0.total > 0 ? $0 : nil }
+            let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
+            minutes += leftMinutes
+            allLeft += left.map { HomeLessonRow(lesson: $0, link: course.link) }
+            newFiles += course.newFiles.map { ($0, course.link) }
+            let latestFile = course.newFiles.max { $0.when < $1.when }
+            let total = saved?.total ?? ordered.count
+            let toWatch = saved.map { max(0, $0.total - $0.done) } ?? left.count
+            cards.append(HomeCard(
+                link: course.link, total: total, toWatch: toWatch, hoursLeft: hours(fromMinutes: leftMinutes),
+                newLessons: left.filter(\.isNew).count, newFiles: course.newFiles.count,
+                histogram: ordered.map(\.progress), status: ProgressStatus.status(toWatch: toWatch, total: total),
+                next: saved == nil ? started ?? left.first : nil, markTarget: saved == nil ? left.last : nil,
+                hasLessons: total > 0, needsPlaySignIn: course.needsPlaySignIn, lastFileName: latestFile?.name,
+                lessonsState: course.lessonsState))
+        }
+        allLeft = allLeft.filter { matches($0.lesson.rowTitle + " " + $0.link.abbreviation + " " + $0.link.name) }
+        let newFilesTotal = newFiles.count
+        newFiles = newFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
+        recentFiles = recentFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
+        allLeft.sort { ($0.lesson.date, $0.lesson.number) > ($1.lesson.date, $1.lesson.number) }
+        newFiles.sort { $0.file.when > $1.file.when }
+        recentFiles.sort { ($0.file.when, $0.file.id) > ($1.file.when, $1.file.id) }
+        let shownFiles = newFilesTotal == 0 ? Array(recentFiles.prefix(toResolve > 0 ? 5 : 6)) : Array(newFiles.prefix(fileLimit))
+        let newIDs = Set(newFiles.map { $0.file.id })
+        let otherFiles = newFilesTotal > 0 && needle.isEmpty
+            ? Array(recentFiles.filter { !newIDs.contains($0.file.id) }.prefix(max(0, 5 - shownFiles.count))) : []
+        return HomeModel(
+            cards: cards, toWatchTotal: cards.reduce(0) { $0 + $1.toWatch }, hoursTotal: hours(fromMinutes: minutes),
+            lessonRows: Array(allLeft.prefix(lessonLimit)), moreLessons: max(0, allLeft.count - lessonLimit),
+            fileRows: shownFiles, newFilesTotal: newFilesTotal, toResolve: toResolve, completedLessonIDs: completed, otherFileRows: otherFiles, isSearching: !needle.isEmpty, matchingNewFilesTotal: newFiles.count)
+    }
+
+    var summary: String { tr("\(toWatchTotal) da guardare · ~\(hoursTotal) h", "\(toWatchTotal) to watch · ~\(hoursTotal) h") }
+    var moreLessonsNote: String { moreLessons > 0 ? tr("Altre \(moreLessons) nei corsi", "\(moreLessons) more in your courses") : "" }
+    var filesNote: String { matchingNewFilesTotal > 0 ? tr("\(matchingNewFilesTotal) da ieri", "\(matchingNewFilesTotal) since yesterday") : tr("nessun file nuovo", "no new files") }
+
+    /// The «Nuovi materiali» pane's link target. Both its labels — «Tutte le novità ›» when there
+    /// are new files and «Tutti i file ›» when there are none — lead to Novità on its «File» tab,
+    /// the list of files, as in the prototype (#374). It never points at an arbitrary course: the
+    /// pane is a cross-course list, so the link must be too.
+    var filesLinkTarget: HomeTarget { .newsFiles }
+}
+
+/// «In aula»: marks a lesson done and keeps what is needed to take it back exactly (the banner's
+/// «Annulla» and ⌘Z).
+///
+/// The tick goes through the existing study-state store (`RecordingsController.setDone`), which
+/// writes per account and site, so no new persisted format exists. What this class adds:
+/// - the entry the lesson had before the tick (`Mark.prior`), so «Annulla» restores that state,
+///   `autoCompletionBlocked` included, and not merely «un-ticked» (which blocks automatic
+///   completion);
+/// - an undo that waits for the tick's own save and is truthful: it reports success only when the
+///   store confirms the restore, and otherwise keeps the banner and says it could not (a plain
+///   un-tick sent while the tick was still saving was refused, and Home cleared the banner as if
+///   it had worked);
+/// - the guard around the undo: it remembers the scope (`account` and `site`) the mark was made
+///   under and refuses to restore under another, so after a sign-out and a sign-in as someone else
+///   a stale banner can never change that account's progress (principle 8).
+@MainActor final class HomeMarkCoordinator: ObservableObject {
+    /// Who a mark belongs to: the account and the site, as the study-state store scopes them.
+    struct Scope: Equatable {
+        let account: Int?
+        let site: String
+    }
+
+    struct Mark: Equatable {
+        let id = UUID()
+        let lesson: HomeLesson
+        let scope: Scope
+        /// The stored entry before the tick; nil when the lesson had none.
+        let prior: RecordingWatchEntry?
+    }
+
+    @Published private(set) var last: Mark?
+    /// The last «Annulla» could not be saved: the banner stays and says so.
+    @Published private(set) var undoFailed = false
+    private var restoring = false
+    private let setDone: (HomeLesson, Bool) -> Void
+    private let entry: (HomeLesson) -> RecordingWatchEntry?
+    private let restore: (HomeLesson, RecordingWatchEntry?) async -> Bool
+    private let scope: () -> Scope?
+
+    /// `setDone` performs the tick, `entry` reads the lesson's stored entry (captured before the
+    /// tick), `restore` puts an entry back after any save in flight and says whether it did;
+    /// `scope` is the current account and site, `nil` when nothing can be written (signed out,
+    /// Recordings off).
+    init(setDone: @escaping (HomeLesson, Bool) -> Void, entry: @escaping (HomeLesson) -> RecordingWatchEntry?,
+         restore: @escaping (HomeLesson, RecordingWatchEntry?) async -> Bool, scope: @escaping () -> Scope?) {
+        self.setDone = setDone
+        self.entry = entry
+        self.restore = restore
+        self.scope = scope
+    }
+
+    var canUndo: Bool { last.map { $0.scope == scope() } ?? false }
+
+    /// Marks `lesson` as done. A lesson already done, one whose state is unknown, or a moment with
+    /// no writable scope marks nothing.
+    @discardableResult func mark(_ lesson: HomeLesson) -> Bool {
+        guard !lesson.isDone, lesson.canEdit, let current = scope() else { return false }
+        let prior = entry(lesson)
+        setDone(lesson, true)
+        undoFailed = false
+        last = Mark(lesson: lesson, scope: current, prior: prior)
+        return true
+    }
+
+    /// Takes back the last mark, only under the scope it was made in. True once the store has
+    /// restored the lesson; false (banner kept, `undoFailed` set) when it could not, so the page
+    /// never claims a success that did not happen. Under another scope the banner is dropped: it
+    /// names a lesson of an account that is not here.
+    @discardableResult func undo() async -> Bool {
+        guard let mark = last, !restoring else { return false }
+        guard mark.scope == scope() else {
+            last = nil
+            undoFailed = false
+            return false
+        }
+        restoring = true
+        undoFailed = false
+        let restored = await restore(mark.lesson, mark.prior)
+        restoring = false
+        // A newer mark may have replaced this one while the restore was saving: leave its banner.
+        guard last == mark else { return restored }
+        if restored { last = nil } else { undoFailed = true }
+        return restored
+    }
+
+    func dismiss() { last = nil; undoFailed = false }
+
+    /// The banner's sentence.
+    static func bannerText(_ mark: Mark) -> String {
+        tr("Lezione \(mark.lesson.number) segnata come fatta", "Lesson \(mark.lesson.number) marked as done")
+    }
+
+    /// What the banner says when «Annulla» could not be saved.
+    static func failureText(_ mark: Mark) -> String {
+        tr("Non è stato possibile annullare: la lezione \(mark.lesson.number) resta segnata come fatta",
+           "Couldn't undo: lesson \(mark.lesson.number) stays marked as done")
+    }
+}
+
+/// The height a Home course card takes (`.hcards .pcard{flex:1 1 0; max-height:176px}`): the cards
+/// share what the pane has left, never below what their rows need and never above the CSS cap.
+/// Inside, the rows are spread over it (`justify-content:space-between`), which is where the
+/// board's roomier look comes from.
+nonisolated enum HomeCardLayout {
+    /// The least a card needs: padding, the 34 pt header, the 18 pt histogram and the 32 pt action
+    /// row, with the 8 pt card gap between rows.
+    static var minHeight: CGFloat {
+        ComponentMetrics.card.padding * 2 + ComponentMetrics.cardTile.height + ComponentMetrics.histogram.height + ComponentMetrics.mark.height + ComponentMetrics.card.gap * 2
+    }
+
+    /// `available` is the height of the scrolling area, `reserved` what the quiet rows above the
+    /// cards take; `count` the cards.
+    static func height(available: CGFloat, reserved: CGFloat, count: Int) -> CGFloat {
+        guard count > 0 else { return minHeight }
+        let gaps = ComponentMetrics.homeCardGap * CGFloat(count - 1) + 12  // `.scroll` 8 + `.hcards` 4 bottom padding
+        let share = (available - reserved - gaps) / CGFloat(count)
+        return min(ComponentMetrics.homeCardMaxHeight, max(minHeight, share))
+    }
+}

@@ -1,176 +1,690 @@
+import AppKit
 import SwiftUI
 import BeepbarCore
 
-/// The configuration window's content: a `NavigationSplitView` with the sidebar (`ShellSidebar`)
-/// and one detail page. Settings is a destination of this same window: the sidebar switches to
-/// the Settings sections, and every way back returns to the page the user was on
-/// (`ShellRouter.pageBeforeSettings`).
+/// The main window's content (issue #337, spec §3): a `NavigationSplitView` with the sidebar
+/// (`ShellSidebar`) and one page, a toolbar with «Indietro», the page's title, the sync state, the
+/// search field (⌘F); the shortcuts sheet is on ⌘/. Settings is its own window
+/// (`SettingsWindowController`).
+///
+/// Only the new UI pages are hosted here. Unsynced course clicks request an in-window
+/// confirmation before changing selection or starting the existing sync action (#335).
 struct BeepbarShellView: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var router: ShellRouter
-    /// Owned here so the account menu and Settings' Account section share one dialog.
+    @ObservedObject private var lectureLayout = LectureLayoutPreference.shared
+    /// Owned here so the account menu shares one dialog with Settings' Account section.
     @State private var showSignOutConfirmation = false
+    /// The window's size, for the aura behind the sidebar column (`ShellAuraLayer`).
+    /// Written on every resize frame, read only by the aura (`ShellWindowSizeModel`): not state the shell body observes.
+    @State private var windowSize = ShellWindowSizeModel()
+    /// Only a threshold crossing invalidates the shell, rather than every live-resize frame.
+    @State private var compactCourseLayout = true
+    /// The window's subtitle as a hosted page set it (`WindowSubtitleReader`), for the title bar.
+    @State private var windowSubtitle = ""
+    @State private var searchFocused = false
+    @State private var lectureFullscreen = false
+    @State private var lectureFullscreenWindow: NSWindow?
 
-    // Strings are resolved when a body runs, and rows that take plain values wouldn't rerun on
-    // their own, so a language change rebuilds the whole tree. The page lives in the router, so
-    // Settings (and the page to return to) stays open across the switch.
+    /// Only the main shell rebuilds on a language change: onboarding owns its current step in
+    /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
+    nonisolated enum PageIdentity: Hashable {
+        case onboarding
+        case shell(AppLanguage)
+    }
+
+    /// A language-independent onboarding branch preserves navigation without persisting steps.
+    nonisolated static func pageIdentity(needsOnboarding: Bool, language: AppLanguage) -> PageIdentity {
+        needsOnboarding ? .onboarding : .shell(language)
+    }
+
     var body: some View {
         page
-            .id(authentication.language)
+            .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
+            .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language))
+            .onChange(of: authentication.needsOnboarding) { _, needsOnboarding in
+                if needsOnboarding { leaveLectureFullscreen() }
+            }
     }
 
     @ViewBuilder private var page: some View {
-        if authentication.needsOnboarding {
-            OnboardingView(authentication: authentication)
-                .frame(minWidth: 680, minHeight: 500)
-                .navigationTitle(ShellRouter.windowTitle(page: shownPage, section: shownSection, isPolimi: isPolimi, showsRecordings: showsRecordings, needsOnboarding: true))
-        } else {
+        switch Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language) {
+        case .onboarding:
+            OnboardingScreen(authentication: authentication)
+                .frame(width: OnboardingMetrics.width, height: OnboardingMetrics.height)
+                .navigationTitle(ShellRouter.windowTitle(page: router.page, courseName: nil, needsOnboarding: true))
+        case .shell:
             NavigationSplitView(columnVisibility: $router.columnVisibility) {
                 ShellSidebar(authentication: authentication, recordings: recordings, router: router,
-                             open: open, select: select, closeSettings: closeSettings,
+                             open: { router.go($0) }, openSettings: openSettings,
                              requestSignOut: { showSignOutConfirmation = true })
             } detail: {
                 detail
             }
-            .frame(minWidth: 820, minHeight: 520)
-            .background { shortcuts }
-            .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
-        }
-    }
-
-    private var showsRecordings: Bool { recordings.isEnabled }
-    private var isPolimi: Bool { authentication.selectedSite.university == .polimi }
-    private var shownPage: ShellPage { ShellPage.shown(router.page, showsRecordings: showsRecordings) }
-    private var shownSection: SettingsSection { SettingsSection.shown(router.settingsSection, isPolimi: isPolimi) }
-
-    // MARK: Detail
-
-    /// The identity is the page, never the course or the section: a per-course identity would end
-    /// and restart the Recordings page (`pageDisappeared`/`pageAppeared`, a refresh) on every
-    /// click in the sidebar.
-    @ViewBuilder private var detail: some View {
-        Group {
-            if shownPage == .recordings {
-                RecordingsPage(authentication: authentication, recordings: recordings)
-            } else {
-                libraryDetail
-                    .navigationTitle(ShellRouter.windowTitle(page: shownPage, section: shownSection, isPolimi: isPolimi, showsRecordings: showsRecordings))
-                    .navigationSubtitle(subtitle)
+            // The SwiftUI minimum is the window's below the toolbar: the hosting controller adds
+            // the title bar's safe area to it (`sizingOptions = [.minSize]`), so the whole
+            // window's minimum is `contentMinSize` (Codex round 2 P2: it measured 960 × 652).
+            .frame(minWidth: ConfigurationWindowController.contentMinSize.width,
+                   minHeight: ConfigurationWindowController.contentMinSize.height - ConfigurationWindowController.toolbarHeight)
+            .onGeometryChange(for: Bool.self) { CourseScreen.usesCompactLayout(windowWidth: $0.size.width) } action: {
+                compactCourseLayout = $0
             }
-        }
-        .id(shownPage)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .toolbar {
-            if shownPage == .settings {
-                ToolbarItem(placement: .navigation) {
-                    Button(action: closeSettings) { Image(systemName: "chevron.left") }
-                        .help(tr("Torna a BeepBar (esc)", "Back to BeepBar (esc)"))
-                        .accessibilityLabel(tr("Torna a BeepBar", "Back to BeepBar"))
+            // The sidebar button next to the traffic lights, over both columns, so it stays where
+            // it is when the sidebar hides (⌃⌘S and the Vista menu do the same).
+            .overlay(alignment: .topLeading) {
+                ToolbarButton(systemImage: "sidebar.left", accessibilityLabel: tr("Mostra/Nascondi barra laterale (⌃⌘S)", "Show/Hide Sidebar (⌃⌘S)"),
+                              isOn: false) { perform(.toggleSidebar) }
+                    .padding(.leading, ShellTitleBarMetrics.sidebarButtonLeading)
+                    .padding(.top, ShellTitleBarMetrics.lightsCentreY - ShellTitleBarMetrics.sidebarButtonSize / 2)
+                    .ignoresSafeArea()
+            }
+            // The window's own translucent background (`--win`); the sidebar panel floats on it.
+            .background {
+                ShellWindowBackground(reportingSizeTo: windowSize)
+            }
+            // The aura's blobs are placed in window coordinates in both layers, and take the
+            // course's colour on a course page (`ShellAura.colours`).
+            .environment(\.shellWindowSize, windowSize)
+            .environment(\.shellAuraHue, auraHue)
+            .environment(\.shellSearchQuery, $router.searchQuery)
+            .modifier(ComponentMaterialsOverlayHost(scope: .window))
+            .environment(\.openLecture, openLecture)
+            // Opening a course or Novità reads the last sync's file news (#384); a newer sync
+            // while that page stays open is read as well, so its badge never shows beside it.
+            .onChange(of: shownPage, initial: true) { _, next in authentication.markFileNewsSeen(opening: next) }
+            .onChange(of: authentication.lastSyncSummaryIdentity) { authentication.markFileNewsSeen(opening: shownPage) }
+            .onChange(of: shownPage) { previous, next in
+                if case .lecture = previous, case .lecture = next { return }
+                if case .lecture(let route) = previous { recordings.leaveInlineLecture(route) }
+            }
+            .onChange(of: recordings.presentedLecture) { _, selected in
+                guard let selected, case .lecture(let current) = router.page,
+                      current.owner == recordings.manualLessonOwner, selected.owner == current.owner,
+                      RecordingsStudyState.identity(current.recording) != RecordingsStudyState.identity(selected.recording) else { return }
+                router.go(.lecture(LectureRoute.make(recording: selected.recording, preferredID: current.courseID,
+                    courses: authentication.courses, manual: recordings.manualLessons, owner: current.owner)))
+            }
+            .background { shortcuts }
+            // The ⌘/ sheet, «Aggiungi una lezione» and the module folders are drawn in the window over the
+            // mockup's scrim and animate in and out (`.kbs`, `.sheet`): see `OverlayHost`.
+            .overlaySheet(isPresented: $router.showsShortcuts, kind: .keys, top: 44) { ShortcutsSheet() }
+            .overlaySheet(isPresented: $router.addingWebexLesson) { ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings) }
+            .overlaySheet(item: Binding(get: { router.moduleFoldersCourseID.map(OrganizingCourse.init) }, set: { router.moduleFoldersCourseID = $0?.id })) {
+                CourseOrganizeSheet(authentication: authentication, courseID: $0.id)
+                    .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.sheet.radius, style: .continuous))
+            }
+            // Slice 3g: Organize, rename and unsync are drawn in the window, over the scrim, as
+            // the boards draw them (`.sheet`/`.alert` at 60 pt from the top), not as system sheets.
+            .overlay { courseOverlays.ignoresSafeArea() }
+            .onChange(of: router.organizingCourseID, initial: true) { _, id in
+                guard id != nil else { return }
+                router.openOrganize(service: authentication,
+                                    abbreviation: { id in ShellLiveState.groups(authentication).synced.first { $0.id == id }?.abbreviation ?? "" },
+                                    folderName: { id in authentication.courseFolders[id] ?? "" })
+            }
+            .overlayAlert(
+                isPresented: Binding(get: { router.syncingCourseID != nil }, set: { if !$0 { router.syncingCourseID = nil } }),
+                title: tr("Vuoi sincronizzare questo corso?", "Sync this course?"),
+                message: tr("I materiali del corso verranno scaricati nella cartella che hai scelto.", "The course materials will be downloaded to your chosen folder."),
+                symbol: "arrow.triangle.2.circlepath", confirmTitle: tr("Sincronizza", "Sync")) {
+                    // Recheck admission at the action: a saved list or a running sync cannot change scope.
+                    guard let id = router.syncingCourseID,
+                          router.syncingCourseIdentity == authentication.courseMaterialsIdentity,
+                          CourseMenuPolicy.canSetSync(authentication, courseID: id),
+                          let course = authentication.courses.first(where: { $0.id == id }) else { return }
+                    authentication.setCourse(course, enabled: true)
+                    guard authentication.enabledCourseIDs.contains(id) else { return }
+                    router.go(.course(id))
+                    authentication.synchronizeNow()
+                }
+            .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
+            .onAppear { [authentication] in
+                recordings.shellLectureOpener = { openLecture($0, $1) }
+                router.courseConfirmationIdentity = { [weak authentication] in authentication?.courseMaterialsIdentity }
+                router.courseNeedsSyncConfirmation = { [weak authentication] id in
+                    guard let authentication else { return false }
+                    return !authentication.enabledCourseIDs.contains(id) && authentication.courses.contains { $0.id == id }
+                }
+            }
+            .onChange(of: authentication.courseMaterialsIdentity) { router.syncingCourseID = nil }
+            .modifier(DropdownHost())
+            .accessibilityHidden(lectureFullscreen)
+            .overlay {
+                if lectureFullscreen, let window = lectureFullscreenWindow, case .lecture(let route) = shownPage {
+                    ShellLectureFullscreen(recordings: recordings, route: route, window: window,
+                        open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } }, toggle: toggleLectureFullscreen,
+                        exit: { if let window = lectureFullscreenWindow { toggleLectureFullscreen(window) } })
+                        .ignoresSafeArea()
+                }
+            }
+            .onChange(of: shownPage) { _, page in
+                guard lectureFullscreen, case .lecture = page else {
+                    leaveLectureFullscreen()
+                    return
                 }
             }
         }
     }
 
-    @ViewBuilder private var libraryDetail: some View {
-        switch shownPage {
-        case .home: HomePage(authentication: authentication, open: open)
-        case .activity, .resolveActivity:
-            ActivityPage(authentication: authentication, scrollRequest: router.activityScrollRequest,
-                         openedToResolve: router.openedToResolve, consumeRequest: router.consumeActivityRequest)
-        case .settings: SettingsPage(authentication: authentication, section: shownSection, requestSignOut: { showSignOutConfirmation = true })
-        case .recordings: EmptyView()
+    @ViewBuilder private var courseOverlays: some View {
+        if let flow = router.organizeFlow {
+            CourseOrganizeOverlay(flow: flow,
+                                  showInFinder: { revealCourse(flow.courseID) },
+                                  editModuleFolders: { router.moduleFoldersCourseID = flow.courseID },
+                                  onClosed: { router.closeOrganize(flow) })
+                .id(ObjectIdentifier(flow))
+        } else if let id = router.unsyncingCourseID, let course = courseLink(id) {
+            CourseUnsyncAlert(authentication: authentication, course: course) { router.unsyncingCourseID = nil }
+        } else if let id = router.renamingCourseID, let course = courseLink(id) {
+            CourseRenameSheet(authentication: authentication, course: course) { router.renamingCourseID = nil }
         }
     }
 
-    private var subtitle: String {
+    private func courseLink(_ id: Int64) -> ShellCourseLink? {
+        let groups = ShellLiveState.groups(authentication)
+        return (groups.synced + groups.unsynced).first { $0.id == id }
+    }
+
+    private func revealCourse(_ id: Int64) {
+        guard let root = authentication.rootURL, let folder = authentication.courseFolders[id] else { return }
+        Finder.reveal(root.appending(path: folder, directoryHint: .isDirectory))
+    }
+
+    /// The subtitle of a page that sets its own through `.navigationSubtitle` (the Watchlist).
+    private var pageSubtitle: String { windowSubtitle }
+
+    private var showsRecordings: Bool { recordings.isEnabled }
+    private var syncedIDs: Set<Int64> { authentication.enabledCourseIDs }
+    private var shownPage: ShellPage { ShellPage.shown(router.page, syncedCourseIDs: syncedIDs, showsRecordings: showsRecordings, lectureOwner: recordings.manualLessonOwner) }
+
+    private var auraHue: CourseHue? {
+        guard case .course(let id) = shownPage,
+              let index = ShellLiveState.groups(authentication).synced.first(where: { $0.id == id })?.hueIndex,
+              CoursePalette.hues.indices.contains(index) else { return nil }
+        return CoursePalette.hues[index]
+    }
+
+    private var courseName: String? {
+        // A lecture's title is «NAML › Lezione 15» (AppLecture), from the lesson's own «Lezione N · …».
+        if case .lecture(let route) = shownPage {
+            guard let id = route.courseID, let course = authentication.courses.first(where: { $0.id == id }) else { return nil }
+            let abbreviation = CourseAbbreviation.make(course.displayName)
+            guard let head = route.recording.title.components(separatedBy: " · ").first, head != route.recording.title else { return abbreviation }
+            return "\(abbreviation) › \(head)"
+        }
+        guard case .course(let id) = shownPage else { return nil }
+        return authentication.courses.first { $0.id == id }.map { CourseAbbreviation.make($0.displayName) }
+    }
+
+    // MARK: Detail
+
+    /// The identity is the kind of page, not the course: a per-course identity would end and
+    /// restart the Recordings page (`pageDisappeared`/`pageAppeared`, a refresh) on every click in
+    /// the sidebar. The course's own content follows `RecordingsController.selectDestination`.
+    @ViewBuilder private var detail: some View {
+        // The mockup's `.tbar` (60 pt) is drawn here, not by a native toolbar; the page starts
+        // below it (the pane's own 8 pt padding then lands them at the board's 68 pt).
+        VStack(spacing: 0) {
+            titleBar
+            pageContent
+                // Resets the page's creation time, which the staggered entrances (`pageEntrance`) are keyed to.
+                .modifier(ShellPageBirth())
+                .id(pageKind)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // `.content { padding-top: 8px }`: the panes start 68 pt from the top, under the 60 pt bar.
+                // The course page, Novità and Non sincronizzati already carry that 8 pt themselves.
+                .padding(.top, pageKind == "home" || pageKind == "watchlist" || pageKind == "lecture" ? ShellMetrics.contentTopPadding : 0)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .modifier(ComponentMaterialsOverlayHost(scope: .page))
+        .background { WindowPageTitle(title: ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false)).frame(width: 0, height: 0) }
+        .modifier(ShellSubtitleModifier(subtitle: subtitle))
+    }
+
+    private var pageKind: String {
         switch shownPage {
+        case .home: "home"
+        case .watchlist: "watchlist"
+        case .news: "news"
+        case .course: "course"
+        case .unsynced: "unsynced"
+        case .lecture: "lecture"
+        }
+    }
+
+    @ViewBuilder private var pageContent: some View {
+        switch shownPage {
+        case .home: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
+        case .watchlist: WatchlistScreen(authentication: authentication, recordings: recordings, addLesson: { router.addingWebexLesson = true })
+        case .news: NewsScreen(authentication: authentication, router: router)
+                .pageEntrance(duration: BeepbarStyle.Motion.pageDuration)
+        case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id, compactLayout: compactCourseLayout)
+        case .unsynced: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
+        case .lecture(let route):
+            #if DEBUG
+            if LectureSample.shellMode {
+                LectureSampleView(dark: ProcessInfo.processInfo.arguments.contains("--gallery-scheme=dark"), fullscreen: false)
+            } else { liveLecture(route) }
+            #else
+            liveLecture(route)
+            #endif
+        }
+    }
+
+    @ViewBuilder private func liveLecture(_ route: LectureRoute) -> some View {
+        LectureMaterialsHost(authentication: authentication, route: route) { showsMaterials, source in
+            LectureScreen(recordings: recordings, model: recordings.lectureModel(for: route), player: recordings.lecturePlayer,
+                          open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } },
+                          video: {
+                              if !lectureFullscreen {
+                                  LectureInlineVideo(player: recordings.lecturePlayer, recordingID: route.recording.id,
+                                      onWindowClose: { recordings.leaveInlineLecture(route) }, toggleFullscreen: toggleLectureFullscreen)
+                              }
+                          },
+                          materials: { if let source { CourseMaterialsContent(source: source, router: router, embedded: true).id(source.identity) } },
+                          showsMaterials: showsMaterials)
+                .task(id: "\(route.hashValue)-\(recordings.access == .ready)") { recordings.ensureLectureScope(route) }
+        }
+    }
+
+    private func toggleLectureFullscreen(_ window: NSWindow) {
+        if lectureFullscreen {
+            leaveLectureFullscreen()
+        } else {
+            lectureFullscreenWindow = window
+            lectureFullscreen = true
+        }
+    }
+
+    private func leaveLectureFullscreen() {
+        lectureFullscreen = false
+        lectureFullscreenWindow = nil
+    }
+
+    /// Row actions enter the shell before starting today's playback flow. Neither the route
+    /// nor its model creates a player, lists a course, or resolves a stream.
+    private func openLecture(_ recording: RecmanRecording, _ preferredID: Int64?) {
+        let route = LectureRoute.make(recording: recording, preferredID: preferredID,
+                                      courses: authentication.courses, manual: recordings.manualLessons, owner: recordings.manualLessonOwner)
+        router.go(.lecture(route))
+        recordings.playFromLecture(route)
+    }
+
+    /// The window subtitle the shell sets, or `nil` where the hosted page sets its own: today's
+    /// Recordings page (the Watchlist) publishes the course summary («2026 / 27 · … registrazioni
+    /// …») and an outer subtitle, even an empty one, would hide it.
+    private var subtitle: String? {
+        switch shownPage {
+        case .watchlist: return nil
         case .home:
-            let enabled = authentication.courses.reduce(0) { $0 + (authentication.isCourseEnabled($1) ? 1 : 0) }
-            return CoursesTableModel.subtitle(enabled: enabled, total: authentication.courses.count, root: authentication.rootURL.map(CoursesTableModel.displayPath(of:)))
-        case .activity, .resolveActivity:
-            return ShellSubtitle.activity(
-                changes: ActivityTableModel.changeCount(authentication.lastSyncSummary),
-                pending: PendingChoicesSection.count(conflicts: authentication.conflicts.count, remoteChanges: authentication.remoteChanges.count)
-            )
+            return ShellSubtitle.home(date: Date(), lessonsToWatch: lessonsToWatch, newFiles: authentication.lastSyncSummary?.added ?? 0,
+                                      locale: BeepbarStyle.locale, calendar: .current)
+        case .news:
+            return ShellSubtitle.activity(changes: ActivityTableModel.changeCount(authentication.lastSyncSummary),
+                                          pending: ShellLiveState.pendingChoices(authentication))
+        // The title is the course's short name, the subtitle its full name (the board's).
+        case .course(let id):
+            return authentication.courses.first { $0.id == id }?.displayName ?? ""
+        case .lecture(let route): return LectureModel.day(route.recording.recordedAt)
         default: return ""
         }
     }
 
-    // MARK: Navigation
-
-    /// Every way into a page: the sidebar, ⌘-number shortcuts, the Courses page's "Dettagli" and
-    /// "Risolvi".
-    private func open(_ page: ShellPage) {
-        router.go(page)
+    /// The lessons left in the synced courses, from the stored watch summaries; `nil` while
+    /// Recordings is off or no summary has been read yet, so Home never claims «0 da guardare».
+    private var lessonsToWatch: Int? {
+        guard showsRecordings else { return nil }
+        let keys = authentication.courses.filter { syncedIDs.contains($0.id) }.compactMap(RecmanCourseKey.init(course:))
+        let summaries = keys.compactMap { authentication.watchSummaries[$0] }
+        guard !summaries.isEmpty else { return nil }
+        return summaries.reduce(0) { $0 + max(0, $1.total - $1.done) }
     }
 
-    /// A click in the sidebar. A Recordings choice is written by the one writer,
-    /// `RecordingsController.selectDestination`, then the page is shown.
-    private func select(_ selection: ShellSelection) {
-        switch selection {
-        case .page(let page): open(page)
-        case .recordings(let destination):
-            recordings.selectDestination(destination)
-            router.go(.recordings)
+    // MARK: Toolbar
+
+    private var presentation: ShellSyncPresentation {
+#if DEBUG
+        ShellLiveState.syncPresentation(authentication, recordings: recordings, override: router.previewSyncState)
+#else
+        ShellLiveState.syncPresentation(authentication, recordings: recordings)
+#endif
+    }
+
+    /// The mockup's toolbar (`.tbar`), the same on every page and in the board's order: «Indietro»
+    /// and «Avanti» in one capsule, the page's title and subtitle, the course's own actions, the
+    /// sync state with its words and its button (Sincronizza ora, or Ferma while a sync runs), the
+    /// search capsule «Cerca» (`ShellSearchField`, 200 pt as `.srch`, compact on narrow course
+    /// windows) and the shortcuts button last, each in its 36 pt glass capsule (`ShellCap`).
+    /// It is the window's only toolbar: today's pages keep their own actions in a bar at the top
+    /// of their content (`PageActionBar`), so nothing a page adds can push a shell control out of
+    /// the bar. Drawn in the content, not as an `NSToolbar` (see `ShellTitleBarMetrics`).
+    /// `ShellGeometryTests.toolbarKeepsEveryControlAtTheMinimum` pins every control at the minimum window.
+    private var titleBar: some View {
+        let presentation = presentation
+        return HStack(spacing: ShellTitleBarMetrics.gap) {
+            if router.columnVisibility == .detailOnly { Color.clear.frame(width: ShellTitleBarMetrics.sidebarHiddenClearance - ShellTitleBarMetrics.padding.leading) }
+            ShellCap {
+                ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Indietro (⌘[)", "Back (⌘[)"), iconSize: 11, iconWeight: .semibold) { perform(.back) }
+                    .disabled(!router.canGoBack)
+                ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Avanti (⌘])", "Forward (⌘])"), iconSize: 11, iconWeight: .semibold) { goForward() }
+                    .disabled(!router.canGoForward)
+            }
+            ShellTitleBlock(title: ShellRouter.windowTitle(page: shownPage, courseName: courseName, needsOnboarding: false),
+                            subtitle: subtitle ?? pageSubtitle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            // The course page's own actions (the board's «Organizza», folder and «…», issue #339).
+            if case .course(let id) = shownPage {
+                ShellCap {
+                    CourseToolbarActions(authentication: authentication, recordings: recordings, courseID: id,
+                                         organize: { router.organizingCourseID = id },
+                                         openFolder: { revealCourse(id) },
+                                         stopSyncing: { router.unsyncingCourseID = id },
+                                         compactLayout: compactCourseLayout)
+                }
+            }
+            // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
+            if case .lecture(let route) = shownPage {
+                // Previous / next lesson of the course (same action as the Lesson menu's, ⌥⌘→ for next).
+                let model = recordings.lectureModel(for: route)
+                ShellCap {
+                    ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Lezione precedente", "Previous lesson"), iconSize: 11, iconWeight: .semibold) {
+                        if let previous = model.previous, route.owner == recordings.manualLessonOwner { openLecture(previous, route.courseID) }
+                    }.disabled(model.previous == nil)
+                    ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Lezione successiva", "Next lesson"), iconSize: 11, iconWeight: .semibold) {
+                        if let next = model.next, route.owner == recordings.manualLessonOwner { openLecture(next, route.courseID) }
+                    }.disabled(model.next == nil)
+                }
+                // Show or hide the «Prossime lezioni» card (⌥⌘L); the video takes the full width when hidden.
+                ShellCap {
+                    ToolbarButton(systemImage: "sidebar.right",
+                                  accessibilityLabel: lectureLayout.nextLessonsHidden
+                                      ? tr("Mostra prossime lezioni (⌥⌘L)", "Show next lessons (⌥⌘L)")
+                                      : tr("Nascondi prossime lezioni (⌥⌘L)", "Hide next lessons (⌥⌘L)")) { lectureLayout.toggle() }
+                }
+                ShellCap {
+                    let loading = recordings.openingAction(for: route.recording)
+                    let copied = recordings.copiedRecordingIdentity == RecordingsStudyState.identity(route.recording)
+                    ToolbarButton(systemImage: loading == .browser ? "hourglass" : "globe",
+                                  accessibilityLabel: tr("Apri nel browser", "Open in Browser")) {
+                        recordings.openInBrowser(route.recording)
+                    }.disabled(loading == .browser)
+                    ToolbarButton(systemImage: loading == .copyLink ? "hourglass" : (copied ? "checkmark" : "link"),
+                                  accessibilityLabel: copied ? tr("Link copiato", "Link copied") : tr("Copia il link", "Copy Link")) {
+                        recordings.copyLink(route.recording)
+                    }.disabled(loading == .copyLink)
+                }.disabled(recordings.access != .ready || route.owner != recordings.manualLessonOwner)
+            }
+            ShellCap {
+                ShellSyncLine(presentation: presentation, fontSize: ShellMetrics.syncLineSize, gap: ShellTitleBarMetrics.statusGap)
+                    .fixedSize()
+                    .padding(ShellTitleBarMetrics.statusPadding)
+                if presentation.showsStop {
+                    ToolbarButton(systemImage: "stop.fill", accessibilityLabel: tr("Ferma (⌘.)", "Stop (⌘.)"), entrance: .pop) { perform(.stopSync) }
+                } else {
+                    ToolbarButton(systemImage: "arrow.triangle.2.circlepath",
+                                  accessibilityLabel: authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"),
+                                  entrance: .settle) { perform(.syncNow) }
+                        .disabled(!authentication.canSynchronize)
+                }
+            }
+            ShellCap(horizontalPadding: ShellTitleBarMetrics.searchPadding, gap: ShellTitleBarMetrics.searchGap) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: ShellTitleBarMetrics.searchIcon - 2))
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .accessibilityHidden(true)
+                ShellSearchField(text: $router.searchQuery, isFocused: $searchFocused)
+            }
+            .frame(width: courseSearchWidth)
+            // The capsule itself shows the focus, in the board's focus colour, not the system ring.
+            .overlay { if searchFocused { Capsule().strokeBorder(BeepbarStyle.Tokens.focus.color, lineWidth: 1.5).allowsHitTesting(false) } }
+            ShellCap {
+                ToolbarButton(systemImage: "keyboard", accessibilityLabel: tr("Scorciatoie da tastiera (⌘/)", "Keyboard shortcuts (⌘/)")) { perform(.shortcuts) }
+            }
+        }
+        // `align-items: center` in the 48 pt left under the 12 pt top padding.
+        .frame(height: ShellTitleBarMetrics.height - ShellTitleBarMetrics.padding.top)
+        .padding(ShellTitleBarMetrics.padding)
+        .background { TitleBarDragArea() }
+        .background { WindowSubtitleReader(subtitle: $windowSubtitle).frame(width: 0, height: 0) }
+    }
+
+    // MARK: Navigation
+
+    /// Only course pages need the compact toolbar; other pages retain their board width.
+    private var courseSearchWidth: CGFloat {
+        if case .course = shownPage, compactCourseLayout {
+            return BeepbarStyle.CourseLayout.compactSearchWidth
+        }
+        return BeepbarStyle.CourseLayout.searchWidth
+    }
+
+    /// Every way into a page from the hosted pages (Home's «Risolvi», «Dettagli»).
+    private func open(_ route: ShellRoute) {
+        let target = ShellRouter.resolve(route, storedDestination: recordings.study.destination, showsRecordings: showsRecordings)
+        if case .settings(let section) = target {
+            SettingsWindowController.shared.show(authentication, section: section)
+        } else {
+            router.open(target)
         }
     }
 
-    private func closeSettings() {
-        router.closeSettings(showsRecordings: showsRecordings)
+    /// «Avanti», skipping pages that can no longer be drawn, as «Indietro» does.
+    private func goForward() {
+        let synced = syncedIDs, recordingsOn = showsRecordings
+        router.forward { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn, lectureOwner: recordings.manualLessonOwner) == $0 }
+    }
+
+    private func openSettings() {
+        SettingsWindowController.shared.show(authentication)
+    }
+
+    /// Navigation moves this window's router directly (so a window hosted by a test behaves as the
+    /// app's); every other command goes to `ShellCommandCenter`, behind a main-actor hop.
+    private func perform(_ command: ShellCommand) {
+        let context = ShellCommandCenter.context(authentication: authentication, router: router, hasWindow: true)
+        switch command {
+        case .home, .watchlist, .news, .openCourse, .back, .shortcuts:
+            guard MenuCommandPolicy.isEnabled(command, in: context) else { return }
+            switch command {
+            case .home: router.go(.home)
+            case .watchlist: router.go(.watchlist)
+            case .news: router.go(.news)
+            case .openCourse(let id): router.go(.course(id))
+            case .shortcuts: router.showsShortcuts = true
+            default:
+                let synced = syncedIDs, recordingsOn = showsRecordings
+                router.back { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: recordingsOn, lectureOwner: recordings.manualLessonOwner) == $0 }
+            }
+        case .toggleSidebar:
+            guard MenuCommandPolicy.isEnabled(command, in: context) else { return }
+            router.toggleSidebar()
+        default:
+            Task { @MainActor in ShellCommandCenter.shared.perform(command) }
+        }
     }
 
     // MARK: Shortcuts
 
-    /// The app is `LSUIElement` with no menu bar of its own, so the window's shortcuts live on
-    /// invisible buttons in the window. They are tried before the main menu, whose "Settings…"
-    /// (⌘,) and "Quit" (a plain terminate) must not take these keys. Opening Settings with ⌘,
-    /// never toggles, so a shortcut declared twice (here and in the account menu) can't undo
-    /// itself.
+    /// The window's key equivalents, from the same table as the app menus
+    /// (`ShellMenuCatalog.windowKeyCommands`). BeepBar is an accessory app: its menu bar shows
+    /// only while the player makes it a regular app, so the main window binds the ⌘ shortcuts
+    /// itself on invisible buttons, tried before the main menu. Each runs through
+    /// `ShellCommandCenter.perform`, which checks `MenuCommandPolicy` again.
     private var shortcuts: some View {
-        Group {
-            ForEach(1...3, id: \.self) { digit in
-                if let target = ShellPage.shortcutTarget(digit: digit, showsRecordings: showsRecordings) {
-                    Button("") { go(target) }
-                        .keyboardShortcut(KeyEquivalent(Character(String(digit))), modifiers: .command)
+        // Commands owned by a later slice are left out, not just disabled: their keys (⌘Z, ⌘D)
+        // must keep reaching the text fields and the system menus until the slice wires them.
+        let context = ShellCommandCenter.context(authentication: authentication, router: router, hasWindow: true)
+        // Study shortcuts belong to the Lezione menu, never invisible page buttons:
+        // a capital F typed into the toolbar search must remain text.
+        let items = ShellMenuCatalog.windowKeyCommands(context: context).filter {
+            $0.command.owner == nil && $0.command != .markDone && $0.command != .addToWatchlist
+        }
+        return Group {
+            ForEach(items, id: \.command) { item in
+                if let shortcut = item.shortcut {
+                    Button("") { perform(item.command) }
+                        .keyboardShortcut(shortcut.keyEquivalent, modifiers: shortcut.eventModifiers)
+                        .disabled(!item.isEnabled)
                 }
-            }
-            Button(tr("Mostra/Nascondi barra laterale", "Show/Hide Sidebar")) {
-                router.toggleSidebar()
-            }
-            .keyboardShortcut("s", modifiers: [.control, .command])
-            Button("") { open(.settings) }.keyboardShortcut(",", modifiers: .command)
-            Button("") { if let root = authentication.rootURL { Finder.reveal(root) } }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-            Button("") { let authentication = authentication; Task { @MainActor in await authentication.performMenuQuit() } }
-                .keyboardShortcut("q", modifiers: .command)
-            if shownPage == .settings {
-                Button("") { escape() }.keyboardShortcut(.cancelAction)
-                // Here and not on the toolbar button: a toolbar item's shortcut only works while
-                // the toolbar has realized it, and ⌘[ must work from the first frame.
-                Button("") { closeSettings() }.keyboardShortcut("[", modifiers: .command)
             }
         }
         .frame(width: 0, height: 0)
         .opacity(0)
         .accessibilityHidden(true)
     }
+}
 
-    private func go(_ target: ShellShortcutTarget) {
-        switch target {
-        case .page(let page): open(page)
-        case .watchlist: select(.recordings(.watchlist))
+/// Sets the window subtitle only when the shell has one (see `BeepbarShellView.subtitle`). The
+/// branch is stable per page: the detail is identified by the kind of page.
+private struct ShellSubtitleModifier: ViewModifier {
+    let subtitle: String?
+
+    func body(content: Content) -> some View {
+        if let subtitle {
+            content.navigationSubtitle(subtitle)
+        } else {
+            content
+        }
+    }
+}
+
+/// `sheet(item:)` needs an `Identifiable`.
+private struct OrganizingCourse: Identifiable {
+    let id: Int64
+}
+
+/// The toolbar's search capsule (`.srch`): magnifier, «Cerca», 200 pt on the board, narrowed by
+/// the shell on compact course windows (#339). An `NSSearchField` without
+/// its bezel, so the toolbar's glass is the capsule, ⌘F finds it (`focusSearch`) and the query
+/// stays the router's (`ShellRouter.searchQuery`, the hook slices 3b and 3c search with).
+///
+/// The text arrives through `controlTextDidChange`, an AppKit callback: it is `nonisolated` and
+/// hops to the main actor before touching the binding (hard rule, issue #30).
+struct ShellSearchField: NSViewRepresentable {
+    @Binding var text: String
+    /// Whether the field holds the cursor: the toolbar capsule shows it (the system focus ring is
+    /// a rectangle that ignores the capsule's shape).
+    @Binding var isFocused: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, isFocused: $isFocused) }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = Field()
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: BeepbarStyle.TypeSize.body)
+        // `.srch`: the magnifier is the capsule's own 14 pt icon, the placeholder is `--sec`.
+        (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+        (field.cell as? NSSearchFieldCell)?.cancelButtonCell = nil // `.srch input` has no clear button; Esc clears
+        field.textColor = BeepbarStyle.Tokens.label.dynamicNSColor
+        field.placeholderAttributedString = NSAttributedString(string: tr("Cerca", "Search"), attributes: [
+            .foregroundColor: BeepbarStyle.Tokens.secondary.dynamicNSColor, .font: NSFont.systemFont(ofSize: BeepbarStyle.TypeSize.body)])
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.sendsSearchStringImmediately = true
+        field.toolTip = tr("Cerca in corsi, lezioni e file (⌘F)", "Search courses, lessons and files (⌘F)")
+        field.setAccessibilityLabel(tr("Cerca", "Search"))
+        field.delegate = context.coordinator
+        let coordinator = context.coordinator
+        field.onFocusChange = { [weak coordinator] in coordinator?.setFocused($0) }
+        coordinator.field = field
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.text = $text
+        context.coordinator.isFocused = $isFocused
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var text: Binding<String>
+        var isFocused: Binding<Bool>
+        weak var field: NSSearchField?
+
+        init(text: Binding<String>, isFocused: Binding<Bool>) {
+            self.text = text
+            self.isFocused = isFocused
+        }
+
+        func setFocused(_ value: Bool) {
+            // Never while SwiftUI is updating the view that triggered the change.
+            Task { @MainActor [weak self] in
+                guard let self, self.isFocused.wrappedValue != value else { return }
+                self.isFocused.wrappedValue = value
+            }
+        }
+
+        nonisolated func controlTextDidChange(_ notification: Notification) {
+            Task { @MainActor [weak self] in
+                guard let self, let field = self.field, self.text.wrappedValue != field.stringValue else { return }
+                self.text.wrappedValue = field.stringValue
+            }
         }
     }
 
-    /// Esc in Settings: back to the previous page, unless a text field is being edited, in which
-    /// case it lets go of the field first (the same two steps as a search field's Esc).
-    private func escape() {
-        if let window = NSApp.keyWindow, ConfigurationWindow.isEditingText(firstResponder: window.firstResponder) {
-            window.makeFirstResponder(nil)
-        } else {
-            closeSettings()
+    /// Esc clears the query and lets go of the field in one press, as the system toolbar search
+    /// did before this field replaced `.searchable` (`escapeClearsTheQueryThenLetsGo`). The
+    /// system field clears itself (and reports it through `controlTextDidChange`); its own field
+    /// editor adds the release, which is AppKit view state alone (the window's responder), no app
+    /// state. Esc reaches the field editor, not the field, so the editor is the hook.
+    ///
+    /// The field takes the cursor only when the student asks for it: a click, or ⌘F through
+    /// `focus()`. AppKit's key view loop would otherwise hand it the cursor, placeholder selected,
+    /// as soon as the window opens.
+    final class Field: NSSearchField {
+        override class var cellClass: AnyClass? {
+            get { Cell.self }
+            set {}
+        }
+        var onFocusChange: (Bool) -> Void = { _ in }
+        private var focusRequested = false
+
+        override var acceptsFirstResponder: Bool { focusRequested && super.acceptsFirstResponder }
+
+        /// ⌘F: the explicit request.
+        @discardableResult func focus() -> Bool {
+            focusRequested = true
+            let taken = window?.makeFirstResponder(self) ?? false
+            if !taken { focusRequested = false }
+            return taken
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            focusRequested = true
+            super.mouseDown(with: event)
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            let became = super.becomeFirstResponder()
+            if became { onFocusChange(true) }
+            return became
+        }
+
+        override func textDidEndEditing(_ notification: Notification) {
+            super.textDidEndEditing(notification)
+            focusRequested = false
+            onFocusChange(false)
+        }
+    }
+
+    final class Cell: NSSearchFieldCell {
+        private lazy var editor: Editor = {
+            let editor = Editor()
+            editor.isFieldEditor = true
+            return editor
+        }()
+
+        override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
+    }
+
+    final class Editor: NSTextView {
+        override func doCommand(by selector: Selector) {
+            super.doCommand(by: selector)
+            if selector == #selector(NSResponder.cancelOperation(_:)) { window?.makeFirstResponder(nil) }
         }
     }
 }

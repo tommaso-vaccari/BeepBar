@@ -1,4 +1,6 @@
 import AppKit
+import Combine
+import SwiftUI
 @preconcurrency import AVFoundation
 import BeepbarCore
 import OSLog
@@ -271,8 +273,24 @@ enum RecordingPlayerError: Error {
     var current: @MainActor () -> NSApplication.ActivationPolicy
     var set: @MainActor (NSApplication.ActivationPolicy) -> Void
 
+    /// The player's control: a demotion is refused while the main window or Settings is open
+    /// (`AppWindowActivation`, #337), so closing a lecture never takes the menu bar and the Dock
+    /// icon from under them; the last of those windows to close demotes instead.
     static var application: ActivationPolicyControl {
+        guarded(.raw, allowsDemotion: { AppWindowActivation.shared.allowsDemotion })
+    }
+
+    /// The application's policy, unfiltered. Only `AppWindowActivation` uses it directly.
+    static var raw: ActivationPolicyControl {
         ActivationPolicyControl(current: { NSApp.activationPolicy() }, set: { NSApp.setActivationPolicy($0) })
+    }
+
+    /// `base`, except that leaving `.regular` is skipped while `allowsDemotion` says no.
+    static func guarded(_ base: ActivationPolicyControl, allowsDemotion: @escaping @MainActor () -> Bool) -> ActivationPolicyControl {
+        ActivationPolicyControl(current: base.current, set: { policy in
+            if policy != .regular, base.current() == .regular, !allowsDemotion() { return }
+            base.set(policy)
+        })
     }
 }
 
@@ -352,12 +370,89 @@ enum RecordingPlayerError: Error {
     private(set) var window: NSWindow?
     /// The `AVPlayerView`, typed as `NSView` because AVKit is loaded at runtime.
     private(set) var playerView: NSView?
+    /// Shell playback keeps the same engine and AVKit surface, with no second player/window
+    /// presentation. The native window is retained only for explicit PiP/native controls and fullscreen.
+    var prefersInlinePlayback = false
+    weak var inlineHost: LectureInlineHost?
+    var toggleInlineFullscreen: (@MainActor () -> Void)?
+    /// Which surface shows the video, and what a host transition may do to the player (#13).
+    /// Hosts attach and detach the view; only `PlayerSession`'s `.stopPlayback` ends playback.
+    private(set) var session = PlayerSession()
+
+    /// Feeds one host event to the session and executes what it asks, except the veto, which the
+    /// caller (`windowShouldClose`) answers itself. Returns the effects so callers can inspect them.
+    @discardableResult
+    func sessionEvent(_ event: PlayerSession.Event) -> [PlayerSession.Effect] {
+        session.prefersInline = prefersInlinePlayback
+        let effects = session.apply(event)
+        Self.log.notice("player session \(String(describing: event), privacy: .public) -> host \(String(describing: self.session.host), privacy: .public), effects \(effects.count)")
+        for effect in effects {
+            switch effect {
+            case .attachInline: attachInlineVideo()
+            case .exitFullscreen:
+                if let window, window.styleMask.contains(.fullScreen) { toggleFullScreen(window) }
+                // Not in a Space (the harness's windowed simulation, or the Space already left): no
+                // `windowDidExitFullScreen` is coming, so finish the transition now or the video
+                // would stay on the native window forever (#13).
+                else { showNativeFullscreenControls(); sessionEvent(.fullscreenExited) }
+            case .vetoClose, .stopPlayback: break
+            }
+        }
+        return effects
+    }
+
+    func attachInlineVideo() {
+        guard prefersInlinePlayback, session.host == .inline else { return }
+        window?.orderOut(nil)
+        guard let host = inlineHost, let view = playerView else { return }
+        if view.superview !== host {
+            // Whatever way the video comes home (exit, close, PiP restore), the fullscreen chrome
+            // stays behind: it is a subview of this very view and would otherwise be drawn, scaled,
+            // inside the page's box (#13).
+            showNativeFullscreenControls()
+            window?.contentView = nil
+            view.removeFromSuperview()
+            // Pinned with constraints, not a frame: the host is still 0 x 0 on the first SwiftUI
+            // pass, and a zero frame plus autoresizing never recovers (AVKit's content view stayed
+            // 0 x 0 and the video was invisible under the controls). Removing the view from the
+            // host drops these constraints; `presentNativeVideo` restores the frame-based layout.
+            view.translatesAutoresizingMaskIntoConstraints = false
+            host.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: host.leadingAnchor), view.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                view.topAnchor.constraint(equalTo: host.topAnchor), view.bottomAnchor.constraint(equalTo: host.bottomAnchor)])
+        }
+        if view.responds(to: NSSelectorFromString("setControlsStyle:")) { view.setValue(0, forKey: "controlsStyle") }
+        // Inline, controlsStyle is already none; what AVKit can still draw is the keyboard focus ring
+        // of the player view under our bar (#383). Public NSView API; `presentNativeVideo` restores it.
+        view.focusRingType = .none
+        host.connect(to: self)
+        // A view coming back from a fullscreen window keeps its old, scaled layer geometry until
+        // it is laid out in its new parent; without this the surface stayed black (#13).
+        view.needsLayout = true
+        zoomGeometryChanged()
+    }
+
+    /// The mockup's fullscreen uses the existing board overlay on this very same video view.
+    /// Native controls remain an explicit escape hatch for AVKit's public PiP button.
+    func presentNativeVideo(keepingNativeControls: Bool = true) {
+        sessionEvent(keepingNativeControls ? .showNativeControls : .enterFullscreen)
+        guard let view = playerView, let window else { return }
+        view.removeFromSuperview()
+        view.focusRingType = .default
+        view.translatesAutoresizingMaskIntoConstraints = true
+        view.frame = NSRect(origin: .zero, size: window.contentLayoutRect.size)
+        view.autoresizingMask = [.width, .height]
+        window.contentView = view
+        AVKitLoader.configureControls(of: view)
+        present(window)
+    }
+    /// Presentation-only fullscreen chrome, over the same AVKit surface while hosted fullscreen.
+    var makeLectureFullscreenOverlay: (@MainActor () -> NSView)?
+    weak var lectureFullscreenOverlay: NSView?
+    /// Saved only while Lecture chrome hides AVKit's bar; nil means the system owns controls.
+    var lectureNativeControlsStyle: Int?
     private(set) var player: AVPlayer?
-    /// The speed menu in the title bar; internal so tests can drive it.
-    private(set) var speedPopUp: NSPopUpButton?
-    /// The enhanced-audio selector to the left of `speedPopUp` (`RecordingPlayerPolicy.audioSelector`),
-    /// hidden while `audioState` is nil.
-    private(set) var audioSelector: NSSegmentedControl?
     /// Whether the current item reached `.readyToPlay`: decides which failure phase is reported.
     private(set) var isCurrentItemReady = false
     /// Whether the start of playback is settled: the item is ready and the `startAt` seek, if
@@ -458,13 +553,8 @@ enum RecordingPlayerError: Error {
     private(set) var zoom = PlayerZoomState.fit
     /// The view showing the video, cached for the pan (`PlayerVideoViews.videoHost`).
     private weak var videoHost: NSView?
-    /// The menu items' targets: an item holds its target weakly.
-    private var menuActions: [PlayerMenuAction] = []
-    /// The audio selector's target, kept apart from `menuActions`, which a menu rebuild empties:
-    /// `NSControl.target` is weak, so the selector would go dead after a language switch.
-    private var audioActions: [PlayerMenuAction] = []
     /// The audio selector's state for the lecture on screen (`showAudioEnhancement`); nil hides it.
-    private(set) var audioState: AudioEnhancementState?
+    @Published private(set) var audioState: AudioEnhancementState?
     var onAudioAction: ((String, PlayerAudioAction) -> Void)?
     /// See `RecordingPlaying.onClose`.
     var onClose: ((String) -> Void)?
@@ -607,7 +697,9 @@ enum RecordingPlayerError: Error {
         // A different lecture starts at fit; the same one (a recovery, Play again) keeps the
         // student's zoom, like its position.
         // The audio selector belongs to one lecture: the caller sets it again right after `play`.
-        if recordingID != self.recordingID {
+        let recordingChanged = recordingID != self.recordingID
+        sessionEvent(.opened(newLesson: recordingChanged))
+        if recordingChanged {
             applyZoom(.fit)
             audioState = nil
         }
@@ -642,9 +734,9 @@ enum RecordingPlayerError: Error {
         if isResuming { player.pause() }
         let shown = RecordingNowPlayingPolicy.resolved(metadata, fallbackTitle: title)
         nowPlayingMetadata = shown
-        // The title bar names the lecture and, under it, the course. The app itself stays
-        // "BeepBar" in the Dock and the app switcher: that is the app's name, not the lecture's.
-        window?.title = metadata == nil ? title : shown.title
+        // The Dock menu lists `NSWindow.title`, so it stays "BeepBar"; the lecture's name is the
+        // window's `pageTitle`, with the course under it as the subtitle.
+        window?.setPageTitle(metadata == nil ? title : shown.title)
         window?.subtitle = shown.courseName
         // Never awaited: the picture is fetched while the stream loads and shows when it lands.
         updateArtwork(shown.artworkURL)
@@ -704,7 +796,6 @@ enum RecordingPlayerError: Error {
             }
         }
         player.replaceCurrentItem(with: item)
-        rebuildSpeedMenu()
         applySpeed()
         // With a resume position, playback starts only once the seek has landed
         // (`itemBecameReady`): starting now would play the first seconds of the lecture and then
@@ -716,7 +807,21 @@ enum RecordingPlayerError: Error {
         updateProgressObserver(generation: observedGeneration)
         // Title and course now, before the stream has loaded a byte.
         publishNowPlaying()
-        if let window { present(window) }
+        if prefersInlinePlayback {
+            attachInlineVideo()
+        } else if let window, let playerView {
+            if recordingChanged || !(window.contentView is NSHostingView<LecturePlayerWindowContent>) {
+                playerView.removeFromSuperview()
+                AVKitLoader.configureControls(of: playerView, style: 0)
+                window.contentView = NSHostingView(rootView: LecturePlayerWindowContent(controller: self, video: playerView, recordingID: recordingID))
+                window.layoutIfNeeded()
+            }
+            present(window)
+        }
+    }
+
+    func returnToInlineVideo() {
+        sessionEvent(.showInline)
     }
 
     func pause() {
@@ -734,8 +839,10 @@ enum RecordingPlayerError: Error {
         completePendingClose()
         checkpointIfMeaningful(.closed)
         let window = self.window
+        inlineHost?.disconnect()
         stopPlayback()
         guard let window else { return }
+        playerView?.removeFromSuperview()
         // Before `window.close()`: `windowWillClose` then no longer sees its window (nil
         // below), so this is the one report.
         onClose?(recordingID)
@@ -743,14 +850,16 @@ enum RecordingPlayerError: Error {
         if self.window === window {
             self.window = nil
             playerView = nil
-            speedPopUp = nil
-            audioSelector = nil
         }
         window.close()
     }
 
     func bringToFront() {
         guard isOpen, let window else { return }
+        if prefersInlinePlayback, let hostWindow = inlineHost?.window, playerView?.superview === inlineHost {
+            Self.bringToFront(hostWindow)
+            return
+        }
         // `NSApp.activate()` never restores a minimized window (probed in #193); the window
         // itself must leave the Dock before it is ordered front.
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -760,7 +869,6 @@ enum RecordingPlayerError: Error {
     func showAudioEnhancement(_ state: AudioEnhancementState?, recordingID: String) {
         guard isOpen, recordingID == self.recordingID else { return }
         audioState = state
-        updateAudioSelector()
     }
 
     var playbackPosition: TimeInterval? {
@@ -774,6 +882,13 @@ enum RecordingPlayerError: Error {
         guard let player else { return false }
         if isResuming { return playWhenSettled }
         return player.timeControlStatus != .paused
+    }
+
+    /// The native subtitle's transient recovery/failure notice is also visible inline.
+    var inlineProblemMessage: String? {
+        guard let subtitle = window?.subtitle, !subtitle.isEmpty,
+              subtitle != nowPlayingMetadata?.courseName else { return nil }
+        return subtitle
     }
 
     func showProblem(_ message: String) {
@@ -801,6 +916,26 @@ enum RecordingPlayerError: Error {
     /// a window that already closed: both call `completePendingClose()` first, which runs the
     /// same `finishClosing` now. The window is retained by the hop, so its identity cannot be
     /// reused by a new window before it runs.
+    /// In the shell, the native window only hosts the video for PiP/native controls/fullscreen.
+    /// Closing it (the red button, or AVKit's PiP restore) hands the video back to the lecture
+    /// page instead of closing the lecture: `windowWillClose` would stop playback and release the
+    /// player, leaving a black surface and the "Playback is stopped" banner.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window else { return true }
+        // The session decides: with a lecture page to return to, the close is refused and the
+        // video goes home (leaving fullscreen first); otherwise the window is the only surface.
+        return !sessionEvent(.windowCloseRequested).contains(.vetoClose)
+    }
+
+    /// Entering fullscreen from the native window's own button also moves the session.
+    nonisolated func windowWillEnterFullScreen(_ notification: Notification) {
+        guard let entering = notification.object as? NSWindow else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.window === entering else { return }
+            self.sessionEvent(.enterFullscreen)
+        }
+    }
+
     nonisolated func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
         let id = ObjectIdentifier(closing)
@@ -819,6 +954,10 @@ enum RecordingPlayerError: Error {
         let announced = closingWindows.withLock { $0.remove(ObjectIdentifier(closing)) != nil }
         // Not the current window: `close()` already released it, or a Play replaced it.
         guard announced, closing === window else { return }
+        // A window that closes without being asked to (AppKit closed it anyway) is a host going
+        // away, not the lesson ending: with a page to return to, the video goes home and the
+        // player keeps playing (#13).
+        guard sessionEvent(.windowClosed).contains(.stopPlayback) else { return }
         checkpointIfMeaningful(.closed)
         stopPlayback()
         onClose?(recordingID)
@@ -828,8 +967,6 @@ enum RecordingPlayerError: Error {
         closing.setFrameAutosaveName("")
         window = nil
         playerView = nil
-        speedPopUp = nil
-        audioSelector = nil
         // The view and the window are released on the next main-actor turn, as
         // `ConfigurationWindowController.windowWillClose` does: AppKit (and `AVPlayerView`, which
         // watches its window to leave full screen or picture in picture) is still closing this
@@ -977,7 +1114,12 @@ enum RecordingPlayerError: Error {
                 selectSpeed(speed)
             }
         case .toggleFullScreen:
-            if let window { toggleFullScreen(window) }
+            if prefersInlinePlayback, session.host == .inline, let toggleInlineFullscreen {
+                toggleInlineFullscreen()
+            } else if let window {
+                if prefersInlinePlayback, !window.styleMask.contains(.fullScreen) { presentNativeVideo(keepingNativeControls: false) }
+                toggleFullScreen(window)
+            }
         case .toggleMute:
             player.isMuted.toggle()
         case .jump(let fraction):
@@ -1046,6 +1188,7 @@ enum RecordingPlayerError: Error {
         let previous = zoom
         zoom = state
         (window as? RecordingPlayerWindow)?.isVideoZoomed = state.isZoomed
+        inlineHost?.isVideoZoomed = state.isZoomed
         guard let playerView else { return }
         if state.scale != previous.scale {
             let viewport = playerView.bounds.size
@@ -1333,6 +1476,7 @@ enum RecordingPlayerError: Error {
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.contentView = view
+        window.playbackView = view
         window.delegate = self
         window.shortcutHandler = { [weak self, weak window] shortcut in
             guard let self, let window, self.window === window else { return }
@@ -1342,7 +1486,6 @@ enum RecordingPlayerError: Error {
             guard let self, let window, self.window === window else { return }
             self.handleZoomInput(input)
         }
-        window.addTitlebarAccessoryViewController(makeSpeedAccessory(for: window))
         if let frameAutosaveName {
             if !window.setFrameUsingName(frameAutosaveName) { window.center() }
             window.setFrameAutosaveName(frameAutosaveName)
@@ -1367,6 +1510,11 @@ enum RecordingPlayerError: Error {
     /// AVKit keeps publishing, and handling the media keys, as before.
     private func takeOverNowPlaying(of view: NSView, window: NSWindow) {
         let setter = NSSelectorFromString("setUpdatesNowPlayingInfoCenter:")
+        // Turning publication off must also suppress AVKit's fallback record.
+        guard defaults.object(forKey: RecordingsController.controlCenterKey) as? Bool != false else {
+            if view.responds(to: setter) { view.setValue(false, forKey: "updatesNowPlayingInfoCenter") }
+            return
+        }
         let isAVKitView = NSStringFromClass(type(of: view)) == "AVPlayerView"
         guard !isAVKitView || view.responds(to: setter),
               nowPlaying.activate(onCommand: { [weak self, weak window] command in
@@ -1376,6 +1524,26 @@ enum RecordingPlayerError: Error {
         if view.responds(to: setter) { view.setValue(false, forKey: "updatesNowPlayingInfoCenter") }
         isPublishingNowPlaying = true
         lastNowPlaying = nil
+    }
+
+    /// Settings changes publication immediately, keeping the lecture and playback intact.
+    func setControlCenterEnabled(_ enabled: Bool) {
+        guard let view = playerView, let window else { return }
+        let setter = NSSelectorFromString("setUpdatesNowPlayingInfoCenter:")
+        if enabled {
+            // Restore AVKit's fallback if MediaPlayer cannot take over on this system.
+            if view.responds(to: setter) { view.setValue(true, forKey: "updatesNowPlayingInfoCenter") }
+            takeOverNowPlaying(of: view, window: window)
+            updateArtwork(nowPlayingMetadata?.artworkURL)
+            publishNowPlaying()
+        } else {
+            if view.responds(to: setter) { view.setValue(false, forKey: "updatesNowPlayingInfoCenter") }
+            if isPublishingNowPlaying { nowPlaying.deactivate() }
+            isPublishingNowPlaying = false
+            lastNowPlaying = nil
+            cancelArtwork()
+            artworkURL = nil
+        }
     }
 
     /// A command from Control Center, the media keys or headphones, on the main actor. Each one
@@ -1477,74 +1645,6 @@ enum RecordingPlayerError: Error {
         artwork = nil
     }
 
-    /// The trailing end of the title bar: the enhanced-audio selector (shown only while the
-    /// lecture has an Audio state) and the speed menu, always visible, which shows the current
-    /// speed and lists the keyboard shortcuts, whether or not `AVPlayerView`'s own controls offer
-    /// a speed menu in this macOS version. In the title bar rather than over the video: AVKit's
-    /// control bar takes no extra buttons, and an overlay would collide with it (and with full
-    /// screen's). `window` is passed in because `self.window` is set only after the accessory is
-    /// built: the selector's action checks it is still this window's.
-    private func makeSpeedAccessory(for window: NSWindow) -> NSTitlebarAccessoryViewController {
-        let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 72, height: 22), pullsDown: true)
-        popUp.bezelStyle = .accessoryBarAction
-        popUp.controlSize = .small
-        popUp.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        // Clicking it must not steal the keyboard from the player (Space would press it).
-        popUp.refusesFirstResponder = true
-        popUp.autoenablesItems = false
-        speedPopUp = popUp
-
-        // Target-action through a `PlayerMenuAction` (nonisolated entry point, hop to the main
-        // actor), never a `@MainActor` method as the target (#30). The hop reads which segment
-        // was clicked from the control: AppKit has already moved the selection to it.
-        let selection = PlayerMenuAction { [weak self, weak window] in
-            guard let self, let window, self.window === window, let control = self.audioSelector else { return }
-            self.audioSegmentClicked(control.selectedSegment)
-        }
-        audioActions = [selection]
-        let control = NSSegmentedControl(frame: NSRect(x: 0, y: 0, width: Self.audioSelectorWidth, height: 22))
-        control.segmentCount = 3
-        control.trackingMode = .selectOne
-        control.segmentStyle = .automatic
-        control.controlSize = .small
-        for index in 0..<3 { control.setWidth(Self.audioSegmentWidth, forSegment: index) }
-        control.refusesFirstResponder = true
-        control.target = selection
-        control.action = #selector(PlayerMenuAction.invoke(_:))
-        control.isHidden = true
-        audioSelector = control
-
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: Self.accessoryWidth(showingAudio: false), height: 22))
-        container.addSubview(control)
-        container.addSubview(popUp)
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .trailing
-        accessory.view = container
-        updateAudioSelector()
-        return accessory
-    }
-
-    private static let audioSegmentWidth: CGFloat = 28
-    private static let audioSelectorWidth: CGFloat = 3 * audioSegmentWidth + 4
-    /// The gap between the selector and the speed menu.
-    private static let audioSelectorGap: CGFloat = 6
-
-    /// The accessory's width: the speed menu alone, or with the audio selector before it.
-    private static func accessoryWidth(showingAudio: Bool) -> CGFloat {
-        showingAudio ? 80 + audioSelectorGap + audioSelectorWidth : 80
-    }
-
-    /// Places the selector and the speed menu for the selector's visibility, so a hidden
-    /// selector leaves no gap before the speed menu.
-    private func layOutAccessory() {
-        guard let popUp = speedPopUp, let control = audioSelector, let container = popUp.superview else { return }
-        let showing = !control.isHidden
-        let width = Self.accessoryWidth(showingAudio: showing)
-        if container.frame.width != width { container.setFrameSize(NSSize(width: width, height: container.frame.height)) }
-        control.frame.origin = NSPoint(x: 0, y: 0)
-        popUp.frame.origin = NSPoint(x: showing ? Self.audioSelectorWidth + Self.audioSelectorGap : 0, y: 0)
-    }
-
     /// A segment was clicked: what it does is decided from `audioState` now, not from how the
     /// control looked. AppKit already moved the selection to `index`; it is set back from the
     /// state at once, and again when the controller reports the new state, so it never shows a
@@ -1552,87 +1652,15 @@ enum RecordingPlayerError: Error {
     /// segment do nothing.
     func audioSegmentClicked(_ index: Int) {
         let presentation = RecordingPlayerPolicy.audioSelector(audioState)
-        updateAudioSelector()
         guard isOpen, let presentation, presentation.segments.indices.contains(index), index != presentation.selected,
               let action = presentation.segments[index].action else { return }
         onAudioAction?(recordingID, action)
-    }
-
-    /// Rebuilds the speed menu's items in the current language (so a language switch shows at the
-    /// next play), then `updateSpeedControls` sets their state. `AVPlayerView`'s speed objects
-    /// carry labels too, so they are rebuilt at the next update as well.
-    private func rebuildSpeedMenu() {
-        installedViewSpeeds = nil
-        guard let popUp = speedPopUp, let menu = popUp.menu else { return }
-        menu.removeAllItems()
-        menuActions = []
-        // A pull-down button shows its first item as its title.
-        menu.addItem(NSMenuItem())
-        let header = NSMenuItem(title: tr("Velocità", "Speed"), action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        for speed in RecordingPlayerPolicy.speeds {
-            let window = self.window
-            let action = PlayerMenuAction { [weak self, weak window] in
-                guard let self, let window, self.window === window else { return }
-                self.selectSpeed(speed)
-            }
-            menuActions.append(action)
-            let item = NSMenuItem(title: RecordingPlayerPolicy.speedLabel(speed), action: #selector(PlayerMenuAction.invoke(_:)), keyEquivalent: "")
-            item.target = action
-            item.representedObject = NSNumber(value: speed)
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        let shortcutsHeader = NSMenuItem(title: tr("Scorciatoie da tastiera", "Keyboard shortcuts"), action: nil, keyEquivalent: "")
-        shortcutsHeader.isEnabled = false
-        menu.addItem(shortcutsHeader)
-        let help = RecordingPlayerPolicy.shortcutHelp()
-        for entry in help {
-            let item = NSMenuItem(title: "\(entry.keys)\t\(entry.action)", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-        }
-        popUp.toolTip = ([tr("Velocità di riproduzione", "Playback speed")] + help.map { "\($0.keys): \($0.action)" }).joined(separator: "\n")
-        popUp.setAccessibilityLabel(tr("Velocità di riproduzione", "Playback speed"))
-    }
-
-    /// The selector's segments for `audioState`, updated in place: selection, enabled state,
-    /// icons, tooltips (and accessibility labels, through the icons' descriptions) in the current
-    /// language, and visibility.
-    private func updateAudioSelector() {
-        guard let control = audioSelector else { return }
-        let presentation = RecordingPlayerPolicy.audioSelector(audioState)
-        let hidden = presentation == nil
-        if let presentation {
-            control.setAccessibilityLabel(presentation.label)
-            for (index, segment) in presentation.segments.enumerated() {
-                control.setImage(NSImage(systemSymbolName: segment.symbol, accessibilityDescription: segment.label), forSegment: index)
-                control.setLabel("", forSegment: index)
-                control.setToolTip(segment.toolTip, forSegment: index)
-                control.setEnabled(segment.action != nil, forSegment: index)
-            }
-            control.selectedSegment = presentation.selected
-        }
-        if control.isHidden != hidden {
-            control.isHidden = hidden
-            layOutAccessory()
-        }
     }
 
     /// Shows the applied speed in the title-bar menu and gives `AVPlayerView` the speeds the item
     /// can play, so its own speed menu (where macOS shows one) offers the same list.
     private func updateSpeedControls() {
         let available = RecordingPlayerPolicy.availableSpeeds(rateSupport)
-        if let menu = speedPopUp?.menu {
-            menu.item(at: 0)?.title = RecordingPlayerPolicy.speedLabel(appliedSpeed)
-            for item in menu.items {
-                guard let speed = (item.representedObject as? NSNumber)?.floatValue else { continue }
-                item.state = abs(speed - appliedSpeed) < 0.001 ? .on : .off
-                item.isHidden = speed > RecordingPlayerPolicy.maximumSpeedWithoutFastForward && !rateSupport.fastForward
-                item.isEnabled = available.contains(speed)
-            }
-        }
         if let playerView, installedViewSpeeds != available,
            playerView.responds(to: NSSelectorFromString("setSpeeds:")),
            let speeds = AVKitLoader.makePlaybackSpeeds(available) {
@@ -1702,6 +1730,8 @@ enum RecordingPlayerError: Error {
     /// The periodic time observer goes with the item observers, before `player` is dropped:
     /// its token can only be removed from the player that holds it.
     private func stopPlayback() {
+        Self.log.notice("player stopped, host \(String(describing: self.session.host), privacy: .public)")
+        _ = session.apply(.closeLesson)
         generation += 1
         isCurrentItemReady = false
         isStartSettled = false
@@ -1717,8 +1747,6 @@ enum RecordingPlayerError: Error {
         player?.replaceCurrentItem(with: nil)
         playerView?.setValue(nil, forKey: "player")
         player = nil
-        menuActions = []
-        audioActions = []
         // Nothing of the lecture survives the window: no fetch, no picture, no record, no
         // remote commands.
         cancelArtwork()
@@ -1791,7 +1819,6 @@ enum RecordingPlayerError: Error {
     ///   one pinch; the player window handles every pinch itself, see
     ///   `RecordingPlayerController.zoom`.
     static let controlsConfiguration: [(key: String, value: Any)] = [
-        ("controlsStyle", inlineControlsStyle),
         ("showsFrameSteppingButtons", false),
         ("showsSharingServiceButton", false),
         ("showsFullScreenToggleButton", false),
@@ -1820,7 +1847,10 @@ enum RecordingPlayerError: Error {
     /// Applies `controlsConfiguration` to `view`, skipping each key whose setter the view lacks
     /// (a test view, or a future AVKit without it): key-value coding on a missing key raises an
     /// Objective-C exception Swift cannot catch.
-    static func configureControls(of view: NSView) {
+    static func configureControls(of view: NSView, style: Int = inlineControlsStyle) {
+        if view.responds(to: NSSelectorFromString("setControlsStyle:")) {
+            view.setValue(style, forKey: "controlsStyle")
+        }
         for (key, value) in controlsConfiguration {
             let setter = "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
             if view.responds(to: NSSelectorFromString(setter)) { view.setValue(value, forKey: key) }

@@ -8,6 +8,7 @@ import ucrt
 /// anything changes. Exchanging two files has no NTFS primitive (`swapRegularFiles`).
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
+    private let layoutRootURL: URL
     private let trash: @Sendable (URL) throws -> Void
     private var activeDownloads: [RelativePath: WindowsNTFSRoot.DownloadPins] = [:]
 
@@ -27,6 +28,7 @@ public actor FileStore {
     }
 
     public init(root: URL, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash) throws {
+        layoutRootURL = root.standardizedFileURL
         rootDirectory = try WindowsNTFSRoot(root)
         self.trash = trash
     }
@@ -83,6 +85,13 @@ public actor FileStore {
         return try rootDirectory.migrationDestinationIsOccupied(path)
     }
 
+    /// Keep organized files usable by Explorer and the Recycle Bin (sync rules §4).
+    func validateLayoutDestination(_ destination: RelativePath) throws {
+        guard layoutRootURL.path.utf16.count + 1 + destination.value.utf16.count <= 259 else {
+            throw LocalFileActionError.invalidName(.tooLong)
+        }
+    }
+
     public func moveRegularFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {
         try requireMovablePath(source)
         try requireMovablePath(destination)
@@ -102,9 +111,19 @@ public actor FileStore {
         throw FileStoreError.unsupported
     }
 
-    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws {
+    /// Answers where the Recycle Bin put the file: the handle's own path once recycled.
+    @discardableResult
+    /// The Recycle Bin always records the original place, so `restorable` changes nothing here.
+    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot, restorable: Bool = false) throws -> URL? {
         try requireMovablePath(path)
-        try rootDirectory.trash(path, expected: expected, using: trash)
+        return try rootDirectory.trash(path, expected: expected, using: trash)
+    }
+
+    /// Undo from the Recycle Bin is not offered on Windows yet (sync rules §2.3): restoring by
+    /// rename would leave the bin's own record of the item behind. «Scarica di nuovo» and the
+    /// bin's own «Ripristina» remain.
+    public func restoreFromTrash(_ location: URL, identity: DirectoryIdentity, to destination: RelativePath) throws {
+        throw FileStoreError.unsupported
     }
 
     public func removeEmptyParentDirectories(of path: RelativePath) throws {
@@ -119,6 +138,22 @@ public actor FileStore {
             if try rootDirectory.isExistingRegularFile(path) { existing.insert(path) }
         }
         return existing
+    }
+
+    /// See the POSIX `FileStore.regularFileIdentities`.
+    public func regularFileIdentities(_ paths: [RelativePath]) throws -> [RelativePath: DirectoryIdentity] {
+        var identities: [RelativePath: DirectoryIdentity] = [:]
+        for path in paths {
+            try Task.checkCancellation()
+            if let identity = try rootDirectory.existingRegularFileIdentity(path) { identities[path] = identity }
+        }
+        return identities
+    }
+
+    /// See the POSIX `FileStore.regularFiles(under:limit:)`.
+    public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
+        try requireMovablePath(folder)
+        return try rootDirectory.regularFiles(under: folder, limit: limit)
     }
 
     public func renameTopLevelDirectory(from old: String, to new: String, expectedIdentity: DirectoryIdentity? = nil) throws {

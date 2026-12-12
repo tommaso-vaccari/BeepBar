@@ -9,90 +9,179 @@ import BeepbarCore
 /// the account row says. Tests run with the Italian default (`AppLanguage.current` is never
 /// switched here).
 struct ShellNavigationTests {
-    /// The three shortcuts keep their destinations with either Recordings setting.
-    @Test(arguments: [false, true]) func numberedShortcutsOpenTheirPages(showsRecordings: Bool) {
-        #expect(ShellPage.shortcutTarget(digit: 1, showsRecordings: showsRecordings) == .page(.home))
-        #expect(ShellPage.shortcutTarget(digit: 2, showsRecordings: showsRecordings) == .page(.activity))
-        #expect(ShellPage.shortcutTarget(digit: 3, showsRecordings: showsRecordings) == (showsRecordings ? .watchlist : nil))
-        #expect(ShellPage.shortcutTarget(digit: 4, showsRecordings: showsRecordings) == nil)
-    }
-
-    /// The Library contains Activity once, and its badge includes both kinds of pending choice.
-    @Test func activityBadgeCountsConflictsAndRemoteChanges() {
-        #expect(ShellPage.libraryPages == [.home, .activity])
-        #expect(ShellPage.activity.sidebarBadge(conflicts: 2, remoteChanges: 3) == 5)
-        #expect(ShellPage.activity.sidebarBadge(conflicts: 0, remoteChanges: 1) == 1)
-        #expect(ShellPage.activity.sidebarBadge(conflicts: 0, remoteChanges: 0) == 0)
-        #expect(ShellPage.home.sidebarBadge(conflicts: 2, remoteChanges: 3) == 0)
+    /// ⌘1 Home, ⌘2 Watchlist, ⌘3 Novità, ⌘4… the synced courses in sidebar order (issue #337;
+    /// BeepBar 2.x had ⌘2 Attività and ⌘3 Watchlist). A digit past the courses opens nothing.
+    @Test func numberedShortcutsOpenTheirPages() {
+        let courses: [Int64] = [11, 12]
+        #expect(ShellShortcutTable.command(forDigit: 1, courses: courses) == .home)
+        #expect(ShellShortcutTable.command(forDigit: 2, courses: courses) == .watchlist)
+        #expect(ShellShortcutTable.command(forDigit: 3, courses: courses) == .news)
+        #expect(ShellShortcutTable.command(forDigit: 4, courses: courses) == .openCourse(11))
+        #expect(ShellShortcutTable.command(forDigit: 5, courses: courses) == .openCourse(12))
+        #expect(ShellShortcutTable.command(forDigit: 6, courses: courses) == nil)
+        #expect(ShellShortcutTable.command(forDigit: 0, courses: courses) == nil)
+        #expect(ShellShortcutTable.courseShortcut(position: 0) == .command("4"))
+        #expect(ShellShortcutTable.courseShortcut(position: 5) == .command("9"))
+        #expect(ShellShortcutTable.courseShortcut(position: 6) == nil)
     }
 
     /// The menu and Courses banner share the resolution route, which can run twice in Activity.
     @MainActor @Test func resolutionRouteScrollsEveryTime() throws {
         let router = ShellRouter()
-        router.go(.resolveActivity)
+        router.goToResolve()
         let first = try #require(router.activityScrollRequest)
-        #expect(router.page == .activity && first.target == .toResolve)
-        router.go(.resolveActivity)
-        #expect(router.page == .activity && router.activityScrollRequest?.target == .toResolve)
+        #expect(router.page == .news && first.target == .toResolve)
+        router.goToResolve()
+        #expect(router.page == .news && router.activityScrollRequest?.target == .toResolve)
         let second = try #require(router.activityScrollRequest)
         #expect(!router.consumeActivityRequest(first))
         #expect(router.consumeActivityRequest(second))
         #expect(!router.consumeActivityRequest(second))
         #expect(router.activityScrollRequest == nil)
         #expect(router.openedToResolve)
-        router.go(.activity)
+        router.go(.news)
         #expect(router.activityScrollRequest != nil && router.activityScrollRequest?.target == nil)
         #expect(!router.openedToResolve)
     }
 
-    /// Guards "Recordings hidden when disabled": the Watchlist shortcut does nothing without the
-    /// feature, and a stale Recordings route shows Courses.
-    @Test func recordingsAreHiddenWhenDisabled() {
-        #expect(ShellPage.shown(.recordings, showsRecordings: false) == .home)
-        #expect(ShellPage.shown(.recordings, showsRecordings: true) == .recordings)
-        #expect(ShellPage.shown(.settings, showsRecordings: false) == .settings)
+    /// A page whose data went away is never drawn: a course no longer synced, the Watchlist with
+    /// Recordings off, both fall back to Home instead of an empty window.
+    @Test func removedPagesFallBackToHome() {
+        #expect(ShellPage.shown(.course(7), syncedCourseIDs: [7], showsRecordings: false) == .course(7))
+        #expect(ShellPage.shown(.course(7), syncedCourseIDs: [8], showsRecordings: true) == .home)
+        #expect(ShellPage.shown(.watchlist, syncedCourseIDs: [], showsRecordings: false) == .home)
+        #expect(ShellPage.shown(.watchlist, syncedCourseIDs: [], showsRecordings: true) == .watchlist)
+        #expect(ShellPage.shown(.news, syncedCourseIDs: [], showsRecordings: false) == .news)
+        #expect(ShellPage.shown(.unsynced, syncedCourseIDs: [], showsRecordings: false) == .unsynced)
     }
 
-    @Test func settingsRemembersWhereItCameFrom() {
-        #expect(ShellRouter.transition(from: .activity, before: nil, to: .settings) == (.settings, .activity))
-        // Asking for Settings again (⌘, or the account menu) keeps the page to return to.
-        #expect(ShellRouter.transition(from: .settings, before: .activity, to: .settings) == (.settings, .activity))
-        #expect(ShellRouter.pageAfterSettings(before: .resolveActivity, showsRecordings: true) == .activity)
-        #expect(ShellRouter.pageAfterSettings(before: nil, showsRecordings: true) == .home)
-        // Recordings turned off inside Settings: back goes to Courses, not a vanished page.
-        #expect(ShellRouter.pageAfterSettings(before: .recordings, showsRecordings: false) == .home)
+    /// The back stack: the page left goes on top, the same page twice adds nothing, the stack is
+    /// bounded (principle 6), and «Indietro» skips pages that can no longer be drawn.
+    @Test func backStackIsBoundedAndSkipsVanishedPages() {
+        #expect(ShellRouter.pushed([], leaving: .home, for: .news) == [.home])
+        #expect(ShellRouter.pushed([.home], leaving: .news, for: .news) == [.home], "a second click on the open page")
+        let long = (0..<60).map { ShellPage.course(Int64($0)) }
+        let pushed = ShellRouter.pushed(long, leaving: .home, for: .news)
+        #expect(pushed.count == ShellRouter.historyLimit && pushed.last == .home && pushed.first == .course(11))
+        let back = ShellRouter.popBack([.home, .course(3), .watchlist], current: .news) { $0 != .course(3) && $0 != .watchlist }
+        #expect(back.page == .home && back.history.isEmpty)
+        #expect(ShellRouter.popBack([.news, .news], current: .news) { _ in true }.page == nil, "the current page is not a step back")
+        #expect(ShellRouter.popBack([], current: .home) { _ in true }.page == nil)
     }
 
-    @MainActor @Test func routerBackFromSettingsAndReset() {
+    /// «Avanti» undoes «Indietro»: the page left by back is the page forward returns to, the page
+    /// left by forward goes back on the back stack, opening any page clears what was ahead, and
+    /// a page that cannot be drawn any more is skipped, as back skips it. Fails if forward keeps a
+    /// stale stack after a new navigation, or if back stops feeding it.
+    @MainActor @Test func routerGoesForwardAfterBack() {
         let router = ShellRouter()
-        router.go(.activity)
-        router.go(.settings, section: .account)
-        #expect(router.page == .settings && router.settingsSection == .account)
-        router.go(.settings)
-        router.closeSettings(showsRecordings: false)
-        #expect(router.page == .activity && router.pageBeforeSettings == nil)
-        // Not in Settings: back does nothing.
-        router.closeSettings(showsRecordings: false)
-        #expect(router.page == .activity)
-        router.go(.settings)
+        var navigated: [ShellPage] = []
+        router.didNavigate = { navigated.append($0) }
+        #expect(!router.canGoForward)
+        router.go(.news)
+        router.go(.course(4))
+        router.back()
+        router.back()
+        #expect(router.page == .home && router.forwardHistory == [.course(4), .news])
+        router.searchQuery = "naml"
+        router.forward()
+        #expect(router.page == .news && router.history == [.home] && router.forwardHistory == [.course(4)])
+        #expect(router.searchQuery.isEmpty)
+        router.forward { $0 != .course(4) }
+        #expect(router.page == .news && !router.canGoForward, "an invalid page ahead is dropped, nothing else to go to")
+        router.back()
+        #expect(router.canGoForward)
+        router.go(.watchlist)
+        #expect(!router.canGoForward, "a new page clears what was ahead")
+        router.back()
+        router.go(.home)
+        #expect(router.canGoForward, "opening the page already open is not a navigation")
         router.reset()
-        #expect(router.page == .home && router.settingsSection == .general && router.pageBeforeSettings == nil)
+        #expect(!router.canGoForward)
+        #expect(navigated == [.news, .course(4), .news, .home, .news, .home, .watchlist, .home, .home])
     }
 
-    /// Opening Settings with the sidebar collapsed (⌘, , "Open Settings", the gear) shows the
-    /// section list with it: General without the list would hide where the user is. Other pages
-    /// leave a collapsed sidebar alone.
-    @MainActor @Test func openingSettingsRevealsTheCollapsedSidebar() {
+    @MainActor @Test func routerGoesBackAndResets() {
         let router = ShellRouter()
-        router.columnVisibility = .detailOnly
-        router.go(.activity)
-        #expect(router.columnVisibility == .detailOnly)
-        router.go(.settings)
-        #expect(router.columnVisibility == .all)
+        var navigated: [ShellPage] = []
+        router.didNavigate = { navigated.append($0) }
+        router.go(.news)
+        router.searchQuery = "naml"
+        router.go(.course(4))
+        #expect(router.searchQuery.isEmpty, "the query belongs to the page it was typed on")
+        #expect(router.canGoBack && router.history == [.home, .news])
+        router.back()
+        #expect(router.page == .news && router.history == [.home])
+        router.back { $0 != .home }
+        #expect(router.page == .news && !router.canGoBack, "nothing valid left: stays")
+        #expect(navigated == [.news, .course(4), .news])
+        router.go(.watchlist)
+        router.showsShortcuts = true
+        router.organizingCourseID = 4
         router.reset()
-        router.columnVisibility = .detailOnly
-        router.apply(page: .settings, section: .general, needsOnboarding: false)
-        #expect(router.columnVisibility == .all)
+        #expect(router.page == .home && router.history.isEmpty && !router.showsShortcuts && router.organizingCourseID == nil)
+    }
+
+    /// The Home «Nuovi materiali» link opens Novità on the File tab (#374): the route resolves to
+    /// it, the router lands on Novità with a `.files` request and not the resolve scroll, and
+    /// «Da risolvere» keeps its own route. Mutation: send the link to `.resolve` or to a bare page.
+    @MainActor @Test func newsFilesRouteOpensTheFileTab() throws {
+        #expect(ShellRouter.resolve(.newsFiles, storedDestination: nil, showsRecordings: false) == .newsFiles)
+        #expect(ShellRouter.resolve(.resolve, storedDestination: nil, showsRecordings: false) == .page(.news, scrollToResolve: true))
+        let router = ShellRouter()
+        router.apply(.newsFiles, needsOnboarding: false)
+        #expect(router.page == .news)
+        #expect(router.activityScrollRequest?.target == .files)
+        #expect(!router.openedToResolve)
+        router.goToResolve()
+        #expect(router.activityScrollRequest?.target == .toResolve && router.openedToResolve)
+        router.goToNewsFiles()
+        #expect(router.activityScrollRequest?.target == .files && !router.openedToResolve)
+        let onboarding = ShellRouter()
+        onboarding.apply(.newsFiles, needsOnboarding: true)
+        #expect(onboarding.page == .home && onboarding.activityScrollRequest == nil)
+    }
+
+    /// First launch after updating: every route BeepBar 2.x could produce (notifications already
+    /// delivered, the menu bar, the Recordings page) lands on a page that exists. Recordings goes
+    /// to the destination the student last chose; with Recordings off, Home.
+    @Test func legacyRoutesMapToValidPages() {
+        #expect(ShellRouter.resolve(.recordings, storedDestination: .course(9), showsRecordings: true) == .page(.course(9), scrollToResolve: false))
+        #expect(ShellRouter.resolve(.recordings, storedDestination: .watchlist, showsRecordings: true) == .page(.watchlist, scrollToResolve: false))
+        #expect(ShellRouter.resolve(.recordings, storedDestination: nil, showsRecordings: true) == .page(.watchlist, scrollToResolve: false))
+        #expect(ShellRouter.resolve(.recordings, storedDestination: .course(9), showsRecordings: false) == .page(.home, scrollToResolve: false))
+        #expect(ShellRouter.resolve(.resolve, storedDestination: nil, showsRecordings: false) == .page(.news, scrollToResolve: true))
+        #expect(ShellRouter.resolve(.settings(nil), storedDestination: nil, showsRecordings: false) == .settings(.general))
+        #expect(ShellRouter.resolve(.settings(.privacy), storedDestination: nil, showsRecordings: false) == .settings(.privacy))
+        for destination in [NotificationDestination.conflicts, .activity, .home, .recordings] {
+            let target = ShellRouter.resolve(ShellRoute(destination), storedDestination: nil, showsRecordings: false)
+            if case .page(let page, _) = target {
+                #expect(ShellPage.shown(page, syncedCourseIDs: [], showsRecordings: false) == page, "\(destination) lands on \(page)")
+            } else {
+                Issue.record("\(destination) does not open a page")
+            }
+        }
+    }
+
+    /// While onboarding a request to show a page changes nothing: the window shows onboarding,
+    /// and it must not land on that page once onboarding ends.
+    @MainActor @Test func applyIgnoresPagesDuringOnboarding() {
+        let router = ShellRouter()
+        router.apply(.page(.news, scrollToResolve: true), needsOnboarding: false)
+        #expect(router.page == .news && router.activityScrollRequest?.target == .toResolve)
+        let onboarding = ShellRouter()
+        onboarding.apply(.page(.news, scrollToResolve: false), needsOnboarding: true)
+        #expect(onboarding.page == .home && !onboarding.canGoBack)
+        onboarding.apply(.settings(.general), needsOnboarding: false)
+        #expect(onboarding.page == .home, "Settings is its own window, never a page")
+    }
+
+    /// The window title: the app's name while onboarding, else the page's (the course's name).
+    @Test func windowTitleFollowsThePage() {
+        #expect(ShellRouter.windowTitle(page: .home, courseName: nil, needsOnboarding: true) == "BeepBar")
+        #expect(ShellRouter.windowTitle(page: .home, courseName: nil, needsOnboarding: false) == "Home")
+        #expect(ShellRouter.windowTitle(page: .news, courseName: nil, needsOnboarding: false) == "Novità")
+        #expect(ShellRouter.windowTitle(page: .course(3), courseName: "Parallel Computing", needsOnboarding: false) == "Parallel Computing")
     }
 
     /// The footer's "Up to date · …" names the day too once the last sync is not from today, in the
@@ -122,15 +211,6 @@ struct ShellNavigationTests {
         let inEnglish = text(try at(2026, 11, 29, 10, 30), english)
         #expect(inEnglish.contains("Nov") && inEnglish.contains("29") && !inEnglish.contains("2026"), "got \(inEnglish)")
         #expect(text(try at(2025, 11, 30, 10, 30), english).contains("2025"))
-    }
-
-    @Test func sidebarTooltipsNameTheBoundShortcut() throws {
-        for page in ShellPage.libraryPages {
-            let digit = try #require(page.shortcutDigit)
-            #expect(ShellPage.shortcutTarget(digit: digit, showsRecordings: false) == .page(page))
-            #expect(page.sidebarHelp == "\(page.title) (⌘\(digit))")
-        }
-        #expect(ShellPage.home.sidebarHelp == "Corsi (⌘1)")
     }
 
     @Test func settingsSectionsFollowTheUniversity() {
@@ -193,6 +273,32 @@ struct ShellNavigationTests {
         #expect(!AccountPresentation.signOutDisabled(isSyncActive: false, isLoadingCourses: false, isVerifying: false, isAuthenticating: false))
     }
 
+    /// Where the window opens (owner rework, #337): no saved frame gives the mockup's 1280 x 820
+    /// centred on the main screen; a saved frame smaller than the minimum grows to it; a larger
+    /// one is kept exactly (existing users keep their window); one on no connected screen falls
+    /// back to the default, centred; a screen smaller than the default gets a window that fits,
+    /// never below the minimum. Fails if the default, the minimum or the saved frame is ignored.
+    @Test func initialFrameKeepsSavedFramesAndDefaultsToTheMockup() {
+        let main = NSRect(x: 0, y: 25, width: 1728, height: 1092)
+        let minimum = NSSize(width: 960, height: 628)
+        let defaultSize = NSSize(width: 1280, height: 848)
+        func frame(_ saved: NSRect?, screens: [NSRect] = [main], mainVisible: NSRect? = main) -> NSRect {
+            ConfigurationWindowController.initialFrame(saved: saved, visibleScreens: screens, mainVisible: mainVisible, minimum: minimum, defaultSize: defaultSize)
+        }
+        #expect(frame(nil) == NSRect(x: 224, y: 147, width: 1280, height: 848), "default, centred")
+        let small = NSRect(x: 100, y: 300, width: 820, height: 560)
+        let grown = frame(small)
+        #expect(grown.size == minimum && grown.minX == 100 && grown.maxY == small.maxY, "grown to the minimum, top-left kept")
+        let large = NSRect(x: 40, y: 60, width: 1500, height: 1000)
+        #expect(frame(large) == large, "a larger saved frame is kept")
+        let offScreen = NSRect(x: 5000, y: 3000, width: 1100, height: 700)
+        #expect(frame(offScreen) == frame(nil), "off-screen: the default, centred")
+        let tiny = NSRect(x: 0, y: 0, width: 1024, height: 700)
+        let fitted = frame(nil, screens: [tiny], mainVisible: tiny)
+        #expect(fitted.width == 1024 && fitted.height == 700, "a small screen gets a window that fits")
+        #expect(frame(nil, screens: [], mainVisible: nil).size == defaultSize)
+    }
+
     /// A saved frame from an older build (about 780 wide) grows to the new minimum, keeping its
     /// top-left corner; a bigger one is untouched.
     @Test func smallSavedFramesAreEnlarged() {
@@ -222,29 +328,6 @@ struct ShellNavigationTests {
         let second = NSRect(x: 1440, y: 0, width: 1920, height: 1080)
         #expect(ConfigurationWindowController.constrained(NSRect(x: 3000, y: 900, width: 820, height: 520), toVisible: second)
             == NSRect(x: 2540, y: 560, width: 820, height: 520))
-    }
-
-    /// What `ShellRouter.apply(page:section:needsOnboarding:)` does with a request to show the
-    /// window: a named section is selected, a request without one keeps the section, onboarding
-    /// ignores it. It does NOT cover the callers (`show` and the menu bar's `.openSettings`, which
-    /// would need the shared, visible window): dropping `section:` there is not caught here.
-    @MainActor @Test func applyRoutesTheRequestedPageAndSection() {
-        let router = ShellRouter()
-        router.settingsSection = .account
-        router.apply(page: .settings, section: .general, needsOnboarding: false)
-        #expect(router.page == .settings && router.settingsSection == .general)
-        router.settingsSection = .privacy
-        router.apply(page: .resolveActivity, section: nil, needsOnboarding: false)
-        #expect(router.page == .activity && router.settingsSection == .privacy)
-        let onboarding = ShellRouter()
-        onboarding.apply(page: .settings, section: .general, needsOnboarding: true)
-        #expect(onboarding.page == .home, "onboarding shows onboarding, whatever was asked")
-    }
-
-    /// While onboarding the window is titled with the app's name, never "Corsi".
-    @Test func onboardingIsNotTitledCorsi() {
-        #expect(ShellRouter.windowTitle(page: .home, section: .general, isPolimi: false, showsRecordings: false, needsOnboarding: true) == "BeepBar")
-        #expect(ShellRouter.windowTitle(page: .home, section: .general, isPolimi: false, showsRecordings: false) == "Corsi")
     }
 
     /// The Terminal command follows the running app's location and quotes it, and uses `ln -sf`
@@ -298,55 +381,61 @@ struct ShellNavigationTests {
     }
 
     private func press(_ characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = [], in window: NSWindow) {
-        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+        // AppKit offers only the key-down to `performKeyEquivalent`; offering the key-up too would
+        // run a ⌘ shortcut twice (two steps back on ⌘[).
+        for kind in flags.contains(.command) ? [NSEvent.EventType.keyDown] : [.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)!
             if flags.contains(.command) { _ = window.performKeyEquivalent(with: event) } else { window.sendEvent(event) }
         }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
-    /// The window opened for onboarding is not titled "Corsi", at first open and after the page
-    /// change that follows onboarding it is.
-    @Test func theOnboardingWindowIsNotTitledCorsi() throws {
+    /// Onboarding has its own hidden welcome title. Finish opens a separate Home window;
+    /// the onboarding host must not turn into a shell in place.
+    @Test func onboardingWelcomeWindowIsReplacedByHome() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let authentication = WeBeepAuthenticationController(testRootURL: root)
         authentication.setNeedsOnboardingForTesting(true)
-        let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: ShellRouter())
-        defer { window.close() }
-        window.alphaValue = 0
-        window.makeKeyAndOrderFront(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-        #expect(window.title == "BeepBar")
-        #expect(window.title != "Corsi")
+        let controller = ConfigurationWindowController(savesFrame: false)
+        controller.show(authentication)
+        defer { controller.closeForTesting() }
+        let onboarding = try #require(controller.currentWindowForTesting)
+        #expect(onboarding.title == tr("Benvenuto in BeepBar", "Welcome to BeepBar"))
+        #expect(onboarding.titleVisibility == .hidden)
         authentication.setNeedsOnboardingForTesting(false)
-        settle { window.title == "Corsi" }
-        #expect(window.title == "Corsi", "after onboarding the window carries the page's title")
+        for _ in 0..<100 where controller.currentWindowForTesting === onboarding {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let main = try #require(controller.currentWindowForTesting)
+        #expect(main !== onboarding)
+        #expect(!onboarding.isVisible)
+        #expect(main.isVisible)
+        #expect(main.title == "Home", "after onboarding the new window carries the page's title")
+        #expect(main.titleVisibility == .visible)
     }
 
     @Test func theWindowTitleFollowsThePage() throws {
         let (window, router, _, root) = try open()
         defer { window.close(); try? FileManager.default.removeItem(at: root) }
-        // At first open, before any page change: the page's title and its subtitle, not the app name.
-        #expect(window.title == "Corsi")
-        #expect(window.subtitle.hasPrefix("1 su 12 corsi sincronizzati"), "the subtitle counts the syncing courses: \(window.subtitle)")
+        #expect(window.pageTitle == "Home")
+        // The mockup's Home subtitle: today's date (nothing synced or watched to count here).
+        let today = ShellSubtitle.home(date: Date(), lessonsToWatch: nil, newFiles: 0, locale: BeepbarStyle.locale, calendar: .current)
+        #expect(window.subtitle == today, "the subtitle says today's date: \(window.subtitle)")
         #expect(window.toolbar != nil, "the hosted window needs a real toolbar for the title, items and search")
         #expect(window.toolbarStyle == .unified)
-        router.go(.activity)
-        settle { window.title == "Attività" }
-        #expect(window.title == "Attività")
-        router.go(.settings, section: .account)
-        settle { window.title == "Account" }
-        #expect(window.title == "Account")
+        router.go(.news)
+        settle { window.pageTitle == "Novità" }
+        #expect(window.pageTitle == "Novità")
     }
 
     /// The account footer's two controls exist, side by side in the sidebar column. Offscreen,
     /// the glass and the SF Symbols of that footer are not captured by `cacheDisplay`, so the
     /// screenshot cannot show the gear and the chevron; this proves the controls through the
     /// sidebar column's key-view proxies SwiftUI creates for each control (an account menu wider
-    /// than 100 pt and the 30 pt gear, same row; the proxies' own y is not the drawn position, so
+    /// than 100 pt and the 28 pt gear, same row; the proxies' own y is not the drawn position, so
     /// "at the bottom" is not asserted). The chevron is an image
     /// inside the account control's label and is NOT separately provable offscreen (stated in the
     /// report). Matching on `KeyViewProxy` is deliberate and fragile to a SwiftUI rename: the
@@ -365,37 +454,41 @@ struct ShellNavigationTests {
         let proxies = views(column) { String(describing: type(of: $0)) == "KeyViewProxy" }
         let menu = try #require(proxies.first { $0.frame.width > 100 && abs($0.frame.height - 30) < 2 },
                                 "the account menu control is missing from the footer")
-        let gear = try #require(proxies.first { abs($0.frame.width - 30) < 2 && abs($0.frame.height - 30) < 2 },
+        let gear = try #require(proxies.first { abs($0.frame.width - 28) < 2 && abs($0.frame.height - 28) < 2 },
                                 "the settings gear is missing from the footer")
         #expect(abs(menu.frame.midY - gear.frame.midY) < 2, "menu and gear share a row")
         #expect(gear.frame.minX > menu.frame.maxX, "the gear sits after the account menu")
     }
 
-    /// Esc in Settings goes back to the page the user was on; ⌘[ does too, and ⌘, from the page
-    /// opens Settings without a second press undoing it.
-    @Test func escapeAndCommandBracketLeaveSettings() throws {
-        let (window, router, _, root) = try open()
+    /// The window's own keys come from the shortcut table: ⌘3 Novità, ⌘1 Home, ⌘4 the first
+    /// synced course, ⌘[ back, ⌘/ the sheet; ⌘2 the Watchlist (nothing with Recordings off).
+    /// Fails if the window stops binding the table's shortcuts or keeps BeepBar 2.x's digits.
+    @Test func commandKeysNavigateFromTheTable() throws {
+        let (window, router, authentication, root) = try open()
         defer { window.close(); try? FileManager.default.removeItem(at: root) }
-        router.go(.activity)
-        press(",", keyCode: 43, flags: .command, in: window)
-        settle { router.page == .settings }
-        #expect(router.page == .settings)
-        press(",", keyCode: 43, flags: .command, in: window)
-        #expect(router.page == .settings, "a second ⌘, must not toggle")
-        press("\u{1b}", keyCode: 53, in: window)
-        settle { router.page == .activity }
-        #expect(router.page == .activity)
-        router.go(.settings)
-        settle { router.page == .settings }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        let first = try #require(ShellLiveState.groups(authentication).synced.first, "the fixture syncs one course")
+        press("3", keyCode: 20, flags: .command, in: window)
+        settle { router.page == .news }
+        #expect(router.page == .news)
+        // ⌘2 opens the Watchlist only while Recordings is on (`MenuCommandPolicy`).
+        let showsRecordings = authentication.recordingsIfCreated?.isEnabled ?? false
+        press("2", keyCode: 19, flags: .command, in: window)
+        settle { router.page == (showsRecordings ? .watchlist : .news) }
+        #expect(router.page == (showsRecordings ? .watchlist : .news), "⌘2 is the Watchlist, and nothing without Recordings")
+        press("3", keyCode: 20, flags: .command, in: window)
+        settle { router.page == .news }
+        #expect(router.page == .news)
+        press("4", keyCode: 21, flags: .command, in: window)
+        settle { router.page == .course(first.id) }
+        #expect(router.page == .course(first.id))
         press("[", keyCode: 33, flags: .command, in: window)
-        settle { router.page == .activity }
-        #expect(router.page == .activity)
+        settle { router.page == .news }
+        #expect(router.page == .news)
         press("1", keyCode: 18, flags: .command, in: window)
         settle { router.page == .home }
         #expect(router.page == .home)
-        press("2", keyCode: 19, flags: .command, in: window)
-        settle { router.page == .activity }
-        #expect(router.page == .activity)
+        press("/", keyCode: 44, flags: .command, in: window)
+        settle { router.showsShortcuts }
+        #expect(router.showsShortcuts, "⌘/ opens the shortcuts sheet")
     }
 }

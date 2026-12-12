@@ -1,0 +1,973 @@
+{
+ "source": "Claude Design canvas \"BeepBar — Mac-native redesign\", version 1796292037-cee1, exported 2026-12-03",
+ "prototype": "Prototipo.dc.html",
+ "prototypeDefaults": {
+  "dark": false,
+  "screen": "home",
+  "course": "naml",
+  "sync": "ok",
+  "layout": "elenco",
+  "progress": "lezioni",
+  "courses": 4,
+  "panel": false,
+  "overlay": "none",
+  "settingsTab": "gen",
+  "obStep": 1,
+  "orgStep": 1,
+  "demo": "none",
+  "frame": "desktop"
+ },
+ "propOptions": {
+  "dark": [
+   null,
+   null
+  ],
+  "screen": [
+   "home",
+   "course",
+   "lecture",
+   "full",
+   "wl",
+   "news",
+   "onboarding"
+  ],
+  "course": [
+   "naml",
+   "amsc",
+   "pc",
+   "nmpde",
+   "qp"
+  ],
+  "sync": [
+   "ok",
+   "syncing",
+   "pending",
+   "polimi",
+   "webeep",
+   "offline",
+   "saver",
+   "incomplete",
+   "nofolder",
+   "norec",
+   "caughtup"
+  ],
+  "layout": [
+   "elenco",
+   "griglia"
+  ],
+  "progress": [
+   "lezioni",
+   "torta",
+   "nascosto"
+  ],
+  "courses": [
+   3,
+   5
+  ],
+  "panel": [
+   null,
+   null
+  ],
+  "overlay": [
+   "none",
+   "ql",
+   "add",
+   "org",
+   "unsync",
+   "keys",
+   "settings",
+   "forget",
+   "ctxfile",
+   "ctxcourse",
+   "more",
+   "audio",
+   "menu-app",
+   "menu-file",
+   "menu-edit",
+   "menu-view",
+   "menu-lesson",
+   "menu-help"
+  ],
+  "settingsTab": [
+   "gen",
+   "sync",
+   "les",
+   "acc",
+   "adv"
+  ],
+  "obStep": [
+   1,
+   3
+  ],
+  "orgStep": [
+   1,
+   4
+  ],
+  "demo": [
+   "none",
+   "select",
+   "rename",
+   "trash",
+   "marked",
+   "playing",
+   "resolve",
+   "excluded",
+   "logged",
+   "organized"
+  ],
+  "frame": [
+   "desktop",
+   "panel"
+  ]
+ },
+ "boards": [
+  {
+   "board": "Prototipo",
+   "title": "Prototipo completo — prova tutto in Play",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype",
+   "props": {}
+  },
+  {
+   "board": "AppHome",
+   "title": "Home — metà lezioni, metà materiali",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {}
+  },
+  {
+   "board": "AppHomeDark",
+   "title": "Home — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true
+   }
+  },
+  {
+   "board": "AppPanelOpen",
+   "title": "Pannello aperto dalla barra dei menu",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "panel": true
+   }
+  },
+  {
+   "board": "AppMarked",
+   "title": "«In aula»: segnata come fatta, con Annulla",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "demo": "marked"
+   }
+  },
+  {
+   "board": "AppCourse",
+   "title": "Corso — lezioni e Finder integrato (3 lezioni selezionate)",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "demo": "select"
+   }
+  },
+  {
+   "board": "AppCourseDark",
+   "title": "Corso — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "course"
+   }
+  },
+  {
+   "board": "AppCourseRename",
+   "title": "Corso — rinomina in linea (⏎), il file resta sincronizzato",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "demo": "rename"
+   }
+  },
+  {
+   "board": "AppCourseCtx",
+   "title": "Corso — tasto destro su un file",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "overlay": "ctxfile"
+   }
+  },
+  {
+   "board": "AppCourseTrash",
+   "title": "Corso — Cestino con Annulla; Modifica › Annulla ⌘Z",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "overlay": "menu-edit",
+    "demo": "trash"
+   }
+  },
+  {
+   "board": "AppCourseExcluded",
+   "title": "Corso — file esclusi, «Scarica di nuovo»",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "course",
+    "demo": "excluded"
+   }
+  },
+  {
+   "board": "AppQuickLook",
+   "title": "Anteprima Quick Look (Spazio)",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "overlay": "ql"
+   }
+  },
+  {
+   "board": "AppQuickLookDark",
+   "title": "Anteprima Quick Look — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "course",
+    "overlay": "ql"
+   }
+  },
+  {
+   "board": "AppLecture",
+   "title": "Lezione — video, materiali della lezione, prossime",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "lecture",
+    "demo": "playing"
+   }
+  },
+  {
+   "board": "AppLectureDark",
+   "title": "Lezione — scuro, menu Audio migliorato",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "lecture",
+    "overlay": "audio"
+   }
+  },
+  {
+   "board": "AppPlayer",
+   "title": "Player a schermo intero (F)",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "full",
+    "demo": "playing"
+   }
+  },
+  {
+   "board": "AppMenuLesson",
+   "title": "Menu Lezione: agisce sulla lezione aperta",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "lecture",
+    "overlay": "menu-lesson"
+   }
+  },
+  {
+   "board": "AppMenuView",
+   "title": "Menu Vista: sezioni, corsi, filtri, aspetto",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "overlay": "menu-view"
+   }
+  },
+  {
+   "board": "AppMenuFile",
+   "title": "Menu Archivio: agisce sul file selezionato",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "overlay": "menu-file"
+   }
+  },
+  {
+   "board": "AppWatchlist",
+   "title": "Watchlist",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "wl"
+   }
+  },
+  {
+   "board": "AppWatchlistDark",
+   "title": "Watchlist — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "wl"
+   }
+  },
+  {
+   "board": "AppSheetAdd",
+   "title": "Aggiungi una lezione da link Webex (⌘N)",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "wl",
+    "overlay": "add"
+   }
+  },
+  {
+   "board": "AppShortcuts",
+   "title": "Scorciatoie da tastiera (⌘/)",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "overlay": "keys"
+   }
+  },
+  {
+   "board": "AppNews",
+   "title": "Novità e Da risolvere",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "news"
+   }
+  },
+  {
+   "board": "AppNewsDark",
+   "title": "Novità — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "news"
+   }
+  },
+  {
+   "board": "AppCourseMenu",
+   "title": "Tasto destro su un corso: colore, non sincronizzare",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "overlay": "ctxcourse"
+   }
+  },
+  {
+   "board": "AppUnsync",
+   "title": "Conferma «Non sincronizzare più»",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "course": "nmpde",
+    "overlay": "unsync"
+   }
+  },
+  {
+   "board": "AppSheetOrganize",
+   "title": "Organizza le cartelle · 1 Scegli come",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "overlay": "org"
+   }
+  },
+  {
+   "board": "AppOrganize2",
+   "title": "Organizza le cartelle · 2 Anteprima",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "overlay": "org",
+    "orgStep": 2
+   }
+  },
+  {
+   "board": "AppOrganize3",
+   "title": "Organizza le cartelle · 3 Sposto i file",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "course",
+    "overlay": "org",
+    "orgStep": 3
+   }
+  },
+  {
+   "board": "AppOrganize4",
+   "title": "Organizza le cartelle · 4 Fatto",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "overlay": "org",
+    "orgStep": 4
+   }
+  },
+  {
+   "board": "AppCourseOrganized",
+   "title": "Corso dopo: cartelle per modulo, sempre sincronizzate",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "course",
+    "demo": "organized"
+   }
+  },
+  {
+   "board": "AppCourseOrganizedDark",
+   "title": "Corso dopo: cartelle per modulo — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "course",
+    "demo": "organized"
+   }
+  },
+  {
+   "board": "AppShortcutsDark",
+   "title": "Scorciatoie da tastiera — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "course",
+    "overlay": "keys"
+   }
+  },
+  {
+   "board": "AppSettings",
+   "title": "Impostazioni › Generali (finestra separata, ⌘,)",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "overlay": "settings"
+   }
+  },
+  {
+   "board": "AppSettingsDark",
+   "title": "Impostazioni › Generali — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "overlay": "settings"
+   }
+  },
+  {
+   "board": "AppSettingsSync",
+   "title": "Impostazioni › Sincronizzazione",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "overlay": "settings",
+    "settingsTab": "sync"
+   }
+  },
+  {
+   "board": "AppSettingsLessons",
+   "title": "Impostazioni › Lezioni",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "overlay": "settings",
+    "settingsTab": "les"
+   }
+  },
+  {
+   "board": "AppSettingsAccount",
+   "title": "Impostazioni › Account, con conferma «Dimentica»",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "overlay": "forget"
+   }
+  },
+  {
+   "board": "AppSettingsAdvanced",
+   "title": "Impostazioni › Avanzate",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "overlay": "settings",
+    "settingsTab": "adv"
+   }
+  },
+  {
+   "board": "AppOnboarding1",
+   "title": "Primo avvio · 1 di 3",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "onboarding"
+   }
+  },
+  {
+   "board": "AppOnboarding2",
+   "title": "Primo avvio · 2 di 3",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "onboarding",
+    "obStep": 2
+   }
+  },
+  {
+   "board": "AppOnboarding3",
+   "title": "Primo avvio · 3 di 3",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "screen": "onboarding",
+    "obStep": 3,
+    "demo": "logged"
+   }
+  },
+  {
+   "board": "AppOnboardingDark",
+   "title": "Primo avvio — scuro",
+   "size": [
+    1440,
+    900
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "screen": "onboarding"
+   }
+  },
+  {
+   "board": "MenuPanel",
+   "title": "Pannello — elenco",
+   "size": [
+    440,
+    716
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelDark",
+   "title": "Pannello — elenco, scuro",
+   "size": [
+    440,
+    716
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelGrid",
+   "title": "Pannello — griglia",
+   "size": [
+    440,
+    452
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "layout": "griglia",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelGridDark",
+   "title": "Pannello — griglia, scuro",
+   "size": [
+    440,
+    452
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "layout": "griglia",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelPie",
+   "title": "Avanzamento a torta",
+   "size": [
+    440,
+    716
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "progress": "torta",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelHidden",
+   "title": "Avanzamento nascosto",
+   "size": [
+    440,
+    612
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "progress": "nascosto",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanel5",
+   "title": "Cinque corsi",
+   "size": [
+    440,
+    848
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "courses": 5,
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanel3",
+   "title": "Tre corsi, scuro",
+   "size": [
+    440,
+    584
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "courses": 3,
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelSyncing",
+   "title": "Sincronizzazione in corso",
+   "size": [
+    440,
+    716
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "sync": "syncing",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelPending",
+   "title": "Serve una tua scelta",
+   "size": [
+    440,
+    760
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "sync": "pending",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelPolimi",
+   "title": "Accesso Polimi scaduto",
+   "size": [
+    440,
+    760
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "sync": "polimi",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelWebeep",
+   "title": "Accesso a WeBeep scaduto",
+   "size": [
+    440,
+    760
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "sync": "webeep",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelOffline",
+   "title": "Nessuna connessione",
+   "size": [
+    440,
+    716
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "sync": "offline",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelSaver",
+   "title": "In pausa per Risparmio dati",
+   "size": [
+    440,
+    716
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "sync": "saver",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelIncomplete",
+   "title": "Sincronizzazione incompleta",
+   "size": [
+    440,
+    716
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "sync": "incomplete",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelNoFolder",
+   "title": "Manca la cartella",
+   "size": [
+    440,
+    760
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "sync": "nofolder",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelNoRec",
+   "title": "Senza registrazioni: solo materiali",
+   "size": [
+    440,
+    690
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "sync": "norec",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuPanelCaughtUp",
+   "title": "Tutto fatto",
+   "size": [
+    440,
+    716
+   ],
+   "kind": "prototype-state",
+   "props": {
+    "dark": true,
+    "sync": "caughtup",
+    "frame": "panel"
+   }
+  },
+  {
+   "board": "MenuIcon",
+   "title": "Logo — il Tocco (scelto), alternative e stati",
+   "size": [
+    1280,
+    1040
+   ],
+   "kind": "standalone",
+   "props": null
+  },
+  {
+   "board": "CoursePalette",
+   "title": "Palette — dieci colori in vetro per i corsi",
+   "size": [
+    1280,
+    780
+   ],
+   "kind": "standalone",
+   "props": null
+  },
+  {
+   "board": "MenuHistogram",
+   "title": "Avanzamento — istogramma o torta",
+   "size": [
+    520,
+    800
+   ],
+   "kind": "standalone",
+   "props": null
+  },
+  {
+   "board": "AppMap",
+   "title": "Mappa delle funzioni — cosa puoi fare e dove",
+   "size": [
+    1600,
+    1180
+   ],
+   "kind": "standalone",
+   "props": null
+  }
+ ]
+}

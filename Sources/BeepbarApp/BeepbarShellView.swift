@@ -150,10 +150,11 @@ struct BeepbarShellView: View {
             }
             .onChange(of: authentication.courseMaterialsIdentity) { router.syncingCourseID = nil }
             .modifier(DropdownHost())
+            .accessibilityHidden(lectureFullscreen)
             .overlay {
                 if lectureFullscreen, let window = lectureFullscreenWindow, case .lecture(let route) = shownPage {
                     ShellLectureFullscreen(recordings: recordings, route: route, window: window,
-                        open: { openLecture($0, route.courseID) }, toggle: toggleLectureFullscreen,
+                        open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } }, toggle: toggleLectureFullscreen,
                         exit: { if let window = lectureFullscreenWindow { toggleLectureFullscreen(window) } })
                         .ignoresSafeArea()
                 }
@@ -403,9 +404,17 @@ struct BeepbarShellView: View {
                                       : tr("Nascondi prossime lezioni (⌥⌘L)", "Hide next lessons (⌥⌘L)")) { lectureLayout.toggle() }
                 }
                 ShellCap {
-                    ToolbarButton(systemImage: "globe", accessibilityLabel: tr("Apri nel browser", "Open in Browser")) { recordings.openInBrowser(route.recording) }
-                    ToolbarButton(systemImage: "link", accessibilityLabel: tr("Copia il link", "Copy Link")) { recordings.copyLink(route.recording) }
-                }
+                    let loading = recordings.openingAction(for: route.recording)
+                    let copied = recordings.copiedRecordingIdentity == RecordingsStudyState.identity(route.recording)
+                    ToolbarButton(systemImage: loading == .browser ? "hourglass" : "globe",
+                                  accessibilityLabel: tr("Apri nel browser", "Open in Browser")) {
+                        recordings.openInBrowser(route.recording)
+                    }.disabled(loading == .browser)
+                    ToolbarButton(systemImage: loading == .copyLink ? "hourglass" : (copied ? "checkmark" : "link"),
+                                  accessibilityLabel: copied ? tr("Link copiato", "Link copied") : tr("Copia il link", "Copy Link")) {
+                        recordings.copyLink(route.recording)
+                    }.disabled(loading == .copyLink)
+                }.disabled(recordings.access != .ready || route.owner != recordings.manualLessonOwner)
             }
             ShellCap {
                 ShellSyncLine(presentation: presentation, fontSize: ShellMetrics.syncLineSize, gap: ShellTitleBarMetrics.statusGap)

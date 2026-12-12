@@ -726,6 +726,7 @@ struct RecordingPlayerMVPTests {
         let recorder = Recorder()
         var created: CountingPlayer?
         let controller = makeController(makePlayer: { let player = CountingPlayer(); created = player; return player }, recorder: recorder)
+        controller.prefersInlinePlayback = true
         try await playReady(controller)
         let player = try #require(created)
         try await Self.waitUntil { player.timeControlStatus == .playing }
@@ -768,7 +769,7 @@ struct RecordingPlayerMVPTests {
     /// drop the whole replacement and it is the early one.
     @Test func settlingReplacesTheEarlyObserverWithALiveOne() async throws {
         let recorder = Recorder()
-        let (controller, player) = try await makeHeldResume(recorder: recorder)
+        let (controller, player) = try await makeHeldResume(recorder: recorder, inline: true)
         player.play()
         try await Self.waitUntil { player.timeControlStatus == .playing && controller.progressObserverSerial != nil }
         await Self.settle()
@@ -798,6 +799,7 @@ struct RecordingPlayerMVPTests {
         let recorder = Recorder()
         var created: CountingPlayer?
         let controller = makeController(makePlayer: { let player = CountingPlayer(); created = player; return player }, recorder: recorder)
+        controller.prefersInlinePlayback = true
         try await playReady(controller)
         let player = try #require(created)
         try await Self.waitUntil { player.timeControlStatus == .playing && player.active == 1 }
@@ -825,6 +827,7 @@ struct RecordingPlayerMVPTests {
         let recorder = Recorder()
         var created: CountingPlayer?
         let controller = makeController(makePlayer: { let player = CountingPlayer(); created = player; return player }, recorder: recorder)
+        controller.prefersInlinePlayback = true
         try await playReady(controller)
         let player = try #require(created)
         try await Self.waitUntil { player.timeControlStatus == .playing && player.active == 1 }
@@ -1113,7 +1116,7 @@ struct RecordingPlayerMVPTests {
     }
 
     /// A controller whose resume seeks are held in flight (the player is still at 0).
-    private func makeHeldResume(recorder: Recorder, startAt: TimeInterval = 30) async throws -> (RecordingPlayerController, SeekRecordingPlayer) {
+    private func makeHeldResume(recorder: Recorder, startAt: TimeInterval = 30, inline: Bool = false) async throws -> (RecordingPlayerController, SeekRecordingPlayer) {
         var created: SeekRecordingPlayer?
         let controller = makeController(makePlayer: {
             let player = SeekRecordingPlayer()
@@ -1121,6 +1124,7 @@ struct RecordingPlayerMVPTests {
             created = player
             return player
         }, recorder: recorder)
+        controller.prefersInlinePlayback = inline
         let media = try await TestMedia.shared.url()
         controller.play(media, title: "Lezione", cookies: [], startAt: startAt)
         try await Self.waitUntil { controller.isCurrentItemReady }

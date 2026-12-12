@@ -232,7 +232,112 @@ struct LectureModelTests {
 /// Exercises rendered buttons, rather than only testing the data catalog. An omitted control
 /// or a decorative button whose action is removed fails this test before any player is needed.
 @MainActor @Suite(.serialized) struct LecturePlayerRenderedTests {
-    @Test func fullscreenExitRespondsToWindowMouseEvents() async throws {
+    @Test func movingAndResizingInlineVideoKeepsPlayback() async throws {
+        let controller = RecordingPlayerController(present: { _ in }, makePlayerView: { FakePlayerView() },
+            activationPolicy: ActivationPolicyControl(current: { .accessory }, set: { _ in }),
+            frameAutosaveName: nil, defaults: PlayerTestDefaults.throwaway(), nowPlaying: SilentNowPlaying())
+        controller.prefersInlinePlayback = true
+        let media = try await TestMedia.shared.url()
+        controller.play(media, title: "Fixture", cookies: [], startAt: 20, recordingID: LectureSample.model.recording.id, metadata: nil)
+        defer { controller.close() }
+        let deadline = Date().addingTimeInterval(30)
+        while !controller.isStartSettled && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(controller.isStartSettled)
+        let player = try #require(controller.player)
+        let item = try #require(player.currentItem)
+        let video = try #require(controller.playerView)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let host = NSHostingView(rootView: TransitionFixture(controller: controller))
+        window.contentView = host
+        AssistiveClient.acquire()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close(); AssistiveClient.release() }
+
+        func waitForHost(expanded: Bool, line: Int = #line) async throws {
+            for _ in 0..<100 {
+                host.layoutSubtreeIfNeeded()
+                if let surface = controller.inlineHost, surface.window === window,
+                   surface.isLectureFullscreen == expanded, video.superview === surface { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            Issue.record("Line \(line): expected expanded=\(expanded), actual=\(String(describing: controller.inlineHost?.isLectureFullscreen)), attached=\(video.superview === controller.inlineHost), in window=\(controller.inlineHost?.window === window)")
+            throw CocoaError(.coderValueNotFound)
+        }
+        func sendKey(_ key: String, _ code: UInt16) throws {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            let surface = try #require(controller.inlineHost)
+            #expect(surface.events.handle(event) == nil)
+        }
+        try await waitForHost(expanded: false)
+        for paused in [false, true] {
+            if paused { player.pause() }
+            let position = player.currentTime().seconds
+            try sendKey("f", 3)
+            try await waitForHost(expanded: true)
+            window.setContentSize(NSSize(width: paused ? 960 : 1100, height: 660))
+            host.layoutSubtreeIfNeeded()
+            if paused {
+                try await Task.sleep(for: .milliseconds(500))
+                let button = try #require(elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" })
+                #expect(button.accessibilityPerformPress?() == true)
+            } else {
+                try sendKey("\u{1b}", 53)
+            }
+            try await waitForHost(expanded: false)
+            #expect(controller.player === player)
+            #expect(player.currentItem === item)
+            #expect((player.rate == 0) == paused)
+            #expect(player.currentTime().seconds >= position - 0.1)
+            if paused { #expect(abs(player.currentTime().seconds - position) < 0.1) }
+        }
+    }
+
+    private struct TransitionFixture: View {
+        let controller: RecordingPlayerController
+        @State private var expanded = false
+
+        var body: some View {
+            let model = LectureSample.model
+            let video = LectureInlineVideo(player: controller, recordingID: model.recording.id,
+                toggleFullscreen: { _ in expanded.toggle() }, isLectureFullscreen: expanded)
+            if expanded {
+                LectureFullscreen(model: model,
+                    presentation: LecturePlayerPresentation(controller: controller, recordingID: model.recording.id),
+                    progress: RecordingsPresentation.WatchValues(RecordingsWatchProgressModel(), canEdit: true).row(for: model.recording),
+                    inWatchlist: false, canEditWatchlist: true, mark: {}, toggleWatchlist: {}, open: { _ in },
+                    video: video, fillsAvailableSpace: true, exit: { expanded = false })
+            } else {
+                video
+            }
+        }
+    }
+
+    @Test func expandedPlayerLeavesModifiedEscapeToTheWindow() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = LectureInlineHost(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let events = LectureInlineEvents()
+        events.host = host
+        events.isLectureFullscreen = true
+        events.fullscreenToggle = {}
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                     characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                     isARepeat: false, keyCode: 53)!
+        #expect(events.handle(event) != nil)
+    }
+
+    @Test(arguments: [CGFloat(960), CGFloat(1440)]) func fullscreenExitRespondsToWindowMouseEvents(width: CGFloat) async throws {
         let model = LectureSample.model
         let presentation = LecturePlayerPresentation(controller: nil, recordingID: model.recording.id,
             sample: .init(state: .paused, position: 10, duration: 100))
@@ -242,10 +347,14 @@ struct LectureModelTests {
         let root = LectureFullscreen(model: model, presentation: presentation, progress: row,
             inWatchlist: false, canEditWatchlist: true, mark: {}, toggleWatchlist: {}, open: { _ in },
             video: LectureInlineVideo(player: nil, recordingID: model.recording.id, isLectureFullscreen: true),
-            exit: { exits += 1 })
-        let host = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 800),
-                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            fillsAvailableSpace: true, exit: { exits += 1 })
+        let host = NSHostingView(rootView: root.ignoresSafeArea())
+        let window = ConfigurationWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.customTitleBar = true
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.appearance = NSAppearance(named: width == 960 ? .aqua : .darkAqua)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.alphaValue = 0
@@ -254,7 +363,12 @@ struct LectureModelTests {
         defer { window.close(); AssistiveClient.release() }
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(500))
-        let point = NSPoint(x: 80, y: 800 - 28)
+        let button = try #require(elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" })
+        let frame = window.convertFromScreen(try #require(button.accessibilityFrame?()))
+        let zoom = try #require(window.standardWindowButton(.zoomButton))
+        #expect(frame.minX > zoom.convert(zoom.bounds, to: nil).maxX)
+        #expect(frame.maxX < window.frame.width)
+        let point = NSPoint(x: frame.midX, y: frame.midY)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
@@ -494,7 +608,10 @@ extension LectureRoutingTests {
         #expect(hit(overlay, parent: parent, x: 500, top: 726) === overlay)
         // Real idle auto-hide (3 s while "playing"), not a hand-set flag.
         overlay.chrome.poke()
-        try? await Task.sleep(for: .seconds(3.4))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !overlay.chromeHidden && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         #expect(overlay.chromeHidden)
         #expect(hit(overlay, parent: parent, x: 500, top: 726) == nil)
         // Pointer or key activity shows it again, and the hit test follows.
@@ -525,6 +642,7 @@ extension LectureRoutingTests {
                              characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: code)!
         }
         #expect(RecordingPlayerWindow.isFullScreenEscape(key(53), fullScreen: true))
+        #expect(RecordingPlayerWindow.isFullScreenEscape(key(53, flags: .capsLock), fullScreen: true))
         #expect(!RecordingPlayerWindow.isFullScreenEscape(key(53), fullScreen: false))
         #expect(!RecordingPlayerWindow.isFullScreenEscape(key(53, flags: .command), fullScreen: true))
         #expect(!RecordingPlayerWindow.isFullScreenEscape(key(53, .keyUp), fullScreen: true))

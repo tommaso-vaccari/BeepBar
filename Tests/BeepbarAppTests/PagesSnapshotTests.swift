@@ -334,11 +334,16 @@ extension ProbeHostedUI {
             #expect(controller.lastSyncSummary == summary)
             // The first card is the first choice as reloaded (the database orders by detection
             // time, newest first), not the insertion order of `items`.
-            let firstName = try #require(NewsPending.list(conflicts: controller.conflicts, changes: controller.remoteChanges).first).name
+            var firstCard: AnyObject?
+            try await shell.settle {
+                guard scroll.contentView.bounds.minY < 50,
+                      let first = NewsPending.list(conflicts: controller.conflicts, changes: controller.remoteChanges).first else { return false }
+                firstCard = shell.element(containing: first.name)
+                return firstCard != nil
+            }
             #expect(Set(controller.conflicts.map(\.id)) == Set(items.map(\.id)))
-            try await shell.settle { scroll.contentView.bounds.minY < 50 && shell.element(containing: firstName) != nil }
             #expect(scroll.contentView.bounds.minY < 50, "a repeated resolve route returns to the first card")
-            try shell.expectBelowToolbar(try #require(shell.element(containing: firstName)))
+            try shell.expectBelowToolbar(try #require(firstCard))
             let files = try #require(Self.segment("File", in: shell.window))
             #expect(files.accessibilityPerformPress?() == true)
             try await shell.settle { shell.element(containing: "Riepilogo.pdf") != nil }

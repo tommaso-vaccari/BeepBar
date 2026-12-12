@@ -126,7 +126,9 @@ struct ShellSidebar: View {
     /// keys move the selection afterwards, as in the system list this panel replaced.
     @FocusState private var rowsFocused: Bool
     @Namespace private var selectionCursor
+    @State private var unsyncedExpanded = true
     private struct NavigationInputs: Equatable {
+        let expanded: Bool
         let groups: ShellLiveState.GroupInputs
         let query: String
         let recordings: Bool
@@ -137,7 +139,7 @@ struct ShellSidebar: View {
     /// Watchlist (when Recordings is on), Novità, then synced and unsynced courses.
     /// Unsynced destinations request confirmation without leaving the selected page.
     nonisolated static func arrowOrder(showsRecordings: Bool, syncedCourseIDs: [Int64], hasUnsynced: Bool, unsyncedCourseIDs: [Int64] = []) -> [ShellPage] {
-        ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings } + syncedCourseIDs.map(ShellPage.course) + unsyncedCourseIDs.map(ShellPage.course)
+        ShellPage.fixedPages.filter { $0 != .watchlist || showsRecordings } + syncedCourseIDs.map(ShellPage.course) + (hasUnsynced ? unsyncedCourseIDs.map(ShellPage.course) : [])
     }
 
     /// The page an arrow key moves to from `current`, or `nil` at either end (no wrap, as a list)
@@ -157,9 +159,9 @@ struct ShellSidebar: View {
         let groups = ShellLiveState.groups(authentication, query: query)
         // The ⌘-digits follow the unfiltered list, as the Vista menu and the window keys bind
         // them: a search must not relabel Parallel Computing ⌘4 while ⌘4 still opens NAML.
-        let navigation = navigationCache.value(for: .init(groups: ShellLiveState.groupInputs(authentication), query: query, recordings: showsRecordings)) { _ in
+        let navigation = navigationCache.value(for: .init(expanded: unsyncedExpanded, groups: ShellLiveState.groupInputs(authentication), query: query, recordings: showsRecordings)) { _ in
             (ShellShortcutTable.sidebarGlyphs(shown: groups.synced, unfiltered: query.isEmpty ? groups.synced : ShellLiveState.groups(authentication).synced),
-             Self.arrowOrder(showsRecordings: showsRecordings, syncedCourseIDs: groups.synced.map(\.id), hasUnsynced: !groups.unsynced.isEmpty, unsyncedCourseIDs: groups.unsynced.map(\.id)))
+             Self.arrowOrder(showsRecordings: showsRecordings, syncedCourseIDs: groups.synced.map(\.id), hasUnsynced: unsyncedExpanded, unsyncedCourseIDs: unsyncedExpanded ? groups.unsynced.map(\.id) : []))
         }
         let shortcuts = navigation.shortcuts
         let shown = ShellPage.shown(router.page, syncedCourseIDs: Set(authentication.enabledCourseIDs), showsRecordings: showsRecordings, lectureOwner: recordings.manualLessonOwner)
@@ -197,18 +199,30 @@ struct ShellSidebar: View {
                     .modifier(SidebarProbe(name: shown == page ? "selected" : nil))
 #endif
                 }
-                // Listed open, as in the mockup: two or three courses the user can turn on, not a
-                // folded «Non sincronizzati 2» line they have to discover (owner fidelity pass, #337).
                 if !groups.unsynced.isEmpty {
-                    SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
-                    ForEach(groups.unsynced) { course in
-                        // Keep the current page selected until the student confirms this course's sync.
-                        SidebarItem(selected: false, cursor: selectionCursor, action: { open(.course(course.id)) }) {
-                            SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: false)
-                                .equatable()
+                    Button {
+                        unsyncedExpanded.toggle()
+                    } label: {
+                        HStack {
+                            SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
+                            Image(systemName: unsyncedExpanded ? "chevron.down" : "chevron.forward")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .padding(.top, ShellMetrics.sectionHeaderPadding)
+                                .padding(.trailing, ShellMetrics.sectionHeaderPadding)
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(unsyncedExpanded ? tr("Espanso", "Expanded") : tr("Compresso", "Collapsed"))
+                    if unsyncedExpanded {
+                        ForEach(groups.unsynced) { course in
+                            // Keep the current page selected until the student confirms this course's sync.
+                            SidebarItem(selected: false, cursor: selectionCursor, action: { open(.course(course.id)) }) {
+                                SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: false)
+                                    .equatable()
+                            }
+                            .id(ShellPage.course(course.id))
+                            .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
                         }
-                        .id(ShellPage.course(course.id))
-                        .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
                     }
                 }
             }
@@ -234,7 +248,7 @@ struct ShellSidebar: View {
         .accessibilityLabel(tr("Barra laterale", "Sidebar"))
         // Keeps the selected row in view when an arrow key (or ⌘-digit, or the Vista menu) moves
         // it past the visible part of a long course list (Codex review, P2). Minimal scroll.
-        .onChange(of: shown) { _, page in withAnimation(BeepbarStyle.Motion.hover) { proxy.scrollTo(page) } }
+        .onChange(of: shown) { _, page in proxy.scrollTo(page) }
         }
         // `.side` starts 8 pt from the window's top and the rows below its traffic-light strip
         // (`.lights`), so they begin `ShellMetrics.sidebarContentTop` (44 pt) from the window's

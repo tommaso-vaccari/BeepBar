@@ -155,15 +155,18 @@
     {
       "action": "rename Analisi/Lab 1/Esercizi/a.pdf c.pdf",
       "outcome": {
-        "error": "LocalFileActionError.pendingChoice"
+        "path": "Analisi/Lab 1/Esercizi/c.pdf",
+        "result": "done",
+        "tracked": true
       },
       "state": {
         "baselines": [
           {
             "contents": "a",
-            "path": "Analisi/Lab 1/Esercizi/a.pdf",
+            "path": "Analisi/Lab 1/Esercizi/c.pdf",
             "remoteID": "1:150:/:a.pdf",
-            "revision": "hash(a)"
+            "revision": "hash(a)",
+            "userPlacement": "renamed"
           },
           {
             "contents": "b",
@@ -176,7 +179,7 @@
           {
             "incomingStored": true,
             "local": "my a",
-            "path": "Analisi/Lab 1/Esercizi/a.pdf",
+            "path": "Analisi/Lab 1/Esercizi/c.pdf",
             "remote": "a v2",
             "status": "open"
           }
@@ -197,8 +200,8 @@
           "Analisi/": "",
           "Analisi/Lab 1/": "",
           "Analisi/Lab 1/Esercizi/": "",
-          "Analisi/Lab 1/Esercizi/a.pdf": "my a",
-          "Analisi/Lab 1/Esercizi/b.pdf": "b"
+          "Analisi/Lab 1/Esercizi/b.pdf": "b",
+          "Analisi/Lab 1/Esercizi/c.pdf": "my a"
         }
       },
       "step": 6

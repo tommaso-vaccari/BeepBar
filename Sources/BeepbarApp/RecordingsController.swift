@@ -474,6 +474,7 @@ struct RecordingsListing: Equatable {
     /// How many un-ticks were queued per identity in this account's lifetime. A checkpoint
     /// records the count when queued; a retry that finds it changed was overtaken by an un-tick.
     private var untickCounts: [String: Int] = [:]
+    private var pendingBookmarkRemoval: [String: Int] = [:]
     /// The bulk save that holds each course's lock (`watchProgress.pendingCourses`). Only that
     /// save releases it, also when it stops at an identity change that resets nothing (the
     /// WeBeep account changing with no saved Polimi session): without this the whole course
@@ -627,6 +628,8 @@ struct RecordingsListing: Equatable {
     private var signInTask: Task<Void, Never>?
     private var generation = 0
     private var visiblePages = 0
+    private var windowMinimized = false
+    private var browserSessionSaved = false
     private var hasCheckedInitialSession = false
     /// The courses the page last asked for, reloaded after a sign-in.
     private var pageKeys: [RecmanCourseKey] = []
@@ -809,6 +812,7 @@ struct RecordingsListing: Equatable {
         guard !studyLoaded || studyOwner != owner else { return }
         studyLoaded = true
         studyOwner = owner
+        pendingBookmarkRemoval = [:]
         // Course identifiers can be shared by accounts; never carry their UI choices across owners.
         collapsedWatchlistSections.removeAll()
         study = RecordingsStudyState()
@@ -999,7 +1003,7 @@ struct RecordingsListing: Equatable {
     /// writes). Like the store, nothing is written when nothing changes, and never on a tick:
     /// only checkpoints and the checkbox reach here. The lesson stays out of everything keyed by
     /// course (summaries, the menu bar, acknowledgements).
-    private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int) {
+    private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int, autoRemove: Bool = false) {
         let identity = RecordingsStudyState.identity(recording)
         let isTick = event.isTick
         defer { if isTick { watchProgress.setPending(false, for: identity) } }
@@ -1012,8 +1016,10 @@ struct RecordingsListing: Equatable {
         case .manual(let done): new = RecordingWatchProgress.setManual(lesson.progress, done: done)
         case .restoreManual(let prior): new = RecordingWatchProgress.restoreManual(lesson.progress, prior: prior)
         }
-        guard let new else { return }
-        lesson.progress = new
+        let remove = autoRemove && lesson.courseID != nil && lesson.isWatchlisted
+        guard new != nil || remove else { return }
+        if let new { lesson.progress = new }
+        if remove { lesson.isWatchlisted = false }
         var updated = manualLessons
         updated.replace(lesson)
         guard saveManualLessons(updated, owner: owner) else {
@@ -1049,6 +1055,7 @@ struct RecordingsListing: Equatable {
 
     /// Changes membership without deleting a linked lesson or its progress.
     func toggleWatchlist(_ recording: RecmanRecording, courseName: String) {
+        pendingBookmarkRemoval[RecordingsStudyState.identity(recording)] = nil
         if ManualWebexLesson.isManual(recording) {
             loadStudy()
             guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(),
@@ -1076,6 +1083,7 @@ struct RecordingsListing: Equatable {
     /// it was asked to be.
     @discardableResult
     func setWatchlisted(_ bookmark: RecordingsStudyState.Bookmark, _ on: Bool) -> Bool {
+        pendingBookmarkRemoval[bookmark.id] = nil
         let recording = bookmark.recording
         if ManualWebexLesson.isManual(recording) {
             loadStudy()
@@ -1220,6 +1228,7 @@ struct RecordingsListing: Equatable {
         guard generation == self.generation else { return }
         if visiblePages > 0 {
             enqueue(pageKeys, selected: selectedKey, force: true)
+            releaseMinimizedBrowserIfIdle()
         } else {
             closeBrowser()
         }
@@ -1354,6 +1363,7 @@ struct RecordingsListing: Equatable {
     /// (`suspend` stops only requests and the browser, and the stream needs neither; a Play or a
     /// recovery still finding its stream finishes first).
     func windowClosed() {
+        windowMinimized = false
         visiblePages = 0
         leaveOpenCourse()
         suspend()
@@ -1859,6 +1869,7 @@ struct RecordingsListing: Equatable {
         sessions = [:]
         unsavedCheckpoints = [:]
         untickCounts = [:]
+        pendingBookmarkRemoval = [:]
         bulkTokens = [:]
         progressChain = nil
         watchSummaryOwner = nil
@@ -2149,6 +2160,8 @@ struct RecordingsListing: Equatable {
             let saved = await savedSession()
             guard generation == self.generation else { return }
             await browser.open(cookies: saved.cookies)
+            guard generation == self.generation else { return }
+            browserSessionSaved = saved.candidateSerial == nil && !saved.fileCookies.isEmpty
             // Taken by this opening, whatever the entry's outcome (#234), unless only quiet
             // lookups (`.learn`) opened it: they never save the session, so the candidate stays
             // for the next real opening.
@@ -2274,6 +2287,7 @@ struct RecordingsListing: Equatable {
         if succeeded, saves { await saveSession(generation) }
         guard generation == self.generation else { return }
         worker = nil
+        releaseMinimizedBrowserIfIdle()
         // A recovery, a Play (from the menu bar, or from a window closed meanwhile) or a sync
         // refresh ran while no Recordings page was on screen: the browser it needed has no
         // reason to stay open (a stream doesn't use it).
@@ -2960,9 +2974,19 @@ struct RecordingsListing: Equatable {
         guard let recording = nowPlaying[id], resumeOwner() != nil,
               let fraction = RecordingWatchProgress.fraction(position: position, playerDuration: duration, archiveMinutes: recording.minutes) else { return }
         var session = sessions[id] ?? newSession(for: recording, start: nil)
+        let crossed = Self.crossedWatchlistThreshold(from: session.progress.maxFraction, to: fraction)
         session.progress.observe(fraction)
         sessions[id] = session
         publishLive(of: recording)
+        if crossed, LectureWatchlistPolicy.contains(recording, study: study, manual: manualLessons), let owner = resumeOwner() {
+            enqueueProgress(.checkpoint(session: session.progress, closes: false), for: recording, owner: owner,
+                            serial: session.serial, untickEpoch: untickCounts[session.identity, default: 0], autoRemove: true)
+        }
+    }
+
+    static func crossedWatchlistThreshold(from previous: Double?, to current: Double) -> Bool {
+        guard let previous, previous.isFinite, current.isFinite else { return false }
+        return previous < 0.98 && current >= 0.98
     }
 
     private func newSession(for recording: RecmanRecording, start: Double?) -> LiveWatchSession {
@@ -2985,7 +3009,9 @@ struct RecordingsListing: Equatable {
     /// event goes on the write chain, after any checkpoint whose save failed earlier.
     private func recordWatchCheckpoint(_ checkpoint: RecordingCheckpoint, of recording: RecmanRecording, owner: Int) {
         var session = sessions[checkpoint.id] ?? newSession(for: recording, start: nil)
+        var crossed = false
         if let fraction = RecordingWatchProgress.fraction(position: checkpoint.position, playerDuration: checkpoint.duration, archiveMinutes: recording.minutes) {
+            crossed = Self.crossedWatchlistThreshold(from: session.progress.maxFraction, to: fraction)
             session.progress.observe(fraction)
         }
         learnManualLength(of: recording, seconds: checkpoint.duration)
@@ -2996,7 +3022,7 @@ struct RecordingsListing: Equatable {
         unsavedCheckpoints[session.serial] = nil
         retryUnsavedCheckpoints()
         enqueueProgress(.checkpoint(session: session.progress, closes: closes), for: recording, owner: owner, serial: session.serial,
-                        untickEpoch: untickCounts[session.identity, default: 0])
+                        untickEpoch: untickCounts[session.identity, default: 0], autoRemove: crossed)
     }
 
     /// Re-queues every failed checkpoint, oldest session first. One overtaken by an un-tick of
@@ -3033,6 +3059,7 @@ struct RecordingsListing: Equatable {
         if !done {
             sessions[recording.id]?.progress.resetCrossing()
             untickCounts[identity, default: 0] += 1
+            pendingBookmarkRemoval[identity] = nil
         }
         watchProgress.setPending(true, for: identity)
         enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0])
@@ -3129,7 +3156,9 @@ struct RecordingsListing: Equatable {
         if !done {
             for recording in recordings + linked {
                 sessions[recording.id]?.progress.resetCrossing()
-                untickCounts[RecordingsStudyState.identity(recording), default: 0] += 1
+                let identity = RecordingsStudyState.identity(recording)
+                untickCounts[identity, default: 0] += 1
+                pendingBookmarkRemoval[identity] = nil
             }
         }
         watchProgress.setPending(true, for: identities, course: key)
@@ -3265,10 +3294,13 @@ struct RecordingsListing: Equatable {
     /// The history actor is captured now, not when the write runs: a write queued before a reset
     /// must reach the old (invalidated) actor and be refused, never the next namespace. The
     /// owner travels with the event too and is checked again at commit (`isCurrentIdentity`).
-    private func enqueueProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, owner: Int, serial: Int?, untickEpoch: Int) {
+    private func enqueueProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, owner: Int, serial: Int?, untickEpoch: Int, autoRemove: Bool = false) {
         guard let key = Self.courseKey(of: recording) else {
-            if ManualWebexLesson.isManual(recording) { applyManualProgress(event, to: recording, owner: owner) }
+            if ManualWebexLesson.isManual(recording) { applyManualProgress(event, to: recording, owner: owner, autoRemove: autoRemove) }
             return
+        }
+        if autoRemove, let serial, study.contains(recording) {
+            pendingBookmarkRemoval[RecordingsStudyState.identity(recording)] = serial
         }
         let history = seenHistory
         let reset = historyResetTask
@@ -3317,7 +3349,10 @@ struct RecordingsListing: Equatable {
                 unsavedCheckpoints[serial] = UnsavedCheckpoint(recording: recording, owner: owner, event: event, untickEpoch: untickEpoch)
                 // Keep the most recent sessions only (serials grow with time).
                 while unsavedCheckpoints.count > Self.maxUnsavedCheckpoints, let oldest = unsavedCheckpoints.keys.min() {
-                    unsavedCheckpoints[oldest] = nil
+                    if let evicted = unsavedCheckpoints.removeValue(forKey: oldest) {
+                        let identity = RecordingsStudyState.identity(evicted.recording)
+                        if pendingBookmarkRemoval[identity] == oldest { pendingBookmarkRemoval[identity] = nil }
+                    }
                 }
                 log.error("Couldn't save watch progress; retried at the next checkpoint")
             }
@@ -3329,6 +3364,12 @@ struct RecordingsListing: Equatable {
         // the screen.
         guard isCurrentIdentity(history, owner: owner) else { return nil }
         if isManual { watchProgress.setPending(false, for: identity) }
+        if let serial, pendingBookmarkRemoval[identity] == serial, let progress = result.entry, progress.furthest >= 0.98 {
+            pendingBookmarkRemoval[identity] = nil
+            if untickCounts[identity, default: 0] == untickEpoch, let bookmark = study.bookmarks.first(where: { $0.id == identity }) {
+                _ = setWatchlisted(bookmark, false)
+            }
+        }
         // An ended session's position now lives in the entry (or never will, if the save failed
         // and is waiting for a retry): the live value goes unless the lecture is playing again.
         if case .checkpoint(_, true) = event, sessions[recording.id] == nil { watchProgress.setLive(nil, for: identity) }
@@ -3633,6 +3674,7 @@ struct RecordingsListing: Equatable {
         guard let scheduled = scheduledRecovery else { return }
         scheduled.task.cancel()
         scheduledRecovery = nil
+        releaseMinimizedBrowserIfIdle()
         // The "reopening" notice was for this wait.
         player?.clearProblem(Self.reopeningMessage)
     }
@@ -4164,7 +4206,19 @@ struct RecordingsListing: Equatable {
         return browser
     }
 
+    func setWindowMinimized(_ minimized: Bool) {
+        windowMinimized = minimized
+        releaseMinimizedBrowserIfIdle()
+    }
+
+    private func releaseMinimizedBrowserIfIdle() {
+        guard windowMinimized, browserSessionSaved, worker == nil, queue.isEmpty,
+              signInTask == nil, access == .ready, !hasPlayOrRecovery else { return }
+        closeBrowser()
+    }
+
     private func closeBrowser() {
+        browserSessionSaved = false
         browser?.close()
         browser = nil
         sessionLoad = nil
@@ -4373,6 +4427,7 @@ struct RecordingsListing: Equatable {
     /// guarantee that doesn't depend on either, so no test can fail without it yet.
     private func saveSession(_ generation: Int) async {
         guard let browser else { return }
+        browserSessionSaved = false
         let epoch = vault.epoch
         let cookies = await browser.cookies()
         // The feature may have been turned off, or the page closed, while WebKit answered.
@@ -4392,6 +4447,7 @@ struct RecordingsListing: Equatable {
         let keepFileEmail = !emailLoaded && !emailEditedByUser
         switch await vault.save(cookies, ownerUserID: owner, email: confirmedEmail?.value, keepingFileEmail: keepFileEmail, epoch: epoch, now: now()).value {
         case .saved:
+            browserSessionSaved = generation == self.generation && vault.epoch == epoch && cookies.contains { RecmanSessionCodec.keeps($0, now: now()) }
             retireCandidate(afterSavingFor: owner, epoch: epoch)
             scheduleSessionExpiration()
             // The epoch alone proves the file now holds the current identity's session, so the
@@ -4406,6 +4462,7 @@ struct RecordingsListing: Equatable {
             // The cycle's cached read now describes an older file.
             sessionLoad = nil
         case .unchanged:
+            browserSessionSaved = generation == self.generation && vault.epoch == epoch && cookies.contains { RecmanSessionCodec.keeps($0, now: now()) }
             publishSessionExpiration()
             retireCandidate(afterSavingFor: owner, epoch: epoch)
             if vault.epoch == epoch, defaults.bool(forKey: Self.sessionDiscardedKey) {

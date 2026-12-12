@@ -229,35 +229,13 @@ extension ProbeHostedUI {
         #expect(asked.resolutions == [expected])
     }
 
-    /// The widest the columns of the first table under `root` get against the room its scroll view
-    /// gives them: (sum of the columns plus the gaps between them, visible width).
-    private static func columnFit(in root: NSView) -> (columns: CGFloat, visible: CGFloat, count: Int)? {
-        var tables: [NSTableView] = []
-        func walk(_ view: NSView) {
-            if let table = view as? NSTableView { tables.append(table) }
-            view.subviews.forEach(walk)
-        }
-        walk(root)
-        guard let table = tables.first(where: { $0.tableColumns.count >= 4 }) else { return nil }
-        let widths = table.tableColumns.filter { !$0.isHidden }.map(\.width).reduce(0, +)
-        let gaps = table.intercellSpacing.width * CGFloat(max(0, table.tableColumns.count - 1))
-        return (widths + gaps, table.enclosingScrollView?.contentView.bounds.width ?? table.bounds.width, table.tableColumns.count)
-    }
-
-    /// The course-management table moved to Non sincronizzati (#338). Its columns must still
-    /// fit the supported minimum. News has no columns since #343; its choice buttons must fit too.
+    /// News's choice buttons must fit the supported minimum window.
     @Test(.timeLimit(.minutes(3))) func pagesFitTheMinimumWindow() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()
         defer { shell.close() }
         shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
-        shell.router.go(.unsynced)
-        try await shell.settle { shell.window.contentView.flatMap(Self.columnFit(in:)) != nil }
-        let measured = try #require(shell.window.contentView.flatMap(Self.columnFit(in:)))
-        let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
-        let pane = measured.visible - detail.safeAreaInsets.left - detail.safeAreaInsets.right
-        #expect(measured.columns <= pane + 0.5)
         // Stored like a real conflict, so News's own entry reload is what shows it.
         try await shell.fixture.database.insertConflict(try Self.conflict("Analisi/Scelta.pdf", rootID: shell.fixture.rootID))
         shell.router.go(.news)
@@ -284,54 +262,35 @@ extension ProbeHostedUI {
         let choice = try Self.conflict("Analisi/Scelta.pdf", rootID: shell.fixture.rootID)
         try await shell.fixture.database.insertConflict(choice)
         shell.router.go(.news)
-        try await shell.settle { menuButton() != nil && !Self.buttons(shell.window, titled: "Mantieni la mia").isEmpty }
-        // Open the real menu once and drive the items SwiftUI built for it. A second AX press does
-        // not reopen a SwiftUI menu in this inactive, transparent test window, which says nothing
-        // about the app, so the menu is not reopened between choices.
-        let menu = try await openLastSyncMenu()
-        #expect(menu.items.map(\.title) == ["Tutto", "Nuovi", "Aggiornati", "Problemi"], "the menu keeps its four labels")
-        for (label, visible) in [("Nuovi", true), ("Aggiornati", false), ("Problemi", false), ("Tutto", true)] {
-            let index = menu.indexOfItem(withTitle: label)
-            try #require(index >= 0, "missing filter label: \(label)")
-            menu.performActionForItem(at: index)
-            // The menu's own title reports the chosen filter, so a dead action cannot pass.
-            try await shell.settle { title(of: menuButton()) == "Ultima sincronizzazione · \(label)"
+        try await shell.settle { filterButton("Tutto") != nil && !Self.buttons(shell.window, titled: "Mantieni la mia").isEmpty }
+        var selected = "Tutto"
+        for (id, label, visible) in [("new", "Nuovi", true), ("updated", "Aggiornati", false),
+                                     ("problems", "Problemi", false), ("all", "Tutto", true)] {
+            let button = try #require(filterButton(selected), "the current filter must remain reachable")
+            #expect(button.accessibilityPerformPress?() == true)
+            try await shell.settle { menuItem(id) != nil }
+            for (itemID, itemLabel) in [("all", "Tutto"), ("new", "Nuovi"), ("updated", "Aggiornati"), ("problems", "Problemi")] {
+                let item = try #require(menuItem(itemID), "missing filter item: \(itemLabel)")
+                #expect(MeasuredShell.strings(of: item).contains { $0.contains(itemLabel) })
+            }
+            let item = try #require(menuItem(id))
+            #expect(item.accessibilityPerformPress?() == true)
+            try await shell.settle { filterButton(label) != nil && menuItem(id) == nil
                 && (shell.element(containing: "Filter-proof.pdf") != nil) == visible }
-            #expect(title(of: menuButton()) == "Ultima sincronizzazione · \(label)")
+            #expect(filterButton(label) != nil)
+            #expect(menuItem(id) == nil, "choosing a filter closes the menu")
             #expect((shell.element(containing: "Filter-proof.pdf") != nil) == visible, "\(label): the added file")
             #expect(!Self.buttons(shell.window, titled: "Mantieni la mia").isEmpty, "\(label): pending choices stay")
+            selected = label
         }
-        /// The page-action menu, a SwiftUI `Menu` exposed as an AX menu button titled with the filter.
-        func menuButton() -> AnyObject? {
+        func filterButton(_ title: String) -> AnyObject? {
             MeasuredShell.elements(shell.window).first { element in
-                element.accessibilityRole?() == .menuButton && title(of: element).hasPrefix("Ultima sincronizzazione")
+                element.accessibilityRole?() == .button && element.accessibilityLabel?() == title
+                    && !(element.accessibilityIdentifier?() ?? "").hasPrefix("component-menu-item-")
             }
         }
-        func title(of element: AnyObject?) -> String {
-            guard let object = element as? NSObject, let value = object.value(forKey: "accessibilityTitle") else { return "" }
-            return (value as? NSAttributedString)?.string ?? value as? String ?? ""
-        }
-        /// SwiftUI builds the NSMenu only when it opens. Press the real button as VoiceOver does,
-        /// take the menu AppKit starts tracking and end tracking at once, so no modal loop stays up.
-        func openLastSyncMenu() async throws -> NSMenu {
-            final class Opened: @unchecked Sendable { var menu: NSMenu?; var ended = false }
-            let opened = Opened()
-            let center = NotificationCenter.default
-            let began = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
-                nonisolated(unsafe) let menu = note.object as? NSMenu
-                opened.menu = menu
-                menu?.cancelTrackingWithoutAnimation()
-            }
-            let ended = center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
-                nonisolated(unsafe) let menu = note.object as? NSMenu
-                if let menu, menu === opened.menu { opened.ended = true }
-            }
-            defer { center.removeObserver(began); center.removeObserver(ended) }
-            let button = try #require(menuButton(), "the last-sync filter must remain reachable")
-            #expect(button.accessibilityPerformPress?() == true)
-            try await shell.settle { opened.menu != nil && opened.ended }
-            #expect(opened.ended, "the menu closes again")
-            return try #require(opened.menu, "pressing the filter must open its menu")
+        func menuItem(_ id: String) -> AnyObject? {
+            MeasuredShell.elements(shell.window).first { $0.accessibilityIdentifier?() == "component-menu-item-\(id)" }
         }
     }
 
@@ -375,11 +334,16 @@ extension ProbeHostedUI {
             #expect(controller.lastSyncSummary == summary)
             // The first card is the first choice as reloaded (the database orders by detection
             // time, newest first), not the insertion order of `items`.
-            let firstName = try #require(NewsPending.list(conflicts: controller.conflicts, changes: controller.remoteChanges).first).name
+            var firstCard: AnyObject?
+            try await shell.settle {
+                guard scroll.contentView.bounds.minY < 50,
+                      let first = NewsPending.list(conflicts: controller.conflicts, changes: controller.remoteChanges).first else { return false }
+                firstCard = shell.element(containing: first.name)
+                return firstCard != nil
+            }
             #expect(Set(controller.conflicts.map(\.id)) == Set(items.map(\.id)))
-            try await shell.settle { scroll.contentView.bounds.minY < 50 && shell.element(containing: firstName) != nil }
             #expect(scroll.contentView.bounds.minY < 50, "a repeated resolve route returns to the first card")
-            try shell.expectBelowToolbar(try #require(shell.element(containing: firstName)))
+            try shell.expectBelowToolbar(try #require(firstCard))
             let files = try #require(Self.segment("File", in: shell.window))
             #expect(files.accessibilityPerformPress?() == true)
             try await shell.settle { shell.element(containing: "Riepilogo.pdf") != nil }

@@ -51,7 +51,7 @@ extension MenuBarIconState {
         switch self {
         case .idle: tr("BeepBar · tutto aggiornato", "BeepBar · up to date")
         case .syncing(let p):
-            if let p { tr("BeepBar · sincronizzazione in corso, \(Int(p * 100))%", "BeepBar · syncing, \(Int(p * 100))%") }
+            if let p { tr("BeepBar · sincronizzazione in corso, \(Int((p * 100).rounded()))%", "BeepBar · syncing, \(Int((p * 100).rounded()))%") }
             else { tr("BeepBar · controllo le novità", "BeepBar · checking for updates") }
         case .cancelling: tr("BeepBar · interrompo la sincronizzazione", "BeepBar · stopping the sync")
         case .needsYou: tr("BeepBar · serve una tua scelta", "BeepBar · needs your attention")
@@ -112,6 +112,8 @@ struct MenuPanelCourseInput: Equatable, Sendable {
     /// What «Riprendi» plays: set only when `recordingMenuLines` would make the line clickable
     /// (a known account and a next lecture that passes `validatedNext`).
     var playTarget: RecordingMenuTarget?
+    var canMarkAttended = true
+    var archiveUnknown = false
     /// The next lecture's title, for the CTA (`RecordingsPresentation.title`).
     var nextTitle: String?
     var nextMinutes: Int?
@@ -189,6 +191,7 @@ struct MenuPanelCard: Equatable, Sendable, Identifiable {
         case signIn(title: String)
         /// «Tutte le N lezioni fatte» (grid «Tutte fatte»).
         case done(String)
+        case course(String)
         /// «Mostra i N file nuovi».
         case files(String)
         /// «Niente di nuovo», muted.
@@ -363,6 +366,7 @@ enum MenuPanelModel {
             return files > 0 ? tr(italianCount(files, "file nuovo", "file nuovi"), englishCount(files, "new file", "new files")) : tr("Nessuna novità", "No new files")
         }
         let remaining = known.reduce(0) { $0 + max(0, $1.total - $1.done) }
+        if remaining == 0 && courses.contains(where: \.archiveUnknown) { return "" }
         if state == .caughtup || remaining == 0 { return tr("Tutto fatto", "All done") }
         let minutes = known.reduce(0) { $0 + $1.remainingMinutes }
         let count = tr("\(remaining) da guardare", "\(remaining) to watch")
@@ -396,7 +400,9 @@ enum MenuPanelModel {
         let fresh = min(summary.newCount ?? 0, remaining)
         let lessons = lessons(for: summary, nextPercent: course.nextWatchedPercent)
         let meta: String
-        if remaining == 0 {
+        if remaining == 0 && course.archiveUnknown {
+            meta = tr("Lezioni aggiunte: \(done)/\(summary.total)", "Linked lessons: \(done)/\(summary.total)")
+        } else if remaining == 0 {
             meta = tr("\(summary.total) lezioni, tutte fatte", englishCount(summary.total, "lesson, all done", "lessons, all done"))
         } else {
             let count = tr("\(remaining) da guardare", "\(remaining) to watch")
@@ -411,8 +417,12 @@ enum MenuPanelModel {
         }
 
         let action: MenuPanelCard.Action
-        if remaining == 0 {
+        if remaining == 0 && course.archiveUnknown {
+            action = .course(tr("Apri lezioni", "Open lessons"))
+        } else if remaining == 0 {
             action = .done(grid ? tr("Tutte fatte", "All done") : tr("Tutte le \(summary.total) lezioni fatte", "All \(summary.total) lessons done"))
+        } else if !course.canMarkAttended && course.playTarget == nil {
+            action = .course(tr("Apri lezioni", "Open lessons"))
         } else if inputs.state == .polimi {
             action = .signIn(title: grid ? tr("Accedi", "Sign in") : tr("Accedi con Polimi per riprodurre", "Sign in with Polimi to play"))
         } else {
@@ -426,7 +436,7 @@ enum MenuPanelModel {
         // The last mark makes remaining zero; it must still be reversible (#347).
         if inputs.undoCourseID == course.id {
             mark = .undo(label: tr("Annulla l'ultima lezione segnata come fatta", "Undo the last lesson marked as done"), action: .undoAttended(courseID: course.id))
-        } else if remaining > 0, let key = course.key {
+        } else if remaining > 0, course.canMarkAttended, let key = course.key {
             mark = .mark(label: tr("Seguita in aula: segna l'ultima lezione come fatta", "Attended in class: mark the latest lesson as done"),
                          action: .markAttended(courseID: course.id, key: key))
         }
@@ -434,7 +444,7 @@ enum MenuPanelModel {
             id: course.id, abbreviation: course.abbreviation, name: course.name,
                 title: cardTitle(name: course.name, abbreviation: course.abbreviation), hueIndex: course.hueIndex, meta: meta,
             newLessons: grid ? 0 : fresh, files: grid ? 0 : files, cornerCount: grid ? fresh + files : 0,
-            progress: progress, status: grid ? nil : (inputs.progressStyle == .hidden ? nil : lessons.status),
+            progress: progress, status: grid || course.archiveUnknown ? nil : (inputs.progressStyle == .hidden ? nil : lessons.status),
             progressLabel: progressLabel, action: action, mark: mark, openLabel: openLabel, filesLabel: filesLabel)
     }
 

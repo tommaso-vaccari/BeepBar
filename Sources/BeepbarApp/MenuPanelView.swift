@@ -276,6 +276,8 @@ struct MenuPanelCardView: View {
                     .help(tr("Accedi con Polimi per riprodurre", "Sign in with Polimi to play"))
             case .done(let text):
                 ComponentDoneSummary(title: text).frame(maxWidth: .infinity, alignment: .leading)
+            case .course(let title):
+                ComponentButton(title: title, systemImage: "book") { dispatch(.openCourse(card.id)) }
             case .files(let title):
                 ComponentFilesAction(title: title) { dispatch(.openCourseFiles(card.id)) }
             case .nothing(let text):

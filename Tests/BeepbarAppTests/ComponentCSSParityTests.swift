@@ -815,6 +815,7 @@ extension ComponentCSSParityTests {
 }
 
 /// Review regressions exercise real SwiftUI composition and actions with synthetic data only.
+extension ProbeHostedUI {
 @MainActor @Suite(.serialized) struct CourseMaterialsPresentationTests {
     #if DEBUG
     /// Use the real shell, CourseScreen HSplitView, materials slot and both overlay scopes.
@@ -844,11 +845,18 @@ extension ComponentCSSParityTests {
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(150))
                 let panel = try await element("materials-quicklook", host: host, window: window)
-                let frame = try #require(panel.accessibilityFrame?())
                 // The overlay host covers the detail column: the window minus the sidebar column.
                 // Centring on the whole window (or clipping to Materials) fails these checks.
                 var page = host.convertToScreenBounds()
                 page.origin.x += ShellMetrics.columnWidth; page.size.width -= ShellMetrics.columnWidth
+                for _ in 0..<100 {
+                    let frame = try #require(panel.accessibilityFrame?())
+                    if abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1 &&
+                        abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1 &&
+                        abs(frame.midX - page.midX) < 1 && abs(frame.midY - page.midY) < 1 { break }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let frame = try #require(panel.accessibilityFrame?())
                 #expect(abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1)
                 #expect(abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1)
                 #expect(abs(frame.midX - page.midX) < 1)
@@ -887,10 +895,19 @@ extension ComponentCSSParityTests {
                 let menu = try await element("materials-context", host: host, window: window)
                 let row = try await element("materials-file-l22", host: host, window: window)
                 let rename = try await element("component-menu-item-rename", host: host, window: window)
+                for _ in 0..<100 {
+                    let rowFrame = try #require(row.accessibilityFrame?())
+                    let renameFrame = try #require(rename.accessibilityFrame?())
+                    if abs(renameFrame.midY - rowFrame.midY) < 2 { break }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
                 let menuFrame = try #require(menu.accessibilityFrame?())
                 let rowFrame = try #require(row.accessibilityFrame?())
                 let renameFrame = try #require(rename.accessibilityFrame?())
-                #expect(abs(renameFrame.midY - rowFrame.midY) < 2)
+                let page = host.convertToScreenBounds()
+                let expectedY = min(max(rowFrame.midY, page.minY + renameFrame.midY - menuFrame.minY),
+                                    page.maxY - (menuFrame.maxY - renameFrame.midY))
+                #expect(abs(renameFrame.midY - expectedY) < 2, "page \(page) menu \(menuFrame), row \(rowFrame), rename \(renameFrame)")
                 #expect(menuFrame.intersects(rowFrame))
                 #expect(host.convertToScreenBounds().contains(menuFrame))
                 for destination in ["Esercitazioni", "Problem set", "Esami", "I tuoi file"] {
@@ -936,23 +953,25 @@ extension ComponentCSSParityTests {
         #expect(undo.isAccessibilityEnabled?() == false)
     }
 
-    /// Filename truncation pays for the whole badge, including at the narrow harness width.
+    /// The filename keeps up to 96 pt at narrow widths; otherwise the badge gets its full width.
     /// Measure the actual Pill's intrinsic size; hosted static Text is not exposed by AX.
     @Test func badgesPreserveName() {
-        #expect(ComponentMaterialsNameLayout.nameWidth(available: 140, badge: 100, gap: 10) == 30)
+        #expect(ComponentMaterialsNameLayout.nameWidth(available: 140, badge: 100, gap: 10) == 96)
         #expect(ComponentMaterialsNameLayout.nameWidth(available: 300, badge: 100, gap: 10) == 190)
         #expect(ComponentMaterialsNameLayout.nameWidth(available: 200, badge: 0, gap: 10) == 200)
-        #expect(ComponentMaterialsNameLayout.nameWidth(available: 60, badge: 100, gap: 10) == 0)
+        #expect(ComponentMaterialsNameLayout.nameWidth(available: 60, badge: 100, gap: 10) == 60)
         for label in [tr("Modificato da te", "Edited by you"), "Edited by you", tr("Nuovo", "New")] {
-            let pill = Pill(text: label)
-            #expect(!pill.compressible)
+            let pill = Pill(text: label, compressible: true)
             let badge = NSHostingView(rootView: pill).fittingSize.width
             let available = 420 - ComponentMaterialsMetrics.fileIndent - ComponentMetrics.file.width
                 - ComponentMetrics.row.horizontal - 3 * ComponentMetrics.row.gap
                 - ComponentMaterialsMetrics.dateWidth - ComponentMaterialsMetrics.sizeWidth
             let name = ComponentMaterialsNameLayout.nameWidth(available: available, badge: badge, gap: ComponentMetrics.row.gap)
             #expect(name > 0)
-            #expect(abs(name + ComponentMetrics.row.gap + badge - available) < 1)
+            #expect(name >= min(96, available))
+            if available - badge - ComponentMetrics.row.gap >= 96 {
+                #expect(abs(name + ComponentMetrics.row.gap + badge - available) < 1)
+            }
         }
     }
 
@@ -1023,32 +1042,24 @@ extension ComponentCSSParityTests {
         let rowHost = NSHostingView(rootView: ComponentMaterialsRow(title: "A.pdf", selected: true, preview: {},
             menuItems: [.init(id: "materials-row-open", title: tr("Apri", "Open"), action: { chosen += 1 })]) {
                 Text("A.pdf")
-            }.frame(width: 420))
-        let rowWindow = componentTestWindow(host: rowHost, size: NSSize(width: 420, height: 40))
+            }.frame(width: 420).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .modifier(DropdownHost()))
+        let rowWindow = componentTestWindow(host: rowHost, size: NSSize(width: 420, height: 240))
         defer { rowWindow.close() }
         let more = try await labelled(tr("Altre azioni", "More actions"), host: rowHost, window: rowWindow)
         #expect(more.accessibilityPerformPress?() == true)
-        var popup: NSWindow?
-        for _ in 0..<50 {
-            popup = NSApplication.shared.windows.first { candidate in
-                candidate !== rowWindow && candidate !== window && candidate.isVisible && componentAccessibilityElements(candidate).contains {
-                    $0.accessibilityIdentifier?() == "component-menu-item-materials-row-open"
-                }
-            }
-            if popup != nil { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let popover = try #require(popup)
-        let item = try #require(componentAccessibilityElements(popover).first {
-            $0.accessibilityIdentifier?() == "component-menu-item-materials-row-open"
-        })
+        let item = try await element("component-menu-item-materials-row-open", host: rowHost, window: rowWindow)
         #expect(item.accessibilityPerformPress?() == true)
-        for _ in 0..<50 {
-            if !popover.isVisible { break }
+        for _ in 0..<100 {
+            if !componentAccessibilityElements(rowWindow).contains(where: {
+                $0.accessibilityIdentifier?() == "component-menu-item-materials-row-open"
+            }) { break }
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(chosen == 1)
-        #expect(!popover.isVisible)
+        #expect(!componentAccessibilityElements(rowWindow).contains {
+            $0.accessibilityIdentifier?() == "component-menu-item-materials-row-open"
+        })
     }
 
     /// Previous/next, Finder and Open use their supplied callbacks; the two mutations remain
@@ -1128,6 +1139,7 @@ extension ComponentCSSParityTests {
 
     private struct MissingElement: Error {}
 }
+}
 
 private extension NSView {
     /// AX frames use screen coordinates, while the hosting view's bounds are local.
@@ -1139,6 +1151,7 @@ private extension NSView {
 
 // The menu bar panel's measures (wave 4, issue #347): every `PanelMetrics` value read back from
 // app.css, so a change to either side fails. Mutation: change any `PanelMetrics` number.
+
 extension ComponentCSSParityTests {
     @Test func panelDimensionsFollowCSS() throws {
         let checks: [(String, String, CGFloat, Int)] = [

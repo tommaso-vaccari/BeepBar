@@ -668,6 +668,21 @@ final class StatusItemController: NSObject {
     }
 
     /// `nonisolated`, hop only: see `windowWillClose`.
+    nonisolated func windowDidMiniaturize(_ notification: Notification) {
+        updateMiniaturization()
+    }
+
+    nonisolated func windowDidDeminiaturize(_ notification: Notification) {
+        updateMiniaturization()
+    }
+
+    nonisolated private func updateMiniaturization() {
+        Task { @MainActor [weak self] in
+            guard let self, let window = self.window else { return }
+            authentication?.recordingsIfCreated?.setWindowMinimized(window.isMiniaturized)
+        }
+    }
+
     nonisolated func windowDidBecomeKey(_ notification: Notification) {
         Task { @MainActor [weak self] in
             guard let self, let appearanceTrace else { return }

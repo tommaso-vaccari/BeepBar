@@ -73,7 +73,7 @@ import BeepbarCore
         #expect(!model.footer.contains(tr("sincronizzati alle", "synced at")))
         let date = Date(timeIntervalSince1970: 3600)
         model.syncedAt = date
-        let formatter = DateFormatter(); formatter.dateFormat = "HH:mm"
+        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_GB_POSIX"); formatter.dateFormat = "H:mm"
         #expect(model.footer.contains(formatter.string(from: date)))
         let footer = model.footer
         model.filter = .new

@@ -45,6 +45,10 @@ struct CourseLessonRow: View {
     @FocusState private var focused: Control?
     private enum Control: Hashable { case done, play, watchlist }
 
+    nonisolated static func bookmarkVisible(isInWatchlist: Bool, showsActions: Bool) -> Bool {
+        isInWatchlist || showsActions
+    }
+
     var body: some View {
         let showsActions = LessonRow.actionsVisible(hovering: hovering, selected: isSelected, focusWithin: focused != nil)
         HStack(spacing: ComponentMetrics.row.gap) {
@@ -79,8 +83,8 @@ struct CourseLessonRow: View {
                            label: LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist),
                            isOn: model.isInWatchlist, action: toggleWatchlist)
                     .focused($focused, equals: .watchlist)
-                    .opacity(showsActions ? 1 : 0)
-                    .allowsHitTesting(showsActions)
+                    .opacity(Self.bookmarkVisible(isInWatchlist: model.isInWatchlist, showsActions: showsActions) ? 1 : 0)
+                    .allowsHitTesting(Self.bookmarkVisible(isInWatchlist: model.isInWatchlist, showsActions: showsActions))
             }
         }
         .padding(.horizontal, ComponentMetrics.row.horizontal)

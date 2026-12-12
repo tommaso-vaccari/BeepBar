@@ -213,21 +213,15 @@ import BeepbarCore
         #expect(HomeTarget.course(7).route == .page(.course(7)))
     }
 
-    /// The «Nuovi materiali» pane's link target (#374) is Novità on its «File» tab whether or not
-    /// there are new files and whatever courses exist. This pins the model's `filesLinkTarget`
-    /// only; that `HomeScreen` opens it (and not a course card) is not covered here. Red if the
-    /// model's target depends on the files again or becomes `.course`.
-    @Test func filesLinkAlwaysLeadsToTheFileList() {
+    @Test func filesLinkOnlyAppearsForNewFiles() {
         func file(_ i: Int) -> HomeFile { HomeFile(id: "f\(i)", name: "f\(i).pdf", courseID: 1, when: Date(timeIntervalSince1970: Double(i) * 1000), isNew: true) }
         // New files present: «Tutte le novità ›».
         let withNew = HomeModel.make(courses: [HomeCourseInput(link: link(1), newFiles: (1...3).map { file($0) })], toResolve: 0)
         #expect(withNew.filesLinkTarget == .newsFiles)
-        #expect(withNew.filesLinkTarget.route == .newsFiles)
-        // No new files: «Tutti i file ›», the case that used to open the first course.
+        #expect(withNew.filesLinkTarget?.route == .newsFiles)
         let withoutNew = HomeModel.make(courses: [HomeCourseInput(link: link(1), recentFiles: (1...3).map { file($0) })], toResolve: 0)
         #expect(withoutNew.newFilesTotal == 0)
-        #expect(withoutNew.filesLinkTarget == .newsFiles)
-        #expect(withoutNew.filesLinkTarget.route == .newsFiles)
+        #expect(withoutNew.filesLinkTarget == nil)
     }
 
     // MARK: «In aula»
@@ -437,8 +431,9 @@ import BeepbarCore
         #expect(added != nil && linked.count == 1)
         let model = RecordingsWatchProgressModel()
         let lessons = HomeLive.lessons(courseID: 1, recordings: [archive] + linked,
-                                       values: RecordingsPresentation.WatchValues(model, canEdit: true), isNew: { _ in false }, inWatchlist: { _ in false })
+                                       values: RecordingsPresentation.WatchValues(model, canEdit: true), isNew: { _ in false }, study: RecordingsStudyState(), manual: webex)
         #expect(lessons.count == 2)
+        #expect(lessons.map(\.inWatchlist) == [false, true])
         #expect(lessons.allSatisfy { !$0.known }, "nothing is known until the store is read: checkboxes hidden")
         let home = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: lessons)], toResolve: 0)
         #expect(home.cards[0].total == 2 && home.cards[0].toWatch == 2)
@@ -449,7 +444,7 @@ import BeepbarCore
     /// rows' need and never above the CSS cap of 176. Red if the cap, the floor or the gaps change.
     @Test func cardHeightSharesThePane() {
         #expect(HomeCardLayout.minHeight == 124)
-        #expect(abs(HomeCardLayout.height(available: 688, reserved: 0, count: 4) - 163.5) < 0.01)
+        #expect(abs(HomeCardLayout.height(available: 688, reserved: 0, count: 4) - 161.5) < 0.01)
         #expect(HomeCardLayout.height(available: 2000, reserved: 0, count: 2) == 176)
         #expect(HomeCardLayout.height(available: 300, reserved: 0, count: 4) == 124)
         #expect(HomeCardLayout.height(available: 688, reserved: 92, count: 4) < HomeCardLayout.height(available: 688, reserved: 0, count: 4))

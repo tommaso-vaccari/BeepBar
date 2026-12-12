@@ -228,9 +228,12 @@ struct LecturePage<Video: View, Materials: View>: View {
         // The video column keeps its identity in both states, so the AppKit-hosted player view
         // is resized in place, never re-created or detached.
         HStack(alignment: .top, spacing: layout.nextLessonsHidden ? 0 : LectureMetrics.gap) {
+            GeometryReader { viewport in
             ScrollView {
                 VStack(alignment: .leading, spacing: LectureMetrics.gap) {
                     LectureVideoStage(presentation: presentation, video: video, hueIndex: model.hueIndex, showsAudioMenu: showsAudioMenu, isOpening: isOpening, hasOpeningProblem: hasOpeningProblem)
+                        .frame(maxWidth: Self.videoWidth(viewportHeight: viewport.size.height))
+                        .frame(maxWidth: .infinity)
                     header
                     if let problem {
                         ComponentWarningBanner(title: problem.text, subtitle: "") {}.help(problem.text)
@@ -245,6 +248,7 @@ struct LecturePage<Video: View, Materials: View>: View {
                         }
                     }
                 }
+            }
             }
             if !layout.nextLessonsHidden {
             ComponentSurface {
@@ -268,6 +272,10 @@ struct LecturePage<Video: View, Materials: View>: View {
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
         .modifier(EntranceModifier(duration: BeepbarStyle.Motion.pageDuration, pageOnly: false))
         .respectReducedMotion()
+    }
+
+    nonisolated static func videoWidth(viewportHeight: CGFloat) -> CGFloat {
+        max(0, viewportHeight) * LectureMetrics.videoRatio
     }
 
     /// Summary lookup is constant-time on a playback tick; do not scan upcoming lessons here.

@@ -737,7 +737,6 @@ enum RecordingPlayerError: Error {
         // The Dock menu lists `NSWindow.title`, so it stays "BeepBar"; the lecture's name is the
         // window's `pageTitle`, with the course under it as the subtitle.
         window?.setPageTitle(metadata == nil ? title : shown.title)
-        window?.subtitle = shown.courseName
         // Never awaited: the picture is fetched while the stream loads and shows when it lands.
         updateArtwork(shown.artworkURL)
         preferredSpeed = RecordingPlayerPolicy.storedSpeed(defaults.object(forKey: RecordingPlayerPolicy.speedDefaultsKey))
@@ -818,6 +817,7 @@ enum RecordingPlayerError: Error {
             }
             present(window)
         }
+        window?.subtitle = shown.courseName
     }
 
     func returnToInlineVideo() {

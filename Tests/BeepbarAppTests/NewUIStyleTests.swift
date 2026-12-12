@@ -285,6 +285,9 @@ struct NewUIStyleTests {
         #expect(LessonRow.actionsVisible(hovering: true, selected: false, focusWithin: false))
         #expect(LessonRow.actionsVisible(hovering: false, selected: true, focusWithin: false))
         #expect(LessonRow.actionsVisible(hovering: false, selected: false, focusWithin: true))
+        #expect(CourseLessonRow.bookmarkVisible(isInWatchlist: true, showsActions: false))
+        #expect(!CourseLessonRow.bookmarkVisible(isInWatchlist: false, showsActions: false))
+        #expect(CourseLessonRow.bookmarkVisible(isInWatchlist: false, showsActions: true))
     }
 
     /// The grid card and the list row have their own radius and icon, as in app.css (`.pcard`: 16 pt,

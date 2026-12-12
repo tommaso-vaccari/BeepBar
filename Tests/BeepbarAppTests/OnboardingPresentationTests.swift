@@ -53,6 +53,9 @@ extension ProbeHostedUI {
         let finish = try await element("onboarding-complete", in: readyWindow)
         #expect(finish.isAccessibilityEnabled?() == true)
         #expect(finish.accessibilityPerformPress?() == true)
+        for _ in 0..<100 where completions == 0 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(completions == 1)
 
         let missing = OnboardingPresentation(model: OnboardingModel(step: .account, site: .polimi, rootURL: nil),

@@ -73,6 +73,8 @@ struct CourseLessonsScreen<Materials: View>: View {
         let root: URL?
         let courseID: Int64
         let revision: Int
+        let bookmarks: [RecordingsStudyState.Bookmark]
+        let manualLessons: ManualWebexLessons
         let progress: Int
         let live: [String: Double]
         let canEdit: Bool
@@ -146,7 +148,8 @@ struct CourseLessonsScreen<Materials: View>: View {
     private func page(_ values: RecordingsPresentation.WatchValues) -> some View {
         let source = source
         let snapshotInputs = SnapshotInputs(groups: ShellLiveState.groupInputs(authentication), folders: authentication.courseFolders,
-            root: authentication.rootURL, courseID: courseID, revision: contentRevision, progress: values.stateRevision,
+            root: authentication.rootURL, courseID: courseID, revision: contentRevision,
+            bookmarks: recordings.study.bookmarks, manualLessons: recordings.manualLessons, progress: values.stateRevision,
             live: values.live, canEdit: values.canEdit, query: query, language: BeepbarStyle.locale.identifier)
         let snapshot = snapshotCache.value(for: snapshotInputs) { _ in source.snapshot(query, values) }
         let calendar = RecmanPresentation.calendar(timeZone: .current)

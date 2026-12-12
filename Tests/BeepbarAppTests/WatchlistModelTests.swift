@@ -5,6 +5,14 @@ import Testing
 
 /// The Watchlist page and its «Aggiungi» sheet (issue #342, slice 3e), as plain values. Italian default language.
 struct WatchlistModelTests {
+    @Test @MainActor func automaticRemovalRequiresCrossingThreshold() {
+        #expect(RecordingsController.crossedWatchlistThreshold(from: 0.97, to: 0.98))
+        #expect(!RecordingsController.crossedWatchlistThreshold(from: 0.97, to: 0.979))
+        #expect(!RecordingsController.crossedWatchlistThreshold(from: 0.98, to: 1))
+        #expect(!RecordingsController.crossedWatchlistThreshold(from: nil, to: 1))
+        #expect(!RecordingsController.crossedWatchlistThreshold(from: 0.5, to: .nan))
+    }
+
     private static func lesson(_ id: String, title: String = "Lezione", course: String = "NAML", name: String = "Numerical Analysis",
                                rank: Int = 0, day: Double = 0, minutes: Int? = 90, fraction: Double = 0, done: Bool = false,
                                linked: Bool = false, terms: [String] = []) -> WatchlistLesson {

@@ -1613,6 +1613,22 @@ struct RecordingsControllerTests {
 
     /// A language switch rebuilds the page (it disappears and appears in the same turn): the browser
     /// and its live session survive it. Leaving the page for real drops them.
+    @Test func minimizingReleasesTheIdleBrowserAndKeepsThePage() async {
+        defer { cleanUp() }
+        browser.listResults[course.courseCode] = .success([recording("a")])
+        let controller = await readyController()
+        controller.refresh([course], selected: course)
+        await settle("listed") { controller.listing(for: course)?.recordings != nil }
+        controller.setWindowMinimized(true)
+        await settle("browser released") { !browser.isOpen }
+        #expect(controller.listing(for: course)?.recordings?.first?.id == "a")
+        controller.setWindowMinimized(false)
+        controller.refresh([course], selected: course, force: true)
+        await settle("browser reopened") { browser.isOpen }
+        controller.pageDisappeared()
+        await settle("browser released again") { !browser.isOpen }
+    }
+
     @Test func aRebuiltPageKeepsTheBrowserButLeavingDropsIt() async {
         defer { cleanUp() }
         browser.listResults[course.courseCode] = .success([recording("a")])
@@ -2384,6 +2400,56 @@ struct RecordingsControllerTests {
             #expect(!problem.message.isEmpty)
         }
     }
+    @Test func playbackRemovesOnlyTheWatchedBookmark() async {
+        defer { cleanUp() }
+        let controller = await readyController()
+        let lesson = recording("a")
+        controller.toggleWatchlist(lesson, courseName: "A")
+        controller.toggleWatchlist(recording("b"), courseName: "A")
+        browser.streamResults["a"] = [.success(stream("a"))]
+        controller.play(lesson)
+        await settle("playing") { world.player.plays.count == 1 }
+        world.player.tick(at: 5879)
+        #expect(controller.study.contains(lesson))
+        world.player.tick(at: 5880)
+        await settle("bookmark removed") { !controller.study.contains(lesson) }
+        #expect(controller.watchProgress.entry(for: lesson).furthest >= 0.98)
+        #expect(controller.study.contains(recording("b")))
+        controller.toggleWatchlist(lesson, courseName: "A")
+        world.player.pause(at: 5900)
+        await settle("pause saved") { controller.watchProgress.entry(for: lesson).furthest > 0.98 }
+        #expect(controller.study.contains(lesson))
+        controller.turnOff()
+    }
+
+    @Test(arguments: [true, false]) func automaticRemovalKeepsManualLessons(assigned: Bool) async throws {
+        defer { cleanUp() }
+        let controller = await readyController()
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Lab", courseName: "A", courseID: assigned ? 1 : nil).get()
+        browser.streamResults[lesson.id] = [.success(stream(lesson.id))]
+        controller.play(lesson.recording)
+        await settle("playing") { world.player.plays.count == 1 }
+        world.player.tick(at: 100)
+        world.player.pause(at: 5900)
+        let saved = try #require(controller.manualLessons.lesson(id: lesson.id))
+        #expect(saved.isWatchlisted == !assigned)
+        #expect((saved.progress?.furthest ?? 0) >= 0.98)
+        controller.turnOff()
+    }
+
+    @Test func courseLessonLookupTracksBookmarkChanges() async {
+        defer { cleanUp() }
+        let controller = await readyController()
+        let lesson = recording("lesson", course)
+        let cache = CourseLessonsLive.LookupCache()
+        let identity = RecordingsStudyState.identity(lesson)
+        #expect(!cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+        controller.toggleWatchlist(lesson, courseName: "NLA")
+        #expect(cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+        controller.toggleWatchlist(lesson, courseName: "NLA")
+        #expect(!cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+    }
+
     /// Explicit study choices survive a restart without waiting for any course listing.
     @Test func watchlistRestoresMetadataAndNavigationWithoutNetwork() async {
         defer { cleanUp() }

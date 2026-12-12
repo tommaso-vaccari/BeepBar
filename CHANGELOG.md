@@ -18,6 +18,12 @@
 
 ### Improved
 
+- The menu bar counts Webex lessons added by hand, including courses made up entirely of linked lessons.
+- Playback removes a bookmarked lesson from Watchlist at 98%. The course keeps the lesson and its progress. Unassigned Webex links stay in Watchlist.
+
+- Collapse Not synced in the sidebar to hide courses you don’t use. Saved lessons keep their bookmark visible.
+- Minimizing the window releases the idle recordings browser after its session is saved.
+
 - Clicking the BeepBar icon in the Dock always brings the main window back, even if it was minimized or another window was in front. The close button and ⌘W now minimize the main window to the Dock; quit from the menu bar or the Dock's Quit.
 
 - Home shows the lessons and time left for each synced course, progress by lesson and what to play next. Use In Class to mark a lesson you attended as done, then Undo or ⌘Z to take it back. The sidebar lists synced courses and lets you start syncing a course you haven’t added yet.
@@ -36,6 +42,10 @@
 - BeepBar no longer sends anonymous usage statistics, and the “Telemetria” (“Telemetry”) option in Settings is gone. There is nothing to do after updating.
 
 ### Fixed
+
+- Lecture controls stay within the window when the sidebar collapses. The inline bar keeps Expand and removes the duplicate player button.
+- Home refreshes the affected course after file actions and Undo. Opening a course no longer replays old Trash notifications, and Recent materials no longer links to an empty updates list.
+- Home reflects bookmarks for linked Webex lessons. The menu bar rounds sync percentages correctly.
 
 - Lectures retry a temporary connection failure once and stay queued if a course refresh times out. Returning from expanded mode keeps the video attached.
 - Expanded lectures show sign-in and Retry when playback fails. Back to lecture stays clear of the window controls, and copying a lecture link gives visible confirmation.

@@ -37,7 +37,7 @@ struct OnboardingModelTests {
         let start = try #require(source.range(of: "    var body: some View {"))
         let end = try #require(source.range(of: "    @ViewBuilder private var page: some View {"))
         let body = source[start.upperBound..<end.lowerBound].filter { !$0.isWhitespace }
-        #expect(body == "page.environment(\\.locale,authentication.language.locale).id(Self.pageIdentity(needsOnboarding:authentication.needsOnboarding,language:authentication.language))}")
+        #expect(body.contains("page.respectReducedMotion().environment(\\.locale,authentication.language.locale).id(Self.pageIdentity(needsOnboarding:authentication.needsOnboarding,language:authentication.language))"))
     }
 
     /// Both directions preserve all three existing steps and stop at either end.

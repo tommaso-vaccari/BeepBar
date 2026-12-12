@@ -70,6 +70,7 @@ struct MenuPanelTests {
     /// The icon's words say the state (it is never only a drawing), with the percentage while
     /// syncing. Mutation: drop the percent, or give two states the same label.
     @Test func iconLabelNamesTheState() {
+        #expect(MenuBarIconState.syncing(progress: 0.29).accessibilityText.hasSuffix("29%"))
         #expect(MenuBarIconState.syncing(progress: 0.4).accessibilityText == "BeepBar · sincronizzazione in corso, 40%")
         #expect(MenuBarIconState.syncing(progress: nil).accessibilityText == "BeepBar · controllo le novità")
         let labels = [MenuBarIconState.idle, .syncing(progress: nil), .cancelling, .needsYou, .retrying, .dimmed].map(\.accessibilityText)
@@ -516,6 +517,45 @@ struct MenuPanelTests {
         controller.setSyncStateForTesting(.syncing)
         #expect(icons.last == .syncing(progress: nil))
         #expect(panels.last?.header.button == .stop)
+    }
+
+    @Test func manualLessonsUpdatePanelAndCombineWithArchive() throws {
+        let controller = try makeController()
+        let manualOnly = RemoteCourseSummary(id: 200, shortName: "NMPDE", displayName: "NMPDE", isVisible: true, startDate: nil, endDate: nil)
+        controller.setCoursesForTesting([MenuPanelPreview.courses[0], manualOnly])
+        controller.setEnabledCourseIDsForTesting([101, 200])
+        controller.setMenuPanelRecordingsForTesting(enabled: true)
+        let archiveKey = try #require(RecmanCourseKey(course: MenuPanelPreview.courses[0]))
+        controller.setWatchSummariesForTesting([archiveKey: CourseWatchSummary(done: 1, total: 2, remainingMinutes: 10, unknownDurationCount: 0)])
+        var lessons = ManualWebexLessons()
+        _ = try lessons.add(link: "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/1234567890abcdef1234567890abcdef", title: "One", courseName: "NMPDE", courseID: 200)
+        _ = try lessons.add(link: "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/abcdef1234567890abcdef1234567890", title: "Two", courseName: "NAML", courseID: 101)
+        controller.setPanelManualLessonsForTesting(lessons)
+        let initial = controller.menuPanelInputs()
+        #expect(initial.courses.first { $0.id == 101 }?.summary?.total == 3)
+        let manual = try #require(initial.courses.first { $0.id == 200 })
+        #expect(manual.summary?.total == 1)
+        let card = MenuPanelModel.card(manual, inputs: initial)
+        #expect(card.mark == nil)
+        #expect(card.action == .course(tr("Apri lezioni", "Open lessons")))
+        controller.setWatchSummariesForTesting([:])
+        var linked = lessons.lessons[1]
+        linked.progress = RecordingWatchProgress.setManual(nil, done: true)
+        let replaced = lessons.replace(linked)
+        #expect(replaced)
+        controller.setPanelManualLessonsForTesting(lessons)
+        let partial = controller.menuPanelInputs()
+        let incomplete = try #require(partial.courses.first { $0.id == 101 })
+        #expect(incomplete.archiveUnknown)
+        #expect(MenuPanelModel.card(incomplete, inputs: partial).action == .course(tr("Apri lezioni", "Open lessons")))
+        controller.refreshMenuPanel()
+        controller.isMenuPanelShown = true
+        var updates: [MenuPanelSnapshot] = []
+        controller.onMenuPanelChange = { updates.append($0) }
+        lessons.remove(id: lessons.lessons[0].id)
+        controller.setPanelManualLessonsForTesting(lessons)
+        let updated = try #require(updates.last?.cards.first { $0.id == 200 })
+        #expect(updated.progress == nil)
     }
 
     /// The layout switch is saved and read back by the next launch. Mutation: skip the write.

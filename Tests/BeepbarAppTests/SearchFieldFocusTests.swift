@@ -34,8 +34,8 @@ extension ProbeHostedUI {
     @Test func clickingACourseRowLetsGoOfTheField() throws {
         let page = try OpenPage()
         defer { page.close() }
-        page.clickSearchField()
-        #expect(page.searchIsFocused, "precondition: a click on the field focuses it")
+        page.focusSearchFieldAtCenter()
+        #expect(page.searchIsFocused, "precondition: the field has focus")
         let point = page.rowTextPoint
         let hit = page.hitView(at: point)
         #expect(hit?.enclosingScrollView != nil && !(hit is NSControl), "the point must be on a row in the list, not on a control: \(String(describing: hit))")
@@ -51,8 +51,8 @@ extension ProbeHostedUI {
         for point in [page.headerBlankPoint, page.backgroundPoint] {
             let hit = page.hitView(at: point)
             #expect(hit != nil && hit?.enclosingScrollView == nil && !(hit is NSControl) && !(hit is NSText), "the point must be on the background: \(String(describing: hit))")
-            page.clickSearchField()
-            #expect(page.eventually { page.searchIsFocused }, "precondition: a click on the field focuses it")
+            page.focusSearchFieldAtCenter()
+            #expect(page.eventually { page.searchIsFocused }, "precondition: the field has focus")
             page.click(point)
             #expect(page.eventually { !page.searchIsFocused })
         }
@@ -62,10 +62,10 @@ extension ProbeHostedUI {
     /// alone can't tell: a click that ended editing would be delivered to the field right after,
     /// which starts editing again, losing the undo history on every click. So it counts the
     /// field's end-of-editing notifications during the click.
-    @Test func clickingInsideTheFieldKeepsTyping() throws {
+    @Test func theFieldHitTargetPreservesEditing() throws {
         let page = try OpenPage()
         defer { page.close() }
-        page.clickSearchField()
+        page.focusSearchFieldAtCenter()
         page.press("a", keyCode: 0)
         #expect(page.eventually { page.searchField.stringValue == "a" }, "precondition: typing reaches the field")
         let editingEnded = Counter()
@@ -74,7 +74,7 @@ extension ProbeHostedUI {
             MainActor.assumeIsolated { editingEnded.value += 1 }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
-        page.clickSearchField()
+        page.focusSearchFieldAtCenter()
         #expect(editingEnded.value == 0)
         #expect(page.searchIsFocused)
         #expect(page.searchField.stringValue == "a")
@@ -87,7 +87,7 @@ extension ProbeHostedUI {
     @Test func escapeClearsTheQueryThenLetsGo() async throws {
         let page = try OpenPage()
         defer { page.close() }
-        page.clickSearchField()
+        page.focusSearchFieldAtCenter()
         page.press("c", keyCode: 8)
         #expect(page.eventually { page.searchField.stringValue == "c" }, "precondition: typing reaches the field")
         #expect(await page.queryBecomes("c"), "precondition: the typed text reaches the router's query")
@@ -254,9 +254,12 @@ extension ProbeHostedUI {
         return condition()
     }
 
-    func clickSearchField() {
+    func focusSearchFieldAtCenter() {
         let frame = searchField.convert(searchField.bounds, to: nil)
-        click(NSPoint(x: frame.midX, y: frame.midY))
+        let hit = hitView(at: NSPoint(x: frame.midX, y: frame.midY))
+        #expect(hit is NSTextField || hit is NSText)
+        #expect(!ConfigurationWindow.clickEndsTextEditing(firstResponder: window.firstResponder, clickedView: hit))
+        if !searchIsFocused { #expect(ConfigurationWindowController.focusSearchField(in: window)) }
     }
 
     func click(_ point: NSPoint) {

@@ -20,6 +20,7 @@ import BeepbarCore
     var busy = false
     var failure: CourseMaterialsFailure? = nil
     var undo: CourseMaterialsUndo? = nil
+    var undoDepth = 0
     var excludedUpdates: [ExcludedUpdate] = []
 }
 
@@ -131,7 +132,7 @@ struct CourseMaterialsScreen: View {
 /// omit the mutation closure so board previews never touch a real account or local files.
 struct CourseMaterialsContent: View {
     @State private var toastID = UUID()
-    @State private var toastSuppressed = false
+    @State private var toastSuppressed = true
     let source: CourseMaterialsSource
     var initialFilter: CourseMaterialsModel.Filter = .all
     var initiallyShowsExcluded = false
@@ -330,7 +331,10 @@ struct CourseMaterialsContent: View {
         .onChange(of: sort) { _, _ in invalidateSelection() }
         .onChange(of: ascending) { _, _ in invalidateSelection() }
         .onChange(of: collapsed) { _, _ in invalidateSelection() }
-        .onChange(of: source.undo) { _, _ in toastID = UUID() }
+        .onChange(of: source.undoDepth) { old, new in
+            toastSuppressed = new <= old
+            toastID = UUID()
+        }
         .onChange(of: source.files) { _, _ in invalidateSelection() }
         .onDisappear { actions.disappear(); pendingRename = nil }
         .overlayAlert(isPresented: $confirmsExtension,
@@ -519,7 +523,7 @@ struct CourseMaterialsContent: View {
     private func mutate(_ command: CourseMaterialsCommand) {
         guard !source.busy, let mutate = source.mutate else { return }
         // Hiding Undo must never expose an older toast from the controller’s history.
-        if case .undo = command { toastSuppressed = true } else { toastSuppressed = false }
+        toastSuppressed = true
         // An undo brings a row back as `row-back`; a rename flashes the row under its new name.
         if case .undo = command { backWindow = true; clearLater { backWindow = false } }
         actions.mutate(command, perform: mutate)

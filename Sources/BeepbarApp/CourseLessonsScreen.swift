@@ -483,6 +483,7 @@ struct CourseToolbarActions: View {
     @State private var lookupCache = CourseLessonsLive.LookupCache()
 
     var body: some View {
+        let identity = authentication.courseMaterialsIdentity
         let entry = CourseLessonsLive.entry(authentication, courseID: courseID)
         let key = entry?.key
         let listing = key.flatMap { recordings.listing(for: $0) }
@@ -511,7 +512,10 @@ struct CourseToolbarActions: View {
                 }
                 items.append(ComponentMenu.Item(id: "stop-syncing", title: tr("Non sincronizzare più…", "Stop Syncing…"),
                                                 destructive: true, disabled: !CourseMenuPolicy.canSetSync(authentication, courseID: courseID),
-                                                separatorBefore: true, action: stopSyncing))
+                                                separatorBefore: true, action: {
+                    guard identity == authentication.courseMaterialsIdentity else { return }
+                    stopSyncing()
+                }))
                 return items
             })
             .help(listing?.updatedAt.map { tr("Aggiornato \($0.relativeText)", "Updated \($0.relativeText)") } ?? tr("Altre azioni", "More actions"))

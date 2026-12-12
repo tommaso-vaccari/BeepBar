@@ -25,6 +25,8 @@
 - Collapse Not synced in the sidebar to hide courses you don’t use. Saved lessons keep their bookmark visible.
 - Minimizing the main window releases its views and idle recordings browser and stops watching for network recovery. Reopening from the Dock restores your page.
 
+- The actions of a synced course's right-click menu in the sidebar work, including Stop Syncing, which now asks for confirmation. The whole More Actions button of the course toolbar responds to clicks, and Stop Syncing is dropped if the account or materials folder changes meanwhile.
+
 - Clicking the BeepBar icon in the Dock always brings the main window back, even if it was minimized or another window was in front. The close button and ⌘W now minimize the main window to the Dock; quit from the menu bar or the Dock's Quit.
 
 - Home shows the lessons and time left for each synced course, progress by lesson and what to play next. Use In Class to mark a lesson you attended as done, then Undo or ⌘Z to take it back. The sidebar lists synced courses and lets you start syncing a course you haven’t added yet.

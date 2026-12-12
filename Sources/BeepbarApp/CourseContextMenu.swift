@@ -12,7 +12,9 @@ final class CourseMenuAction: NSObject, @unchecked Sendable {
         self.action = action
         super.init()
     }
-    @objc nonisolated func perform(_ sender: Any?) {
+    /// Not named `perform(_:)`: `#selector` would resolve to NSObject's `performSelector:`, and
+    /// AppKit would then pass the menu item itself as a selector, so no item did anything (#372).
+    @objc nonisolated func runMenuAction(_ sender: Any?) {
         trackingMenu?.cancelTracking()
         Task { @MainActor [action] in action() }
     }
@@ -205,7 +207,7 @@ struct CourseSwatchAccessibility: NSViewRepresentable {
         let button = NSButton()
         button.setButtonType(.radio)
         button.target = context.coordinator
-        button.action = #selector(CourseMenuAction.perform(_:))
+        button.action = #selector(CourseMenuAction.runMenuAction(_:))
         return button
     }
     func updateNSView(_ button: NSButton, context: Context) {

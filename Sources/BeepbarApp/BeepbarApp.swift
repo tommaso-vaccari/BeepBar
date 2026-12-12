@@ -267,6 +267,15 @@ final class StatusItemController: NSObject {
     private var window: NSWindow?
     private var presentation: Presentation?
     private var onboardingObservation: AnyCancellable?
+    /// What a minimized main window keeps while its view tree is released (#387): nil means hosted.
+    private var suspended: Suspension?
+    private struct Suspension {
+        let identity: UUID?
+        /// Installing a content view controller resizes the window, so the frame is put back.
+        let frame: NSRect
+        /// Leaving this page ends its playback, which only the released view used to notice.
+        let lecture: LectureRoute?
+    }
 
     /// Closing is deliberately absent from this decision: an incomplete setup always reopens
     /// onboarding. Only the existing controller's completion flag admits the main shell.
@@ -420,12 +429,27 @@ final class StatusItemController: NSObject {
         }
         BeepbarLog.lifecycle.notice("Configuration window requested")
         self.authentication = authentication
+        let restoring = suspended
+        if let restoring, let window {
+            if restoring.identity != authentication.courseMaterialsIdentity { router.reset() }
+            if authentication.needsOnboarding {
+                window.delegate = nil
+                window.close()
+                self.window = nil
+                presentation = nil
+            } else {
+                Self.installShell(in: window, authentication: authentication, router: router)
+                window.setFrame(restoring.frame, display: false)
+            }
+            suspended = nil
+            authentication.recordingsIfCreated?.setWindowMinimized(false)
+        }
         // Subscribe only while hosted. @Published delivers before storing its new value; the
         // hop reads the committed flag, and never swaps the hierarchy on a language change.
         if onboardingObservation == nil {
             onboardingObservation = authentication.$needsOnboarding.removeDuplicates().sink { [weak self, weak authentication] _ in
                 Task { @MainActor in
-                    guard let self, let authentication, self.window?.isVisible == true,
+                    guard let self, let authentication, self.suspended == nil, self.window?.isVisible == true,
                           self.presentation != Self.presentation(needsOnboarding: authentication.needsOnboarding) else { return }
                     self.window?.delegate = nil
                     self.window?.close()
@@ -458,6 +482,7 @@ final class StatusItemController: NSObject {
         // Onboarding ignores the page (it shows onboarding anyway), and keeping it would land the user
         // on, say, Activity once onboarding ends instead of Corsi.
         router.apply(target, needsOnboarding: authentication.needsOnboarding)
+        if let lecture = restoring?.lecture { leaveLecture(lecture, unlessShownBy: authentication) }
         // An Activity route owns its refresh, and window layout can consume it before we return.
         let refreshPendingChoices = router.activityScrollRequest == nil
         // Activate before ordering the window in: with macOS 14+ cooperative activation the
@@ -545,13 +570,7 @@ final class StatusItemController: NSObject {
 
     /// Shared window chrome and hosting options for the real app and isolated performance shell.
     static func makeWindow<Content: View>(content: Content) -> ConfigurationWindow {
-        let controller = NSHostingController(rootView: content)
-        // Only let SwiftUI enforce the minimum size; otherwise the window keeps resizing
-        // itself to the content's ideal size on every page switch.
-        controller.sizingOptions = [.minSize]
-        // SwiftUI's `.navigationTitle`, `.navigationSubtitle`, `.toolbar` and `.searchable` reach the
-        // window through scene bridging: it creates the window's NSToolbar and sets its title.
-        controller.sceneBridgingOptions = [.title]
+        let controller = hostingController(content: content)
         // Configure the full-size title bar before hosting so SwiftUI registers the sidebar toolbar items.
         let window = ConfigurationWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
                                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -576,6 +595,23 @@ final class StatusItemController: NSObject {
         // Only checked in a window that isn't key, which tests can't make key.
         window.initialFirstResponder = controller.view
         return window
+    }
+
+    private static func installShell(in window: NSWindow, authentication: WeBeepAuthenticationController, router: ShellRouter) {
+        let controller = hostingController(content: BeepbarShellView(authentication: authentication, recordings: authentication.recordings, router: router))
+        window.contentViewController = controller
+        window.initialFirstResponder = controller.view
+    }
+
+    private static func hostingController<Content: View>(content: Content) -> NSHostingController<Content> {
+        let controller = NSHostingController(rootView: content)
+        // Only let SwiftUI enforce the minimum size; otherwise the window keeps resizing
+        // itself to the content's ideal size on every page switch.
+        controller.sizingOptions = [.minSize]
+        // SwiftUI's `.navigationTitle`, `.navigationSubtitle`, `.toolbar` and `.searchable` reach the
+        // window through scene bridging: it creates the window's NSToolbar and sets its title.
+        controller.sceneBridgingOptions = [.title]
+        return controller
     }
 
     /// «Chiudi la finestra» (⌘W).
@@ -620,8 +656,9 @@ final class StatusItemController: NSObject {
     /// callback after a wake from sleep (`StatusItemController`). The configuration window is
     /// often the one left open across sleep.
     nonisolated func windowWillClose(_ notification: Notification) {
+        let closingID = (notification.object as AnyObject?).map(ObjectIdentifier.init)
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, let window = self.window, ObjectIdentifier(window) == closingID else { return }
             if let appearanceTrace {
                 PerformanceTrace.shared.end("ui.configurationWindow", category: .ui, state: appearanceTrace)
             }
@@ -634,6 +671,8 @@ final class StatusItemController: NSObject {
             window.delegate = nil
             self.window = nil
             self.presentation = nil
+            if let lecture = self.suspended?.lecture { self.authentication?.recordingsIfCreated?.leaveInlineLecture(lecture) }
+            self.suspended = nil
             self.onboardingObservation = nil
             self.router.reset()
             // Back to the menu bar once no window is left (#337 P1-1).
@@ -667,19 +706,55 @@ final class StatusItemController: NSObject {
         return false
     }
 
+    /// The shell's `onChange(of: shownPage)` ends a lecture's playback when the student leaves its
+    /// page. A page changed while there was no view (or in the turn that built the new one) never
+    /// reaches it, so restoring does the same here: otherwise the audio plays on with no page.
+    private func leaveLecture(_ lecture: LectureRoute, unlessShownBy authentication: WeBeepAuthenticationController) {
+        guard Self.leavesLecture(shownOn: router.page) else { return }
+        authentication.recordingsIfCreated?.leaveInlineLecture(lecture)
+    }
+
+    /// Another lecture page keeps playback going, as in the shell's own `onChange`.
+    nonisolated static func leavesLecture(shownOn page: ShellPage) -> Bool {
+        if case .lecture = page { return false }
+        return true
+    }
+
+    /// A minimized main window is as quiet as a closed one (#387): no view tree, no Recordings
+    /// browser, no network watching. The window itself, the router and a playing lecture stay.
+    private func suspendWindow() {
+        guard let window, presentation == .main, suspended == nil else { return }
+        let lecture: LectureRoute? = if case .lecture(let route) = router.page { route } else { nil }
+        suspended = Suspension(identity: authentication?.courseMaterialsIdentity, frame: window.frame, lecture: lecture)
+        onboardingObservation = nil
+        router.suspendPresentation()
+        authentication?.recordingsIfCreated?.shellLectureOpener = nil
+        window.initialFirstResponder = nil
+        window.contentViewController = nil
+        window.contentView = nil
+        authentication?.recordingsIfCreated?.windowClosed()
+        authentication?.recordingsIfCreated?.setWindowMinimized(true)
+        authentication?.windowClosed()
+    }
+
     /// `nonisolated`, hop only: see `windowWillClose`.
     nonisolated func windowDidMiniaturize(_ notification: Notification) {
-        updateMiniaturization()
+        updateMiniaturization(notification)
     }
 
     nonisolated func windowDidDeminiaturize(_ notification: Notification) {
-        updateMiniaturization()
+        updateMiniaturization(notification)
     }
 
-    nonisolated private func updateMiniaturization() {
+    nonisolated private func updateMiniaturization(_ notification: Notification) {
+        let target = (notification.object as AnyObject?).map(ObjectIdentifier.init)
         Task { @MainActor [weak self] in
-            guard let self, let window = self.window else { return }
-            authentication?.recordingsIfCreated?.setWindowMinimized(window.isMiniaturized)
+            guard let self, let window = self.window, ObjectIdentifier(window) == target else { return }
+            if window.isMiniaturized {
+                self.suspendWindow()
+            } else if self.suspended != nil, let authentication = self.authentication, window.isVisible {
+                self.show(authentication)
+            }
         }
     }
 

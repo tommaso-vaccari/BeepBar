@@ -2,7 +2,7 @@ name: Windows Core
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev, main, feature/new-ui]
     paths:
       - 'Sources/BeepbarCore/**'
       - 'Sources/CSQLite/**'
@@ -16,6 +16,26 @@ on:
       - 'Package.swift'
       - 'Package.resolved'
       - '.github/workflows/windows-core.yml'
+  push:
+    branches: [feature/new-ui, 'fix/**', 'feature/**']
+    paths:
+      - 'Sources/BeepbarCore/**'
+      - 'Sources/CSQLite/**'
+      - 'Sources/CWinHTTP/**'
+      - 'Sources/CWinFilesystem/**'
+      - 'Sources/BeepbarHeadless/**'
+      - 'Sources/BeepbarHeadlessSwift/**'
+      - 'Tests/BeepbarCoreTests/**'
+      - 'Tests/SyncOracle/**'
+      - 'windows/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - '.github/workflows/windows-core.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -23,7 +43,7 @@ permissions:
 jobs:
   windows-core:
     name: Windows Core x64
-    if: github.base_ref == 'dev' || github.head_ref == 'dev'
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui'
     # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
     runs-on: windows-2022
     steps:

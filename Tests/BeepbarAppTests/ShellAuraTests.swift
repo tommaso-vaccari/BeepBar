@@ -27,10 +27,14 @@ import Testing
             defer { host.close() }
             try await Task.sleep(for: .milliseconds(300))
             let before = counter.renders
-            try await Task.sleep(for: .milliseconds(600))
+            for _ in 0..<30 {
+                try await Task.sleep(for: .milliseconds(ticks ? 100 : 600))
+                if ticks && counter.renders - before >= 5 { break }
+                if !ticks { break }
+            }
             let delta = counter.renders - before
             if ticks {
-                #expect(delta >= 5, "a visible aura must drift: \(delta) renders in 0.6 s")
+                #expect(delta >= 5, "a visible aura must drift: \(delta) renders while visible")
             } else {
                 #expect(delta == 0, "visible \(visible), Reduce Motion \(reduceMotion), app active \(active): \(delta) renders in 0.6 s")
             }

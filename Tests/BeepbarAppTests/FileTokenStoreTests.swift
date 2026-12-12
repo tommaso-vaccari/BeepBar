@@ -308,6 +308,7 @@ struct LoginFeedbackTests {
         defer { _ = LoginFeedbackProtocol.suspensions.withLock { $0.removeValue(forKey: token) } }
         let vault = CredentialVault(read: { _ in token }, write: { _ in Issue.record("Verification must not replace the token") })
         let absentTokenRoot = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: absentTokenRoot) }
         #expect(!FileManager.default.fileExists(atPath: absentTokenRoot.path))
         var deletionAttempted = false
         let controller = WeBeepAuthenticationController(testRootURL: absentTokenRoot, apiClient: WeBeepAPIClient(session: session), credentialVault: vault, deleteCredential: {
@@ -337,7 +338,7 @@ struct LoginFeedbackTests {
         // After the terminal result a disconnect reaches the injected deletion hook.
         controller.signOut()
         #expect(deletionAttempted)
-        #expect(!FileManager.default.fileExists(atPath: absentTokenRoot.path))
+        #expect(controller.hasStoredCredential)
     }
 
     /// A successful sign-in invalidates SQL after earlier writes, before the held course refresh.

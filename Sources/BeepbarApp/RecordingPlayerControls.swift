@@ -356,7 +356,7 @@ final class RecordingPlayerWindow: NSWindow {
     /// visible: it is the way out when the overlay's buttons are hidden or unresponsive (#382).
     nonisolated static func isFullScreenEscape(_ event: NSEvent, fullScreen: Bool) -> Bool {
         event.type == .keyDown && event.keyCode == 53 && fullScreen
-            && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
+            && event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock).isEmpty
     }
 
     /// Takes the event if it is one of the player's keys, running its shortcut through a hop.

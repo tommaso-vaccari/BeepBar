@@ -84,6 +84,7 @@ import SwiftUI
     var cookiesAfterListing: [HTTPCookie]?
     var playbackResults: [String: Result<URL, Error>] = [:]
     var playbackGates: [String: Gate] = [:]
+    var playbackHonorsCancellation = false
     /// What `stream(for:email:)` answers for a recording, one entry per call, in order; once they
     /// are used up (or when none are set) the stream is unavailable and Play falls back to the
     /// browser.
@@ -146,7 +147,8 @@ import SwiftUI
 
     func playbackURL(for recording: RecmanRecording) async throws -> URL {
         calls.append("play \(recording.id)")
-        await playbackGates[recording.id]?.wait()
+        if playbackHonorsCancellation { try await playbackGates[recording.id]?.waitOrCancel() }
+        else { await playbackGates[recording.id]?.wait() }
         guard let result = playbackResults[recording.id] else { throw RecmanBrowserError.playbackUnavailable }
         return try result.get()
     }
@@ -1672,6 +1674,70 @@ struct RecordingsControllerTests {
         controller.copyLink(fresh)
         #expect(world.copied == [player])
         #expect(browser.playCalls == ["play b"])
+    }
+
+    @Test func browserCanReplaceAnUnfinishedWebexSignIn() async {
+        defer { cleanUp() }
+        let gate = FakeRecmanBrowser.Gate()
+        defer { gate.release() }
+        browser.streamHonorsCancellation = true
+        browser.streamGates["a"] = gate
+        browser.streamResults["a"] = [.success(stream("a"))]
+        browser.playbackResults["a"] = .success(playerLink("a"))
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("waiting for Webex") { gate.isWaiting }
+        controller.openInBrowser(recording("a"))
+        await settle("opened browser") { world.opened == [playerLink("a")] }
+        #expect(gate.cancelledWaits == 1)
+        #expect(world.player.plays.isEmpty)
+    }
+
+    @Test func newerLinkCancelsSlowLookup() async {
+        defer { cleanUp() }
+        let gate = FakeRecmanBrowser.Gate()
+        defer { gate.release() }
+        browser.playbackHonorsCancellation = true
+        browser.playbackGates["a"] = gate
+        let link = URL(string: "https://politecnicomilano.webex.com/ldr.php?RCID=b")!
+        browser.playbackResults["b"] = .success(link)
+        let controller = await readyController()
+        controller.openInBrowser(recording("a"))
+        await settle("first lookup held") { gate.isWaiting }
+        #expect(controller.openingAction(for: recording("a")) == .browser)
+        #expect(controller.openingAction(for: recording("a", other)) == nil)
+        controller.copyLink(recording("b"))
+        await settle("new link copied") { world.copied == [link] }
+        #expect(gate.cancelledWaits == 1)
+        #expect(controller.copiedRecordingIdentity == RecordingsStudyState.identity(recording("b")))
+        #expect(controller.openingProblem == nil)
+        #expect(world.opened.isEmpty)
+    }
+
+    @Test func supersededLinkDoesNotPopulateCache() async {
+        defer { cleanUp() }
+        let old = URL(string: "https://politecnicomilano.webex.com/ldr.php?RCID=old")!
+        let fresh = URL(string: "https://politecnicomilano.webex.com/ldr.php?RCID=fresh")!
+        let other = URL(string: "https://politecnicomilano.webex.com/ldr.php?RCID=other")!
+        browser.playbackResults["a"] = .success(old)
+        browser.playbackResults["b"] = .success(other)
+        let controller = await readyController()
+        controller.copyLink(recording("b"))
+        await settle("other cached") { world.copied == [other] }
+        let gate = FakeRecmanBrowser.Gate()
+        defer { gate.release() }
+        browser.playbackGates["a"] = gate
+        controller.copyLink(recording("a"))
+        await settle("old lookup held") { gate.isWaiting }
+        controller.copyLink(recording("b"))
+        gate.release()
+        browser.listResults[course.courseCode] = .success([])
+        controller.refresh([course], selected: course)
+        await settle("old lookup finished") { controller.listing(for: course)?.recordings != nil }
+        browser.playbackResults["a"] = .success(fresh)
+        controller.copyLink(recording("a"))
+        await settle("fresh link copied") { world.copied.last == fresh }
+        #expect(browser.playCalls.filter { $0 == "play a" }.count == 2)
     }
 
     /// A player that can't be found says so, and the row stops spinning; nothing is opened.
@@ -3477,6 +3543,92 @@ struct RecordingsControllerTests {
     private func storedResumePoints() throws -> RecordingResumePoints? {
         guard let data = defaults.data(forKey: resumeKey) else { return nil }
         return try PropertyListDecoder().decode(RecordingResumePoints.self, from: data)
+    }
+
+    @Test(arguments: [false, true]) func lectureRetriesUnavailabilityOnlyOnce(persistent: Bool) async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.failure(RecmanBrowserError.unavailable),
+                                      persistent ? .failure(RecmanBrowserError.unavailable) : .success(stream("a"))]
+        let controller = await readyController()
+        controller.playFromLecture(LectureRoute(recording: recording("a"), courseID: nil, owner: world.owner))
+        await settle("lecture resolved") { controller.openingRecordingID == nil }
+        #expect(browser.streamCalls == ["stream a", "stream a"])
+        #expect(controller.openingProblem == (persistent ? .unavailable : nil))
+        #expect(world.player.plays.count == (persistent ? 0 : 1))
+        #expect(world.opened.isEmpty)
+        controller.turnOff()
+    }
+
+    @Test func listingTimeoutDoesNotDiscardQueuedLecture() async {
+        defer { cleanUp() }
+        let gate = FakeRecmanBrowser.Gate()
+        defer { gate.release() }
+        browser.listGates[course.courseCode] = gate
+        browser.listResults[course.courseCode] = .failure(RecmanBrowserError.unavailable)
+        browser.streamResults["a"] = [.success(stream("a"))]
+        let controller = await readyController()
+        controller.refresh([course, other], selected: course)
+        await settle("listing held") { gate.isWaiting }
+        controller.playFromLecture(LectureRoute(recording: recording("a"), courseID: nil, owner: world.owner))
+        gate.release()
+        await settle("lecture plays") { world.player.plays.count == 1 }
+        #expect(controller.listing(for: other)?.problem == .unavailable)
+        #expect(controller.openingProblem == nil)
+        #expect(browser.streamCalls == ["stream a"])
+        controller.turnOff()
+    }
+
+    @Test func retryingFailedNextOpensTheSelectedLecture() async throws {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(stream("a"))]
+        browser.streamResults["b"] = [.failure(RecmanBrowserError.needsEmail), .success(stream("b"))]
+        let controller = await readyController()
+        let router = ShellRouter()
+        let first = LectureRoute(recording: recording("a"), courseID: nil, owner: world.owner)
+        let next = LectureRoute(recording: recording("b"), courseID: nil, owner: world.owner)
+
+        router.go(.lecture(first))
+        controller.playFromLecture(first)
+        await settle("first lecture plays") { world.player.plays.count == 1 }
+        router.go(.lecture(next))
+        controller.playFromLecture(next)
+        await settle("next lecture fails") { controller.openingProblem == .playbackUnavailable }
+        #expect(world.player.plays.map(\.recordingID) == ["a"])
+        #expect(world.player.isOpen)
+        #expect(!world.player.isPlaying)
+
+        guard case .lecture(let retry) = router.page else {
+            Issue.record("Next did not leave its lecture selected")
+            return
+        }
+        #expect(controller.lectureFailure(for: recording("b", other)) == nil)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: ShellLectureFullscreen(recordings: controller, route: retry, window: window,
+            open: { selected in
+                let route = LectureRoute(recording: selected, courseID: nil, owner: world.owner)
+                router.go(.lecture(route))
+                controller.playFromLecture(route)
+            }, toggle: { _ in }, exit: {}))
+        window.contentView = host
+        window.alphaValue = 0
+        AssistiveClient.acquire()
+        window.orderFront(nil)
+        defer { window.close(); AssistiveClient.release() }
+        var button: AnyObject?
+        await settle("expanded Retry is accessible") {
+            host.layoutSubtreeIfNeeded()
+            button = MeasuredShell.elements(window).first { $0.accessibilityIdentifier?() == "lecture-retry" }
+            return button != nil
+        }
+        let rendered = try #require(button)
+        #expect(rendered.accessibilityPerformPress?() == true)
+        await settle("retry plays next lecture") { world.player.plays.count == 2 }
+        #expect(world.player.plays.map(\.recordingID) == ["a", "b"])
+        #expect(controller.openingProblem == nil)
+        #expect(browser.streamCalls == ["stream a", "stream b", "stream b"])
+        controller.turnOff()
     }
 
     /// Play streams the lecture in BeepBar's player and opens nothing in the browser; the player

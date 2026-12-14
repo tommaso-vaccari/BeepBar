@@ -54,7 +54,8 @@ Dove: rinomina in linea (⏎) nei Materiali del corso, in Quick Look, «Rinomina
 | Il nome non è valido (vuoto, `/`, `:` sul Mac; su Windows `< > : " / \ \| ? *`, punto o spazio finale, `CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`) o è troppo lungo | Non cambia niente | Il campo spiega perché |
 | Cambiano solo maiuscole e minuscole (`slide.pdf` → `Slide.pdf`) | Lo rinomina, anche sui dischi che non distinguono le maiuscole | Come una rinomina |
 | Cambia l'estensione | Chiede prima conferma, come il Finder; il campo seleziona solo il nome, senza l'estensione | — |
-| Il file ha un conflitto aperto o una voce sotto Da risolvere | Rinomina, «Sposta in» e «Sposta nel Cestino» sono disattivati | «Risolvi prima la scelta in Novità» |
+| **[non rilasciato]** Il file ha un conflitto aperto | Rinomina o «Sposta in» sposta la tua copia; il conflitto la segue, anche con Annulla. «Sposta nel Cestino» resta disattivato | Il nuovo nome o la nuova cartella; il conflitto resta aperto al nuovo percorso |
+| Una voce sotto Da risolvere | Rinomina, «Sposta in» e «Sposta nel Cestino» sono disattivati | «Risolvi prima la scelta in Novità» |
 | Il file è cambiato o sparito da quando la pagina lo mostrava | Non cambia niente (garanzia 3) | Il motivo, e la pagina si aggiorna |
 | Un file che BeepBar non segue (uno tuo) | Una normale rinomina o spostamento, come nel Finder; nessun effetto sulla sincronizzazione | — |
 | È in corso una sincronizzazione | L'azione aspetta l'operazione sul file in corso e poi parte; non scrive mai insieme alla sincronizzazione, e la sincronizzazione ricontrolla il file prima di toccarlo | Il nuovo nome compare quando è sul disco |
@@ -95,7 +96,7 @@ Il riconoscimento legge la cartella del corso solo quando un file seguito di que
 
 - `items.relative_path` segue il file: alla baseline non serve altro per continuare a seguirlo. Una versione precedente di BeepBar lo legge e continua a seguire il file nel nuovo posto.
 - Nuove colonne in `items`: `local_device`, `local_inode` (identità; vuote per le baseline precedenti, riempite al prossimo download, adozione o controllo del file) e `user_placement` (`NULL`, `renamed` o `placed`).
-- Nuovo giornale `pending_local_moves` (`root_id`, `remote_id`, `from_path`, `to_path`, identità, la collocazione da registrare, `origin` = `app` | `undo`): scritto prima di una rinomina fatta da BeepBar; poi rinomina e aggiornamento della baseline si confermano in una sola transazione, che aggiorna anche `remote_changes.relative_path` di quel file (un file con un conflitto aperto non si può rinominare, D5). Il giornale tiene l'identità, non il contenuto: una rinomina non cambia mai il contenuto e il file può essere modificato. Uno spostamento trovato nel Finder o in Esplora file non scrive nulla su disco, quindi non serve un giornale: si conferma in una sola transazione al sync successivo. Annulla di un file seguito controlla che al nuovo posto ci sia ancora quel file seguito, non la sua identità, così funziona anche dopo un aggiornamento da Moodle (che installa una copia nuova).
+- **[non rilasciato]** Nuovo giornale `pending_local_moves` (`root_id`, `remote_id`, `from_path`, `to_path`, identità, la collocazione da registrare, `origin` = `app` | `undo`): scritto prima di una rinomina fatta da BeepBar; poi rinomina e aggiornamento della baseline si confermano in una sola transazione, che aggiorna anche `remote_changes.relative_path` di quel file, così un conflitto aperto segue la sua copia locale (D5). Il giornale tiene l'identità, non il contenuto: una rinomina non cambia mai il contenuto e il file può essere modificato. Uno spostamento trovato nel Finder o in Esplora file non scrive nulla su disco, quindi non serve un giornale: si conferma in una sola transazione al sync successivo. Annulla di un file seguito controlla che al nuovo posto ci sia ancora quel file seguito, non la sua identità, così funziona anche dopo un aggiornamento da Moodle (che installa una copia nuova).
 - Uno spostamento riconosciuto nel Finder non scrive niente sul disco: solo la transazione.
 
 ### 1.5 Interruzione
@@ -253,7 +254,7 @@ Risposte del proprietario del 4 dic 2026; le regole sopra le applicano già.
 | D2 | Un file messo in un'altra cartella segue gli spostamenti di Moodle e le disposizioni? | No: resta dove l'hai messo (*posto tuo*) |
 | D3 | La cartella di un modulo rinominata nel Finder | Diventa la cartella di quel modulo, quando dentro ci sono tutti i file seguiti del modulo |
 | D4 | Un file cancellato nel Finder o in Esplora risorse | Riscaricato, come oggi; esclude solo «Sposta nel Cestino» in BeepBar |
-| D5 | Rinomina, spostamento e Cestino su un file con un conflitto aperto o una voce sotto Da risolvere | Disattivati finché non è risolto |
+| D5 | Rinomina, spostamento e Cestino su un file con un conflitto aperto o una voce sotto Da risolvere | **[non rilasciato]** Rinomina e spostamento sono consentiti per un conflitto aperto, che segue il file; il Cestino resta disattivato. Tutte e tre restano disattivate per una voce sotto Da risolvere |
 | D6 | Un file escluso aggiornato su Moodle | Non scaricato; una notifica, una volta per ogni nuova revisione, e una nota sulla sua riga sotto Esclusi |
 | D7 | Un file escluso caricato di nuovo con lo stesso contenuto | Resta escluso |
 | D8 | Un file rimesso a mano dal Cestino | Torna seguito, come con Annulla |

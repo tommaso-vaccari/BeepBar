@@ -1,0 +1,72 @@
+{
+  "behavior": "5.1 Under per week: a renamed Moodle folder module moves its files into its renamed subfolder within each stored week",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "a.pdf",
+          "contents": "a",
+          "modname": "folder",
+          "created": "2025-10-08"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "b.pdf",
+          "contents": "b",
+          "modname": "folder",
+          "created": "2025-10-15"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "organizeLayout": {
+        "course": 1,
+        "layout": "week"
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi rinominati",
+          "filename": "a.pdf",
+          "contents": "a",
+          "modname": "folder",
+          "created": "2025-10-08"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi rinominati",
+          "filename": "b.pdf",
+          "contents": "b",
+          "modname": "folder",
+          "created": "2025-10-15"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

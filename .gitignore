@@ -13,4 +13,6 @@ xcuserdata/
 # Shared instructions and private local agent context
 !/AGENTS.md
 /AGENTS.override.md
-FidelityReports/
+
+# Generated UI fidelity evidence
+/FidelityReports/

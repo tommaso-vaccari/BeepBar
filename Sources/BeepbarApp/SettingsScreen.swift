@@ -194,9 +194,9 @@ struct SettingsScreen: View {
         .environment(\.shellWindowSize, windowSize)
         .overlayAlert(isPresented: $showForgetConfirmation,
                       title: tr("Dimenticare i dati di studio?", "Forget study data?"),
-                      message: tr("Elimina watchlist, lezioni aggiunte con link, stato di visione e posizioni di ripresa di questo account e chiude la lezione in riproduzione. I materiali scaricati restano sul Mac.",
-                                  "Deletes this account’s watchlist, lessons added by link, viewing state and resume positions, and closes the playing lecture. Downloaded materials stay on your Mac."),
-                      symbol: "trash", confirmTitle: tr("Dimentica i dati di studio", "Forget study data"), destructive: true) {
+                      message: tr("Perdi le lezioni segnate come fatte, la watchlist e il punto in cui eri in ogni video. I file dei corsi non vengono toccati.",
+                                  "You lose the lessons marked as done, the watchlist and where you were in each video. Course files are not touched."),
+                      symbol: "trash", confirmTitle: tr("Dimentica", "Forget"), destructive: true, cancelFirst: true, solidConfirm: true) {
             authentication.recordings.forgetStudyData()
         }
         .onChange(of: model.showForget, initial: true) { _, on in if on { showForgetConfirmation = true; model.showForget = false } }

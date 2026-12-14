@@ -15,6 +15,14 @@ import SwiftUI
 
     init(opensAddSheet: Bool) { self.opensAddSheet = opensAddSheet }
 
+    /// The «Aggiungi» sheet with the board's values, drawn by the shell like the live one (`BeepbarShellView`
+    /// `overlaySheet`): a system `.sheet` from the page sat mid-window instead of 60 pt from the top.
+    static func addSheet(_ sample: WatchlistSample) -> AddWebexSheet {
+        AddWebexSheet(courses: addCourses,
+                      initialLink: sample.opensAddSheet ? "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/4f2c" : "",
+                      initialCourse: sample.opensAddSheet ? 101 : nil) { _, _, _ in .success(()) }
+    }
+
     static func start(addSheet: Bool) { active = WatchlistSample(opensAddSheet: addSheet) }
 
     /// The courses the sheet's «Corso» popup offers: the board's NAML is selected.
@@ -60,7 +68,6 @@ struct WatchlistSampleScreen: View {
     @ShellSearchQuery private var query
     @State private var done: Set<String> = []
     @State private var removed: Set<String> = []
-    @State private var addingLesson = false
     @State private var collapsed: Set<String> = []
     /// The board lists each course's lessons oldest first; the live page's default is newest first
     /// (today's Date column), so only the sample asks for this order.
@@ -75,7 +82,7 @@ struct WatchlistSampleScreen: View {
         }
         let model = WatchlistModel.make(lessons: lessons, query: query, sort: sort, collapsed: collapsed)
         WatchlistPane(
-            model: model, addLesson: { addingLesson = true },
+            model: model, addLesson: { ConfigurationWindowController.shared.router.addingWebexLesson = true },
             // As the live page: a tick marks the lesson done and takes it off the list (the linked
             // one stays, ticked, as an unassigned linked lesson does); Undo puts both back.
             actions: WatchlistActions(toggleDone: { id, value in if value { done.insert(id) } else { done.remove(id) }; return true },
@@ -86,12 +93,6 @@ struct WatchlistSampleScreen: View {
             sort: sort, setSort: { sort = $0 }, toggleGroup: { WatchlistCollapse.toggle($0, in: &collapsed, query: query) })
             .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
             .navigationSubtitle(model.subtitle)
-            .sheet(isPresented: $addingLesson) {
-                AddWebexSheet(courses: WatchlistSample.addCourses,
-                              initialLink: sample.opensAddSheet ? "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/4f2c" : "",
-                              initialCourse: sample.opensAddSheet ? 101 : nil) { _, _, _ in .success(()) }
-            }
-            .task { if sample.opensAddSheet { addingLesson = true } }
             // Harness only: `--auto-done=<id,id>` ticks lessons 1.5 s after opening, `--auto-undo` unticks them 4 s later
             // (for screenshots of the strike-and-close and of Undo without driving the UI).
             .task {

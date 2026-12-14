@@ -214,6 +214,9 @@ extension View {
                 .environment(\.overlayDismiss) { isPresented.wrappedValue = false }
                 .accessibilityAddTraits(.isModal)
             }
+            // The mockup's `.sheet`/`.kbs` offsets (`top: 60px`, 44) are measured from the window's
+            // top edge, not from under the title bar: without this they sat one title bar lower.
+            .ignoresSafeArea()
         }
     }
 
@@ -230,6 +233,7 @@ extension View {
                 .environment(\.overlayDismiss) { item.wrappedValue = nil }
                 .accessibilityAddTraits(.isModal)
             }
+            .ignoresSafeArea()
         }
     }
 }
@@ -374,29 +378,36 @@ extension View {
     /// (optionally destructive) button over «Annulla». Escape and a tap on the scrim cancel.
     /// `cancel` runs for every dismissal that is not the confirmation.
     func overlayAlert(isPresented: Binding<Bool>, title: String, message: String, symbol: String = "exclamationmark.triangle",
-                      confirmTitle: String, destructive: Bool = false, confirm: @escaping () -> Void,
-                      cancel: @escaping () -> Void = {}) -> some View {
+                      confirmTitle: String, destructive: Bool = false, cancelFirst: Bool = false, solidConfirm: Bool = false,
+                      confirm: @escaping () -> Void, cancel: @escaping () -> Void = {}) -> some View {
         overlay {
             OverlayHost(isPresented: isPresented.wrappedValue, kind: .alert, top: nil,
                         dismiss: { isPresented.wrappedValue = false; cancel() }) {
                 ComponentAlert(title: title, message: message) {
-                    Image(systemName: symbol).font(.system(size: 18))
+                    Group {
+                        // The mockup draws its own trash glyph (`.ic.l`, 18 pt) rather than the SF Symbol.
+                        if symbol == "trash" { PanelSVGGlyph.trash(size: 18) } else { Image(systemName: symbol).font(.system(size: 18)) }
+                    }
                         .foregroundStyle((destructive ? BeepbarStyle.Tokens.badInk : BeepbarStyle.Tokens.secondary).color)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background((destructive ? BeepbarStyle.Tokens.badBackground : BeepbarStyle.Tokens.fill).color)
                 } actions: {
-                    ComponentButton(title: confirmTitle, kind: destructive ? .destructive : .primary) {
+                    // The mockup's confirmation alerts differ in order: «Non sincronizzare» sits above
+                    // «Annulla», the study-data alert puts «Annulla» first.
+                    let confirmButton = ComponentButton(title: confirmTitle, kind: solidConfirm ? .solidDestructive : destructive ? .destructive : .primary) {
                         // Before clearing the binding: the caller's closure may read what it points at.
                         confirm()
                         isPresented.wrappedValue = false
                     }.keyboardShortcut(.defaultAction)
-                    ComponentButton(title: tr("Annulla", "Cancel")) {
+                    let cancelButton = ComponentButton(title: tr("Annulla", "Cancel")) {
                         isPresented.wrappedValue = false
                         cancel()
                     }.keyboardShortcut(.cancelAction)
+                    if cancelFirst { cancelButton; confirmButton } else { confirmButton; cancelButton }
                 }
                 .accessibilityAddTraits(.isModal)
             }
+            .ignoresSafeArea()
         }
     }
 }

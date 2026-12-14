@@ -971,7 +971,7 @@ struct Pill: View {
 /// The mockup's `.btn`: a 28 pt pill. `primary` is graphite, `course` takes the course hue,
 /// `destructive` shows red text; `ghost` has no fill until hovered.
 struct BeepbarButtonStyle: ButtonStyle {
-    enum Kind: Equatable { case regular, primary, course(Int), destructive, ghost }
+    enum Kind: Equatable { case regular, primary, course(Int), destructive, solidDestructive, ghost }
     var kind: Kind = .regular
     var large = false
 
@@ -1034,6 +1034,7 @@ private struct BeepbarButtonBody: View {
         case .primary: BeepbarStyle.Tokens.onAccent.color
         case .course: hue!.onSolid(for: scheme).shaded(hovering ? -0.06 : 0).color
         case .destructive: BeepbarStyle.Tokens.badInk.color
+        case .solidDestructive: .white
         default: BeepbarStyle.Tokens.label.color
         }
     }
@@ -1041,6 +1042,7 @@ private struct BeepbarButtonBody: View {
     private func background(_ hue: CourseHue?, pressed: Bool) -> Color {
         switch kind {
         case .primary: BeepbarStyle.Tokens.accent.color
+        case .solidDestructive: BeepbarStyle.Tokens.bad.color
         case .course: hue!.solid(for: scheme).shaded(hovering ? -0.06 : 0).color
         case .ghost: hovering ? BeepbarStyle.Tokens.fill.color : .clear
         default: (hovering || pressed ? BeepbarStyle.Tokens.selectionStrong : BeepbarStyle.Tokens.fill2).color
@@ -1127,11 +1129,12 @@ struct SheetBase<Content: View, Actions: View>: View {
             Text(title)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.headline, .bold))
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                .cssLineHeight(size: BeepbarStyle.TypeSize.headline)
             if let message {
                 Text(message)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                    .lineSpacing(2)
+                    .cssLineHeight(1.45, size: BeepbarStyle.TypeSize.small)
                     .fixedSize(horizontal: false, vertical: true)
             }
             content

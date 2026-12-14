@@ -767,7 +767,9 @@ struct CourseOrganizeOverlay: View {
     }
 
     private func heading(_ text: String) -> some View {
+        // `.sheet h2` inherits the body's line-height 1.35.
         Text(text).font(BeepbarStyle.font(BeepbarStyle.TypeSize.headline, .bold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
+            .cssLineHeight(size: BeepbarStyle.TypeSize.headline)
     }
 
     private func paragraph(_ text: String) -> some View {
@@ -849,9 +851,9 @@ struct CourseOrganizeOverlay: View {
         VStack(spacing: 10) {
             OrganizeRing()
             heading(tr("Sposto i file…", "Moving the files…"))
-            paragraph(CourseOrganizeDecisions.progressText(moving: flow.progress.total, abbreviation: flow.abbreviation).text)
+            paragraph(CourseOrganizeDecisions.progressText(moving: flow.progress.total, abbreviation: flow.abbreviation).text).frame(maxWidth: 440)
             OrganizeProgressBar(fraction: flow.progress.total == 0 ? 0 : Double(flow.progress.done) / Double(flow.progress.total))
-            paragraph(tr("Puoi chiudere questa finestra e continuare a usare BeepBar.", "You can close this window and keep using BeepBar."))
+            paragraph(tr("Puoi chiudere questa finestra e continuare a usare BeepBar.", "You can close this window and keep using BeepBar.")).frame(maxWidth: 440)  // `.odone p`
         }
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 12).padding(.bottom, 4)
         HStack {
@@ -898,7 +900,8 @@ private struct OrganizeTrees: View {
     private var trees: some View {
         OrganizeTreeColumns {
             tree(tr("Adesso", "Now"), before, animated: false)
-            Image(systemName: "arrow.right").font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            // `.oarr .ic`: the prototype's own 16 pt arrow in the tertiary ink.
+            PanelSVGGlyph("M5 12h13M13 7l5 5-5 5", size: 16).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
             tree(tr("Dopo", "After"), after, animated: true)
         }
     }
@@ -907,18 +910,19 @@ private struct OrganizeTrees: View {
     /// its files appear after 120 ms, those that moved flying in from the left (`.ofl.mv`).
     private func tree(_ heading: String, _ groups: [OrganizeTreeGroup], animated: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(heading).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.bottom, 4)
+            // Every line takes the body's CSS line-height (1.35): without it the trees' rows sat 1 pt tighter than the boards'.
+            Text(heading).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(size: 11).padding(.bottom, 4)
             ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                 HStack(spacing: 6) {
-                    Image(systemName: "folder").font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                    Text(group.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                    PanelSVGGlyph.folder(size: 12).foregroundStyle(BeepbarStyle.Tokens.secondary.color)  // `.ic.xs`
+                    Text(group.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail).cssLineHeight(size: 12)
                     Spacer(minLength: 4)
                     Text(tr("\(group.count) file", englishCount(group.count, "file", "files")))
-                        .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                        .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(size: 11)
                 }.foregroundStyle(BeepbarStyle.Tokens.label.color)
                     .modifier(TreeRowMotion(enabled: animated, style: .fadeUp, delay: Double(groupIndex) * 0.035))
                 ForEach(Array(group.lines.enumerated()), id: \.offset) { lineIndex, line in
-                    Text(line.title).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+                    Text(line.title).font(.system(size: 11)).lineLimit(1).truncationMode(.tail).cssLineHeight(size: 11)
                         .foregroundStyle((line.moved ? BeepbarStyle.Tokens.newInk : BeepbarStyle.Tokens.secondary).color)
                         .padding(.leading, 18)
                         .modifier(TreeRowMotion(enabled: animated, style: line.moved ? .flyIn : .fadeIn,
@@ -926,7 +930,7 @@ private struct OrganizeTrees: View {
                                                 duration: line.moved ? 0.42 : 0.26))
                 }
                 if group.more > 0 {
-                    Text(tr("+ altri \(group.more)", "+ \(group.more) more")).font(.system(size: 11))
+                    Text(tr("+ altri \(group.more)", "+ \(group.more) more")).font(.system(size: 11)).cssLineHeight(size: 11)
                         .foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.leading, 18)
                 }
             }
@@ -984,7 +988,8 @@ private struct OrganizeDoneMark: View {
     var body: some View {
         Circle().fill(BeepbarStyle.Tokens.ok.color).frame(width: 44, height: 44)
             .overlay {
-                Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                // The prototype's own check (`.ic.l` at 24 pt, stroke 2.8), not the SF glyph.
+                PanelSVGGlyph.check(size: 24).foregroundStyle(.white)
                     .mask(alignment: .leading) {
                         Rectangle().frame(width: drawn || reduceMotion ? 44 : 0)
                     }

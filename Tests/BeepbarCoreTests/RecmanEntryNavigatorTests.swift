@@ -125,6 +125,11 @@ struct RecmanEntryNavigatorTests {
         }
 
         var windowShows: Int { commands.filter { $0 == .showWindow }.count }
+
+        /// The commands without the stall timers every new load arms.
+        var patienceCommands: [RecmanEntryNavigator.Command] {
+            commands.filter { if case .scheduleStall = $0 { false } else { true } }
+        }
     }
 
     /// The fix itself: a live session reaches the archive in the background, through the
@@ -147,7 +152,7 @@ struct RecmanEntryNavigatorTests {
     @Test func aTimerForAPageThatMovedOnIsIgnored() {
         var replay = Replay(.background)
         let first = replay.load(Self.checkCookie, Self.plain)
-        #expect(replay.commands == [.schedulePatience(id: first, delay: PolimiPage.stillPatience)])
+        #expect(replay.patienceCommands == [.schedulePatience(id: first, delay: PolimiPage.stillPatience)])
         replay.start()
         replay.send(.patienceElapsed(id: first))
         #expect(replay.finished == nil)
@@ -164,7 +169,7 @@ struct RecmanEntryNavigatorTests {
     @Test func aSelfSubmittingLoginPageGetsTimeBeforeCountingAsSignIn() {
         var replay = Replay(.background)
         let id = replay.load(Self.loginJSP, PolimiPageFacts(hasAutomaticRedirectForm: true, asksForCredentials: true))
-        #expect(replay.commands == [.schedulePatience(id: id, delay: PolimiPage.autoSubmitPatience)])
+        #expect(replay.patienceCommands == [.schedulePatience(id: id, delay: PolimiPage.autoSubmitPatience)])
         replay.send(.patienceElapsed(id: id))
         #expect(replay.finished == .needsUser)
     }

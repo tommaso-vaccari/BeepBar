@@ -237,7 +237,8 @@
     "--shell-preview",
     "--page=lecture",
     "--appearance=dark",
-    "--language=it"
+    "--language=it",
+    "--lecture-menu-sim=audio"
    ],
    "refCrop": [
     80,
@@ -253,7 +254,9 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--shell-preview",
     "--page=player",
-    "--language=it"
+    "--language=it",
+    "--lecture-state=pause",
+    "--lecture-menu-sim=none"
    ],
    "refCrop": null,
    "note": "separate 1440x900 window; reference is the whole board"

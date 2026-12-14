@@ -397,20 +397,23 @@ struct LectureFullscreen<Video: View>: View {
                     }.allowsHitTesting(false).chromeFade(visibility)
                 }
                 topBar.reportZone().chromeFade(visibility)
-                if presentation.snapshot.state == .paused, let next = model.next {
-                    ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next"),
-                                      detail: next.minutes.map(LectureModel.minutes) ?? next.duration, hueIndex: model.hueIndex) { open(next) }
+                // The prototype keeps `.nxt` visible in playing, paused and ended states,
+                // and uses «Fine del corso» when there is no following lesson.
+                ComponentNextCard(title: model.next.map(RecmanPresentation.title) ?? tr("Fine del corso", "End of course"),
+                                  subtitle: tr("Prossima", "Next"),
+                                  detail: model.next.map { $0.minutes.map(LectureModel.minutes) ?? $0.duration },
+                                  hueIndex: model.hueIndex) { if let next = model.next { open(next) } }
+                        .disabled(model.next == nil)
                         .reportZone()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)
                         .appearMotion(.slide(16), delay: 0.28, duration: 0.4)
                         .chromeFade(visibility)
-                }
                 // Full width, so the capped glass bar centres in the window: a VStack inside a
                 // top-leading ZStack otherwise shrinks to the bar's width and sits at the left.
                 VStack {
                     Spacer(minLength: 0)
-                    LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
+                    LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true, menuContainerWidth: proxy.size.width,
                                         done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility,
                                         controlFocusChanged: { visibility?.controlFocused = $0 })
                         .reportZone()

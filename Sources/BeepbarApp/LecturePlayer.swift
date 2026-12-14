@@ -190,6 +190,7 @@ struct LecturePlayerChrome: View {
     @ObservedObject var presentation: LecturePlayerPresentation
     var hueIndex: Int
     var fullscreen = false
+    var menuContainerWidth: CGFloat? = nil
     var done = false
     var canMark = false
     var mark: () -> Void = {}
@@ -199,16 +200,18 @@ struct LecturePlayerChrome: View {
     /// Where each menu-opening control sits in the bar, so the fullscreen popover can stand over it.
     @State private var chipFrames: [String: CGRect] = [:]
     @State private var compactInline = false
+    @Environment(\.colorScheme) private var scheme
     private static let space = "lecture-chrome"
     @FocusState private var focusedControl: String?
     private enum MenuKind: String, Equatable { case speed, audio, zoom, keys }
 
     init(presentation: LecturePlayerPresentation, hueIndex: Int, fullscreen: Bool = false,
-         done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false,
+         menuContainerWidth: CGFloat? = nil, done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false,
          menuVisibility: @escaping (Bool) -> Void = { _ in }, controlFocusChanged: @escaping (Bool) -> Void = { _ in }) {
         self.presentation = presentation
         self.hueIndex = hueIndex
         self.fullscreen = fullscreen
+        self.menuContainerWidth = menuContainerWidth
         self.done = done
         self.canMark = canMark
         self.mark = mark
@@ -217,8 +220,8 @@ struct LecturePlayerChrome: View {
         var initial: MenuKind? = initialAudioOpen ? .audio : nil
         #if DEBUG
         // Harness only: `--lecture-menu-sim=speed|zoom|keys|audio` opens that popover at launch.
-        if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lecture-menu-sim=") }) {
-            initial = MenuKind(rawValue: String(arg.dropFirst("--lecture-menu-sim=".count)))
+        if let simulated = PreviewFlags.lectureMenu {
+            initial = MenuKind(rawValue: simulated)
         }
         #endif
         _menu = State(initialValue: initial)
@@ -250,6 +253,7 @@ struct LecturePlayerChrome: View {
                 view.dropdownVisibility(shown).allowsHitTesting(shown)
             }
         }
+        .onAppear { menuChanged(menu != nil) }
         .onChange(of: menu) { _, value in menuChanged(value != nil) }
         .onChange(of: focusedControl) { _, value in controlFocusChanged(value != nil) }
         .onDisappear { presentation.controlsMenuChanged(false); menuVisibility(false); controlFocusChanged(false) }
@@ -274,14 +278,16 @@ struct LecturePlayerChrome: View {
     /// 44 pt high; fullscreen it is 52 pt, centred and wider (#335 bug 16, #383).
     @ViewBuilder private func menuView(_ kind: MenuKind, barWidth: CGFloat) -> some View {
         let bar = fullscreen ? LectureMetrics.fullscreenHeight : compactInline ? 88 : ComponentMetrics.player.height
-        let gap = fullscreen ? 8 : LectureMetrics.gap
-        ComponentVideoMenu(heading: heading(kind), items: items(kind))
+        let gap: CGFloat = fullscreen ? 8 : 28 // .vpop bottom:84 minus the inline 12 pt inset and 44 pt bar
+        ComponentVideoMenu(heading: heading(kind), items: items(kind), audio: kind == .audio, dismiss: { menu = nil })
             .modifier(MenuEntrance(anchor: UnitPoint(x: 0.75, y: 1), scale: 0.96, dy: 0))
             .id(kind)
             .padding(.bottom, bar + gap)
             // Leading-aligned by the caller's frame, then moved by a plain offset: a second
             // full-width frame around an already full-width view cannot move it (#383).
-            .offset(x: Self.popoverX(chip: chipFrames[kind.rawValue], barWidth: barWidth, fullscreen: fullscreen))
+            .offset(x: kind == .audio
+                    ? max(0, (fullscreen ? (barWidth + (menuContainerWidth ?? barWidth)) / 2 : barWidth + 12) - 150 - ComponentVideoMenu.width)
+                    : Self.popoverX(chip: chipFrames[kind.rawValue], barWidth: barWidth, fullscreen: fullscreen))
     }
 
     /// Leading edge of the popover inside the bar. Fullscreen keeps the original centring over the
@@ -405,8 +411,16 @@ struct LecturePlayerChrome: View {
         }
     }
 
-    /// The audio menu uses today's policy verbatim: missing ffmpeg disables choices and failed
-    /// audio retains its error and retry hint. Selecting the current segment remains a no-op.
+    /// `.mi.au` descriptions; policy failures take precedence so retry/install guidance survives.
+    private func audioDescription(_ index: Int) -> String? {
+        switch index {
+        case 1: tr("Volume costante anche quando il docente si allontana", "Constant volume even when the lecturer moves away")
+        case 2: tr("Toglie brusio e ventole dell'aula", "Removes classroom chatter and fan noise")
+        default: nil
+        }
+    }
+
+    /// Missing ffmpeg disables choices; selected audio remains a controller-level no-op.
     private func items(_ kind: MenuKind) -> [ComponentMenu.Item] {
         switch kind {
         case .speed:
@@ -417,7 +431,7 @@ struct LecturePlayerChrome: View {
         case .audio:
             guard let audio = RecordingPlayerPolicy.audioSelector(presentation.snapshot.audio) else { return [] }
             return audio.segments.enumerated().map { index, segment in
-                .init(id: String(index), title: segment.label, subtitle: Self.audioSubtitle(segment.toolTip),
+                .init(id: String(index), title: segment.label, subtitle: Self.audioSubtitle(segment.toolTip) ?? audioDescription(index),
                       checked: index == audio.selected, disabled: segment.action == nil,
                       action: { presentation.perform(.audio(index)); menu = nil })
             }

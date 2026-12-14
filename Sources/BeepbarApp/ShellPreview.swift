@@ -30,6 +30,17 @@ import BeepbarCore
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
     static var isDark: Bool { arguments.contains("--gallery-scheme=dark") || arguments.contains("--appearance=dark") }
 
+    /// Synthetic lecture states only; never applied to a live controller.
+    /// --lecture-menu-sim=speed|audio|zoom|keys|none
+    /// --lecture-state=playing|pause|end|course-end; --lecture-done marks the synthetic lesson
+    static var lectureMenu: String? {
+        arguments.first { $0.hasPrefix("--lecture-menu-sim=") }.map { String($0.dropFirst("--lecture-menu-sim=".count)) }
+    }
+    static var lectureDone: Bool { arguments.contains("--lecture-done") }
+    static var lectureState: String {
+        arguments.first { $0.hasPrefix("--lecture-state=") }.map { String($0.dropFirst("--lecture-state=".count)) } ?? "playing"
+    }
+
     /// Lets animations and the first layout settle, then prints the READY cue.
     static func announceReady() async {
         try? await Task.sleep(for: .milliseconds(1200))

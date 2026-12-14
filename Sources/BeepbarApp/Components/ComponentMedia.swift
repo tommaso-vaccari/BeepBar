@@ -119,6 +119,8 @@ struct ComponentMarkButton: View {
     /// Names the lesson «In aula» marks («L24») when it is not the one shown next to the button, so
     /// the button never reads as acting on another lesson (the Home card shows the lesson to play).
     var lesson: String? = nil
+    /// `.pn-foot .mk`: the hero's 28 pt «Fatta» (padding 0 11 0 8) instead of the 32 pt «In aula».
+    var compact = false
     var action: () -> Void = {}
     @State private var hovering = false
     /// `.mk.undo { animation: bb-grow .34s var(--ease) }`: from no width and no opacity to its own width.
@@ -144,10 +146,10 @@ struct ComponentMarkButton: View {
                     if undo { PanelSVGGlyph.undo(size: 12) }
                     else { DrawnCheck(size: 14, color: BeepbarStyle.Tokens.okInk.color) }
                 }.confirmationPulse(ticks && !undo, amount: 1.35)
-                Text(undo ? tr("Annulla", "Undo") : lesson.map { tr("In aula · \($0)", "In class · \($0)") } ?? tr("In aula", "In class"))
+                Text(undo ? tr("Annulla", "Undo") : lesson.map { tr("In aula · \($0)", "In class · \($0)") } ?? (compact ? tr("Fatta", "Done") : tr("In aula", "In class")))
             }.font(.system(size: ComponentMetrics.mark.font, weight: .semibold))
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
-                .padding(undo ? ComponentMetrics.undoPadding : ComponentMetrics.markPadding).frame(height: ComponentMetrics.mark.height)
+                .padding(undo ? ComponentMetrics.undoPadding : compact ? EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 11) : ComponentMetrics.markPadding).frame(height: compact ? 28 : ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
         }.buttonStyle(ComponentPressStyle(scale: 0.95)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(ComponentMetrics.mark.radius)
     }

@@ -9,6 +9,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --panel=<state> [--gallery-scheme=dark]
 //       [--language=it|en] [--panel-layout=list|grid] [--panel-progress=histogram|pie|hidden] [--panel-courses=N] [--panel-lessons=N] [--panel-long-names]
+//       [--panel-open=N]  (the Nth course, from 1, opened in place: the Expanded / GridOpen boards)
 //   .build/debug/Beepbar --ui-preview --panel=icons [--gallery-scheme=dark]
 //
 // `<state>` is a `ShellSyncState` (ok, syncing, pending, polimi, webeep, offline, saver,
@@ -102,9 +103,12 @@ import BeepbarCore
         if state == "icons" {
             content = AnyView(IconsPreview())
         } else {
-            content = AnyView(MenuPanelView(snapshot: snapshot(authentication, state: ShellSyncState(rawValue: state) ?? .ok), dispatch: { _ in },
+            let shown = snapshot(authentication, state: ShellSyncState(rawValue: state) ?? .ok)
+            let open = value("panel-open").flatMap(Int.init).flatMap { shown.cards.indices.contains($0 - 1) ? shown.cards[$0 - 1].id : nil }
+            content = AnyView(MenuPanelView(snapshot: shown, dispatch: { _ in },
                            // A 1440×900 canvas, the boards' screen: its menu bar (34 pt) leaves 866 pt.
-                           maxCardsHeight: MenuPanelController.cardsLimit(visibleHeight: 866, banner: state == "pending" || state == "polimi" || state == "webeep" || state == "nofolder"))
+                           maxCardsHeight: MenuPanelController.cardsLimit(visibleHeight: 866, banner: state == "pending" || state == "polimi" || state == "webeep" || state == "nofolder"),
+                           initiallyOpen: open)
                 .padding(24).background(PreviewWall()))
         }
         let host = NSHostingView(rootView: content)

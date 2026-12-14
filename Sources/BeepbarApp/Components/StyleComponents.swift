@@ -60,6 +60,10 @@ struct ProgressHistogram: View {
     /// `bb-wipe` (`.pcard .hist`): when set, the bars are revealed from the left after this many
     /// seconds the first time they appear. nil draws them at once.
     var entranceDelay: Double? = nil
+    /// How a new lesson is marked: the cards' blue outline, or (the panel's compact histogram,
+    /// `.phist .hb.nw`) the bar's own background turned half blue, with no outline.
+    enum NewStyle { case outline, tint }
+    var newStyle: NewStyle = .outline
     @Environment(\.colorScheme) private var scheme
 
     /// The most bars one histogram draws. The mockup's `.hist` has `flex: 1` bars and no limit
@@ -87,7 +91,7 @@ struct ProgressHistogram: View {
         HStack(alignment: .bottom, spacing: barSpacing) {
             ForEach(Array(Self.barLessons(lessons).enumerated()), id: \.offset) { _, lesson in
                 RoundedRectangle(cornerRadius: barRadius, style: .continuous)
-                    .fill(BeepbarStyle.Tokens.fill2.color)
+                    .fill(newStyle == .tint && lesson.isNew && !lesson.isDone ? BeepbarStyle.Tokens.new.color.opacity(0.5) : BeepbarStyle.Tokens.fill2.color)
                     // `.hb{flex:1}`: a bar is as wide as the row leaves it, never as wide as it
                     // would like to be. A shape's ideal width is 10 pt, and an HStack of many bars
                     // reported the sum to the panel's grid, which grew its columns past the panel.
@@ -104,7 +108,7 @@ struct ProgressHistogram: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
                     .overlay {
-                        if lesson.isNew {
+                        if lesson.isNew, newStyle == .outline {
                             RoundedRectangle(cornerRadius: barRadius, style: .continuous).strokeBorder(BeepbarStyle.Tokens.new.color, lineWidth: 1.5)
                         }
                     }

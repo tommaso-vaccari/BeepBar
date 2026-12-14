@@ -1356,6 +1356,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, CourseAbbreviation.make($0.displayName)) })
         hasStoredCredential = true
         accountState = .connected
+#if DEBUG
+        setPreviewAccountName("Fabio Zorloni")
+#endif
         setSyncState(.synced(ShellPreview.lastSync))
         remoteChanges = ShellPreview.pendingChanges
     }
@@ -2102,7 +2105,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Reads the controller into the panel's plain inputs. Memory only: no network, disk or
     /// database access (the summaries are the Recordings controller's last push). The course
     /// list is the sidebar's (`ShellSidebarModel.groups`), so names, order and hues match.
-    func menuPanelInputs(includeCourses: Bool = true, now: Date = Date()) -> MenuPanelInputs {
+    func menuPanelInputs(includeCourses: Bool = true, now: Date = PreviewClock.now) -> MenuPanelInputs {
         let summary = lastSyncSummary
         let recordingsOn = menuPanelRecordingsOn
         let source = courses.isEmpty ? lastRunCourses : courses

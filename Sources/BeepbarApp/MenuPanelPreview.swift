@@ -61,7 +61,7 @@ import BeepbarCore
         func next(_ course: RemoteCourseSummary, _ title: String, _ minutes: Int) -> RecmanRecording? {
             guard let key = RecmanCourseKey(course: course), let url = URL(string: "https://recman.webex.com/preview/\(course.id)") else { return nil }
             return RecmanRecording(id: "next-\(course.id)", courseCode: key.courseCode, academicYear: key.academicYear, title: title,
-                                   recordedAt: Date(), kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
+                                   recordedAt: PreviewClock.now, kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
         }
         // `--panel-lessons=N`: every course has N lessons, 60 % watched (the owner's real data has 45-80),
         // to check how the histogram and the cards cope with many lessons.
@@ -79,7 +79,8 @@ import BeepbarCore
     /// header's «5 file nuovi» with four courses, «6» with five).
     /// `failing` marks that course as unread (the Incomplete board's «WeBeep non risponde per NMPDE»).
     static func lastSync(enabled: Set<Int64>, failing: Int64? = nil) -> SyncCompletionSummary {
-        let at = Calendar.current.date(bySettingHour: 10, minute: 42, second: 0, of: Date()) ?? Date()
+        let calendar = PreviewClock.calendar
+        let at = calendar.date(bySettingHour: 10, minute: 42, second: 0, of: PreviewClock.now) ?? PreviewClock.now
         let perCourse: [CourseSyncCount] = courses.enumerated().compactMap { index, course in
             let added = board[index].files
             guard added > 0, enabled.contains(course.id) else { return nil }

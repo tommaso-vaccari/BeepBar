@@ -395,8 +395,8 @@ struct BeepbarShellView: View {
         switch shownPage {
         case .watchlist: return nil
         case .home:
-            return ShellSubtitle.home(date: Date(), lessonsToWatch: lessonsToWatch, newFiles: authentication.lastSyncSummary?.added ?? 0,
-                                      locale: BeepbarStyle.locale, calendar: .current)
+            return ShellSubtitle.home(date: PreviewClock.now, lessonsToWatch: lessonsToWatch, newFiles: authentication.lastSyncSummary?.added ?? 0,
+                                      locale: BeepbarStyle.locale, calendar: PreviewClock.calendar)
         case .news:
             return ShellSubtitle.activity(changes: ActivityTableModel.changeCount(authentication.lastSyncSummary),
                                           pending: ShellLiveState.pendingChoices(authentication))

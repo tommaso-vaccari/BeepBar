@@ -85,7 +85,7 @@ import BeepbarCore
     static func syncPresentation(_ authentication: WeBeepAuthenticationController, recordings: RecordingsController?, override: ShellSyncState? = nil) -> ShellSyncPresentation {
         let state = syncState(authentication, recordings: recordings, override: override)
         let summary = authentication.lastSyncSummary
-        let lastSync = summary.map { AccountPresentation.syncTimeText($0.completedAt, now: Date(), calendar: .current, locale: BeepbarStyle.locale) }
+        let lastSync = summary.map { AccountPresentation.syncTimeText($0.completedAt, now: PreviewClock.now, calendar: PreviewClock.calendar, locale: BeepbarStyle.locale) }
         return ShellSyncPresentation.make(state, .init(
             lastSync: lastSync ?? (override != nil ? "10:42" : nil),
             newFiles: summary?.added ?? 0,

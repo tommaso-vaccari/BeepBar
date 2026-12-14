@@ -630,8 +630,8 @@ nonisolated enum HomeFormat {
     }
 
     /// «ven 27 nov», in the app's language.
-    static func day(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale).weekday(.abbreviated).day().month(.abbreviated))
+    static func day(_ date: Date, calendar: Calendar = PreviewClock.calendar) -> String {
+        date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated).day().month(.abbreviated))
     }
 
     /// «1 h 36», «45 min» (the mockup's `hm`).
@@ -648,7 +648,7 @@ nonisolated enum HomeFormat {
     }
 
     /// «oggi 10:41», «ieri 18:20», else the day.
-    static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+    static func when(_ date: Date, now: Date = PreviewClock.now, calendar: Calendar = PreviewClock.calendar) -> String {
         let time = ClockText.time(date, calendar: calendar)
         if calendar.isDate(date, inSameDayAs: now) { return tr("oggi \(time)", "today \(time)") }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return tr("ieri \(time)", "yesterday \(time)") }

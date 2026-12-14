@@ -3895,6 +3895,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// launch (#98).
     private func refreshCourseList(token: String) async throws {
         let epoch = courseListEpoch
+        // Read by scripts/perf-baseline.sh: from asking Moodle to the confirmed list on screen.
+        let trace = PerformanceTrace.shared.begin("courses.refresh", category: .ui)
+        defer { PerformanceTrace.shared.end("courses.refresh", category: .ui, state: trace) }
         let courses = try await fetchEnrolledCourses(token: token)
         // The account may have been disconnected or replaced while the list was loading.
         guard hasStoredCredential, courseListEpoch == epoch else { return }
@@ -3905,6 +3908,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if self.courses != ordered { self.courses = ordered }
         if courseListFreshness != .current { courseListFreshness = .current }
         if isPreparingCourseList { isPreparingCourseList = false }
+        PerformanceTrace.shared.event("courses.confirmed", category: .ui)
         // Every path that confirms the list ends its error, the sync's own refresh included:
         // before #168 only a new `loadCourses()` cleared it, so a banner outlived the failure.
         if courseLoadError != nil { courseLoadError = nil }
@@ -4008,6 +4012,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         courses = Self.orderedForDisplay(snapshot.summaries, enabledCourseIDs: enabledCourseIDs)
         courseListFreshness = .saved(snapshot.savedAt)
+        PerformanceTrace.shared.event("courses.restored", category: .ui)
     }
 
     /// Runs `work` on the saved list's store after every read, save and deletion issued before

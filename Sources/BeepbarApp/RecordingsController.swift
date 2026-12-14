@@ -2178,6 +2178,9 @@ struct RecordingsListing: Equatable {
                 switch job {
                 case .list(let key):
                     runningKey = key
+                    // Read by scripts/perf-baseline.sh: one course's listing, entry included.
+                    let trace = PerformanceTrace.shared.begin("recordings.list", category: .ui)
+                    defer { PerformanceTrace.shared.end("recordings.list", category: .ui, state: trace) }
                     let recordings = try await listWithDeadline(key, browser: browser)
                     guard generation == self.generation else { return }
                     // The archive answered: this session is proven (see `armExpiryNotice`).
@@ -2185,6 +2188,7 @@ struct RecordingsListing: Equatable {
                     let recorded = await record(recordings, for: key, generation: generation)
                     guard generation == self.generation else { return }
                     runningKey = nil
+                    PerformanceTrace.shared.event("recordings.listed", category: .ui)
                     finishBackgroundKey(key, recorded)
                 case .open(let recording, .copyLink, let request):
                     let url = try await linkLookup(for: recording, browser: browser)

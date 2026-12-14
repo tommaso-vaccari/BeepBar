@@ -302,7 +302,7 @@ struct RecordingsTableContext {
     }
     var formatKey: FormatKey { FormatKey(year: calendar.component(.year, from: now), timeZone: calendar.timeZone.identifier, locale: locale.identifier) }
 
-    init(now: Date = Date(), timeZone: TimeZone = .current, locale: Locale = BeepbarStyle.locale) {
+    init(now: Date = PreviewClock.now, timeZone: TimeZone = PreviewClock.calendar.timeZone, locale: Locale = BeepbarStyle.locale) {
         self.now = now
         calendar = RecmanPresentation.calendar(timeZone: timeZone)
         self.locale = locale

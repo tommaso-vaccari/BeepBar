@@ -23,7 +23,7 @@ import SwiftUI
                                    rootURL: board.step == .welcome ? nil : URL(fileURLWithPath: "/Users/student/Documents/Polimi")),
             language: .italian,
             connected: board == .account,
-            accountName: board == .account ? tr("Studente di esempio", "Sample student") : nil,
+            accountName: board == .account ? "Fabio Zorloni" : nil,
             folderDisplayPath: "~/Documents/Polimi"
         ) {
             ComponentOnboardingRow(

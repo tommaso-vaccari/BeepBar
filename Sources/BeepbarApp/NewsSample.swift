@@ -8,9 +8,9 @@ import Foundation
 @MainActor enum NewsSample {
     static var previewing = false
     static var isActive: Bool { previewing || ProcessInfo.processInfo.arguments.contains("--shell-preview") }
-    private static let epoch = Date()
+    private static let epoch = PreviewClock.now
     private static func at(_ hour: Int, _ minute: Int, daysAgo: Int = 0) -> Date {
-        let calendar = Calendar.current
+        let calendar = PreviewClock.calendar
         let day = calendar.date(byAdding: .day, value: -daysAgo, to: epoch) ?? epoch
         return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
     }

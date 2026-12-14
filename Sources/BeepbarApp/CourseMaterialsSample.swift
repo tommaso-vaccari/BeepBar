@@ -30,7 +30,7 @@ extension EnvironmentValues {
     }
     static func date(_ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone.current
+        calendar.timeZone = PreviewClock.calendar.timeZone
         return calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
     }
     static func source(state: String) -> CourseMaterialsSource {

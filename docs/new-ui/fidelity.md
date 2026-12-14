@@ -20,7 +20,7 @@ One entry per board of `canvas.json`: `flags` (the exact harness arguments, alwa
 Reproduce one board by hand, for example:
 
 ```
-.build/debug/BeepbarGlass --ui-preview --shell-preview --page=course --course=101 --organize=1 --appearance=dark --language=it
+.build/debug/BeepbarGlass --ui-preview --shell-preview --sample-now=2026-12-02T10:43:00+01:00 --page=course --course=101 --organize=1 --appearance=dark --language=it
 ```
 
 (`BeepbarGlass` is built as in the common brief; `capture-app.sh` builds it unless `--no-build`.)
@@ -28,6 +28,7 @@ Reproduce one board by hand, for example:
 ### Harness flags added for fidelity (DEBUG only)
 
 - `--appearance=dark`: alias of `--gallery-scheme=dark`, for shell, panel, onboarding and lecture harnesses.
+- `--sample-now=<ISO8601>`: fixes all preview sample dates and relative labels. It is accepted only by DEBUG `--ui-preview` runs; fidelity boards use `2026-12-02T10:43:00+01:00` (Europe/Rome).
 - `--window-origin=x,y`: fixed screen position of the shell window.
 - `--trigger=<action>@<seconds>[,…]`: runs a UI action after a delay, prints `shell-preview-trigger <action> <epoch>`. Actions: `organize-open`, `organize-step-1..4`, `shortcuts-open|close`, `unsync-open`, `add-sheet-open|close`, `go-home|watchlist|news|course-<id>`, `sync-state-<state>`.
 - `shell-preview-ready` on stderr: window up and run loop idle for about 1.2 s; the scripts take their still after it. Every harness (shell, settings, onboarding, lecture, panel) also prints `shell-preview-window <number>`.
@@ -40,7 +41,6 @@ The code is `PreviewFlags` in `Sources/BeepbarApp/ShellPreview.swift`.
 
 ### Known limits
 
-- Boards' dates and the user name differ from the harness's (the harness shows today's date and «WeBeep»): expect a few differing regions there until a fixed sample date is added.
 - Native menus (context menus, menu-bar menus) cannot be captured per window.
 - A SwiftUI sheet is a separate child window: the window capture shows it, but its slide-in may be cut in motion capture.
 - Panel and settings `refCrop` values were measured on the static webp boards; check them against the prototype render and adjust in `boards-app.json`.

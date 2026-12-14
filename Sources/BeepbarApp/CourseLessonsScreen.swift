@@ -152,7 +152,7 @@ struct CourseLessonsScreen<Materials: View>: View {
             bookmarks: recordings.study.bookmarks, manualLessons: recordings.manualLessons, progress: values.stateRevision,
             live: values.live, canEdit: values.canEdit, query: query, language: BeepbarStyle.locale.identifier)
         let snapshot = snapshotCache.value(for: snapshotInputs) { _ in source.snapshot(query, values) }
-        let calendar = RecmanPresentation.calendar(timeZone: .current)
+        let calendar = RecmanPresentation.calendar(timeZone: PreviewClock.calendar.timeZone)
         let model = modelCache.value(for: ModelInputs(snapshot: snapshotInputs, filter: filter, sort: sort,
             pinned: pinned, hue: hue, zone: calendar.timeZone.identifier)) { _ in
             CourseLessonsModel.make(lessons: snapshot.lessons, filter: filter, query: query, pinned: pinned, sort: sort, hueIndex: hue,

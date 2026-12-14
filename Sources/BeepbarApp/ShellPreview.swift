@@ -1,3 +1,7 @@
+#if canImport(Foundation)
+import Foundation
+#endif
+
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -15,6 +19,7 @@ import BeepbarCore
 /// Flags shared by every preview harness (`ShellPreview`, `MenuPanelPreview`, `OnboardingSample`), used by
 /// `scripts/fidelity/capture-app*.sh`:
 ///   `--appearance=dark` (alias of `--gallery-scheme=dark`) forces `NSApp.appearance`;
+///   `--sample-now=<ISO8601>` fixes preview samples and relative dates to that instant;
 ///   `--window-origin=x,y` fixes the window's top-left on screen;
 ///   `--trigger=<action>@<seconds>[,…]` runs a UI action after a delay, for motion capture
 ///     (actions: `organize-open`, `organize-next`, `organize-step-<1..4>`, `shortcuts-open`, `shortcuts-close`,
@@ -82,8 +87,8 @@ import BeepbarCore
     /// The board's last sync: Novità «9 dall'ultima sincronizzazione» (NAML 4 new + 1 updated, AMSC 2,
     /// NMPDE 2), the sidebar's blue badges 4 · 2 · 2, Home's «5 file nuovi». Sample data only.
     static var lastSync: SyncCompletionSummary {
-        let calendar = Calendar.current
-        let at = calendar.date(bySettingHour: 10, minute: 42, second: 0, of: Date()) ?? Date()
+        let calendar = PreviewClock.calendar
+        let at = calendar.date(bySettingHour: 10, minute: 42, second: 0, of: PreviewClock.now) ?? PreviewClock.now
         func count(_ id: Int64, added: Int, updated: Int = 0) -> CourseSyncCount {
             CourseSyncCount(courseID: id, courseFolder: courses.first { $0.id == id }?.displayName ?? "", added: added, updated: updated,
                             items: (0..<added).map { SyncedItem(id: "a\(id)-\($0)", name: "Lecture \($0 + 1).pdf", kind: .added) }
@@ -524,6 +529,32 @@ private struct MenusPreview: View {
     }
 }
 #endif
+
+/// The fidelity harness can freeze its sample data without affecting a normal app launch. The
+/// flag is deliberately accepted only by DEBUG `--ui-preview` processes; every other path keeps
+/// reading the wall clock.
+enum PreviewClock {
+    private static let sampleNow: Date? = {
+#if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--ui-preview"),
+              let value = arguments.first(where: { $0.hasPrefix("--sample-now=") }) else { return nil }
+        return ISO8601DateFormatter().date(from: String(value.dropFirst("--sample-now=".count)))
+#else
+        nil
+#endif
+    }()
+
+    static var now: Date { sampleNow ?? Date() }
+
+    /// Fidelity boards are specified in Europe/Rome. The regular app still formats using the
+    /// user's current calendar and time zone because `sampleNow` is nil outside the harness.
+    static var calendar: Calendar {
+        var calendar = Calendar.current
+        if sampleNow != nil { calendar.timeZone = TimeZone(identifier: "Europe/Rome") ?? calendar.timeZone }
+        return calendar
+    }
+}
 
 #if DEBUG
 /// The harness's Organize service: answers nothing and moves nothing.

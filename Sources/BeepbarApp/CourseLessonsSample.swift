@@ -60,7 +60,11 @@ import Observation
     /// Set by the harness and the board previews; nothing else sets it, so the app never shows it.
     static var active: CourseLessonsSample?
 
-    private let calendar = Calendar(identifier: .gregorian)
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = PreviewClock.calendar.timeZone
+        return calendar
+    }()
     private var doneState: [String: Bool] = [:]
     private var watchlist: Set<String> = []
     /// The lesson ids this sample made, per course, with their recording behind them.
@@ -69,7 +73,7 @@ import Observation
 
     init() {
         for spec in Self.specs {
-            var date = calendar.date(from: DateComponents(year: 2026, month: spec.start.month, day: spec.start.day)) ?? Date()
+            var date = calendar.date(from: DateComponents(year: 2026, month: spec.start.month, day: spec.start.day)) ?? PreviewClock.now
             var dates: [Date] = []
             while dates.count < spec.count {
                 if spec.days.contains(calendar.component(.weekday, from: date)) { dates.append(date) }

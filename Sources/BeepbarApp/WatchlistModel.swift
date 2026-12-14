@@ -247,7 +247,7 @@ nonisolated enum WatchlistFormat {
     }
 
     /// «gio 29 ott»: the weekday, the day and the month, in the app's language (`fmtDay`).
-    static func day(_ date: Date, calendar: Calendar = .current) -> String {
+    static func day(_ date: Date, calendar: Calendar = PreviewClock.calendar) -> String {
         Date.FormatStyle(timeZone: calendar.timeZone).weekday(.abbreviated).day().month(.abbreviated)
             .locale(BeepbarStyle.locale).format(date)
     }

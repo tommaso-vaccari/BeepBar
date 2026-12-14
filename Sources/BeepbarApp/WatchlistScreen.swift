@@ -213,7 +213,7 @@ struct WatchlistPane: View {
                                     let visual = lesson.rowModel.completionVisual(entry.completing)
                                     LessonRow(model: visual, isSelected: selection == lesson.id, isInWatchlist: true,
                                               isCompleting: entry.completing, completionOrder: entry.order,
-                                              playInRow: true, playEnabled: canPlay && !lesson.unavailable,
+                                              playEnabled: canPlay && !lesson.unavailable,
                                               play: { actions.play(lesson.id) },
                                               toggleDone: { markDone(lesson) },
                                               toggleWatchlist: { actions.remove(lesson.id) })
@@ -498,7 +498,7 @@ private struct WatchlistLiveScreen: View {
                     actions: actions(byID: projection.byID, toggleableLinkedIDs: toggleableLinkedIDs),
                     sort: sort, setSort: { sort = $0 },
                     toggleGroup: { WatchlistCollapse.toggle($0, in: &recordings.collapsedWatchlistSections, query: query) })
-                    .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
+                    .padding(.leading, ComponentMetrics.contentPadding.leading).padding(.trailing, ComponentMetrics.contentPadding.trailing).padding(.bottom, ComponentMetrics.contentPadding.bottom)  // `.content { padding: 8px 16px 16px 8px }`
                     .navigationSubtitle(model.subtitle)
             }
         }

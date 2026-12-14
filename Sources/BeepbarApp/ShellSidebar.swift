@@ -109,6 +109,7 @@ import BeepbarCore
 ///
 /// A click goes through `open`, the same path as the ⌘-digit keys and the Vista menu.
 struct ShellSidebar: View {
+    @State private var unsyncedHeaderHover = false
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var router: ShellRouter
@@ -205,11 +206,15 @@ struct ShellSidebar: View {
                     } label: {
                         HStack {
                             SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
+                            // The mockup's `.sh` has the title alone: the collapse arrow is drawn only
+                            // under the pointer or with keyboard focus, so the header reads as the board's.
                             Image(systemName: unsyncedExpanded ? "chevron.down" : "chevron.forward")
                                 .font(.caption).foregroundStyle(.secondary)
                                 .padding(.top, ShellMetrics.sectionHeaderPadding)
                                 .padding(.trailing, ShellMetrics.sectionHeaderPadding)
+                                .opacity(unsyncedHeaderHover ? 1 : 0)
                         }.contentShape(Rectangle())
+                        .onHover { unsyncedHeaderHover = $0 }
                     }
                     .buttonStyle(.plain)
                     .accessibilityValue(unsyncedExpanded ? tr("Espanso", "Expanded") : tr("Compresso", "Collapsed"))
@@ -1049,12 +1054,6 @@ private struct SidebarCourseRow: View, Equatable {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
-            if dimmed {
-                Text(tr("Sincronizza…", "Sync…"))
-                    .font(.system(size: BeepbarStyle.TypeSize.caption, weight: .medium))
-                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                    .fixedSize()
-            }
             if course.newCount > 0 { CountBadge(count: course.newCount).popEntrance() }
         }
         .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)

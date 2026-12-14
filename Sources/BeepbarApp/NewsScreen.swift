@@ -155,7 +155,7 @@ private struct NewsContent: View {
             VStack(spacing: NewsMetrics.gap) {
                 HStack(spacing: ComponentMetrics.paneHeader.gap) {
                     ComponentSegment(items: NewsTab.allCases.map { value in
-                        ComponentSegment.Item(id: value.rawValue, title: value.title, count: count(value, projection: projection))
+                        ComponentSegment.Item(id: value.rawValue, title: value.title, count: count(value, projection: projection), warning: value == .resolve)
                     }, selection: $tab)
                     Spacer(minLength: 0)
                     if let summary {

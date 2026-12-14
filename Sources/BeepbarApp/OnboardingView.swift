@@ -117,11 +117,14 @@ struct OnboardingPresentation<Recordings: View>: View {
                 .font(.system(size: OnboardingMetrics.title, weight: .bold))
                 .tracking(OnboardingMetrics.titleTracking)
                 .cssLineHeight(size: OnboardingMetrics.title)
+                .offset(y: OnboardingMetrics.titleNudge)
             Text(message)
                 .font(.system(size: OnboardingMetrics.paragraph))
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                .tracking(OnboardingMetrics.paragraphTracking)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .offset(y: OnboardingMetrics.paragraphNudge)
                 .cssLineHeight(OnboardingMetrics.paragraphLineHeight, size: OnboardingMetrics.paragraph)
                 .frame(maxWidth: OnboardingMetrics.paragraphWidth)
                 .id(model.step)
@@ -136,9 +139,8 @@ struct OnboardingPresentation<Recordings: View>: View {
             .id(model.step)
             .modifier(block(3))
         } footer: {
-            VStack(spacing: OnboardingMetrics.chooserGap) {
-                HStack(spacing: OnboardingMetrics.chooserGap) {
-                    Text(model.stepText).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            HStack(spacing: OnboardingMetrics.chooserGap) {
+                    Text(model.stepText).foregroundStyle(BeepbarStyle.Tokens.secondary.color).offset(y: -0.75)
                     Spacer(minLength: 0)
                     if let previous = model.step.previous {
                         ComponentButton(title: tr("Indietro", "Back")) { move(to: previous) }
@@ -162,24 +164,32 @@ struct OnboardingPresentation<Recordings: View>: View {
                         }.disabled(!model.canComplete).accessibilityIdentifier("onboarding-complete")
                     }
                 }
-                HStack(spacing: OnboardingMetrics.chooserGap) {
-                    if model.step == .account {
-                        ComponentLink(title: tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
-                    }
-                    ComponentLink(title: tr("Come funziona", "How it works")) { showGuide = true }
-                    Spacer(minLength: 0)
-                    ComponentSegment(items: [
-                        .init(id: AppLanguage.english.rawValue, title: tr("EN", "EN")),
-                        .init(id: AppLanguage.italian.rawValue, title: tr("IT", "IT"))
-                    ], selection: Binding(get: { language.rawValue }, set: {
-                        if let language = AppLanguage(rawValue: $0) { setLanguage(language) }
-                    }))
-                    .accessibilityLabel(tr("Lingua / Language", "Lingua / Language"))
-                }
-            }
         }
+        // The mockup's footer is one row (`.obf`: step text, Back, Continue). The language switch and
+        // the two notices BeepBar adds sit in the window's top strip instead, beside the traffic
+        // lights' row, so the board's body and footer geometry stay exactly the board's.
+        .overlay(alignment: .topTrailing) { topControls }
         .overlaySheet(isPresented: $showPrivacy, top: nil, glass: true) { privacyNotice }
         .overlaySheet(isPresented: $showGuide, top: nil, glass: true) { guide }
+    }
+
+    /// Notices and language switch, in the top strip right of the traffic lights (see `presentationBody`).
+    private var topControls: some View {
+        HStack(spacing: OnboardingMetrics.chooserGap) {
+            if model.step == .account {
+                ComponentLink(title: tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
+            }
+            ComponentLink(title: tr("Come funziona", "How it works")) { showGuide = true }
+            ComponentSegment(items: [
+                .init(id: AppLanguage.english.rawValue, title: tr("EN", "EN")),
+                .init(id: AppLanguage.italian.rawValue, title: tr("IT", "IT"))
+            ], selection: Binding(get: { language.rawValue }, set: {
+                if let language = AppLanguage(rawValue: $0) { setLanguage(language) }
+            }))
+            .accessibilityLabel(tr("Lingua / Language", "Lingua / Language"))
+        }
+        .font(.system(size: OnboardingMetrics.footerFont))
+        .padding(.top, 10).padding(.trailing, 14)
     }
 
     /// The privacy sheet resolves its own strings, so it must also receive language changes.
@@ -241,7 +251,8 @@ struct OnboardingPresentation<Recordings: View>: View {
                 OnboardingStatusDisc(connected: connected)
             } actions: {
                 if !connected {
-                    ComponentButton(title: signingIn ? tr("Accesso in corso…", "Signing in…") : tr("Accedi…", "Sign in…"),
+                    ComponentButton(title: signingIn ? tr("Accesso in corso…", "Signing in…")
+                                        : model.site.university == .polimi ? tr("Accedi a \(model.site.platformName)", "Sign in to \(model.site.platformName)") : tr("Accedi…", "Sign in…"),
                                     kind: .primary, action: signIn)
                         .disabled(signingIn)
                 }
@@ -263,7 +274,7 @@ struct OnboardingPresentation<Recordings: View>: View {
         if connected {
             return accountName.map { tr("Collegato come \($0)", "Connected as \($0)") } ?? tr("Account collegato.", "Account connected.")
         }
-        return tr("Puoi accedere anche dopo; serve per sincronizzare i corsi.", "You can sign in later; it’s needed to sync courses.")
+        return tr("Serve per scaricare i materiali", "Needed to download your materials")
     }
 
     private func errorText(_ text: String) -> some View {

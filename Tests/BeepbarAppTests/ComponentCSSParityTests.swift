@@ -124,7 +124,7 @@ import Testing
         // A paragraph line is 19.5 pt as in the browser: natural height plus the CSS extra.
         #expect(CSSLineHeight.natural(OnboardingMetrics.paragraph) + CSSLineHeight.extra(OnboardingMetrics.paragraph, 1.5) == 19.5)
         #expect(Self.css.value(".obb h1", "letter-spacing") == "-.01em")
-        #expect(OnboardingMetrics.titleTracking == -OnboardingMetrics.title * 0.01)
+        #expect(OnboardingMetrics.titleLetterSpacing == -OnboardingMetrics.title * 0.01)
         #expect(Self.css.value(".aura i", "filter") == "blur(70px)")
         #expect(OnboardingPaint.blur == 70)
         #expect(Double(try Self.css.numbers(try #require(Self.css.value(".aura i", "opacity")))[0]) == OnboardingPaint.lightOpacity)

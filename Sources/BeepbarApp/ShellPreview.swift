@@ -252,6 +252,17 @@ import BeepbarCore
     /// `--artwork=tall|wide` (harness only): course pictures for 101 (the given shape) and 102 (the other),
     /// none for 103+, so the cover's picture can be compared with the plain hue. Drawn locally, no network.
     private static func installSampleArtwork(_ authentication: WeBeepAuthenticationController) {
+        // `--artwork-courses=104,103`: a square picture for those courses only (the «Non sincronizzare più» alert's tile,
+        // sidebar rows), independent of `--artwork`.
+        if let list = value("artwork-courses") {
+            let square = NSImage(size: NSSize(width: 256, height: 256), flipped: false) { rect in
+                NSColor.systemPink.setFill(); rect.fill()
+                NSColor.white.withAlphaComponent(0.35).setFill()
+                NSBezierPath(ovalIn: rect.insetBy(dx: rect.width * 0.25, dy: rect.height * 0.25)).fill()
+                return true
+            }
+            for id in list.split(separator: ",").compactMap({ Int64($0) }) { authentication.courseArtwork.installPreviewImage(square, for: id) }
+        }
         guard let shape = value("artwork") else { return }
         func picture(_ size: NSSize, _ colour: NSColor) -> NSImage {
             NSImage(size: size, flipped: false) { rect in

@@ -189,7 +189,8 @@ private struct ComponentTab: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: ComponentMetrics.tab.gap) {
-                Image(systemName: item.symbol).font(.system(size: 20)).frame(width: 20, height: 20)
+                if let layers = ProtoGlyph.layers(for: item.symbol) { PanelSVGGlyph(layers, size: 20) }
+                else { Image(systemName: item.symbol).font(.system(size: 20)).frame(width: 20, height: 20) }
                 // The 3h Settings tab «Sincronizzazione» is wider than the fixed tab in semibold
                 // (it was cut to «Sincronizzazio…»): shrink a little rather than truncate.
                 Text(item.title).font(.system(size: ComponentMetrics.tab.font, weight: selected ? .semibold : .regular))

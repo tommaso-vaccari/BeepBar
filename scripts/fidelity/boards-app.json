@@ -377,6 +377,7 @@
     "--sync-state=ok",
     "--course=104",
     "--unsync=104",
+    "--artwork-courses=104",
     "--language=it"
    ],
    "refCrop": [

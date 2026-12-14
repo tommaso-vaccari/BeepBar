@@ -25,11 +25,11 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     /// SF Symbols closest to the prototype's line icons.
     var symbol: String {
         switch self {
-        case .general: "gearshape"
+        case .general: "tab.general"
         case .sync: "arrow.triangle.2.circlepath"
-        case .lessons: "play.circle"
-        case .account: "person"
-        case .advanced: "slider.horizontal.3"
+        case .lessons: "tab.lessons"
+        case .account: "tab.account"
+        case .advanced: "tab.advanced"
         }
     }
 

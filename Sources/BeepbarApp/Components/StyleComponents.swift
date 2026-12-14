@@ -469,6 +469,14 @@ nonisolated enum ProtoGlyph {
                           "M15 4.5h4A1.5 1.5 0 0 1 20.5 6v3.5A1.5 1.5 0 0 1 19 11h-4a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 15 4.5z",
                           "M15 13.5h4a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-3A1.5 1.5 0 0 1 15 13.5z")
         case "arrow.triangle.2.circlepath": return stroke("M19.5 12a7.5 7.5 0 0 1-13 5.1", "M4.5 12a7.5 7.5 0 0 1 13-5.1", "M17.8 3.8v3.4h-3.4M6.2 20.2v-3.4h3.4")
+        // Settings toolbar tabs (`.tab .ic`, 20 pt): gear, play circle, person and sliders of the prototype.
+        case "tab.general":
+            return stroke("M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z",
+                          "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z")
+        case "tab.lessons":
+            return stroke("M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z") + [.init(d: "M10 8.5v7l5.5-3.5z", filled: true)]
+        case "tab.account": return stroke("M15.5 8.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0z", "M5 20c1.3-3.4 4-5 7-5s5.7 1.6 7 5")
+        case "tab.advanced": return stroke("M4 7h10M18 7h2M4 17h4M12 17h8", "M18 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0z", "M12 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0z")
         case "stop.fill": return [.init(d: "M9 7h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", filled: true)]
         case "keyboard":
             return [.init(d: "M4.5 6h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"),

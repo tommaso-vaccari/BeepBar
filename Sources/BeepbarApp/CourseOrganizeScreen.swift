@@ -911,18 +911,18 @@ private struct OrganizeTrees: View {
     private func tree(_ heading: String, _ groups: [OrganizeTreeGroup], animated: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             // Every line takes the body's CSS line-height (1.35): without it the trees' rows sat 1 pt tighter than the boards'.
-            Text(heading).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(size: 11).padding(.bottom, 4)
+            Text(heading).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineBox(size: 11).padding(.bottom, 4)
             ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                 HStack(spacing: 6) {
                     PanelSVGGlyph.folder(size: 12).foregroundStyle(BeepbarStyle.Tokens.secondary.color)  // `.ic.xs`
-                    Text(group.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail).cssLineHeight(size: 12)
+                    Text(group.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail).cssLineBox(size: 12)
                     Spacer(minLength: 4)
                     Text(tr("\(group.count) file", englishCount(group.count, "file", "files")))
-                        .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(size: 11)
+                        .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineBox(size: 11)
                 }.foregroundStyle(BeepbarStyle.Tokens.label.color)
                     .modifier(TreeRowMotion(enabled: animated, style: .fadeUp, delay: Double(groupIndex) * 0.035))
                 ForEach(Array(group.lines.enumerated()), id: \.offset) { lineIndex, line in
-                    Text(line.title).font(.system(size: 11)).lineLimit(1).truncationMode(.tail).cssLineHeight(size: 11)
+                    Text(line.title).font(.system(size: 11)).lineLimit(1).truncationMode(.tail).cssLineBox(size: 11)
                         .foregroundStyle((line.moved ? BeepbarStyle.Tokens.newInk : BeepbarStyle.Tokens.secondary).color)
                         .padding(.leading, 18)
                         .modifier(TreeRowMotion(enabled: animated, style: line.moved ? .flyIn : .fadeIn,
@@ -930,7 +930,7 @@ private struct OrganizeTrees: View {
                                                 duration: line.moved ? 0.42 : 0.26))
                 }
                 if group.more > 0 {
-                    Text(tr("+ altri \(group.more)", "+ \(group.more) more")).font(.system(size: 11)).cssLineHeight(size: 11)
+                    Text(tr("+ altri \(group.more)", "+ \(group.more) more")).font(.system(size: 11)).cssLineBox(size: 11)
                         .foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.leading, 18)
                 }
             }
@@ -939,6 +939,13 @@ private struct OrganizeTrees: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: 10))
     }
+}
+
+extension View {
+    /// CSS `line-height: 1.35` for a text that always stays on one line: a box of exactly `size × 1.35`.
+    /// `cssLineHeight` also sets `lineSpacing`, which SwiftUI adds under a single line too, so the tree's
+    /// rows came out about 1 pt taller than the boards' (`.ofl`: 14.85 pt + 3 pt gap).
+    fileprivate func cssLineBox(size: CGFloat) -> some View { frame(height: size * CSSLineHeight.body) }
 }
 
 /// Applies an `AppearMotion` only to the «Dopo» tree.
@@ -1059,7 +1066,9 @@ struct CourseUnsyncAlert: View {
         OverlayHost(isPresented: presented, kind: .alert, top: nil, dismiss: close) {
             ComponentAlert(title: tr("Non sincronizzare più \(course.abbreviation)?", "Stop syncing \(course.abbreviation)?"),
                            message: message) {
-                CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, size: 56, cornerRadius: 14)
+                // `.ai.th.ci`: the course's picture when it has one (the same cache as the sidebar tile).
+                CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, courseID: course.id, size: 56, cornerRadius: 14)
+                    .environment(\.courseArtworkCache, authentication.courseArtwork)
             } actions: {
                 Button(tr("Non sincronizzare", "Stop syncing")) {
                     guard identity == authentication.courseMaterialsIdentity,

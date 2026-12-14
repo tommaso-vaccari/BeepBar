@@ -189,6 +189,9 @@ struct ComponentQuickLook<Document: View>: View {
                         Button { selectedPage = page } label: {
                             let ring: CGFloat = selectedPage == page ? 2.5 : 0.5
                             RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).fill(Color.white).frame(height: ComponentMetrics.quickThumb.height)
+                                // `.thumbs button` (7 Dec): a page preview drawn as three text lines, the
+                                // three background gradients at 10 pt from the top-left (46% x 4, 70% x 3, 60% x 3).
+                                .overlay(alignment: .topLeading) { QuickLookThumbLines() }
                                 // `box-shadow: 0 0 0 2.5px var(--new)` / `0 0 0 .5px var(--hair)`: a ring outside the box.
                                 .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).inset(by: -ring / 2)
                                     .stroke(selectedPage == page ? BeepbarStyle.Tokens.new.color : BeepbarStyle.Tokens.hair.color, lineWidth: ring))
@@ -203,6 +206,23 @@ struct ComponentQuickLook<Document: View>: View {
                       height: min(ComponentMetrics.quickLook.height, maximumSize?.height ?? ComponentMetrics.quickLook.height))
             .componentGlass(ComponentMetrics.quickLook.radius, menu: true)
             .accessibilityElement(children: .contain)
+    }
+}
+
+/// The line placeholders of a Quick Look thumbnail (`.thumbs button` background gradients).
+private struct QuickLookThumbLines: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            ZStack(alignment: .topLeading) {
+                bar(y: 10, widthFraction: 0.46, height: 4, color: RGBA(hex: 0xd6d6de), of: width)
+                bar(y: 22, widthFraction: 0.70, height: 3, color: RGBA(hex: 0xe6e6ec), of: width)
+                bar(y: 30, widthFraction: 0.60, height: 3, color: RGBA(hex: 0xe6e6ec), of: width)
+            }
+        }.allowsHitTesting(false)
+    }
+    private func bar(y: CGFloat, widthFraction: CGFloat, height: CGFloat, color: RGBA, of width: CGFloat) -> some View {
+        Rectangle().fill(color.color).frame(width: width * widthFraction, height: height).offset(x: 10, y: y)
     }
 }
 

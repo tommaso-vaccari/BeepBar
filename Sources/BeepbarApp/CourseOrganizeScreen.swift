@@ -179,7 +179,16 @@ struct OrganizePlan: Equatable, Sendable {
 }
 
 /// The steps of AppSheetOrganize/AppOrganize2–4.
-enum OrganizeStep: Int, Equatable, Sendable { case choose = 0, preview, moving, done }
+enum OrganizeStep: Int, Equatable, Sendable {
+    case choose = 0, preview, moving, done
+
+    /// What VoiceOver announces when the sheet moves to this step: the step bar is paint only, so
+    /// without this a screen-reader user hears nothing when Continue swaps the whole content.
+    var announcement: String {
+        let names = [tr("Scegli", "Choose"), tr("Anteprima", "Preview"), tr("Sposto", "Moving"), tr("Fatto", "Done")]
+        return tr("Passaggio \(rawValue + 1) di 4: \(names[rawValue])", "Step \(rawValue + 1) of 4: \(names[rawValue])")
+    }
+}
 
 /// One folder of the «Adesso»/«Dopo» trees (`.otree`).
 struct OrganizeTreeGroup: Equatable, Identifiable, Sendable {
@@ -726,7 +735,10 @@ struct CourseOrganizeOverlay: View {
                     onClosed()
                 }
             }
-            .onChange(of: flow.step) { old, new in direction = new.rawValue >= old.rawValue ? 1 : -1 }
+            .onChange(of: flow.step) { old, new in
+                direction = new.rawValue >= old.rawValue ? 1 : -1
+                AccessibilityNotification.Announcement(new.announcement).post()
+            }
     }
 
     private var card: some View {

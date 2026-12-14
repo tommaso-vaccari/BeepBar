@@ -410,7 +410,8 @@ struct LectureFullscreen<Video: View>: View {
                 VStack {
                     Spacer(minLength: 0)
                     LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
-                                        done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility)
+                                        done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility,
+                                        controlFocusChanged: { visibility?.controlFocused = $0 })
                         .reportZone()
                         .padding(.horizontal, LectureMetrics.fullscreenHorizontal).padding(.bottom, LectureMetrics.fullscreenBottom)
                         .frame(maxWidth: .infinity)
@@ -616,6 +617,9 @@ private struct LectureNativeFullscreen: View {
     @Published private(set) var visible = true
     static let delay: Duration = .seconds(3)
     var menuOpen = false { didSet { if !menuOpen { poke() } } }
+    /// A chrome control has keyboard focus: the bar stays up, or a keyboard user would be left
+    /// on an invisible, unclickable control. Leaving the control restarts the countdown.
+    var controlFocused = false { didSet { if controlFocused { poke() } else if oldValue { poke() } } }
     /// Playing and nothing else needs the chrome; set by the owner from the presentation state.
     var canHide: () -> Bool = { false }
     var pointerOverControls: () -> Bool = { false }
@@ -627,11 +631,11 @@ private struct LectureNativeFullscreen: View {
     func poke() {
         task?.cancel()
         set(true)
-        guard canHide(), !menuOpen else { return }
+        guard canHide(), !menuOpen, !controlFocused else { return }
         task = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.delay)
             guard !Task.isCancelled, let self else { return }
-            if self.canHide(), !self.menuOpen, !self.pointerOverControls() {
+            if self.canHide(), !self.menuOpen, !self.controlFocused, !self.pointerOverControls() {
                 self.set(false)
                 NSCursor.setHiddenUntilMouseMoves(true)
             } else { self.poke() }

@@ -49,7 +49,6 @@ extension ProbeHostedUI {
                 == BilingualText("Rimuovi Lesson A dalla watchlist", "Remove Lesson A from watchlist"))
     }
 
-}
     /// The course row reads its status as a word before the date line and the length.
     @Test func courseRowValueSaysStatusDateAndLength() {
         var row = CourseLessonRowModel(id: "1", title: "15 · Gradient", subtitle: "Mon 3 Nov", hueIndex: 1, meta: "96 min")

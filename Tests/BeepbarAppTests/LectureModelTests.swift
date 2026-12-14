@@ -484,7 +484,7 @@ extension LecturePlayerLifetimeTests {
 
     /// Page and fullscreen observe the very same native player. Starting twice is idempotent;
     /// hiding either releases only its token, and callbacks remain owned by Recordings.
-    @Test func presentationsReuseNativePlayerAndStopIndependently() async throws {
+    @Test(.timeLimit(.minutes(1))) func presentationsReuseNativePlayerAndStopIndependently() async throws {
         let avPlayer = CountingPlayer()
         var made = 0
         var reported: [String] = []
@@ -496,11 +496,18 @@ extension LecturePlayerLifetimeTests {
         let media = try await TestMedia.shared.url()
         controller.play(media, title: "Fixture", cookies: [], startAt: nil, recordingID: "fixture", metadata: nil)
         defer { controller.close() }
-        let deadline = Date().addingTimeInterval(10)
-        while !controller.isStartSettled && Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(controller.isStartSettled)
+        // The presentations only tick a clock for an item that is really ready, so await
+        // AVFoundation's own report, with no deadline of ours: loading the clip can take
+        // arbitrarily long on a busy machine (#401). A stream, so the time limit can cancel it.
+        let (statuses, status) = AsyncStream.makeStream(of: AVPlayerItem.Status.self)
+        let item = try #require(avPlayer.currentItem)
+        let observation = item.observe(\.status, options: [.initial, .new]) { item, _ in status.yield(item.status) }
+        defer { observation.invalidate() }
+        for await value in statuses where value != .unknown { break }
+        try #require(item.status == .readyToPlay)
+        // The controller's own hop for this report may not have run yet; a repeat is ignored.
+        controller.itemBecameReady(generation: controller.generation)
+        try #require(controller.isStartSettled)
         let page = LecturePlayerPresentation(controller: controller, recordingID: "fixture")
         let fullscreen = LecturePlayerPresentation(controller: controller, recordingID: "fixture")
         let baseline = avPlayer.active

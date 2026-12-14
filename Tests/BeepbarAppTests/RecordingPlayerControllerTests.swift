@@ -349,13 +349,18 @@ struct RecordingPlayerControllerTests {
         let controller = makeController(policy: policy)
         var failures: [RecordingPlaybackFailure] = []
         var openWhenReported: Bool?
+        // AVFoundation's own report is what is under test: await it, with no deadline of ours, as
+        // a busy machine can take arbitrarily long to fail the file (#401). A stream rather than a
+        // continuation, so the time limit can still cancel the wait if no report ever comes.
+        let (reports, reported) = AsyncStream.makeStream(of: Void.self)
         controller.onFailure = { _, failure in
             MainActor.preconditionIsolated()
             openWhenReported = controller.isOpen
             failures.append(failure)
+            reported.yield()
         }
         controller.play(TestMedia.missing, title: "Mancante", cookies: [])
-        try await Self.waitUntil { !failures.isEmpty }
+        for await _ in reports { break }
         await Self.settle()
         #expect(failures.count == 1)
         guard case .beforeReady(let error)? = failures.first else {

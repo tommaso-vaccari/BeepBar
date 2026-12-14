@@ -111,6 +111,7 @@ struct OnboardingPresentation<Recordings: View>: View {
                 else { ComponentBrandTile().logoEntrance() }
             }.id(model.step)
             Text(title)
+                .accessibilityAddTraits(.isHeader)
                 .id(model.step)
                 .modifier(block(1))
                 .font(.system(size: OnboardingMetrics.title, weight: .bold))

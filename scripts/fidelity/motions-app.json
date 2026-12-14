@@ -1,0 +1,157 @@
+{
+ "_doc": "Motion name (same keys as motions.json) -> how the app reproduces it. flags: harness flags (initial state); trigger: --trigger=action@seconds fired after the window is up (delay should exceed the READY cue, ~2.5 s, so the recorder is running); crop: board rect [x,y,w,h] in points the window covers (the reference motion frames are whole boards). 'missing' explains the rest.",
+ "sheet-organize-open": {
+  "flags": [
+   "--page=course",
+   "--course=101",
+   "--appearance=dark"
+  ],
+  "trigger": "organize-open@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-add-open": {
+  "flags": [
+   "--page=watchlist"
+  ],
+  "trigger": "add-sheet-open@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-add-close": {
+  "flags": [
+   "--page=watchlist",
+   "--add-sheet"
+  ],
+  "trigger": "add-sheet-close@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-shortcuts-open": {
+  "flags": [
+   "--page=home"
+  ],
+  "trigger": "shortcuts-open@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-shortcuts-close": {
+  "flags": [
+   "--page=home",
+   "--shortcuts"
+  ],
+  "trigger": "shortcuts-close@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "alert-drop": {
+  "flags": [
+   "--page=home"
+  ],
+  "trigger": "unsync-open@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sidebar-selection": {
+  "flags": [
+   "--page=home"
+  ],
+  "trigger": "go-watchlist@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "page-entrance-cascade": {
+  "flags": [
+   "--page=watchlist"
+  ],
+  "trigger": "go-home@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-organize-close": {
+  "missing": "needs a trigger that closes the Organize sheet (flow.closed is set by the sheet's own button)"
+ },
+ "toast-in": {
+  "missing": "needs a trigger that marks a lesson done (toast with Annulla)"
+ },
+ "toast-out": {
+  "missing": "needs the toast dismiss trigger"
+ },
+ "context-menu-open": {
+  "missing": "native NSMenu cannot be window-captured"
+ },
+ "dropdown-open": {
+  "missing": "native menu"
+ },
+ "button-press": {
+  "missing": "needs a pressed-state trigger (synthetic mouse down held)"
+ },
+ "segmented-slide": {
+  "missing": "needs a click trigger (click-at exists but not as --trigger action)"
+ },
+ "selection-indicator": {
+  "missing": "needs a files filter trigger"
+ },
+ "row-hover": {
+  "missing": "needs a hover trigger (mouseMoved event at a point)"
+ },
+ "watchlist-done-check-removal": {
+  "missing": "needs a trigger that checks a watchlist row"
+ },
+ "in-aula-mark": {
+  "missing": "panel row expansion not implemented"
+ },
+ "menubar-panel-open-rows": {
+  "missing": "needs the real popover opening from the status item"
+ },
+ "menubar-icon-fill": {
+  "missing": "menu bar icon is outside the window capture"
+ },
+ "menubar-icon-pop": {
+  "missing": "menu bar icon is outside the window capture"
+ },
+ "onboarding-step-1-2": {
+  "missing": "needs a trigger that advances the onboarding step"
+ },
+ "onboarding-step-2-3": {
+  "missing": "needs a trigger that advances the onboarding step"
+ },
+ "skeleton-loading-shimmer": {
+  "missing": "needs a loading state flag for the course page"
+ },
+ "rolling-digits": {
+  "missing": "needs a trigger that changes the sidebar badge counts"
+ }
+}

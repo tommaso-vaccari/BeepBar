@@ -12,6 +12,61 @@ import BeepbarCore
 //
 // Each window prints `shell-preview-window <number>` on stderr for `screencapture -l`.
 
+/// Flags shared by every preview harness (`ShellPreview`, `MenuPanelPreview`, `OnboardingSample`), used by
+/// `scripts/fidelity/capture-app*.sh`:
+///   `--appearance=dark` (alias of `--gallery-scheme=dark`) forces `NSApp.appearance`;
+///   `--window-origin=x,y` fixes the window's top-left on screen;
+///   `--trigger=<action>@<seconds>[,…]` runs a UI action after a delay, for motion capture
+///     (actions: `organize-open`, `organize-next`, `organize-step-<1..4>`, `shortcuts-open`, `shortcuts-close`,
+///      `unsync-open`, `add-sheet-open`, `add-sheet-close`, `go-home|go-watchlist|go-news|go-course-<id>`, `sync-state-<state>`);
+///   the line `shell-preview-ready` on stderr: printed once the window is up and the run loop has idled,
+///     the capture scripts' cue to take a still.
+@MainActor enum PreviewFlags {
+    private static var arguments: [String] { ProcessInfo.processInfo.arguments }
+    static var isDark: Bool { arguments.contains("--gallery-scheme=dark") || arguments.contains("--appearance=dark") }
+
+    /// Lets animations and the first layout settle, then prints the READY cue.
+    static func announceReady() async {
+        try? await Task.sleep(for: .milliseconds(1200))
+        fputs("shell-preview-ready\n", stderr)
+    }
+
+    static func scheduleTriggers(router: ShellRouter, window: NSWindow) {
+        guard let spec = arguments.first(where: { $0.hasPrefix("--trigger=") }) else { return }
+        for item in spec.dropFirst("--trigger=".count).split(separator: ",") {
+            let parts = item.split(separator: "@")
+            guard parts.count == 2, let delay = Double(parts[1]) else { continue }
+            let action = String(parts[0])
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
+                run(action, router: router)
+                fputs("shell-preview-trigger \(action) \(Date().timeIntervalSince1970)\n", stderr)
+            }
+        }
+    }
+
+    private static func run(_ action: String, router: ShellRouter) {
+        switch action {
+        case "organize-open": router.showOrganizeForPreview(ShellPreview.organizeFlow(step: 1))
+        case "organize-next", "organize-step-2": router.showOrganizeForPreview(ShellPreview.organizeFlow(step: 2))
+        case "organize-step-1": router.showOrganizeForPreview(ShellPreview.organizeFlow(step: 1))
+        case "organize-step-3": router.showOrganizeForPreview(ShellPreview.organizeFlow(step: 3))
+        case "organize-step-4": router.showOrganizeForPreview(ShellPreview.organizeFlow(step: 4))
+        case "shortcuts-open": router.showsShortcuts = true
+        case "shortcuts-close": router.showsShortcuts = false
+        case "unsync-open": router.unsyncingCourseID = 104
+        case "add-sheet-open": router.addingWebexLesson = true
+        case "add-sheet-close": router.addingWebexLesson = false
+        case "go-home": router.go(.home)
+        case "go-watchlist": router.go(.watchlist)
+        case "go-news": router.go(.news)
+        default:
+            if action.hasPrefix("go-course-"), let id = Int64(action.dropFirst("go-course-".count)) { router.go(.course(id)) }
+            if action.hasPrefix("sync-state-") { router.previewSyncState = ShellSyncState(rawValue: String(action.dropFirst("sync-state-".count))) }
+        }
+    }
+}
+
 @MainActor enum ShellPreview {
     /// The prototype's courses: five synced, two not.
     static let courses: [RemoteCourseSummary] = [
@@ -93,7 +148,7 @@ import BeepbarCore
             return true
         }
         if OnboardingSample.start(arguments: arguments) { return true }
-        let dark = value("gallery-scheme") == "dark"
+        let dark = PreviewFlags.isDark
         // Home's prototype sample (no Polimi session here); `--home-marked` marks NAML's lesson in
         // progress once, for the AppMarked board.
         HomeSample.start(marked: arguments.contains("--home-marked"), noNewFiles: arguments.contains("--home-no-new"))
@@ -145,6 +200,11 @@ import BeepbarCore
                 // `contentMinSize` in the screenshots' notes.
                 fputs("shell-preview-minimum \(Int(window.contentMinSize.width))x\(Int(window.contentMinSize.height)) frame \(Int(window.frame.width))x\(Int(window.frame.height))\n", stderr)
                 fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+                // `--window-origin=x,y` (screen points from the top-left): a fixed position, so runs line up.
+                if let origin = value("window-origin")?.split(separator: ",").compactMap({ Double($0) }), origin.count == 2, let screen = window.screen {
+                    window.setFrameTopLeftPoint(NSPoint(x: origin[0], y: screen.frame.maxY - origin[1]))
+                }
+                PreviewFlags.scheduleTriggers(router: controller.router, window: window)
                 if let point = value("context-menu-at") { openContextMenu(in: window, at: point) }
                 // `--click-at=x,y[;x,y…]` (points from the content's top-left): real mouse-down/up events
                 // through `NSWindow.sendEvent`, then the router's state, to prove which control took each click.
@@ -152,6 +212,7 @@ import BeepbarCore
                 // `--sidebar-scroll=N` (with a short `--height=`): scrolls the sidebar's list N pt,
                 // to check that its rows clip below the traffic-light strip.
                 if let offset = value("sidebar-scroll").flatMap(Double.init) { scrollSidebar(in: window, by: offset) }
+                await PreviewFlags.announceReady()
             }
         }
         return true
@@ -266,7 +327,7 @@ import BeepbarCore
     /// isolated preview controller. `--switch-language` changes the language 3 s after opening,
     /// as the EN/IT segment does, so a capture shows whether the step survives the switch (#346).
     private static func showOnboardingHost(_ authentication: WeBeepAuthenticationController) {
-        NSApp.appearance = NSAppearance(named: value("gallery-scheme") == "dark" ? .darkAqua : .aqua)
+        NSApp.appearance = NSAppearance(named: PreviewFlags.isDark ? .darkAqua : .aqua)
         OnboardingView.previewInitialStep = value("onboarding-step").flatMap(Int.init).flatMap { OnboardingModel.Step(rawValue: $0 - 1) }
         authentication.setNeedsOnboardingForTesting(true)
         // Steps 1 and 2 are first-launch screens (no credential); step 3 is the board's connected WeBeep.
@@ -278,6 +339,7 @@ import BeepbarCore
             try? await Task.sleep(for: .milliseconds(600))
             if let window = NSApp.windows.first(where: { $0 is ConfigurationWindow }) {
                 fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+                await PreviewFlags.announceReady()
             }
             if let language = value("switch-language").flatMap(AppLanguage.init(rawValue:)) {
                 try? await Task.sleep(for: .seconds(3))
@@ -303,6 +365,7 @@ import BeepbarCore
             try? await Task.sleep(for: .milliseconds(600))
             if let number = SettingsWindowController.shared.windowNumberForPreview {
                 fputs("shell-preview-window \(number)\n", stderr)
+                await PreviewFlags.announceReady()
             }
             // `--then-tab=<tab>`: switches pane after a delay and logs the window frame before and
             // after, to prove the window keeps the first pane's size.

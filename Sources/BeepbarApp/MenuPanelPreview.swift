@@ -96,7 +96,7 @@ import BeepbarCore
     /// Shows the requested preview; `false` without `--panel=`.
     static func start(_ authentication: WeBeepAuthenticationController) -> Bool {
         guard let state = arguments.contains("--menubar-icon-states") ? "icons" : value("panel") else { return false }
-        NSApp.appearance = NSAppearance(named: value("gallery-scheme") == "dark" ? .darkAqua : .aqua)
+        NSApp.appearance = NSAppearance(named: PreviewFlags.isDark ? .darkAqua : .aqua)
         let content: AnyView
         if state == "icons" {
             content = AnyView(IconsPreview())
@@ -110,7 +110,7 @@ import BeepbarCore
         host.sizingOptions = [.intrinsicContentSize]
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isOpaque = false
-        window.backgroundColor = value("gallery-scheme") == "dark" ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.93, alpha: 1)
+        window.backgroundColor = PreviewFlags.isDark ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.93, alpha: 1)
         window.contentView = host
         window.isReleasedWhenClosed = false
         window.setContentSize(host.fittingSize)
@@ -119,6 +119,7 @@ import BeepbarCore
         window.makeKeyAndOrderFront(nil)
         self.window = window
         fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+        Task { @MainActor in await PreviewFlags.announceReady() }
         return true
     }
 

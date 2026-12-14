@@ -1,0 +1,1275 @@
+{
+ "_doc": "Per board: how scripts/fidelity/capture-app.sh reproduces it. kind=window|settings|onboarding|player|panel. flags are passed to .build/debug/BeepbarGlass. refCrop=[x,y,w,h] in board points: the part of the reference board the captured window covers (the boards draw the window at 80,50 on a 1440x900 desktop). appInset=points trimmed from each side of the captured window (the panel harness pads the panel by 24). missing/skip explain unreachable boards. Settings/onboarding/panel refCrop values were measured against the 7 Dec webp boards; windows are 680x567, 640x560 and panel 380 wide plus 24 padding. A refCrop height of 0 means 'down to 16 pt above the board's bottom edge' (panel boards, whose height depends on the state).",
+ "boards": {
+  "Prototipo": {
+   "missing": "interactive prototype, not a state"
+  },
+  "AppHome": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=home",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=home",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppPanelOpen": {
+   "missing": "needs the real panel popover drawn over the window under the menu bar icon (two windows composed on the board's desktop); harness draws the panel in its own window only"
+  },
+  "AppMarked": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=home",
+    "--home-marked",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppCourse": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--course-selection=16-18",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppCourseDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--course-selection=16-18",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppCourseRename": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--materials-state=rename",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppCourseCtx": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--materials-state=context",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppCourseTrash": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--materials-state=trash",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppCourseExcluded": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--materials-state=excluded",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ],
+   "dark": true
+  },
+  "AppQuickLook": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--materials-state=quicklook",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppQuickLookDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--materials-state=quicklook",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppLecture": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=lecture",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppLectureDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=lecture",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppPlayer": {
+   "kind": "player",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=player",
+    "--language=it"
+   ],
+   "refCrop": null,
+   "note": "separate 1440x900 window; reference is the whole board"
+  },
+  "AppMenuLesson": {
+   "missing": "native menu-bar menu open; needs a custom-drawn menu or an in-process snapshot of the NSMenu"
+  },
+  "AppWatchlist": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=watchlist",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppWatchlistDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=watchlist",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppSheetAdd": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=watchlist",
+    "--add-sheet",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppShortcuts": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=home",
+    "--shortcuts",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppNews": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=news",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppNewsDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=news",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppCourseMenu": {
+   "missing": "native NSMenu: --context-menu-at=x,y opens it but screencapture -l cannot capture menus; needs a custom (non-NSMenu) course menu or in-process snapshot compositing"
+  },
+  "AppUnsync": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=home",
+    "--unsync=104",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppSheetOrganize": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--organize=1",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppShortcutsDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=home",
+    "--shortcuts",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppSettings": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=general",
+    "--language=it"
+   ],
+   "refCrop": [
+    382,
+    97,
+    680,
+    567
+   ]
+  },
+  "AppSettingsDark": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=general",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    382,
+    97,
+    680,
+    567
+   ]
+  },
+  "AppSettingsSync": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=sync",
+    "--language=it"
+   ],
+   "refCrop": [
+    382,
+    97,
+    680,
+    567
+   ]
+  },
+  "AppSettingsLessons": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=lessons",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    382,
+    97,
+    680,
+    567
+   ],
+   "dark": true
+  },
+  "AppSettingsAccount": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=account",
+    "--forget",
+    "--language=it"
+   ],
+   "refCrop": [
+    382,
+    97,
+    680,
+    567
+   ]
+  },
+  "AppSettingsAdvanced": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=advanced",
+    "--language=it"
+   ],
+   "refCrop": [
+    382,
+    97,
+    680,
+    567
+   ]
+  },
+  "AppOnboarding1": {
+   "kind": "onboarding",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=onboarding1",
+    "--language=it"
+   ],
+   "refCrop": [
+    400,
+    150,
+    640,
+    560
+   ]
+  },
+  "AppOnboarding2": {
+   "kind": "onboarding",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=onboarding2",
+    "--language=it"
+   ],
+   "refCrop": [
+    400,
+    150,
+    640,
+    560
+   ]
+  },
+  "AppOnboarding3": {
+   "kind": "onboarding",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=onboarding3",
+    "--language=it"
+   ],
+   "refCrop": [
+    400,
+    150,
+    640,
+    560
+   ]
+  },
+  "AppOnboardingDark": {
+   "kind": "onboarding",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=onboardingDark",
+    "--language=it"
+   ],
+   "refCrop": [
+    400,
+    150,
+    640,
+    560
+   ]
+  },
+  "MenuPanel": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelDark": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelGrid": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-layout=grid",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelGridDark": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-layout=grid",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelPie": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-progress=pie",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelHidden": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-progress=hidden",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanel5": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-courses=5",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanel3": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-courses=3",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelSyncing": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=syncing",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelPending": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=pending",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelPolimi": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=polimi",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelWebeep": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=webeep",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest",
+   "dark": true
+  },
+  "MenuPanelOffline": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=offline",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelSaver": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=saver",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest",
+   "dark": true
+  },
+  "MenuPanelIncomplete": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=incomplete",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelNoFolder": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=nofolder",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelNoRec": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=norec",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanelCaughtUp": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=caughtup",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest",
+   "dark": true
+  },
+  "MenuIcon": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "CoursePalette": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "MenuHistogram": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "AppMap": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "Main": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "Courses": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "Activity": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "Settings": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "MenuBar": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "Account": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "AppOrganize2": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--organize=2",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppOrganize3": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--organize=3",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ],
+   "dark": true
+  },
+  "AppOrganize4": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=course",
+    "--course=101",
+    "--organize=4",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppCourseOrganized": {
+   "missing": "needs a materials fixture after organizing (module folders with the sample files), e.g. --materials-state=organized"
+  },
+  "AppCourseOrganizedDark": {
+   "missing": "same as AppCourseOrganized plus --appearance=dark"
+  },
+  "AIMap": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "AppMenuView": {
+   "missing": "native menu-bar menu open; needs a custom-drawn menu or an in-process snapshot of the NSMenu"
+  },
+  "AppMenuFile": {
+   "missing": "native menu-bar menu open; needs a custom-drawn menu or an in-process snapshot of the NSMenu"
+  },
+  "AppHomeNoNew": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--shell-preview",
+    "--page=home",
+    "--home-no-new",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppIcon": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "AppIconOptions": {
+   "skip": "not an app screen (design sheet or legacy board)"
+  },
+  "AppCourseDrag": {
+   "missing": "needs a mid-drag state (file dragged over a folder) flag, e.g. --materials-state=drag"
+  },
+  "AppLoading": {
+   "missing": "needs a skeleton/loading state flag for the course page, e.g. --materials-state=loading"
+  },
+  "AppHomeStriscia": {
+   "missing": "Home course-area layout variant Striscia not implemented as a flag; needs e.g. --home-layout=striscia"
+  },
+  "AppHomeStrisciaDark": {
+   "missing": "Home course-area layout variant Striscia not implemented as a flag; needs e.g. --home-layout=striscia plus dark"
+  },
+  "AppHomeRighe": {
+   "missing": "Home course-area layout variant Righe not implemented as a flag; needs e.g. --home-layout=righe"
+  },
+  "AppHomeGriglia": {
+   "missing": "Home course-area layout variant Griglia not implemented as a flag; needs e.g. --home-layout=griglia"
+  },
+  "MenuPanelExpanded": {
+   "missing": "panel row expansion («Riga aperta: azioni del corso») not implemented in the app yet"
+  },
+  "MenuPanelExpandedDark": {
+   "missing": "same as MenuPanelExpanded plus dark"
+  },
+  "MenuPanelGridOpen": {
+   "missing": "panel grid tile expansion not implemented in the app yet"
+  },
+  "MenuPanel7": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-courses=7",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "MenuPanel7Grid": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-courses=7",
+    "--panel-layout=grid",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+  },
+  "AppHomeColonne": {
+   "missing": "Home course-area layout variant Colonne not implemented as a flag; needs e.g. --home-layout=colonne"
+  },
+  "AppHomeColonneDark": {
+   "missing": "Home course-area layout variant Colonne not implemented as a flag; needs e.g. --home-layout=colonne plus dark"
+  },
+  "AppHomeUltime": {
+   "missing": "Home course-area layout variant Ultime not implemented as a flag; needs e.g. --home-layout=ultime"
+  },
+  "AppHomeDettaglio": {
+   "missing": "Home course-area layout variant Dettaglio not implemented as a flag; needs e.g. --home-layout=dettaglio"
+  },
+  "WinPrototipo": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinHome": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinHomeDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinHomeNoNew": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinPanelOpen": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinMarked": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinHomeStriscia": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinHomeStrisciaDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinHomeRighe": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinHomeGriglia": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourse": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinLoading": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseRename": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseCtx": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseDrag": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseTrash": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseExcluded": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinQuickLook": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinQuickLookDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinMenuFile": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinMenuView": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseMenu": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinUnsync": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinLecture": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinLectureDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinPlayer": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinMenuLesson": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinWatchlist": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinWatchlistDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinSheetAdd": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinShortcuts": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinShortcutsDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinNews": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinNewsDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinSheetOrganize": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinOrganize2": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinOrganize3": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinOrganize4": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseOrganized": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinCourseOrganizedDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinSettings": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinSettingsDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinSettingsSync": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinSettingsLessons": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinSettingsAccount": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinSettingsAdvanced": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinOnboarding1": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinOnboarding2": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinOnboarding3": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinOnboardingDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTray": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayGrid": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayGridDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayPie": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayHidden": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTray5": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayExpanded": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayExpandedDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayGridOpen": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTray3": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTraySyncing": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayPending": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayPolimi": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayWebeep": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayOffline": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTraySaver": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayIncomplete": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayNoFolder": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayNoRec": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayCaughtUp": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinTrayIcons": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinNotifica": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinNotificaDark": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "WinAppIcon": {
+   "skip": "Windows boards, out of scope for the macOS app"
+  }
+ }
+}

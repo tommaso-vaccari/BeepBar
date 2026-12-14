@@ -268,7 +268,7 @@ struct BeepbarShellView: View {
         case .lecture(let route):
             #if DEBUG
             if LectureSample.shellMode {
-                LectureSampleView(dark: ProcessInfo.processInfo.arguments.contains("--gallery-scheme=dark"), fullscreen: false)
+                LectureSampleView(dark: PreviewFlags.isDark, fullscreen: false)
             } else { liveLecture(route) }
             #else
             liveLecture(route)

@@ -43,7 +43,7 @@ import BeepbarCore
         guard arguments.contains("--ui-preview"), arguments.contains("--shell-preview"),
               let page = arguments.first(where: { $0 == "--page=lecture-window" || $0 == "--page=player" }) else { return false }
         let fullscreen = page == "--page=player"
-        let dark = arguments.contains("--gallery-scheme=dark")
+        let dark = (arguments.contains("--gallery-scheme=dark") || arguments.contains("--appearance=dark"))
         let size = fullscreen ? NSSize(width: 1440, height: 900) : NSSize(width: 1020, height: 736)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = fullscreen ? tr("Player · Anteprima", "Player · Preview") : tr("Lezione · Anteprima", "Lecture · Preview")
@@ -53,6 +53,8 @@ import BeepbarCore
         window.makeKeyAndOrderFront(nil)
         previewWindow = window
         fputs("lecture-preview-window \(window.windowNumber)\n", stderr)
+        fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+        Task { @MainActor in await PreviewFlags.announceReady() }
         return true
     }
 

@@ -542,21 +542,13 @@ struct SettingsScreen: View {
         ComponentSettingsGroup(title: tr("Terminale", "Terminal")) {
             terminalRows
         }
-        ComponentSettingsGroup(title: tr("Privacy", "Privacy")) {
-            // Only today's wording (`SettingsPrivacyCopy`): no new claim about storage or connections;
-            // the bundled notice is the source of truth and stays one click away.
-            ComponentFormRow(title: SettingsPrivacyCopy.noticeTitle, subtitle: nil, first: true) {
-                ComponentLink(title: SettingsPrivacyCopy.openNotice) { showPrivacy = true }
-            }.accessibilityIdentifier(SettingsFeature.privacyNotice.rawValue)
-            ComponentFormRow(title: SettingsPrivacyCopy.savedData) {
-                ComponentLink(title: tr("Mostra…", "Show…")) { showPrivacy = true }
-            }.accessibilityIdentifier(SettingsFeature.savedDataAndConnections.rawValue)
-            ComponentFormRow(title: SettingsPrivacyCopy.contact) {
-                ComponentLink(title: "tommaso.vaccari@mail.polimi.it") {
-                    NSWorkspace.shared.open(URL(string: "mailto:tommaso.vaccari@mail.polimi.it")!)
-                }
-            }.accessibilityIdentifier(SettingsFeature.privacyContact.rawValue)
+        // The bundled notice remains reachable without retaining a separate Privacy section.
+        HStack {
+            ComponentLink(title: tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
+                .accessibilityIdentifier(SettingsFeature.privacyNotice.rawValue)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 4)
     }
 
     @ViewBuilder private var terminalRows: some View {

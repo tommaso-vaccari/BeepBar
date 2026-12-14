@@ -4,6 +4,19 @@ import BeepbarCore
 @testable import BeepbarApp
 
 struct PrivacyNoticeTests {
+    @Test func privacyNoticeLinksRemainInSettingsAndFinalOnboardingStep() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let settings = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/SettingsScreen.swift"), encoding: .utf8)
+        let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/OnboardingView.swift"), encoding: .utf8)
+
+        #expect(settings.contains("ComponentLink(title: tr(\"Informativa privacy\", \"Privacy notice\"))"))
+        #expect(settings.contains("showPrivacy = true"))
+        #expect(!settings.contains("ComponentSettingsGroup(title: tr(\"Privacy\", \"Privacy\"))"))
+        #expect(onboarding.contains("if model.step == .account"))
+        #expect(onboarding.contains("ComponentLink(title: tr(\"Informativa privacy\", \"Privacy notice\"))"))
+        #expect(onboarding.contains("showPrivacy = true"))
+    }
+
     /// The SwiftPM bundle matches the reviewed notice and keeps both translations and provider references complete.
     @Test func bundledNoticeMatchesReviewedDocumentAndBothLanguages() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

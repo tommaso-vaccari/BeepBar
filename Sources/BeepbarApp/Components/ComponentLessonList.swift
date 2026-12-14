@@ -29,6 +29,20 @@ struct CourseLessonRowModel: Identifiable, Equatable {
     var playEnabled = true
     /// The lecture is being opened: a spinner stands before the length.
     var isOpening = false
+
+    /// What VoiceOver reads after the title: the status as a word (the dot and the bold title carry
+    /// it visually only), then the date line and the length. Parts that are empty are dropped.
+    var accessibilityValue: String {
+        var parts: [String] = []
+        if isDone { parts.append(tr("Fatta", "Done")) }
+        else if let progress, progress.isFinite, progress > 0 {
+            parts.append(tr("In corso, \(Int((min(1, progress) * 100).rounded()))%", "In progress, \(Int((min(1, progress) * 100).rounded()))%"))
+        } else if isNew { parts.append(tr("Nuova", "New")) }
+        else { parts.append(tr("Da fare", "To do")) }
+        if isOpening { parts.append(tr("Apertura in corso", "Opening")) }
+        parts.append(contentsOf: [subtitle, meta].filter { !$0.isEmpty })
+        return parts.joined(separator: ", ")
+    }
 }
 
 /// A lesson of the course page as a 40 pt row (`.row`): done checkbox, title and date, progress
@@ -70,11 +84,12 @@ struct CourseLessonRow: View {
             }
             Spacer(minLength: 0)
             if model.isOpening { ComponentSpinner() }
-            if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex) }
+            if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex).accessibilityHidden(true) }
             Text(model.meta)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .lineLimit(1)
+                .accessibilityHidden(true)
             HStack(spacing: 2) {
                 IconButton(systemImage: "play.fill", label: LessonRow.playActionLabel, action: play)
                     .focused($focused, equals: .play)
@@ -95,7 +110,7 @@ struct CourseLessonRow: View {
         .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.title)
-        .accessibilityValue(model.subtitle)
+        .accessibilityValue(model.accessibilityValue)
         .accessibilityAction(named: Text(LessonRow.playActionLabel)) { if model.playEnabled { play() } }
         .accessibilityAction(named: Text(LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist))) { toggleWatchlist() }
     }

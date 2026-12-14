@@ -50,4 +50,21 @@ extension ProbeHostedUI {
     }
 
 }
+    /// The course row reads its status as a word before the date line and the length.
+    @Test func courseRowValueSaysStatusDateAndLength() {
+        var row = CourseLessonRowModel(id: "1", title: "15 · Gradient", subtitle: "Mon 3 Nov", hueIndex: 1, meta: "96 min")
+        #expect(row.accessibilityValue.hasSuffix("Mon 3 Nov, 96 min"))
+        row.isDone = true
+        #expect(row.accessibilityValue.hasPrefix(tr("Fatta", "Done")))
+        row.isDone = false; row.progress = 0.4
+        #expect(row.accessibilityValue.contains("40%"))
+        row.progress = nil; row.isNew = true; row.subtitle = ""
+        #expect(row.accessibilityValue == [tr("Nuova", "New"), "96 min"].joined(separator: ", "))
+    }
+
+    @Test func organizeStepsAnnounceTheirPosition() {
+        #expect(OrganizeStep.choose.announcement.contains("1") && OrganizeStep.done.announcement.contains("4"))
+        #expect(OrganizeStep.preview.announcement.contains(tr("Anteprima", "Preview")))
+    }
+
 }

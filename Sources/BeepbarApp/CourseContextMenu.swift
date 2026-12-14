@@ -127,8 +127,10 @@ struct CourseColorMenuView: View {
             HStack(spacing: 6) {
                 ForEach(Array(CoursePalette.hues.enumerated()), id: \.offset) { index, hue in
                     Button { choose(index) } label: {
-                        Circle().fill(hue.solid(for: scheme).color)
-                            .overlay(Circle().strokeBorder(.black.opacity(0.2), lineWidth: 0.5))
+                        // Prototipo's swatches use the first (light) hex in both appearances
+                        // (`hex: pp[1]`), and `.swr button.on` replaces the inset hairline with the ring.
+                        Circle().fill(hue.light.color)
+                            .overlay { if selected != index { Circle().strokeBorder(.black.opacity(0.2), lineWidth: 0.5) } }
                             .frame(width: 16, height: 16)
                             .overlay {
                                 if selected == index {

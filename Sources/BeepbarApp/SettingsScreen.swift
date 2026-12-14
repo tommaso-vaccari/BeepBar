@@ -20,6 +20,7 @@ import BeepbarCore
 
     /// `--shell-preview` only: the window number to capture.
     var windowNumberForPreview: Int? { window?.windowNumber }
+    var windowForPreview: NSWindow? { window }
     /// `--shell-preview` only: the window frame, and a tab switch as the user's click would do it.
     var frameForPreview: NSRect { window?.frame ?? .zero }
     func selectTabForPreview(_ tab: SettingsTab) { model.tab = tab }

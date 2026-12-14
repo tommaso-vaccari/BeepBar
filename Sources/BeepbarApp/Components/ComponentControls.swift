@@ -257,6 +257,18 @@ struct ComponentPopup: View {
     }
 }
 
+/// The `.pop` chevron pair: the prototype's 24-unit SVG (`m8.5 9.5 3.5-3.5 3.5 3.5M8.5 14.5l3.5 3.5 3.5-3.5`, stroke 2) drawn at 12 pt.
+private struct PopupChevrons: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = rect.width / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        var path = Path()
+        path.move(to: pt(8.5, 9.5)); path.addLine(to: pt(12, 6)); path.addLine(to: pt(15.5, 9.5))
+        path.move(to: pt(8.5, 14.5)); path.addLine(to: pt(12, 18)); path.addLine(to: pt(15.5, 14.5))
+        return path
+    }
+}
+
 /// The look of `.pop`: value, up/down chevrons, 24 pt capsule-ish control. Shared by the plain
 /// trigger and `ComponentPopupMenu`, so both are checked by the same `.pop` parity assertions.
 struct ComponentPopupLabel: View {
@@ -264,8 +276,8 @@ struct ComponentPopupLabel: View {
     var body: some View {
         HStack(spacing: ComponentMetrics.popup.gap) {
             Text(title)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 10)).frame(width: 12, height: 12)
-                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            PopupChevrons().stroke(style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round)).frame(width: 12, height: 12)
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color).accessibilityHidden(true)
         }.font(.system(size: ComponentMetrics.popup.font)).foregroundStyle(BeepbarStyle.Tokens.label.color)
             .padding(ComponentMetrics.popupPadding).frame(height: ComponentMetrics.popup.height)
             .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.popup.radius))

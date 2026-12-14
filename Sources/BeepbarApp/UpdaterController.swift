@@ -1,3 +1,4 @@
+import Foundation
 import Sparkle
 
 @MainActor final class UpdaterController {
@@ -26,6 +27,8 @@ import Sparkle
             controller.updater.automaticallyDownloadsUpdates = newValue
         }
     }
+
+    var lastUpdateCheckDate: Date? { controller.updater.lastUpdateCheckDate }
 
     var automaticallyChecksForUpdates: Bool {
         get { controller.updater.automaticallyChecksForUpdates }

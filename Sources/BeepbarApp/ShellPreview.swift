@@ -218,6 +218,18 @@ import BeepbarCore
                 // to check that its rows clip below the traffic-light strip.
                 if let offset = value("sidebar-scroll").flatMap(Double.init) { scrollSidebar(in: window, by: offset) }
                 await PreviewFlags.announceReady()
+                // `--snapshot=<png>`: the window drawn offscreen at 2x, for runs that cannot capture the screen.
+                if let path = value("snapshot"), let view = window.contentView?.superview ?? window.contentView {
+                    let bounds = view.bounds
+                    if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2), pixelsHigh: Int(bounds.height * 2),
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+                        rep.size = bounds.size
+                        view.cacheDisplay(in: bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                        fputs("shell-preview-snapshot \(path)\n", stderr)
+                    }
+                }
             }
         }
         return true
@@ -365,6 +377,10 @@ import BeepbarCore
         case .advanced: .privacy
         }
         TerminalSettingsSection.previewBundlePath = "/Applications/BeepBar.app"
+        // The boards' values: Polimi sign-in expiring in 7 days, player at 1,5x, levelled audio.
+        authentication.recordings.setPreviewSessionExpiration(PreviewClock.now.addingTimeInterval(7 * 86_400 + 3_600))
+        DefaultSpeedModel.set(1.5, .standard)
+        authentication.recordings.setAudioPreference(.levelled)
         SettingsWindowController.shared.show(authentication, section: section, previewForget: arguments.contains("--forget"))
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))

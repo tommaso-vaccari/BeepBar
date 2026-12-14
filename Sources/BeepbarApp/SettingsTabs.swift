@@ -74,6 +74,9 @@ enum SettingsFeature: String, CaseIterable, Sendable {
 /// Sync tab: the frequency popup. «Solo manuale» (parity #10) stays as today: the «Sincronizzazione
 /// automatica» switch off, not an extra interval.
 nonisolated enum SyncSettingsModel {
+    /// The popup's «Solo manuale» choice (no interval): automatic sync off.
+    static let manualOnly = 0
+
     /// The intervals today's picker offers, in order, as `(seconds, title)`.
     @MainActor static var intervalChoices: [(seconds: Int, title: String)] {
         AutomaticSyncOption.allCases.map { ($0.rawValue, $0.title) }

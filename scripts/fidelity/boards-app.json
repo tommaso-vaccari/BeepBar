@@ -1,5 +1,5 @@
 {
- "_doc": "Per board: how scripts/fidelity/capture-app.sh reproduces it. kind=window|settings|onboarding|player|panel. flags are passed to .build/debug/BeepbarGlass. refCrop=[x,y,w,h] in board points: the part of the reference board the captured window covers (the boards draw the window at 80,50 on a 1440x900 desktop). appInset=points trimmed from each side of the captured window (the panel harness pads the panel by 24). missing/skip explain unreachable boards. Settings/onboarding/panel refCrop values were measured against the 7 Dec webp boards; windows are 680x567, 640x560 and panel 380 wide plus 24 padding. A refCrop height of 0 means 'down to 16 pt above the board's bottom edge' (panel boards, whose height depends on the state).",
+ "_doc": "Per board: how scripts/fidelity/capture-app.sh reproduces it. kind=window|settings|onboarding|player|panel. flags are passed to .build/debug/BeepbarGlass. refCrop=[x,y,w,h] in board points: the part of the reference board the captured window covers (the boards draw the window at 80,50 on a 1440x900 desktop). appInset=points trimmed from each side of the captured window (the panel harness pads the panel by 24). missing/skip explain unreachable boards. Settings/onboarding/panel refCrop values were measured against the 7 Dec webp boards; windows are 680x567, 640x560 and panel 380 wide plus 24 padding. A refCrop height of 0 means 'down to 16 pt above the board's bottom edge' (panel boards, whose height depends on the state). Settings windows are 680 wide and as tall as their tab (the mockup's .setw is height:auto, anchored at left 380, top 96): General/Dark 553, Sync 523, Lessons 493, Account 455, Advanced 432 pt, measured on the 7 Dec boards.",
  "boards": {
   "Prototipo": {
    "missing": "interactive prototype, not a state"
@@ -420,10 +420,10 @@
     "--language=it"
    ],
    "refCrop": [
-    382,
-    97,
+    380,
+    96,
     680,
-    567
+    553
    ]
   },
   "AppSettingsDark": {
@@ -438,10 +438,10 @@
     "--language=it"
    ],
    "refCrop": [
-    382,
-    97,
+    380,
+    96,
     680,
-    567
+    553
    ]
   },
   "AppSettingsSync": {
@@ -455,10 +455,10 @@
     "--language=it"
    ],
    "refCrop": [
-    382,
-    97,
+    380,
+    96,
     680,
-    567
+    523
    ]
   },
   "AppSettingsLessons": {
@@ -473,10 +473,10 @@
     "--appearance=dark"
    ],
    "refCrop": [
-    382,
-    97,
+    380,
+    96,
     680,
-    567
+    493
    ],
    "dark": true
   },
@@ -492,10 +492,10 @@
     "--language=it"
    ],
    "refCrop": [
-    382,
-    97,
+    380,
+    96,
     680,
-    567
+    455
    ]
   },
   "AppSettingsAdvanced": {
@@ -509,10 +509,10 @@
     "--language=it"
    ],
    "refCrop": [
-    382,
-    97,
+    380,
+    96,
     680,
-    567
+    432
    ]
   },
   "AppOnboarding1": {

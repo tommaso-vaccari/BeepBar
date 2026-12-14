@@ -89,7 +89,7 @@ public enum RecordingsSessionExpiryNotice {
     /// The text of the notification: no course, lecture or account detail.
     public static func text() -> NotificationText {
         NotificationText(title: BilingualText("Accesso al Politecnico scaduto", "Polimi sign-in expired"),
-                         body: BilingualText("Accedi di nuovo in Registrazioni per continuare a ricevere le nuove lezioni.",
-                                             "Sign in again in Recordings to keep getting new lectures."))
+                         body: BilingualText("Accedi di nuovo in Impostazioni > Account per continuare a ricevere le nuove lezioni.",
+                                             "Sign in again in Settings > Account to keep getting new lectures."))
     }
 }

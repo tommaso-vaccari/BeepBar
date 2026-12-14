@@ -280,12 +280,12 @@ import BeepbarCore
 
     /// `--click-at=x,y[;x,y...]`: real mouse-down/up events through `NSWindow.sendEvent` at points from the
     /// content's top-left, then which router state changed, to prove which control took each click.
-    private static func clickProbe(in window: NSWindow, spec: String, router: ShellRouter) async {
+    private static func clickProbe(in window: NSWindow, spec: String, router: ShellRouter?) async {
         for item in spec.split(separator: ";") {
             let parts = item.split(separator: ",").compactMap { Double($0) }
             guard parts.count == 2, let content = window.contentView else { continue }
             let location = NSPoint(x: parts[0], y: content.bounds.height - parts[1])
-            let before = (router.organizingCourseID, router.showsShortcuts, router.syncingCourseID, router.unsyncingCourseID)
+            let before = (router?.organizingCourseID, router?.showsShortcuts, router?.syncingCourseID, router?.unsyncingCourseID)
             window.makeKeyAndOrderFront(nil)
             // Hover first (as a real pointer does) so hover-only controls exist when the click lands.
             if let move = NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -300,10 +300,10 @@ import BeepbarCore
                 }
             }
             try? await Task.sleep(for: .milliseconds(400))
-            let after = (router.organizingCourseID, router.showsShortcuts, router.syncingCourseID, router.unsyncingCourseID)
+            let after = (router?.organizingCourseID, router?.showsShortcuts, router?.syncingCourseID, router?.unsyncingCourseID)
             fputs("shell-preview-click \(item) windows=\(NSApp.windows.filter(\.isVisible).map { String(describing: type(of: $0)) + ":" + $0.title }) organize=\(after.0 != before.0) shortcuts=\(after.1 != before.1) other=\(after.2 != before.2 || after.3 != before.3)\n", stderr)
-            router.showsShortcuts = false
-            router.organizingCourseID = nil
+            router?.showsShortcuts = false
+            router?.organizingCourseID = nil
         }
     }
 
@@ -411,6 +411,13 @@ import BeepbarCore
             try? await Task.sleep(for: .milliseconds(600))
             if let number = SettingsWindowController.shared.windowNumberForPreview {
                 fputs("shell-preview-window \(number)\n", stderr)
+                await PreviewFlags.announceReady()
+            }
+            // `--click-at=x,y[;x,y…]` (points from the content's top-left): real clicks into the
+            // Settings window, e.g. the «Aspetto» segments, to prove the choice repaints live.
+            if let spec = value("click-at"), let window = SettingsWindowController.shared.windowForPreview {
+                await clickProbe(in: window, spec: spec, router: nil)
+                try? await Task.sleep(for: .milliseconds(600))
                 await PreviewFlags.announceReady()
             }
             // `--then-tab=<tab>`: switches pane after a delay and logs the window frame before and

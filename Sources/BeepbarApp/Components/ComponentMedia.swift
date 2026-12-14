@@ -83,6 +83,7 @@ struct ComponentVideoChip: View {
             HStack(spacing: ComponentMetrics.videoChip.gap) {
                 if let symbol {
                     if symbol == "checkmark" { DrawnCheck(size: 14, color: .white) }
+                    else if let layers = ProtoGlyph.layers(for: symbol) { PanelSVGGlyph(layers, size: 14).bookmarkDrop(symbol == "bookmark.fill") }
                     else { Image(systemName: symbol).frame(width: 14, height: 14).bookmarkDrop(symbol == "bookmark.fill") }
                 }
                 Text(title)
@@ -242,7 +243,7 @@ struct ComponentPlayerBar<Content: View>: View {
     var body: some View {
         HStack(spacing: ComponentMetrics.player.gap) { content }
             .padding(.horizontal, ComponentMetrics.player.horizontal).frame(height: height)
-            .environment(\.componentVideoControls, true).environment(\.colorScheme, .dark).componentGlass(ComponentMetrics.player.radius, tint: ComponentTokens.videoBar)
+            .environment(\.componentVideoControls, true).environment(\.colorScheme, .dark).videoBarGlass(ComponentMetrics.player.radius)
     }
 }
 

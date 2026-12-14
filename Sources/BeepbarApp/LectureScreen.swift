@@ -398,7 +398,8 @@ struct LectureFullscreen<Video: View>: View {
                 }
                 topBar.reportZone().chromeFade(visibility)
                 if presentation.snapshot.state == .paused, let next = model.next {
-                    ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next")) { open(next) }
+                    ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next"),
+                                      detail: next.minutes.map(LectureModel.minutes) ?? next.duration, hueIndex: model.hueIndex) { open(next) }
                         .reportZone()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)

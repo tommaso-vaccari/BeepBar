@@ -95,7 +95,7 @@ struct LectureSampleView: View {
 
     @ViewBuilder private var video: some View {
         if let localPlayer { LectureInlineVideo(player: localPlayer, recordingID: "lecture-board-15", onWindowClose: { localPlayer.close() }) }
-        else { ComponentLectureSampleSlide() }
+        else { ComponentLectureSampleSlide(compact: !fullscreen) }
     }
 
     var body: some View {

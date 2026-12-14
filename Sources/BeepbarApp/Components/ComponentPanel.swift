@@ -146,12 +146,16 @@ struct ComponentOpenAppButton: View {
     @State private var hovering = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: PanelMetrics.open.gap) {
+            // `.pft .open{gap:9px;padding:0 10px 0 5px;font-weight:590}`; `.oa` is the 11 pt arrow
+            // that slides in on hover (opacity 0 → 1, translate -3 → 0, margin-left -2).
+            HStack(spacing: 9) {
                 ComponentBrandTile(small: true).accessibilityHidden(true)
                     .rotationEffect(.degrees(hovering ? -8 : 0)).scaleEffect(hovering ? 1.06 : 1)
                 Text(title).font(.system(size: 13, weight: .semibold))
+                PanelSVGGlyph.chevron(size: 11).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+                    .padding(.leading, -2).opacity(hovering ? 1 : 0).offset(x: hovering ? 0 : -3).accessibilityHidden(true)
             }.foregroundStyle(BeepbarStyle.Tokens.label.color)
-                .padding(PanelMetrics.openPadding).frame(height: PanelMetrics.open.height)
+                .padding(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 10)).frame(height: PanelMetrics.open.height)
                 .background(hovering ? BeepbarStyle.Tokens.fill2.color : .clear, in: RoundedRectangle(cornerRadius: PanelMetrics.open.radius))
         }.buttonStyle(ComponentPressStyle(scale: 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(PanelMetrics.open.radius)
     }

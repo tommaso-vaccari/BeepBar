@@ -53,7 +53,7 @@ struct PanelHeroView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 11) {
                     Button { dispatch(.openCourse(resume.courseID)) } label: {
-                        CourseTileIcon(abbreviation: resume.abbreviation, hueIndex: resume.hueIndex, courseID: resume.courseID, size: 46, cornerRadius: 12)
+                        CourseTileIcon(abbreviation: resume.abbreviation, hueIndex: resume.hueIndex, courseID: resume.courseID, size: 46, cornerRadius: 12, showsLabel: false)
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5))
                             .shadow(color: .black.opacity(0.35), radius: 4, y: 3)
                     }.buttonStyle(ComponentPressStyle(scale: 0.97)).componentFocus(12)

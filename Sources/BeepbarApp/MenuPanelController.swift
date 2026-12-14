@@ -163,7 +163,7 @@ import BeepbarCore
     /// switch and «In aula» / «Annulla» keep it open, so their effect shows in place.
     nonisolated static func closesPanel(_ action: MenuPanelAction) -> Bool {
         switch action {
-        case .synchronize, .stopSync, .setLayout, .markAttended, .undoAttended: false
+        case .synchronize, .stopSync, .setLayout, .markAttended, .markRecordingDone, .undoAttended: false
         case .primary, .banner, .openCourse, .openCourseFiles, .openNews, .play, .signInPolimi, .openApp, .openFolder, .openSettings, .quit: true
         }
     }
@@ -189,6 +189,10 @@ import BeepbarCore
         case .signInPolimi: authentication.performMenuPanelBanner(.signInPolimi)
         case .markAttended(let courseID, let key):
             if !authentication.markAttendedFromMenuPanel(courseID: courseID, key: key) {
+                window.show(authentication, route: .page(.course(courseID)))
+            }
+        case .markRecordingDone(let courseID, let key, let recordingID):
+            if !authentication.markRecordingDoneFromMenuPanel(courseID: courseID, key: key, recordingID: recordingID) {
                 window.show(authentication, route: .page(.course(courseID)))
             }
         case .undoAttended(let courseID): authentication.undoAttendedFromMenuPanel(courseID: courseID)

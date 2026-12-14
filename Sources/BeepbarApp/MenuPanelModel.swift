@@ -102,8 +102,11 @@ enum MenuPanelAction: Equatable, Sendable {
     case signInPolimi
     /// «In aula»: the course's latest lecture not done, ticked as attended in person.
     case markAttended(courseID: Int64, key: RecmanCourseKey)
-    /// «Annulla» after «In aula».
+    /// «Annulla» after «In aula» or after the hero's «Fatta» (both keep one `MenuPanelUndo` per course).
     case undoAttended(courseID: Int64)
+    /// The hero's «Fatta»: that very lesson (`recordingID`, the one the hero shows) ticked as done,
+    /// not the course's latest lecture (the prototype's `pmark(v, l, s)` with `l` = the hero lesson).
+    case markRecordingDone(courseID: Int64, key: RecmanCourseKey, recordingID: String)
     /// «Mostra» in the summary card: the Novità page, on its files.
     case openNews
     case openApp, openFolder, openSettings, quit
@@ -129,6 +132,8 @@ struct MenuPanelCourseInput: Equatable, Sendable {
     var archiveUnknown = false
     /// The next lecture's title, for the CTA (`RecordingsPresentation.title`).
     var nextTitle: String?
+    /// The next lecture's id, what the hero's «Fatta» ticks.
+    var nextRecordingID: String?
     var nextMinutes: Int?
     /// How much of the next lecture is already watched (1...99), nil when it is untouched or the
     /// committed entry is not known yet. The board's «Riprendi · 38%» shows this in place of the
@@ -540,9 +545,9 @@ enum MenuPanelModel {
                 var mark: MenuPanelCard.Mark?
                 if inputs.undoCourseID == course.id {
                     mark = .undo(label: tr("Annulla l'ultima lezione segnata come fatta", "Undo the last lesson marked as done"), action: .undoAttended(courseID: course.id))
-                } else if !polimi, course.canMarkAttended, let key = course.key {
-                    mark = .mark(label: tr("Seguita in aula: segna l'ultima lezione come fatta", "Attended in class: mark the latest lesson as done"),
-                                 action: .markAttended(courseID: course.id, key: key))
+                } else if !polimi, course.canMarkAttended, let key = course.key, let recordingID = course.nextRecordingID {
+                    mark = .mark(label: tr("Segna «\(title)» come fatta", "Mark “\(title)” as done"),
+                                 action: .markRecordingDone(courseID: course.id, key: key, recordingID: recordingID))
                 }
                 return .resume(.init(
                     courseID: course.id, abbreviation: course.abbreviation, hueIndex: course.hueIndex,
@@ -625,6 +630,11 @@ enum MenuPanelModel {
     nonisolated static func failedCourse(_ summary: SyncCompletionSummary?, abbreviations: [Int64: String]) -> String? {
         guard let failed = summary?.perCourse.first(where: { $0.courseFailure != nil }) else { return nil }
         return abbreviations[failed.courseID] ?? failed.courseFolder
+    }
+
+    /// The hero's «Fatta» lecture: `id` when it is still known, not completed and editable.
+    nonisolated static func recording(withID id: String, in recordings: [RecmanRecording], row: (RecmanRecording) -> RecordingsPresentation.WatchRow) -> RecmanRecording? {
+        recordings.first { $0.id == id && { let value = row($0); return value.known && !value.completed && value.checkboxEnabled }($0) }
     }
 
     /// The lecture «In aula» ticks: the most recent one that is known, not completed and editable

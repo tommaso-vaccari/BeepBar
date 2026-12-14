@@ -238,12 +238,16 @@ struct LecturePlayerChrome: View {
         .coordinateSpace(name: Self.space)
         .onPreferenceChange(ChipFramesKey.self) { chipFrames = $0 }
         .overlay(alignment: .bottomLeading) {
+            HeldPresence(isPresented: menu != nil, exitDuration: 0.12) {
             if let menu {
                 // The overlay is exactly the bar, so its width is the clamp range for the popover.
                 GeometryReader { proxy in
                     menuView(menu, barWidth: proxy.size.width)
                         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottomLeading)
                 }
+            }
+            } held: { view, shown in
+                view.dropdownVisibility(shown).allowsHitTesting(shown)
             }
         }
         .onChange(of: menu) { _, value in menuChanged(value != nil) }
@@ -272,7 +276,7 @@ struct LecturePlayerChrome: View {
         let bar = fullscreen ? LectureMetrics.fullscreenHeight : compactInline ? 88 : ComponentMetrics.player.height
         let gap = fullscreen ? 8 : LectureMetrics.gap
         ComponentVideoMenu(heading: heading(kind), items: items(kind))
-            .modifier(MenuEntrance(anchor: UnitPoint(x: 0.5, y: 1), scale: 0.94, dy: 6))
+            .modifier(MenuEntrance(anchor: UnitPoint(x: 0.75, y: 1), scale: 0.96, dy: 0))
             .id(kind)
             .padding(.bottom, bar + gap)
             // Leading-aligned by the caller's frame, then moved by a plain offset: a second

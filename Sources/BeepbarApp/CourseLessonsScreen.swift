@@ -167,8 +167,8 @@ struct CourseLessonsScreen<Materials: View>: View {
                 // replayed whenever another course replaces this one.
                 cover(model, snapshot, source).courseEntrance(token: courseID)
                 HStack(spacing: gap) {
-                    pane { lessonsPane(model, snapshot, source) }.frame(width: width).courseEntrance(token: courseID, delay: 0.05)
-                    pane { materials }.frame(width: width).courseEntrance(token: courseID, delay: 0.09)
+                    pane { lessonsPane(model, snapshot, source) }.frame(width: width).courseEntrance(token: courseID, delay: 0.07)
+                    pane { materials }.frame(width: width).courseEntrance(token: courseID, delay: 0.14)
                 }
             }
             .padding(inset)
@@ -250,10 +250,10 @@ struct CourseLessonsScreen<Materials: View>: View {
                 if !selection.isEmpty {
                     selectionBar(model, source).padding(ComponentMetrics.courseGap)
                         .transition(.asymmetric(insertion: .modifier(active: SelectionBarPhase(shown: false), identity: SelectionBarPhase(shown: true)),
-                                                removal: .opacity))
+                                                removal: .modifier(active: SelectionBarPhase(shown: false), identity: SelectionBarPhase(shown: true)).animation(BeepbarStyle.Motion.selectionBarOut)))
                 }
             }
-            .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.spring(0.4), value: selection.isEmpty)
+            .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.selectionBarIn, value: selection.isEmpty)
             .frame(maxHeight: .infinity)
         }
     }
@@ -286,7 +286,7 @@ struct CourseLessonsScreen<Materials: View>: View {
                 loadedContent(model, snapshot, source).transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.28), value: showsLoadingSkeleton(snapshot))
+        .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.3), value: showsLoadingSkeleton(snapshot))
     }
 
     @ViewBuilder private func loadedContent(_ model: CourseLessonsModel, _ snapshot: CourseLessonsSnapshot, _ source: CourseLessonsSource) -> some View {
@@ -337,11 +337,12 @@ struct CourseLessonsScreen<Materials: View>: View {
                                 return [ComponentMenu.Item(id: "newest", title: tr("Più recenti prima", "Newest first"), checked: current == .newestFirst, action: { sort = .newestFirst }),
                                         ComponentMenu.Item(id: "oldest", title: tr("Meno recenti prima", "Oldest first"), checked: current == .oldestFirst, action: { sort = .oldestFirst })]
                             }
-                        ForEach(week.rows) { row in
+                        ForEach(Array(week.rows.enumerated()), id: \.element.id) { rowIndex, row in
                             CourseLessonRow(model: row, isSelected: selection.contains(row.id), completionOrder: completionOrder[row.id] ?? 0,
                                             play: { play(row.id, source) },
                                             toggleDone: { toggle(row, source) },
                                             toggleWatchlist: { source.toggleWatchlist(row.id) })
+                                .pageEntrance(index: rowIndex, base: 0.18)
                                 .id(row.id)
                                 // A double click opens the player; the click that starts it must not
                                 // also toggle the selection a second time.
@@ -529,6 +530,6 @@ struct CourseToolbarActions: View {
 private struct SelectionBarPhase: ViewModifier {
     let shown: Bool
     func body(content: Content) -> some View {
-        content.opacity(shown ? 1 : 0).scaleEffect(shown ? 1 : 0.94, anchor: .bottom).offset(y: shown ? 0 : 14)
+        content.opacity(shown ? 1 : 0).offset(y: shown ? 0 : 72)
     }
 }

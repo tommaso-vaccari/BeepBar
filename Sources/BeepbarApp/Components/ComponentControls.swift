@@ -81,9 +81,9 @@ struct ComponentPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         // `.btn:active { scale: .96; transition-duration: .06s }`, released with `scale .22s var(--spring)`.
-        configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
+        configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale == 0.86 ? 0.86 : 0.97))
             // `:active { transition: scale .08s ease-out }`, released with `scale .32s var(--spring)`.
-            .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release), value: configuration.isPressed)
+            .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? (scale == 0.86 ? BeepbarStyle.Motion.checkboxPress : BeepbarStyle.Motion.press) : (scale == 0.86 ? BeepbarStyle.Motion.spring(0.2) : BeepbarStyle.Motion.release)), value: configuration.isPressed)
     }
 }
 
@@ -99,7 +99,7 @@ struct ComponentButton: View {
             HStack(spacing: ComponentMetrics.button.gap) {
                 if let systemImage {
                     if systemImage == "checkmark" { CheckmarkShape().stroke(style: StrokeStyle(lineWidth: 2.8 / 24 * 14, lineCap: .round, lineJoin: .round)).frame(width: 14, height: 14) }
-                    else { Image(systemName: systemImage).frame(width: 14, height: 14) }
+                    else { Image(systemName: systemImage).frame(width: 14, height: 14).bookmarkDrop(systemImage == "bookmark.fill") }
                 }
                 Text(title)
             }

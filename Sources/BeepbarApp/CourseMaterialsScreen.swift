@@ -111,7 +111,7 @@ struct CourseMaterialsScreen: View {
                 }
             }
         }
-        .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.28), value: contentSource != nil)
+        .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.3), value: contentSource != nil)
         .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)") {
             guard source == nil else { return }
             #if DEBUG
@@ -613,14 +613,13 @@ struct CourseMaterialsContent: View {
     }
 }
 
-/// Initial list placeholders for #335. The prototype has no skeleton state: these use its
+/// Initial list placeholders for #335. The prototype skeletons use its
 /// .row/.frow geometry and neutral fills, with a fixed row budget independent of list size.
 /// This view exists only while loading; removing it also removes the repeating animation.
 struct CourseListSkeleton: View {
     enum Kind { case materials, lessons }
     let kind: Kind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulsing = false
 
     var body: some View {
         ScrollView {
@@ -635,29 +634,19 @@ struct CourseListSkeleton: View {
                     .padding(.top, 12).padding(.bottom, 4)
                 }
                 ForEach(0..<7, id: \.self) { index in
-                    if kind == .materials { materialsRow(index) }
-                    else { lessonRow(index) }
+                    if kind == .materials { materialsRow(index).modifier(SkeletonPulse(row: index)) }
+                    else { lessonRow(index).modifier(SkeletonPulse(row: index)) }
                 }
             }
             .padding(.top, kind == .materials ? ComponentMaterialsMetrics.scrollTop : 0)
             .padding(.horizontal, ComponentMetrics.row.horizontal)
             .padding(.bottom, ComponentMetrics.row.horizontal)
-            .opacity(pulsing ? 1 : 0.55)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tr("Caricamento", "Loading"))
-        .task(id: reduceMotion) {
-            // No timer, animation driver or repeating state change under Reduce Motion.
-            withTransaction(Transaction(animation: nil)) { pulsing = false }
-            guard !reduceMotion else { return }
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            withAnimation(BeepbarStyle.Motion.ease(0.7).repeatForever(autoreverses: true)) {
-                pulsing = true
-            }
-        }
+
     }
 
     private func bar(width: CGFloat, height: CGFloat = 10) -> some View {

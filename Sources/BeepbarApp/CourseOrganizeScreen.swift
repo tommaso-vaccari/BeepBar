@@ -757,7 +757,7 @@ struct CourseOrganizeOverlay: View {
             .id(flow.step)
             .transition(.asymmetric(insertion: .offset(x: 16 * direction).combined(with: .opacity), removal: .identity))
         }
-        .motionAnimation(OverlayCurve.ease(0.3), value: flow.step)
+        .motionAnimation(BeepbarStyle.Motion.ease(0.3), value: flow.step)
         .padding(ComponentMetrics.sheet.padding)
         .frame(width: 640, alignment: .leading)
         .organizeSheetFill(ComponentMetrics.sheet.radius)
@@ -990,8 +990,8 @@ private struct OrganizeDoneMark: View {
             }
             .scaleEffect(popped || reduceMotion ? 1 : 0.4).opacity(popped || reduceMotion ? 1 : 0)
             .onAppear {
-                withAnimation(OverlayCurve.spring(0.45)) { popped = true }
-                withAnimation(OverlayCurve.ease(0.3).delay(0.12)) { drawn = true }
+                withAnimation(BeepbarStyle.Motion.spring(0.45)) { popped = true }
+                withAnimation(BeepbarStyle.Motion.ease(0.3).delay(0.12)) { drawn = true }
             }
             .accessibilityHidden(true)
     }
@@ -1020,7 +1020,7 @@ private struct OrganizeProgressBar: View {
         }
         .frame(width: 320, height: 4)
         // `.odone .pbar span` fills with `cubic-bezier(.45,0,.2,1)`: each reported step glides.
-        .motionAnimation(.timingCurve(0.45, 0, 0.2, 1, duration: 0.4), value: fraction)
+        .motionAnimation(BeepbarStyle.Motion.organizeFill, value: fraction)
         .accessibilityElement().accessibilityLabel(tr("Avanzamento", "Progress"))
         .accessibilityValue("\(Int((min(1, max(0, fraction)) * 100).rounded()))%")
     }

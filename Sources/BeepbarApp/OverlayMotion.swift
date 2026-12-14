@@ -8,71 +8,35 @@ import SwiftUI
 // and removes it afterwards; `OverlayHost` does the same, so closing is never a cut. Nothing here
 // runs while nothing is presented: no timers, no repeating animation.
 
-/// The mockup's curves, exact, as SwiftUI timing curves.
-nonisolated enum OverlayCurve {
-    /// `--ease` `(.2,.8,.2,1)`.
-    static func ease(_ duration: Double) -> Animation { BeepbarStyle.Motion.ease(duration) }
-    /// `--ease-in` `(.4,0,1,1)`.
-    static func easeIn(_ duration: Double) -> Animation { BeepbarStyle.Motion.easeIn(duration) }
-    /// `--spring` `(.34,1.56,.64,1)`: a quick overshoot.
-    static func spring(_ duration: Double) -> Animation { BeepbarStyle.Motion.spring(duration) }
-    /// `--spring-soft` `(.3,1.3,.5,1)`.
-    static func springSoft(_ duration: Double) -> Animation { BeepbarStyle.Motion.springSoft(duration) }
-}
-
 /// Which mockup surface an overlay is. Each has its own entrance, exit and origin.
 nonisolated enum OverlayKind: Equatable {
-    /// `.sheet`: sheet-in .34 s ease (from -14 pt, scale .98), sheet-out .18 s ease-in.
+    /// `.sheet`: sheet-in .34 s ease (translate -100%, clipped unroll), sheet-out .22 s, removed at .18 s ease-in.
     case sheet
-    /// `.alert`: alert-in .32 s spring (scale .92), alertout .16 s ease-in (scale .96).
+    /// `.alert`: alert-in .34 s ease from -240 pt, alert-out .2 s ease-in.
     case alert
-    /// `.kbs`: kbs-in .3 s ease (from -6 pt, scale .97), pop-out .16 s ease-in.
+    /// `.kbs`: sheet-in .34 s ease, sheet-out .22 s ease-in.
     case keys
     /// `.setw`, `.obw`: pop .22 s ease (scale .97), obout .26 s ease-in (scale .96).
     case window
 
-    /// opacity, vertical offset and scale before the entrance.
-    var entry: (opacity: Double, dy: CGFloat, scale: CGFloat) {
-        switch self {
-        case .sheet: (0, -14, 0.98)
-        case .alert: (0, 0, 0.92)
-        case .keys: (0, -6, 0.97)
-        case .window: (0, 0, 0.97)
-        }
-    }
-
-    /// opacity, vertical offset and scale at the end of the exit.
-    var exit: (opacity: Double, dy: CGFloat, scale: CGFloat) {
-        switch self {
-        case .sheet: (0, -10, 0.98)
-        case .alert: (0, 0, 0.96)
-        case .keys: (0, 0, 0.96)
-        case .window: (0, 0, 0.96)
-        }
-    }
-
     var enterDuration: Double {
         switch self {
         case .sheet: 0.34
-        case .alert: 0.32
-        case .keys: 0.30
+        case .alert: 0.34
+        case .keys: 0.34
         case .window: 0.22
         }
     }
 
     var exitDuration: Double {
         switch self {
-        case .sheet: 0.18
-        case .alert, .keys: 0.16
+        case .sheet, .keys: 0.22
+        case .alert: 0.2
         case .window: 0.26
         }
     }
 
-    var enterAnimation: Animation {
-        self == .alert ? OverlayCurve.spring(enterDuration) : OverlayCurve.ease(enterDuration)
-    }
 
-    var exitAnimation: Animation { OverlayCurve.easeIn(exitDuration) }
 }
 
 /// Where in the presentation an overlay is.
@@ -84,18 +48,21 @@ nonisolated enum OverlayPhase: Equatable { case hidden, entering, shown, leaving
 /// `isPresented` is the truth; the host owns only the time between the truth changing and the
 /// panel being gone. A newer change cancels the older one (`generation`), so presenting again
 /// mid-exit reverses cleanly and a late timer never removes a panel that came back. With Reduce
-/// Motion the panel only fades, for 0.12 s.
+/// Motion disables animation; the prototype removal lifetime is preserved.
 struct OverlayHost<Panel: View>: View {
     let isPresented: Bool
     var kind: OverlayKind
     /// Distance of the panel's top from the host's top; nil centres it (`.alert`).
     var top: CGFloat?
     var scrim = true
+    var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var dismiss: () -> Void = {}
     @ViewBuilder var panel: () -> Panel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.motionAlertTravel) private var alertTravel
     @State private var phase: OverlayPhase = .hidden
+    @State private var panelProgress = 0.0
     @State private var memory = Memory()
 
     /// The last panel shown, drawn again during the exit when the caller has already cleared its
@@ -125,18 +92,16 @@ struct OverlayHost<Panel: View>: View {
             content = memory.panel ?? AnyView(EmptyView())
         }
         let shown = phase == .shown
-        let pose = phase == .leaving ? kind.exit : kind.entry
         let visible = shown
         return ZStack(alignment: top == nil ? .center : .top) {
             if scrim {
                 SheetScrim()
-                    .opacity(visible ? 1 : 0)
+                    .opacity(reduceMotion || visible ? 1 : 0)
+                    .animation(reduceMotion ? nil : (visible ? BeepbarStyle.Motion.scrimIn : BeepbarStyle.Motion.scrimOut), value: visible)
                     .onTapGesture { if phase == .shown { dismiss() } }
             }
             content
-                .opacity(visible ? 1 : pose.opacity)
-                .scaleEffect(reduceMotion || visible ? 1 : pose.scale, anchor: .top)
-                .offset(y: reduceMotion || visible ? 0 : pose.dy)
+                .modifier(OverlayPanelPose(progress: panelProgress, kind: kind, leaving: phase == .leaving, reduceMotion: reduceMotion, alertTravel: alertTravel))
                 .padding(.top, top ?? 0)
                 .allowsHitTesting(phase == .shown)
         }
@@ -151,24 +116,69 @@ struct OverlayHost<Panel: View>: View {
             if phase == .hidden || phase == .leaving {
                 if phase == .hidden {
                     var instant = Transaction(); instant.disablesAnimations = true
-                    withTransaction(instant) { phase = .entering }
+                    withTransaction(instant) { phase = .entering; panelProgress = 0 }
                 }
                 // One run-loop turn at the entry pose, so the first frame is the "from" keyframe.
                 Task { @MainActor in
                     guard memory.generation == generation else { return }
-                    withAnimation(reduceMotion ? BeepbarStyle.Motion.reduced : kind.enterAnimation) { phase = .shown }
+                    phase = .shown
+                    withAnimation(reduceMotion ? nil : .linear(duration: kind.enterDuration)) { panelProgress = 1 }
                 }
             }
         } else if phase != .hidden {
-            let duration = reduceMotion ? 0.12 : kind.exitDuration
-            withAnimation(reduceMotion ? .easeOut(duration: duration) : kind.exitAnimation) { phase = .leaving }
+            let duration = kind == .window ? kind.exitDuration : BeepbarStyle.Motion.overlayRemoval
+            phase = .leaving
+            if !reduceMotion { withAnimation(.linear(duration: kind.exitDuration)) { panelProgress = 0 } }
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(duration + 0.04))
+                try? await sleep(.seconds(duration))
                 guard memory.generation == generation else { return }
                 var instant = Transaction(); instant.disablesAnimations = true
                 withTransaction(instant) { phase = .hidden; memory.panel = nil }
             }
         }
+    }
+}
+
+private struct AlertTravelKey: EnvironmentKey { static let defaultValue: CGFloat = 240 }
+extension EnvironmentValues {
+    var motionAlertTravel: CGFloat {
+        get { self[AlertTravelKey.self] }
+        set { self[AlertTravelKey.self] = newValue }
+    }
+}
+
+/// CSS sheet-in/out translate by their own height; clipping reveals the unrolling edge.
+private struct OverlayPanelPose: AnimatableModifier {
+    nonisolated var progress: Double
+    let kind: OverlayKind
+    let leaving: Bool
+    let reduceMotion: Bool
+    let alertTravel: CGFloat
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        let p = reduceMotion ? (progress > 0 ? 1.0 : 0.0) : progress
+        let t = leaving ? 1 - p : p
+        let curve: BeepbarStyle.Motion.Curve = leaving ? .exit : .ease
+        let travel = curve.value(t)
+        let shown = leaving ? 1 - travel : travel
+        let unroll = kind == .sheet || kind == .keys
+        let opacity = unroll
+            ? BeepbarStyle.Motion.keyframes(t, leaving ? BeepbarStyle.Motion.Frames.sheetOutOpacity : BeepbarStyle.Motion.Frames.sheetInOpacity, curve: curve)
+            : shown
+        content
+            .opacity(reduceMotion ? p : opacity)
+            .scaleEffect(kind == .window && !reduceMotion ? 0.97 + 0.03 * shown : 1, anchor: .topLeading)
+            .offset(y: kind == .alert && !reduceMotion ? -alertTravel * (1 - shown) : 0)
+            .mask {
+                GeometryReader { geometry in
+                    let height = geometry.size.height
+                    Rectangle().frame(width: geometry.size.width + 120, height: unroll && !reduceMotion ? height * shown + 60 : height + 120)
+                        .offset(x: -60, y: unroll && !reduceMotion ? height * (1 - shown) : -60)
+                }
+            }
+            .visualEffect { view, geometry in
+                view.offset(y: unroll && !reduceMotion ? -geometry.size.height * (1 - shown) : 0)
+            }
     }
 }
 
@@ -226,32 +236,42 @@ extension View {
 
 // MARK: - Menus, toasts
 
-/// `.dd` `menu-in`: .18 s ease from opacity 0, scale .96, 3 pt up, origin at the top leading corner
-/// (the top trailing corner for `.cap .dd`). Played once when the menu appears; the exit is a cut,
-/// as in the mockup (menus have no out keyframes). The native entrance settles over .2 s.
+/// `.dd` `menu-in`: .18 s ease from opacity 0, scale .96, origin at the top leading corner
+/// (the top trailing corner for `.cap .dd`). Entry is 180 ms, retained exit 120 ms.
+private struct DropdownVisibleKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    fileprivate var dropdownVisible: Bool {
+        get { self[DropdownVisibleKey.self] }
+        set { self[DropdownVisibleKey.self] = newValue }
+    }
+}
+
 struct MenuEntrance: ViewModifier {
     var anchor: UnitPoint = .topLeading
-    /// `.dd` starts at scale .96, 3 pt up; `.vpop` at .94, 6 pt down.
+    /// `.dd` starts at scale .96; `.vpop` at .94, 6 pt down.
     var scale: CGFloat = 0.96
-    var dy: CGFloat = -3
-    var duration: Double = 0.2
+    var dy: CGFloat = 0
+    var duration: Double = 0.18
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
+    @Environment(\.dropdownVisible) private var visible
     func body(content: Content) -> some View {
         content
-            .opacity(entered ? 1 : 0)
-            .scaleEffect(reduceMotion || entered ? 1 : scale, anchor: anchor)
-            .offset(y: reduceMotion || entered ? 0 : dy)
-            .onAppear { withAnimation(reduceMotion ? BeepbarStyle.Motion.reduced : OverlayCurve.ease(duration)) { entered = true } }
+            .opacity(reduceMotion || (entered && visible) ? 1 : 0)
+            .scaleEffect(reduceMotion || (entered && visible) ? 1 : scale, anchor: anchor)
+            .offset(y: reduceMotion || (entered && visible) ? 0 : dy)
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.menuOut, value: visible)
+            .onAppear { withAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(duration)) { entered = true } }
     }
 }
 
 extension View {
+    func dropdownVisibility(_ shown: Bool) -> some View { environment(\.dropdownVisible, shown) }
     func menuEntrance(anchor: UnitPoint = .topLeading) -> some View { modifier(MenuEntrance(anchor: anchor)) }
 }
 
-/// `.toast` `toast-a`/`toast-b` in (.38 s spring from 12 pt down, scale .94) and `toast-out`
-/// (.2 s ease-in, 8 pt down, scale .97). Drive it with `isShown` from the owner's state; the owner
+/// `.toast` `toast-a`/`toast-b` in (.38 s spring from 64 pt down) and `toast-out`
+/// (.2 s ease-in, 64 pt down). Drive it with `isShown` from the owner's state; the owner
 /// removes the toast after `OverlayToast.exitDuration`.
 struct ToastMotion: ViewModifier {
     var isShown: Bool
@@ -259,11 +279,10 @@ struct ToastMotion: ViewModifier {
     @State private var entered = false
     func body(content: Content) -> some View {
         content
-            .opacity(entered && isShown ? 1 : 0)
-            .scaleEffect(reduceMotion || (entered && isShown) ? 1 : (entered ? 0.97 : 0.94))
-            .offset(y: reduceMotion || (entered && isShown) ? 0 : (entered ? 8 : 12))
-            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : (isShown ? OverlayCurve.spring(0.38) : OverlayCurve.easeIn(0.2)), value: isShown)
-            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : OverlayCurve.spring(0.38), value: entered)
+            .opacity(reduceMotion || (entered && isShown) ? 1 : 0)
+            .offset(y: reduceMotion || (entered && isShown) ? 0 : 64)
+            .animation(reduceMotion ? nil : (isShown ? BeepbarStyle.Motion.toastIn : BeepbarStyle.Motion.toastOut), value: isShown)
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.toastIn, value: entered)
             .onAppear { entered = true }
     }
 }
@@ -288,16 +307,18 @@ struct AppearMotion: ViewModifier {
     var duration: Double = 0.26
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
+    @State private var progress = 0.0
 
     func body(content: Content) -> some View {
         let from = pose
         content
-            .opacity(entered || reduceMotion ? 1 : (flies ? 0 : from.opacity))
+            .modifier(AppearOpacity(progress: progress, fly: flies, reduceMotion: reduceMotion, curve: opacityCurve))
             .scaleEffect(entered || reduceMotion || !zooms ? 1 : 0.94)
             .offset(x: entered || reduceMotion ? 0 : from.dx, y: entered || reduceMotion ? 0 : from.dy)
             .onAppear {
                 guard !reduceMotion else { return }
                 withAnimation(animation.delay(delay)) { entered = true }
+                withAnimation(.linear(duration: duration).delay(delay)) { progress = 1 }
             }
     }
 
@@ -316,11 +337,26 @@ struct AppearMotion: ViewModifier {
         }
     }
 
+    private var opacityCurve: BeepbarStyle.Motion.Curve {
+        if case .fadeIn = style { return .easeOut }; return .ease
+    }
+
     private var animation: Animation {
         switch style {
-        case .fadeIn: .easeOut(duration: duration)
-        default: OverlayCurve.ease(duration)
+        case .fadeIn: BeepbarStyle.Motion.Curve.easeOut.animation(duration)
+        default: BeepbarStyle.Motion.ease(duration)
         }
+    }
+}
+
+private struct AppearOpacity: AnimatableModifier {
+    nonisolated var progress: Double
+    let fly: Bool
+    let reduceMotion: Bool
+    let curve: BeepbarStyle.Motion.Curve
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        content.opacity(reduceMotion ? 1 : BeepbarStyle.Motion.keyframes(progress, fly ? BeepbarStyle.Motion.Frames.flyOpacity : [(0, 0), (1, 1)], curve: curve))
     }
 }
 
@@ -333,7 +369,7 @@ extension View {
 // MARK: - Alerts
 
 extension View {
-    /// The mockup's `.alert` (300 pt glass dialog over the scrim, `alert-in` spring, `alertout`) in
+    /// The mockup's `.alert` (300 pt glass dialog over the scrim, `alert-in` / `alert-out`) in
     /// place of a system `confirmationDialog`: icon, bold title, secondary message, a primary
     /// (optionally destructive) button over «Annulla». Escape and a tap on the scrim cancel.
     /// `cancel` runs for every dismissal that is not the confirmation.
@@ -392,6 +428,7 @@ struct DropdownHost: ViewModifier {
     func body(content: Content) -> some View {
         content.overlayPreferenceValue(DropdownKey.self) { requests in
             GeometryReader { proxy in
+                HeldPresence(isPresented: !requests.isEmpty, exitDuration: 0.12) {
                 if let request = requests.last {
                     let rect = proxy[request.anchor]
                     ZStack(alignment: .topLeading) {
@@ -400,7 +437,7 @@ struct DropdownHost: ViewModifier {
                         if request.above {
                             ComponentMenu(heading: request.heading, items: request.items, dismiss: request.close)
                                 .fixedSize()
-                                .modifier(MenuEntrance(anchor: .bottomLeading, dy: 3))
+                                .modifier(MenuEntrance(anchor: .bottomLeading))
                                 .frame(height: max(0, rect.minY - 4), alignment: .bottomLeading)
                                 .offset(x: rect.minX)
                         } else if request.trailing {
@@ -417,6 +454,9 @@ struct DropdownHost: ViewModifier {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                } held: { view, shown in
+                    view.environment(\.dropdownVisible, shown).allowsHitTesting(shown)
                 }
             }
         }
@@ -575,34 +615,37 @@ struct LogoEntrance: ViewModifier {
                 }
             }
             .opacity(entered || reduceMotion ? 1 : 0)
-            .scaleEffect(entered || reduceMotion ? 1 : 0.5)
-            .rotationEffect(.degrees(entered || reduceMotion ? 0 : -12))
+            .offset(y: entered || reduceMotion ? 0 : 6)
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(OverlayCurve.spring(0.45)) { entered = true }
-                withAnimation(.easeInOut(duration: 0.45).delay(0.32)) { sheen = true }
+                withAnimation(BeepbarStyle.Motion.page) { entered = true }
+                withAnimation(BeepbarStyle.Motion.Curve.easeInOut.animation(0.45, delay: 0.32)) { sheen = true }
             }
     }
 }
 
 /// `.obw` `pop` on entry (.34 s ease from scale .97) of the window's content.
 struct WindowPopEntrance: ViewModifier {
+    var settings = false
     var leaving = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
     func body(content: Content) -> some View {
         content
-            .opacity(entered && !leaving ? 1 : 0)
-            .scaleEffect(reduceMotion ? 1 : (leaving ? 0.96 : (entered ? 1 : 0.97)))
-            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : (leaving ? OverlayCurve.easeIn(0.26) : OverlayCurve.ease(0.34)), value: leaving)
-            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : OverlayCurve.ease(0.34), value: entered)
+            .opacity(reduceMotion || (entered && !leaving) ? 1 : 0)
+            .visualEffect { view, geometry in
+                view.scaleEffect(reduceMotion ? 1 : (leaving ? 0.96 : (entered ? 1 : 0.97)),
+                    anchor: settings ? UnitPoint(x: -40 / max(1, geometry.size.width), y: 1 + 60 / max(1, geometry.size.height)) : .center)
+            }
+            .animation(reduceMotion ? nil : (leaving ? (settings ? BeepbarStyle.Motion.easeIn(0.14) : BeepbarStyle.Motion.Curve.easeIn.animation(0.26)) : BeepbarStyle.Motion.ease(settings ? 0.22 : 0.34)), value: leaving)
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(settings ? 0.22 : 0.34), value: entered)
             .onAppear { entered = true }
     }
 }
 
 extension View {
     func logoEntrance(cornerRadius: CGFloat = 18) -> some View { modifier(LogoEntrance(cornerRadius: cornerRadius)) }
-    func windowPopEntrance(leaving: Bool = false) -> some View { modifier(WindowPopEntrance(leaving: leaving)) }
+    func windowPopEntrance(leaving: Bool = false, settings: Bool = false) -> some View { modifier(WindowPopEntrance(settings: settings, leaving: leaving)) }
 }
 
 // MARK: - Presence that outlives its state
@@ -614,6 +657,7 @@ extension View {
 struct HeldPresence<Content: View, Held: View>: View {
     let isPresented: Bool
     var exitDuration: Double
+    var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var token: AnyHashable = 0
     @ViewBuilder var content: () -> Content
     @ViewBuilder var held: (_ content: AnyView, _ shown: Bool) -> Held
@@ -639,7 +683,7 @@ struct HeldPresence<Content: View, Held: View>: View {
             let generation = memory.generation
             if presented { mounted = true } else if mounted {
                 Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(exitDuration + 0.04))
+                    try? await sleep(.seconds(exitDuration))
                     guard memory.generation == generation else { return }
                     mounted = false
                     memory.panel = nil
@@ -659,10 +703,24 @@ struct QuickLookMotion: ViewModifier {
     func body(content: Content) -> some View {
         let visible = entered && shown
         content
-            .opacity(visible ? 1 : 0)
-            .scaleEffect(reduceMotion || visible ? 1 : (entered ? 0.4 : 0.3), anchor: origin)
-            .animation(reduceMotion ? BeepbarStyle.Motion.reduced : (visible || !entered ? OverlayCurve.ease(0.32) : OverlayCurve.easeIn(0.16)), value: visible)
+            .modifier(QuickLookPose(progress: visible ? 1 : 0, leaving: !shown, origin: origin, reduceMotion: reduceMotion))
+            .animation(reduceMotion ? nil : .linear(duration: shown ? 0.32 : 0.16), value: visible)
             .onAppear { entered = true }
+    }
+}
+
+private struct QuickLookPose: AnimatableModifier {
+    nonisolated var progress: Double
+    let leaving: Bool
+    let origin: UnitPoint
+    let reduceMotion: Bool
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        let t = leaving ? 1 - progress : progress
+        let curve: BeepbarStyle.Motion.Curve = leaving ? .exit : .ease
+        let opacity = BeepbarStyle.Motion.keyframes(t, leaving ? [(0, 1), (1, 0)] : BeepbarStyle.Motion.Frames.quickLookOpacity, curve: curve)
+        let scale = leaving ? 1 - 0.6 * curve.value(t) : 0.3 + 0.7 * curve.value(t)
+        content.opacity(reduceMotion ? 1 : opacity).scaleEffect(reduceMotion ? 1 : scale, anchor: origin)
     }
 }
 
@@ -681,7 +739,7 @@ struct PopInMotion: ViewModifier {
             .scaleEffect(reduceMotion || shown ? 1 : 0.4)
             .onAppear {
                 guard !reduceMotion, !shown else { return }
-                withAnimation(OverlayCurve.spring(duration).delay(delay)) { shown = true }
+                withAnimation(BeepbarStyle.Motion.spring(duration).delay(delay)) { shown = true }
             }
     }
 }
@@ -722,7 +780,7 @@ struct DrawnCheck: View {
             .frame(width: size, height: size)
             .onAppear {
                 guard draws, !reduceMotion, progress == 0 else { return }
-                withAnimation(OverlayCurve.ease(duration).delay(delay)) { progress = 1 }
+                withAnimation(BeepbarStyle.Motion.ease(duration).delay(delay)) { progress = 1 }
             }
     }
 }
@@ -745,7 +803,7 @@ struct PingDot: View {
             }
             .onAppear {
                 guard !reduceMotion, !rung else { return }
-                withAnimation(.easeOut(duration: 1.1).delay(delay)) { rung = true }
+                withAnimation(BeepbarStyle.Motion.Curve.easeOut.animation(1.1, delay: delay)) { rung = true }
             }
     }
 }
@@ -799,9 +857,7 @@ struct RowEntryMotion: ViewModifier {
         case .stagger:
             content.opacity(shown || reduceMotion ? 1 : 0).offset(y: shown || reduceMotion ? 0 : -6).onAppear(perform: play)
         case .back:
-            content.opacity(shown || reduceMotion ? 1 : 0)
-                .frame(height: shown || reduceMotion ? ComponentMetrics.row.height : 0, alignment: .top).clipped()
-                .background(BeepbarStyle.Tokens.rowSelected.color.opacity(shown || reduceMotion ? 0 : 1))
+            content.modifier(RowBackPose(progress: shown || reduceMotion ? 1 : 0))
                 .onAppear(perform: play)
         }
     }
@@ -809,8 +865,8 @@ struct RowEntryMotion: ViewModifier {
         guard !shown, !reduceMotion else { return }
         switch entry {
         case .none: break
-        case .stagger(let delay): withAnimation(OverlayCurve.ease(0.3).delay(delay)) { shown = true }
-        case .back: withAnimation(OverlayCurve.ease(0.45)) { shown = true }
+        case .stagger(let delay): withAnimation(BeepbarStyle.Motion.ease(0.3).delay(delay)) { shown = true }
+        case .back: withAnimation(.linear(duration: 0.45)) { shown = true }
         }
     }
 }
@@ -834,7 +890,7 @@ struct RenameFlashMotion: ViewModifier {
             guard now, !reduceMotion else { return }
             var instant = Transaction(); instant.disablesAnimations = true
             withTransaction(instant) { level = 1 }
-            withAnimation(wash ? .easeOut(duration: 0.45) : OverlayCurve.ease(0.3)) { level = 0 }
+            withAnimation(wash ? BeepbarStyle.Motion.Curve.easeOut.animation(0.45) : BeepbarStyle.Motion.ease(0.3)) { level = 0 }
         }
     }
 }

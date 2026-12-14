@@ -101,7 +101,8 @@ struct ComponentButton: View {
                     if systemImage == "checkmark" { CheckmarkShape().stroke(style: StrokeStyle(lineWidth: 2.8 / 24 * 14, lineCap: .round, lineJoin: .round)).frame(width: 14, height: 14) }
                     else { Image(systemName: systemImage).frame(width: 14, height: 14) }
                 }
-                Text(title)
+                // Chrome sits 13 pt label glyphs ~1.5 pt higher in the same box than SwiftUI (fitted on the onboarding boards).
+                Text(title).offset(y: OnboardingMetrics.choiceTitleNudge)
             }
         }.buttonStyle(BeepbarButtonStyle(kind: kind, large: large))
     }

@@ -11,7 +11,17 @@ nonisolated enum OnboardingMetrics {
     static let gap: CGFloat = 14
     static let chooserGap: CGFloat = 8
     static let title: CGFloat = 22
-    static let titleTracking: CGFloat = -0.22
+    /// The board is Chrome text: it draws the system font without SwiftUI's size-dependent optical
+    /// tracking, so the same `letter-spacing` leaves SwiftUI's heading ~5% narrower. Tracking and the
+    /// nudges below were fitted against the 7 Dec boards (title width, glyph rows at 2x).
+    /// `.obb h1` letter-spacing (-.01em) and what SwiftUI needs to draw the same width.
+    static let titleLetterSpacing: CGFloat = -0.22
+    static let titleTracking: CGFloat = titleLetterSpacing + 0.5
+    static let paragraphTracking: CGFloat = 0.08
+    /// Chrome centres glyphs ~1.5-2 pt higher in the same CSS line box than SwiftUI does.
+    static let titleNudge: CGFloat = -1.75
+    static let paragraphNudge: CGFloat = -1.5
+    static let choiceTitleNudge: CGFloat = -1.5
     static let paragraph: CGFloat = 13
     static let paragraphWidth: CGFloat = 420
     /// `.obb p` line-height; applied with `cssLineHeight`, not as extra `lineSpacing` on top of
@@ -83,6 +93,7 @@ struct ComponentOnboardingRow<Icon: View, Actions: View>: View {
                 Text(title).font(.system(size: BeepbarStyle.TypeSize.body, weight: .semibold))
                     .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
                     .cssLineHeight(size: BeepbarStyle.TypeSize.body)
+                    .offset(y: OnboardingMetrics.choiceTitleNudge)
                 Text(subtitle).font(.system(size: OnboardingMetrics.footerFont))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -93,10 +104,22 @@ struct ComponentOnboardingRow<Icon: View, Actions: View>: View {
         .padding(.horizontal, ComponentMetrics.choice.horizontal)
         .padding(.vertical, ComponentMetrics.choice.vertical)
         .background(BeepbarStyle.Tokens.surface.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius))
-        .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius)
-            .stroke(selected ? BeepbarStyle.Tokens.accent.color : BeepbarStyle.Tokens.hair.color,
-                    lineWidth: selected ? OnboardingMetrics.selectedRing : OnboardingMetrics.hairline))
+        .overlay(ComponentChoiceRing(selected: selected))
         .motionAnimation(BeepbarStyle.Motion.radio, value: selected)
+    }
+}
+
+/// `.choice`'s `box-shadow: 0 0 0 .5px var(--hair)` / `0 0 0 2px var(--accent)`: a ring drawn OUTSIDE
+/// the card's box. A plain `stroke` is centred on the edge and put half of it inside, which made the
+/// selected card read 2 pt smaller than the board's.
+struct ComponentChoiceRing: View {
+    let selected: Bool
+    var body: some View {
+        let width = selected ? OnboardingMetrics.selectedRing : OnboardingMetrics.hairline
+        RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius + width / 2)
+            .stroke(selected ? BeepbarStyle.Tokens.accent.color : BeepbarStyle.Tokens.hair.color, lineWidth: width)
+            .padding(-width / 2)
+            .allowsHitTesting(false)
     }
 }
 

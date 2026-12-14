@@ -575,6 +575,7 @@ final class StatusItemController: NSObject {
         window.title = tr("Benvenuto in BeepBar", "Welcome to BeepBar")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.onboardingLights = true
         let host = NSHostingView(rootView: content.ignoresSafeArea())
         host.safeAreaRegions = []
         // The hosting view is a subview of a plain container, never the window's contentView: as
@@ -813,6 +814,9 @@ final class ConfigurationWindow: NSWindow {
     /// Set by the shell window: its title bar is drawn in the content (`ShellTitleBar`), so the
     /// traffic lights move to the mockup's position (`placeTrafficLights`).
     var customTitleBar = false
+    /// Set by the onboarding window: `.obw .lights` sits at left 14, top 14 (12 pt circles, centres 20 pt
+    /// from the left and top), as in Settings; native sits 25.5 pt from the top.
+    var onboardingLights = false
     /// Set by the shell window only (not onboarding): the close button minimizes it, see
     /// `ConfigurationWindowController.windowShouldClose`. Read from a nonisolated delegate callback.
     nonisolated(unsafe) var closeMinimizes = false
@@ -827,6 +831,12 @@ final class ConfigurationWindow: NSWindow {
             if titleVisibility != .hidden { titleVisibility = .hidden }
             placeTrafficLights()
         }
+        if onboardingLights { placeOnboardingLights() }
+    }
+
+    /// Window chrome only, never controller state (hard rule on AppKit callbacks).
+    func placeOnboardingLights() {
+        TrafficLights.place(in: self, centre: CGPoint(x: 20, y: 20), barHeight: 30, width: 80)
     }
 
     /// The mockup's lights: 12 pt circles centred 28 pt from the top and 28 pt from the left, 20 pt
@@ -844,11 +854,13 @@ final class ConfigurationWindow: NSWindow {
     override func becomeKey() {
         super.becomeKey()
         if customTitleBar { placeTrafficLights() }
+        if onboardingLights { placeOnboardingLights() }
     }
 
     override func becomeMain() {
         super.becomeMain()
         if customTitleBar { placeTrafficLights() }
+        if onboardingLights { placeOnboardingLights() }
     }
 
     override func sendEvent(_ event: NSEvent) {

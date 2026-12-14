@@ -362,16 +362,12 @@ struct SettingsScreen: View {
                                    options: choices.map { .init(value: $0.seconds, title: $0.title) }
                                        + [.init(value: SyncSettingsModel.manualOnly, title: tr("Solo manuale", "Manual only"))],
                                    selection: Binding(get: {
-                                       authentication.automaticSyncEnabled
-                                           ? SyncSettingsModel.displayedInterval(stored: authentication.automaticSyncInterval, choices: choices.map(\.seconds))
-                                           : SyncSettingsModel.manualOnly
+                                       SyncSettingsModel.selection(automaticEnabled: authentication.automaticSyncEnabled,
+                                                                   storedInterval: authentication.automaticSyncInterval, choices: choices.map(\.seconds))
                                    }, set: { value in
-                                       if value == SyncSettingsModel.manualOnly {
-                                           authentication.setAutomaticSync(enabled: false)
-                                       } else {
-                                           authentication.setAutomaticSyncInterval(value)
-                                           if !authentication.automaticSyncEnabled { authentication.setAutomaticSync(enabled: true) }
-                                       }
+                                       let change = SyncSettingsModel.change(selection: value)
+                                       if let interval = change.interval { authentication.setAutomaticSyncInterval(interval) }
+                                       if change.automaticEnabled != authentication.automaticSyncEnabled { authentication.setAutomaticSync(enabled: change.automaticEnabled) }
                                    }))
             }.accessibilityIdentifier(SettingsFeature.frequency.rawValue)
             toggle(.dataSaver, tr("Risparmio dati", "Data Saver"),

@@ -51,21 +51,21 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
 /// accessibility identifier, and a test lists them, so removing one is a failing test.
 enum SettingsFeature: String, CaseIterable, Sendable {
     case language, materialsFolder, openAtLogin, backgroundActivityLink
-    case automaticSync, frequency, dataSaver, notifications, notificationsSystemSettingsLink
+    case frequency, dataSaver, notifications, notificationsSystemSettingsLink
     case recordings, polimiSignIn, polimiEmail, audioEnhancement, forgetStudyData
     case moodleSite, accountStatus, verify, signOut, signIn
     case retryStudyDeletion, retrySessionDeletion
     case automaticUpdates, version, checkForUpdates
-    case terminalCommand, copyCommand, cliDocumentation, privacyNotice
+    case terminalCommand, copyCommand, privacyNotice
 
     var tab: SettingsTab {
         switch self {
         case .language, .materialsFolder, .openAtLogin, .backgroundActivityLink: .general
-        case .automaticSync, .frequency, .dataSaver, .notifications, .notificationsSystemSettingsLink: .sync
+        case .frequency, .dataSaver, .notifications, .notificationsSystemSettingsLink: .sync
         case .recordings, .audioEnhancement: .lessons
         case .polimiSignIn, .polimiEmail, .forgetStudyData, .moodleSite, .accountStatus, .verify, .signOut, .signIn,
              .retryStudyDeletion, .retrySessionDeletion: .account
-        case .automaticUpdates, .version, .checkForUpdates, .terminalCommand, .copyCommand, .cliDocumentation,
+        case .automaticUpdates, .version, .checkForUpdates, .terminalCommand, .copyCommand,
              .privacyNotice: .advanced
         }
     }
@@ -80,6 +80,20 @@ nonisolated enum SyncSettingsModel {
     /// The intervals today's picker offers, in order, as `(seconds, title)`.
     @MainActor static var intervalChoices: [(seconds: Int, title: String)] {
         AutomaticSyncOption.allCases.map { ($0.rawValue, $0.title) }
+    }
+
+    /// What the popup shows: «Solo manuale» when automatic sync is off, else the stored interval
+    /// (nearest choice). The popup replaced the former «Sincronizzazione automatica» switch (7 Dec
+    /// mockup), so this is the only place that maps the two stored values to one selection.
+    static func selection(automaticEnabled: Bool, storedInterval: Int, choices: [Int]) -> Int {
+        automaticEnabled ? displayedInterval(stored: storedInterval, choices: choices) : manualOnly
+    }
+
+    /// What choosing `selection` writes: «Solo manuale» turns automatic sync off and keeps the
+    /// stored interval (so choosing an interval again restores it); an interval sets itself and
+    /// switches automatic sync on when it was off.
+    static func change(selection: Int) -> (interval: Int?, automaticEnabled: Bool) {
+        selection == manualOnly ? (nil, false) : (selection, true)
     }
 
     /// The popup's value: a stored interval outside the list (an old build's) shows the nearest

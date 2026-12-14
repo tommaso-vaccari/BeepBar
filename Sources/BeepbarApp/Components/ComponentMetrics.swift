@@ -48,7 +48,7 @@ nonisolated enum ComponentMetrics {
     static let segBadge = ComponentDimensions(width: 16, height: 16, horizontal: 5, font: 10.5)
     static let tabs = ComponentDimensions(radius: 14, padding: 3, gap: 2)
     static let tab = ComponentDimensions(width: 92, height: 50, radius: 11, gap: 3, font: 11)
-    static let checkbox = ComponentDimensions(width: 24, height: 24, radius: 6)
+    static let checkbox = ComponentDimensions(width: 24, height: 24, radius: 12)
     static let checkmark = ComponentDimensions(width: 20, height: 20, radius: 10)
     static let radio = ComponentDimensions(width: 18, height: 18)
     static let toggle = ComponentDimensions(width: 38, height: 22, radius: 11)

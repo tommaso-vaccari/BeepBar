@@ -195,8 +195,10 @@ struct MenuPanelTests {
     /// (the click would open the page), drop the mark, swap done and remaining.
     @Test func listCardShowsLessonsPlayAndMark() {
         let card = MenuPanelModel.card(course(), inputs: inputs(.ok))
-        #expect(card.meta == "5 da guardare · ~7 h")
-        #expect(card.newLessons == 2 && card.files == 3 && card.cornerCount == 0)
+        // 7 Dec compact row: the time left moved from the meta line to the expanded row's status line.
+        #expect(card.meta == "5 da guardare")
+        #expect(card.statusLine == "9 di 14 lezioni fatte · ~7 h ancora da guardare")
+        #expect(card.newLessons == 2 && card.files == 3 && card.cornerCount == 5, "the tile's corner count is lessons plus files")
         guard case .histogram(let lessons)? = card.progress else { Issue.record("histogram expected"); return }
         #expect(lessons.count == 14 && lessons.filter(\.isDone).count == 9 && lessons.filter(\.isNew).count == 2)
         #expect(card.status != nil)
@@ -207,15 +209,16 @@ struct MenuPanelTests {
         #expect(card.progressLabel == "9 di 14 lezioni fatte, 2 lezioni nuove")
     }
 
-    /// The grid drops the chips and the time into the corner count and the play title, as the
-    /// board does. Mutation: keep the chips in the grid, or drop the corner count.
-    @Test func gridCardIsCompact() {
-        let card = MenuPanelModel.card(course(), inputs: inputs(.ok, layout: .grid))
-        #expect(card.meta == "5 da guardare")
-        #expect(card.newLessons == 0 && card.files == 0 && card.cornerCount == 5)
-        #expect(card.status == nil)
-        guard case .play(let title, _, _, _) = card.action else { Issue.record("play expected"); return }
-        #expect(title.isEmpty)
+    /// 7 Dec revision: list and grid share one card (`prow`); only the view differs, so the layout
+    /// must not change any value, and the grid tile's corner badge reads `cornerCount` (lessons plus
+    /// files). Mutation: make the model branch on the layout again, or drop the corner count.
+    @Test func gridCardIsTheListCard() {
+        let list = MenuPanelModel.card(course(), inputs: inputs(.ok))
+        let grid = MenuPanelModel.card(course(), inputs: inputs(.ok, layout: .grid))
+        #expect(grid == list)
+        #expect(grid.cornerCount == 5 && grid.newLessons == 2 && grid.files == 3)
+        guard case .play(let title, _, _, _) = grid.action else { Issue.record("play expected"); return }
+        #expect(title == "Lezione 10")
     }
 
     /// The new-lesson chip agrees in number, as the boards write it: «1 nuova», «2 nuove». It read
@@ -251,10 +254,11 @@ struct MenuPanelTests {
     @Test func progressStyleChoosesTheRow() {
         if case .pie(let fraction, let count)? = MenuPanelModel.card(course(), inputs: inputs(.ok, progress: .pie)).progress {
             #expect(abs(fraction - 9.0 / 14) < 0.001)
-            #expect(count == "9 di 14 fatte")
+            #expect(count == "9/14")
         } else { Issue.record("pie expected") }
         let hidden = MenuPanelModel.card(course(), inputs: inputs(.ok, progress: .hidden))
-        #expect(hidden.progress == nil && hidden.status == nil)
+        #expect(hidden.progress == nil, "«nascosto» draws no lesson progress")
+        #expect(hidden.statusLine == MenuPanelModel.card(course(), inputs: inputs(.ok)).statusLine, "the expanded row still says how many lessons are done")
     }
 
     /// Without Recordings (or without a known summary) the card shows its new files only, as
@@ -263,16 +267,15 @@ struct MenuPanelTests {
     @Test func norecCardShowsFiles() {
         let card = MenuPanelModel.card(course(), inputs: inputs(.norec))
         #expect(card.meta == "3 file nuovi")
-        #expect(card.action == .files("Mostra i 3 file nuovi"))
+        #expect(card.action == .files("3 file nuovi"))
+        #expect(card.filesLabel == "Mostra i 3 file nuovi")
         #expect(card.progress == nil && card.status == nil, "the compact row has no progress line without lessons; the latest file is the hero's, not the row's")
         #expect(card.mark == nil)
-        // The NoRec board: the list says the count in the «3 file» chip with no corner badge on
-        // the tile; the grid moves it to the corner (#347). Mutation: set both in either layout.
-        #expect(card.files == 3 && card.cornerCount == 0)
-        let grid = MenuPanelModel.card(course(), inputs: inputs(.norec, layout: .grid))
-        #expect(grid.files == 0 && grid.cornerCount == 3)
+        // One card for both layouts: the count is the files and the tile's corner badge.
+        #expect(card.files == 3 && card.cornerCount == 3)
+        #expect(MenuPanelModel.card(course(), inputs: inputs(.norec, layout: .grid)) == card)
         let empty = MenuPanelModel.card(course(summary: nil, files: 0), inputs: inputs(.ok))
-        #expect(empty.action == .nothing("Niente di nuovo") && empty.progress == nil)
+        #expect(empty.action == .nothing("Niente di nuovo dall'ultima sincronizzazione") && empty.progress == nil && empty.meta == "Nessuna novità")
     }
 
     /// Polimi sign-in needed: the card asks to sign in instead of playing; a course all done
@@ -465,7 +468,7 @@ struct MenuPanelTests {
     /// Which clicks leave the panel open (their effect shows in place) and which close it.
     /// Mutation: close on Sync or on «In aula».
     @Test func closesPanelOnlyForActionsThatLeaveIt() {
-        for action: MenuPanelAction in [.synchronize, .stopSync, .setLayout(.grid), .markAttended(courseID: 1, key: naml), .undoAttended(courseID: 1)] {
+        for action: MenuPanelAction in [.synchronize, .stopSync, .setLayout(.grid), .markAttended(courseID: 1, key: naml), .markRecordingDone(courseID: 1, key: naml, recordingID: "a"), .undoAttended(courseID: 1)] {
             #expect(!MenuPanelController.closesPanel(action), "\(action)")
         }
         for action: MenuPanelAction in [.primary, .banner(.resolve), .openCourse(1), .openCourseFiles(1), .signInPolimi, .openApp, .openFolder, .openSettings, .quit] {

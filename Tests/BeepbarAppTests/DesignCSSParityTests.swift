@@ -173,7 +173,10 @@ import Testing
         func variable(_ rule: String, _ property: String) -> String? {
             Self.css.declaration(rule, property).flatMap { $0.hasPrefix("var(--") ? String($0.dropFirst(6).dropLast()) : nil }
         }
-        #expect(variable(".it.on", "background") == "sel-strong" && ShellMetrics.rowSelectedFill == BeepbarStyle.Tokens.selectionStrong)
+        // 7 Dec: one cursor (`.sbpill`) slides between the rows and carries the selection fill; the
+        // row itself paints nothing when selected (`motionSelection(in:)` draws the shared pill).
+        #expect(variable(".sbpill", "background") == "sel-strong" && ShellMetrics.rowSelectedFill == BeepbarStyle.Tokens.selectionStrong)
+        #expect(Self.css.declaration(".it.on", "background") == "none")
         #expect(variable(".it:hover", "background") == "fill" && ShellMetrics.rowHoverFill == BeepbarStyle.Tokens.fill)
         #expect(variable(".it .ic", "color") == "sec")
         #expect(variable(".it.on .ic", "color") == "label")

@@ -60,4 +60,27 @@ struct ContrastTests {
         #expect(T.secondary.value(dark: true, increasedContrast: false) == T.secondary.dark)
         #expect(T.secondary.value(dark: true, increasedContrast: true) != T.secondary.dark)
     }
+
+    /// Reduce Transparency: every translucent material has an opaque twin, same tone, and the
+    /// default appearance is untouched.
+    @Test(arguments: [false, true])
+    func reduceTransparencyGivesOpaqueMaterials(dark: Bool) {
+        let materials: [ColorToken] = [T.window, T.panel, T.glassStart, T.glassEnd, T.surface, T.surface2, T.field]
+        for token in materials {
+            let normal = token.value(dark: dark, increasedContrast: false)
+            let opaque = token.value(dark: dark, increasedContrast: false, reduceTransparency: true)
+            #expect(opaque.alpha == 1)
+            #expect(abs(opaque.red - normal.red) < 0.2 && abs(opaque.blue - normal.blue) < 0.2)
+        }
+        #expect(T.surface.value(dark: dark, increasedContrast: false) == (dark ? T.surface.dark : T.surface.light))
+        #expect(T.label.value(dark: dark, increasedContrast: false, reduceTransparency: true) == (dark ? T.label.dark : T.label.light))
+    }
+
+    @Test(arguments: [false, true])
+    func textStaysReadableOnOpaqueSurface(dark: Bool) {
+        let surface = T.surface.value(dark: dark, increasedContrast: false, reduceTransparency: true)
+        for token in [T.label, T.secondary, T.newInk, T.okInk, T.warnInk, T.badInk] {
+            #expect(Self.ratio(token.value(dark: dark, increasedContrast: false), on: surface) >= 4.5)
+        }
+    }
 }

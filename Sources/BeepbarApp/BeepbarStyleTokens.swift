@@ -29,6 +29,12 @@ nonisolated struct RGBA: Equatable, Sendable {
     static func black(_ alpha: Double) -> RGBA { RGBA(0, 0, 0, alpha) }
     static func white(_ alpha: Double) -> RGBA { RGBA(255, 255, 255, alpha) }
 
+    /// `self` painted over an opaque `base` (source-over), opaque result.
+    func over(_ base: RGBA) -> RGBA {
+        RGBA(red * 255 * alpha + base.red * 255 * (1 - alpha), green * 255 * alpha + base.green * 255 * (1 - alpha),
+             blue * 255 * alpha + base.blue * 255 * (1 - alpha))
+    }
+
     func with(alpha: Double) -> RGBA {
         var copy = self
         copy.alpha = alpha
@@ -69,26 +75,47 @@ nonisolated struct ColorToken: Equatable, Sendable {
     /// borders) on the window surface have one (see `ContrastTests`).
     let increasedLight: RGBA?
     let increasedDark: RGBA?
+    /// Opaque values used while Reduce Transparency is on: the translucent material composited over
+    /// the window's own opaque base (`material`), so the tone is the same and nothing shows through.
+    let opaqueLight: RGBA?
+    let opaqueDark: RGBA?
 
-    init(light: RGBA, dark: RGBA, increasedLight: RGBA? = nil, increasedDark: RGBA? = nil) {
+    init(light: RGBA, dark: RGBA, increasedLight: RGBA? = nil, increasedDark: RGBA? = nil,
+         opaqueLight: RGBA? = nil, opaqueDark: RGBA? = nil) {
         self.light = light
         self.dark = dark
         self.increasedLight = increasedLight
         self.increasedDark = increasedDark
+        self.opaqueLight = opaqueLight
+        self.opaqueDark = opaqueDark
+    }
+
+    /// The window colour without its transparency: what a Reduce Transparency window is painted with.
+    static let opaqueWindowLight = RGBA(246, 246, 250)
+    static let opaqueWindowDark = RGBA(22, 22, 30)
+
+    /// A translucent material whose opaque twin is itself composited over the opaque window.
+    static func material(light: RGBA, dark: RGBA) -> ColorToken {
+        ColorToken(light: light, dark: dark,
+                   opaqueLight: light.over(opaqueWindowLight), opaqueDark: dark.over(opaqueWindowDark))
     }
 
     func value(for scheme: ColorScheme) -> RGBA { scheme == .dark ? dark : light }
 
     /// The value for an appearance with or without Increase Contrast: the pure rule the dynamic
     /// colours below apply, kept apart so tests can check it without AppKit.
-    func value(dark isDark: Bool, increasedContrast: Bool) -> RGBA {
-        if isDark { return (increasedContrast ? increasedDark : nil) ?? dark }
-        return (increasedContrast ? increasedLight : nil) ?? light
+    func value(dark isDark: Bool, increasedContrast: Bool, reduceTransparency: Bool = false) -> RGBA {
+        let base: RGBA
+        if isDark { base = (increasedContrast ? increasedDark : nil) ?? dark }
+        else { base = (increasedContrast ? increasedLight : nil) ?? light }
+        guard reduceTransparency, let opaque = isDark ? opaqueDark : opaqueLight else { return base }
+        return opaque
     }
 
     private func resolved(_ appearance: NSAppearance) -> NSColor {
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        return value(dark: isDark, increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast).nsColor
+        return value(dark: isDark, increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
+                     reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency).nsColor
     }
 
     /// The same dynamic colour for AppKit (`NSTextField.textColor`, placeholders).
@@ -138,19 +165,19 @@ extension BeepbarStyle {
         static let badInk = ColorToken(light: RGBA(hex: 0xb3261e), dark: RGBA(hex: 0xff8a8f))
         static let badBackground = ColorToken(light: RGBA(229, 72, 77, 0.11), dark: RGBA(255, 99, 105, 0.16))
         // Window and content surfaces
-        static let window = ColorToken(light: RGBA(246, 246, 250, 0.72), dark: RGBA(22, 22, 30, 0.74))
+        static let window = ColorToken.material(light: RGBA(246, 246, 250, 0.72), dark: RGBA(22, 22, 30, 0.74))
         /// `.lg`'s glass fill (a gradient in the mockup, white .66 to .44 in light, (86,86,104,.5)
         /// to (44,44,56,.44) in dark), as one tint: the system glass draws its own light.
-        static let panel = ColorToken(light: .white(0.55), dark: RGBA(65, 65, 80, 0.47))
+        static let panel = ColorToken.material(light: .white(0.55), dark: RGBA(65, 65, 80, 0.47))
         /// `--glass`'s two stops, top and bottom (the panel's actual fill; `panel` is their midpoint).
-        static let glassStart = ColorToken(light: .white(0.66), dark: RGBA(86, 86, 104, 0.5))
-        static let glassEnd = ColorToken(light: .white(0.44), dark: RGBA(44, 44, 56, 0.44))
+        static let glassStart = ColorToken.material(light: .white(0.66), dark: RGBA(86, 86, 104, 0.5))
+        static let glassEnd = ColorToken.material(light: .white(0.44), dark: RGBA(44, 44, 56, 0.44))
         /// `--spec` (the glass's top highlight) and `--spec-2` (its edge lines).
         static let spec = ColorToken(light: .white(0.96), dark: .white(0.24))
         static let spec2 = ColorToken(light: .white(0.42), dark: .white(0.07))
-        static let surface = ColorToken(light: .white(0.62), dark: .white(0.05))
-        static let surface2 = ColorToken(light: .white(1), dark: .white(0.08))
-        static let field = ColorToken(light: .white(0.9), dark: .white(0.08))
+        static let surface = ColorToken.material(light: .white(0.62), dark: .white(0.05))
+        static let surface2 = ColorToken.material(light: .white(1), dark: .white(0.08))
+        static let field = ColorToken.material(light: .white(0.9), dark: .white(0.08))
         // Rows (`--row-h`, `--row-s`), glass rim and sheet scrim
         static let rowHover = ColorToken(light: RGBA(hex: 0xeeeef2), dark: RGBA(hex: 0x33333b))
         static let rowSelected = ColorToken(light: RGBA(hex: 0xe3e3e9), dark: RGBA(hex: 0x3d3d46))

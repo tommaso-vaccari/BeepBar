@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import BeepbarApp
 
@@ -70,7 +71,8 @@ struct ContrastTests {
             let normal = token.value(dark: dark, increasedContrast: false)
             let opaque = token.value(dark: dark, increasedContrast: false, reduceTransparency: true)
             #expect(opaque.alpha == 1)
-            #expect(abs(opaque.red - normal.red) < 0.2 && abs(opaque.blue - normal.blue) < 0.2)
+            // Same tone: what the translucent colour looks like over the opaque window.
+            #expect(opaque == normal.over(dark ? ColorToken.opaqueWindowDark : ColorToken.opaqueWindowLight))
         }
         #expect(T.surface.value(dark: dark, increasedContrast: false) == (dark ? T.surface.dark : T.surface.light))
         #expect(T.label.value(dark: dark, increasedContrast: false, reduceTransparency: true) == (dark ? T.label.dark : T.label.light))

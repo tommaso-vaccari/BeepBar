@@ -86,10 +86,9 @@ struct ComponentSettingsGroup<Content: View>: View {
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .padding(.horizontal, ComponentMetrics.settingsGroupTitle.horizontal)
                 .padding(.bottom, ComponentMetrics.settingsGroupTitle.bottom).accessibilityAddTraits(.isHeader)
-            ComponentSurface(grouped: true) { VStack(spacing: 0) { content } }
+            ComponentSurface(grouped: true) { VStack(spacing: 0) { MotionCascade(kind: .rows) { content } } }
         }
         // `.setb .gt, .setb .grpbox`: rise .26 s ease (8 pt) whenever a tab brings its groups in.
-        .appearMotion(.rise)
     }
 }
 

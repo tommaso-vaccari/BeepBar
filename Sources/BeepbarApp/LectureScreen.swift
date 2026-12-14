@@ -48,7 +48,7 @@ final class LectureLayoutPreference: ObservableObject {
     func set(hidden: Bool) {
         guard hidden != nextLessonsHidden else { return }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(reduced ? BeepbarStyle.Motion.reduced : BeepbarStyle.Motion.selection) { nextLessonsHidden = hidden }
+        withAnimation(reduced ? nil : BeepbarStyle.Motion.selection) { nextLessonsHidden = hidden }
         if persists { defaults.set(hidden, forKey: LectureLayoutDefaults.key) }
     }
 }
@@ -666,7 +666,7 @@ private struct ChromeFade: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         content.opacity(visibility.visible ? 1 : 0).allowsHitTesting(visibility.visible)
-            .animation(reduceMotion ? nil : .easeOut(duration: visibility.visible ? 0.2 : 0.35), value: visibility.visible)
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.3), value: visibility.visible)
     }
 }
 

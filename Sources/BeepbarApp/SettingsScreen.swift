@@ -162,7 +162,7 @@ struct SettingsScreen: View {
             header
             if model.lockedHeight == nil { tabBody } else { scrollingTabBody }
         }
-        .windowPopEntrance()
+        .windowPopEntrance(settings: true)
         .respectReducedMotion()
         .ignoresSafeArea(.container, edges: .top)
         .frame(width: Self.width)
@@ -199,6 +199,7 @@ struct SettingsScreen: View {
         }
         .id(authentication.language)
         .environment(\.locale, authentication.language.locale)
+        .environment(\.motionAlertTravel, 170)
     }
 
     /// `.seth`: padding 10 12, the tab's name (`h2`, 13 pt bold) over the tab strip, 6 pt apart,
@@ -228,12 +229,14 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var tabBody: some View {
         VStack(alignment: .leading, spacing: ComponentMetrics.settingsBody.gap) {
+            MotionCascade {
             switch model.tab {
             case .general: general
             case .sync: sync
             case .lessons: lessons
             case .account: account
             case .advanced: advanced
+            }
             }
         }
         // A new tab rebuilds its groups so they rise in again.

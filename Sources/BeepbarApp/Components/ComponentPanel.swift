@@ -97,17 +97,11 @@ struct ComponentCompactMark: View {
     var ticks = false
     var action: () -> Void = {}
     @State private var hovering = false
-    @State private var swell = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
             (undo ? PanelSVGGlyph.undo(size: 12) : PanelSVGGlyph.check(size: 14))
-                .scaleEffect(swell ? 1.35 : 1)
-                .onChange(of: ticks) { _, now in
-                    guard now, !undo, !reduceMotion else { return }
-                    withAnimation(OverlayCurve.spring(0.19)) { swell = true }
-                    withAnimation(OverlayCurve.spring(0.23).delay(0.19)) { swell = false }
-                }
+                .confirmationPulse(ticks && !undo, amount: 1.35)
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .frame(width: PanelMetrics.compactMark.width, height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
@@ -149,6 +143,7 @@ struct ComponentOpenAppButton: View {
             HStack(spacing: PanelMetrics.open.gap) {
                 ComponentBrandTile(small: true).accessibilityHidden(true)
                     .rotationEffect(.degrees(hovering ? -8 : 0)).scaleEffect(hovering ? 1.06 : 1)
+                    .transaction { $0.animation = nil }
                 Text(title).font(.system(size: 13, weight: .semibold))
             }.foregroundStyle(BeepbarStyle.Tokens.label.color)
                 .padding(PanelMetrics.openPadding).frame(height: PanelMetrics.open.height)

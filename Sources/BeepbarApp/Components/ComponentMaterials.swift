@@ -119,10 +119,10 @@ struct ComponentMaterialsRow<Name: View>: View {
             // than painting over it; a translucent hover gradient cannot hide date glyphs.
             Text(modified).frame(width: ComponentMaterialsMetrics.dateWidth, alignment: .trailing)
                 .opacity(showsActions ? 0 : 1).accessibilityHidden(showsActions)
-                .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
+                .motionAnimation(BeepbarStyle.Motion.rowHover, value: showsActions)
             Text(size).frame(width: ComponentMaterialsMetrics.sizeWidth, alignment: .trailing)
                 .opacity(showsActions ? 0 : 1).accessibilityHidden(showsActions)
-                .motionAnimation(BeepbarStyle.Motion.hover, value: showsActions)
+                .motionAnimation(BeepbarStyle.Motion.rowHover, value: showsActions)
         }
         .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
         .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -131,8 +131,8 @@ struct ComponentMaterialsRow<Name: View>: View {
         .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color,
                     in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
         // `.row { transition: background-color .12s }`
-        .motionAnimation(BeepbarStyle.Motion.hover, value: hovering)
-        .motionAnimation(BeepbarStyle.Motion.hover, value: selected)
+        .motionAnimation(BeepbarStyle.Motion.rowHover, value: hovering)
+        .motionAnimation(BeepbarStyle.Motion.rowHover, value: selected)
         .contentShape(Rectangle())
         // Selection is delivered independently of the double-click recognizer's timeout.
         .simultaneousGesture(TapGesture(count: 1).onEnded { handleTap(count: 1) })

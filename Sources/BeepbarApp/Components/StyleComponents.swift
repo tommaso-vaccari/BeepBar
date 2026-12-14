@@ -24,7 +24,7 @@ struct StatusDot: View {
     var body: some View {
         Circle().fill(token.color).frame(width: ComponentMetrics.dot.width, height: ComponentMetrics.dot.height)
             // `.dot, .sw::before { transition: background-color .3s }`: a status changing colour fades.
-            .motionAnimation(.easeOut(duration: 0.3), value: token)
+            .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.3), value: token)
             .accessibilityHidden(true)
     }
 }
@@ -36,7 +36,7 @@ struct StatusIndicator: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            StatusDot(token: status.dot)
+            StatusDot(token: status.dot).caughtUpSignal(status == .caughtUp)
             Text(status.word)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .semibold))
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -284,7 +284,7 @@ struct CornerCountBadge: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Text("\(count)")
+        RollingText("\(count)")
             .font(BeepbarStyle.font(BeepbarStyle.TypeSize.micro, .bold))
             .foregroundStyle(scheme == .dark ? RGBA(hex: 0x06162B).color : .white)
             .padding(.horizontal, 4)
@@ -307,7 +307,7 @@ struct CountBadge: View {
         let background = (style == .new ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.warn).color
         // `.bdg.w` is dark brown on amber, `.bdg.n` white on blue (near-black on the lighter dark blue).
         let ink: Color = style == .new ? (scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white) : ShellMetrics.badgeWarningInk.color
-        Text("\(count)")
+        RollingText("\(count)")
             .font(BeepbarStyle.font(ShellMetrics.badgeTextSize, .semibold))
             .monospacedDigit()
             .foregroundStyle(ink)
@@ -459,10 +459,11 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
+                .bookmarkDrop(systemImage == "bookmark.fill")
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
                 .id(swapsSymbol ? systemImage : "")
                 .transition(swapsSymbol ? .asymmetric(insertion: .modifier(active: SwapPose(active: true), identity: SwapPose(active: false)), removal: .identity) : .identity)
-                .motionAnimation(swapsSymbol ? OverlayCurve.spring(0.26) : nil, value: systemImage)
+                .motionAnimation(swapsSymbol ? BeepbarStyle.Motion.spring(0.26) : nil, value: systemImage)
                 .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .foregroundStyle(foreground)
                 .background(background, in: Circle())
@@ -507,6 +508,7 @@ private struct IconPressStyle: ButtonStyle {
         let pressed = configuration.isPressed && enabled && !reduceMotion
         configuration.label
             .rotationEffect(.degrees(pressed ? rotation : 0))
+            .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.spring(configuration.isPressed ? 0.1 : 0.35), value: configuration.isPressed)
             .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
             .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release), value: configuration.isPressed)
     }
@@ -541,8 +543,8 @@ struct DoneCheckbox: View {
         let delay = Double(min(cascade, 5)) * 0.045
         // `.chk i::before` scale .3 -> 1 (`chk-fill`, spring .3 s) and `.ic path` draw (`chk-stroke`,
         // .24 s from 110 ms) on; `ease-in` .16 s back off.
-        let fillAnimation: Animation? = calm ? nil : (isDone ? .spring(duration: 0.3, bounce: 0.2).delay(delay) : .timingCurve(0.4, 0, 1, 1, duration: 0.16))
-        let strokeAnimation: Animation? = calm ? nil : (isDone ? .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.24).delay(delay + 0.11) : .timingCurve(0.4, 0, 1, 1, duration: 0.14))
+        let fillAnimation: Animation? = calm ? nil : .linear(duration: isDone ? 0.3 : 0.16).delay(isDone ? delay : 0)
+        let strokeAnimation: Animation? = calm ? nil : .linear(duration: isDone ? 0.24 : 0.12).delay(isDone ? delay + 0.11 : 0)
         Button(action: toggle) {
             Color.clear.frame(width: 20, height: 20)
                 .overlay {
@@ -561,32 +563,29 @@ struct DoneCheckbox: View {
                                 .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
                         }
                         .shadow(color: BeepbarStyle.Tokens.ok.color.opacity(0.55), radius: 0.75, y: 0.5)
-                        .scaleEffect(isDone ? 1 : 0.3)
-                        .opacity(isDone ? 1 : 0)
+                        .modifier(CheckboxFillPose(progress: isDone ? 1 : 0, entering: isDone, reduceMotion: calm))
                         .animation(fillAnimation, value: isDone)
-                    CheckmarkShape().trim(from: 0, to: isDone ? 1 : 0)
-                        .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                    CheckboxStroke(progress: isDone ? 1 : 0, entering: isDone, reduceMotion: calm)
                         .frame(width: 12, height: 12)
                         .animation(strokeAnimation, value: isDone)
                 }
                 .keyframeAnimator(initialValue: Phase(), trigger: pulse) { view, phase in
-                    view.scaleEffect(calm ? 1 : phase.scale)
+                    view.scaleEffect(calm ? 1 : BeepbarStyle.Motion.keyframes(phase.scale, BeepbarStyle.Motion.Frames.checkbox))
                         .overlay {
                             Circle().stroke(BeepbarStyle.Tokens.ok.color, lineWidth: 1.5 - phase.ring)
-                                .scaleEffect(1 + phase.ring * 0.75)
-                                .opacity(calm ? 0 : 0.55 * (1 - phase.ring))
+                                .scaleEffect(1 + BeepbarStyle.Motion.Curve.ease.value(phase.ring) * 0.75)
+                                .opacity(calm ? 0 : 0.55 * (1 - BeepbarStyle.Motion.Curve.ease.value(phase.ring)))
                         }
                 } keyframes: { _ in
                     KeyframeTrack(\.scale) {
-                        LinearKeyframe(1, duration: delay)
-                        CubicKeyframe(0.88, duration: 0.059)
-                        CubicKeyframe(1.1, duration: 0.172)
-                        CubicKeyframe(1, duration: 0.189)
+                        LinearKeyframe(0, duration: 0)
+                        LinearKeyframe(0, duration: delay)
+                        LinearKeyframe(1, duration: 0.42)
                     }
                     KeyframeTrack(\.ring) {
                         LinearKeyframe(0, duration: 0)
                         LinearKeyframe(0, duration: delay + 0.06)
-                        CubicKeyframe(1, duration: 0.4)
+                        LinearKeyframe(1, duration: 0.4)
                     }
                 }
                 .frame(width: 24, height: 24).contentShape(Circle())
@@ -748,9 +747,10 @@ struct LessonRow: View {
                 .padding(.trailing, 6)
                 .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
                 .opacity(showsActions ? 1 : 0)
+                .motionAnimation(BeepbarStyle.Motion.rowHover, value: showsActions)
                 // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
                 .offset(x: showsActions ? 0 : 6)
-                .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
+                .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
                 .allowsHitTesting(showsActions)
             }
         }
@@ -1109,5 +1109,33 @@ struct UndoBanner: View {
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.updatesFrequently)
         }
+    }
+}
+
+
+private struct CheckboxFillPose: AnimatableModifier {
+    nonisolated var progress: Double
+    let entering: Bool
+    let reduceMotion: Bool
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        let t = entering ? progress : 1 - progress
+        let scale = entering ? BeepbarStyle.Motion.Curve.spring.value(t) : 1 - 0.7 * BeepbarStyle.Motion.Curve.easeIn.value(t)
+        let opacity = entering ? 0.4 + 0.6 * BeepbarStyle.Motion.Curve.spring.value(t) : 1 - BeepbarStyle.Motion.Curve.easeIn.value(min(1, t * 0.16 / 0.14))
+        content.scaleEffect(reduceMotion ? 1 : scale).opacity(reduceMotion ? progress : opacity)
+    }
+}
+
+
+private struct CheckboxStroke: View, Animatable {
+    nonisolated var progress: Double
+    let entering: Bool
+    let reduceMotion: Bool
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    var body: some View {
+        let t = entering ? progress : 1 - progress
+        let p = entering ? BeepbarStyle.Motion.Curve.ease.value(t) : 1 - BeepbarStyle.Motion.Curve.easeIn.value(t)
+        CheckmarkShape().trim(from: 0, to: reduceMotion ? progress : max(0, min(1, 1.25 * p - 0.25)))
+            .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
     }
 }

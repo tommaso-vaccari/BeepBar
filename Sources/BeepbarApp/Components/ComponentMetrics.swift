@@ -166,9 +166,9 @@ nonisolated enum ComponentMetrics {
 /// CSS interaction values consumed by actual button styles; tests cover disabled/Reduce Motion.
 nonisolated enum ComponentInteraction {
     static let buttonScale: CGFloat = 0.97
-    static let iconScale: CGFloat = 0.96
+    static let iconScale: CGFloat = 0.97
     static let checkboxScale: CGFloat = 0.86
-    static let tileScale: CGFloat = 0.88
+    static let tileScale: CGFloat = 0.97
     static let disabledOpacity: Double = 0.45
     static let primaryHoverOpacity: Double = 0.9
     static let choiceDisabledOpacity: Double = 0.5

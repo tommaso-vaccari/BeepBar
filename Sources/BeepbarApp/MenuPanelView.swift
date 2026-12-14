@@ -30,23 +30,24 @@ struct MenuPanelView: View {
             // A new `generation` per opening rebuilds the content so its entrance runs again; a
             // snapshot pushed while the panel is open keeps the generation, so nothing replays.
             .id(presentation.generation)
+            .respectReducedMotion()
     }
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: PanelMetrics.panel.gap) {
-            header.panelEntrance(delay: 0.03)
+            header.panelEntrance(delay: 0)
             if let banner = snapshot.banner {
                 ComponentPanelBanner(title: banner.title, detail: banner.subtitle, actionTitle: banner.button) { dispatch(banner.action) }
                     .accessibilityIdentifier("menu-panel-banner")
-                    .panelEntrance(delay: 0.06)
+                    .panelEntrance(delay: 0.07)
             }
             if let countdown = snapshot.polimiCountdown {
                 Text(countdown).font(.caption).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .accessibilityIdentifier("menu-panel-polimi-countdown")
             }
-            labelRow.panelEntrance(delay: 0.08)
+            labelRow.panelEntrance(delay: 0.07)
             cards
-            footer.panelEntrance(delay: 0.22)
+            footer.panelEntrance(delay: 0.21)
         }
         .environment(\.courseArtworkCache, artwork)
         .padding(PanelMetrics.panel.padding)
@@ -198,7 +199,7 @@ struct MenuPanelCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `.pcards{--k0:70ms}` plus `:nth-child(n){--k:(n-1)*35ms}`; later cards share the last delay.
-    private var delay: Double { 0.07 + 0.035 * Double(min(index, 4)) }
+    private var delay: Double { 0.14 + 0.05 + 0.035 * Double(min(index, 5)) }
 
     var body: some View {
         ComponentPanelCard(hueIndex: card.hueIndex) {
@@ -206,7 +207,7 @@ struct MenuPanelCardView: View {
             if let progress = card.progress { progressRow(progress) }
             actionRow
         }
-        .scaleEffect(namePressed && !reduceMotion ? 0.985 : 1)
+        .scaleEffect(namePressed && !reduceMotion ? 0.97 : 1)
         .motionAnimation(namePressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: namePressed)
         .panelEntrance(delay: delay, duration: 0.34)
     }
@@ -250,7 +251,7 @@ struct MenuPanelCardView: View {
                     .panelWipe(delay: delay + 0.12)
             case .pie(let fraction, let count):
                 PanelEntrancePie(fraction: fraction, hueIndex: card.hueIndex, delay: delay + 0.12).accessibilityLabel(card.progressLabel)
-                Text(count).font(.system(size: 11)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                RollingText(count).font(.system(size: 11)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
                 Spacer(minLength: 0)
             case .fileLine(let line):
                 Text(line).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail)
@@ -340,8 +341,8 @@ private struct PanelOpenEffect: ViewModifier {
         let anchor = UnitPoint(x: (PanelMetrics.panel.width - 150) / PanelMetrics.panel.width, y: 0)
         content
             .scaleEffect(reduceMotion ? 1 : closing ? 0.98 : opened ? 1 : 0.96, anchor: anchor)
-            .animation(closing ? .timingCurve(0.4, 0, 1, 1, duration: 0.14) : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.28), value: opened)
-            .animation(.timingCurve(0.4, 0, 1, 1, duration: 0.14), value: closing)
+            .motionAnimation(closing ? BeepbarStyle.Motion.panelOut : BeepbarStyle.Motion.panelIn, value: opened)
+            .motionAnimation(BeepbarStyle.Motion.panelOut, value: closing)
             .onAppear { opened = true }
     }
 }
@@ -357,13 +358,13 @@ private struct PanelEntrance: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let visible = shown ?? !active
+        let visible = reduceMotion || (shown ?? !active)
         content
             .opacity(visible ? 1 : 0)
             .offset(y: visible || reduceMotion ? 0 : 6)
             .onAppear {
-                guard shown == nil, active else { return }
-                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: duration).delay(delay)) { shown = true }
+                guard shown == nil, active, !reduceMotion else { return }
+                withAnimation(BeepbarStyle.Motion.ease(duration, delay: delay)) { shown = true }
             }
     }
 }
@@ -377,13 +378,13 @@ private struct PanelPop: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let visible = shown ?? !active
+        let visible = reduceMotion || (shown ?? !active)
         content
             .scaleEffect(visible || reduceMotion ? 1 : 0.4)
             .opacity(visible ? 1 : 0)
             .onAppear {
-                guard shown == nil, active else { return }
-                withAnimation(.spring(duration: duration, bounce: 0.3).delay(delay)) { shown = true }
+                guard shown == nil, active, !reduceMotion else { return }
+                withAnimation(BeepbarStyle.Motion.spring(duration, delay: delay)) { shown = true }
             }
     }
 }
@@ -391,8 +392,9 @@ private struct PanelPop: ViewModifier {
 /// `bb-fade`: a plain 0.2 s fade-in.
 private struct PanelFade: ViewModifier {
     @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
-        content.opacity(shown ? 1 : 0).onAppear { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
+        content.opacity(shown || reduceMotion ? 1 : 0).onAppear { withAnimation(reduceMotion ? nil : BeepbarStyle.Motion.Curve.css.animation(0.2)) { shown = true } }
     }
 }
 
@@ -409,7 +411,7 @@ private struct PanelWipe: ViewModifier {
             .mask(alignment: .leading) { GeometryReader { Rectangle().frame(width: visible ? $0.size.width : 0) } }
             .onAppear {
                 guard shown == nil, active, !reduceMotion else { return }
-                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.6).delay(delay)) { shown = true }
+                withAnimation(BeepbarStyle.Motion.ease(0.6, delay: delay)) { shown = true }
             }
     }
 }
@@ -419,7 +421,7 @@ extension View {
     /// SwiftUI's single line is shorter, so stacked lines (a card's name over its detail, the
     /// header's baseline-aligned pair) sat 2 pt off the board's.
     fileprivate func cssLineHeight(_ size: CGFloat) -> some View { frame(height: size * 1.35) }
-    fileprivate func panelEntrance(delay: Double, duration: Double = 0.32) -> some View { modifier(PanelEntrance(delay: delay, duration: duration)) }
+    fileprivate func panelEntrance(delay: Double, duration: Double = 0.34) -> some View { modifier(PanelEntrance(delay: delay, duration: duration)) }
     fileprivate func panelPop(delay: Double = 0, duration: Double = 0.4) -> some View { modifier(PanelPop(delay: delay, duration: duration)) }
     fileprivate func panelFade() -> some View { modifier(PanelFade()) }
     fileprivate func panelWipe(delay: Double) -> some View { modifier(PanelWipe(delay: delay)) }
@@ -439,7 +441,7 @@ private struct PanelEntrancePie: View {
         ProgressPie(fraction: visible ? fraction : 0, hueIndex: hueIndex)
             .onAppear {
                 guard shown == nil, active, !reduceMotion else { return }
-                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.7).delay(delay)) { shown = true }
+                withAnimation(BeepbarStyle.Motion.ease(0.7, delay: delay)) { shown = true }
             }
     }
 }
@@ -495,7 +497,7 @@ private struct PanelIconButton: View {
         .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .help(label)
         .accessibilityLabel(label)
-        .onAppear { withAnimation(glyph != .sync ? .spring(duration: 0.3, bounce: 0.3) : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45)) { shown = true } }
+        .onAppear { withAnimation(reduceMotion ? nil : glyph != .sync ? BeepbarStyle.Motion.spring(0.3) : BeepbarStyle.Motion.ease(0.45)) { shown = true } }
     }
 
     @ViewBuilder private var glyphView: some View {

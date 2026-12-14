@@ -637,7 +637,7 @@ struct ShellAuraView: View {
         }
         .clipped()
         .allowsHitTesting(false)
-        .animation(.easeInOut(duration: ShellAura.colourTransition), value: hue)
+        .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(ShellAura.colourTransition), value: hue)
     }
 
     private func blobs(at time: Double, origin: CGPoint, window: CGSize) -> some View {
@@ -911,7 +911,7 @@ private struct SidebarPageRow: View {
             Spacer(minLength: 4)
             if counts.warning > 0 { CountBadge(count: counts.warning, style: .warning).popEntrance() }  // `.it .bdg { animation: bb-pop .36s var(--spring) }`
             if counts.plain > 0 {
-                Text("\(counts.plain)")
+                RollingText("\(counts.plain)")
                     .font(.system(size: ShellMetrics.rowCountSize))
                     .monospacedDigit()
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)

@@ -193,13 +193,14 @@ private struct NewsContent: View {
                                     }
                                     ForEach(groups) { group in
                                         ComponentGroupHeader(title: group.title(now: now, calendar: calendar), note: "\(group.items.count)")
-                                        ForEach(group.items) { item in
+                                        ForEach(Array(group.items.enumerated()), id: \.element.id) { rowIndex, item in
                                             NewsMaterialRow(item: item, link: projection.links[item.courseID],
                                                 selected: selection == item.id,
                                                 problem: item.file.flatMap { authentication.activityItemProblems[$0.id]?.message },
                                                 time: item.timeText(now: now, calendar: calendar),
                                                 open: { open(item, lessons: lessonValues) }, reveal: { open(item, finder: true, lessons: lessonValues) },
                                                 course: { router.go(.course(item.courseID)) })
+                                                .pageEntrance(index: rowIndex)
                                                 .contentShape(Rectangle())
                                                 .onTapGesture(count: 2) { open(item, lessons: lessonValues) }
                                                 .onTapGesture { selection = item.id; rowsFocused = true }

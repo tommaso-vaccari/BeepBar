@@ -236,55 +236,130 @@ extension BeepbarStyle {
     /// Hairline separators are half a point in the mockup.
     static let hairline: CGFloat = 0.5
 
-    /// One motion vocabulary for pages, controls and overlays (#335). The four curves are
-    /// derived from app.css; physical springs preserve velocity when interactions are interrupted.
-    /// Nothing repeats: these tokens describe discrete changes only.
+    /// Authoritative motion table: app.css (7 December), including its final overrides.
+    /// CSS's "spring" names are cubic Beziers, never physical SwiftUI springs.
     nonisolated enum Motion {
+        enum Curve {
+            case ease, exit, spring, soft, slide, toggle, css, easeIn, easeOut, easeInOut, organize, rowExit
+            var points: (Double, Double, Double, Double) {
+                switch self {
+                case .ease: (0.2, 0.8, 0.2, 1)
+                case .exit: (0.4, 0, 1, 1)
+                case .spring: (0.34, 1.56, 0.64, 1)
+                case .soft: (0.3, 1.3, 0.5, 1)
+                case .slide: (0.3, 1.25, 0.5, 1)
+                case .toggle: (0.3, 1.35, 0.5, 1)
+                case .css: (0.25, 0.1, 0.25, 1)
+                case .easeIn: (0.42, 0, 1, 1)
+                case .easeOut: (0, 0, 0.58, 1)
+                case .easeInOut: (0.42, 0, 0.58, 1)
+                case .organize: (0.45, 0, 0.2, 1)
+                case .rowExit: (0.4, 0, 0.2, 1)
+                }
+            }
+            var mediaTimingFunction: CAMediaTimingFunction {
+                let (x1, y1, x2, y2) = points
+                return CAMediaTimingFunction(controlPoints: Float(x1), Float(y1), Float(x2), Float(y2))
+            }
+            func animation(_ duration: Double, delay: Double = 0) -> Animation {
+                let (x1, y1, x2, y2) = points
+                return .timingCurve(x1, y1, x2, y2, duration: duration).delay(delay)
+            }
+            /// CSS easing is applied separately between each pair of keyframes.
+            func value(_ x: Double) -> Double {
+                if x <= 0 { return 0 }; if x >= 1 { return 1 }
+                let (x1, y1, x2, y2) = points
+                func bezier(_ t: Double, _ a: Double, _ b: Double) -> Double {
+                    let u = 1 - t
+                    return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+                }
+                var low = 0.0, high = 1.0
+                for _ in 0..<32 {
+                    let t = (low + high) / 2
+                    if bezier(t, x1, x2) < x { low = t } else { high = t }
+                }
+                return bezier((low + high) / 2, y1, y2)
+            }
+        }
+        static func keyframes(_ progress: Double, _ frames: [(Double, Double)], curve: Curve = .ease) -> Double {
+            guard let first = frames.first, let last = frames.last else { return 0 }
+            if progress <= first.0 { return first.1 }; if progress >= last.0 { return last.1 }
+            for i in 1..<frames.count where progress <= frames[i].0 {
+                let a = frames[i - 1], b = frames[i]
+                return a.1 + (b.1 - a.1) * curve.value((progress - a.0) / (b.0 - a.0))
+            }
+            return last.1
+        }
+        enum Frames {
+            static let sheetInOpacity = [(0.0, 0.0), (0.25, 1.0), (1.0, 1.0)]
+            static let sheetOutOpacity = [(0.0, 1.0), (0.75, 1.0), (1.0, 0.0)]
+            static let checkbox = [(0.0, 1.0), (0.14, 0.88), (0.55, 1.1), (1.0, 1.0)]
+            static let donePulse = [(0.0, 1.0), (0.4, 1.06), (1.0, 1.0)]
+            static let iconPop = [(0.0, 1.0), (0.4, 1.18), (1.0, 1.0)]
+            static let rowDoneHeight = [(0.0, 40.0), (0.55, 22.0), (1.0, 0.0)]
+            static let rowDoneOpacity = [(0.0, 1.0), (0.55, 0.0), (1.0, 0.0)]
+            static let rowDoneScale = [(0.0, 1.0), (0.55, 0.97), (1.0, 0.96)]
+            static let rowOutHeight = [(0.0, 40.0), (0.45, 40.0), (1.0, 0.0)]
+            static let rowOutOpacity = [(0.0, 1.0), (0.45, 0.0), (1.0, 0.0)]
+            static let rowOutScale = [(0.0, 1.0), (0.45, 0.97), (1.0, 0.97)]
+            static let rowBack = [(0.0, 0.0), (0.5, 1.0), (1.0, 1.0)]
+            static let rowBackWash = [(0.0, 1.0), (0.5, 1.0), (1.0, 0.0)]
+            static let skeleton = [(0.0, 1.0), (0.5, 0.45), (1.0, 1.0)]
+            static let quickLookOpacity = [(0.0, 0.0), (0.35, 1.0), (1.0, 1.0)]
+            static let flyOpacity = [(0.0, 0.0), (0.6, 1.0), (1.0, 1.0)]
+        }
         static let pageDuration = 0.34
         static let windowResizeDuration = 0.3
-        static let reducedDuration = 0.12
+        static let reducedDuration = 0.0
+        static let reduced = Animation.linear(duration: 0)
+        static let blockStagger = 0.07
+        static let rowStagger = 0.035
+        static let rowStart = 0.11
+        static let sheetIn = ease(0.34)
+        static let sheetOut = easeIn(0.22)
+        static let alertOut = easeIn(0.2)
+        static let overlayRemoval = 0.18 // prototype shut(), before sheet-out finishes
+        static let scrimIn = Curve.easeOut.animation(0.22)
+        static let scrimOut = Curve.easeIn.animation(0.18)
+        static let toastIn = spring(0.38)
+        static let toastOut = easeIn(0.2)
+        static let menuIn = ease(0.18)
+        static let menuOut = easeIn(0.12)
+        static let panelIn = ease(0.28)
+        static let panelOut = Curve.easeIn.animation(0.14)
+        static let panelInDuration = 0.28
+        static let panelOutDuration = 0.14
+        static let iconFillDuration = 0.32
+        static let iconPopDuration = 0.5
         static let spring = spring(0.38)
         static let springSoft = springSoft(0.34)
-        static let ease = ease(0.25)
+        static let ease = Curve.css.animation(0.25)
         static let easeIn = easeIn(0.2)
-        /// Pointer contact follows app.css (150 ms); departure lingers softly for 250 ms.
-        static let hover = ease(0.15)
-        static func hover(_ entering: Bool) -> Animation {
-            entering ? hover : .easeInOut(duration: 0.25)
-        }
-        /// A quiet, velocity-preserving spring shared by every moving selection indicator.
-        /// The prototype specifies 340 ms; damping 0.84 keeps overshoot barely perceptible.
-        static let selection = springSoft
-        /// Switch travel follows app.css's 320 ms thumb; fill and stretch have separate channels.
-        static let toggle = springSoft(0.32)
-        static let toggleFill = ease(0.25)
+        static let hover = Curve.css.animation(0.2)
+        static func hover(_ entering: Bool) -> Animation { hover }
+        static let rowHover = Curve.css.animation(0.12)
+        static let selection = Curve.slide.animation(0.35)
+        static let toggle = Curve.toggle.animation(0.32)
+        static let toggleFill = Curve.css.animation(0.25)
         static let toggleStretch = ease(0.18)
-        /// Radio selection settles without changing its resting ring or colour.
         static let radio = spring(0.26)
-        static let control = ease(0.2)
-        /// app.css active contact is 80 ms ease-out; release settles over a 320 ms spring.
-        static let press = Animation.easeOut(duration: 0.08)
-        static let release = spring(0.32)
+        static let control = Curve.css.animation(0.2)
+        static let press = springSoft(0.08)
+        static let release = springSoft(0.3)
+        static let checkboxPress = spring(0.06)
         static let page = ease(pageDuration)
         static let progress = ease(0.45)
-        static let reduced = ease(reducedDuration)
-
-        /// `--ease`: content arrives without overshooting its layout.
-        static func ease(_ duration: Double, delay: Double = 0) -> Animation {
-            Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: duration).delay(delay)
-        }
-        /// `--ease-in`: an outgoing surface accelerates away.
-        static func easeIn(_ duration: Double) -> Animation {
-            Animation.timingCurve(0.4, 0, 1, 1, duration: duration)
-        }
-        /// Physical equivalent of `--spring`: discrete confirmations, with continuous retargeting.
-        static func spring(_ duration: Double, delay: Double = 0) -> Animation {
-            Animation.spring(duration: duration, bounce: 0.18).delay(delay)
-        }
-        /// Physical equivalent of `--spring-soft`: retain velocity across rapid selection changes.
-        static func springSoft(_ duration: Double) -> Animation {
-            Animation.spring(response: duration, dampingFraction: 0.84, blendDuration: 0)
-        }
+        static let rolling = ease(0.3)
+        static let skeletonDuration = 1.4
+        static let skeletonHalf = Curve.easeInOut.animation(0.7)
+        static let organizeFill = Curve.organize.animation(1.6)
+        static let selectionBarIn = spring(0.4)
+        static let selectionBarOut = easeIn(0.22)
+        static let rowOut = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.24)
+        static func ease(_ duration: Double, delay: Double = 0) -> Animation { Curve.ease.animation(duration, delay: delay) }
+        static func easeIn(_ duration: Double) -> Animation { Curve.exit.animation(duration) }
+        static func spring(_ duration: Double, delay: Double = 0) -> Animation { Curve.spring.animation(duration, delay: delay) }
+        static func springSoft(_ duration: Double) -> Animation { Curve.soft.animation(duration) }
     }
 }
 
@@ -317,12 +392,12 @@ struct ShellPageBirth: ViewModifier {
 /// it the view animates on every first appearance, which is what an inserted row wants.
 struct EntranceModifier: ViewModifier {
     var delay: Double = 0
-    var duration: Double = 0.3
+    var duration: Double = 0.34
     var offset: CGSize = CGSize(width: 0, height: 6)
     var scale: CGFloat = 1
     var spring = false
     var pageOnly = true
-    static let pageWindow: TimeInterval = 0.8
+    static let pageWindow: TimeInterval = 1.5
 
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -406,8 +481,8 @@ extension View {
         if let delay { modifier(WipeEntranceModifier(delay: delay)) } else { self }
     }
     /// `bb-in`: rises 6 pt while fading in, `.3 s var(--ease)`, `index` steps of 25 ms apart (Home's rows).
-    func pageEntrance(index: Int = 0, step: Double = 0.025, base: Double = 0, duration: Double = 0.3) -> some View {
-        modifier(EntranceModifier(delay: base + Double(min(index, 8)) * step, duration: duration))
+    @ViewBuilder func pageEntrance(index: Int = 0, step: Double = 0.035, base: Double = 0.11, duration: Double = 0.34) -> some View {
+        if index < 6 { modifier(EntranceModifier(delay: base + Double(index) * step, duration: duration)) } else { self }
     }
     /// `bb-pop`: scales up from .4 with the spring, `.36 s`, as the sidebar and card badges do.
     func popEntrance(delay: Double = 0, duration: Double = 0.36, pageOnly: Bool = false) -> some View {
@@ -423,12 +498,15 @@ extension View {
 extension AnyTransition {
     /// `row-out` / `row-back`: a row that leaves fades and shrinks to 97 % while its height closes
     /// (`.24 s cubic-bezier(.4,0,.2,1)`); one that comes back (Annulla) fades in.
-    static var rowOut: AnyTransition { .asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 0.97))) }
+    static var rowOut: AnyTransition {
+        .asymmetric(insertion: .modifier(active: RowBackPose(progress: 0), identity: RowBackPose(progress: 1)).animation(.linear(duration: 0.45)),
+                    removal: .modifier(active: RowExitPose(progress: 1), identity: RowExitPose(progress: 0)).animation(.linear(duration: 0.24)))
+    }
 }
 
 extension Animation {
     /// `row-out`'s curve, `cubic-bezier(.4,0,.2,1)` over `.24 s`.
-    static let rowOut = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.24)
+    static let rowOut = BeepbarStyle.Motion.rowOut
 }
 
 
@@ -446,21 +524,21 @@ struct DonePulseModifier: ViewModifier {
         content
             .keyframeAnimator(initialValue: Phase(), trigger: pulses) { view, phase in
                 view
-                    .scaleEffect(phase.scale)
+                    .scaleEffect(reduceMotion ? 1 : BeepbarStyle.Motion.keyframes(phase.scale, BeepbarStyle.Motion.Frames.donePulse, curve: .spring))
                     .background {
                         Capsule()
-                            .strokeBorder(BeepbarStyle.Tokens.ok.color.opacity(0.45 * (1 - phase.halo)), lineWidth: 1 + 9 * phase.halo)
-                            .padding(-10 * phase.halo)
+                            .strokeBorder(BeepbarStyle.Tokens.ok.color.opacity(reduceMotion ? 0 : 0.45 * (1 - BeepbarStyle.Motion.Curve.easeOut.value(phase.halo))), lineWidth: 1 + 9 * BeepbarStyle.Motion.Curve.easeOut.value(phase.halo))
+                            .padding(-10 * BeepbarStyle.Motion.Curve.easeOut.value(phase.halo))
                             .allowsHitTesting(false)
                     }
             } keyframes: { _ in
                 KeyframeTrack(\.scale) {
-                    CubicKeyframe(1.06, duration: 0.17)
-                    SpringKeyframe(1.0, duration: 0.25, spring: .init(duration: 0.3, bounce: 0.3))
+                    LinearKeyframe(0, duration: 0)
+                    LinearKeyframe(1, duration: 0.42)
                 }
                 KeyframeTrack(\.halo) {
-                    LinearKeyframe(0.0, duration: 0.001)
-                    CubicKeyframe(1.0, duration: 0.6)
+                    LinearKeyframe(0.0, duration: 0)
+                    LinearKeyframe(1.0, duration: 0.6)
                 }
             }
             .onChange(of: done) { _, now in if now && !reduceMotion { pulses += 1 } }
@@ -535,19 +613,20 @@ extension View {
 
 /// A finite confirmation pulse. Two `withAnimation` writes in the same turn can coalesce
 /// straight back to the resting value; keyframes retain both halves without a delayed task.
-private struct ConfirmationPulse: ViewModifier {
+struct ConfirmationPulse: ViewModifier {
     let active: Bool
     let amount: Double
+    let peak: Double
     @State private var count = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .keyframeAnimator(initialValue: 1.0, trigger: count) { view, scale in
-                view.scaleEffect(reduceMotion ? 1 : scale)
+                view.scaleEffect(reduceMotion ? 1 : BeepbarStyle.Motion.keyframes(scale, [(0, 1), (peak, amount), (1, 1)], curve: .spring))
             } keyframes: { _ in
-                CubicKeyframe(amount, duration: 0.18)
-                SpringKeyframe(1, duration: 0.28, spring: .init(duration: 0.36, bounce: 0.18))
+                LinearKeyframe(0, duration: 0)
+                LinearKeyframe(1, duration: 0.42)
             }
             .onChange(of: active) { _, value in
                 if value && !reduceMotion { count += 1 }
@@ -557,8 +636,8 @@ private struct ConfirmationPulse: ViewModifier {
 
 extension View {
     /// A one-shot response to a confirmation observed on screen; existing state never pulses.
-    func confirmationPulse(_ active: Bool, amount: Double) -> some View {
-        modifier(ConfirmationPulse(active: active, amount: amount))
+    func confirmationPulse(_ active: Bool, amount: Double, peak: Double = 0.45) -> some View {
+        modifier(ConfirmationPulse(active: active, amount: amount, peak: peak))
     }
 }
 
@@ -594,6 +673,10 @@ struct LessonStrikeModifier: ViewModifier {
         var order = 0
         var closed = false
     }
+    private let sleep: @Sendable (Duration) async throws -> Void
+    init(sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.sleep = sleep
+    }
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var groups: [String: [Entry]] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
@@ -621,15 +704,16 @@ struct LessonStrikeModifier: ViewModifier {
             next.insert(retained, at: min(index, next.count))
             if tasks[old.id] == nil {
                 let id = old.id, delay = Double(retained.order) * 0.07
+                let sleep = self.sleep
                 tasks[id] = Task { [weak self] in
                     do {
-                        try await Task.sleep(for: .seconds(reduceMotion ? 0 : 0.65 + delay))
+                        try await sleep(.seconds(0.65 + delay))
                         guard !Task.isCancelled, let self else { return }
-                        withAnimation(reduceMotion ? .linear(duration: 0.15) : BeepbarStyle.Motion.ease(0.32)) {
+                        withAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.32)) {
                             if let i = self.entries.firstIndex(where: { $0.id == id }) { self.entries[i].closed = true }
                             self.regroup()
                         }
-                        try await Task.sleep(for: .seconds(reduceMotion ? 0.15 : 0.35))
+                        try await sleep(.seconds(0.35))
                         guard !Task.isCancelled else { return }
                         self.entries.removeAll { $0.id == id }
                         self.tasks[id] = nil
@@ -661,12 +745,186 @@ struct LessonCompletionFrame: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         content
-            .frame(height: closed && !reduceMotion ? 0 : ComponentMetrics.row.height)
-            .opacity(closed ? 0 : 1)
-            .scaleEffect(closed && !reduceMotion ? 0.96 : 1)
-            .clipped()
+            .modifier(LessonDonePose(progress: closed && !reduceMotion ? 1 : 0))
             .allowsHitTesting(!completing)
-            // Undo before the removal re-opens the row (it is not inside a `withAnimation`).
-            .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.32), value: closed)
+            .animation(reduceMotion ? nil : .linear(duration: 0.32), value: closed)
     }
+}
+
+/// row-done: the height is already 22 pt at 55%; scale/opacity have different stops.
+private struct LessonDonePose: AnimatableModifier {
+    nonisolated var progress: Double
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        let height = BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.rowDoneHeight)
+        let opacity = BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.rowDoneOpacity)
+        let scale = BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.rowDoneScale)
+        content.frame(height: height).opacity(opacity).scaleEffect(scale).clipped()
+    }
+}
+
+
+/// CSS sk-pulse has a 1.4 s full cycle and negative row delays, not a 1.4 s half-cycle.
+struct SkeletonPulse: ViewModifier {
+    var row = 0
+    @State private var born = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewBuilder func body(content: Content) -> some View {
+        if reduceMotion { content } else {
+            TimelineView(.animation) { context in
+                let elapsed = context.date.timeIntervalSince(born) + Double(row % 3) * 0.45
+                let p = elapsed.truncatingRemainder(dividingBy: BeepbarStyle.Motion.skeletonDuration) / BeepbarStyle.Motion.skeletonDuration
+                content.opacity(BeepbarStyle.Motion.keyframes(p, BeepbarStyle.Motion.Frames.skeleton, curve: .easeInOut))
+            }
+        }
+    }
+}
+
+/// .rd / rlo / rli: animate only the digits that changed. Each glyph clips its own
+/// outgoing/incoming copies; the full line remains available to VoiceOver once.
+struct RollingText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            ForEach(Array(text.enumerated()), id: \.offset) { _, glyph in
+                RollingGlyph(glyph: String(glyph), rolls: glyph.isNumber)
+            }
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel(text)
+    }
+}
+
+private struct RollingGlyph: View {
+    let glyph: String
+    let rolls: Bool
+    @State private var previous = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Text(glyph)
+            .keyframeAnimator(initialValue: 1.0, trigger: glyph) { view, progress in
+                let p = reduceMotion || !rolls ? 1 : BeepbarStyle.Motion.Curve.ease.value(progress)
+                view.opacity(p)
+                    .visualEffect { view, geometry in view.offset(y: geometry.size.height * (1 - p)) }
+                    .overlay {
+                        Text(previous).opacity(1 - p)
+                            .visualEffect { view, geometry in view.offset(y: -geometry.size.height * p) }
+                    }
+                    .clipped()
+            } keyframes: { _ in
+                LinearKeyframe(0, duration: 0)
+                LinearKeyframe(1, duration: 0.3)
+            }
+            .onChange(of: glyph) { old, _ in previous = old }
+    }
+}
+
+private struct MotionBlockDelayKey: EnvironmentKey { static let defaultValue = 0.0 }
+extension EnvironmentValues {
+    fileprivate var motionBlockDelay: Double {
+        get { self[MotionBlockDelayKey.self] }
+        set { self[MotionBlockDelayKey.self] = newValue }
+    }
+}
+
+/// A transparent multi-view root preserves the caller's stack/grid layout while applying
+/// CSS's direct-child cascade (including children expanded from a Group or ForEach).
+/// Only the first six rows animate; later lazy rows remain visible immediately.
+struct MotionCascade<Content: View>: View {
+    enum Kind { case blocks, rows }
+    var kind: Kind = .blocks
+    var base: Double = 0
+    @ViewBuilder var content: Content
+    var body: some View {
+        _VariadicView.Tree(CascadeRoot(kind: kind, base: base)) { content }
+    }
+    private struct CascadeRoot: _VariadicView_MultiViewRoot {
+        let kind: Kind
+        let base: Double
+        @Environment(\.motionBlockDelay) private var inherited
+        @ViewBuilder func body(children: _VariadicView.Children) -> some View {
+            ForEach(Array(children.enumerated()), id: \.element.id) { index, child in
+                let delay = base + (kind == .blocks
+                    ? Double(index) * BeepbarStyle.Motion.blockStagger
+                    : inherited + BeepbarStyle.Motion.rowStart + Double(index) * BeepbarStyle.Motion.rowStagger)
+                if kind == .rows && index >= 6 {
+                    child
+                } else {
+                    child.modifier(EntranceModifier(delay: delay, duration: BeepbarStyle.Motion.pageDuration, pageOnly: kind == .rows))
+                        .environment(\.motionBlockDelay, delay)
+                }
+            }
+        }
+    }
+}
+
+
+struct RowBackPose: AnimatableModifier {
+    nonisolated var progress: Double
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        let open = BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.rowBack)
+        let wash = BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.rowBackWash)
+        content.frame(height: 40 * open, alignment: .top).opacity(open)
+            .background(BeepbarStyle.Tokens.rowSelected.color.opacity(wash)).clipped()
+    }
+}
+
+struct RowExitPose: AnimatableModifier {
+    nonisolated var progress: Double
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        let height = BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.rowOutHeight, curve: .rowExit)
+        let opacity = BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.rowOutOpacity, curve: .rowExit)
+        let scale = BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.rowOutScale, curve: .rowExit)
+        content.frame(height: height, alignment: .top).opacity(opacity).scaleEffect(scale).clipped()
+    }
+}
+
+
+/// bmdrop: runs only when a visible bookmark changes to its filled state.
+private struct BookmarkDrop: ViewModifier {
+    let active: Bool
+    @State private var generation = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 1.0, trigger: generation) { view, progress in
+            let p = reduceMotion ? 1 : BeepbarStyle.Motion.Curve.spring.value(progress)
+            view.opacity(0.4 + 0.6 * p).scaleEffect(1.2 - 0.2 * p).offset(y: -5 * (1 - p))
+        } keyframes: { _ in
+            LinearKeyframe(0, duration: 0)
+            LinearKeyframe(1, duration: 0.42)
+        }
+        .onChange(of: active) { _, value in if value && !reduceMotion { generation += 1 } }
+    }
+}
+
+extension View {
+    func bookmarkDrop(_ active: Bool) -> some View { modifier(BookmarkDrop(active: active)) }
+}
+
+/// pari-dot: CSS animates only a newly observed caught-up state, never an initial one.
+private struct CaughtUpSignal: ViewModifier {
+    let active: Bool
+    @State private var generation = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 1.0, trigger: generation) { view, progress in
+            let p = reduceMotion ? 1 : progress
+            let scale = BeepbarStyle.Motion.keyframes(p, [(0, 1), (0.4, 1.5), (1, 1)])
+            let ring = BeepbarStyle.Motion.Curve.ease.value(p)
+            view.scaleEffect(scale).background {
+                Circle().stroke(BeepbarStyle.Tokens.ok.color.opacity(0.55 * (1 - ring)), lineWidth: 8 * ring)
+                    .padding(-4 * ring).allowsHitTesting(false)
+            }
+        } keyframes: { _ in
+            LinearKeyframe(0, duration: 0)
+            LinearKeyframe(1, duration: 0.6)
+        }
+        .onChange(of: active) { _, value in if value && !reduceMotion { generation += 1 } }
+    }
+}
+
+extension View {
+    func caughtUpSignal(_ active: Bool) -> some View { modifier(CaughtUpSignal(active: active)) }
 }

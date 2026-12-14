@@ -107,8 +107,8 @@ import BeepbarCore
         var frame = panel.frame
         frame.origin.y += 4
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.14
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)
+            context.duration = BeepbarStyle.Motion.panelOutDuration
+            context.timingFunction = BeepbarStyle.Motion.Curve.easeIn.mediaTimingFunction
             panel.animator().alphaValue = 0
             panel.animator().setFrame(frame, display: true)
         }
@@ -132,8 +132,8 @@ import BeepbarCore
         let final = panel.frame
         if !Self.reduceMotion { panel.setFrame(final.offsetBy(dx: 0, dy: 6), display: false) }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.reduceMotion ? 0.12 : 0.28
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+            context.duration = Self.reduceMotion ? 0 : BeepbarStyle.Motion.panelInDuration
+            context.timingFunction = BeepbarStyle.Motion.Curve.ease.mediaTimingFunction
             panel.animator().alphaValue = 1
             if !Self.reduceMotion { panel.animator().setFrame(final, display: true) }
         }

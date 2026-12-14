@@ -239,7 +239,7 @@ private struct ComponentStepDisc: View {
             .onChange(of: state) { _, new in
                 guard new == .done, !reduceMotion else { return }
                 pop = 0.6
-                withAnimation(OverlayCurve.spring(0.36)) { pop = 1 }
+                withAnimation(BeepbarStyle.Motion.spring(0.36)) { pop = 1 }
             }
     }
 }

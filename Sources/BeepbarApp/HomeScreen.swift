@@ -384,7 +384,7 @@ private struct HomeContent: View {
                     // `.pcards > .pcard { animation: bb-in .34s }`, 35 ms apart after `--k0: 30ms`;
                     // the histogram wipe and pie fill follow 120 ms after their card.
                     ForEach(Array(model.cards.enumerated()), id: \.element.id) { index, card in
-                        let delay = 0.03 + Double(min(index, 4)) * 0.035
+                        let delay = 0.11 + Double(min(index, 5)) * 0.035
                         HomeCardView(card: card, marks: marks, height: cardHeight, entranceDelay: delay + 0.12,
                                      play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
                             .modifier(EntranceModifier(delay: delay, duration: 0.34))
@@ -446,7 +446,7 @@ private struct HomeContent: View {
                                   toggleWatchlist: { source.toggleWatchlist(row.lesson) })
                             .onTapGesture(count: 2) { source.play(row.lesson) }
                             .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
-                            .pageEntrance(index: index)
+                            .pageEntrance(index: index, base: 0.18)
                             .transition(.opacity)
                     }
                     if model.moreLessons > 0 {
@@ -486,7 +486,7 @@ private struct HomeContent: View {
                     }
                     ForEach(Array(model.fileRows.enumerated()), id: \.element.file.id) { index, entry in
                         fileRow(entry.file, link: entry.link)
-                            .pageEntrance(index: index + (model.toResolve > 0 ? 1 : 0))
+                            .pageEntrance(index: index + (model.toResolve > 0 ? 1 : 0), base: 0.25)
                     }
                     if !model.otherFileRows.isEmpty {
                         ComponentGroupHeader(title: tr("Altri file recenti", "Other recent files"), note: "", compact: true)
@@ -720,7 +720,7 @@ private struct HomeCardView: View {
         }
         .hairlineRing(cornerRadius: ComponentMetrics.card.radius)
         // `.pcard { transition: background-color .2s, scale .3s var(--ease) }`, `.pcard:has(> .pca:active) { scale: .985 }`
-        .scaleEffect(headerPressed && !reduceMotion ? 0.985 : 1)
+        .scaleEffect(headerPressed && !reduceMotion ? 0.97 : 1)
         .onHover { hovering = $0 }
         .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .motionAnimation(headerPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: headerPressed)

@@ -90,7 +90,7 @@ struct OnboardingPresentation<Recordings: View>: View {
     @State private var leaving = false
 
     /// `.obb > *`: each block slides in (`obin` .38 s ease, 18 pt), the next one 50 ms later.
-    private func block(_ index: Int) -> AppearMotion { AppearMotion(style: .slide(18 * direction), delay: Double(index) * 0.05, duration: 0.38) }
+    private func block(_ index: Int) -> AppearMotion { AppearMotion(style: .fadeUp, delay: Double(index) * 0.07, duration: 0.34) }
 
     var body: some View {
         presentationBody
@@ -130,14 +130,15 @@ struct OnboardingPresentation<Recordings: View>: View {
                 .id(model.step)
                 .modifier(block(2))
             VStack(spacing: OnboardingMetrics.chooserGap) {
+                MotionCascade(kind: .rows, base: 0.21) {
                 switch model.step {
                 case .welcome: siteChoices
                 case .folder: folderChoice
                 case .account: accountChoices
                 }
+                }
             }
             .id(model.step)
-            .modifier(block(3))
         } footer: {
             HStack(spacing: OnboardingMetrics.chooserGap) {
                     Text(model.stepText).foregroundStyle(BeepbarStyle.Tokens.secondary.color).offset(y: -0.75)

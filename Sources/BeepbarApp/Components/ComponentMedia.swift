@@ -51,10 +51,10 @@ struct ComponentPlayButton: View {
                         Capsule().fill(BeepbarStyle.Tokens.ok.color)
                             .overlay(Capsule().strokeBorder(.white.opacity(0.45), lineWidth: 0.5))
                             .keyframeAnimator(initialValue: 0.0, trigger: confirmation) { view, opacity in
-                                view.opacity(calm ? 0 : opacity)
+                                view.opacity(calm ? 0 : 1 - BeepbarStyle.Motion.Curve.easeOut.value(opacity))
                             } keyframes: { _ in
-                                LinearKeyframe(1, duration: 0)
-                                CubicKeyframe(0, duration: 0.45)
+                                LinearKeyframe(0, duration: 0)
+                                LinearKeyframe(1, duration: 0.45)
                             }
                             .allowsHitTesting(false)
                     }
@@ -83,18 +83,18 @@ struct ComponentVideoChip: View {
             HStack(spacing: ComponentMetrics.videoChip.gap) {
                 if let symbol {
                     if symbol == "checkmark" { DrawnCheck(size: 14, color: .white) }
-                    else { Image(systemName: symbol).frame(width: 14, height: 14) }
+                    else { Image(systemName: symbol).frame(width: 14, height: 14).bookmarkDrop(symbol == "bookmark.fill") }
                 }
                 Text(title)
                     .id(ticks ? title : "")
                     .transition(ticks ? .asymmetric(insertion: .modifier(active: TickPose(active: true), identity: TickPose(active: false)), removal: .identity) : .identity)
-                    .motionAnimation(ticks ? OverlayCurve.ease(0.26) : nil, value: title)
+                    .motionAnimation(ticks ? BeepbarStyle.Motion.ease(0.26) : nil, value: title)
             }.font(.system(size: ComponentMetrics.videoChip.font, weight: .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, ComponentMetrics.videoChip.horizontal).frame(height: ComponentMetrics.videoChip.height)
                 .background((done ? ComponentTokens.videoDone : hovering ? ComponentTokens.videoChipHover : ComponentTokens.videoChip).color, in: Capsule())
         }.buttonStyle(ComponentPressStyle(scale: 0.9)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.videoChip.radius)
             // `.vchip.donechip.just`: `donepulse` (.42 s spring, 6 % at 40 %) when the lesson becomes done.
-            .confirmationPulse(done, amount: 1.06)
+            .confirmationPulse(done, amount: 1.06, peak: 0.4)
             .motionAnimation(BeepbarStyle.Motion.control, value: done)
             .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
             .accessibilityAddTraits(done ? .isSelected : [])
@@ -129,7 +129,7 @@ struct ComponentMarkButton: View {
         if undo { button.fixedSize().onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
                 if naturalWidth == nil {
                     naturalWidth = width
-                    withAnimation(reduceMotion ? nil : OverlayCurve.ease(0.34)) { grown = true }
+                    withAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.34)) { grown = true }
                 }
             }
             .frame(width: grown || naturalWidth == nil ? naturalWidth : 0, alignment: .leading).clipped()
@@ -211,13 +211,15 @@ struct ComponentScrubber: View {
                 Capsule().fill(CoursePalette.hues[hueIndex].dark.color).frame(width: x, height: hovering ? 6 : 4)
                 if showsThumb {
                     Circle().fill(.white).frame(width: 14, height: 14).shadow(color: .black.opacity(0.4), radius: 4, y: 1)
-                        .scaleEffect(hovering ? 1.15 : 1).offset(x: x - 7)
+                        .scaleEffect(hovering ? 1.15 : 1)
+                        .motionAnimation(BeepbarStyle.Motion.spring(0.2), value: hovering)
+                        .offset(x: x - 7)
                 }
             }.frame(height: ComponentMetrics.scrubber.height).contentShape(Rectangle())
                 // `.scrub i/b` grow .18 s ease; `.scrub b` and the thumb follow the position in .5 s ease
                 // (not while it is dragged, which must stay under the pointer); the thumb scales on a spring.
-                .motionAnimation(reduceMotion || dragging ? nil : OverlayCurve.ease(0.5), value: fraction)
-                .motionAnimation(reduceMotion ? nil : OverlayCurve.ease(0.18), value: hovering)
+                .motionAnimation(reduceMotion || dragging ? nil : BeepbarStyle.Motion.ease(0.5), value: fraction)
+                .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.18), value: hovering)
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { dragging = true; fraction = min(1, max(0, $0.location.x / max(1, proxy.size.width))) }
                     .onEnded { _ in dragging = false })

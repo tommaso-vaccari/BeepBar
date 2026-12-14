@@ -156,18 +156,20 @@ struct ComponentQuickLook<Document: View>: View {
     var mutationHelp = ""
     var maximumSize: CGSize? = nil
     @ViewBuilder var document: Document
+    @State private var pageDirection: CGFloat = 1
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: ComponentMetrics.quickHeader.gap) {
                 IconButton(systemImage: "xmark", label: tr("Chiudi", "Close"), action: close)
-                IconButton(systemImage: "chevron.left", label: tr("File precedente", "Previous file"), action: { previous?() })
+                IconButton(systemImage: "chevron.left", label: tr("File precedente", "Previous file"), action: { pageDirection = -1; previous?() })
                     .disabled(previous == nil).accessibilityIdentifier("materials-previous")
-                IconButton(systemImage: "chevron.right", label: tr("File successivo", "Next file"), action: { next?() })
+                IconButton(systemImage: "chevron.right", label: tr("File successivo", "Next file"), action: { pageDirection = 1; next?() })
                     .disabled(next == nil).accessibilityIdentifier("materials-next")
                 VStack(spacing: 0) {
                     Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }.frame(maxWidth: .infinity)
+                    .modifier(QuickLookPageMotion(token: title, dx: 8 * pageDirection))
                 IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), action: {})
                     .disabled(true).help(mutationHelp)
                 IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: {})
@@ -189,7 +191,7 @@ struct ComponentQuickLook<Document: View>: View {
                         }.buttonStyle(.plain).componentFocus(6)
                     }
                 }.frame(width: ComponentMetrics.quickThumbs.width)
-                document.frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 8)).hairlineRing(cornerRadius: 8)
+                document.modifier(QuickLookPageMotion(token: title, dx: 28 * pageDirection)).frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 8)).hairlineRing(cornerRadius: 8)
             }.padding(ComponentMetrics.quickBody.padding).background(BeepbarStyle.Tokens.fill.color)
         }.foregroundStyle(BeepbarStyle.Tokens.label.color).frame(width: min(ComponentMetrics.quickLook.width, maximumSize?.width ?? ComponentMetrics.quickLook.width),
                       height: min(ComponentMetrics.quickLook.height, maximumSize?.height ?? ComponentMetrics.quickLook.height))
@@ -270,6 +272,22 @@ struct ComponentToast<Content: View>: View {
                 try Task.checkCancellation()
                 mounted = false
             } catch { /* Hover or removal cancels the one-shot wait. */ }
+        }
+    }
+}
+
+
+private struct QuickLookPageMotion: ViewModifier {
+    let token: String
+    let dx: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 1.0, trigger: token) { view, progress in
+            let p = reduceMotion ? 1 : BeepbarStyle.Motion.Curve.ease.value(progress)
+            view.opacity(p).offset(x: dx * (1 - p))
+        } keyframes: { _ in
+            LinearKeyframe(0, duration: 0)
+            LinearKeyframe(1, duration: 0.26)
         }
     }
 }

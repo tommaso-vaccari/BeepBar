@@ -158,13 +158,13 @@ enum MenuBarIcon {
     private func animateFill(to goal: CGFloat, then done: (@MainActor @Sendable () -> Void)? = nil) {
         stop()
         guard !reduceMotion, shownFill != goal else { shownFill = goal; render(fill: goal); done?(); return }
-        let from = shownFill, start = Date(), duration = 0.32
+        let from = shownFill, start = Date(), duration = BeepbarStyle.Motion.iconFillDuration
         animation = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(33))
                 guard !Task.isCancelled, let self else { return }
                 let k = self.reduceMotion ? 1 : min(1, Date().timeIntervalSince(start) / duration)
-                self.shownFill = from + (goal - from) * CGFloat(Self.easeOut(k))
+                self.shownFill = from + (goal - from) * CGFloat(BeepbarStyle.Motion.Curve.ease.value(k))
                 self.render(fill: self.shownFill)
                 if k >= 1 { self.stop(); done?() }
             }
@@ -176,13 +176,13 @@ enum MenuBarIcon {
         stop()
         shownFill = 0
         guard !reduceMotion else { render(fill: 0); return }
-        let start = Date(), duration = 0.5
+        let start = Date(), duration = BeepbarStyle.Motion.iconPopDuration
         animation = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(33))
                 guard !Task.isCancelled, let self else { return }
                 let k = self.reduceMotion ? 1 : min(1, Date().timeIntervalSince(start) / duration)
-                let s = k < 0.4 ? 1 + 0.18 * Self.easeOut(k / 0.4) : 1 + 0.18 * (1 - Self.easeOut((k - 0.4) / 0.6))
+                let s = BeepbarStyle.Motion.keyframes(k, BeepbarStyle.Motion.Frames.iconPop, curve: .spring)
                 self.render(fill: 0, pop: CGFloat(s))
                 if k >= 1 { self.stop(); self.render(fill: 0) }
             }
@@ -191,6 +191,4 @@ enum MenuBarIcon {
 
     private func stop() { animation?.cancel(); animation = nil }
 
-    /// Close to cubic-bezier(.2,.8,.2,1) (the design's `ease`).
-    private static func easeOut(_ t: Double) -> Double { 1 - pow(1 - t, 3) }
 }

@@ -1043,9 +1043,9 @@ private struct SidebarCourseRow: View, Equatable {
                     .overlay(tileRing)
             } else {
                 // The mockup's 20 pt `.th` holds the course picture; without one the tile
-                // shows its colour and the abbreviation's initial (the whole abbreviation
-                // was cut to «N…» at this size, issue #337; it is written beside the tile).
-                CourseTileIcon(abbreviation: String(course.abbreviation.prefix(1)), hueIndex: course.hueIndex, courseID: course.id, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius)
+                // shows its colour alone, as the mockup's `.th.ci` does (no letter; the
+                // abbreviation is written beside the tile, issue #337).
+                CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, courseID: course.id, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius, showsLabel: false)
                     .overlay(tileRing)
             }
             Text(dimmed ? course.name : course.abbreviation)

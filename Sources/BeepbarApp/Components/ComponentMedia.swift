@@ -50,8 +50,11 @@ struct ComponentPlayButton: View {
                     if ghost {
                         Capsule().fill(BeepbarStyle.Tokens.ok.color)
                             .overlay(Capsule().strokeBorder(.white.opacity(0.45), lineWidth: 0.5))
-                            .keyframeAnimator(initialValue: 0.0, trigger: confirmation) { view, opacity in
-                                view.opacity(calm ? 0 : 1 - BeepbarStyle.Motion.Curve.easeOut.value(opacity))
+                            // `@keyframes aula-ok`: the green flash exists only while the animation runs. The
+                            // rest value is 1 (flash finished, opacity 0): starting at 0 left the pill solid
+                            // green at rest, while `.cbtn.gl` is translucent white (fidelity AppCourse).
+                            .keyframeAnimator(initialValue: 1.0, trigger: confirmation) { view, progress in
+                                view.opacity(calm ? 0 : 1 - BeepbarStyle.Motion.Curve.easeOut.value(progress))
                             } keyframes: { _ in
                                 LinearKeyframe(0, duration: 0)
                                 LinearKeyframe(1, duration: 0.45)

@@ -74,15 +74,8 @@ struct BeepbarShellView: View {
             .onGeometryChange(for: Bool.self) { CourseScreen.usesCompactLayout(windowWidth: $0.size.width) } action: {
                 compactCourseLayout = $0
             }
-            // The sidebar button next to the traffic lights, over both columns, so it stays where
-            // it is when the sidebar hides (⌃⌘S and the Vista menu do the same).
-            .overlay(alignment: .topLeading) {
-                ToolbarButton(systemImage: "sidebar.left", accessibilityLabel: tr("Mostra/Nascondi barra laterale (⌃⌘S)", "Show/Hide Sidebar (⌃⌘S)"),
-                              isOn: false) { perform(.toggleSidebar) }
-                    .padding(.leading, ShellTitleBarMetrics.sidebarButtonLeading)
-                    .padding(.top, ShellTitleBarMetrics.lightsCentreY - ShellTitleBarMetrics.sidebarButtonSize / 2)
-                    .ignoresSafeArea()
-            }
+            // No title-bar sidebar button: the 7 Dec board has none next to the lights. ⌃⌘S and the
+            // Vista menu's command (`perform(.toggleSidebar)`) still show and hide the sidebar.
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
                 ShellWindowBackground(reportingSizeTo: windowSize)
@@ -96,8 +89,8 @@ struct BeepbarShellView: View {
             .environment(\.openLecture, openLecture)
             // Opening a course or Novità reads the last sync's file news (#384); a newer sync
             // while that page stays open is read as well, so its badge never shows beside it.
-            .onChange(of: shownPage, initial: true) { _, next in authentication.markFileNewsSeen(opening: next) }
-            .onChange(of: authentication.lastSyncSummaryIdentity) { authentication.markFileNewsSeen(opening: shownPage) }
+            .onChange(of: shownPage, initial: true) { _, next in markFileNewsSeen(opening: next) }
+            .onChange(of: authentication.lastSyncSummaryIdentity) { markFileNewsSeen(opening: shownPage) }
             .onChange(of: shownPage) { previous, next in
                 if case .lecture = previous, case .lecture = next { return }
                 if case .lecture(let route) = previous { recordings.leaveInlineLecture(route) }
@@ -436,6 +429,16 @@ struct BeepbarShellView: View {
 #else
         ShellLiveState.syncPresentation(authentication, recordings: recordings)
 #endif
+    }
+
+    /// Reads the file news of the opened page (#384). The screenshot harness keeps the sample counts
+    /// visible instead (the board's sidebar shows «4» beside the open course and «9» beside Novità),
+    /// so the badges can be compared with the prototype; DEBUG preview only, never in a release.
+    private func markFileNewsSeen(opening page: ShellPage) {
+#if DEBUG
+        if ShellPreview.isRunning { return }
+#endif
+        authentication.markFileNewsSeen(opening: page)
     }
 
     /// The mockup's toolbar (`.tbar`), the same on every page and in the board's order: «Indietro»

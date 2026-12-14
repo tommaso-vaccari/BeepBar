@@ -381,6 +381,9 @@ struct LecturePlayerChrome: View {
                     .focused($focusedControl, equals: "keys")
                     .reportChip("keys")
             } else {
+                // `.vctl` Picture in Picture: opens the controller's native video surface, which carries AVKit's PiP.
+                control("pip", tr("Picture in Picture", "Picture in Picture"), .nativeControls)
+                    .accessibilityIdentifier("lecture-pip")
                 control("arrow.up.left.and.arrow.down.right", tr("Schermo intero (F)", "Full screen (F)"), .shortcut(.toggleFullScreen))
                     .accessibilityIdentifier("lecture-fullscreen")
             }

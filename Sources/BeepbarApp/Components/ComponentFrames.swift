@@ -220,21 +220,30 @@ struct ComponentVideoMenu: View {
     }
 }
 
-/// .nxt: a fullscreen player's next-lesson suggestion, with no playback ownership.
+/// .nxt: a fullscreen player's next-lesson suggestion, with no playback ownership. Mockup layout:
+/// 44 pt course thumbnail (radius 8), then «Prossima» (11, 66 % white), the title (12 bold) and the
+/// length (11), on the dark glass of the bar. The real course artwork is not available here, so the
+/// thumbnail is the course's own tinted gradient.
 struct ComponentNextCard: View {
     let title: String
     let subtitle: String
+    var detail: String? = nil
+    var hueIndex = 1
     var action: () -> Void = {}
     var body: some View {
         Button(action: action) {
-            HStack(spacing: ComponentMetrics.nextCard.gap) {
-                Image(systemName: "play.fill").frame(width: 22, height: 22)
+            HStack(alignment: .top, spacing: ComponentMetrics.nextCard.gap) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LinearGradient(colors: [CoursePalette.hues[hueIndex].dark.color.opacity(0.9), CoursePalette.hues[hueIndex].dark.color.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5))
+                    .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66))
-                    Text(title).font(.system(size: 13)).lineLimit(2)
+                    Text(title).font(.system(size: 12, weight: .bold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66)) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.foregroundStyle(.white).padding(ComponentMetrics.nextCard.padding).frame(width: ComponentMetrics.nextCard.width)
-                .background(LinearGradient(colors: [ComponentTokens.nextCardTop.color, ComponentTokens.nextCardBottom.color], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: ComponentMetrics.nextCard.radius))
+                .videoBarGlass(ComponentMetrics.nextCard.radius, highlight: 0.2)
         }.buttonStyle(ComponentPressStyle()).componentFocus(14)
     }
 }

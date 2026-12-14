@@ -353,7 +353,31 @@ private struct ComponentGlass: ViewModifier {
     }
 }
 
+/// `.vctl` / `.nxt` (7 Dec): a DARK glass bar that stays dark over light slides, which the system glass
+/// (light over light content) cannot do: blurred backdrop, the CSS vertical gradient
+/// rgba(60,60,72,.55) -> rgba(24,24,32,.5), a 1 pt top highlight (`inset 0 1px rgba(255,255,255,.22)`)
+/// and a .5 pt black outline.
+private struct VideoBarGlass: ViewModifier {
+    let radius: CGFloat
+    var highlight = 0.22
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background(shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark))
+            .background(shape.fill(LinearGradient(colors: [RGBA(60, 60, 72, 0.55).color, RGBA(24, 24, 32, 0.5).color], startPoint: .top, endPoint: .bottom)))
+            .overlay(shape.strokeBorder(.white.opacity(highlight), lineWidth: 1)
+                .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: .clear, location: 0.35)], startPoint: .top, endPoint: .bottom)))
+            .overlay(shape.strokeBorder(.black.opacity(0.4), lineWidth: 0.5))
+            .clipShape(shape)
+    }
+}
+
 extension View {
+    /// The player's dark glass (`.vctl`, `.nxt`).
+    func videoBarGlass(_ radius: CGFloat, highlight: Double = 0.22) -> some View {
+        modifier(VideoBarGlass(radius: radius, highlight: highlight))
+    }
+
     func componentGlass(_ radius: CGFloat, menu: Bool = false, tint: ColorToken? = nil) -> some View {
         modifier(ComponentGlass(radius: radius, menu: menu, tintOverride: tint))
     }

@@ -475,6 +475,21 @@ nonisolated enum ProtoGlyph {
                     .init(d: "M6 9.5h.01M9.5 9.5h.01M13 9.5h.01M16.5 9.5h.01M6 12.5h.01M18 12.5h.01M9.5 12.5h5M8 15.5h8", width: 2)]
         case "magnifyingglass": return stroke("M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0z", "m15 15 5 5")
         case "globe": return stroke("M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z", "M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5z")
+        // Player chrome (`.vctl`): the same SVGs as the prototype; the skip glyphs' «10» is drawn as paths
+        // (the mockup sets it as 7 pt bold text, which a path layer cannot carry).
+        case "pause.fill":
+            return [.init(d: "M7.5 5h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", filled: true),
+                    .init(d: "M14.5 5h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", filled: true)]
+        case "gobackward.10":
+            return stroke("M5.5 9.5A7.5 7.5 0 1 1 4.5 13", "M5.5 4.5v5h5") + [.init(d: "m10.4 11.9 1.3-.8v4.9", width: 1.2), .init(d: "M14.7 11a1.2 1.2 0 0 1 1.2 1.2v2.6a1.2 1.2 0 0 1-2.4 0v-2.6a1.2 1.2 0 0 1 1.2-1.2z", width: 1.2)]
+        case "goforward.10":
+            return stroke("M18.5 9.5A7.5 7.5 0 1 0 19.5 13", "M18.5 4.5v5h-5") + [.init(d: "m9.8 11.9 1.3-.8v4.9", width: 1.2), .init(d: "M14.1 11a1.2 1.2 0 0 1 1.2 1.2v2.6a1.2 1.2 0 0 1-2.4 0v-2.6a1.2 1.2 0 0 1 1.2-1.2z", width: 1.2)]
+        case "waveform": return stroke("M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4", width: 2)
+        case "arrow.up.left.and.arrow.down.right": return stroke("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")
+        case "plus.magnifyingglass": return stroke("M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0z", "m15 15 5 5", "M8 10.5h5M10.5 8v5")
+        case "pip":
+            return stroke("M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z")
+                + [.init(d: "M13 12h4a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V13a1 1 0 0 1 1-1z", filled: true)]
         case "link": return stroke("M10 14a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1 1", "M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1-1")
         default: return nil
         }

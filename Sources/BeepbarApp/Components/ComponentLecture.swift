@@ -77,50 +77,63 @@ struct ComponentFullscreenPlayerBar<Content: View>: View {
             .padding(.horizontal, LectureMetrics.gap).frame(height: LectureMetrics.fullscreenHeight)
             .frame(maxWidth: LectureMetrics.fullscreenWidth)
             .environment(\.componentVideoControls, true).environment(\.colorScheme, .dark)
-            .componentGlass(LectureMetrics.fullscreenRadius, tint: ComponentTokens.videoBar)
+            .videoBarGlass(LectureMetrics.fullscreenRadius)
     }
 }
 
 #if DEBUG
 /// Synthetic slide from the prototype, for fidelity screenshots only. Production always
 /// supplies the current video; these equations are never presented as a real recording.
+/// `compact` is `.video .slide` (inline player: padding 5% 8% 76px, gap 10, h3 22, eq 18, art 38%,
+/// caption 12); otherwise the bare `.slide` used by `.pfull` and Quick Look (padding 7% 9%, gap 16,
+/// h3 26, eq 22, art 44%, caption 13). Percent paddings are relative to the slide WIDTH, as in CSS.
 struct ComponentLectureSampleSlide: View {
+    var compact = false
     var body: some View {
         GeometryReader { proxy in
-            VStack(alignment: .leading, spacing: 16) {
+            let w = proxy.size.width
+            let side = w * (compact ? 0.08 : 0.09)
+            let contentWidth = max(0, w - 2 * side)
+            let artWidth = contentWidth * (compact ? 0.38 : 0.44)
+            let hue = CoursePalette.hues[LectureSample.boardHue].light.color
+            VStack(alignment: .leading, spacing: compact ? 10 : 16) {
                 Text(tr("NAML · Lezione 15", "NAML · Lesson 15"))
                     .font(.system(size: 11, weight: .bold)).tracking(0.88)
-                    .foregroundStyle(CoursePalette.hues[LectureSample.boardHue].light.color)
-                Text("Gradient descent and momentum").font(.system(size: 26, weight: .bold)).tracking(-0.26)
-                    .minimumScaleFactor(0.6).lineLimit(1)
-                Spacer(minLength: 0)
+                    .foregroundStyle(hue)
+                Text("Gradient descent and momentum").font(.system(size: compact ? 22 : 26, weight: .bold)).tracking(compact ? -0.22 : -0.26)
                 HStack(spacing: 20) {
                     Canvas { context, size in
-                        let scale = CGAffineTransform(scaleX: size.width / 220, y: size.height / 120)
-                        for rect in [CGRect(x: 86, y: 30, width: 126, height: 64), CGRect(x: 102, y: 42, width: 94, height: 40), CGRect(x: 119, y: 52, width: 60, height: 20)] {
-                            context.stroke(Path(ellipseIn: rect).applying(scale), with: .color(RGBA(hex: 0xc3c3cf).color), lineWidth: 1)
+                        let k = size.width / 220
+                        let scale = CGAffineTransform(scaleX: k, y: k)
+                        let rotate = CGAffineTransform(translationX: 150, y: 80).rotated(by: -18 * .pi / 180).translatedBy(x: -150, y: -80)
+                        for (rx, ry) in [(66.0, 26.0), (46.0, 17.0), (26.0, 9.0)] {
+                            let ellipse = Path(ellipseIn: CGRect(x: 150 - rx, y: 80 - ry, width: 2 * rx, height: 2 * ry))
+                            context.stroke(ellipse.applying(rotate).applying(scale), with: .color(RGBA(hex: 0xc9c9d6).color), lineWidth: 1 * k)
                         }
-                        var zigzag = Path()
-                        zigzag.move(to: CGPoint(x: 20, y: 16))
-                        for point in [CGPoint(x: 48, y: 110), CGPoint(x: 66, y: 27), CGPoint(x: 91, y: 98), CGPoint(x: 105, y: 40), CGPoint(x: 124, y: 89)] { zigzag.addLine(to: point) }
-                        context.stroke(zigzag.applying(scale), with: .color(RGBA(hex: 0xb9b9c5).color), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-                        var path = Path()
-                        path.move(to: CGPoint(x: 20, y: 16)); path.addLine(to: CGPoint(x: 52, y: 90)); path.addLine(to: CGPoint(x: 150, y: 70))
-                        context.stroke(path.applying(scale), with: .color(CoursePalette.hues[LectureSample.boardHue].light.color), lineWidth: 2.4)
-                    }.frame(width: proxy.size.width * 0.36, height: proxy.size.height * 0.3)
+                        func line(_ points: [(CGFloat, CGFloat)]) -> Path {
+                            var path = Path()
+                            path.move(to: CGPoint(x: points[0].0, y: points[0].1))
+                            for point in points.dropFirst() { path.addLine(to: CGPoint(x: point.0, y: point.1)) }
+                            return path.applying(scale)
+                        }
+                        context.stroke(line([(30, 40), (58, 118), (74, 52), (98, 104), (112, 66), (128, 92), (140, 76), (150, 80)]),
+                                       with: .color(RGBA(hex: 0xb9b9c6).color), style: StrokeStyle(lineWidth: 1.6 * k, dash: [3 * k, 3 * k]))
+                        context.stroke(line([(30, 40), (62, 96), (96, 86), (124, 82), (142, 80), (150, 80)]),
+                                       with: .color(hue), style: StrokeStyle(lineWidth: 2.4 * k, lineCap: .round, lineJoin: .round))
+                        context.fill(Path(ellipseIn: CGRect(x: (150 - 3.5) * k, y: (80 - 3.5) * k, width: 7 * k, height: 7 * k)), with: .color(hue))
+                    }.frame(width: artWidth, height: artWidth * 150 / 220)
                     Text(tr("Con il momentum le oscillazioni lungo le direzioni ripide si smorzano e la discesa accelera lungo la valle.",
                             "With momentum, oscillations along steep directions are damped and descent accelerates along the valley."))
-                        .font(.system(size: 13)).foregroundStyle(RGBA(hex: 0x4a4a55).color)
-                        .frame(maxWidth: proxy.size.width * 0.46, alignment: .leading)
+                        .font(.system(size: compact ? 12 : 13)).foregroundStyle(RGBA(hex: 0x4a4a55).color)
+                        .frame(maxWidth: contentWidth * 0.46, alignment: .leading)
                 }
-                Spacer(minLength: 0)
-                Text("xₖ₊₁ = xₖ − η ∇f(xₖ) + β (xₖ − xₖ₋₁)").font(.custom("Times New Roman", size: 18).italic())
+                Text("xₖ₊₁ = xₖ − η ∇f(xₖ) + β (xₖ − xₖ₋₁)").font(.custom("Times New Roman", size: compact ? 18 : 22).italic())
             }
-            .padding(.horizontal, proxy.size.width * 0.09).padding(.top, proxy.size.height * 0.07)
-            .padding(.bottom, proxy.size.height * 0.22)
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .padding(.horizontal, side).padding(.top, w * (compact ? 0.05 : 0.07))
+            .padding(.bottom, compact ? 76 : w * 0.07)
+            .frame(width: w, height: proxy.size.height, alignment: .leading)
             .foregroundStyle(RGBA(hex: 0x1d1d24).color)
-            .background(LinearGradient(colors: [RGBA(hex: 0xfbfbfd).color, RGBA(hex: 0xeef0f6).color], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .background(LinearGradient(colors: [RGBA(hex: 0xfbfbfd).color, RGBA(hex: 0xeef0f6).color], startPoint: UnitPoint(x: 0.28, y: 0), endPoint: UnitPoint(x: 0.72, y: 1)))
         }
         .accessibilityLabel(tr("Slide dimostrativa: Gradient descent and momentum", "Sample slide: Gradient descent and momentum"))
     }

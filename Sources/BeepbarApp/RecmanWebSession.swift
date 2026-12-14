@@ -1158,6 +1158,8 @@ extension RecmanBrowsing {
             trace("loaded \(Self.redacted(url))")
             return
         }
+        // Before the probe: the page has loaded, so the stall timer must not restart it.
+        feed(.loadArrived(id: id), to: entry)
         let operation = operationID
         Task { [weak self] in
             guard let self else { return }

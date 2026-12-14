@@ -35,6 +35,8 @@ public struct RecmanEntryNavigator: Sendable {
     public enum Event: Sendable, Equatable {
         /// A main-frame load started, or was redirected: it is now load `id`.
         case loadStarted(id: Int)
+        /// Load `id` finished in the web view; the page probe has yet to answer.
+        case loadArrived(id: Int)
         /// Load `id` finished on `url`, and the page probe found `facts`.
         case loadFinished(id: Int, url: URL?, facts: PolimiPageFacts)
         /// Load `id` failed (not a cancellation: those are a new load taking over).
@@ -100,7 +102,7 @@ public struct RecmanEntryNavigator: Sendable {
         return [.scheduleStall(generation: stallGeneration, delay: Self.stallPatience)]
     }
 
-    /// The load reached a verdict page: nothing is hanging, so the stall timer is moot.
+    /// The load finished: nothing is hanging, so the stall timer is moot.
     private mutating func disarmStall() {
         stallGeneration += 1
     }
@@ -116,6 +118,11 @@ public struct RecmanEntryNavigator: Sendable {
             currentLoad = id
             ifStill = nil
             return armStall()
+        case .loadArrived(let id):
+            // The page is there, so nothing hangs: a slow probe must not restart it.
+            guard id == currentLoad else { return [] }
+            disarmStall()
+            return []
         case .loadFinished(let id, let url, let facts):
             guard id == currentLoad else { return [] }
             disarmStall()

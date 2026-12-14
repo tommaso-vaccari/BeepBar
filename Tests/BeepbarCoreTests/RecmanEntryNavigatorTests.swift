@@ -77,6 +77,21 @@ struct RecmanEntryNavigatorTests {
         #expect(navigator.handle(.stallElapsed(generation: armed)).isEmpty)
     }
 
+    /// The web view's "finished" comes before the page probe answers: a slow probe must not
+    /// restart a page that already loaded. An older load finishing changes nothing.
+    @Test func anArrivedLoadIsNotRestartedWhileItsProbeRuns() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        _ = navigator.begin()
+        let armed = Self.stallGeneration(navigator.handle(.loadStarted(id: 1)))!
+        #expect(navigator.handle(.loadArrived(id: 0)).isEmpty)
+        #expect(navigator.handle(.stallElapsed(generation: armed)).first == .restartLoad(attempt: 1))
+
+        let rearmed = Self.stallGeneration(navigator.handle(.loadStarted(id: 2)))!
+        #expect(navigator.handle(.loadArrived(id: 2)).isEmpty)
+        #expect(navigator.handle(.stallElapsed(generation: rearmed)).isEmpty)
+        #expect(navigator.handle(.loadFinished(id: 2, url: Self.archive, facts: Self.archiveForm)) == [.finish(.archive)])
+    }
+
     @Test func restartsAreCappedAndTheDeadlineStillEndsTheEntry() {
         var navigator = RecmanEntryNavigator(mode: .background)
         var generation = Self.stallGeneration(navigator.begin())!

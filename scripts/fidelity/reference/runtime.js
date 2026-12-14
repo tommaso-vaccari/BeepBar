@@ -3,6 +3,7 @@
 (() => {
   'use strict';
   const raf = window.requestAnimationFrame.bind(window);
+  const realTimeout = window.setTimeout.bind(window); // captured before the virtual clock replaces it
   const errors = [];
   window.addEventListener('error', e => errors.push(e.message));
   window.addEventListener('unhandledrejection', e => errors.push(String(e.reason)));
@@ -92,7 +93,10 @@
     void document.body.offsetHeight;
     for (const a of document.getAnimations()) {
       if (known.has(a)) continue;
-      known.add(a); a.pause(); a.currentTime = 0;
+      known.add(a);
+      // Scroll-driven animations (pscr) have no document-time clock: leave them alone.
+      if (!a.effect || (a.timeline && a.timeline.constructor.name !== 'DocumentTimeline')) continue;
+      a.pause(); a.currentTime = 0;
       if (recording) {
         const timing = a.effect.getTiming(), frames = a.effect.getKeyframes();
         tracks.push({a, start: now, target: selector(a.effect.target), pseudoElement: a.effect.pseudoElement || null,
@@ -118,20 +122,28 @@
       const source = document.querySelector('[data-dc-script]');
       const defaults = Object.fromEntries(Object.entries(JSON.parse(source.dataset.props || '{}')).filter(([k]) => k !== '$preview').map(([k,v]) => [k, v.default]));
       const Component = new Function(source.textContent + '\nreturn Component;')();
-      instance = new Component(Object.assign(defaults, props)); this.component = instance; render();
+      instance = new Component(Object.assign(defaults, props)); this.component = instance;
+      try { render(); } catch (e) { errors.push('render: ' + e.message + ' @ ' + String(e.stack).split('\n').slice(0, 4).join(' | ')); }
     },
     async settle() {
+      try { await this.settleInner(); } catch (e) { throw new Error(String(e && e.stack || e)); }
+    },
+    async settleInner() {
       if (!instance || !rendered.length) throw new Error('Prototype failed to mount: ' + errors.join('; '));
       await document.fonts.ready;
       await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
-      await new Promise(resolve => raf(() => raf(resolve)));
+      // rAF stops firing when the display is asleep/locked or the window is occluded: never wait for it
+      // without a real-time fallback (this stalled whole runs). Layout is flushed explicitly instead.
+      await new Promise(resolve => { realTimeout(resolve, 400); raf(() => raf(resolve)); });
+      void document.body.offsetHeight;
       if (errors.length) throw new Error(errors.join('; '));
       if (document.querySelector('x-dc').textContent.includes('{{')) throw new Error('Unresolved template bindings');
     },
     freeze() {
       // Infinite decorative animations have no end: capture the end of one cycle.
-      for (const a of document.getAnimations()) { a.pause(); const t = a.effect.getComputedTiming();
-        a.currentTime = Number.isFinite(t.endTime) ? t.endTime : Number(a.effect.getTiming().duration) || 0; }
+      for (const a of document.getAnimations()) { if (!a.effect || (window.ScrollTimeline && a.timeline instanceof ScrollTimeline) || (a.timeline && a.timeline.constructor.name !== 'DocumentTimeline')) continue; a.pause(); const t = a.effect.getComputedTiming();
+        const end = Number.isFinite(t.endTime) ? t.endTime : Number(a.effect.getTiming().duration) || 0;
+        try { a.currentTime = end; } catch (e) { throw new Error('freeze ' + (a.animationName || a.transitionProperty) + ' end=' + end + ' ' + e.message); } }
     },
     begin(js) {
       // Settle baseline callbacks before starting the interaction, then reset time.

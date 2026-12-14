@@ -182,33 +182,41 @@ sidebar selection, row hover, page cascades, Watchlist done/removal, In aula,
 menu panel/rows, icon fill/pop, onboarding, skeleton pulse and rolling digits.
 The source's loading treatment is a pulse, not a moving shimmer.
 
-## Current export and verification limits
+## Current export and verification status
 
-The current canvas contains 167 boards. Source/state definitions are available
-for 82 (66 catalog entries plus 16 newer mappings). The other 85 include the
-Windows boards, archival screens and icon studies whose HTML was not exported.
-A full run intentionally reports those as failures. Restore their authoritative
-sources before claiming complete-canvas fidelity.
+Verified on a real macOS desktop session (run outside any sandbox). The canvas
+has 167 boards. All 82 macOS app and menu-panel boards render from
+`Prototipo.dc.html` plus a state (props from `boards.json` and
+`reference/states.json`). The other 85 have no exported source: the Windows
+boards (`Win*`), `AIMap`, `Account`, `Activity`, `AppIcon`, `AppIconOptions`,
+`Courses`, `Main`, `MenuBar`, `Settings`. They fail explicitly. The repository
+has no `.webp` for them either (`boards/` only holds the 63 macOS boards, all
+of which render from the prototype, so no static fallback is needed; the
+renderer still converts a board's `boards/<Board>.webp` to PNG, flagged
+`"source": "static-webp"` in the manifest, if a board lacks a prototype state
+but has a webp). `AIMap.png` exists only outside the repository.
 
-Five `app.css` course covers use `/_blob/<id>` URLs whose assets are absent.
-The report warns about this. Restore the original assets and replace those
-URLs with export-relative local paths before claiming exact artwork fidelity.
+Known differences from the WebPs, which are older: the prototype wins. The
+Organize sheet shows page content through its glass because WKWebView snapshots
+do not apply `backdrop-filter` blur (cancelling the animation or removing its
+clip-path does not change this); compare sheets with that in mind.
 
-The development verification compiled the Swift tool and attempted all 167
-boards and all 26 motions. This environment denied WebKit sandbox extensions
-and terminated every content process: **0 boards and 0 motions rendered**.
-No PNG inspection or live Web Animations timing extraction was possible.
-Separate JavaScriptCore checks evaluated all 82 active component templates
-(92,967 nodes) and all 26 trigger actions/target selections without errors;
-those checks do not verify WebKit layout, transitions, snapshots or crops.
-Run the commands above in an unrestricted macOS desktop session and visually
-check Home, HomeDark, a panel, a sheet, and representative motion frames before
-using this evidence to approve app fidelity.
+Five `app.css` course covers use `/_blob/<id>` URLs whose assets are absent, so
+course cover artwork renders as a flat colour tile. The report warns about this.
 
-The app build was also attempted. The initial compiler cache path was denied;
-a retry with writable temporary caches reached dependency resolution but could
-not fetch Sparkle. No app binary was launched. GitHub issue lookup was unavailable
-because the GitHub API could not be reached.
+### Why the first attempt hung
+
+WebKit only delivers `requestAnimationFrame` to a window that is on screen. The
+renderer parked its window at (-20000, -20000), so `fidelity.settle()` awaited a
+frame that never came (the 30 s per-call timeout then fired for every board; a
+piped run printed nothing because stdout was block-buffered). Fixes: the window
+sits at (0, 0) ordered to the back; `settle()` falls back to a real timer
+instead of trusting rAF (also needed when the display sleeps); progress lines
+(`[n/N] name`) are printed unbuffered; every JavaScript call reports which step
+failed. Scroll-driven animations (`pscr`, `animation-timeline: scroll()`) are
+skipped when freezing, since their time cannot be set (this broke MenuPanel7).
+Crops are whole CSS pixels. Use `--scale 2` (default); `--scale 1` can fail the
+snapshot-size check on odd-height crops.
 
 ## Source timing inventory (not live extraction)
 

@@ -28,8 +28,8 @@ func writeJSON(_ value: Any, _ url: URL) throws {
         window.contentView = web
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         // WebKit needs a window for accelerated compositing, but no app state is used.
-        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        window.orderFront(nil)
+        window.setFrameOrigin(NSPoint(x: 0, y: 0))
+        window.orderBack(nil)
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { self.navigation?(.success(())); self.navigation = nil }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail(error) }
@@ -58,9 +58,12 @@ func writeJSON(_ value: Any, _ url: URL) throws {
         }
     }
     func js(_ body: String, arguments: [String: Any] = [:]) async throws -> Any? {
-        try await bounded("JavaScript/layout") { completion in
-            web.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page) { result in completion(result) } // callback runs on the main actor
-        }
+        do {
+            return try await bounded("JavaScript/layout (\(body.prefix(40)))") { completion in
+                web.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page) { result in completion(result) } // callback runs on the main actor
+            }
+        } catch let error as HarnessError { throw error }
+        catch { throw HarnessError("JavaScript `\(body.prefix(60))` failed: \((error as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? error)") }
     }
     func snapshot(to url: URL, scale: Int, rect: CGRect? = nil) async throws {
         let cfg = WKSnapshotConfiguration()
@@ -142,7 +145,8 @@ func writeJSON(_ value: Any, _ url: URL) throws {
     let requested = motionMode ? motionSelection : selection
     for missing in (requested ?? []).subtracting(Set(names)).sorted() { failures.append(["name": missing, "error": "Unknown selection"] ) }
     var engineUnavailable = false
-    for name in names {
+    for (index, name) in names.enumerated() {
+        print("[\(index + 1)/\(names.count)] \(name)"); fflush(stdout)
         do {
             guard name.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else {
                 throw HarnessError("Unsafe output name \(name)")
@@ -190,10 +194,9 @@ func writeJSON(_ value: Any, _ url: URL) throws {
                     let pad = motion["padding"] as? Double ?? 20
                     let proposed = CGRect(x: r["x"]! - pad, y: r["y"]! - pad, width: r["width"]! + 2 * pad, height: r["height"]! + 2 * pad).intersection(renderer.web.bounds)
                     guard !proposed.isNull, !proposed.isEmpty else { throw HarnessError("Crop does not intersect the board") }
-                    let factor = Double(scale)
-                    let x = floor(proposed.minX * factor) / factor, y = floor(proposed.minY * factor) / factor
-                    crop = CGRect(x: x, y: y, width: ceil(proposed.maxX * factor) / factor - x,
-                                  height: ceil(proposed.maxY * factor) / factor - y)
+                    // Whole CSS pixels: fractional crops make WebKit round the snapshot size differently from us.
+                    let x = floor(proposed.minX), y = floor(proposed.minY)
+                    crop = CGRect(x: x, y: y, width: ceil(proposed.maxX) - x, height: ceil(proposed.maxY) - y)
                 }
                 let duration = motion["duration"] as! Double
                 guard duration > 0 && duration <= 30000 else { throw HarnessError("Motion duration must be in (0, 30000] ms") }
@@ -217,6 +220,18 @@ func writeJSON(_ value: Any, _ url: URL) throws {
         } catch {
             let message = String(describing: error)
             if message == "WebKit content process terminated" { engineUnavailable = true }
+            // No exported source for this board: fall back to the static capture, converted to PNG so the
+            // compare side has a single path. Flagged with "source": "static-webp" in the manifest.
+            if !motionMode, message.hasPrefix("Source/state absent"),
+               let image = NSImage(contentsOf: design.appendingPathComponent("boards/\(name).webp")),
+               let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+               let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]),
+               let b = boards[name + ".dc.html"] {
+                try? png.write(to: destination.appendingPathComponent(name + ".png"), options: .atomic)
+                manifest.append(["board": name, "title": b["title"] ?? name, "width": b["w"] as? Int ?? 0, "height": b["h"] as? Int ?? 0,
+                                 "scale": cg.width / max(1, b["w"] as? Int ?? 1), "dark": name.hasSuffix("Dark"), "source": "static-webp"])
+                completed.append(name); print("FALLBACK \(name): static webp converted to PNG"); continue
+            }
             failures.append(["name": name, "error": message]); print("FAIL \(name): \(error)")
         }
     }
@@ -231,6 +246,7 @@ func writeJSON(_ value: Any, _ url: URL) throws {
 
 @main struct Main {
     @MainActor static func main() {
+        setvbuf(stdout, nil, _IOLBF, 0)
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         Task { @MainActor in

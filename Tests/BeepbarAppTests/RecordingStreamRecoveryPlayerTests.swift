@@ -265,6 +265,9 @@ struct RecordingStreamRecoveryPlayerTests {
             await Self.settle()
             rig.controller.fail(generation: rig.controller.generation, error: URLError(.networkConnectionLost))
         }
+        // The pause is reported by the player's own observers: wait for the player to say it has
+        // paused before draining, or «never .paused» could be checked before the report.
+        try await Self.waitUntil { rig.player.timeControlStatus == .paused }
         await Self.settle()
         #expect(!reasons.contains(.paused), "the player's own pause looked like the student's: \(reasons)")
         #expect(rig.recorder.failures.count == 1)

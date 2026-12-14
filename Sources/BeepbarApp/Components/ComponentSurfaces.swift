@@ -377,8 +377,12 @@ private struct VideoBarGlass: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background(shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark))
+            // CSS order: the backdrop is blurred first, then the gradient is painted OVER it (the gradient
+            // must be the nearer background, or the material darkens it and the bar reads too dark).
             .background(shape.fill(LinearGradient(colors: [RGBA(60, 60, 72, 0.55).color, RGBA(24, 24, 32, 0.5).color], startPoint: .top, endPoint: .bottom)))
+            // No system material under the gradient: a dark `.ultraThinMaterial` darkens whatever is behind it
+            // (measured: over a white slide the bar came out ~115/255 against the prototype's ~153, which is
+            // just rgba(60,60,72,.55) over the slide). The prototype's backdrop-filter only blurs, it adds no tint.
             .overlay(shape.strokeBorder(.white.opacity(highlight), lineWidth: 1)
                 .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: .clear, location: 0.35)], startPoint: .top, endPoint: .bottom)))
             .overlay(shape.strokeBorder(.black.opacity(0.4), lineWidth: 0.5))

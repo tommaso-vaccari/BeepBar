@@ -844,7 +844,8 @@ struct RecordingPlayerMVPTests {
         controller.play(media, title: "Terza", cookies: [], startAt: nil, recordingID: "rec-3", metadata: nil)
         #expect(player.counts.withLock { $0.removed } == removed + 1)
         #expect(player.active == 1, "re-added within `play`, not left to a status report that may never come")
-        try await Self.waitUntil { player.timeControlStatus == .playing && player.active == 1 }
+        // Ready too: only a lecture that was playing leaves a `.failed` checkpoint.
+        try await Self.waitUntil { controller.isCurrentItemReady && player.timeControlStatus == .playing && player.active == 1 }
         await Self.settle()
         #expect(player.active == 1)
 

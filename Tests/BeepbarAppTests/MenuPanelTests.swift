@@ -264,7 +264,7 @@ struct MenuPanelTests {
         let card = MenuPanelModel.card(course(), inputs: inputs(.norec))
         #expect(card.meta == "3 file nuovi")
         #expect(card.action == .files("Mostra i 3 file nuovi"))
-        #expect(card.progress == .fileLine("Ultimo: Lecture 9.pdf"))
+        #expect(card.progress == nil && card.status == nil, "the compact row has no progress line without lessons; the latest file is the hero's, not the row's")
         #expect(card.mark == nil)
         // The NoRec board: the list says the count in the «3 file» chip with no corner badge on
         // the tile; the grid moves it to the corner (#347). Mutation: set both in either layout.

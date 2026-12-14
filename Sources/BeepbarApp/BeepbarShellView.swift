@@ -74,8 +74,16 @@ struct BeepbarShellView: View {
             .onGeometryChange(for: Bool.self) { CourseScreen.usesCompactLayout(windowWidth: $0.size.width) } action: {
                 compactCourseLayout = $0
             }
-            // No title-bar sidebar button: the 7 Dec board has none next to the lights. ⌃⌘S and the
-            // Vista menu's command (`perform(.toggleSidebar)`) still show and hide the sidebar.
+            // The sidebar button next to the traffic lights, over both columns, so it stays where
+            // it is when the sidebar hides (⌃⌘S and the Vista menu do the same). Not in the 7 Dec
+            // board; kept by the owner's decision (14 Dec).
+            .overlay(alignment: .topLeading) {
+                ToolbarButton(systemImage: "sidebar.left", accessibilityLabel: tr("Mostra/Nascondi barra laterale (⌃⌘S)", "Show/Hide Sidebar (⌃⌘S)"),
+                              isOn: false) { perform(.toggleSidebar) }
+                    .padding(.leading, ShellTitleBarMetrics.sidebarButtonLeading)
+                    .padding(.top, ShellTitleBarMetrics.lightsCentreY - ShellTitleBarMetrics.sidebarButtonSize / 2)
+                    .ignoresSafeArea()
+            }
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
                 ShellWindowBackground(reportingSizeTo: windowSize)
@@ -481,9 +489,24 @@ struct BeepbarShellView: View {
             }
             // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
             if case .lecture(let route) = shownPage {
-                // The 7 Dec mockup's lecture toolbar holds only the globe and link caps. Previous/next
-                // lesson (⌥⌘←/→) and the «Prossime lezioni» toggle (⌥⌘L) stay available as menu
-                // commands and shortcuts, without toolbar buttons.
+                // Previous / next lesson of the course (same action as the Lesson menu's, ⌥⌘→ for next).
+                // Not in the 7 Dec board; kept by the owner's decision (14 Dec), like the toggle below.
+                let model = recordings.lectureModel(for: route)
+                ShellCap {
+                    ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Lezione precedente", "Previous lesson"), iconSize: 11, iconWeight: .semibold) {
+                        if let previous = model.previous, route.owner == recordings.manualLessonOwner { openLecture(previous, route.courseID) }
+                    }.disabled(model.previous == nil)
+                    ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Lezione successiva", "Next lesson"), iconSize: 11, iconWeight: .semibold) {
+                        if let next = model.next, route.owner == recordings.manualLessonOwner { openLecture(next, route.courseID) }
+                    }.disabled(model.next == nil)
+                }
+                // Show or hide the «Prossime lezioni» card (⌥⌘L); the video takes the full width when hidden.
+                ShellCap {
+                    ToolbarButton(systemImage: "sidebar.right",
+                                  accessibilityLabel: lectureLayout.nextLessonsHidden
+                                      ? tr("Mostra prossime lezioni (⌥⌘L)", "Show next lessons (⌥⌘L)")
+                                      : tr("Nascondi prossime lezioni (⌥⌘L)", "Hide next lessons (⌥⌘L)")) { lectureLayout.toggle() }
+                }
                 ShellCap {
                     let loading = recordings.openingAction(for: route.recording)
                     let copied = recordings.copiedRecordingIdentity == RecordingsStudyState.identity(route.recording)

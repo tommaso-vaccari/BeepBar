@@ -696,6 +696,8 @@ struct RecordingPlayerMVPTests {
         #expect(controller.player?.rate != 0)
         try await park(controller, at: 10)
         controller.itemBecameReady(generation: controller.generation)
+        // A repeated resume would set its target at once, before the seek lands.
+        #expect(controller.pendingSeekTarget == nil)
         await Self.settle()
         #expect(abs(time(controller) - 10) <= 0.5)
         controller.close()
@@ -1056,6 +1058,7 @@ struct RecordingPlayerMVPTests {
         let media = try await TestMedia.shared.url()
         controller.play(media, title: "Altra", cookies: [], startAt: nil, recordingID: "Altra", metadata: nil)
         #expect(controller.window != nil && controller.window !== closing)
+        try await Self.waitUntil { !closed.isEmpty }
         await Self.settle()
         let reports = recorder.checkpoints.dropFirst(before)
         #expect(reports.map(\.id) == ["Lezione"])
@@ -1078,6 +1081,7 @@ struct RecordingPlayerMVPTests {
         let before = recorder.checkpoints.count
         controller.window?.close()
         controller.close()
+        try await Self.waitUntil { !closed.isEmpty }
         await Self.settle()
         #expect(recorder.checkpoints.count == before + 1)
         #expect(recorder.checkpoints.last?.reason == .closed)

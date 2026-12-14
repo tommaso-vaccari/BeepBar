@@ -181,6 +181,7 @@ struct RecordingPlayerControllerTests {
             controller.window?.close()
         }
         // The close finishes one main-actor turn after `windowWillClose` (#241).
+        try await Self.waitUntil { !controller.isOpen }
         await Self.settle()
         #expect(controller.isOpen == false)
         #expect(controller.player == nil)
@@ -199,7 +200,10 @@ struct RecordingPlayerControllerTests {
         #expect(player.rate != 0)
         if byUser { controller.window?.close() } else { controller.close() }
         // A user close stops playback on the hop that follows `windowWillClose` (#241).
-        if byUser { await Self.settle() }
+        if byUser {
+            try await Self.waitUntil { player.currentItem == nil }
+            await Self.settle()
+        }
         #expect(player.rate == 0)
         #expect(player.currentItem == nil)
     }
@@ -264,6 +268,8 @@ struct RecordingPlayerControllerTests {
         #expect(Self.player(of: controller.playerView) === controller.player)
         // The previous window's deferred release must not take the new one with it.
         let second = controller.window
+        // The release has run once the old window has lost its content.
+        try await Self.waitUntil { first?.contentView is NSHostingView<LecturePlayerWindowContent> == false }
         await Self.settle()
         #expect(controller.window != nil && controller.window === second)
         #expect(controller.playerView != nil && controller.window?.contentView is NSHostingView<LecturePlayerWindowContent>)
@@ -304,7 +310,10 @@ struct RecordingPlayerControllerTests {
         controller.play(media, title: "Due", cookies: [])
         #expect(policy.changes == [.regular])
         if byUser { controller.window?.close() } else { controller.close() }
-        if byUser { await Self.settle() }
+        if byUser {
+            try await Self.waitUntil { policy.policy == .accessory }
+            await Self.settle()
+        }
         #expect(policy.policy == .accessory)
         #expect(policy.changes == [.regular, .accessory])
         controller.close()

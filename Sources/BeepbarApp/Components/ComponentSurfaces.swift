@@ -395,7 +395,9 @@ extension ComponentMenuButton where Label == AnyView {
                      items: @escaping () -> [ComponentMenu.Item]) -> ComponentMenuButton<AnyView> {
         ComponentMenuButton<AnyView>(accessibilityLabel: label, items: items, label: {
             AnyView(ZStack {
-                if busy { ComponentSpinner() } else { Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)) }
+                if busy { ComponentSpinner() }
+                else if let layers = ProtoGlyph.layers(for: systemImage) { PanelSVGGlyph(layers, size: 16) }
+                else { Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)) }
             }.frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .contentShape(Rectangle())
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color))

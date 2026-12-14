@@ -609,7 +609,18 @@ struct CourseMaterialsContent: View {
         return format.string(from: date)
     }
     private static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        // Megabytes and above always show one decimal («4,0 MB»), as the board does; ByteCountFormatter
+        // drops it for whole numbers. Smaller sizes keep the system's wording.
+        guard bytes >= 1_000_000 else { return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        let units = ["MB", "GB", "TB"]
+        var value = Double(bytes) / 1_000_000
+        var unit = 0
+        while value >= 1000, unit < units.count - 1 { value /= 1000; unit += 1 }
+        let number = NumberFormatter()
+        number.locale = AppLanguage.current.locale
+        number.minimumFractionDigits = 1
+        number.maximumFractionDigits = 1
+        return "\(number.string(from: NSNumber(value: value)) ?? "") \(units[unit])"
     }
 }
 

@@ -73,6 +73,9 @@ struct ComponentVideoChip: View {
     var done = false
     /// A changed title ticks in (`.vlab`: .26 s ease, 6 pt up and a 2 pt blur): speed and audio.
     var ticks = false
+    /// Names what the chip controls when its title is only the value ("1,25×"): VoiceOver then
+    /// reads «Speed, 1.25×» instead of the bare value.
+    var accessibilityName: String? = nil
     var action: () -> Void = {}
     @State private var hovering = false
     var body: some View {
@@ -95,6 +98,8 @@ struct ComponentVideoChip: View {
             .motionAnimation(BeepbarStyle.Motion.control, value: done)
             .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
             .accessibilityAddTraits(done ? .isSelected : [])
+            .accessibilityLabel(accessibilityName ?? title)
+            .accessibilityValue(accessibilityName == nil ? "" : title)
     }
 }
 
@@ -193,6 +198,8 @@ struct ComponentScrubber: View {
     @Binding var fraction: Double
     var hueIndex = 1
     var showsThumb = true
+    /// What VoiceOver reads as the value ("12 min of 90 min"); the percentage when nil.
+    var valueText: String? = nil
     @State private var hovering = false
     @State private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,7 +223,7 @@ struct ComponentScrubber: View {
                     .onEnded { _ in dragging = false })
         }.frame(height: ComponentMetrics.scrubber.height).onHover { hovering = $0 }
             .accessibilityElement(children: .ignore).accessibilityLabel(tr("Posizione", "Position"))
-            .accessibilityValue("\(Int(min(1, max(0, fraction)) * 100))%")
+            .accessibilityValue(valueText ?? "\(Int(min(1, max(0, fraction)) * 100))%")
             .focusable().componentFocus(2)
             .onKeyPress(.leftArrow) { fraction = max(0, fraction - 0.05); return .handled }
             .onKeyPress(.rightArrow) { fraction = min(1, fraction + 0.05); return .handled }

@@ -49,15 +49,25 @@ test_targets=$(find Tests -mindepth 2 -name '*.swift' | cut -d/ -f2 | sort -u | 
 # number that runs today, so losing even one test fails. New tests pass it; lower it deliberately
 # when a web-view test is removed.
 webview_tests='^BeepbarAppTests\.(RecmanScriptsTests|RecmanWebSessionTests|RecmanWebSessionScriptTests|WebexSignInWebViewTests)/|^BeepbarAppTests\.WebexStreamResolverTests/(sessionRecoversFromThePlayerWithoutLoadingRecman|rejectedPlayerFindsAReplacementInTheArchive|rejectedPlayerRemainsAvailableWhenArchiveFails)\(\)(/|$)|^BeepbarAppTests\.WebBeepLoginSessionHandoverTests/(theLoginWindowUsesTheWebViewWithEditingShortcuts|aWindowClosedWhileTheCookiesAreReadCompletesTheLogin)\(\)(/|$)'
+# The suites that play a real clip through AVFoundation/AVKit (`TestMedia`, `AVKitLoader`) are
+# load-sensitive for another reason: an item's readiness and the player view's first frame arrive
+# only through the main run loop, and the parallel pass keeps it busy for tens of seconds at a time
+# with the hosted-UI suites (SwiftUI shells, `makeKeyAndOrderFront` waiting on the Dock). A sample
+# of the stalled test process (`sample`) showed the main thread inside
+# `ProbeHostedUI.OnboardingWindowTests` while these suites' wall-clock waits (10-20 s) expired, on
+# plain `origin/dev` too; every test of a stalled moment finished together ~38 s late. They pass
+# alone, so they run in the serial pass with the web-view suites.
+player_tests='^BeepbarAppTests\.(RecordingNowPlayingTests|RecordingPlayerControllerTests|PlayerZoomControllerTests|RecordingPlayerMVPTests|RecordingStreamRecoveryPlayerTests)/'
+serial_tests="$webview_tests|$player_tests"
 # The macOS loopback metadata suite must measure CFNetwork's behavior without test-runner load.
 # The gzip size-cap test times out in the parallel run and passes when run on its own.
 metadata_socket_tests='^BeepbarCoreTests\.MetadataHTTPTests/'
-swift test --skip "$webview_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
+swift test --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
 bash scripts/check-test-run-complete.sh "$test_log" "$test_targets"
 swift test --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
 bash scripts/check-test-run-complete.sh "$test_log" 1 3
-swift test --no-parallel --filter "$webview_tests" 2>&1 | tee "$test_log"
-bash scripts/check-test-run-complete.sh "$test_log" 1 70
+swift test --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
+bash scripts/check-test-run-complete.sh "$test_log" 1 192
 [[ "$mode" == --release ]] || exit 0
 python3 scripts/recordings-seen-isolated-tests.py
 bash scripts/test-release-notes.sh

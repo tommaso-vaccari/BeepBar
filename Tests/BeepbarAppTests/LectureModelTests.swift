@@ -341,17 +341,23 @@ struct LectureModelTests {
         #expect(events.handle(event) != nil)
     }
 
-    @Test(arguments: [CGFloat(960), CGFloat(1440)]) func fullscreenExitRespondsToWindowMouseEvents(width: CGFloat) async throws {
+    /// The click is awaited through the exit callback itself, not a fixed pause: in the parallel
+    /// pass the main thread is busy with other hosted windows for seconds at a time, so a 200 ms
+    /// sleep after `sendEvent` could end before SwiftUI delivered the click (seen failing once with
+    /// `exits == 1` on a quiet machine). A stream rather than a continuation, so the time limit can
+    /// still cancel the wait if the click never arrives.
+    @Test(.timeLimit(.minutes(2)), arguments: [CGFloat(960), CGFloat(1440)]) func fullscreenExitRespondsToWindowMouseEvents(width: CGFloat) async throws {
         let model = LectureSample.model
         let presentation = LecturePlayerPresentation(controller: nil, recordingID: model.recording.id,
             sample: .init(state: .paused, position: 10, duration: 100))
         let progress = RecordingsWatchProgressModel()
         let row = RecordingsPresentation.WatchValues(progress, canEdit: true).row(for: model.recording)
         var exits = 0
+        let (exitReports, reportExit) = AsyncStream.makeStream(of: Void.self)
         let root = LectureFullscreen(model: model, presentation: presentation, progress: row,
             inWatchlist: false, canEditWatchlist: true, mark: {}, toggleWatchlist: {}, open: { _ in },
             video: LectureInlineVideo(player: nil, recordingID: model.recording.id, isLectureFullscreen: true),
-            fillsAvailableSpace: true, exit: { exits += 1 })
+            fillsAvailableSpace: true, exit: { exits += 1; reportExit.yield() })
         let host = NSHostingView(rootView: root.ignoresSafeArea())
         let window = ConfigurationWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -380,7 +386,7 @@ struct LectureModelTests {
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
             window.sendEvent(event)
         }
-        try await Task.sleep(for: .milliseconds(200))
+        for await _ in exitReports { break }
         #expect(exits == 1)
     }
 

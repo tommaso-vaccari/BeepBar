@@ -74,15 +74,8 @@ struct BeepbarShellView: View {
             .onGeometryChange(for: Bool.self) { CourseScreen.usesCompactLayout(windowWidth: $0.size.width) } action: {
                 compactCourseLayout = $0
             }
-            // The sidebar button next to the traffic lights, over both columns, so it stays where
-            // it is when the sidebar hides (⌃⌘S and the Vista menu do the same).
-            .overlay(alignment: .topLeading) {
-                ToolbarButton(systemImage: "sidebar.left", accessibilityLabel: tr("Mostra/Nascondi barra laterale (⌃⌘S)", "Show/Hide Sidebar (⌃⌘S)"),
-                              isOn: false) { perform(.toggleSidebar) }
-                    .padding(.leading, ShellTitleBarMetrics.sidebarButtonLeading)
-                    .padding(.top, ShellTitleBarMetrics.lightsCentreY - ShellTitleBarMetrics.sidebarButtonSize / 2)
-                    .ignoresSafeArea()
-            }
+            // No title-bar sidebar button: the 7 Dec board has none next to the lights. ⌃⌘S and the
+            // Vista menu's command (`perform(.toggleSidebar)`) still show and hide the sidebar.
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
                 ShellWindowBackground(reportingSizeTo: windowSize)
@@ -96,8 +89,8 @@ struct BeepbarShellView: View {
             .environment(\.openLecture, openLecture)
             // Opening a course or Novità reads the last sync's file news (#384); a newer sync
             // while that page stays open is read as well, so its badge never shows beside it.
-            .onChange(of: shownPage, initial: true) { _, next in authentication.markFileNewsSeen(opening: next) }
-            .onChange(of: authentication.lastSyncSummaryIdentity) { authentication.markFileNewsSeen(opening: shownPage) }
+            .onChange(of: shownPage, initial: true) { _, next in markFileNewsSeen(opening: next) }
+            .onChange(of: authentication.lastSyncSummaryIdentity) { markFileNewsSeen(opening: shownPage) }
             .onChange(of: shownPage) { previous, next in
                 if case .lecture = previous, case .lecture = next { return }
                 if case .lecture(let route) = previous { recordings.leaveInlineLecture(route) }
@@ -263,11 +256,17 @@ struct BeepbarShellView: View {
     }
 
     private var courseName: String? {
-        // A lecture's title is «NAML › Lezione 15» (AppLecture), from the lesson's own «Lezione N · …».
+        // A lecture's title is «NAML › Lezione 15» (AppLecture).
         if case .lecture(let route) = shownPage {
             guard let id = route.courseID, let course = authentication.courses.first(where: { $0.id == id }) else { return nil }
             let abbreviation = CourseAbbreviation.make(course.displayName)
-            guard let head = route.recording.title.components(separatedBy: " · ").first, head != route.recording.title else { return abbreviation }
+            // The lesson's number comes from the course order (`LectureModel.numbers`), not from its title.
+            var model = recordings.lectureModel(for: route)
+#if DEBUG
+            if LectureSample.shellMode { model = LectureSample.model }
+#endif
+            guard let number = model.numbers[route.recording.id] else { return abbreviation }
+            let head = tr("Lezione \(number)", "Lesson \(number)")
             return "\(abbreviation) › \(head)"
         }
         guard case .course(let id) = shownPage else { return nil }
@@ -438,6 +437,16 @@ struct BeepbarShellView: View {
 #endif
     }
 
+    /// Reads the file news of the opened page (#384). The screenshot harness keeps the sample counts
+    /// visible instead (the board's sidebar shows «4» beside the open course and «9» beside Novità),
+    /// so the badges can be compared with the prototype; DEBUG preview only, never in a release.
+    private func markFileNewsSeen(opening page: ShellPage) {
+#if DEBUG
+        if ShellPreview.isRunning { return }
+#endif
+        authentication.markFileNewsSeen(opening: page)
+    }
+
     /// The mockup's toolbar (`.tbar`), the same on every page and in the board's order: «Indietro»
     /// and «Avanti» in one capsule, the page's title and subtitle, the course's own actions, the
     /// sync state with its words and its button (Sincronizza ora, or Ferma while a sync runs), the
@@ -472,23 +481,9 @@ struct BeepbarShellView: View {
             }
             // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
             if case .lecture(let route) = shownPage {
-                // Previous / next lesson of the course (same action as the Lesson menu's, ⌥⌘→ for next).
-                let model = recordings.lectureModel(for: route)
-                ShellCap {
-                    ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Lezione precedente", "Previous lesson"), iconSize: 11, iconWeight: .semibold) {
-                        if let previous = model.previous, route.owner == recordings.manualLessonOwner { openLecture(previous, route.courseID) }
-                    }.disabled(model.previous == nil)
-                    ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Lezione successiva", "Next lesson"), iconSize: 11, iconWeight: .semibold) {
-                        if let next = model.next, route.owner == recordings.manualLessonOwner { openLecture(next, route.courseID) }
-                    }.disabled(model.next == nil)
-                }
-                // Show or hide the «Prossime lezioni» card (⌥⌘L); the video takes the full width when hidden.
-                ShellCap {
-                    ToolbarButton(systemImage: "sidebar.right",
-                                  accessibilityLabel: lectureLayout.nextLessonsHidden
-                                      ? tr("Mostra prossime lezioni (⌥⌘L)", "Show next lessons (⌥⌘L)")
-                                      : tr("Nascondi prossime lezioni (⌥⌘L)", "Hide next lessons (⌥⌘L)")) { lectureLayout.toggle() }
-                }
+                // The 7 Dec mockup's lecture toolbar holds only the globe and link caps. Previous/next
+                // lesson (⌥⌘←/→) and the «Prossime lezioni» toggle (⌥⌘L) stay available as menu
+                // commands and shortcuts, without toolbar buttons.
                 ShellCap {
                     let loading = recordings.openingAction(for: route.recording)
                     let copied = recordings.copiedRecordingIdentity == RecordingsStudyState.identity(route.recording)

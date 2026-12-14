@@ -14,7 +14,7 @@ import BeepbarCore
         calendar.timeZone = TimeZone(identifier: "Europe/Rome")!
         return titles.enumerated().map { index, title in
             RecmanRecording(id: "lecture-board-\(index + 15)", courseCode: "054321", academicYear: 2026,
-                            title: tr("Lezione \(index + 15) · \(title)", "Lesson \(index + 15) · \(title)"),
+                            title: title,
                             recordedAt: calendar.date(from: DateComponents(year: 2026, month: days[index].0, day: days[index].1, hour: 12))!,
                             kind: "", duration: "\(90 + (index + 15) % 9) min", size: nil,
                             previewURL: URL(string: "https://example.invalid/lecture/\(index + 15)")!)
@@ -22,7 +22,7 @@ import BeepbarCore
     }
 
     static var model: LectureModel {
-        LectureModel.make(recording: PreviewFlags.lectureState == "course-end" ? lessons[lessons.count - 1] : lessons[0], courseName: "Numerical Analysis for Machine Learning", abbreviation: "NAML", hueIndex: boardHue, lessons: lessons)
+        LectureModel.make(recording: PreviewFlags.lectureState == "course-end" ? lessons[lessons.count - 1] : lessons[0], courseName: "Numerical Analysis for Machine Learning", abbreviation: "NAML", hueIndex: boardHue, lessons: lessons, numberOffset: 14)
     }
 
     private static var previewWindow: NSWindow?
@@ -111,7 +111,7 @@ struct LectureSampleView: View {
                 LecturePage(model: model, presentation: player, values: values, canEditStudy: true,
                             isWatchlisted: { _ in bookmarked }, setDone: { recording, _ in mark(recording) },
                             toggleWatchlist: { _ in bookmarked.toggle() }, open: { _ in },
-                            video: video, materials: sampleMaterials, showsAudioMenu: dark)
+                            video: video, materials: sampleMaterials, isNew: { $0.id == "lecture-board-24" }, showsAudioMenu: dark)
             }
         }
         .preferredColorScheme(dark ? .dark : .light)

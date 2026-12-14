@@ -144,12 +144,25 @@ struct ComponentGroupHeader: View {
     var compact = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
+            // `.grp` inherits `.mac`'s line-height 1.35 (16.2 pt line at 12 pt): the natural line is
+            // 15 pt, so every week header was 1.2 pt short and the rows below drifted up by that
+            // much per header (fidelity AppCourse). `.lh` (compact) has a fixed height.
             Text(title).font(.system(size: compact ? 11 : ComponentMetrics.group.font, weight: .semibold))
+                .modifier(GroupHeaderLineHeight(applies: !compact, size: ComponentMetrics.group.font))
             Spacer(minLength: 0)
             Text(note).font(.system(size: 11, weight: compact ? .semibold : .medium)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
         }.foregroundStyle((compact ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
             .padding(.horizontal, 8).padding(.top, compact ? 8 : 12).padding(.bottom, compact ? 0 : 4)
             .frame(height: compact ? 28 : nil)
+    }
+}
+
+/// Applies the CSS line height to a non-compact group heading (see `ComponentGroupHeader`).
+private struct GroupHeaderLineHeight: ViewModifier {
+    let applies: Bool
+    let size: CGFloat
+    func body(content: Content) -> some View {
+        if applies { content.cssLineHeight(size: size) } else { content }
     }
 }
 

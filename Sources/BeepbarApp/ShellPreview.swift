@@ -221,7 +221,7 @@ import BeepbarCore
                 // `--shell-snapshot=<png>`: the window's views drawn offscreen (2x), for when the screen is
                 // locked or asleep and `screencapture -l` cannot read the window. Layers with live blur
                 // (glass) are approximated; layout, fonts, colours and sizes are exact.
-                if let path = value("shell-snapshot"), let view = window.contentView?.superview ?? window.contentView {
+                if let path = (value("shell-snapshot") ?? value("snapshot")), let view = window.contentView?.superview ?? window.contentView {
                     let bounds = view.bounds
                     if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2), pixelsHigh: Int(bounds.height * 2),
                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -379,6 +379,10 @@ import BeepbarCore
         case .advanced: .privacy
         }
         TerminalSettingsSection.previewBundlePath = "/Applications/BeepBar.app"
+        // The boards' values: Polimi sign-in expiring in 7 days, player at 1,5x, levelled audio.
+        authentication.recordings.setPreviewSessionExpiration(PreviewClock.now.addingTimeInterval(7 * 86_400 + 3_600))
+        DefaultSpeedModel.set(1.5, .standard)
+        authentication.recordings.setAudioPreference(.levelled)
         SettingsWindowController.shared.show(authentication, section: section, previewForget: arguments.contains("--forget"))
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))

@@ -102,11 +102,14 @@ struct ComponentFormRow<Leading: View, Controls: View>: View {
         HStack(spacing: ComponentMetrics.formRow.gap) {
             leading
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13))
+                // `.fr .fl`: the title inherits the body's line-height 1.35, `small` sets 1.4 (a row's
+                // height, 51 pt with a subtitle, comes from these line boxes, not the natural ones).
+                Text(title).font(.system(size: 13)).cssLineHeight(size: 13)
                 if let subtitle {
-                    (dot.map { Text("\(Image(systemName: "circle.fill")) ").font(.system(size: 6)).foregroundColor($0.color).baselineOffset(2) } ?? Text(""))
+                    ((dot.map { Text("\(Image(systemName: "circle.fill")) ").font(.system(size: 6)).foregroundColor($0.color).baselineOffset(2) } ?? Text(""))
                         .font(.system(size: 11)).foregroundColor(BeepbarStyle.Tokens.secondary.color)
-                    + Text(subtitle).font(.system(size: 11)).foregroundColor(BeepbarStyle.Tokens.secondary.color)
+                    + Text(subtitle).font(.system(size: 11)).foregroundColor(BeepbarStyle.Tokens.secondary.color))
+                        .cssLineHeight(1.4, size: 11)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             controls

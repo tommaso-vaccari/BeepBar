@@ -772,7 +772,8 @@ struct CourseOrganizeOverlay: View {
 
     private func paragraph(_ text: String) -> some View {
         Text(text).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            // `.sheet p`: 12 pt, line-height 1.45.
+            .cssLineHeight(1.45, size: BeepbarStyle.TypeSize.small).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var errorLine: some View {

@@ -214,6 +214,10 @@ struct RecordingsListing: Equatable {
     @Published private(set) var isEnabled: Bool
     /// Pushed from the existing lifecycle read, never fetched by the panel (#347).
     @Published private(set) var sessionExpiration: Date?
+#if DEBUG
+    /// `--ui-preview` only: the board's «Scade tra 7 giorni» state.
+    func setPreviewSessionExpiration(_ date: Date?) { sessionExpiration = date }
+#endif
     @Published private(set) var access: RecordingsAccess {
         didSet {
             if access == .ready { publishSessionExpiration() }

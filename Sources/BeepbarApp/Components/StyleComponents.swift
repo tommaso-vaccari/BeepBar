@@ -726,7 +726,6 @@ struct LessonRow: View {
     @FocusState private var focused: Control?
     enum Control: Hashable { case done, play, watchlist }
     /// Width of the course chip's slot: the 50 pt chip plus room for a six-letter abbreviation.
-    private static let badgeSlot: CGFloat = 60
 
     /// Whether the hover actions are visible. Pure so it is tested: they show on hover, when the
     /// row is selected, and whenever any control in the row has keyboard focus. They are never
@@ -745,16 +744,18 @@ struct LessonRow: View {
                 .accessibilityHidden(!model.checkboxVisible)
             // A fixed slot (the widest usual chip), so titles start at the same x in every row even
             // when a long abbreviation such as «NMPDE» grows its chip past the 50 pt minimum (#335 bug 21).
+            // `.cab` (min 50 pt) followed by the 10 pt gap: a wider chip («NMPDE») pushes its own title, as in the mockup.
             CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex, accessibilityName: model.courseAccessibilityName)
-                .frame(minWidth: Self.badgeSlot, alignment: .leading)
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.title)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew && !model.isDone ? .bold : .medium))
                     .foregroundStyle((model.isDone ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
                     .motionAnimation(BeepbarStyle.Motion.ease, value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
                     .lineLimit(1)
+                    .cssLineHeight(size: BeepbarStyle.TypeSize.body)  // `.row` inherits line-height 1.35: 17.6 pt + 14.9 pt
                     .modifier(LessonStrikeModifier(completing: isCompleting, order: completionOrder))
                 Text(model.subtitle)
+                    .cssLineHeight(size: BeepbarStyle.TypeSize.caption)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .lineLimit(1)

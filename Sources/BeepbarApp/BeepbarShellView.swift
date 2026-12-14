@@ -411,6 +411,10 @@ struct BeepbarShellView: View {
     /// The lessons left in the synced courses, from the stored watch summaries; `nil` while
     /// Recordings is off or no summary has been read yet, so Home never claims «0 da guardare».
     private var lessonsToWatch: Int? {
+#if DEBUG
+        // The harness has no Recordings controller: Home's sample supplies the board's count (27).
+        if let sample = HomeSample.active { return HomeModel.make(courses: sample.source.courses(), toResolve: 0, query: "").toWatchTotal }
+#endif
         guard showsRecordings else { return nil }
         let keys = authentication.courses.filter { syncedIDs.contains($0.id) }.compactMap(RecmanCourseKey.init(course:))
         let summaries = keys.compactMap { authentication.watchSummaries[$0] }

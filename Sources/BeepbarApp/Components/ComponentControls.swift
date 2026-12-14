@@ -120,6 +120,8 @@ struct ComponentSegment: View {
         let id: String
         let title: String
         var count: Int? = nil
+        /// .bdg.w: the «Da risolvere» count is amber with dark ink, not the blue .bdg.n.
+        var warning = false
     }
     let items: [Item]
     @Binding var selection: String
@@ -135,8 +137,8 @@ struct ComponentSegment: View {
                             Text("\(count)").font(.system(size: ComponentMetrics.segBadge.font, weight: .semibold))
                                 .padding(.horizontal, ComponentMetrics.segBadge.horizontal)
                                 .frame(minWidth: ComponentMetrics.segBadge.width, minHeight: ComponentMetrics.segBadge.height)
-                                .background(BeepbarStyle.Tokens.new.color, in: Capsule())
-                                .foregroundStyle(scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white)
+                                .background((item.warning ? BeepbarStyle.Tokens.warn : BeepbarStyle.Tokens.new).color, in: Capsule())
+                                .foregroundStyle(item.warning ? ShellMetrics.badgeWarningInk.color : scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white)
                         }
                     }
                     .font(.system(size: ComponentMetrics.segmentItem.font, weight: selection == item.id ? .semibold : .medium))

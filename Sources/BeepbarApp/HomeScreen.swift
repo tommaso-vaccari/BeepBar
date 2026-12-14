@@ -309,7 +309,7 @@ private struct HomeContent: View {
         .onChange(of: recordings.isEnabled) { refreshLessons() }
         .onChange(of: recordings.access) { refreshLessons() }
         .onChange(of: source.scope()) { refreshLessons() }
-        .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
+        .padding(.leading, ComponentMetrics.contentPadding.leading).padding(.trailing, ComponentMetrics.contentPadding.trailing).padding(.bottom, ComponentMetrics.contentPadding.bottom)  // `.content { padding: 8px 16px 16px 8px }`
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
             if showsFileUndo, let record = authentication.latestMaterialsUndo {
@@ -776,7 +776,8 @@ private struct HomeCardView: View {
             // The card keeps «In aula» after a mark (the prototype's `showUndo` is true only for a
             // mark made from the course panel): «Annulla» lives in the banner and on ⌘Z.
             if let target = card.markTarget, target.canEdit, card.toWatch > 0 {
-                ComponentMarkButton(lesson: target.id == card.next?.id ? nil : "L\(target.number)") { marks.mark(target) }
+                // The label is the mockup's plain «In aula» (`.mkl`); which lesson it marks is in the tooltip and the VoiceOver label.
+                ComponentMarkButton { marks.mark(target) }
                     .help(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
                     .accessibilityLabel(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
             }

@@ -180,7 +180,7 @@ import BeepbarCore
         if page == .watchlist { WatchlistSample.start(addSheet: arguments.contains("--add-sheet")) }
         controller.show(authentication, route: .page(page))
         installSampleArtwork(authentication)
-        controller.router.previewSyncState = value("sync-state").flatMap(ShellSyncState.init(rawValue:))
+        controller.router.previewSyncState = value("sync-state").flatMap(ShellSyncState.init(rawValue:)) ?? .ok  // the boards are the prototype's default `sync: ok` (pending files show as a banner, not an amber dot)
         if arguments.contains("--shortcuts") { controller.router.showsShortcuts = true }
         if let step = value("organize").flatMap(Int.init) { controller.router.showOrganizeForPreview(organizeFlow(step: step)) }
         // `--unsync[=id]` (default NMPDE, AppUnsync) and `--rename[=id]` open the in-window alerts.
@@ -218,6 +218,20 @@ import BeepbarCore
                 // to check that its rows clip below the traffic-light strip.
                 if let offset = value("sidebar-scroll").flatMap(Double.init) { scrollSidebar(in: window, by: offset) }
                 await PreviewFlags.announceReady()
+                // `--shell-snapshot=<png>`: the window's views drawn offscreen (2x), for when the screen is
+                // locked or asleep and `screencapture -l` cannot read the window. Layers with live blur
+                // (glass) are approximated; layout, fonts, colours and sizes are exact.
+                if let path = value("shell-snapshot"), let view = window.contentView?.superview ?? window.contentView {
+                    let bounds = view.bounds
+                    if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2), pixelsHigh: Int(bounds.height * 2),
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+                        rep.size = bounds.size
+                        view.cacheDisplay(in: bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                        fputs("shell-preview-snapshot \(path)\n", stderr)
+                    }
+                }
             }
         }
         return true

@@ -14,11 +14,15 @@ struct LectureModelTests {
                         previewURL: URL(string: "https://example.invalid/lecture/\(id)")!)
     }
 
-    /// Header fields come from the selected cached lesson/course, not from the player title.
+    /// Header fields come from the selected cached lesson/course, not from the player title. The
+    /// title carries the lesson's place in its course («Lezione 1 · …», 7 Dec header; rows use
+    /// «1 · …»); a lesson outside the listing keeps its plain title. Mutation: drop `numbers`.
     @Test func headerUsesSelectedFixture() {
         let recording = lesson("15", day: 1)
         let model = LectureModel.make(recording: recording, courseName: "Numerical Analysis", abbreviation: "NAML", hueIndex: 1, lessons: [recording])
-        #expect(model.title == recording.title)
+        #expect(model.title == "Lezione 1 · Gradient descent and momentum")
+        #expect(model.rowTitle(recording) == "1 · Gradient descent and momentum")
+        #expect(LectureModel.make(recording: recording, courseName: "N", abbreviation: "N", hueIndex: 1, lessons: []).title == recording.title)
         #expect(model.courseName == "Numerical Analysis")
         #expect(model.abbreviation == "NAML")
         #expect(model.hueIndex == 1)
@@ -337,17 +341,23 @@ struct LectureModelTests {
         #expect(events.handle(event) != nil)
     }
 
-    @Test(arguments: [CGFloat(960), CGFloat(1440)]) func fullscreenExitRespondsToWindowMouseEvents(width: CGFloat) async throws {
+    /// The click is awaited through the exit callback itself, not a fixed pause: in the parallel
+    /// pass the main thread is busy with other hosted windows for seconds at a time, so a 200 ms
+    /// sleep after `sendEvent` could end before SwiftUI delivered the click (seen failing once with
+    /// `exits == 1` on a quiet machine). A stream rather than a continuation, so the time limit can
+    /// still cancel the wait if the click never arrives.
+    @Test(.timeLimit(.minutes(2)), arguments: [CGFloat(960), CGFloat(1440)]) func fullscreenExitRespondsToWindowMouseEvents(width: CGFloat) async throws {
         let model = LectureSample.model
         let presentation = LecturePlayerPresentation(controller: nil, recordingID: model.recording.id,
             sample: .init(state: .paused, position: 10, duration: 100))
         let progress = RecordingsWatchProgressModel()
         let row = RecordingsPresentation.WatchValues(progress, canEdit: true).row(for: model.recording)
         var exits = 0
+        let (exitReports, reportExit) = AsyncStream.makeStream(of: Void.self)
         let root = LectureFullscreen(model: model, presentation: presentation, progress: row,
             inWatchlist: false, canEditWatchlist: true, mark: {}, toggleWatchlist: {}, open: { _ in },
             video: LectureInlineVideo(player: nil, recordingID: model.recording.id, isLectureFullscreen: true),
-            fillsAvailableSpace: true, exit: { exits += 1 })
+            fillsAvailableSpace: true, exit: { exits += 1; reportExit.yield() })
         let host = NSHostingView(rootView: root.ignoresSafeArea())
         let window = ConfigurationWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -365,8 +375,10 @@ struct LectureModelTests {
         try await Task.sleep(for: .milliseconds(500))
         let button = try #require(elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" })
         let frame = window.convertFromScreen(try #require(button.accessibilityFrame?()))
-        let zoom = try #require(window.standardWindowButton(.zoomButton))
-        #expect(frame.minX > zoom.convert(zoom.bounds, to: nil).maxX)
+        // #385: the focus mode lives in its own full-screen Space, which has no traffic lights, so the
+        // chip sits at the mockup's 20 pt inset instead of clearing the window controls. Mutation:
+        // let the chip start at the window's edge, or push it back behind a title-bar clearance.
+        #expect(abs(frame.minX - LectureMetrics.fullscreenHorizontal) < 1)
         #expect(frame.maxX < window.frame.width)
         let point = NSPoint(x: frame.midX, y: frame.midY)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -374,7 +386,7 @@ struct LectureModelTests {
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
             window.sendEvent(event)
         }
-        try await Task.sleep(for: .milliseconds(200))
+        for await _ in exitReports { break }
         #expect(exits == 1)
     }
 

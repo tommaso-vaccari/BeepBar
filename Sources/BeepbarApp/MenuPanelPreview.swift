@@ -9,6 +9,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --panel=<state> [--gallery-scheme=dark]
 //       [--language=it|en] [--panel-layout=list|grid] [--panel-progress=histogram|pie|hidden] [--panel-courses=N] [--panel-lessons=N] [--panel-long-names]
+//       [--panel-open=N]  (the Nth course, from 1, opened in place: the Expanded / GridOpen boards)
 //   .build/debug/Beepbar --ui-preview --panel=icons [--gallery-scheme=dark]
 //
 // `<state>` is a `ShellSyncState` (ok, syncing, pending, polimi, webeep, offline, saver,
@@ -61,7 +62,7 @@ import BeepbarCore
         func next(_ course: RemoteCourseSummary, _ title: String, _ minutes: Int) -> RecmanRecording? {
             guard let key = RecmanCourseKey(course: course), let url = URL(string: "https://recman.webex.com/preview/\(course.id)") else { return nil }
             return RecmanRecording(id: "next-\(course.id)", courseCode: key.courseCode, academicYear: key.academicYear, title: title,
-                                   recordedAt: Date(), kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
+                                   recordedAt: PreviewClock.now, kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
         }
         // `--panel-lessons=N`: every course has N lessons, 60 % watched (the owner's real data has 45-80),
         // to check how the histogram and the cards cope with many lessons.
@@ -79,7 +80,8 @@ import BeepbarCore
     /// header's «5 file nuovi» with four courses, «6» with five).
     /// `failing` marks that course as unread (the Incomplete board's «WeBeep non risponde per NMPDE»).
     static func lastSync(enabled: Set<Int64>, failing: Int64? = nil) -> SyncCompletionSummary {
-        let at = Calendar.current.date(bySettingHour: 10, minute: 42, second: 0, of: Date()) ?? Date()
+        let calendar = PreviewClock.calendar
+        let at = calendar.date(bySettingHour: 10, minute: 42, second: 0, of: PreviewClock.now) ?? PreviewClock.now
         let perCourse: [CourseSyncCount] = courses.enumerated().compactMap { index, course in
             let added = board[index].files
             guard added > 0, enabled.contains(course.id) else { return nil }
@@ -96,21 +98,24 @@ import BeepbarCore
     /// Shows the requested preview; `false` without `--panel=`.
     static func start(_ authentication: WeBeepAuthenticationController) -> Bool {
         guard let state = arguments.contains("--menubar-icon-states") ? "icons" : value("panel") else { return false }
-        NSApp.appearance = NSAppearance(named: value("gallery-scheme") == "dark" ? .darkAqua : .aqua)
+        NSApp.appearance = NSAppearance(named: PreviewFlags.isDark ? .darkAqua : .aqua)
         let content: AnyView
         if state == "icons" {
             content = AnyView(IconsPreview())
         } else {
-            content = AnyView(MenuPanelView(snapshot: snapshot(authentication, state: ShellSyncState(rawValue: state) ?? .ok), dispatch: { _ in },
+            let shown = snapshot(authentication, state: ShellSyncState(rawValue: state) ?? .ok)
+            let open = value("panel-open").flatMap(Int.init).flatMap { shown.cards.indices.contains($0 - 1) ? shown.cards[$0 - 1].id : nil }
+            content = AnyView(MenuPanelView(snapshot: shown, dispatch: { _ in },
                            // A 1440×900 canvas, the boards' screen: its menu bar (34 pt) leaves 866 pt.
-                           maxCardsHeight: MenuPanelController.cardsLimit(visibleHeight: 866, banner: state == "pending" || state == "polimi" || state == "webeep" || state == "nofolder"))
+                           maxCardsHeight: MenuPanelController.cardsLimit(visibleHeight: 866, banner: state == "pending" || state == "polimi" || state == "webeep" || state == "nofolder"),
+                           initiallyOpen: open)
                 .padding(24).background(PreviewWall()))
         }
         let host = NSHostingView(rootView: content)
         host.sizingOptions = [.intrinsicContentSize]
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isOpaque = false
-        window.backgroundColor = value("gallery-scheme") == "dark" ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.93, alpha: 1)
+        window.backgroundColor = PreviewFlags.isDark ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.93, alpha: 1)
         window.contentView = host
         window.isReleasedWhenClosed = false
         window.setContentSize(host.fittingSize)
@@ -119,6 +124,7 @@ import BeepbarCore
         window.makeKeyAndOrderFront(nil)
         self.window = window
         fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+        Task { @MainActor in await PreviewFlags.announceReady() }
         return true
     }
 

@@ -81,9 +81,9 @@ struct ComponentPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         // `.btn:active { scale: .96; transition-duration: .06s }`, released with `scale .22s var(--spring)`.
-        configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
+        configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale == 0.86 ? 0.86 : 0.97))
             // `:active { transition: scale .08s ease-out }`, released with `scale .32s var(--spring)`.
-            .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release), value: configuration.isPressed)
+            .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? (scale == 0.86 ? BeepbarStyle.Motion.checkboxPress : BeepbarStyle.Motion.press) : (scale == 0.86 ? BeepbarStyle.Motion.spring(0.2) : BeepbarStyle.Motion.release)), value: configuration.isPressed)
     }
 }
 
@@ -99,9 +99,10 @@ struct ComponentButton: View {
             HStack(spacing: ComponentMetrics.button.gap) {
                 if let systemImage {
                     if systemImage == "checkmark" { CheckmarkShape().stroke(style: StrokeStyle(lineWidth: 2.8 / 24 * 14, lineCap: .round, lineJoin: .round)).frame(width: 14, height: 14) }
-                    else { Image(systemName: systemImage).frame(width: 14, height: 14) }
+                    else { Image(systemName: systemImage).frame(width: 14, height: 14).bookmarkDrop(systemImage == "bookmark.fill") }
                 }
-                Text(title)
+                // Chrome sits 13 pt label glyphs ~1.5 pt higher in the same box than SwiftUI (fitted on the onboarding boards).
+                Text(title).offset(y: OnboardingMetrics.choiceTitleNudge)
             }
         }.buttonStyle(BeepbarButtonStyle(kind: kind, large: large))
     }
@@ -119,6 +120,8 @@ struct ComponentSegment: View {
         let id: String
         let title: String
         var count: Int? = nil
+        /// .bdg.w: the «Da risolvere» count is amber with dark ink, not the blue .bdg.n.
+        var warning = false
     }
     let items: [Item]
     @Binding var selection: String
@@ -134,8 +137,8 @@ struct ComponentSegment: View {
                             Text("\(count)").font(.system(size: ComponentMetrics.segBadge.font, weight: .semibold))
                                 .padding(.horizontal, ComponentMetrics.segBadge.horizontal)
                                 .frame(minWidth: ComponentMetrics.segBadge.width, minHeight: ComponentMetrics.segBadge.height)
-                                .background(BeepbarStyle.Tokens.new.color, in: Capsule())
-                                .foregroundStyle(scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white)
+                                .background((item.warning ? BeepbarStyle.Tokens.warn : BeepbarStyle.Tokens.new).color, in: Capsule())
+                                .foregroundStyle(item.warning ? ShellMetrics.badgeWarningInk.color : scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white)
                         }
                     }
                     .font(.system(size: ComponentMetrics.segmentItem.font, weight: selection == item.id ? .semibold : .medium))
@@ -186,7 +189,8 @@ private struct ComponentTab: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: ComponentMetrics.tab.gap) {
-                Image(systemName: item.symbol).font(.system(size: 20)).frame(width: 20, height: 20)
+                if let layers = ProtoGlyph.layers(for: item.symbol) { PanelSVGGlyph(layers, size: 20) }
+                else { Image(systemName: item.symbol).font(.system(size: 20)).frame(width: 20, height: 20) }
                 // The 3h Settings tab «Sincronizzazione» is wider than the fixed tab in semibold
                 // (it was cut to «Sincronizzazio…»): shrink a little rather than truncate.
                 Text(item.title).font(.system(size: ComponentMetrics.tab.font, weight: selected ? .semibold : .regular))
@@ -256,6 +260,18 @@ struct ComponentPopup: View {
     }
 }
 
+/// The `.pop` chevron pair: the prototype's 24-unit SVG (`m8.5 9.5 3.5-3.5 3.5 3.5M8.5 14.5l3.5 3.5 3.5-3.5`, stroke 2) drawn at 12 pt.
+private struct PopupChevrons: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = rect.width / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        var path = Path()
+        path.move(to: pt(8.5, 9.5)); path.addLine(to: pt(12, 6)); path.addLine(to: pt(15.5, 9.5))
+        path.move(to: pt(8.5, 14.5)); path.addLine(to: pt(12, 18)); path.addLine(to: pt(15.5, 14.5))
+        return path
+    }
+}
+
 /// The look of `.pop`: value, up/down chevrons, 24 pt capsule-ish control. Shared by the plain
 /// trigger and `ComponentPopupMenu`, so both are checked by the same `.pop` parity assertions.
 struct ComponentPopupLabel: View {
@@ -263,8 +279,8 @@ struct ComponentPopupLabel: View {
     var body: some View {
         HStack(spacing: ComponentMetrics.popup.gap) {
             Text(title)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 10)).frame(width: 12, height: 12)
-                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            PopupChevrons().stroke(style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round)).frame(width: 12, height: 12)
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color).accessibilityHidden(true)
         }.font(.system(size: ComponentMetrics.popup.font)).foregroundStyle(BeepbarStyle.Tokens.label.color)
             .padding(ComponentMetrics.popupPadding).frame(height: ComponentMetrics.popup.height)
             .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.popup.radius))

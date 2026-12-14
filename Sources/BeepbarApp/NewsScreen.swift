@@ -134,13 +134,15 @@ private struct NewsContent: View {
     var body: some View {
         let lessonValues = lessons
         let currentTab = NewsTab(rawValue: tab) ?? .all
+        let calendar = PreviewClock.calendar
+        let now = PreviewClock.now
         let key = GroupInputs(materials: materialInputs, lessons: lessonInputs, tab: currentTab, filter: filter,
-                              day: Calendar.current.startOfDay(for: Date()), timeZone: Calendar.current.timeZone.identifier)
+                              day: calendar.startOfDay(for: now), timeZone: calendar.timeZone.identifier)
         // Relevant publishers invalidate lessonRevision. Progress, selection and spinner redraws
         // reuse these projections, including their flattened IDs, without walking every row.
         let projection = groupCache.value(for: key) { _ in
             let items = materials + lessonValues.map(\.item)
-            let groups = NewsModel.groups(items: items, tab: currentTab, filter: filter, calendar: .current)
+            let groups = NewsModel.groups(items: items, tab: currentTab, filter: filter, calendar: calendar)
             let visible = groups.flatMap(\.items)
             return Projection(groups: groups, items: items, visible: visible, ids: visible.map(\.id),
                               fileCount: NewsModel.fileCount(items), lessonCount: items.filter(\.isLesson).count,
@@ -153,7 +155,7 @@ private struct NewsContent: View {
             VStack(spacing: NewsMetrics.gap) {
                 HStack(spacing: ComponentMetrics.paneHeader.gap) {
                     ComponentSegment(items: NewsTab.allCases.map { value in
-                        ComponentSegment.Item(id: value.rawValue, title: value.title, count: count(value, projection: projection))
+                        ComponentSegment.Item(id: value.rawValue, title: value.title, count: count(value, projection: projection), warning: value == .resolve)
                     }, selection: $tab)
                     Spacer(minLength: 0)
                     if let summary {
@@ -190,14 +192,15 @@ private struct NewsContent: View {
                                         empty(NewsModel.empty(hasSync: summary != nil, items: items, visible: groups, tab: currentTab))
                                     }
                                     ForEach(groups) { group in
-                                        ComponentGroupHeader(title: group.title(now: Date(), calendar: .current), note: "\(group.items.count)")
-                                        ForEach(group.items) { item in
+                                        ComponentGroupHeader(title: group.title(now: now, calendar: calendar), note: "\(group.items.count)")
+                                        ForEach(Array(group.items.enumerated()), id: \.element.id) { rowIndex, item in
                                             NewsMaterialRow(item: item, link: projection.links[item.courseID],
                                                 selected: selection == item.id,
                                                 problem: item.file.flatMap { authentication.activityItemProblems[$0.id]?.message },
-                                                time: item.timeText(now: Date(), calendar: .current),
+                                                time: item.timeText(now: now, calendar: calendar),
                                                 open: { open(item, lessons: lessonValues) }, reveal: { open(item, finder: true, lessons: lessonValues) },
                                                 course: { router.go(.course(item.courseID)) })
+                                                .pageEntrance(index: rowIndex)
                                                 .contentShape(Rectangle())
                                                 .onTapGesture(count: 2) { open(item, lessons: lessonValues) }
                                                 .onTapGesture { selection = item.id; rowsFocused = true }
@@ -249,10 +252,10 @@ private struct NewsContent: View {
 
     /// «oggi alle 10:42» / «ieri alle 10:42» as the board writes it, the abbreviated date after that.
     private static func lastSyncText(_ date: Date) -> String {
-        let calendar = Calendar.current
+        let calendar = PreviewClock.calendar
         let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(BeepbarStyle.locale))
-        if calendar.isDateInToday(date) { return tr("oggi alle \(time)", "today at \(time)") }
-        if calendar.isDateInYesterday(date) { return tr("ieri alle \(time)", "yesterday at \(time)") }
+        if calendar.isDate(date, inSameDayAs: PreviewClock.now) { return tr("oggi alle \(time)", "today at \(time)") }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: PreviewClock.now), calendar.isDate(date, inSameDayAs: yesterday) { return tr("ieri alle \(time)", "yesterday at \(time)") }
         return date.shortText
     }
 

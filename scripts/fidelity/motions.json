@@ -1,0 +1,150 @@
+{
+  "sheet-organize-open": {
+    "board": "AppCourseDark",
+    "trigger": "f.action('openOrganize')",
+    "duration": 600
+  },
+  "sheet-organize-close": {
+    "board": "AppSheetOrganize",
+    "trigger": "f.action('closeSheet')",
+    "duration": 300
+  },
+  "sheet-add-open": {
+    "board": "AppWatchlist",
+    "trigger": "f.action('openAdd')",
+    "duration": 600
+  },
+  "sheet-add-close": {
+    "board": "AppSheetAdd",
+    "trigger": "f.action('closeSheet')",
+    "duration": 300
+  },
+  "sheet-shortcuts-open": {
+    "board": "AppHome",
+    "trigger": "f.action('openKeys')",
+    "duration": 600
+  },
+  "sheet-shortcuts-close": {
+    "board": "AppShortcuts",
+    "trigger": "f.action('closeSheet')",
+    "duration": 300
+  },
+  "alert-drop": {
+    "board": "AppHome",
+    "trigger": "f.component.set({sheet:'unsync',unsyncId:'naml'})",
+    "duration": 500
+  },
+  "toast-in": {
+    "board": "AppHome",
+    "trigger": "f.component.toast('Lezione segnata come fatta','ok')",
+    "duration": 500,
+    "selector": ".toast",
+    "padding": 80
+  },
+  "toast-out": {
+    "board": "AppMarked",
+    "trigger": "f.component.set({toastOut:true})",
+    "duration": 300
+  },
+  "context-menu-open": {
+    "board": "AppCourseDark",
+    "trigger": "f.component.set({ctx:'file:naml/Slide/Lecture 15 - Gradient descent.pdf',ctxX:700,ctxY:400})",
+    "duration": 400
+  },
+  "dropdown-open": {
+    "board": "AppCourseDark",
+    "trigger": "f.action('toggleMore')",
+    "duration": 400
+  },
+  "button-press": {
+    "board": "AppHome",
+    "trigger": "f.class('.tbar .tbb:not(:disabled)','fid-active')",
+    "duration": 160,
+    "selector": ".tbar",
+    "padding": 10
+  },
+  "segmented-slide": {
+    "board": "AppCourseDark",
+    "trigger": "f.click('.seg button:nth-child(2)')",
+    "duration": 500
+  },
+  "selection-indicator": {
+    "board": "AppCourse",
+    "trigger": "f.component.set({fileFilter:'new'})",
+    "duration": 500
+  },
+  "sidebar-selection": {
+    "board": "AppHome",
+    "trigger": "f.action('goWl')",
+    "duration": 950
+  },
+  "row-hover": {
+    "board": "AppCourseDark",
+    "trigger": "f.class('.row','fid-hover')",
+    "duration": 400,
+    "selector": ".scroll.selpad",
+    "padding": 10
+  },
+  "page-entrance-cascade": {
+    "board": "AppHome",
+    "trigger": "f.action('goWl')",
+    "duration": 1000
+  },
+  "watchlist-done-check-removal": {
+    "board": "AppWatchlist",
+    "trigger": "f.component.setDone(['naml:15'],true)",
+    "duration": 1100
+  },
+  "in-aula-mark": {
+    "board": "MenuPanelExpanded",
+    "trigger": "f.click('.prow.xo .mk:not(.undo)')",
+    "duration": 1000
+  },
+  "menubar-panel-open-rows": {
+    "board": "AppHome",
+    "trigger": "f.action('togglePanel')",
+    "duration": 1400
+  },
+  "menubar-icon-fill": {
+    "board": "AppHome",
+    "trigger": "f.component.set({syncing:true,syncPct:100})",
+    "duration": 1000,
+    "selector": ".mbar",
+    "padding": 5,
+    "props": {
+      "sync": "syncing"
+    }
+  },
+  "menubar-icon-pop": {
+    "board": "AppHome",
+    "trigger": "f.component.set({syncDone:true})",
+    "duration": 650,
+    "selector": ".mbar",
+    "padding": 5
+  },
+  "onboarding-step-1-2": {
+    "board": "AppOnboarding1",
+    "trigger": "f.action('obNext')",
+    "duration": 950
+  },
+  "onboarding-step-2-3": {
+    "board": "AppOnboarding2",
+    "trigger": "f.action('obNext')",
+    "duration": 950
+  },
+  "skeleton-loading-shimmer": {
+    "board": "AppCourseDark",
+    "trigger": "f.component.set({ldCourse:'naml'})",
+    "duration": 1400,
+    "props": {
+      "demo": "none"
+    }
+  },
+  "rolling-digits": {
+    "board": "AppHome",
+    "trigger": "f.component.setDone(['naml:15'],true)",
+    "duration": 700,
+    "selector": ".side",
+    "padding": 5
+  }
+}

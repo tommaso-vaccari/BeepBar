@@ -24,7 +24,7 @@ struct StatusDot: View {
     var body: some View {
         Circle().fill(token.color).frame(width: ComponentMetrics.dot.width, height: ComponentMetrics.dot.height)
             // `.dot, .sw::before { transition: background-color .3s }`: a status changing colour fades.
-            .motionAnimation(.easeOut(duration: 0.3), value: token)
+            .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.3), value: token)
             .accessibilityHidden(true)
     }
 }
@@ -36,7 +36,7 @@ struct StatusIndicator: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            StatusDot(token: status.dot)
+            StatusDot(token: status.dot).caughtUpSignal(status == .caughtUp)
             Text(status.word)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .semibold))
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -60,6 +60,10 @@ struct ProgressHistogram: View {
     /// `bb-wipe` (`.pcard .hist`): when set, the bars are revealed from the left after this many
     /// seconds the first time they appear. nil draws them at once.
     var entranceDelay: Double? = nil
+    /// How a new lesson is marked: the cards' blue outline, or (the panel's compact histogram,
+    /// `.phist .hb.nw`) the bar's own background turned half blue, with no outline.
+    enum NewStyle { case outline, tint }
+    var newStyle: NewStyle = .outline
     @Environment(\.colorScheme) private var scheme
 
     /// The most bars one histogram draws. The mockup's `.hist` has `flex: 1` bars and no limit
@@ -87,7 +91,7 @@ struct ProgressHistogram: View {
         HStack(alignment: .bottom, spacing: barSpacing) {
             ForEach(Array(Self.barLessons(lessons).enumerated()), id: \.offset) { _, lesson in
                 RoundedRectangle(cornerRadius: barRadius, style: .continuous)
-                    .fill(BeepbarStyle.Tokens.fill2.color)
+                    .fill(newStyle == .tint && lesson.isNew && !lesson.isDone ? BeepbarStyle.Tokens.new.color.opacity(0.5) : BeepbarStyle.Tokens.fill2.color)
                     // `.hb{flex:1}`: a bar is as wide as the row leaves it, never as wide as it
                     // would like to be. A shape's ideal width is 10 pt, and an HStack of many bars
                     // reported the sum to the panel's grid, which grew its columns past the panel.
@@ -104,7 +108,7 @@ struct ProgressHistogram: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
                     .overlay {
-                        if lesson.isNew {
+                        if lesson.isNew, newStyle == .outline {
                             RoundedRectangle(cornerRadius: barRadius, style: .continuous).strokeBorder(BeepbarStyle.Tokens.new.color, lineWidth: 1.5)
                         }
                     }
@@ -284,7 +288,7 @@ struct CornerCountBadge: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Text("\(count)")
+        RollingText("\(count)")
             .font(BeepbarStyle.font(BeepbarStyle.TypeSize.micro, .bold))
             .foregroundStyle(scheme == .dark ? RGBA(hex: 0x06162B).color : .white)
             .padding(.horizontal, 4)
@@ -307,7 +311,7 @@ struct CountBadge: View {
         let background = (style == .new ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.warn).color
         // `.bdg.w` is dark brown on amber, `.bdg.n` white on blue (near-black on the lighter dark blue).
         let ink: Color = style == .new ? (scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white) : ShellMetrics.badgeWarningInk.color
-        Text("\(count)")
+        RollingText("\(count)")
             .font(BeepbarStyle.font(ShellMetrics.badgeTextSize, .semibold))
             .monospacedDigit()
             .foregroundStyle(ink)
@@ -440,6 +444,66 @@ struct CourseTile: View {
 
 // MARK: Rows
 
+/// The prototype's own icons (`Prototipo.dc.html`, drawn from their SVG paths on a 24-unit grid with
+/// 1.8 strokes, round caps) for the SF Symbol names the shared controls are given: SF Symbols are
+/// heavier and differently shaped than the boards' glyphs, so `IconButton` and `ToolbarButton` draw
+/// these when the name is listed and fall back to the symbol otherwise.
+nonisolated enum ProtoGlyph {
+    private static func dot(_ cx: Double) -> String { "M\(cx + 1.4) 12a1.4 1.4 0 1 1-2.8 0a1.4 1.4 0 1 1 2.8 0z" }
+    static func layers(for systemName: String) -> [PanelSVGGlyph.Layer]? {
+        func stroke(_ d: String..., width: CGFloat = 1.8) -> [PanelSVGGlyph.Layer] { d.map { .init(d: $0, width: width) } }
+        switch systemName {
+        case "chevron.left": return stroke("m14.5 6-6 6 6 6", width: 2.2)
+        case "chevron.right": return stroke("m9.5 6 6 6-6 6", width: 2.2)
+        case "play.fill": return [.init(d: "M8 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z", filled: true)]
+        case "bookmark", "bookmark.fill": return stroke("M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1z")
+        case "plus": return stroke("M12 5v14M5 12h14", width: 2)
+        case "xmark": return stroke("m6.5 6.5 11 11M17.5 6.5l-11 11", width: 2)
+        case "eye": return stroke("M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z", "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z")
+        case "pencil": return stroke("M15.2 4.8a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L8.5 19.5 4 20.5l1-4.5z", "m13.5 6.5 4 4")
+        case "trash": return stroke("M4.5 6.5h15", "M9.5 6.5V4.5h5v2", "M6.5 6.5l1 13h9l1-13", "M10.2 10.5v5.5M13.8 10.5v5.5")
+        case "ellipsis": return [dot(6), dot(12), dot(18)].map { .init(d: $0, filled: true) }
+        case "folder": return stroke("M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2h7.4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z")
+        case "rectangle.3.group":
+            return stroke("M5 4.5h4a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z",
+                          "M15 4.5h4A1.5 1.5 0 0 1 20.5 6v3.5A1.5 1.5 0 0 1 19 11h-4a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 15 4.5z",
+                          "M15 13.5h4a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-3A1.5 1.5 0 0 1 15 13.5z")
+        case "arrow.triangle.2.circlepath": return stroke("M19.5 12a7.5 7.5 0 0 1-13 5.1", "M4.5 12a7.5 7.5 0 0 1 13-5.1", "M17.8 3.8v3.4h-3.4M6.2 20.2v-3.4h3.4")
+        // Settings toolbar tabs (`.tab .ic`, 20 pt): gear, play circle, person and sliders of the prototype.
+        case "tab.general":
+            return stroke("M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z",
+                          "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z")
+        case "tab.lessons":
+            return stroke("M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z") + [.init(d: "M10 8.5v7l5.5-3.5z", filled: true)]
+        case "tab.account": return stroke("M15.5 8.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0z", "M5 20c1.3-3.4 4-5 7-5s5.7 1.6 7 5")
+        case "tab.advanced": return stroke("M4 7h10M18 7h2M4 17h4M12 17h8", "M18 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0z", "M12 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0z")
+        case "stop.fill": return [.init(d: "M9 7h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", filled: true)]
+        case "keyboard":
+            return [.init(d: "M4.5 6h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"),
+                    .init(d: "M6 9.5h.01M9.5 9.5h.01M13 9.5h.01M16.5 9.5h.01M6 12.5h.01M18 12.5h.01M9.5 12.5h5M8 15.5h8", width: 2)]
+        case "magnifyingglass": return stroke("M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0z", "m15 15 5 5")
+        case "globe": return stroke("M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z", "M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5z")
+        // Player chrome (`.vctl`): the same SVGs as the prototype; the skip glyphs' «10» is drawn as paths
+        // (the mockup sets it as 7 pt bold text, which a path layer cannot carry).
+        case "pause.fill":
+            return [.init(d: "M7.5 5h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", filled: true),
+                    .init(d: "M14.5 5h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", filled: true)]
+        case "gobackward.10":
+            return stroke("M5.5 9.5A7.5 7.5 0 1 1 4.5 13", "M5.5 4.5v5h5") + [.init(d: "m10.4 11.9 1.3-.8v4.9", width: 1.2), .init(d: "M14.7 11a1.2 1.2 0 0 1 1.2 1.2v2.6a1.2 1.2 0 0 1-2.4 0v-2.6a1.2 1.2 0 0 1 1.2-1.2z", width: 1.2)]
+        case "goforward.10":
+            return stroke("M18.5 9.5A7.5 7.5 0 1 0 19.5 13", "M18.5 4.5v5h-5") + [.init(d: "m9.8 11.9 1.3-.8v4.9", width: 1.2), .init(d: "M14.1 11a1.2 1.2 0 0 1 1.2 1.2v2.6a1.2 1.2 0 0 1-2.4 0v-2.6a1.2 1.2 0 0 1 1.2-1.2z", width: 1.2)]
+        case "waveform": return stroke("M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4", width: 2)
+        case "arrow.up.left.and.arrow.down.right": return stroke("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")
+        case "plus.magnifyingglass": return stroke("M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0z", "m15 15 5 5", "M8 10.5h5M10.5 8v5")
+        case "pip":
+            return stroke("M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z")
+                + [.init(d: "M13 12h4a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V13a1 1 0 0 1 1-1z", filled: true)]
+        case "link": return stroke("M10 14a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1 1", "M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1-1")
+        default: return nil
+        }
+    }
+}
+
 /// A small round icon button inside a row or toolbar (`.icb`): 28 pt, quiet until hovered.
 struct IconButton: View {
     let systemImage: String
@@ -451,6 +515,8 @@ struct IconButton: View {
     var swapsSymbol = false
     /// Degrees the glyph turns while pressed (`.vctl .icb[aria-label^="Indietro di 10"]:active .ic`).
     var pressRotation: Double = 0
+    /// The prototype's `.ic` is 16 pt, `.ic.s` (row actions) 14 pt.
+    var glyphSize: CGFloat = 16
     let action: () -> Void
     enum Role { case normal, destructive }
     @Environment(\.componentVideoControls) private var video
@@ -458,11 +524,11 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+            glyph
+                .bookmarkDrop(systemImage == "bookmark.fill")
                 .id(swapsSymbol ? systemImage : "")
                 .transition(swapsSymbol ? .asymmetric(insertion: .modifier(active: SwapPose(active: true), identity: SwapPose(active: false)), removal: .identity) : .identity)
-                .motionAnimation(swapsSymbol ? OverlayCurve.spring(0.26) : nil, value: systemImage)
+                .motionAnimation(swapsSymbol ? BeepbarStyle.Motion.spring(0.26) : nil, value: systemImage)
                 .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .foregroundStyle(foreground)
                 .background(background, in: Circle())
@@ -473,6 +539,14 @@ struct IconButton: View {
         .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .help(label)
         .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if let layers = ProtoGlyph.layers(for: systemImage) {
+            PanelSVGGlyph(layers, size: glyphSize)
+        } else {
+            Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+        }
     }
 
     private var foreground: Color {
@@ -507,6 +581,7 @@ private struct IconPressStyle: ButtonStyle {
         let pressed = configuration.isPressed && enabled && !reduceMotion
         configuration.label
             .rotationEffect(.degrees(pressed ? rotation : 0))
+            .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.spring(configuration.isPressed ? 0.1 : 0.35), value: configuration.isPressed)
             .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
             .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release), value: configuration.isPressed)
     }
@@ -541,8 +616,8 @@ struct DoneCheckbox: View {
         let delay = Double(min(cascade, 5)) * 0.045
         // `.chk i::before` scale .3 -> 1 (`chk-fill`, spring .3 s) and `.ic path` draw (`chk-stroke`,
         // .24 s from 110 ms) on; `ease-in` .16 s back off.
-        let fillAnimation: Animation? = calm ? nil : (isDone ? .spring(duration: 0.3, bounce: 0.2).delay(delay) : .timingCurve(0.4, 0, 1, 1, duration: 0.16))
-        let strokeAnimation: Animation? = calm ? nil : (isDone ? .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.24).delay(delay + 0.11) : .timingCurve(0.4, 0, 1, 1, duration: 0.14))
+        let fillAnimation: Animation? = calm ? nil : .linear(duration: isDone ? 0.3 : 0.16).delay(isDone ? delay : 0)
+        let strokeAnimation: Animation? = calm ? nil : .linear(duration: isDone ? 0.24 : 0.12).delay(isDone ? delay + 0.11 : 0)
         Button(action: toggle) {
             Color.clear.frame(width: 20, height: 20)
                 .overlay {
@@ -561,32 +636,29 @@ struct DoneCheckbox: View {
                                 .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
                         }
                         .shadow(color: BeepbarStyle.Tokens.ok.color.opacity(0.55), radius: 0.75, y: 0.5)
-                        .scaleEffect(isDone ? 1 : 0.3)
-                        .opacity(isDone ? 1 : 0)
+                        .modifier(CheckboxFillPose(progress: isDone ? 1 : 0, entering: isDone, reduceMotion: calm))
                         .animation(fillAnimation, value: isDone)
-                    CheckmarkShape().trim(from: 0, to: isDone ? 1 : 0)
-                        .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                    CheckboxStroke(progress: isDone ? 1 : 0, entering: isDone, reduceMotion: calm)
                         .frame(width: 12, height: 12)
                         .animation(strokeAnimation, value: isDone)
                 }
                 .keyframeAnimator(initialValue: Phase(), trigger: pulse) { view, phase in
-                    view.scaleEffect(calm ? 1 : phase.scale)
+                    view.scaleEffect(calm ? 1 : BeepbarStyle.Motion.keyframes(phase.scale, BeepbarStyle.Motion.Frames.checkbox))
                         .overlay {
                             Circle().stroke(BeepbarStyle.Tokens.ok.color, lineWidth: 1.5 - phase.ring)
-                                .scaleEffect(1 + phase.ring * 0.75)
-                                .opacity(calm ? 0 : 0.55 * (1 - phase.ring))
+                                .scaleEffect(1 + BeepbarStyle.Motion.Curve.ease.value(phase.ring) * 0.75)
+                                .opacity(calm ? 0 : 0.55 * (1 - BeepbarStyle.Motion.Curve.ease.value(phase.ring)))
                         }
                 } keyframes: { _ in
                     KeyframeTrack(\.scale) {
-                        LinearKeyframe(1, duration: delay)
-                        CubicKeyframe(0.88, duration: 0.059)
-                        CubicKeyframe(1.1, duration: 0.172)
-                        CubicKeyframe(1, duration: 0.189)
+                        LinearKeyframe(0, duration: 0)
+                        LinearKeyframe(0, duration: delay)
+                        LinearKeyframe(1, duration: 0.42)
                     }
                     KeyframeTrack(\.ring) {
                         LinearKeyframe(0, duration: 0)
                         LinearKeyframe(0, duration: delay + 0.06)
-                        CubicKeyframe(1, duration: 0.4)
+                        LinearKeyframe(1, duration: 0.4)
                     }
                 }
                 .frame(width: 24, height: 24).contentShape(Circle())
@@ -681,7 +753,6 @@ struct LessonRow: View {
     @FocusState private var focused: Control?
     enum Control: Hashable { case done, play, watchlist }
     /// Width of the course chip's slot: the 50 pt chip plus room for a six-letter abbreviation.
-    private static let badgeSlot: CGFloat = 60
 
     /// Whether the hover actions are visible. Pure so it is tested: they show on hover, when the
     /// row is selected, and whenever any control in the row has keyboard focus. They are never
@@ -700,16 +771,18 @@ struct LessonRow: View {
                 .accessibilityHidden(!model.checkboxVisible)
             // A fixed slot (the widest usual chip), so titles start at the same x in every row even
             // when a long abbreviation such as «NMPDE» grows its chip past the 50 pt minimum (#335 bug 21).
+            // `.cab` (min 50 pt) followed by the 10 pt gap: a wider chip («NMPDE») pushes its own title, as in the mockup.
             CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex, accessibilityName: model.courseAccessibilityName)
-                .frame(minWidth: Self.badgeSlot, alignment: .leading)
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.title)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew && !model.isDone ? .bold : .medium))
                     .foregroundStyle((model.isDone ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
                     .motionAnimation(BeepbarStyle.Motion.ease, value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
                     .lineLimit(1)
+                    .cssLineHeight(size: BeepbarStyle.TypeSize.body)  // `.row` inherits line-height 1.35: 17.6 pt + 14.9 pt
                     .modifier(LessonStrikeModifier(completing: isCompleting, order: completionOrder))
                 Text(model.subtitle)
+                    .cssLineHeight(size: BeepbarStyle.TypeSize.caption)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .lineLimit(1)
@@ -748,9 +821,10 @@ struct LessonRow: View {
                 .padding(.trailing, 6)
                 .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
                 .opacity(showsActions ? 1 : 0)
+                .motionAnimation(BeepbarStyle.Motion.rowHover, value: showsActions)
                 // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
                 .offset(x: showsActions ? 0 : 6)
-                .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
+                .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
                 .allowsHitTesting(showsActions)
             }
         }
@@ -905,7 +979,7 @@ struct Pill: View {
 /// The mockup's `.btn`: a 28 pt pill. `primary` is graphite, `course` takes the course hue,
 /// `destructive` shows red text; `ghost` has no fill until hovered.
 struct BeepbarButtonStyle: ButtonStyle {
-    enum Kind: Equatable { case regular, primary, course(Int), destructive, ghost }
+    enum Kind: Equatable { case regular, primary, course(Int), destructive, solidDestructive, ghost }
     var kind: Kind = .regular
     var large = false
 
@@ -968,6 +1042,7 @@ private struct BeepbarButtonBody: View {
         case .primary: BeepbarStyle.Tokens.onAccent.color
         case .course: hue!.onSolid(for: scheme).shaded(hovering ? -0.06 : 0).color
         case .destructive: BeepbarStyle.Tokens.badInk.color
+        case .solidDestructive: .white
         default: BeepbarStyle.Tokens.label.color
         }
     }
@@ -975,6 +1050,7 @@ private struct BeepbarButtonBody: View {
     private func background(_ hue: CourseHue?, pressed: Bool) -> Color {
         switch kind {
         case .primary: BeepbarStyle.Tokens.accent.color
+        case .solidDestructive: BeepbarStyle.Tokens.bad.color
         case .course: hue!.solid(for: scheme).shaded(hovering ? -0.06 : 0).color
         case .ghost: hovering ? BeepbarStyle.Tokens.fill.color : .clear
         default: (hovering || pressed ? BeepbarStyle.Tokens.selectionStrong : BeepbarStyle.Tokens.fill2).color
@@ -1003,9 +1079,14 @@ struct ToolbarButton: View {
 
     /// The glyph in the mockup's 16 pt `.ic` box.
     @ViewBuilder private var glyph: some View {
-        let icon = Image(systemName: systemImage)
-            .font(.system(size: iconSize, weight: iconWeight))
-            .frame(width: 16, height: 16)
+        let icon = Group {
+            if let layers = ProtoGlyph.layers(for: systemImage) {
+                PanelSVGGlyph(layers, size: 16)
+            } else {
+                Image(systemName: systemImage).font(.system(size: iconSize, weight: iconWeight))
+            }
+        }
+        .frame(width: 16, height: 16)
         switch entrance {
         case .none: icon
         case .settle: icon.modifier(SettleEntranceModifier())
@@ -1056,11 +1137,12 @@ struct SheetBase<Content: View, Actions: View>: View {
             Text(title)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.headline, .bold))
                 .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                .cssLineHeight(size: BeepbarStyle.TypeSize.headline)
             if let message {
                 Text(message)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                    .lineSpacing(2)
+                    .cssLineHeight(1.45, size: BeepbarStyle.TypeSize.small)
                     .fixedSize(horizontal: false, vertical: true)
             }
             content
@@ -1109,5 +1191,33 @@ struct UndoBanner: View {
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.updatesFrequently)
         }
+    }
+}
+
+
+private struct CheckboxFillPose: AnimatableModifier {
+    nonisolated var progress: Double
+    let entering: Bool
+    let reduceMotion: Bool
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        let t = entering ? progress : 1 - progress
+        let scale = entering ? BeepbarStyle.Motion.Curve.spring.value(t) : 1 - 0.7 * BeepbarStyle.Motion.Curve.easeIn.value(t)
+        let opacity = entering ? 0.4 + 0.6 * BeepbarStyle.Motion.Curve.spring.value(t) : 1 - BeepbarStyle.Motion.Curve.easeIn.value(min(1, t * 0.16 / 0.14))
+        content.scaleEffect(reduceMotion ? 1 : scale).opacity(reduceMotion ? progress : opacity)
+    }
+}
+
+
+private struct CheckboxStroke: View, Animatable {
+    nonisolated var progress: Double
+    let entering: Bool
+    let reduceMotion: Bool
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    var body: some View {
+        let t = entering ? progress : 1 - progress
+        let p = entering ? BeepbarStyle.Motion.Curve.ease.value(t) : 1 - BeepbarStyle.Motion.Curve.easeIn.value(t)
+        CheckmarkShape().trim(from: 0, to: reduceMotion ? progress : max(0, min(1, 1.25 * p - 0.25)))
+            .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
     }
 }

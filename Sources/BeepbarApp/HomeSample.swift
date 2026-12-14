@@ -89,7 +89,7 @@ import Foundation
 
     /// The new files the prototype's Home lists, newest first, on the dates the sample sets.
     private func files(for course: Int64) -> [HomeFile] {
-        let now = Date()
+        let now = PreviewClock.now
         func at(_ hour: Int, _ minute: Int, daysAgo: Int = 0) -> Date {
             let base = calendar.date(byAdding: .day, value: -daysAgo, to: now)!
             return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: base)!

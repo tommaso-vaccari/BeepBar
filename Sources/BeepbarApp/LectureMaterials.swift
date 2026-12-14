@@ -20,7 +20,7 @@ nonisolated enum LectureMaterials {
     struct Key: Hashable, Sendable { let kind: Kind; let number: Int }
 
     static func files(for recording: RecmanRecording, in files: [CourseMaterialsFile],
-                      timeZone: TimeZone = .current) -> [CourseMaterialsFile] {
+                      timeZone: TimeZone = PreviewClock.calendar.timeZone) -> [CourseMaterialsFile] {
         let visible = files.filter { !$0.isExcluded }
         let week = weekFiles(week: WeekLayout.weekStart(of: recording.recordedAt, timeZone: timeZone), in: visible)
         return week.isEmpty ? nameFiles(title: recording.title, in: visible) : week

@@ -757,7 +757,7 @@ struct CourseOrganizeOverlay: View {
             .id(flow.step)
             .transition(.asymmetric(insertion: .offset(x: 16 * direction).combined(with: .opacity), removal: .identity))
         }
-        .motionAnimation(OverlayCurve.ease(0.3), value: flow.step)
+        .motionAnimation(BeepbarStyle.Motion.ease(0.3), value: flow.step)
         .padding(ComponentMetrics.sheet.padding)
         .frame(width: 640, alignment: .leading)
         .organizeSheetFill(ComponentMetrics.sheet.radius)
@@ -767,12 +767,15 @@ struct CourseOrganizeOverlay: View {
     }
 
     private func heading(_ text: String) -> some View {
+        // `.sheet h2` inherits the body's line-height 1.35.
         Text(text).font(BeepbarStyle.font(BeepbarStyle.TypeSize.headline, .bold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
+            .cssLineHeight(size: BeepbarStyle.TypeSize.headline)
     }
 
     private func paragraph(_ text: String) -> some View {
         Text(text).font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            // `.sheet p`: 12 pt, line-height 1.45.
+            .cssLineHeight(1.45, size: BeepbarStyle.TypeSize.small).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var errorLine: some View {
@@ -848,9 +851,9 @@ struct CourseOrganizeOverlay: View {
         VStack(spacing: 10) {
             OrganizeRing()
             heading(tr("Sposto i file…", "Moving the files…"))
-            paragraph(CourseOrganizeDecisions.progressText(moving: flow.progress.total, abbreviation: flow.abbreviation).text)
+            paragraph(CourseOrganizeDecisions.progressText(moving: flow.progress.total, abbreviation: flow.abbreviation).text).frame(maxWidth: 440)
             OrganizeProgressBar(fraction: flow.progress.total == 0 ? 0 : Double(flow.progress.done) / Double(flow.progress.total))
-            paragraph(tr("Puoi chiudere questa finestra e continuare a usare BeepBar.", "You can close this window and keep using BeepBar."))
+            paragraph(tr("Puoi chiudere questa finestra e continuare a usare BeepBar.", "You can close this window and keep using BeepBar.")).frame(maxWidth: 440)  // `.odone p`
         }
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 12).padding(.bottom, 4)
         HStack {
@@ -897,7 +900,8 @@ private struct OrganizeTrees: View {
     private var trees: some View {
         OrganizeTreeColumns {
             tree(tr("Adesso", "Now"), before, animated: false)
-            Image(systemName: "arrow.right").font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            // `.oarr .ic`: the prototype's own 16 pt arrow in the tertiary ink.
+            PanelSVGGlyph("M5 12h13M13 7l5 5-5 5", size: 16).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
             tree(tr("Dopo", "After"), after, animated: true)
         }
     }
@@ -906,18 +910,19 @@ private struct OrganizeTrees: View {
     /// its files appear after 120 ms, those that moved flying in from the left (`.ofl.mv`).
     private func tree(_ heading: String, _ groups: [OrganizeTreeGroup], animated: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(heading).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.bottom, 4)
+            // Every line takes the body's CSS line-height (1.35): without it the trees' rows sat 1 pt tighter than the boards'.
+            Text(heading).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineBox(size: 11).padding(.bottom, 4)
             ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                 HStack(spacing: 6) {
-                    Image(systemName: "folder").font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                    Text(group.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                    PanelSVGGlyph.folder(size: 12).foregroundStyle(BeepbarStyle.Tokens.secondary.color)  // `.ic.xs`
+                    Text(group.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail).cssLineBox(size: 12)
                     Spacer(minLength: 4)
                     Text(tr("\(group.count) file", englishCount(group.count, "file", "files")))
-                        .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                        .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineBox(size: 11)
                 }.foregroundStyle(BeepbarStyle.Tokens.label.color)
                     .modifier(TreeRowMotion(enabled: animated, style: .fadeUp, delay: Double(groupIndex) * 0.035))
                 ForEach(Array(group.lines.enumerated()), id: \.offset) { lineIndex, line in
-                    Text(line.title).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+                    Text(line.title).font(.system(size: 11)).lineLimit(1).truncationMode(.tail).cssLineBox(size: 11)
                         .foregroundStyle((line.moved ? BeepbarStyle.Tokens.newInk : BeepbarStyle.Tokens.secondary).color)
                         .padding(.leading, 18)
                         .modifier(TreeRowMotion(enabled: animated, style: line.moved ? .flyIn : .fadeIn,
@@ -925,7 +930,7 @@ private struct OrganizeTrees: View {
                                                 duration: line.moved ? 0.42 : 0.26))
                 }
                 if group.more > 0 {
-                    Text(tr("+ altri \(group.more)", "+ \(group.more) more")).font(.system(size: 11))
+                    Text(tr("+ altri \(group.more)", "+ \(group.more) more")).font(.system(size: 11)).cssLineBox(size: 11)
                         .foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.leading, 18)
                 }
             }
@@ -934,6 +939,13 @@ private struct OrganizeTrees: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: 10))
     }
+}
+
+extension View {
+    /// CSS `line-height: 1.35` for a text that always stays on one line: a box of exactly `size × 1.35`.
+    /// `cssLineHeight` also sets `lineSpacing`, which SwiftUI adds under a single line too, so the tree's
+    /// rows came out about 1 pt taller than the boards' (`.ofl`: 14.85 pt + 3 pt gap).
+    fileprivate func cssLineBox(size: CGFloat) -> some View { frame(height: size * CSSLineHeight.body) }
 }
 
 /// Applies an `AppearMotion` only to the «Dopo» tree.
@@ -983,15 +995,16 @@ private struct OrganizeDoneMark: View {
     var body: some View {
         Circle().fill(BeepbarStyle.Tokens.ok.color).frame(width: 44, height: 44)
             .overlay {
-                Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                // The prototype's own check (`.ic.l` at 24 pt, stroke 2.8), not the SF glyph.
+                PanelSVGGlyph.check(size: 24).foregroundStyle(.white)
                     .mask(alignment: .leading) {
                         Rectangle().frame(width: drawn || reduceMotion ? 44 : 0)
                     }
             }
             .scaleEffect(popped || reduceMotion ? 1 : 0.4).opacity(popped || reduceMotion ? 1 : 0)
             .onAppear {
-                withAnimation(OverlayCurve.spring(0.45)) { popped = true }
-                withAnimation(OverlayCurve.ease(0.3).delay(0.12)) { drawn = true }
+                withAnimation(BeepbarStyle.Motion.spring(0.45)) { popped = true }
+                withAnimation(BeepbarStyle.Motion.ease(0.3).delay(0.12)) { drawn = true }
             }
             .accessibilityHidden(true)
     }
@@ -1020,7 +1033,7 @@ private struct OrganizeProgressBar: View {
         }
         .frame(width: 320, height: 4)
         // `.odone .pbar span` fills with `cubic-bezier(.45,0,.2,1)`: each reported step glides.
-        .motionAnimation(.timingCurve(0.45, 0, 0.2, 1, duration: 0.4), value: fraction)
+        .motionAnimation(BeepbarStyle.Motion.organizeFill, value: fraction)
         .accessibilityElement().accessibilityLabel(tr("Avanzamento", "Progress"))
         .accessibilityValue("\(Int((min(1, max(0, fraction)) * 100).rounded()))%")
     }
@@ -1053,7 +1066,9 @@ struct CourseUnsyncAlert: View {
         OverlayHost(isPresented: presented, kind: .alert, top: nil, dismiss: close) {
             ComponentAlert(title: tr("Non sincronizzare più \(course.abbreviation)?", "Stop syncing \(course.abbreviation)?"),
                            message: message) {
-                CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, size: 56, cornerRadius: 14)
+                // `.ai.th.ci`: the course's picture when it has one (the same cache as the sidebar tile).
+                CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, courseID: course.id, size: 56, cornerRadius: 14)
+                    .environment(\.courseArtworkCache, authentication.courseArtwork)
             } actions: {
                 Button(tr("Non sincronizzare", "Stop syncing")) {
                     guard identity == authentication.courseMaterialsIdentity,

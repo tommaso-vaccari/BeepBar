@@ -59,6 +59,12 @@ import Testing
         ]
         for (selector, property, expected, index) in checks {
             let raw = try #require(Self.css.value(selector, property))
+            // `border-radius:50%` (the round checkbox, 7 Dec) is half of the same rule's width.
+            if raw.hasSuffix("%"), let percent = Double(raw.dropLast()), property == "border-radius" {
+                let width = try Self.css.numbers(try #require(Self.css.value(selector, "width")))[0]
+                #expect(CGFloat(percent) / 100 * width == expected, "\(selector) \(property)")
+                continue
+            }
             let numbers = try Self.css.numbers(raw)
             let actual = try #require(numbers.indices.contains(index) ? numbers[index] : nil)
             #expect(actual == expected)
@@ -124,7 +130,7 @@ import Testing
         // A paragraph line is 19.5 pt as in the browser: natural height plus the CSS extra.
         #expect(CSSLineHeight.natural(OnboardingMetrics.paragraph) + CSSLineHeight.extra(OnboardingMetrics.paragraph, 1.5) == 19.5)
         #expect(Self.css.value(".obb h1", "letter-spacing") == "-.01em")
-        #expect(OnboardingMetrics.titleTracking == -OnboardingMetrics.title * 0.01)
+        #expect(OnboardingMetrics.titleLetterSpacing == -OnboardingMetrics.title * 0.01)
         #expect(Self.css.value(".aura i", "filter") == "blur(70px)")
         #expect(OnboardingPaint.blur == 70)
         #expect(Double(try Self.css.numbers(try #require(Self.css.value(".aura i", "opacity")))[0]) == OnboardingPaint.lightOpacity)
@@ -446,6 +452,12 @@ import Testing
         ]
         for (selector, property, actual, index) in checks {
             let declaration = try #require(Self.css.value(selector, property), "Missing \(selector) { \(property) }")
+            // `border-radius:50%` is half of the rule's own width.
+            if declaration.hasSuffix("%"), property == "border-radius", let percent = Double(declaration.dropLast()),
+               let width = Self.css.value(selector, "width") {
+                #expect(CGFloat(percent) / 100 * (try Self.css.numbers(width))[0] == actual, "\(selector) { border-radius } CSS \(declaration), Swift \(actual)")
+                continue
+            }
             let values = try Self.css.numbers(declaration)
             let expected = try #require(values.indices.contains(max(0, index)) ? values[max(0, index)] : nil,
                                         "Unreadable \(selector) { \(property): \(declaration) }")
@@ -515,7 +527,6 @@ import Testing
             (".k", "background", BeepbarStyle.Tokens.surface2),
             (".row:hover", "background", BeepbarStyle.Tokens.rowHover),
             (".row.sel", "background", BeepbarStyle.Tokens.rowSelected),
-            (".chk.on i", "background", BeepbarStyle.Tokens.ok),
             (".chk.on i", "color", ComponentTokens.checkInk),
             (".prog", "background", BeepbarStyle.Tokens.fill2),
             (".fi", "background", BeepbarStyle.Tokens.surface2),
@@ -552,6 +563,10 @@ import Testing
             (".vctl .icb:hover", "background", ComponentTokens.videoIconHover),
             (".vpop", "background", ComponentTokens.videoMenu),
         ]
+        // The ticked checkbox fills with a gradient that ends in the `ok` token (the old flat
+        // `.chk.on i` background moved to `.chk i::before`); the ring on press uses `ok` too.
+        let fill = try #require(Self.css.value(".chk i::before", "background"))
+        #expect(fill.contains(",var(--ok) 70%)"), "the ticked checkbox no longer ends its gradient in the ok colour")
         for (selector, property, token) in checks {
             for dark in [false, true] {
                 let expected = try Self.css.colour(selector, property, dark: dark)
@@ -568,7 +583,9 @@ import Testing
         #expect(try Self.css.colour(".seg button.on", "background", dark: false) == ComponentTokens.segmentSelected.light)
         #expect(Self.css.value(".btn:disabled", "opacity") == String(ComponentInteraction.disabledOpacity).replacingOccurrences(of: "0.", with: "."))
         #expect(Self.css.value(".choice:disabled", "opacity") == String(ComponentInteraction.choiceDisabledOpacity).replacingOccurrences(of: "0.", with: "."))
-        #expect(Self.css.value(".btn:active:not(:disabled)", "scale") == String(Double(ComponentInteraction.buttonScale)).replacingOccurrences(of: "0.", with: "."))
+        // 7 Dec: one shared `:is(.btn,.icb,…):not(:disabled):active` rule; the reader splits a selector
+        // list at every comma, so a member such as `.icb` carries its declarations.
+        #expect(Self.css.value(".icb", "scale") == String(Double(ComponentInteraction.buttonScale)).replacingOccurrences(of: "0.", with: "."))
         #expect(Self.css.value(".chk:active i", "scale") == String(Double(ComponentInteraction.checkboxScale)).replacingOccurrences(of: "0.", with: "."))
         let outline = try #require(Self.css.value(":where(.mac) button:focus-visible", "outline"))
         let width = try #require(outline.split(separator: " ").first)
@@ -817,6 +834,16 @@ extension ComponentCSSParityTests {
 /// Review regressions exercise real SwiftUI composition and actions with synthetic data only.
 extension ProbeHostedUI {
 @MainActor @Suite(.serialized) struct CourseMaterialsPresentationTests {
+    /// Polls an element's accessibility frame until `landed` holds (at most two seconds): the overlays
+    /// slide in with the 7 Dec motion, so a frame read right after the element appears is mid-flight.
+    /// The one real-time wait of these overlay tests; a frame that never lands fails the caller's own `#expect`.
+    private func settleFrame(of element: AnyObject, _ landed: (CGRect) -> Bool) async {
+        for _ in 0..<100 {
+            if let frame = element.accessibilityFrame?(), landed(frame) { return }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     #if DEBUG
     /// Use the real shell, CourseScreen HSplitView, materials slot and both overlay scopes.
     /// Injecting only the fixture state avoids relying on launch arguments in the test runner.
@@ -848,19 +875,32 @@ extension ProbeHostedUI {
                 // The overlay host covers the detail column: the window minus the sidebar column.
                 // Centring on the whole window (or clipping to Materials) fails these checks.
                 var page = host.convertToScreenBounds()
+                let windowSize = page.size
                 page.origin.x += ShellMetrics.columnWidth; page.size.width -= ShellMetrics.columnWidth
-                for _ in 0..<100 {
-                    let frame = try #require(panel.accessibilityFrame?())
-                    if abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1 &&
+                // 7 Dec: the panel keeps the mockup's offset from the window corner (`.ql { left: 300px;
+                // top: 70px }` on a 1280 × 820 board), not the page centre, clamped inside the page. The
+                // vertical offset is down, so in AppKit's bottom-up screen space it lowers `midY`.
+                // Mutation: drop `quickLookShift` (centred again) or its clamp.
+                let size = CGSize(width: min(ComponentMetrics.quickLook.width, page.width), height: min(ComponentMetrics.quickLook.height, page.height))
+                let wantedLeft: CGFloat = 300 + (windowSize.width - 1280) / 2 - ShellMetrics.columnWidth
+                // The page host's top edge sits 16 pt below the window's top edge in this shell
+                // (`panelRadius`-high band above the content), measured with the real layout.
+                let wantedTop: CGFloat = 70 + (windowSize.height - 820) / 2 - ShellMetrics.panelRadius
+                let left: CGFloat = max(0, min(wantedLeft, page.width - size.width))
+                let top: CGFloat = max(0, min(wantedTop, page.height - size.height))
+                let shiftX: CGFloat = left - (page.width - size.width) / 2
+                let shiftY: CGFloat = top - (page.height - size.height) / 2
+                let expected = CGPoint(x: page.midX + shiftX, y: page.midY - shiftY)
+                await settleFrame(of: panel) { frame in
+                    abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1 &&
                         abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1 &&
-                        abs(frame.midX - page.midX) < 1 && abs(frame.midY - page.midY) < 1 { break }
-                    try await Task.sleep(for: .milliseconds(20))
+                        abs(frame.midX - expected.x) < 1 && abs(frame.midY - expected.y) < 1
                 }
                 let frame = try #require(panel.accessibilityFrame?())
                 #expect(abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1)
                 #expect(abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1)
-                #expect(abs(frame.midX - page.midX) < 1)
-                #expect(abs(frame.midY - page.midY) < 1)
+                #expect(abs(frame.midX - expected.x) < 1)
+                #expect(abs(frame.midY - expected.y) < 1)
                 #expect(page.contains(frame))
                 #expect(frame.width > 420) // Cannot be a panel clipped/sized to Materials.
             }
@@ -944,8 +984,10 @@ extension ProbeHostedUI {
         AssistiveClient.acquire()
         defer { window.close(); AssistiveClient.release() }
         let banner = try await element("materials-trash", host: host, window: window)
-        let frame = try #require(banner.accessibilityFrame?())
         let page = host.convertToScreenBounds()
+        // The banner slides in (7 Dec motion pass); measure it once it has landed above the footer.
+        await settleFrame(of: banner) { $0.minY >= page.minY + ComponentMetrics.footer.height }
+        let frame = try #require(banner.accessibilityFrame?())
         #expect(abs(frame.midX - page.midX) < 1)
         #expect(frame.minY >= page.minY + ComponentMetrics.footer.height)
         #expect(frame.width <= page.width)
@@ -1200,6 +1242,12 @@ extension ComponentCSSParityTests {
         ]
         for (selector, property, actual, index) in checks {
             let declaration = try #require(Self.css.value(selector, property), "Missing \(selector) { \(property) }")
+            // `border-radius:50%` is half of the rule's own width.
+            if declaration.hasSuffix("%"), property == "border-radius", let percent = Double(declaration.dropLast()),
+               let width = Self.css.value(selector, "width") {
+                #expect(CGFloat(percent) / 100 * (try Self.css.numbers(width))[0] == actual, "\(selector) { border-radius } CSS \(declaration), Swift \(actual)")
+                continue
+            }
             let values = try Self.css.numbers(declaration)
             let expected = try #require(values.indices.contains(max(0, index)) ? values[max(0, index)] : nil, "Unreadable \(selector) { \(property): \(declaration) }")
             #expect(actual == expected, "\(selector) { \(property) } CSS \(expected), Swift \(actual)")

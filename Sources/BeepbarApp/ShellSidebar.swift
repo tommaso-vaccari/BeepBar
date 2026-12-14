@@ -85,7 +85,7 @@ import BeepbarCore
     static func syncPresentation(_ authentication: WeBeepAuthenticationController, recordings: RecordingsController?, override: ShellSyncState? = nil) -> ShellSyncPresentation {
         let state = syncState(authentication, recordings: recordings, override: override)
         let summary = authentication.lastSyncSummary
-        let lastSync = summary.map { AccountPresentation.syncTimeText($0.completedAt, now: Date(), calendar: .current, locale: BeepbarStyle.locale) }
+        let lastSync = summary.map { AccountPresentation.syncTimeText($0.completedAt, now: PreviewClock.now, calendar: PreviewClock.calendar, locale: BeepbarStyle.locale) }
         return ShellSyncPresentation.make(state, .init(
             lastSync: lastSync ?? (override != nil ? "10:42" : nil),
             newFiles: summary?.added ?? 0,
@@ -109,6 +109,7 @@ import BeepbarCore
 ///
 /// A click goes through `open`, the same path as the ⌘-digit keys and the Vista menu.
 struct ShellSidebar: View {
+    @State private var unsyncedHeaderHover = false
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
     @ObservedObject var router: ShellRouter
@@ -205,11 +206,15 @@ struct ShellSidebar: View {
                     } label: {
                         HStack {
                             SidebarSectionHeader(title: tr("Non sincronizzati", "Not synced"))
+                            // The mockup's `.sh` has the title alone: the collapse arrow is drawn only
+                            // under the pointer or with keyboard focus, so the header reads as the board's.
                             Image(systemName: unsyncedExpanded ? "chevron.down" : "chevron.forward")
                                 .font(.caption).foregroundStyle(.secondary)
                                 .padding(.top, ShellMetrics.sectionHeaderPadding)
                                 .padding(.trailing, ShellMetrics.sectionHeaderPadding)
+                                .opacity(unsyncedHeaderHover ? 1 : 0)
                         }.contentShape(Rectangle())
+                        .onHover { unsyncedHeaderHover = $0 }
                     }
                     .buttonStyle(.plain)
                     .accessibilityValue(unsyncedExpanded ? tr("Espanso", "Expanded") : tr("Compresso", "Collapsed"))
@@ -637,7 +642,7 @@ struct ShellAuraView: View {
         }
         .clipped()
         .allowsHitTesting(false)
-        .animation(.easeInOut(duration: ShellAura.colourTransition), value: hue)
+        .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(ShellAura.colourTransition), value: hue)
     }
 
     private func blobs(at time: Double, origin: CGPoint, window: CGSize) -> some View {
@@ -911,7 +916,7 @@ private struct SidebarPageRow: View {
             Spacer(minLength: 4)
             if counts.warning > 0 { CountBadge(count: counts.warning, style: .warning).popEntrance() }  // `.it .bdg { animation: bb-pop .36s var(--spring) }`
             if counts.plain > 0 {
-                Text("\(counts.plain)")
+                RollingText("\(counts.plain)")
                     .font(.system(size: ShellMetrics.rowCountSize))
                     .monospacedDigit()
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -1038,9 +1043,9 @@ private struct SidebarCourseRow: View, Equatable {
                     .overlay(tileRing)
             } else {
                 // The mockup's 20 pt `.th` holds the course picture; without one the tile
-                // shows its colour and the abbreviation's initial (the whole abbreviation
-                // was cut to «N…» at this size, issue #337; it is written beside the tile).
-                CourseTileIcon(abbreviation: String(course.abbreviation.prefix(1)), hueIndex: course.hueIndex, courseID: course.id, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius)
+                // shows its colour alone, as the mockup's `.th.ci` does (no letter; the
+                // abbreviation is written beside the tile, issue #337).
+                CourseTileIcon(abbreviation: course.abbreviation, hueIndex: course.hueIndex, courseID: course.id, size: ShellMetrics.tileSize, cornerRadius: ShellMetrics.tileRadius, showsLabel: false)
                     .overlay(tileRing)
             }
             Text(dimmed ? course.name : course.abbreviation)
@@ -1049,12 +1054,6 @@ private struct SidebarCourseRow: View, Equatable {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
-            if dimmed {
-                Text(tr("Sincronizza…", "Sync…"))
-                    .font(.system(size: BeepbarStyle.TypeSize.caption, weight: .medium))
-                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                    .fixedSize()
-            }
             if course.newCount > 0 { CountBadge(count: course.newCount).popEntrance() }
         }
         .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)

@@ -14,7 +14,7 @@ import BeepbarCore
         calendar.timeZone = TimeZone(identifier: "Europe/Rome")!
         return titles.enumerated().map { index, title in
             RecmanRecording(id: "lecture-board-\(index + 15)", courseCode: "054321", academicYear: 2026,
-                            title: tr("Lezione \(index + 15) · \(title)", "Lesson \(index + 15) · \(title)"),
+                            title: title,
                             recordedAt: calendar.date(from: DateComponents(year: 2026, month: days[index].0, day: days[index].1, hour: 12))!,
                             kind: "", duration: "\(90 + (index + 15) % 9) min", size: nil,
                             previewURL: URL(string: "https://example.invalid/lecture/\(index + 15)")!)
@@ -22,7 +22,7 @@ import BeepbarCore
     }
 
     static var model: LectureModel {
-        LectureModel.make(recording: lessons[0], courseName: "Numerical Analysis for Machine Learning", abbreviation: "NAML", hueIndex: boardHue, lessons: lessons)
+        LectureModel.make(recording: PreviewFlags.lectureState == "course-end" ? lessons[lessons.count - 1] : lessons[0], courseName: "Numerical Analysis for Machine Learning", abbreviation: "NAML", hueIndex: boardHue, lessons: lessons, numberOffset: 14)
     }
 
     private static var previewWindow: NSWindow?
@@ -43,9 +43,11 @@ import BeepbarCore
         guard arguments.contains("--ui-preview"), arguments.contains("--shell-preview"),
               let page = arguments.first(where: { $0 == "--page=lecture-window" || $0 == "--page=player" }) else { return false }
         let fullscreen = page == "--page=player"
-        let dark = arguments.contains("--gallery-scheme=dark")
+        let dark = (arguments.contains("--gallery-scheme=dark") || arguments.contains("--appearance=dark"))
         let size = fullscreen ? NSSize(width: 1440, height: 900) : NSSize(width: 1020, height: 736)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: fullscreen ? [.borderless] : [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        // Harness only: the fullscreen player is a 1440x900 board with no title bar in the mockup; a borderless
+        // window makes the capture exactly the board so the fidelity compare is not shifted by 32 pt.
         window.title = fullscreen ? tr("Player · Anteprima", "Player · Preview") : tr("Lezione · Anteprima", "Lecture · Preview")
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: board(dark: dark, fullscreen: fullscreen))
@@ -53,6 +55,8 @@ import BeepbarCore
         window.makeKeyAndOrderFront(nil)
         previewWindow = window
         fputs("lecture-preview-window \(window.windowNumber)\n", stderr)
+        fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+        Task { @MainActor in await PreviewFlags.announceReady() }
         return true
     }
 
@@ -87,13 +91,14 @@ struct LectureSampleView: View {
         } else {
             _localPlayer = State(initialValue: nil)
             _player = StateObject(wrappedValue: LecturePlayerPresentation(controller: nil, recordingID: "lecture-board-15",
-                sample: .init(state: .playing, position: 3571, duration: 5760, speed: 1.5, support: .all, audio: .on(.levelled))))
+                sample: .init(state: PreviewFlags.lectureState == "playing" ? .playing : .paused,
+                              position: ["end", "course-end"].contains(PreviewFlags.lectureState) ? 5760 : 3571, duration: 5760, speed: 1.5, support: .all, audio: .on(.levelled))))
         }
     }
 
     @ViewBuilder private var video: some View {
         if let localPlayer { LectureInlineVideo(player: localPlayer, recordingID: "lecture-board-15", onWindowClose: { localPlayer.close() }) }
-        else { ComponentLectureSampleSlide() }
+        else { ComponentLectureSampleSlide(compact: !fullscreen) }
     }
 
     var body: some View {
@@ -108,7 +113,7 @@ struct LectureSampleView: View {
                 LecturePage(model: model, presentation: player, values: values, canEditStudy: true,
                             isWatchlisted: { _ in bookmarked }, setDone: { recording, _ in mark(recording) },
                             toggleWatchlist: { _ in bookmarked.toggle() }, open: { _ in },
-                            video: video, materials: sampleMaterials, showsAudioMenu: dark)
+                            video: video, materials: sampleMaterials, isNew: { $0.id == "lecture-board-24" }, showsAudioMenu: dark)
             }
         }
         .preferredColorScheme(dark ? .dark : .light)
@@ -142,7 +147,12 @@ struct LectureSampleView: View {
                 }
             }
             progress.setEntries([:], for: LectureSample.lessons.map(RecordingsStudyState.identity))
-            progress.setLive(0.62, for: RecordingsStudyState.identity(model.recording))
+            progress.setLive(["end", "course-end"].contains(PreviewFlags.lectureState) ? 1 : 0.62,
+                             for: RecordingsStudyState.identity(model.recording))
+            if PreviewFlags.lectureDone {
+                progress.setEntry(RecordingWatchProgress.setManual(progress.entry(for: model.recording), done: true),
+                                  for: RecordingsStudyState.identity(model.recording))
+            }
             if let key = RecmanCourseKey(courseCode: model.recording.courseCode, academicYear: model.recording.academicYear) {
                 progress.setSummary(CourseWatchSummary(done: 14, total: 24, remainingMinutes: 890, unknownDurationCount: 0, next: model.recording), for: key)
             }

@@ -20,26 +20,41 @@ import BeepbarCore
 
     /// `--shell-preview` only: the window number to capture.
     var windowNumberForPreview: Int? { window?.windowNumber }
+    var windowForPreview: NSWindow? { window }
     /// `--shell-preview` only: the window frame, and a tab switch as the user's click would do it.
     var frameForPreview: NSRect { window?.frame ?? .zero }
     func selectTabForPreview(_ tab: SettingsTab) { model.tab = tab }
-    /// Sizes the window to the FIRST pane shown after it was created, then locks that height: later
-    /// panes never resize the window (shorter ones leave the space empty, taller ones scroll inside
-    /// it, see `SettingsScreen.tabBody`). `model.lockedHeight` is reset whenever the window is built,
-    /// so closing and reopening applies the rule again from the pane it opens on.
+    /// Whether the window was placed (centred) since it was built; later resizes keep its top edge.
+    private var placed = false
+    /// Sizes the window to the pane shown, as the mockup's `.setw` is (680 pt wide, height auto: a
+    /// short tab such as Lezioni is shorter than Generali). The first fit centres the window; every
+    /// later one (a tab change) keeps its top edge, as `.setw` is anchored at `top`. A pane taller
+    /// than the screen is capped and scrolls inside (`SettingsScreen.scrollingTabBody`).
+    /// `model.lockedHeight` is cleared on every tab change, so the new pane is measured at its natural height.
     private func fit(height: CGFloat) {
-        guard let window, height > 0, model.lockedHeight == nil else { return }
-        model.lockedHeight = height
-        let target = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: height + SettingsScreen.titleBarHeight))
+        guard let window, height > 0 else { return }
         let anchor = ConfigurationWindowController.shared.settingsAnchor
         let visible = anchor.visible ?? NSScreen.main?.visibleFrame
-        let bounds = anchor.frame ?? visible ?? window.frame
-        let proposed = NSRect(x: (bounds.midX - target.width / 2).rounded(),
-                              y: (bounds.midY - target.height / 2).rounded(),
+        let capped = min(height, (visible?.height ?? height) - SettingsScreen.titleBarHeight)
+        if model.lockedHeight != capped { model.lockedHeight = capped }
+        let target = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: SettingsScreen.width, height: capped + SettingsScreen.titleBarHeight))
+        guard abs(window.frame.height - target.height) > 0.5 || !placed else { return }
+        let proposed: NSRect
+        if placed {
+            proposed = NSRect(x: window.frame.minX, y: window.frame.maxY - target.height, width: target.width, height: target.height)
+        } else {
+            let bounds = anchor.frame ?? visible ?? window.frame
+            proposed = NSRect(x: (bounds.midX - target.width / 2).rounded(), y: (bounds.midY - target.height / 2).rounded(),
                               width: target.width, height: target.height)
+        }
+        placed = true
         let frame = visible.map { ConfigurationWindowController.constrained(proposed, toVisible: $0) } ?? proposed
-        // Never animated: this runs once, before the window is first shown to the user's eye.
+        // Never animated: the mockup swaps the pane and its height in one frame.
+        // `SettingsWindow` refuses any other height afterwards (SwiftUI's hosting view resizes a
+        // non-resizable window to its own ideal height, which came out 31 pt too tall).
+        (window as? SettingsWindow)?.pinnedHeight = nil
         window.setFrame(frame, display: true)
+        (window as? SettingsWindow)?.pinnedHeight = frame.height
     }
 
     /// Settings belongs to the main window, never to its own remembered macOS placement.
@@ -84,6 +99,7 @@ import BeepbarCore
             return
         }
         model.lockedHeight = nil
+        placed = false
         let controller = NSHostingController(rootView: SettingsScreen(authentication: authentication, model: model,
                                                                       onHeightChange: { [weak self] in self?.fit(height: $0) }))
         // The mockup's window is 680 pt wide and as tall as its tab: not resizable, sized by `fit`.
@@ -120,11 +136,14 @@ import BeepbarCore
 
 /// The tab Settings shows; kept while the app runs so ⌘, reopens where the user was.
 @MainActor final class SettingsScreenModel: ObservableObject {
-    @Published var tab: SettingsTab = .general
+    @Published var tab: SettingsTab = .general {
+        // A new pane is measured at its natural height before the window is sized to it.
+        didSet { if tab != oldValue { lockedHeight = nil } }
+    }
     /// `--shell-preview --forget` only: opens the study-data alert for the Account board.
     @Published var showForget = false
-    /// Content height of the first pane shown since the window was built; nil until measured.
-    /// While nil the screen lays out at its natural height; once set the window is fixed at it.
+    /// Content height of the pane shown; nil until measured (and again after every tab change).
+    /// While nil the screen lays out at its natural height; once set the window is sized to it.
     @Published var lockedHeight: CGFloat?
 }
 
@@ -162,7 +181,7 @@ struct SettingsScreen: View {
             header
             if model.lockedHeight == nil { tabBody } else { scrollingTabBody }
         }
-        .windowPopEntrance()
+        .windowPopEntrance(settings: true)
         .respectReducedMotion()
         .ignoresSafeArea(.container, edges: .top)
         .frame(width: Self.width)
@@ -176,9 +195,9 @@ struct SettingsScreen: View {
         .environment(\.shellWindowSize, windowSize)
         .overlayAlert(isPresented: $showForgetConfirmation,
                       title: tr("Dimenticare i dati di studio?", "Forget study data?"),
-                      message: tr("Elimina watchlist, lezioni aggiunte con link, stato di visione e posizioni di ripresa di questo account e chiude la lezione in riproduzione. I materiali scaricati restano sul Mac.",
-                                  "Deletes this account’s watchlist, lessons added by link, viewing state and resume positions, and closes the playing lecture. Downloaded materials stay on your Mac."),
-                      symbol: "trash", confirmTitle: tr("Dimentica i dati di studio", "Forget study data"), destructive: true) {
+                      message: tr("Perdi le lezioni segnate come fatte, la watchlist e il punto in cui eri in ogni video. I file dei corsi non vengono toccati.",
+                                  "You lose the lessons marked as done, the watchlist and where you were in each video. Course files are not touched."),
+                      symbol: "trash", confirmTitle: tr("Dimentica", "Forget"), destructive: true, cancelFirst: true, solidConfirm: true) {
             authentication.recordings.forgetStudyData()
         }
         .onChange(of: model.showForget, initial: true) { _, on in if on { showForgetConfirmation = true; model.showForget = false } }
@@ -199,6 +218,7 @@ struct SettingsScreen: View {
         }
         .id(authentication.language)
         .environment(\.locale, authentication.language.locale)
+        .environment(\.motionAlertTravel, 170)
     }
 
     /// `.seth`: padding 10 12, the tab's name (`h2`, 13 pt bold) over the tab strip, 6 pt apart,
@@ -228,12 +248,14 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var tabBody: some View {
         VStack(alignment: .leading, spacing: ComponentMetrics.settingsBody.gap) {
+            MotionCascade {
             switch model.tab {
             case .general: general
             case .sync: sync
             case .lessons: lessons
             case .account: account
             case .advanced: advanced
+            }
             }
         }
         // A new tab rebuilds its groups so they rise in again.
@@ -287,7 +309,7 @@ struct SettingsScreen: View {
                              subtitle: folderActionBlock ?? tr("Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla nel Finder interrompe la sincronizzazione.",
                                           "One subfolder per course. To move it use “Change…”: moving it in the Finder stops syncing."),
                              first: true,
-                             leading: { ComponentFileIcon(folder: true, hueIndex: 0).grayscale(1) }) {
+                             leading: { ComponentFileIcon(folder: true, folderBase: OnboardingMetrics.rowFolderBase) }) {
                 if let rootURL = authentication.rootURL {
                     button(tr("Mostra", "Show")) { Finder.reveal(rootURL) }
                         .accessibilityLabel(tr("Mostra nel Finder", "Show in Finder"))
@@ -332,22 +354,25 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var sync: some View {
         ComponentSettingsGroup(title: tr("Quando", "When")) {
-            toggle(.automaticSync, tr("Sincronizzazione automatica", "Automatic sync"),
-                   tr("Controlla da sola i corsi che hai scelto, anche con la finestra chiusa. Non sovrascrive mai i file che hai modificato tu.",
-                      "Checks the courses you picked on its own, even with the window closed. It never overwrites files you've changed."),
-                   first: true,
-                   isOn: Binding(get: { authentication.automaticSyncEnabled }, set: { authentication.setAutomaticSync(enabled: $0) }))
-            ComponentFormRow(title: tr("Controlla le novità", "Check for news"), subtitle: (!authentication.automaticSyncEnabled ? tr("Attiva la sincronizzazione automatica per scegliere la frequenza. ", "Turn on automatic sync to choose the frequency. ") : "") + lastSyncLine + " " + tr("Sincronizza ora con ⌘R.", "Sync now with ⌘R.")) {
+            // The mockup has one row for «Controlla le novità»; the former «Sincronizzazione
+            // automatica» switch (parity #10) is its last choice, «Solo manuale» (value 0).
+            ComponentFormRow(title: tr("Controlla le novità", "Check for news"), subtitle: lastSyncLine + " " + tr("Sincronizza ora con ⌘R.", "Sync now with ⌘R."), first: true) {
                 let choices = SyncSettingsModel.intervalChoices
                 ComponentPopupMenu(label: tr("Controlla le novità", "Check for news"),
-                                   options: choices.map { .init(value: $0.seconds, title: $0.title) },
-                                   selection: Binding(get: { SyncSettingsModel.displayedInterval(stored: authentication.automaticSyncInterval, choices: choices.map(\.seconds)) },
-                                                      set: { authentication.setAutomaticSyncInterval($0) }))
-                    .disabled(!authentication.automaticSyncEnabled)
+                                   options: choices.map { .init(value: $0.seconds, title: $0.title) }
+                                       + [.init(value: SyncSettingsModel.manualOnly, title: tr("Solo manuale", "Manual only"))],
+                                   selection: Binding(get: {
+                                       SyncSettingsModel.selection(automaticEnabled: authentication.automaticSyncEnabled,
+                                                                   storedInterval: authentication.automaticSyncInterval, choices: choices.map(\.seconds))
+                                   }, set: { value in
+                                       let change = SyncSettingsModel.change(selection: value)
+                                       if let interval = change.interval { authentication.setAutomaticSyncInterval(interval) }
+                                       if change.automaticEnabled != authentication.automaticSyncEnabled { authentication.setAutomaticSync(enabled: change.automaticEnabled) }
+                                   }))
             }.accessibilityIdentifier(SettingsFeature.frequency.rawValue)
             toggle(.dataSaver, tr("Risparmio dati", "Data Saver"),
-                   tr("Con l'hotspot del telefono o una rete a consumo la sincronizzazione automatica si mette in pausa e riprende sul Wi-Fi. «Sincronizza ora» scarica sempre.",
-                      "On your phone's hotspot or a Low Data Mode network, automatic sync pauses and resumes on Wi-Fi. “Sync now” always downloads."),
+                   tr("Su hotspot o rete a consumo aspetto il Wi-Fi per i file grandi.",
+                      "On a hotspot or metered network I wait for Wi-Fi for large files."),
                    isOn: Binding(get: { authentication.dataSaverEnabled }, set: { authentication.setDataSaver(enabled: $0) }))
             ComponentFormRow(title: tr("Notifiche", "Notifications"), subtitle: notificationsDetail) {
                 if authentication.notificationsEnabled && authentication.notificationAuthorization == .denied {
@@ -367,13 +392,13 @@ struct SettingsScreen: View {
                     .disabled(courseRefreshBlock != nil)
             }
             ComponentFormRow(title: tr("File esclusi", "Excluded files"),
-                             subtitle: settingsCourseID == nil ? tr("Sincronizza prima un corso per consultarne i file esclusi.", "Sync a course first to view its excluded files.") : tr("File spostati nel Cestino: non vengono più scaricati.", "Files moved to the Trash are no longer downloaded.")) {
+                             subtitle: settingsCourseID == nil ? tr("Sincronizza prima un corso per consultarne i file esclusi.", "Sync a course first to view its excluded files.") : tr("File che hai spostato nel Cestino: non vengono più scaricati.", "Files you moved to the Trash are no longer downloaded.")) {
                 ComponentMenuButton.pill(title: tr("Mostra…", "Show…"), items: {
                     settingsCourses.map { course in ComponentMenu.Item(id: "\(course.id)", title: course.displayName, action: { openCourseFromSettings(course.id, excluded: true) }) }
                 }).disabled(settingsCourseID == nil)
             }
             ComponentFormRow(title: tr("Organizzazione delle cartelle", "Folder organization"),
-                             subtitle: organizeActionBlock ?? tr("Scegli il corso di cui organizzare le cartelle.", "Choose the course whose folders to organize.")) {
+                             subtitle: organizeActionBlock ?? tr("Tutti i corsi seguono le sezioni di WeBeep. Puoi organizzarli per modulo o per settimana.", "Courses follow WeBeep’s sections. You can organize them by module or by week.")) {
                 ComponentMenuButton.pill(title: tr("Organizza…", "Organize…"), items: {
                     settingsCourses.map { course in ComponentMenu.Item(id: "\(course.id)", title: course.displayName, action: { openCourseFromSettings(course.id, excluded: false) }) }
                 }).disabled(organizeActionBlock != nil)
@@ -418,14 +443,14 @@ struct SettingsScreen: View {
     }
 
     private var lastSyncLine: String {
-        SyncLineModel.lastSync(authentication.lastSyncSummary?.completedAt, now: Date(), calendar: .current, locale: authentication.language.locale)
+        SyncLineModel.lastSync(authentication.lastSyncSummary?.completedAt, now: PreviewClock.now, calendar: PreviewClock.calendar, locale: authentication.language.locale)
     }
 
     private var notificationsDetail: String {
         if authentication.notificationsEnabled && authentication.notificationAuthorization == .denied {
             return tr("macOS blocca le notifiche di BeepBar. Puoi consentirle in Impostazioni di Sistema.", "macOS is blocking BeepBar's notifications. You can allow them in System Settings.")
         }
-        return tr("Nuovi materiali, conflitti da risolvere e problemi di sincronizzazione.", "New materials, conflicts to resolve and sync problems.")
+        return tr("Materiali nuovi, scelte da fare, accesso scaduto, piattaforma non raggiungibile.", "New materials, choices to make, expired sign-in, platform unreachable.")
     }
 
     /// BeepBar's own page in System Settings → Notifications.
@@ -471,8 +496,6 @@ struct SettingsScreen: View {
         if let recordings = authentication.recordingsForPrivacy {
             SessionDeletionWarning(recordings: recordings)
         }
-        Label(tr("Il token resta in locale, protetto da permessi ristretti.", "The token stays on this Mac, protected by restricted permissions."), systemImage: "lock.fill")
-            .font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.horizontal, 4)
     }
 
     private var accountActionBlock: String? {
@@ -520,17 +543,17 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var advanced: some View {
         ComponentSettingsGroup(title: tr("Aggiornamenti", "Updates")) {
-            ComponentFormRow(title: "BeepBar \(appVersion)", subtitle: nil, first: true) {
+            ComponentFormRow(title: "BeepBar \(appVersion)", subtitle: updateLine, first: true) {
                 button(tr("Cerca aggiornamenti…", "Check for updates…")) { UpdaterController.shared.checkForUpdates() }
                     .accessibilityIdentifier(SettingsFeature.checkForUpdates.rawValue)
             }.accessibilityIdentifier(SettingsFeature.version.rawValue)
-            // Today's Sparkle setting (decision 6): it checks for and announces updates; the
-            // mockup's «Installa gli aggiornamenti da solo» is a different Sparkle setting.
-            toggle(.automaticUpdates, tr("Controlla automaticamente gli aggiornamenti", "Check for updates automatically"),
-                   tr("Se lo spegni, puoi sempre controllare tu con «Cerca aggiornamenti…».", "If you turn this off, you can still check yourself with “Check for updates…”."),
-                   isOn: Binding(get: { checksForUpdates }, set: { checksForUpdates = $0; UpdaterController.shared.automaticallyChecksForUpdates = $0 }))
-            ComponentFormRow(title: tr("Installa gli aggiornamenti da solo", "Install updates automatically"),
-                             subtitle: checksForUpdates ? nil : tr("Attiva questo controllo per abilitare anche la ricerca automatica degli aggiornamenti.", "Turn this on to also enable automatic update checks.")) {
+            // The mockup's single switch. «Controlla automaticamente» (decision 6) only shows when
+            // checks were turned off earlier, so that setting can still be turned back on.
+            if !checksForUpdates {
+                toggle(.automaticUpdates, tr("Controlla automaticamente gli aggiornamenti", "Check for updates automatically"),
+                       isOn: Binding(get: { checksForUpdates }, set: { checksForUpdates = $0; UpdaterController.shared.automaticallyChecksForUpdates = $0 }))
+            }
+            ComponentFormRow(title: tr("Installa gli aggiornamenti da solo", "Install updates automatically")) {
                 ComponentToggle(label: tr("Installa gli aggiornamenti da solo", "Install updates automatically"),
                                 isOn: Binding(get: { checksForUpdates && installsUpdates }, set: {
                                     UpdaterController.shared.automaticallyInstallsUpdates = $0
@@ -542,41 +565,36 @@ struct SettingsScreen: View {
         ComponentSettingsGroup(title: tr("Terminale", "Terminal")) {
             terminalRows
         }
-        ComponentSettingsGroup(title: tr("Privacy", "Privacy")) {
-            // Only today's wording (`SettingsPrivacyCopy`): no new claim about storage or connections;
-            // the bundled notice is the source of truth and stays one click away.
-            ComponentFormRow(title: SettingsPrivacyCopy.noticeTitle, subtitle: nil, first: true) {
-                ComponentLink(title: SettingsPrivacyCopy.openNotice) { showPrivacy = true }
-            }.accessibilityIdentifier(SettingsFeature.privacyNotice.rawValue)
-            ComponentFormRow(title: SettingsPrivacyCopy.savedData) {
-                ComponentLink(title: tr("Mostra…", "Show…")) { showPrivacy = true }
-            }.accessibilityIdentifier(SettingsFeature.savedDataAndConnections.rawValue)
-            ComponentFormRow(title: SettingsPrivacyCopy.contact) {
-                ComponentLink(title: "tommaso.vaccari@mail.polimi.it") {
-                    NSWorkspace.shared.open(URL(string: "mailto:tommaso.vaccari@mail.polimi.it")!)
-                }
-            }.accessibilityIdentifier(SettingsFeature.privacyContact.rawValue)
+        // The bundled notice remains reachable without retaining a separate Privacy section.
+        HStack {
+            ComponentLink(title: tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
+                .accessibilityIdentifier(SettingsFeature.privacyNotice.rawValue)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 4)
     }
 
     @ViewBuilder private var terminalRows: some View {
         if let command = TerminalSettingsSection.offeredCommand(bundlePath: TerminalSettingsSection.effectiveBundlePath,
                                                                 isOnReadOnlyVolume: TerminalSettingsSection.runningFromReadOnlyVolume()) {
             ComponentFormRow(title: tr("Comando «beepbar»", "“beepbar” command"),
-                             subtitle: tr("BeepBar include un'API da terminale per script e agenti AI. Esegui questo comando una volta per averla come «beepbar».",
-                                          "BeepBar ships a terminal API for scripts and AI agents. Run this command once to have it as “beepbar”."), first: true) {
+                             subtitle: tr("Sincronizza e controlla lo stato dal Terminale: beepbar sync, beepbar status.",
+                                          "Sync and check the status from Terminal: beepbar sync, beepbar status."), first: true) {
                 button(tr("Installa il comando", "Install command")) {
                     terminalFeedback = TerminalSettingsSection.installCommand(bundlePath: TerminalSettingsSection.effectiveBundlePath)
                 }
-                // Keep the existing manual route alongside the mockup's install action.
-                button(tr("Copia il comando", "Copy command")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command, forType: .string)
-                }.accessibilityIdentifier(SettingsFeature.copyCommand.rawValue)
             }.accessibilityIdentifier(SettingsFeature.terminalCommand.rawValue)
-            if let terminalFeedback { ComponentFormRow(title: terminalFeedback.text) { EmptyView() } }
-            ComponentFormRow(title: command) { EmptyView() }
-                .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+            // The manual route (copy the command) shows only once the install reported something.
+            if let terminalFeedback {
+                ComponentFormRow(title: terminalFeedback.text) {
+                    button(tr("Copia il comando", "Copy command")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                    }.accessibilityIdentifier(SettingsFeature.copyCommand.rawValue)
+                }
+                ComponentFormRow(title: command) { EmptyView() }
+                    .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+            }
         } else {
             ComponentFormRow(title: tr("Comando «beepbar»", "“beepbar” command"),
                              subtitle: tr("BeepBar sta girando da una posizione temporanea (immagine disco, Download o app non ancora spostata). Sposta BeepBar nella cartella Applicazioni, riaprilo e torna qui per il comando.",
@@ -584,15 +602,20 @@ struct SettingsScreen: View {
                              first: true) { EmptyView() }
                 .accessibilityIdentifier(SettingsFeature.terminalCommand.rawValue)
         }
-        ComponentFormRow(title: tr("Documentazione della CLI", "CLI documentation")) {
-            ComponentLink(title: tr("Apri", "Open")) { NSWorkspace.shared.open(TerminalSettingsSection.documentation) }
-        }.accessibilityIdentifier(SettingsFeature.cliDocumentation.rawValue)
+    }
+
+    /// «Ultimo controllo oggi alle 9:00.» from Sparkle's own record; nothing until it has checked.
+    private var updateLine: String? {
+        guard let date = UpdaterController.shared.lastUpdateCheckDate else { return nil }
+        let time = ClockText.time(date)
+        return Calendar.current.isDate(date, inSameDayAs: PreviewClock.now)
+            ? tr("Ultimo controllo oggi alle \(time).", "Last checked today at \(time).")
+            : tr("Ultimo controllo il \(date.formatted(.dateTime.day().month(.abbreviated))) alle \(time).", "Last checked on \(date.formatted(.dateTime.day().month(.abbreviated))) at \(time).")
     }
 
     private var appVersion: String {
         let info = Bundle.main.infoDictionary
         guard let version = info?["CFBundleShortVersionString"] as? String else { return tr("Sviluppo", "Development") }
-        if let build = info?["CFBundleVersion"] as? String { return "\(version) (\(build))" }
         return version
     }
 }
@@ -630,7 +653,7 @@ private struct LessonsSettings: View {
             }.accessibilityIdentifier(SettingsFeature.recordings.rawValue)
             // Today's threshold (`RecordingWatchProgress.completionThreshold`), a fixed value.
             ComponentFormRow(title: tr("Segna come fatta oltre il", "Mark as done past"),
-                             subtitle: tr("Soglia fissa al 90%. Le lezioni che segni «In aula» contano sempre come fatte.", "Fixed at 90%. Lessons you mark “In class” always count as done.")) {
+                             subtitle: tr("Le lezioni che segni «In aula» contano sempre come fatte.", "Lessons you mark “In class” always count as done.")) {
                 ComponentPopupMenu(label: tr("Segna come fatta oltre il", "Mark as done past"),
                                    options: [.init(value: 0, title: "\(LessonsSettingsModel.completionPercent)%")], selection: .constant(0)).disabled(true)
             }
@@ -650,7 +673,7 @@ private struct LessonsSettings: View {
                     .disabled(!ffmpegFound)
             }.accessibilityIdentifier(SettingsFeature.audioEnhancement.rawValue)
             // Today's skip, a fixed value.
-            ComponentFormRow(title: tr("Salti con ← →", "Skip with ← →"), subtitle: tr("Intervallo fisso di 10 secondi.", "Fixed 10-second interval.")) {
+            ComponentFormRow(title: tr("Salti con ← →", "Skip with ← →")) {
                 ComponentPopupMenu(label: tr("Salti con ← →", "Skip with ← →"),
                                    options: [.init(value: 0, title: tr("\(LessonsSettingsModel.skipSeconds) secondi", "\(LessonsSettingsModel.skipSeconds) seconds"))],
                                    selection: .constant(0)).disabled(true)
@@ -706,8 +729,15 @@ private struct AccountPolimiSettings: View {
                 ComponentButton(title: tr("Accedi con Polimi", "Sign in with Polimi"), kind: .primary) { recordings.signIn() }
             }.accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
         case .ready:
-            ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"), subtitle: tr("Collegato", "Connected"), first: true, dot: BeepbarStyle.Tokens.ok) {
-                ComponentButton(title: tr("Accedi di nuovo", "Sign in again")) { recordings.signIn() }
+            let days = recordings.sessionExpiration.map { max(0, Calendar.current.dateComponents([.day], from: PreviewClock.now, to: $0).day ?? 0) }
+            let expiring = days.map { $0 <= 7 } ?? false
+            ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"),
+                             subtitle: expiring
+                                ? tr("Scade tra \(days ?? 0) giorni. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+                                     "Expires in \(englishCount(days ?? 0, "day", "days")). When it does, lessons stay, but to play them you need to sign in again.")
+                                : tr("Collegato", "Connected"),
+                             first: true, dot: expiring ? BeepbarStyle.Tokens.warn : BeepbarStyle.Tokens.ok) {
+                ComponentButton(title: tr("Accedi di nuovo", "Sign in again"), kind: expiring ? .primary : .regular) { recordings.signIn() }
             }
                 .accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
         case .off:
@@ -721,8 +751,10 @@ private struct AccountPolimiSettings: View {
         ComponentFormRow(title: tr("Email del Politecnico", "Polimi email"), subtitle: note) {
             ComponentField(label: tr("Email del Politecnico", "Polimi email"), text: $draft).frame(width: 230)
                 .disabled(!recordings.canConfirmEmail).onSubmit(confirm)
-            ComponentButton(title: emailState == .removable ? tr("Rimuovi", "Remove") : tr("Conferma", "Confirm"), action: confirm)
-                .disabled(!canConfirm)
+            // The mockup shows the field alone: the button appears only once there is something to confirm or remove.
+            if canConfirm {
+                ComponentButton(title: emailState == .removable ? tr("Rimuovi", "Remove") : tr("Conferma", "Confirm"), action: confirm)
+            }
         }
         .accessibilityIdentifier(SettingsFeature.polimiEmail.rawValue)
         .task {
@@ -747,9 +779,8 @@ private struct AccountPolimiSettings: View {
         }
         switch emailState {
         case .invalid: return tr("Serve un indirizzo del Politecnico (…@mail.polimi.it o …@polimi.it).", "A Polimi address is needed (…@mail.polimi.it or …@polimi.it).")
-        case .confirmed where recordings.emailFromProfile: return tr("In uso, preso dal tuo profilo WeBeep. Puoi cambiarlo o rimuoverlo.", "In use, taken from your WeBeep profile. You can change or remove it.")
-        case .confirmed: return tr("Indirizzo in uso. Modificalo per confermare un nuovo indirizzo, oppure svuotalo per rimuoverlo.", "Address in use. Edit it to confirm a new address, or clear it to remove it.")
-        case .empty: return tr("Serve per guardare le registrazioni dentro BeepBar: senza, quelle che richiedono l'accesso a Webex non si aprono.", "Needed to watch recordings inside BeepBar: without it, those that need a Webex sign-in won't open.")
+        case .confirmed: return tr("Per riconoscere i corsi delle registrazioni.", "To recognise the recordings' courses.")
+        case .empty: return tr("Per riconoscere i corsi delle registrazioni.", "To recognise the recordings' courses.")
         case .ready, .removable: return tr("Resta su questo Mac e viene cancellata con l'accesso al Politecnico.", "It stays on this Mac and is deleted with the Polimi sign-in.")
         }
     }
@@ -813,6 +844,17 @@ struct SessionDeletionWarning: View {
 /// the traffic lights move to the mockup's `.seth .lights` (left 14, top 14, 12 pt circles: centres
 /// 20 pt from the left and top).
 final class SettingsWindow: NSWindow {
+    /// The height `SettingsWindowController.fit` chose for the pane; any other resize request
+    /// (SwiftUI's hosting view asks for its own ideal size) keeps the top edge and this height.
+    var pinnedHeight: CGFloat?
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        var frame = frameRect
+        if let pinnedHeight, abs(frame.height - pinnedHeight) > 0.5 {
+            frame.origin.y = frame.maxY - pinnedHeight
+            frame.size.height = pinnedHeight
+        }
+        super.setFrame(frame, display: flag)
+    }
     override func layoutIfNeeded() {
         super.layoutIfNeeded()
         if titleVisibility != .hidden { titleVisibility = .hidden }

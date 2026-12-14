@@ -204,7 +204,7 @@ struct BeepbarLogo: View {
                     .background(Circle().fill(Color(nsColor: .controlBackgroundColor)).padding(-2))
                     .offset(x: size * 0.1, y: size * 0.1)
                     .transition(.scale.combined(with: .opacity))
-                    .contentTransition(.symbolEffect(.replace))
+                    .popInMotion()
                     .accessibilityHidden(true)
             }
         }

@@ -17,6 +17,7 @@ struct ComponentChoice: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(title).font(.system(size: 13, weight: .semibold)).cssLineHeight(size: 13)
+                            .offset(y: OnboardingMetrics.choiceTitleNudge)
                         ForEach(badges, id: \.self) { Pill(text: $0) }
                     }
                     Text(subtitle).font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(size: 12)
@@ -24,8 +25,7 @@ struct ComponentChoice: View {
             }.foregroundStyle(BeepbarStyle.Tokens.label.color)
                 .padding(.horizontal, ComponentMetrics.choice.horizontal).padding(.vertical, ComponentMetrics.choice.vertical)
                 .background(BeepbarStyle.Tokens.surface.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius))
-                .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.choice.radius)
-                    .stroke(selected ? BeepbarStyle.Tokens.accent.color : BeepbarStyle.Tokens.hair.color, lineWidth: selected ? 2 : 0.5))
+                .overlay(ComponentChoiceRing(selected: selected))
         }.buttonStyle(ComponentPressStyle()).componentFocus(ComponentMetrics.choice.radius)
             .motionAnimation(BeepbarStyle.Motion.radio, value: selected)
             .opacity(enabled ? 1 : ComponentInteraction.choiceDisabledOpacity).accessibilityAddTraits(selected ? .isSelected : [])
@@ -102,11 +102,14 @@ struct ComponentFormRow<Leading: View, Controls: View>: View {
         HStack(spacing: ComponentMetrics.formRow.gap) {
             leading
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13))
+                // `.fr .fl`: the title inherits the body's line-height 1.35, `small` sets 1.4 (a row's
+                // height, 51 pt with a subtitle, comes from these line boxes, not the natural ones).
+                Text(title).font(.system(size: 13)).cssLineHeight(size: 13)
                 if let subtitle {
-                    (dot.map { Text("\(Image(systemName: "circle.fill")) ").font(.system(size: 6)).foregroundColor($0.color).baselineOffset(2) } ?? Text(""))
+                    ((dot.map { Text("\(Image(systemName: "circle.fill")) ").font(.system(size: 6)).foregroundColor($0.color).baselineOffset(2) } ?? Text(""))
                         .font(.system(size: 11)).foregroundColor(BeepbarStyle.Tokens.secondary.color)
-                    + Text(subtitle).font(.system(size: 11)).foregroundColor(BeepbarStyle.Tokens.secondary.color)
+                    + Text(subtitle).font(.system(size: 11)).foregroundColor(BeepbarStyle.Tokens.secondary.color))
+                        .cssLineHeight(1.4, size: 11)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             controls
@@ -239,7 +242,7 @@ private struct ComponentStepDisc: View {
             .onChange(of: state) { _, new in
                 guard new == .done, !reduceMotion else { return }
                 pop = 0.6
-                withAnimation(OverlayCurve.spring(0.36)) { pop = 1 }
+                withAnimation(BeepbarStyle.Motion.spring(0.36)) { pop = 1 }
             }
     }
 }

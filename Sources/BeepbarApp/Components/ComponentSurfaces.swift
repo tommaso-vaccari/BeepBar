@@ -86,10 +86,9 @@ struct ComponentSettingsGroup<Content: View>: View {
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .padding(.horizontal, ComponentMetrics.settingsGroupTitle.horizontal)
                 .padding(.bottom, ComponentMetrics.settingsGroupTitle.bottom).accessibilityAddTraits(.isHeader)
-            ComponentSurface(grouped: true) { VStack(spacing: 0) { content } }
+            ComponentSurface(grouped: true) { VStack(spacing: 0) { MotionCascade(kind: .rows) { content } } }
         }
         // `.setb .gt, .setb .grpbox`: rise .26 s ease (8 pt) whenever a tab brings its groups in.
-        .appearMotion(.rise)
     }
 }
 
@@ -145,12 +144,25 @@ struct ComponentGroupHeader: View {
     var compact = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
+            // `.grp` inherits `.mac`'s line-height 1.35 (16.2 pt line at 12 pt): the natural line is
+            // 15 pt, so every week header was 1.2 pt short and the rows below drifted up by that
+            // much per header (fidelity AppCourse). `.lh` (compact) has a fixed height.
             Text(title).font(.system(size: compact ? 11 : ComponentMetrics.group.font, weight: .semibold))
+                .modifier(GroupHeaderLineHeight(applies: !compact, size: ComponentMetrics.group.font))
             Spacer(minLength: 0)
             Text(note).font(.system(size: 11, weight: compact ? .semibold : .medium)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
         }.foregroundStyle((compact ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
             .padding(.horizontal, 8).padding(.top, compact ? 8 : 12).padding(.bottom, compact ? 0 : 4)
             .frame(height: compact ? 28 : nil)
+    }
+}
+
+/// Applies the CSS line height to a non-compact group heading (see `ComponentGroupHeader`).
+private struct GroupHeaderLineHeight: ViewModifier {
+    let applies: Bool
+    let size: CGFloat
+    func body(content: Content) -> some View {
+        if applies { content.cssLineHeight(size: size) } else { content }
     }
 }
 
@@ -181,9 +193,10 @@ struct ComponentAlert<Icon: View, Actions: View>: View {
         VStack(spacing: ComponentMetrics.alert.gap) {
             icon.frame(width: ComponentMetrics.alertIcon.width, height: ComponentMetrics.alertIcon.height)
                 .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.alertIcon.radius)).padding(.bottom, 4)
-            Text(title).font(.system(size: ComponentMetrics.alertTitle.font, weight: .bold))
+            // `.alert h2` inherits the body's line-height 1.35, `.alert p` is 1.45.
+            Text(title).font(.system(size: ComponentMetrics.alertTitle.font, weight: .bold)).cssLineHeight(size: ComponentMetrics.alertTitle.font)
             Text(message).font(.system(size: ComponentMetrics.alertMessage.font))
-                .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(1.45, size: ComponentMetrics.alertMessage.font).fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 8) { actions }.environment(\.componentFullWidthButtons, true).padding(.top, 8).frame(maxWidth: .infinity)
         }.foregroundStyle(BeepbarStyle.Tokens.label.color).multilineTextAlignment(.center)
             .padding(ComponentMetrics.alertPadding).frame(width: ComponentMetrics.alert.width)
@@ -354,7 +367,35 @@ private struct ComponentGlass: ViewModifier {
     }
 }
 
+/// `.vctl` / `.nxt` (7 Dec): a DARK glass bar that stays dark over light slides, which the system glass
+/// (light over light content) cannot do: blurred backdrop, the CSS vertical gradient
+/// rgba(60,60,72,.55) -> rgba(24,24,32,.5), a 1 pt top highlight (`inset 0 1px rgba(255,255,255,.22)`)
+/// and a .5 pt black outline.
+private struct VideoBarGlass: ViewModifier {
+    let radius: CGFloat
+    var highlight = 0.22
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            // CSS order: the backdrop is blurred first, then the gradient is painted OVER it (the gradient
+            // must be the nearer background, or the material darkens it and the bar reads too dark).
+            .background(shape.fill(LinearGradient(colors: [RGBA(60, 60, 72, 0.55).color, RGBA(24, 24, 32, 0.5).color], startPoint: .top, endPoint: .bottom)))
+            // No system material under the gradient: a dark `.ultraThinMaterial` darkens whatever is behind it
+            // (measured: over a white slide the bar came out ~115/255 against the prototype's ~153, which is
+            // just rgba(60,60,72,.55) over the slide). The prototype's backdrop-filter only blurs, it adds no tint.
+            .overlay(shape.strokeBorder(.white.opacity(highlight), lineWidth: 1)
+                .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: .clear, location: 0.35)], startPoint: .top, endPoint: .bottom)))
+            .overlay(shape.strokeBorder(.black.opacity(0.4), lineWidth: 0.5))
+            .clipShape(shape)
+    }
+}
+
 extension View {
+    /// The player's dark glass (`.vctl`, `.nxt`).
+    func videoBarGlass(_ radius: CGFloat, highlight: Double = 0.22) -> some View {
+        modifier(VideoBarGlass(radius: radius, highlight: highlight))
+    }
+
     func componentGlass(_ radius: CGFloat, menu: Bool = false, tint: ColorToken? = nil) -> some View {
         modifier(ComponentGlass(radius: radius, menu: menu, tintOverride: tint))
     }
@@ -395,7 +436,9 @@ extension ComponentMenuButton where Label == AnyView {
                      items: @escaping () -> [ComponentMenu.Item]) -> ComponentMenuButton<AnyView> {
         ComponentMenuButton<AnyView>(accessibilityLabel: label, items: items, label: {
             AnyView(ZStack {
-                if busy { ComponentSpinner() } else { Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)) }
+                if busy { ComponentSpinner() }
+                else if let layers = ProtoGlyph.layers(for: systemImage) { PanelSVGGlyph(layers, size: 16) }
+                else { Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)) }
             }.frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .contentShape(Rectangle())
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color))

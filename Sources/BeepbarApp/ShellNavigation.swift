@@ -672,7 +672,7 @@ struct ToolbarSearch: ViewModifier {
 /// The clock as the boards print it, in both languages: 24-hour, hour not zero-padded
 /// («9:58», «10:42», `H:mm`). The system's Italian style pads («09:58»).
 nonisolated enum ClockText {
-    static func time(_ date: Date, calendar: Calendar = .current) -> String {
+    static func time(_ date: Date, calendar: Calendar = PreviewClock.calendar) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB_POSIX")
         formatter.calendar = calendar

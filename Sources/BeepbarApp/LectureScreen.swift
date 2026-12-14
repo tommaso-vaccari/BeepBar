@@ -48,7 +48,7 @@ final class LectureLayoutPreference: ObservableObject {
     func set(hidden: Bool) {
         guard hidden != nextLessonsHidden else { return }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(reduced ? BeepbarStyle.Motion.reduced : BeepbarStyle.Motion.selection) { nextLessonsHidden = hidden }
+        withAnimation(reduced ? nil : BeepbarStyle.Motion.selection) { nextLessonsHidden = hidden }
         if persists { defaults.set(hidden, forKey: LectureLayoutDefaults.key) }
     }
 }
@@ -114,7 +114,7 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
                             isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
                             setDone: { recordings.setDone($0, $1) },
                             toggleWatchlist: { recordings.toggleWatchlist($0, courseName: model.courseName) },
-                            open: open, video: video, materials: materials, showsMaterials: showsMaterials, problem: recordings.studyProblem)
+                            open: open, video: video, materials: materials, isNew: { recordings.isNew($0) }, showsMaterials: showsMaterials, problem: recordings.studyProblem)
             }
         }
         .onAppear { visible = true; recordings.pageAppeared(); presentation.start() }
@@ -214,6 +214,8 @@ struct LecturePage<Video: View, Materials: View>: View {
     let open: (RecmanRecording) -> Void
     let video: Video
     let materials: Materials
+    /// A lesson not seen since the list was last opened gets «Nuova · » before its date.
+    var isNew: (RecmanRecording) -> Bool = { _ in false }
     var showsMaterials = true
     var showsAudioMenu = false
     var problem: BilingualText? = nil
@@ -233,6 +235,9 @@ struct LecturePage<Video: View, Materials: View>: View {
                 VStack(alignment: .leading, spacing: LectureMetrics.gap) {
                     LectureVideoStage(presentation: presentation, video: video, hueIndex: model.hueIndex, showsAudioMenu: showsAudioMenu, isOpening: isOpening, hasOpeningProblem: hasOpeningProblem)
                         .frame(maxWidth: Self.videoWidth(viewportHeight: viewport.size.height))
+                        // The flexible materials card must never take height from the 16:9 video: its
+                        // height is the one its width gives (ideal size under a definite width).
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                     header
                     if let problem {
@@ -245,9 +250,13 @@ struct LecturePage<Video: View, Materials: View>: View {
                                                     note: tr("doppio clic per l'anteprima", "double-click to preview")) {}
                                 materials.frame(maxWidth: .infinity, alignment: .topLeading)
                             }
+                            // `.pane` with `flex: 1` in `.lcol`: the card runs down to the column's bottom edge.
+                            .frame(maxHeight: .infinity, alignment: .top)
                         }
                     }
                 }
+                // The column is at least as tall as the viewport, so the flexible materials card has room to fill.
+                .frame(minHeight: viewport.size.height, alignment: .top)
             }
             }
             if !layout.nextLessonsHidden {
@@ -296,6 +305,8 @@ struct LecturePage<Video: View, Materials: View>: View {
                         .font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
+            // `.lacts`: the two buttons are 8 pt apart (the 12 pt gap is `.lmeta`'s, title to buttons).
+            HStack(spacing: 8) {
             ComponentButton(title: progress.isOn ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), systemImage: "checkmark") {
                 setDone(model.recording, !progress.isOn)
             }.disabled(!progress.checkboxEnabled)
@@ -305,7 +316,7 @@ struct LecturePage<Video: View, Materials: View>: View {
                             systemImage: isWatchlisted(model.recording) ? "bookmark.fill" : "bookmark") {
                 toggleWatchlist(model.recording)
             }.disabled(!LectureControlPolicy.canEditWatchlist(canEditStudy: canEditStudy, progress: progress))
-
+            }.fixedSize()
         }
     }
 
@@ -317,8 +328,8 @@ struct LecturePage<Video: View, Materials: View>: View {
             Button { open(recording) } label: {
                 HStack(spacing: ComponentMetrics.row.gap) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(RecmanPresentation.title(recording)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)).lineLimit(1)
-                        Text(LectureModel.day(recording.recordedAt)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
+                        Text(model.rowTitle(recording)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, isNew(recording) && !progress.isOn ? .bold : .medium)).lineLimit(1)
+                        Text((isNew(recording) && !progress.isOn ? tr("Nuova · ", "New · ") : "") + LectureModel.day(recording.recordedAt)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
                             .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     // Tabular digits in a right-aligned column (`.row .m`), so the lengths line up.
@@ -352,7 +363,7 @@ private extension View {
 /// page. The caller supplies the existing video surface; fullscreen never starts a second stream.
 struct LectureFullscreen<Video: View>: View {
     let model: LectureModel
-    let presentation: LecturePlayerPresentation
+    @ObservedObject var presentation: LecturePlayerPresentation
     let progress: RecordingsPresentation.WatchRow
     let inWatchlist: Bool
     let canEditWatchlist: Bool
@@ -397,19 +408,23 @@ struct LectureFullscreen<Video: View>: View {
                     }.allowsHitTesting(false).chromeFade(visibility)
                 }
                 topBar.reportZone().chromeFade(visibility)
-                if let next = model.next {
-                    ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next")) { open(next) }
+                // The prototype keeps `.nxt` visible in playing, paused and ended states,
+                // and uses «Fine del corso» when there is no following lesson.
+                ComponentNextCard(title: model.next.map(model.fullTitle) ?? tr("Fine del corso", "End of course"),
+                                  subtitle: tr("Prossima", "Next"),
+                                  detail: model.next.map { $0.minutes.map(LectureModel.minutes) ?? $0.duration },
+                                  hueIndex: model.hueIndex) { if let next = model.next { open(next) } }
+                        .disabled(model.next == nil)
                         .reportZone()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.top, LectureMetrics.slideTop).padding(.trailing, LectureMetrics.fullscreenHorizontal)
                         .appearMotion(.slide(16), delay: 0.28, duration: 0.4)
                         .chromeFade(visibility)
-                }
                 // Full width, so the capped glass bar centres in the window: a VStack inside a
                 // top-leading ZStack otherwise shrinks to the bar's width and sits at the left.
                 VStack {
                     Spacer(minLength: 0)
-                    LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true,
+                    LecturePlayerChrome(presentation: presentation, hueIndex: model.hueIndex, fullscreen: true, menuContainerWidth: proxy.size.width,
                                         done: progress.isOn, canMark: progress.checkboxEnabled, mark: mark, menuVisibility: menuVisibility,
                                         controlFocusChanged: { visibility?.controlFocused = $0 })
                         .reportZone()
@@ -421,6 +436,7 @@ struct LectureFullscreen<Video: View>: View {
                 .appearMotion(.fadeIn, duration: 0.28)
                 .coordinateSpace(name: LectureZoneSpace.name)
                 .onPreferenceChange(LectureZonesKey.self) { reportZones?($0) }
+                .onChange(of: presentation.snapshot.state) { _, _ in visibility?.poke() }
         }
     }
 
@@ -430,7 +446,7 @@ struct LectureFullscreen<Video: View>: View {
     private var topBar: some View {
         let muted = presentation.snapshot.muted
         return HStack(spacing: LectureMetrics.gap) {
-            ComponentVideoChip(title: fillsAvailableSpace ? tr("Torna alla lezione", "Back to lecture") : tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
+            ComponentVideoChip(title: tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
                 if let exit { exit() } else { presentation.perform(.shortcut(.toggleFullScreen)) }
             }.fixedSize()
                 .accessibilityIdentifier("lecture-exit")
@@ -446,14 +462,16 @@ struct LectureFullscreen<Video: View>: View {
                     presentation.perform(.shortcut(.toggleMute))
                 }
                 if let nativeControls {
-                    IconButton(systemImage: "pip", label: tr("Picture in Picture e controlli nativi…", "Picture in Picture and native controls…"), action: nativeControls)
+                    ComponentVideoChip(title: tr("Picture in Picture", "Picture in Picture"), symbol: "pip", action: nativeControls)
                 }
             }.environment(\.componentVideoControls, true).fixedSize()
             ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"),
-                               symbol: inWatchlist ? "bookmark.fill" : "bookmark", action: toggleWatchlist)
+                               symbol: inWatchlist ? "bookmark.fill" : "bookmark", done: inWatchlist,
+                               // `.ptop .vchip` of the prototype: the saved chip is filled with the course colour (--c0).
+                               doneTint: inWatchlist ? CoursePalette.hues[model.hueIndex].light.color : nil, action: toggleWatchlist)
                 .disabled(!canEditWatchlist).fixedSize()
         }.frame(height: LectureMetrics.fullscreenTop)
-            .padding(.leading, fillsAvailableSpace ? ShellTitleBarMetrics.lightsClearance + ShellTitleBarMetrics.gap : LectureMetrics.fullscreenHorizontal)
+            .padding(.leading, LectureMetrics.fullscreenHorizontal)
             .padding(.trailing, LectureMetrics.fullscreenHorizontal)
             .appearMotion(.fadeIn, delay: 0.12, duration: 0.3)
     }
@@ -480,9 +498,10 @@ struct ShellLectureFullscreen: View {
     let open: (RecmanRecording) -> Void
     let toggle: @MainActor @Sendable (NSWindow) -> Void
     let exit: @MainActor @Sendable () -> Void
+    let nativeControls: @MainActor () -> Void
 
     var body: some View {
-        ShellLectureFullscreenContent(recordings: recordings, route: route, window: window, open: open, toggle: toggle, exit: exit)
+        ShellLectureFullscreenContent(recordings: recordings, route: route, window: window, open: open, toggle: toggle, exit: exit, nativeControls: nativeControls)
             .id(LecturePageIdentity(recording: RecordingsStudyState.identity(route.recording),
                                     player: recordings.lecturePlayer.map { ObjectIdentifier($0) }))
     }
@@ -495,19 +514,21 @@ private struct ShellLectureFullscreenContent: View {
     let open: (RecmanRecording) -> Void
     let toggle: @MainActor @Sendable (NSWindow) -> Void
     let exit: @MainActor @Sendable () -> Void
+    let nativeControls: @MainActor () -> Void
     @State private var presentation: LecturePlayerPresentation
     @State private var controlFrames: [CGRect] = []
     @State private var visibility = LectureChromeVisibility()
     @State private var visible = false
 
     init(recordings: RecordingsController, route: LectureRoute, window: NSWindow, open: @escaping (RecmanRecording) -> Void,
-         toggle: @escaping @MainActor @Sendable (NSWindow) -> Void, exit: @escaping @MainActor @Sendable () -> Void) {
+         toggle: @escaping @MainActor @Sendable (NSWindow) -> Void, exit: @escaping @MainActor @Sendable () -> Void, nativeControls: @escaping @MainActor () -> Void) {
         self.recordings = recordings
         self.route = route
         self.window = window
         self.open = open
         self.toggle = toggle
         self.exit = exit
+        self.nativeControls = nativeControls
         _presentation = State(initialValue: LecturePlayerPresentation(controller: recordings.lecturePlayer, recordingID: route.recording.id))
     }
 
@@ -541,7 +562,7 @@ private struct ShellLectureFullscreenContent: View {
                             .padding(.horizontal, LectureMetrics.fullscreenHorizontal)
                     },
                 fillsAvailableSpace: true,
-                menuVisibility: { visibility.menuOpen = $0 }, visibility: visibility, exit: exit,
+                menuVisibility: { visibility.menuOpen = $0 }, nativeControls: nativeControls, visibility: visibility, exit: exit,
                 reportZones: { controlFrames = $0 })
         }
         .onAppear {
@@ -626,14 +647,20 @@ private struct LectureNativeFullscreen: View {
     /// Pushes the state to the AppKit overlay, whose hit test must let everything through while hidden.
     var onChange: (Bool) -> Void = { _ in }
     private var task: Task<Void, Never>?
+    private let sleep: @Sendable (Duration) async throws -> Void
+
+    init(sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.sleep = sleep
+    }
 
     /// Activity: show, and restart the idle countdown when hiding is possible.
     func poke() {
         task?.cancel()
         set(true)
         guard canHide(), !menuOpen, !controlFocused else { return }
+        let sleep = self.sleep
         task = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.delay)
+            try? await sleep(Self.delay)
             guard !Task.isCancelled, let self else { return }
             if self.canHide(), !self.menuOpen, !self.controlFocused, !self.pointerOverControls() {
                 self.set(false)
@@ -656,7 +683,7 @@ private struct ChromeFade: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         content.opacity(visibility.visible ? 1 : 0).allowsHitTesting(visibility.visible)
-            .animation(reduceMotion ? nil : .easeOut(duration: visibility.visible ? 0.2 : 0.35), value: visibility.visible)
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.3), value: visibility.visible)
     }
 }
 

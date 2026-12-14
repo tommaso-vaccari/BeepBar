@@ -60,7 +60,8 @@ nonisolated struct NewsGroup: Identifiable, Equatable {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(id, inSameDayAs: yesterday) {
             return tr("Ieri", "Yesterday")
         }
-        return id.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(BeepbarStyle.locale))
+        return id.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted,
+            locale: BeepbarStyle.locale, calendar: calendar, timeZone: calendar.timeZone))
     }
 }
 

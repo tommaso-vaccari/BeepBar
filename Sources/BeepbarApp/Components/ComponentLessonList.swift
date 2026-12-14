@@ -77,10 +77,12 @@ struct CourseLessonRow: View {
                     .foregroundStyle((model.isDone ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
                     .motionAnimation(BeepbarStyle.Motion.ease, value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
                     .lineLimit(1)
+                    .cssLineHeight(size: BeepbarStyle.TypeSize.body)  // `.row` inherits line-height 1.35: 17.6 pt + 14.9 pt
                 Text(model.subtitle)
                     .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .lineLimit(1)
+                    .cssLineHeight(size: BeepbarStyle.TypeSize.caption)
             }
             Spacer(minLength: 0)
             if model.isOpening { ComponentSpinner() }
@@ -90,24 +92,19 @@ struct CourseLessonRow: View {
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 .lineLimit(1)
                 .accessibilityHidden(true)
-            HStack(spacing: 2) {
-                IconButton(systemImage: "play.fill", label: LessonRow.playActionLabel, action: play)
-                    .focused($focused, equals: .play)
-                    .disabled(!model.playEnabled)
-                IconButton(systemImage: model.isInWatchlist ? "bookmark.fill" : "bookmark",
-                           label: LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist),
-                           isOn: model.isInWatchlist, action: toggleWatchlist)
-                    .focused($focused, equals: .watchlist)
-                    .opacity(Self.bookmarkVisible(isInWatchlist: model.isInWatchlist, showsActions: showsActions) ? 1 : 0)
-                    .allowsHitTesting(Self.bookmarkVisible(isInWatchlist: model.isInWatchlist, showsActions: showsActions))
-            }
+            // A lesson in the Watchlist keeps its bookmark at rest, so the length makes room for it.
+            if idleBookmark { Color.clear.frame(width: Self.idleBookmarkRoom, height: 1) }
         }
         .padding(.horizontal, ComponentMetrics.row.horizontal)
         .frame(height: ComponentMetrics.row.height)
         .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
+        // `.row .acts`: positioned over the row's right edge (right 6), not part of its layout, so the
+        // length stays where it is and the actions cover it with a 20 pt fade (`padding-left:20px;
+        // background: linear-gradient(90deg, transparent, var(--row-h|row-s) 20px)`), opacity 0 at rest.
+        .overlay(alignment: .trailing) { actions(showsActions: showsActions) }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
+        .motionAnimation(BeepbarStyle.Motion.rowHover, value: showsActions)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.title)
         .accessibilityValue(model.accessibilityValue)
@@ -115,6 +112,37 @@ struct CourseLessonRow: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: Text(LessonRow.playActionLabel)) { if model.playEnabled { play() } }
         .accessibilityAction(named: Text(LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist))) { toggleWatchlist() }
+    }
+
+    /// Whether the bookmark of a lesson in the Watchlist stays drawn while the actions are hidden.
+    private var idleBookmark: Bool { model.isInWatchlist }
+    /// Keeps the length 4 pt clear of the 28 pt bookmark that sits 6 pt from the edge: 38 pt from the edge,
+    /// less the row's 8 pt padding and the 10 pt gap.
+    private static let idleBookmarkRoom: CGFloat = 20
+
+    @ViewBuilder private func actions(showsActions: Bool) -> some View {
+        let fadeTo = isSelected ? BeepbarStyle.Tokens.rowSelected.color : BeepbarStyle.Tokens.rowHover.color
+        let bookmarkShown = Self.bookmarkVisible(isInWatchlist: model.isInWatchlist, showsActions: showsActions)
+        HStack(spacing: 0) {
+            // Only while the play button is there: a bare bookmark at rest has nothing to fade over.
+            if showsActions { LinearGradient(colors: [fadeTo.opacity(0), fadeTo], startPoint: .leading, endPoint: .trailing).frame(width: 20) }
+            HStack(spacing: 2) {
+                IconButton(systemImage: "play.fill", label: LessonRow.playActionLabel, glyphSize: 14, action: play)
+                    .focused($focused, equals: .play)
+                    .disabled(!model.playEnabled)
+                    .opacity(showsActions ? 1 : 0)
+                    .allowsHitTesting(showsActions)
+                IconButton(systemImage: model.isInWatchlist ? "bookmark.fill" : "bookmark",
+                           label: LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist),
+                           isOn: model.isInWatchlist, glyphSize: 14, action: toggleWatchlist)
+                    .focused($focused, equals: .watchlist)
+                    .opacity(bookmarkShown ? 1 : 0)
+                    .allowsHitTesting(bookmarkShown)
+            }
+            .background(showsActions ? fadeTo : .clear)
+        }
+        .padding(.trailing, 6)
+        .allowsHitTesting(showsActions || model.isInWatchlist)
     }
 
     private var rowBackground: Color {

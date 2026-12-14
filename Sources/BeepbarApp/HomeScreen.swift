@@ -309,7 +309,7 @@ private struct HomeContent: View {
         .onChange(of: recordings.isEnabled) { refreshLessons() }
         .onChange(of: recordings.access) { refreshLessons() }
         .onChange(of: source.scope()) { refreshLessons() }
-        .padding(.horizontal, ComponentMetrics.homeGap).padding(.bottom, ComponentMetrics.homeGap)
+        .padding(.leading, ComponentMetrics.contentPadding.leading).padding(.trailing, ComponentMetrics.contentPadding.trailing).padding(.bottom, ComponentMetrics.contentPadding.bottom)  // `.content { padding: 8px 16px 16px 8px }`
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
             if showsFileUndo, let record = authentication.latestMaterialsUndo {
@@ -384,7 +384,7 @@ private struct HomeContent: View {
                     // `.pcards > .pcard { animation: bb-in .34s }`, 35 ms apart after `--k0: 30ms`;
                     // the histogram wipe and pie fill follow 120 ms after their card.
                     ForEach(Array(model.cards.enumerated()), id: \.element.id) { index, card in
-                        let delay = 0.03 + Double(min(index, 4)) * 0.035
+                        let delay = 0.11 + Double(min(index, 5)) * 0.035
                         HomeCardView(card: card, marks: marks, height: cardHeight, entranceDelay: delay + 0.12,
                                      play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
                             .modifier(EntranceModifier(delay: delay, duration: 0.34))
@@ -446,7 +446,7 @@ private struct HomeContent: View {
                                   toggleWatchlist: { source.toggleWatchlist(row.lesson) })
                             .onTapGesture(count: 2) { source.play(row.lesson) }
                             .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
-                            .pageEntrance(index: index)
+                            .pageEntrance(index: index, base: 0.18)
                             .transition(.opacity)
                     }
                     if model.moreLessons > 0 {
@@ -486,7 +486,7 @@ private struct HomeContent: View {
                     }
                     ForEach(Array(model.fileRows.enumerated()), id: \.element.file.id) { index, entry in
                         fileRow(entry.file, link: entry.link)
-                            .pageEntrance(index: index + (model.toResolve > 0 ? 1 : 0))
+                            .pageEntrance(index: index + (model.toResolve > 0 ? 1 : 0), base: 0.25)
                     }
                     if !model.otherFileRows.isEmpty {
                         ComponentGroupHeader(title: tr("Altri file recenti", "Other recent files"), note: "", compact: true)
@@ -630,8 +630,8 @@ nonisolated enum HomeFormat {
     }
 
     /// «ven 27 nov», in the app's language.
-    static func day(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale).weekday(.abbreviated).day().month(.abbreviated))
+    static func day(_ date: Date, calendar: Calendar = PreviewClock.calendar) -> String {
+        date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated).day().month(.abbreviated))
     }
 
     /// «1 h 36», «45 min» (the mockup's `hm`).
@@ -648,7 +648,7 @@ nonisolated enum HomeFormat {
     }
 
     /// «oggi 10:41», «ieri 18:20», else the day.
-    static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+    static func when(_ date: Date, now: Date = PreviewClock.now, calendar: Calendar = PreviewClock.calendar) -> String {
         let time = ClockText.time(date, calendar: calendar)
         if calendar.isDate(date, inSameDayAs: now) { return tr("oggi \(time)", "today \(time)") }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return tr("ieri \(time)", "yesterday \(time)") }
@@ -720,7 +720,7 @@ private struct HomeCardView: View {
         }
         .hairlineRing(cornerRadius: ComponentMetrics.card.radius)
         // `.pcard { transition: background-color .2s, scale .3s var(--ease) }`, `.pcard:has(> .pca:active) { scale: .985 }`
-        .scaleEffect(headerPressed && !reduceMotion ? 0.985 : 1)
+        .scaleEffect(headerPressed && !reduceMotion ? 0.97 : 1)
         .onHover { hovering = $0 }
         .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .motionAnimation(headerPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: headerPressed)
@@ -776,7 +776,8 @@ private struct HomeCardView: View {
             // The card keeps «In aula» after a mark (the prototype's `showUndo` is true only for a
             // mark made from the course panel): «Annulla» lives in the banner and on ⌘Z.
             if let target = card.markTarget, target.canEdit, card.toWatch > 0 {
-                ComponentMarkButton(lesson: target.id == card.next?.id ? nil : "L\(target.number)") { marks.mark(target) }
+                // The label is the mockup's plain «In aula» (`.mkl`); which lesson it marks is in the tooltip and the VoiceOver label.
+                ComponentMarkButton { marks.mark(target) }
                     .help(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
                     .accessibilityLabel(tr("Seguita in aula: segna «\(target.title)» come fatta", "Attended in class: mark «\(target.title)» as done"))
             }

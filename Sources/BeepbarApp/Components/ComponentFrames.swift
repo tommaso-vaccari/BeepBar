@@ -25,6 +25,8 @@ struct ComponentCourseCover<Actions: View>: View {
                 Text(title).font(.system(size: BeepbarStyle.TypeSize.title, weight: .bold)).tracking(-0.22)
                     .lineLimit(compactLayout ? nil : 1)
                     .fixedSize(horizontal: false, vertical: compactLayout)
+                    // `.cover h1` inherits `.mac`'s line-height 1.35: a 29.7 pt line, 3 pt more than SwiftUI's own.
+                    .cssLineHeight(size: BeepbarStyle.TypeSize.title)
                 if status == nil && meta.isEmpty {
                     Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
                 } else if compactLayout {
@@ -53,6 +55,7 @@ struct ComponentCourseCover<Actions: View>: View {
                         }
                         ForEach(Array(meta.enumerated()), id: \.offset) { _, item in Text(item).lineLimit(1) }
                     }.font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+                        .cssLineHeight(size: 12)  // `.cm`: a 16.2 pt line
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             actions
@@ -156,18 +159,20 @@ struct ComponentQuickLook<Document: View>: View {
     var mutationHelp = ""
     var maximumSize: CGSize? = nil
     @ViewBuilder var document: Document
+    @State private var pageDirection: CGFloat = 1
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: ComponentMetrics.quickHeader.gap) {
                 IconButton(systemImage: "xmark", label: tr("Chiudi", "Close"), action: close)
-                IconButton(systemImage: "chevron.left", label: tr("File precedente", "Previous file"), action: { previous?() })
+                IconButton(systemImage: "chevron.left", label: tr("File precedente", "Previous file"), action: { pageDirection = -1; previous?() })
                     .disabled(previous == nil).accessibilityIdentifier("materials-previous")
-                IconButton(systemImage: "chevron.right", label: tr("File successivo", "Next file"), action: { next?() })
+                IconButton(systemImage: "chevron.right", label: tr("File successivo", "Next file"), action: { pageDirection = 1; next?() })
                     .disabled(next == nil).accessibilityIdentifier("materials-next")
                 VStack(spacing: 0) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).cssLineHeight(size: 13)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(size: 11)
                 }.frame(maxWidth: .infinity)
+                    .modifier(QuickLookPageMotion(token: title, dx: 8 * pageDirection))
                 IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), action: {})
                     .disabled(true).help(mutationHelp)
                 IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: {})
@@ -178,18 +183,24 @@ struct ComponentQuickLook<Document: View>: View {
             }.padding(.horizontal, ComponentMetrics.quickHeader.horizontal).frame(height: ComponentMetrics.quickHeader.height)
                 .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5) }
             HStack(alignment: .top, spacing: ComponentMetrics.quickBody.gap) {
+                // `.thumbs`: buttons and their number labels are siblings of one column, all 8 pt apart.
                 VStack(spacing: ComponentMetrics.quickThumbs.gap) {
                     ForEach(0..<max(0, pages), id: \.self) { page in
                         Button { selectedPage = page } label: {
-                            VStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).fill(.white).frame(height: ComponentMetrics.quickThumb.height)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selectedPage == page ? BeepbarStyle.Tokens.new.color : BeepbarStyle.Tokens.hair.color, lineWidth: selectedPage == page ? 2.5 : 0.5))
-                                Text(tr("\(page + 1)", "\(page + 1)")).font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                            }
+                            let ring: CGFloat = selectedPage == page ? 2.5 : 0.5
+                            RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).fill(Color.white).frame(height: ComponentMetrics.quickThumb.height)
+                                // `.thumbs button` (7 Dec): a page preview drawn as three text lines, the
+                                // three background gradients at 10 pt from the top-left (46% x 4, 70% x 3, 60% x 3).
+                                .overlay(alignment: .topLeading) { QuickLookThumbLines() }
+                                // `box-shadow: 0 0 0 2.5px var(--new)` / `0 0 0 .5px var(--hair)`: a ring outside the box.
+                                .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).inset(by: -ring / 2)
+                                    .stroke(selectedPage == page ? BeepbarStyle.Tokens.new.color : BeepbarStyle.Tokens.hair.color, lineWidth: ring))
                         }.buttonStyle(.plain).componentFocus(6)
+                        Text(tr("\(page + 1)", "\(page + 1)")).font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                            .cssLineHeight(size: 10)
                     }
                 }.frame(width: ComponentMetrics.quickThumbs.width)
-                document.frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 8)).hairlineRing(cornerRadius: 8)
+                document.modifier(QuickLookPageMotion(token: title, dx: 28 * pageDirection)).frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 8)).hairlineRing(cornerRadius: 8)
             }.padding(ComponentMetrics.quickBody.padding).background(BeepbarStyle.Tokens.fill.color)
         }.foregroundStyle(BeepbarStyle.Tokens.label.color).frame(width: min(ComponentMetrics.quickLook.width, maximumSize?.width ?? ComponentMetrics.quickLook.width),
                       height: min(ComponentMetrics.quickLook.height, maximumSize?.height ?? ComponentMetrics.quickLook.height))
@@ -198,35 +209,114 @@ struct ComponentQuickLook<Document: View>: View {
     }
 }
 
-/// .vpop: a player menu remains dark in either app appearance.
-struct ComponentVideoMenu: View {
-    nonisolated static let width: CGFloat = 248 // == ComponentMetrics.videoMenu.width; the menu frame and popover clamp share it
-    let heading: String
-    let items: [ComponentMenu.Item]
+/// The line placeholders of a Quick Look thumbnail (`.thumbs button` background gradients).
+private struct QuickLookThumbLines: View {
     var body: some View {
-        ComponentMenu(heading: heading, items: items, video: true).frame(width: Self.width)
-            // The player overlays this menu on a bar only 44 pt high, which is the height it is
-            // proposed. Without this the rows were squeezed into it and the title and subtitle drew
-            // over each other (#383): the menu always takes its own height.
-            .fixedSize(horizontal: false, vertical: true).environment(\.colorScheme, .dark)
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            ZStack(alignment: .topLeading) {
+                bar(y: 10, widthFraction: 0.46, height: 4, color: RGBA(hex: 0xd6d6de), of: width)
+                bar(y: 22, widthFraction: 0.70, height: 3, color: RGBA(hex: 0xe6e6ec), of: width)
+                bar(y: 30, widthFraction: 0.60, height: 3, color: RGBA(hex: 0xe6e6ec), of: width)
+            }
+        }.allowsHitTesting(false)
+    }
+    private func bar(y: CGFloat, widthFraction: CGFloat, height: CGFloat, color: RGBA, of width: CGFloat) -> some View {
+        Rectangle().fill(color.color).frame(width: width * widthFraction, height: height).offset(x: 10, y: y)
     }
 }
 
-/// .nxt: a fullscreen player's next-lesson suggestion, with no playback ownership.
+/// `.vpop`, `.mi.au`: player menus are CSS-drawn, independent of system menu/glass styling.
+/// Both appearances use the same dark surface. Audio has its own 14 pt check column and
+/// 5 pt row padding even for the Off row, which has no description.
+struct ComponentVideoMenu: View {
+    nonisolated static let width: CGFloat = 248
+    let heading: String
+    let items: [ComponentMenu.Item]
+    var audio = false
+    var dismiss: () -> Void = {}
+    @State private var hovered: String?
+    @Environment(\.colorScheme) private var scheme
+    @FocusState private var focused: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(heading).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6)).cssLineHeight(size: 11)
+                .padding(.horizontal, 9).padding(.top, 4).padding(.bottom, 2)
+            ForEach(items) { item in
+                row(item).focused($focused, equals: item.id).focusEffectDisabled()
+                    .onHover { inside in hovered = inside ? item.id : nil }
+            }
+        }.padding(5).frame(width: Self.width)
+            .background(RGBA(36, 36, 44, 0.86).color, in: RoundedRectangle(cornerRadius: 12))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.12), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.6), radius: 20, y: 18)
+            .fixedSize(horizontal: false, vertical: true).environment(\.colorScheme, .dark)
+            .accessibilityElement(children: .contain).accessibilityLabel(heading)
+            .onExitCommand(perform: dismiss)
+    }
+
+    private func row(_ item: ComponentMenu.Item) -> some View {
+        let active = (hovered ?? focused) == item.id && !item.disabled
+        return Button(action: item.action) {
+            HStack(alignment: audio ? .top : .center, spacing: audio ? 6 : 8) {
+                if let checked = item.checked {
+                    Text(checked ? "✓" : "").font(.system(size: 12))
+                        .frame(width: audio ? 14 : 12, height: audio ? 18 : 16.2)
+                        .padding(.leading, audio ? 0 : -3)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).font(.system(size: 13, weight: audio ? .medium : .regular))
+                        .cssLineHeight(size: 13)
+                    if let subtitle = item.subtitle {
+                        Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                            .cssLineHeight(size: 11)
+                    }
+                }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                if !item.shortcut.isEmpty {
+                    Text(item.shortcut).font(.system(size: 12.5)).tracking(0.5)
+                        .foregroundStyle(.white.opacity(active ? 0.85 : 0.6)).fixedSize()
+                }
+            }.foregroundStyle(.white.opacity(item.disabled ? 0.4 : 1))
+                .padding(.horizontal, 9).padding(.vertical, audio ? 5 : 2).frame(minHeight: 24)
+                .background(active ? RGBA(hex: scheme == .dark ? 0x3b9bff : 0x0a7aff).color : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(item.disabled)
+            .accessibilityIdentifier("component-menu-item-\(item.id)")
+            .accessibilityAddTraits(item.checked == true ? .isSelected : [])
+    }
+}
+
+/// `.nxt`: the prototype's suggestion stays dark in both appearances. The solid course
+/// colour is the CSS fallback when no thumbnail artwork is supplied.
 struct ComponentNextCard: View {
     let title: String
     let subtitle: String
+    var detail: String? = nil
+    var hueIndex = 1
     var action: () -> Void = {}
     var body: some View {
         Button(action: action) {
-            HStack(spacing: ComponentMetrics.nextCard.gap) {
-                Image(systemName: "play.fill").frame(width: 22, height: 22)
+            HStack(alignment: .center, spacing: 10) {
+                CourseTileIcon(abbreviation: "", hueIndex: hueIndex, size: 44, cornerRadius: 8, showsLabel: false)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66))
-                    Text(title).font(.system(size: 13)).lineLimit(2)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66)).cssLineHeight(size: 11)
+                    Text(title).font(.system(size: 12, weight: .bold)).cssLineHeight(size: 12)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66)).cssLineHeight(size: 11) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.foregroundStyle(.white).padding(ComponentMetrics.nextCard.padding).frame(width: ComponentMetrics.nextCard.width)
-                .background(LinearGradient(colors: [ComponentTokens.nextCardTop.color, ComponentTokens.nextCardBottom.color], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: ComponentMetrics.nextCard.radius))
+            }.foregroundStyle(.white).padding(10).frame(width: 220)
+                .background(LinearGradient(colors: [RGBA(60, 60, 72, 0.55).color, RGBA(24, 24, 32, 0.5).color],
+                                           startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 14))
+                .background {
+                    RoundedRectangle(cornerRadius: 14).fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                }
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.2), lineWidth: 1)
+                        .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
+                }
         }.buttonStyle(ComponentPressStyle()).componentFocus(14)
     }
 }
@@ -270,6 +360,22 @@ struct ComponentToast<Content: View>: View {
                 try Task.checkCancellation()
                 mounted = false
             } catch { /* Hover or removal cancels the one-shot wait. */ }
+        }
+    }
+}
+
+
+private struct QuickLookPageMotion: ViewModifier {
+    let token: String
+    let dx: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 1.0, trigger: token) { view, progress in
+            let p = reduceMotion ? 1 : BeepbarStyle.Motion.Curve.ease.value(progress)
+            view.opacity(p).offset(x: dx * (1 - p))
+        } keyframes: { _ in
+            LinearKeyframe(0, duration: 0)
+            LinearKeyframe(1, duration: 0.26)
         }
     }
 }

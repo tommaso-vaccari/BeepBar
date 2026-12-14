@@ -25,11 +25,11 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     /// SF Symbols closest to the prototype's line icons.
     var symbol: String {
         switch self {
-        case .general: "gearshape"
+        case .general: "tab.general"
         case .sync: "arrow.triangle.2.circlepath"
-        case .lessons: "play.circle"
-        case .account: "person"
-        case .advanced: "slider.horizontal.3"
+        case .lessons: "tab.lessons"
+        case .account: "tab.account"
+        case .advanced: "tab.advanced"
         }
     }
 
@@ -51,23 +51,22 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
 /// accessibility identifier, and a test lists them, so removing one is a failing test.
 enum SettingsFeature: String, CaseIterable, Sendable {
     case language, materialsFolder, openAtLogin, backgroundActivityLink
-    case automaticSync, frequency, dataSaver, notifications, notificationsSystemSettingsLink
+    case frequency, dataSaver, notifications, notificationsSystemSettingsLink
     case recordings, polimiSignIn, polimiEmail, audioEnhancement, forgetStudyData
     case moodleSite, accountStatus, verify, signOut, signIn
     case retryStudyDeletion, retrySessionDeletion
     case automaticUpdates, version, checkForUpdates
-    case terminalCommand, copyCommand, cliDocumentation
-    case privacyNotice, savedDataAndConnections, privacyContact
+    case terminalCommand, copyCommand, privacyNotice
 
     var tab: SettingsTab {
         switch self {
         case .language, .materialsFolder, .openAtLogin, .backgroundActivityLink: .general
-        case .automaticSync, .frequency, .dataSaver, .notifications, .notificationsSystemSettingsLink: .sync
+        case .frequency, .dataSaver, .notifications, .notificationsSystemSettingsLink: .sync
         case .recordings, .audioEnhancement: .lessons
         case .polimiSignIn, .polimiEmail, .forgetStudyData, .moodleSite, .accountStatus, .verify, .signOut, .signIn,
              .retryStudyDeletion, .retrySessionDeletion: .account
-        case .automaticUpdates, .version, .checkForUpdates, .terminalCommand, .copyCommand, .cliDocumentation,
-             .privacyNotice, .savedDataAndConnections, .privacyContact: .advanced
+        case .automaticUpdates, .version, .checkForUpdates, .terminalCommand, .copyCommand,
+             .privacyNotice: .advanced
         }
     }
 }
@@ -75,9 +74,26 @@ enum SettingsFeature: String, CaseIterable, Sendable {
 /// Sync tab: the frequency popup. «Solo manuale» (parity #10) stays as today: the «Sincronizzazione
 /// automatica» switch off, not an extra interval.
 nonisolated enum SyncSettingsModel {
+    /// The popup's «Solo manuale» choice (no interval): automatic sync off.
+    static let manualOnly = 0
+
     /// The intervals today's picker offers, in order, as `(seconds, title)`.
     @MainActor static var intervalChoices: [(seconds: Int, title: String)] {
         AutomaticSyncOption.allCases.map { ($0.rawValue, $0.title) }
+    }
+
+    /// What the popup shows: «Solo manuale» when automatic sync is off, else the stored interval
+    /// (nearest choice). The popup replaced the former «Sincronizzazione automatica» switch (7 Dec
+    /// mockup), so this is the only place that maps the two stored values to one selection.
+    static func selection(automaticEnabled: Bool, storedInterval: Int, choices: [Int]) -> Int {
+        automaticEnabled ? displayedInterval(stored: storedInterval, choices: choices) : manualOnly
+    }
+
+    /// What choosing `selection` writes: «Solo manuale» turns automatic sync off and keeps the
+    /// stored interval (so choosing an interval again restores it); an interval sets itself and
+    /// switches automatic sync on when it was off.
+    static func change(selection: Int) -> (interval: Int?, automaticEnabled: Bool) {
+        selection == manualOnly ? (nil, false) : (selection, true)
     }
 
     /// The popup's value: a stored interval outside the list (an old build's) shows the nearest
@@ -175,17 +191,6 @@ nonisolated enum DefaultSpeedModel {
         guard RecordingPlayerPolicy.speeds.contains(speed), current(defaults) != speed else { return }
         defaults.set(speed, forKey: RecordingPlayerPolicy.speedDefaultsKey)
     }
-}
-
-/// Advanced tab, Privacy group: today's wording from the old Settings page, no more. The mockup's
-/// sentences ("Credentials stay in the Keychain", "only talks to WeBeep and Polimi") are not true
-/// (credentials live in the token file; recordings reach Webex; updates reach GitHub), so none is
-/// shown; the bundled notice (`PrivacyNotice`) holds the full account.
-enum SettingsPrivacyCopy {
-    static var noticeTitle: String { tr("Informativa privacy", "Privacy notice") }
-    static var openNotice: String { tr("Apri", "Open") }
-    static var savedData: String { tr("Dati salvati e collegamenti esterni", "Saved data and external connections") }
-    static var contact: String { tr("Contatta per la privacy", "Privacy contact") }
 }
 
 /// Shared by Settings and the View menu. Automatic clears the override so macOS can follow

@@ -143,18 +143,13 @@ import Testing
         #expect(DefaultSpeedModel.current(defaults) == 2)
     }
 
-    /// Privacy group: only today's wording. The mockup's claims about the Keychain and about
-    /// talking only to WeBeep and Polimi are false and must not return (credentials are in the
-    /// token file, recordings reach Webex, updates reach GitHub).
-    @Test func privacyTextIsTodaysAndMakesNoNewClaims() throws {
-        #expect(SettingsPrivacyCopy.savedData == tr("Dati salvati e collegamenti esterni", "Saved data and external connections"))
-        #expect(SettingsPrivacyCopy.contact == tr("Contatta per la privacy", "Privacy contact"))
-        #expect(SettingsPrivacyCopy.noticeTitle == tr("Informativa privacy", "Privacy notice"))
+    /// Privacy is one link at the bottom of Advanced, with no misleading group copy.
+    @Test func privacyNoticeLinkHasNoPrivacySection() throws {
         let text = try settingsSource()
-        for banned in ["Portachiavi", "Keychain", "parla solo con", "only talks to", "Nessuna statistica", "No usage statistics"] {
-            #expect(!text.contains(banned), "the Advanced tab claims: \(banned)")
+        for removed in ["SettingsPrivacyCopy", "Dati salvati e collegamenti esterni", "Saved data and external connections", "Contatta per la privacy", "Privacy contact", "ComponentSettingsGroup(title: tr(\"Privacy\", \"Privacy\"))"] {
+            #expect(!text.contains(removed), "the removed Privacy section remains: \(removed)")
         }
-        #expect(text.contains("SettingsPrivacyCopy.noticeTitle") && text.contains("showPrivacy = true"))
+        #expect(text.contains("ComponentLink(title: tr(\"Informativa privacy\", \"Privacy notice\"))") && text.contains("showPrivacy = true"))
     }
 
     /// Connects the view to the model: every feature the model assigns to a tab is tagged in the

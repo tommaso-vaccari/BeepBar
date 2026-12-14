@@ -158,7 +158,10 @@ final class LectureTimeObservation: @unchecked Sendable {
         if snapshot != new { snapshot = new }
     }
 
-    func controlsMenuChanged(_ open: Bool) { controller?.inlineHost?.controlsOpen = open }
+    func controlsMenuChanged(_ open: Bool, dismiss: (@MainActor @Sendable () -> Void)? = nil) {
+        controller?.inlineHost?.controlsOpen = open
+        controller?.inlineHost?.events.dismissControls = dismiss
+    }
 
     func standaloneControlsNeedSpace(_ needed: Bool) {
         (controller?.window as? RecordingPlayerWindow)?.playerControlsNeedSpace = needed
@@ -187,6 +190,7 @@ struct LecturePlayerChrome: View {
     @ObservedObject var presentation: LecturePlayerPresentation
     var hueIndex: Int
     var fullscreen = false
+    var menuContainerWidth: CGFloat? = nil
     var done = false
     var canMark = false
     var mark: () -> Void = {}
@@ -196,16 +200,18 @@ struct LecturePlayerChrome: View {
     /// Where each menu-opening control sits in the bar, so the fullscreen popover can stand over it.
     @State private var chipFrames: [String: CGRect] = [:]
     @State private var compactInline = false
+    @Environment(\.colorScheme) private var scheme
     private static let space = "lecture-chrome"
     @FocusState private var focusedControl: String?
     private enum MenuKind: String, Equatable { case speed, audio, zoom, keys }
 
     init(presentation: LecturePlayerPresentation, hueIndex: Int, fullscreen: Bool = false,
-         done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false,
+         menuContainerWidth: CGFloat? = nil, done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false,
          menuVisibility: @escaping (Bool) -> Void = { _ in }, controlFocusChanged: @escaping (Bool) -> Void = { _ in }) {
         self.presentation = presentation
         self.hueIndex = hueIndex
         self.fullscreen = fullscreen
+        self.menuContainerWidth = menuContainerWidth
         self.done = done
         self.canMark = canMark
         self.mark = mark
@@ -214,8 +220,8 @@ struct LecturePlayerChrome: View {
         var initial: MenuKind? = initialAudioOpen ? .audio : nil
         #if DEBUG
         // Harness only: `--lecture-menu-sim=speed|zoom|keys|audio` opens that popover at launch.
-        if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lecture-menu-sim=") }) {
-            initial = MenuKind(rawValue: String(arg.dropFirst("--lecture-menu-sim=".count)))
+        if let simulated = PreviewFlags.lectureMenu {
+            initial = MenuKind(rawValue: simulated)
         }
         #endif
         _menu = State(initialValue: initial)
@@ -235,6 +241,7 @@ struct LecturePlayerChrome: View {
         .coordinateSpace(name: Self.space)
         .onPreferenceChange(ChipFramesKey.self) { chipFrames = $0 }
         .overlay(alignment: .bottomLeading) {
+            HeldPresence(isPresented: menu != nil, exitDuration: 0.12) {
             if let menu {
                 // The overlay is exactly the bar, so its width is the clamp range for the popover.
                 GeometryReader { proxy in
@@ -242,30 +249,45 @@ struct LecturePlayerChrome: View {
                         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottomLeading)
                 }
             }
+            } held: { view, shown in
+                view.dropdownVisibility(shown).allowsHitTesting(shown)
+            }
         }
-        .onChange(of: menu) { _, value in
-            menuVisibility(value != nil)
-            presentation.controlsMenuChanged(value != nil)
-        }
+        .onAppear { menuChanged(menu != nil) }
+        .onChange(of: menu) { _, value in menuChanged(value != nil) }
         .onChange(of: focusedControl) { _, value in controlFocusChanged(value != nil) }
-        .onDisappear { presentation.controlsMenuChanged(false) }
+        .onDisappear { presentation.controlsMenuChanged(false); menuVisibility(false); controlFocusChanged(false) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Controlli del video", "Video controls"))
     }
 
 
+    /// Split out of `body`: with the dismiss closure inline the type checker timed out. Esc closes
+    /// the open menu through `dismiss` before it can leave full screen (#385).
+    private func menuChanged(_ open: Bool) {
+        menuVisibility(open)
+        var dismiss: (@MainActor @Sendable () -> Void)?
+        if open {
+            let binding = $menu
+            dismiss = { @MainActor @Sendable in binding.wrappedValue = nil }
+        }
+        presentation.controlsMenuChanged(open, dismiss: dismiss)
+    }
+
     /// `.vpop`: the popover stands above the bar and over the chip that opened it. Inline the bar is
     /// 44 pt high; fullscreen it is 52 pt, centred and wider (#335 bug 16, #383).
     @ViewBuilder private func menuView(_ kind: MenuKind, barWidth: CGFloat) -> some View {
         let bar = fullscreen ? LectureMetrics.fullscreenHeight : compactInline ? 88 : ComponentMetrics.player.height
-        let gap = fullscreen ? 8 : LectureMetrics.gap
-        ComponentVideoMenu(heading: heading(kind), items: items(kind))
-            .modifier(MenuEntrance(anchor: UnitPoint(x: 0.5, y: 1), scale: 0.94, dy: 6))
+        let gap: CGFloat = fullscreen ? 8 : 28 // .vpop bottom:84 minus the inline 12 pt inset and 44 pt bar
+        ComponentVideoMenu(heading: heading(kind), items: items(kind), audio: kind == .audio, dismiss: { menu = nil })
+            .modifier(MenuEntrance(anchor: UnitPoint(x: 0.75, y: 1), scale: 0.96, dy: 0))
             .id(kind)
             .padding(.bottom, bar + gap)
             // Leading-aligned by the caller's frame, then moved by a plain offset: a second
             // full-width frame around an already full-width view cannot move it (#383).
-            .offset(x: Self.popoverX(chip: chipFrames[kind.rawValue], barWidth: barWidth, fullscreen: fullscreen))
+            .offset(x: kind == .audio
+                    ? max(0, (fullscreen ? (barWidth + (menuContainerWidth ?? barWidth)) / 2 : barWidth + 12) - 150 - ComponentVideoMenu.width)
+                    : Self.popoverX(chip: chipFrames[kind.rawValue], barWidth: barWidth, fullscreen: fullscreen))
     }
 
     /// Leading edge of the popover inside the bar. Fullscreen keeps the original centring over the
@@ -365,7 +387,10 @@ struct LecturePlayerChrome: View {
                     .focused($focusedControl, equals: "keys")
                     .reportChip("keys")
             } else {
-                control("arrow.up.left.and.arrow.down.right", tr("Espandi video (F)", "Expand video (F)"), .shortcut(.toggleFullScreen))
+                // `.vctl` Picture in Picture: opens the controller's native video surface, which carries AVKit's PiP.
+                control("pip", tr("Picture in Picture", "Picture in Picture"), .nativeControls)
+                    .accessibilityIdentifier("lecture-pip")
+                control("arrow.up.left.and.arrow.down.right", tr("Schermo intero (F)", "Full screen (F)"), .shortcut(.toggleFullScreen))
                     .accessibilityIdentifier("lecture-fullscreen")
             }
     }
@@ -386,8 +411,16 @@ struct LecturePlayerChrome: View {
         }
     }
 
-    /// The audio menu uses today's policy verbatim: missing ffmpeg disables choices and failed
-    /// audio retains its error and retry hint. Selecting the current segment remains a no-op.
+    /// `.mi.au` descriptions; policy failures take precedence so retry/install guidance survives.
+    private func audioDescription(_ index: Int) -> String? {
+        switch index {
+        case 1: tr("Volume costante anche quando il docente si allontana", "Constant volume even when the lecturer moves away")
+        case 2: tr("Toglie brusio e ventole dell'aula", "Removes classroom chatter and fan noise")
+        default: nil
+        }
+    }
+
+    /// Missing ffmpeg disables choices; selected audio remains a controller-level no-op.
     private func items(_ kind: MenuKind) -> [ComponentMenu.Item] {
         switch kind {
         case .speed:
@@ -398,7 +431,7 @@ struct LecturePlayerChrome: View {
         case .audio:
             guard let audio = RecordingPlayerPolicy.audioSelector(presentation.snapshot.audio) else { return [] }
             return audio.segments.enumerated().map { index, segment in
-                .init(id: String(index), title: segment.label, subtitle: Self.audioSubtitle(segment.toolTip),
+                .init(id: String(index), title: segment.label, subtitle: Self.audioSubtitle(segment.toolTip) ?? audioDescription(index),
                       checked: index == audio.selected, disabled: segment.action == nil,
                       action: { presentation.perform(.audio(index)); menu = nil })
             }
@@ -460,6 +493,7 @@ final class LectureInlineEvents: @unchecked Sendable {
     weak var host: LectureInlineHost?
     var zoomed = false
     var controlsOpen = false
+    var dismissControls: (@MainActor @Sendable () -> Void)?
     var isLectureFullscreen = false
     var fullscreenControlFrames: [CGRect] = []
     var fullscreenToggle: (@MainActor @Sendable () -> Void)?
@@ -486,12 +520,17 @@ final class LectureInlineEvents: @unchecked Sendable {
     func handle(_ event: NSEvent) -> NSEvent? {
         guard let host, let window = host.window, window.isVisible,
               event.windowNumber == window.windowNumber, !host.isHiddenOrHasHiddenAncestor else { return event }
+        if event.type == .keyDown, event.keyCode == 53, controlsOpen, let dismissControls {
+            Task { @MainActor in dismissControls() }
+            return nil
+        }
         if isLectureFullscreen {
             if let fullscreenActivity { Task { @MainActor in fullscreenActivity() } }
-            if event.type == .keyDown, !controlsOpen, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
+            if event.type == .keyDown, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
                let fullscreenToggle,
-               RecordingPlayerWindow.isFullScreenEscape(event, fullScreen: true) || RecordingPlayerPolicy.keyDecision(for: event)?.shortcut == .toggleFullScreen {
-                if !event.isARepeat { Task { @MainActor in fullscreenToggle() } }
+               (!controlsOpen && RecordingPlayerWindow.isFullScreenEscape(event, fullScreen: true)) || RecordingPlayerPolicy.keyDecision(for: event)?.shortcut == .toggleFullScreen {
+                let dismiss = dismissControls
+                if !event.isARepeat { Task { @MainActor in dismiss?(); fullscreenToggle() } }
                 return nil
             }
         }

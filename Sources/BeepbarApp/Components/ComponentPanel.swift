@@ -97,17 +97,11 @@ struct ComponentCompactMark: View {
     var ticks = false
     var action: () -> Void = {}
     @State private var hovering = false
-    @State private var swell = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
             (undo ? PanelSVGGlyph.undo(size: 12) : PanelSVGGlyph.check(size: 14))
-                .scaleEffect(swell ? 1.35 : 1)
-                .onChange(of: ticks) { _, now in
-                    guard now, !undo, !reduceMotion else { return }
-                    withAnimation(OverlayCurve.spring(0.19)) { swell = true }
-                    withAnimation(OverlayCurve.spring(0.23).delay(0.19)) { swell = false }
-                }
+                .confirmationPulse(ticks && !undo, amount: 1.35)
                 .foregroundStyle((undo ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.okInk).color)
                 .frame(width: PanelMetrics.compactMark.width, height: ComponentMetrics.mark.height)
                 .background((undo ? BeepbarStyle.Tokens.fill2 : hovering ? ComponentTokens.markHover : BeepbarStyle.Tokens.okBackground).color, in: Capsule())
@@ -146,12 +140,17 @@ struct ComponentOpenAppButton: View {
     @State private var hovering = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: PanelMetrics.open.gap) {
+            // `.pft .open{gap:9px;padding:0 10px 0 5px;font-weight:590}`; `.oa` is the 11 pt arrow
+            // that slides in on hover (opacity 0 → 1, translate -3 → 0, margin-left -2).
+            HStack(spacing: 9) {
                 ComponentBrandTile(small: true).accessibilityHidden(true)
                     .rotationEffect(.degrees(hovering ? -8 : 0)).scaleEffect(hovering ? 1.06 : 1)
+                    .transaction { $0.animation = nil }
                 Text(title).font(.system(size: 13, weight: .semibold))
+                PanelSVGGlyph.chevron(size: 11).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+                    .padding(.leading, -2).opacity(hovering ? 1 : 0).offset(x: hovering ? 0 : -3).accessibilityHidden(true)
             }.foregroundStyle(BeepbarStyle.Tokens.label.color)
-                .padding(PanelMetrics.openPadding).frame(height: PanelMetrics.open.height)
+                .padding(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 10)).frame(height: PanelMetrics.open.height)
                 .background(hovering ? BeepbarStyle.Tokens.fill2.color : .clear, in: RoundedRectangle(cornerRadius: PanelMetrics.open.radius))
         }.buttonStyle(ComponentPressStyle(scale: 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(PanelMetrics.open.radius)
     }

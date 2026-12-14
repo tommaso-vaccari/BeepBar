@@ -27,7 +27,7 @@ Owner decision (3 Dec 2026): **every feature of today that the mockup does not s
 | # | Today's feature | Where today | Question | Decision |
 |---|---|---|---|---|
 | 1 | Background activity · «Apri Impostazioni di Sistema…» | Settings | Keep it (where)? | **Keep** in Settings · General, when macOS requires approval for opening at login. |
-| 2 | «Contatta per la privacy», «Dati salvati e collegamenti esterni…» | Settings | Under Advanced · Privacy next to «Informativa»? | **Keep** in Settings · Advanced · Privacy. The saved-data entry opens the bundled notice and the contact opens email. |
+| 2 | «Contatta per la privacy», «Dati salvati e collegamenti esterni…» | Settings | Under Advanced · Privacy next to «Informativa»? | **Remove.** Keep only the bundled notice link at the bottom of Advanced and on the final onboarding step. |
 | 3 | «Riprova la cancellazione della cronologia» | Settings | Appears only after an error: keep in Account · Dati di studio? | **Keep** in Settings · Account · Study data, when deleting the history failed. |
 | 4 | «Copia il comando» and «Documentazione della CLI» | Settings | The mockup says «Installa il comando»: replace or add? | **Keep** the Copy command and CLI documentation in Settings · Advanced · Terminal, alongside Install command where available. |
 | 5 | Version / Development section | Settings | The mockup shows only «BeepBar 2.4» in Advanced: enough? | **Keep** the version and build in Settings · Advanced · Updates. A development build without a bundle version shows Development. |

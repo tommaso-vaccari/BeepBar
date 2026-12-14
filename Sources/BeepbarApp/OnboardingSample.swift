@@ -23,7 +23,7 @@ import SwiftUI
                                    rootURL: board.step == .welcome ? nil : URL(fileURLWithPath: "/Users/student/Documents/Polimi")),
             language: .italian,
             connected: board == .account,
-            accountName: board == .account ? tr("Studente di esempio", "Sample student") : nil,
+            accountName: board == .account ? "Fabio Zorloni" : nil,
             folderDisplayPath: "~/Documents/Polimi"
         ) {
             ComponentOnboardingRow(
@@ -50,7 +50,7 @@ import SwiftUI
         case "--page=onboarding2": requested = .folder
         case "--page=onboarding3": requested = .account
         case "--page=onboardingDark": requested = .dark
-        default: requested = arguments.contains("--gallery-scheme=dark") ? .dark : .welcome
+        default: requested = PreviewFlags.isDark ? .dark : .welcome
         }
         // Board copy is Italian; this isolated DEBUG process changes no stored preference.
         // Tests never call this harness entry point or mutate the process-global language.
@@ -61,6 +61,8 @@ import SwiftUI
         window.makeKeyAndOrderFront(nil)
         previewWindow = window
         fputs("onboarding-preview-window \(window.windowNumber)\n", stderr)
+        fputs("shell-preview-window \(window.windowNumber)\n", stderr)
+        Task { @MainActor in await PreviewFlags.announceReady() }
         return true
     }
 

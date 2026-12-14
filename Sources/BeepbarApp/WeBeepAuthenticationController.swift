@@ -1356,6 +1356,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseFolders = Dictionary(uniqueKeysWithValues: ShellPreview.courses.map { ($0.id, CourseAbbreviation.make($0.displayName)) })
         hasStoredCredential = true
         accountState = .connected
+#if DEBUG
+        setPreviewAccountName("Fabio Zorloni")
+#endif
         setSyncState(.synced(ShellPreview.lastSync))
         remoteChanges = ShellPreview.pendingChanges
     }
@@ -2102,7 +2105,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Reads the controller into the panel's plain inputs. Memory only: no network, disk or
     /// database access (the summaries are the Recordings controller's last push). The course
     /// list is the sidebar's (`ShellSidebarModel.groups`), so names, order and hues match.
-    func menuPanelInputs(includeCourses: Bool = true, now: Date = Date()) -> MenuPanelInputs {
+    func menuPanelInputs(includeCourses: Bool = true, now: Date = PreviewClock.now) -> MenuPanelInputs {
         let summary = lastSyncSummary
         let recordingsOn = menuPanelRecordingsOn
         let source = courses.isEmpty ? lastRunCourses : courses
@@ -2208,6 +2211,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 canMarkAttended: archive.map { $0.done < $0.total } ?? false,
                 archiveUnknown: key != nil && archive == nil,
                 nextTitle: watch?.next.map(RecordingsPresentation.title),
+                nextRecordingID: watch?.next?.id,
                 nextMinutes: watch?.next.flatMap { RecmanRecording.minutes(inDuration: $0.duration) },
                 nextWatchedPercent: watchedPercent(of: watch?.next, courseID: link.id),
                 newFiles: counts?.added ?? 0,
@@ -2305,6 +2309,18 @@ enum MaterialsRunEnd: Equatable, Sendable {
               let recordings = controller.listing(for: key)?.recordings else { return false }
         let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
         guard let lecture = MenuPanelModel.attendedLecture(recordings, row: values.row(for:)) else { return false }
+        guard controller.setDone(lecture, true) else { return false }
+        menuPanelUndo = MenuPanelUndo(courseID: courseID, recording: lecture)
+        return true
+    }
+
+    /// The hero's «Fatta»: ticks that specific lecture through the same `setDone` path and keeps it
+    /// for «Annulla». `false` when it can't (listing not loaded, already done, not editable).
+    func markRecordingDoneFromMenuPanel(courseID: Int64, key: RecmanCourseKey, recordingID: String) -> Bool {
+        guard menuPanelRecordingsOn, let controller = recordingsStorage, controller.canEditProgress,
+              let recordings = controller.listing(for: key)?.recordings else { return false }
+        let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
+        guard let lecture = MenuPanelModel.recording(withID: recordingID, in: recordings, row: values.row(for:)) else { return false }
         guard controller.setDone(lecture, true) else { return false }
         menuPanelUndo = MenuPanelUndo(courseID: courseID, recording: lecture)
         return true

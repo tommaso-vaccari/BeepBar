@@ -26,6 +26,9 @@ struct BeepbarShellView: View {
     @State private var searchFocused = false
     @State private var lectureFullscreen = false
     @State private var lectureFullscreenWindow: NSWindow?
+    @State private var lectureFullscreenTransition = false
+    @State private var lectureSavedColumns: NavigationSplitViewVisibility?
+    @State private var lecturePendingNativeControls = false
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -72,7 +75,8 @@ struct BeepbarShellView: View {
                 compactCourseLayout = $0
             }
             // The sidebar button next to the traffic lights, over both columns, so it stays where
-            // it is when the sidebar hides (⌃⌘S and the Vista menu do the same).
+            // it is when the sidebar hides (⌃⌘S and the Vista menu do the same). Not in the 7 Dec
+            // board; kept by the owner's decision (14 Dec).
             .overlay(alignment: .topLeading) {
                 ToolbarButton(systemImage: "sidebar.left", accessibilityLabel: tr("Mostra/Nascondi barra laterale (⌃⌘S)", "Show/Hide Sidebar (⌃⌘S)"),
                               isOn: false) { perform(.toggleSidebar) }
@@ -93,8 +97,8 @@ struct BeepbarShellView: View {
             .environment(\.openLecture, openLecture)
             // Opening a course or Novità reads the last sync's file news (#384); a newer sync
             // while that page stays open is read as well, so its badge never shows beside it.
-            .onChange(of: shownPage, initial: true) { _, next in authentication.markFileNewsSeen(opening: next) }
-            .onChange(of: authentication.lastSyncSummaryIdentity) { authentication.markFileNewsSeen(opening: shownPage) }
+            .onChange(of: shownPage, initial: true) { _, next in markFileNewsSeen(opening: next) }
+            .onChange(of: authentication.lastSyncSummaryIdentity) { markFileNewsSeen(opening: shownPage) }
             .onChange(of: shownPage) { previous, next in
                 if case .lecture = previous, case .lecture = next { return }
                 if case .lecture(let route) = previous { recordings.leaveInlineLecture(route) }
@@ -110,7 +114,13 @@ struct BeepbarShellView: View {
             // The ⌘/ sheet, «Aggiungi una lezione» and the module folders are drawn in the window over the
             // mockup's scrim and animate in and out (`.kbs`, `.sheet`): see `OverlayHost`.
             .overlaySheet(isPresented: $router.showsShortcuts, kind: .keys, top: 44) { ShortcutsSheet() }
-            .overlaySheet(isPresented: $router.addingWebexLesson) { ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings) }
+            .overlaySheet(isPresented: $router.addingWebexLesson) {
+                #if DEBUG
+                if let sample = WatchlistSample.active { WatchlistSample.addSheet(sample) } else { ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings) }
+                #else
+                ShellAddWebexLessonSheet(authentication: authentication, recordings: recordings)
+                #endif
+            }
             .overlaySheet(item: Binding(get: { router.moduleFoldersCourseID.map(OrganizingCourse.init) }, set: { router.moduleFoldersCourseID = $0?.id })) {
                 CourseOrganizeSheet(authentication: authentication, courseID: $0.id)
                     .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.sheet.radius, style: .continuous))
@@ -153,20 +163,64 @@ struct BeepbarShellView: View {
                 router.unsyncingCourseID = nil
             }
             .modifier(DropdownHost())
+            .opacity(lectureFullscreen ? 0 : 1)
+            .allowsHitTesting(!lectureFullscreen)
             .accessibilityHidden(lectureFullscreen)
             .overlay {
                 if lectureFullscreen, let window = lectureFullscreenWindow, case .lecture(let route) = shownPage {
                     ShellLectureFullscreen(recordings: recordings, route: route, window: window,
                         open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } }, toggle: toggleLectureFullscreen,
-                        exit: { if let window = lectureFullscreenWindow { toggleLectureFullscreen(window) } })
+                        exit: { if let window = lectureFullscreenWindow { toggleLectureFullscreen(window) } },
+                        nativeControls: {
+                            lecturePendingNativeControls = true
+                            leaveLectureFullscreen()
+                        })
                         .ignoresSafeArea()
                 }
             }
-            .onChange(of: shownPage) { _, page in
-                guard lectureFullscreen, case .lecture = page else {
-                    leaveLectureFullscreen()
-                    return
+            .onChange(of: shownPage) { previous, page in
+                // Next within the same course keeps the Space; navigation to another course exits.
+                if case .lecture(let old) = previous, case .lecture(let next) = page,
+                   old.courseID == next.courseID, old.owner == next.owner { return }
+                lecturePendingNativeControls = false
+                leaveLectureFullscreen()
+            }
+            #if DEBUG
+            // Harness only: `--lecture-focus-sim=<delay s>[,<delay s>…]` toggles the real focus mode at each
+            // delay (cumulative), since the sample page has no live player to press F on.
+            .task {
+                guard LectureSample.shellMode,
+                      let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lecture-focus-sim=") }) else { return }
+                for delay in arg.dropFirst("--lecture-focus-sim=".count).split(separator: ",").compactMap({ Double($0) }) {
+                    try? await Task.sleep(for: .seconds(delay))
+                    if let window = NSApp.windows.first(where: { $0 is ConfigurationWindow }) { toggleLectureFullscreen(window) }
                 }
+            }
+            #endif
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                lectureFullscreenTransition = false
+                if !lectureFullscreen { leaveLectureFullscreen() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                lectureFullscreenTransition = false
+                restoreLectureLayout()
+                lectureFullscreenWindow = nil
+                if lecturePendingNativeControls {
+                    lecturePendingNativeControls = false
+                    recordings.lecturePlayer?.presentNativeVideo()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                // The window is going away: AppKit tears the Space down itself, and a toggle on a
+                // closing window would leave `lectureFullscreenTransition` set with no didExit to
+                // clear it. Only the in-memory layout is restored (it is not persisted).
+                lecturePendingNativeControls = false
+                lectureFullscreenTransition = false
+                restoreLectureLayout()
+                lectureFullscreenWindow = nil
             }
         }
     }
@@ -210,11 +264,17 @@ struct BeepbarShellView: View {
     }
 
     private var courseName: String? {
-        // A lecture's title is «NAML › Lezione 15» (AppLecture), from the lesson's own «Lezione N · …».
+        // A lecture's title is «NAML › Lezione 15» (AppLecture).
         if case .lecture(let route) = shownPage {
             guard let id = route.courseID, let course = authentication.courses.first(where: { $0.id == id }) else { return nil }
             let abbreviation = CourseAbbreviation.make(course.displayName)
-            guard let head = route.recording.title.components(separatedBy: " · ").first, head != route.recording.title else { return abbreviation }
+            // The lesson's number comes from the course order (`LectureModel.numbers`), not from its title.
+            var model = recordings.lectureModel(for: route)
+#if DEBUG
+            if LectureSample.shellMode { model = LectureSample.model }
+#endif
+            guard let number = model.numbers[route.recording.id] else { return abbreviation }
+            let head = tr("Lezione \(number)", "Lesson \(number)")
             return "\(abbreviation) › \(head)"
         }
         guard case .course(let id) = shownPage else { return nil }
@@ -268,7 +328,7 @@ struct BeepbarShellView: View {
         case .lecture(let route):
             #if DEBUG
             if LectureSample.shellMode {
-                LectureSampleView(dark: ProcessInfo.processInfo.arguments.contains("--gallery-scheme=dark"), fullscreen: false)
+                LectureSampleView(dark: PreviewFlags.isDark, fullscreen: false)
             } else { liveLecture(route) }
             #else
             liveLecture(route)
@@ -293,17 +353,43 @@ struct BeepbarShellView: View {
     }
 
     private func toggleLectureFullscreen(_ window: NSWindow) {
+        guard !lectureFullscreenTransition else { return }
         if lectureFullscreen {
             leaveLectureFullscreen()
         } else {
             lectureFullscreenWindow = window
+            // Presentation state only: never write the student's panel preferences to defaults.
+            lectureSavedColumns = router.columnVisibility
+            router.columnVisibility = .detailOnly
             lectureFullscreen = true
+            if !window.styleMask.contains(.fullScreen) {
+                lectureFullscreenTransition = true
+                window.toggleFullScreen(nil)
+            }
         }
     }
 
-    private func leaveLectureFullscreen() {
+    private func restoreLectureLayout() {
         lectureFullscreen = false
-        lectureFullscreenWindow = nil
+        if let columns = lectureSavedColumns { router.columnVisibility = columns }
+        lectureSavedColumns = nil
+    }
+
+    private func leaveLectureFullscreen() {
+        guard let window = lectureFullscreenWindow else { return }
+        restoreLectureLayout()
+        // If navigation happens during entry, didEnter completes the deferred exit.
+        guard !lectureFullscreenTransition else { return }
+        if window.styleMask.contains(.fullScreen) {
+            lectureFullscreenTransition = true
+            window.toggleFullScreen(nil)
+        } else {
+            lectureFullscreenWindow = nil
+            if lecturePendingNativeControls {
+                lecturePendingNativeControls = false
+                recordings.lecturePlayer?.presentNativeVideo()
+            }
+        }
     }
 
     /// Row actions enter the shell before starting today's playback flow. Neither the route
@@ -322,8 +408,8 @@ struct BeepbarShellView: View {
         switch shownPage {
         case .watchlist: return nil
         case .home:
-            return ShellSubtitle.home(date: Date(), lessonsToWatch: lessonsToWatch, newFiles: authentication.lastSyncSummary?.added ?? 0,
-                                      locale: BeepbarStyle.locale, calendar: .current)
+            return ShellSubtitle.home(date: PreviewClock.now, lessonsToWatch: lessonsToWatch, newFiles: authentication.lastSyncSummary?.added ?? 0,
+                                      locale: BeepbarStyle.locale, calendar: PreviewClock.calendar)
         case .news:
             return ShellSubtitle.activity(changes: ActivityTableModel.changeCount(authentication.lastSyncSummary),
                                           pending: ShellLiveState.pendingChoices(authentication))
@@ -338,6 +424,10 @@ struct BeepbarShellView: View {
     /// The lessons left in the synced courses, from the stored watch summaries; `nil` while
     /// Recordings is off or no summary has been read yet, so Home never claims «0 da guardare».
     private var lessonsToWatch: Int? {
+#if DEBUG
+        // The harness has no Recordings controller: Home's sample supplies the board's count (27).
+        if let sample = HomeSample.active { return HomeModel.make(courses: sample.source.courses(), toResolve: 0, query: "").toWatchTotal }
+#endif
         guard showsRecordings else { return nil }
         let keys = authentication.courses.filter { syncedIDs.contains($0.id) }.compactMap(RecmanCourseKey.init(course:))
         let summaries = keys.compactMap { authentication.watchSummaries[$0] }
@@ -353,6 +443,16 @@ struct BeepbarShellView: View {
 #else
         ShellLiveState.syncPresentation(authentication, recordings: recordings)
 #endif
+    }
+
+    /// Reads the file news of the opened page (#384). The screenshot harness keeps the sample counts
+    /// visible instead (the board's sidebar shows «4» beside the open course and «9» beside Novità),
+    /// so the badges can be compared with the prototype; DEBUG preview only, never in a release.
+    private func markFileNewsSeen(opening page: ShellPage) {
+#if DEBUG
+        if ShellPreview.isRunning { return }
+#endif
+        authentication.markFileNewsSeen(opening: page)
     }
 
     /// The mockup's toolbar (`.tbar`), the same on every page and in the board's order: «Indietro»
@@ -390,6 +490,7 @@ struct BeepbarShellView: View {
             // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
             if case .lecture(let route) = shownPage {
                 // Previous / next lesson of the course (same action as the Lesson menu's, ⌥⌘→ for next).
+                // Not in the 7 Dec board; kept by the owner's decision (14 Dec), like the toggle below.
                 let model = recordings.lectureModel(for: route)
                 ShellCap {
                     ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Lezione precedente", "Previous lesson"), iconSize: 11, iconWeight: .semibold) {
@@ -433,8 +534,7 @@ struct BeepbarShellView: View {
                 }
             }
             ShellCap(horizontalPadding: ShellTitleBarMetrics.searchPadding, gap: ShellTitleBarMetrics.searchGap) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: ShellTitleBarMetrics.searchIcon - 2))
+                PanelSVGGlyph(ProtoGlyph.layers(for: "magnifyingglass") ?? [], size: ShellTitleBarMetrics.searchIcon)
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .accessibilityHidden(true)
                 ShellSearchField(text: $router.searchQuery, isFocused: $searchFocused)

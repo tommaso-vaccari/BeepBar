@@ -208,22 +208,23 @@ struct WatchlistPane: View {
                             if let entries = lessonPresentation.groups[group.key], !entries.isEmpty {
                                 groupHeader(WatchlistSection(group: group, rows: [], count: entries.count, isCollapsed: false))
                                     .transition(.opacity)
-                                ForEach(entries) { entry in
+                                ForEach(Array(entries.enumerated()), id: \.element.id) { rowIndex, entry in
                                     let lesson = entry.row
                                     let visual = lesson.rowModel.completionVisual(entry.completing)
                                     LessonRow(model: visual, isSelected: selection == lesson.id, isInWatchlist: true,
                                               isCompleting: entry.completing, completionOrder: entry.order,
-                                              playInRow: true, playEnabled: canPlay && !lesson.unavailable,
+                                              playEnabled: canPlay && !lesson.unavailable,
                                               play: { actions.play(lesson.id) },
                                               toggleDone: { markDone(lesson) },
                                               toggleWatchlist: { actions.remove(lesson.id) })
+                                        .pageEntrance(index: rowIndex)
                                         .id(lesson.id)
                                         .contentShape(Rectangle())
                                         .onTapGesture(count: 2) { actions.play(lesson.id) }
                                         .onTapGesture { selection = lesson.id; listFocused = true }
                                         .dropdownContextMenu { actions.menu(lesson.id) }
                                         .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
-                                        .transition(.asymmetric(insertion: .modifier(active: WatchlistRowBack(active: true), identity: WatchlistRowBack(active: false)),
+                                        .transition(.asymmetric(insertion: .modifier(active: WatchlistRowBack(active: true), identity: WatchlistRowBack(active: false)).animation(.linear(duration: 0.45)),
                                                                 removal: WatchlistTransition.rowOutRemoval))
                                 }
                             } else if let section = model.sections.first(where: { $0.group == group }), section.isCollapsed, section.count > 0 {
@@ -318,15 +319,12 @@ struct WatchlistPane: View {
 private struct WatchlistRowBack: ViewModifier {
     let active: Bool
     func body(content: Content) -> some View {
-        content
-            .frame(height: active ? 0 : ComponentMetrics.row.height, alignment: .top)
-            .clipped()
-            .opacity(active ? 0 : 1)
+        content.modifier(RowBackPose(progress: active ? 0 : 1))
     }
 }
 
 private enum WatchlistTransition {
-    static var rowOutRemoval: AnyTransition { .opacity.combined(with: .scale(scale: 0.97)) }
+    static var rowOutRemoval: AnyTransition { .modifier(active: RowExitPose(progress: 1), identity: RowExitPose(progress: 0)).animation(.linear(duration: 0.24)) }
 }
 
 // MARK: - Live
@@ -500,7 +498,7 @@ private struct WatchlistLiveScreen: View {
                     actions: actions(byID: projection.byID, toggleableLinkedIDs: toggleableLinkedIDs),
                     sort: sort, setSort: { sort = $0 },
                     toggleGroup: { WatchlistCollapse.toggle($0, in: &recordings.collapsedWatchlistSections, query: query) })
-                    .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)
+                    .padding(.leading, ComponentMetrics.contentPadding.leading).padding(.trailing, ComponentMetrics.contentPadding.trailing).padding(.bottom, ComponentMetrics.contentPadding.bottom)  // `.content { padding: 8px 16px 16px 8px }`
                     .navigationSubtitle(model.subtitle)
             }
         }

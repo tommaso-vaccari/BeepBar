@@ -54,7 +54,8 @@ Where: inline rename (⏎) in the course's Materials, in Quick Look, the context
 | The name is not valid (empty, `/`, `:` on the Mac; on Windows `< > : " / \ \| ? *`, a final dot or space, `CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`) or too long | Changes nothing | The field explains why |
 | Only the letter case changes (`slide.pdf` → `Slide.pdf`) | Renames it, also on disks that ignore case | As a rename |
 | The extension changes | Asks for confirmation first, as the Finder does; the field selects only the name, without the extension | — |
-| The file has an open conflict or an entry under Da risolvere | Rename, «Sposta in» and «Sposta nel Cestino» are disabled | «Risolvi prima la scelta in Novità» |
+| **[unreleased]** The file has an open conflict | Rename or «Sposta in» moves your copy; the conflict follows it, including with Undo. «Sposta nel Cestino» stays disabled | The new name or folder; the conflict remains open at the new path |
+| An entry under Da risolvere | Rename, «Sposta in» and «Sposta nel Cestino» are disabled | «Risolvi prima la scelta in Novità» |
 | The file changed or disappeared since the page showed it | Changes nothing (guarantee 3) | The reason, and the page refreshes |
 | A file that BeepBar does not track (one of yours) | A plain rename or move, as in the Finder; no sync effect | — |
 | A sync is running | The action waits for the file operation in progress and then runs; it never writes at the same time as the sync, and the sync checks the file again before touching it | The new name appears once it is on disk |
@@ -95,7 +96,7 @@ Recognition reads the course folder only when a tracked file of that course is m
 
 - `items.relative_path` follows the file: the baseline needs nothing else to keep tracking it. An older version of BeepBar reads it and keeps tracking the file in its new place.
 - New columns in `items`: `local_device`, `local_inode` (identity; empty for older baselines, filled at the next download, adoption or check of the file) and `user_placement` (`NULL`, `renamed` or `placed`).
-- New journal `pending_local_moves` (`root_id`, `remote_id`, `from_path`, `to_path`, identity, the placement to record, `origin` = `app` | `undo`): written before a rename made from BeepBar; the rename and the baseline update are then committed in one transaction, which also updates `remote_changes.relative_path` of that file (a file with an open conflict cannot be renamed, D5). The journal holds the identity, not the contents: a rename never changes contents and the file may be edited. A move found in Finder or Explorer writes nothing on disk, so it needs no journal: it is committed in one transaction at the next sync. Undo of a tracked file checks that the file at the new place is still that tracked file, not its identity, so that it works after a Moodle update (which installs a new copy).
+- **[unreleased]** New journal `pending_local_moves` (`root_id`, `remote_id`, `from_path`, `to_path`, identity, the placement to record, `origin` = `app` | `undo`): written before a rename made from BeepBar; the rename and the baseline update are then committed in one transaction, which also updates `remote_changes.relative_path` of that file, so an open conflict follows its local copy (D5). The journal holds the identity, not the contents: a rename never changes contents and the file may be edited. A move found in Finder or Explorer writes nothing on disk, so it needs no journal: it is committed in one transaction at the next sync. Undo of a tracked file checks that the file at the new place is still that tracked file, not its identity, so that it works after a Moodle update (which installs a new copy).
 - A move recognized in the Finder writes nothing on disk: only the transaction.
 
 ### 1.5 Interruption
@@ -253,7 +254,7 @@ Answered by the owner on 4 Dec 2026; the rules above already apply them.
 | D2 | A file put in another folder: does it follow Moodle's moves and the layouts? | No: it stays where you put it (*your place*) |
 | D3 | A module folder renamed in the Finder | It becomes that module's folder, when all the module's tracked files are in it |
 | D4 | A file deleted in the Finder or Explorer | Downloaded again, as today; only «Sposta nel Cestino» in BeepBar excludes |
-| D5 | Rename, move and Trash on a file with an open conflict or an entry under Da risolvere | Disabled until resolved |
+| D5 | Rename, move and Trash on a file with an open conflict or an entry under Da risolvere | **[unreleased]** Rename and move are allowed for an open conflict, which follows the file; Trash remains disabled. All three stay disabled for an entry under Da risolvere |
 | D6 | An excluded file updated on Moodle | Not downloaded; a notification, once per new revision, and a note on its row under Esclusi |
 | D7 | An excluded file uploaded again with the same contents | Still excluded |
 | D8 | A file put back from the Trash by hand | Tracked again, like Annulla |

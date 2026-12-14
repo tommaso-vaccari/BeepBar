@@ -29,7 +29,12 @@ launch_harness() {
   "$HARNESS" "$@" >/dev/null 2>"$LOG" &
   PID=$!
   for _ in $(seq 1 200); do
-    grep -q "shell-preview-ready" "$LOG" 2>/dev/null && return 0
+    if grep -q "shell-preview-ready" "$LOG" 2>/dev/null; then
+      # A harness started from a script is not the active app, and an inactive window draws grey traffic
+      # lights and flatter materials (glass sheets, sidebar): bring it to the front so captures match the boards.
+      osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $PID) to true" >/dev/null 2>&1 && sleep 0.6
+      return 0
+    fi
     kill -0 "$PID" 2>/dev/null || { echo "harness exited early:" >&2; tail -5 "$LOG" >&2; return 1; }
     sleep 0.2
   done

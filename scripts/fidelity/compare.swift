@@ -129,11 +129,13 @@ struct Result {
 func compareBoard(_ board: String, spec: [String: Any]) -> Result? {
     let appURL = runURL.appendingPathComponent("app/\(board).png")
     guard let app = load(appURL) else { return nil }
-    var refURL = runURL.appendingPathComponent("reference/\(board).png"), source = "reference"
-    if !fm.fileExists(atPath: refURL.path) { refURL = designDir.appendingPathComponent("boards/\(board).webp"); source = "webp" }
+    // `refBoard`: a board scored against another board's reference (the static Lessons board is dark).
+    let refName = (spec["refBoard"] as? String) ?? board
+    var refURL = runURL.appendingPathComponent("reference/\(refName).png"), source = "reference"
+    if !fm.fileExists(atPath: refURL.path) { refURL = designDir.appendingPathComponent("boards/\(refName).webp"); source = "webp" }
     guard let ref = load(refURL) else { return nil }
     // Board size in points → pixel scale of the reference image.
-    let (bw, bh) = manifest[board].map { (($0["width"] as? Double) ?? 0, ($0["height"] as? Double) ?? 0) }.flatMap { $0.0 > 0 ? $0 : nil } ?? canvasSize(board)
+    let (bw, bh) = manifest[refName].map { (($0["width"] as? Double) ?? 0, ($0["height"] as? Double) ?? 0) }.flatMap { $0.0 > 0 ? $0 : nil } ?? canvasSize(refName)
     var scale = Double(ref.width) / bw
     if source == "webp", abs(Double(ref.height) / scale - bh) > 40 { scale = Double(ref.width) / bw }  // webp panels include the menu bar
     var rect = CGRect(x: 0, y: 0, width: ref.width, height: ref.height)
@@ -141,7 +143,7 @@ func compareBoard(_ board: String, spec: [String: Any]) -> Result? {
         let hPts = c[3] > 0 ? c[3] : Double(ref.height) / scale - c[1] - 16
         rect = CGRect(x: c[0] * scale, y: c[1] * scale, width: c[2] * scale, height: hPts * scale).intersection(rect)
     }
-    var note: String?
+    var note: String? = spec["note"] as? String
     let w = Int(rect.width), h = Int(rect.height)
     let inset = (spec["appInset"] as? Double) ?? 0
     // The app capture's own pixel scale (points → pixels), to trim the harness padding in points.

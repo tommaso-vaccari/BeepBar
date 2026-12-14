@@ -193,6 +193,7 @@ import BeepbarCore
         installSampleArtwork(authentication)
         controller.router.previewSyncState = value("sync-state").flatMap(ShellSyncState.init(rawValue:)) ?? .ok  // the boards are the prototype's default `sync: ok` (pending files show as a banner, not an amber dot)
         if arguments.contains("--shortcuts") { controller.router.showsShortcuts = true }
+        if page == .watchlist, arguments.contains("--add-sheet") { controller.router.addingWebexLesson = true }
         if let step = value("organize").flatMap(Int.init) { controller.router.showOrganizeForPreview(organizeFlow(step: step)) }
         // `--unsync[=id]` (default NMPDE, AppUnsync) and `--rename[=id]` open the in-window alerts.
         if let id = unsyncID { controller.router.unsyncingCourseID = id }

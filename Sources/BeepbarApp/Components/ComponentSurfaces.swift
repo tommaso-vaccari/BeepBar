@@ -180,9 +180,10 @@ struct ComponentAlert<Icon: View, Actions: View>: View {
         VStack(spacing: ComponentMetrics.alert.gap) {
             icon.frame(width: ComponentMetrics.alertIcon.width, height: ComponentMetrics.alertIcon.height)
                 .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.alertIcon.radius)).padding(.bottom, 4)
-            Text(title).font(.system(size: ComponentMetrics.alertTitle.font, weight: .bold))
+            // `.alert h2` inherits the body's line-height 1.35, `.alert p` is 1.45.
+            Text(title).font(.system(size: ComponentMetrics.alertTitle.font, weight: .bold)).cssLineHeight(size: ComponentMetrics.alertTitle.font)
             Text(message).font(.system(size: ComponentMetrics.alertMessage.font))
-                .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(1.45, size: ComponentMetrics.alertMessage.font).fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 8) { actions }.environment(\.componentFullWidthButtons, true).padding(.top, 8).frame(maxWidth: .infinity)
         }.foregroundStyle(BeepbarStyle.Tokens.label.color).multilineTextAlignment(.center)
             .padding(ComponentMetrics.alertPadding).frame(width: ComponentMetrics.alert.width)

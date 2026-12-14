@@ -44,6 +44,10 @@ struct PanelSVGGlyph: View {
 
 /// The glyphs the panel uses, with the path data copied from the prototype's markup.
 extension PanelSVGGlyph {
+    /// `.ic.l` trash of the «Dimenticare i dati di studio?» alert.
+    static func trash(size: CGFloat) -> PanelSVGGlyph {
+        PanelSVGGlyph(["M4.5 6.5h15", "M9.5 6.5V4.5h5v2", "M6.5 6.5l1 13h9l1-13", "M10.2 10.5v5.5M13.8 10.5v5.5"].map { PanelSVGGlyph.Layer(d: $0) }, size: size)
+    }
     static func check(size: CGFloat) -> PanelSVGGlyph { PanelSVGGlyph("M6.2 12.9 10 16.7 17.9 8", width: 2.8, size: size) }
     static func chevron(size: CGFloat) -> PanelSVGGlyph { PanelSVGGlyph("m9.5 6 6 6-6 6", width: 2.2, size: size) }
     static func list(size: CGFloat) -> PanelSVGGlyph { PanelSVGGlyph("M4 6h16M4 12h16M4 18h16", width: 2.4, size: size) }

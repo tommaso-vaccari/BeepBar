@@ -158,7 +158,10 @@ final class LectureTimeObservation: @unchecked Sendable {
         if snapshot != new { snapshot = new }
     }
 
-    func controlsMenuChanged(_ open: Bool) { controller?.inlineHost?.controlsOpen = open }
+    func controlsMenuChanged(_ open: Bool, dismiss: (@MainActor @Sendable () -> Void)? = nil) {
+        controller?.inlineHost?.controlsOpen = open
+        controller?.inlineHost?.events.dismissControls = dismiss
+    }
 
     func standaloneControlsNeedSpace(_ needed: Bool) {
         (controller?.window as? RecordingPlayerWindow)?.playerControlsNeedSpace = needed
@@ -243,16 +246,25 @@ struct LecturePlayerChrome: View {
                 }
             }
         }
-        .onChange(of: menu) { _, value in
-            menuVisibility(value != nil)
-            presentation.controlsMenuChanged(value != nil)
-        }
+        .onChange(of: menu) { _, value in menuChanged(value != nil) }
         .onChange(of: focusedControl) { _, value in controlFocusChanged(value != nil) }
-        .onDisappear { presentation.controlsMenuChanged(false) }
+        .onDisappear { presentation.controlsMenuChanged(false); menuVisibility(false); controlFocusChanged(false) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Controlli del video", "Video controls"))
     }
 
+
+    /// Split out of `body`: with the dismiss closure inline the type checker timed out. Esc closes
+    /// the open menu through `dismiss` before it can leave full screen (#385).
+    private func menuChanged(_ open: Bool) {
+        menuVisibility(open)
+        var dismiss: (@MainActor @Sendable () -> Void)?
+        if open {
+            let binding = $menu
+            dismiss = { @MainActor @Sendable in binding.wrappedValue = nil }
+        }
+        presentation.controlsMenuChanged(open, dismiss: dismiss)
+    }
 
     /// `.vpop`: the popover stands above the bar and over the chip that opened it. Inline the bar is
     /// 44 pt high; fullscreen it is 52 pt, centred and wider (#335 bug 16, #383).
@@ -365,7 +377,7 @@ struct LecturePlayerChrome: View {
                     .focused($focusedControl, equals: "keys")
                     .reportChip("keys")
             } else {
-                control("arrow.up.left.and.arrow.down.right", tr("Espandi video (F)", "Expand video (F)"), .shortcut(.toggleFullScreen))
+                control("arrow.up.left.and.arrow.down.right", tr("Schermo intero (F)", "Full screen (F)"), .shortcut(.toggleFullScreen))
                     .accessibilityIdentifier("lecture-fullscreen")
             }
     }
@@ -460,6 +472,7 @@ final class LectureInlineEvents: @unchecked Sendable {
     weak var host: LectureInlineHost?
     var zoomed = false
     var controlsOpen = false
+    var dismissControls: (@MainActor @Sendable () -> Void)?
     var isLectureFullscreen = false
     var fullscreenControlFrames: [CGRect] = []
     var fullscreenToggle: (@MainActor @Sendable () -> Void)?
@@ -486,12 +499,17 @@ final class LectureInlineEvents: @unchecked Sendable {
     func handle(_ event: NSEvent) -> NSEvent? {
         guard let host, let window = host.window, window.isVisible,
               event.windowNumber == window.windowNumber, !host.isHiddenOrHasHiddenAncestor else { return event }
+        if event.type == .keyDown, event.keyCode == 53, controlsOpen, let dismissControls {
+            Task { @MainActor in dismissControls() }
+            return nil
+        }
         if isLectureFullscreen {
             if let fullscreenActivity { Task { @MainActor in fullscreenActivity() } }
-            if event.type == .keyDown, !controlsOpen, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
+            if event.type == .keyDown, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
                let fullscreenToggle,
-               RecordingPlayerWindow.isFullScreenEscape(event, fullScreen: true) || RecordingPlayerPolicy.keyDecision(for: event)?.shortcut == .toggleFullScreen {
-                if !event.isARepeat { Task { @MainActor in fullscreenToggle() } }
+               (!controlsOpen && RecordingPlayerWindow.isFullScreenEscape(event, fullScreen: true)) || RecordingPlayerPolicy.keyDecision(for: event)?.shortcut == .toggleFullScreen {
+                let dismiss = dismissControls
+                if !event.isARepeat { Task { @MainActor in dismiss?(); fullscreenToggle() } }
                 return nil
             }
         }

@@ -26,6 +26,9 @@ struct BeepbarShellView: View {
     @State private var searchFocused = false
     @State private var lectureFullscreen = false
     @State private var lectureFullscreenWindow: NSWindow?
+    @State private var lectureFullscreenTransition = false
+    @State private var lectureSavedColumns: NavigationSplitViewVisibility?
+    @State private var lecturePendingNativeControls = false
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -153,20 +156,64 @@ struct BeepbarShellView: View {
                 router.unsyncingCourseID = nil
             }
             .modifier(DropdownHost())
+            .opacity(lectureFullscreen ? 0 : 1)
+            .allowsHitTesting(!lectureFullscreen)
             .accessibilityHidden(lectureFullscreen)
             .overlay {
                 if lectureFullscreen, let window = lectureFullscreenWindow, case .lecture(let route) = shownPage {
                     ShellLectureFullscreen(recordings: recordings, route: route, window: window,
                         open: { if route.owner == recordings.manualLessonOwner { openLecture($0, route.courseID) } }, toggle: toggleLectureFullscreen,
-                        exit: { if let window = lectureFullscreenWindow { toggleLectureFullscreen(window) } })
+                        exit: { if let window = lectureFullscreenWindow { toggleLectureFullscreen(window) } },
+                        nativeControls: {
+                            lecturePendingNativeControls = true
+                            leaveLectureFullscreen()
+                        })
                         .ignoresSafeArea()
                 }
             }
-            .onChange(of: shownPage) { _, page in
-                guard lectureFullscreen, case .lecture = page else {
-                    leaveLectureFullscreen()
-                    return
+            .onChange(of: shownPage) { previous, page in
+                // Next within the same course keeps the Space; navigation to another course exits.
+                if case .lecture(let old) = previous, case .lecture(let next) = page,
+                   old.courseID == next.courseID, old.owner == next.owner { return }
+                lecturePendingNativeControls = false
+                leaveLectureFullscreen()
+            }
+            #if DEBUG
+            // Harness only: `--lecture-focus-sim=<delay s>[,<delay s>…]` toggles the real focus mode at each
+            // delay (cumulative), since the sample page has no live player to press F on.
+            .task {
+                guard LectureSample.shellMode,
+                      let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lecture-focus-sim=") }) else { return }
+                for delay in arg.dropFirst("--lecture-focus-sim=".count).split(separator: ",").compactMap({ Double($0) }) {
+                    try? await Task.sleep(for: .seconds(delay))
+                    if let window = NSApp.windows.first(where: { $0 is ConfigurationWindow }) { toggleLectureFullscreen(window) }
                 }
+            }
+            #endif
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                lectureFullscreenTransition = false
+                if !lectureFullscreen { leaveLectureFullscreen() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                lectureFullscreenTransition = false
+                restoreLectureLayout()
+                lectureFullscreenWindow = nil
+                if lecturePendingNativeControls {
+                    lecturePendingNativeControls = false
+                    recordings.lecturePlayer?.presentNativeVideo()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                // The window is going away: AppKit tears the Space down itself, and a toggle on a
+                // closing window would leave `lectureFullscreenTransition` set with no didExit to
+                // clear it. Only the in-memory layout is restored (it is not persisted).
+                lecturePendingNativeControls = false
+                lectureFullscreenTransition = false
+                restoreLectureLayout()
+                lectureFullscreenWindow = nil
             }
         }
     }
@@ -293,17 +340,43 @@ struct BeepbarShellView: View {
     }
 
     private func toggleLectureFullscreen(_ window: NSWindow) {
+        guard !lectureFullscreenTransition else { return }
         if lectureFullscreen {
             leaveLectureFullscreen()
         } else {
             lectureFullscreenWindow = window
+            // Presentation state only: never write the student's panel preferences to defaults.
+            lectureSavedColumns = router.columnVisibility
+            router.columnVisibility = .detailOnly
             lectureFullscreen = true
+            if !window.styleMask.contains(.fullScreen) {
+                lectureFullscreenTransition = true
+                window.toggleFullScreen(nil)
+            }
         }
     }
 
-    private func leaveLectureFullscreen() {
+    private func restoreLectureLayout() {
         lectureFullscreen = false
-        lectureFullscreenWindow = nil
+        if let columns = lectureSavedColumns { router.columnVisibility = columns }
+        lectureSavedColumns = nil
+    }
+
+    private func leaveLectureFullscreen() {
+        guard let window = lectureFullscreenWindow else { return }
+        restoreLectureLayout()
+        // If navigation happens during entry, didEnter completes the deferred exit.
+        guard !lectureFullscreenTransition else { return }
+        if window.styleMask.contains(.fullScreen) {
+            lectureFullscreenTransition = true
+            window.toggleFullScreen(nil)
+        } else {
+            lectureFullscreenWindow = nil
+            if lecturePendingNativeControls {
+                lecturePendingNativeControls = false
+                recordings.lecturePlayer?.presentNativeVideo()
+            }
+        }
     }
 
     /// Row actions enter the shell before starting today's playback flow. Neither the route

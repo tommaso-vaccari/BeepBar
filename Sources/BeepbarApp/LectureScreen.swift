@@ -352,7 +352,7 @@ private extension View {
 /// page. The caller supplies the existing video surface; fullscreen never starts a second stream.
 struct LectureFullscreen<Video: View>: View {
     let model: LectureModel
-    let presentation: LecturePlayerPresentation
+    @ObservedObject var presentation: LecturePlayerPresentation
     let progress: RecordingsPresentation.WatchRow
     let inWatchlist: Bool
     let canEditWatchlist: Bool
@@ -397,7 +397,7 @@ struct LectureFullscreen<Video: View>: View {
                     }.allowsHitTesting(false).chromeFade(visibility)
                 }
                 topBar.reportZone().chromeFade(visibility)
-                if let next = model.next {
+                if presentation.snapshot.state == .paused, let next = model.next {
                     ComponentNextCard(title: RecmanPresentation.title(next), subtitle: tr("Prossima", "Next")) { open(next) }
                         .reportZone()
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -421,6 +421,7 @@ struct LectureFullscreen<Video: View>: View {
                 .appearMotion(.fadeIn, duration: 0.28)
                 .coordinateSpace(name: LectureZoneSpace.name)
                 .onPreferenceChange(LectureZonesKey.self) { reportZones?($0) }
+                .onChange(of: presentation.snapshot.state) { _, _ in visibility?.poke() }
         }
     }
 
@@ -430,7 +431,7 @@ struct LectureFullscreen<Video: View>: View {
     private var topBar: some View {
         let muted = presentation.snapshot.muted
         return HStack(spacing: LectureMetrics.gap) {
-            ComponentVideoChip(title: fillsAvailableSpace ? tr("Torna alla lezione", "Back to lecture") : tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
+            ComponentVideoChip(title: tr("Esci da schermo intero", "Exit full screen"), symbol: "chevron.left") {
                 if let exit { exit() } else { presentation.perform(.shortcut(.toggleFullScreen)) }
             }.fixedSize()
                 .accessibilityIdentifier("lecture-exit")
@@ -446,14 +447,14 @@ struct LectureFullscreen<Video: View>: View {
                     presentation.perform(.shortcut(.toggleMute))
                 }
                 if let nativeControls {
-                    IconButton(systemImage: "pip", label: tr("Picture in Picture e controlli nativi…", "Picture in Picture and native controls…"), action: nativeControls)
+                    ComponentVideoChip(title: tr("Picture in Picture", "Picture in Picture"), symbol: "pip", action: nativeControls)
                 }
             }.environment(\.componentVideoControls, true).fixedSize()
             ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"),
                                symbol: inWatchlist ? "bookmark.fill" : "bookmark", action: toggleWatchlist)
                 .disabled(!canEditWatchlist).fixedSize()
         }.frame(height: LectureMetrics.fullscreenTop)
-            .padding(.leading, fillsAvailableSpace ? ShellTitleBarMetrics.lightsClearance + ShellTitleBarMetrics.gap : LectureMetrics.fullscreenHorizontal)
+            .padding(.leading, LectureMetrics.fullscreenHorizontal)
             .padding(.trailing, LectureMetrics.fullscreenHorizontal)
             .appearMotion(.fadeIn, delay: 0.12, duration: 0.3)
     }
@@ -480,9 +481,10 @@ struct ShellLectureFullscreen: View {
     let open: (RecmanRecording) -> Void
     let toggle: @MainActor @Sendable (NSWindow) -> Void
     let exit: @MainActor @Sendable () -> Void
+    let nativeControls: @MainActor () -> Void
 
     var body: some View {
-        ShellLectureFullscreenContent(recordings: recordings, route: route, window: window, open: open, toggle: toggle, exit: exit)
+        ShellLectureFullscreenContent(recordings: recordings, route: route, window: window, open: open, toggle: toggle, exit: exit, nativeControls: nativeControls)
             .id(LecturePageIdentity(recording: RecordingsStudyState.identity(route.recording),
                                     player: recordings.lecturePlayer.map { ObjectIdentifier($0) }))
     }
@@ -495,19 +497,21 @@ private struct ShellLectureFullscreenContent: View {
     let open: (RecmanRecording) -> Void
     let toggle: @MainActor @Sendable (NSWindow) -> Void
     let exit: @MainActor @Sendable () -> Void
+    let nativeControls: @MainActor () -> Void
     @State private var presentation: LecturePlayerPresentation
     @State private var controlFrames: [CGRect] = []
     @State private var visibility = LectureChromeVisibility()
     @State private var visible = false
 
     init(recordings: RecordingsController, route: LectureRoute, window: NSWindow, open: @escaping (RecmanRecording) -> Void,
-         toggle: @escaping @MainActor @Sendable (NSWindow) -> Void, exit: @escaping @MainActor @Sendable () -> Void) {
+         toggle: @escaping @MainActor @Sendable (NSWindow) -> Void, exit: @escaping @MainActor @Sendable () -> Void, nativeControls: @escaping @MainActor () -> Void) {
         self.recordings = recordings
         self.route = route
         self.window = window
         self.open = open
         self.toggle = toggle
         self.exit = exit
+        self.nativeControls = nativeControls
         _presentation = State(initialValue: LecturePlayerPresentation(controller: recordings.lecturePlayer, recordingID: route.recording.id))
     }
 
@@ -541,7 +545,7 @@ private struct ShellLectureFullscreenContent: View {
                             .padding(.horizontal, LectureMetrics.fullscreenHorizontal)
                     },
                 fillsAvailableSpace: true,
-                menuVisibility: { visibility.menuOpen = $0 }, visibility: visibility, exit: exit,
+                menuVisibility: { visibility.menuOpen = $0 }, nativeControls: nativeControls, visibility: visibility, exit: exit,
                 reportZones: { controlFrames = $0 })
         }
         .onAppear {
@@ -626,14 +630,20 @@ private struct LectureNativeFullscreen: View {
     /// Pushes the state to the AppKit overlay, whose hit test must let everything through while hidden.
     var onChange: (Bool) -> Void = { _ in }
     private var task: Task<Void, Never>?
+    private let sleep: @Sendable (Duration) async throws -> Void
+
+    init(sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.sleep = sleep
+    }
 
     /// Activity: show, and restart the idle countdown when hiding is possible.
     func poke() {
         task?.cancel()
         set(true)
         guard canHide(), !menuOpen, !controlFocused else { return }
+        let sleep = self.sleep
         task = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.delay)
+            try? await sleep(Self.delay)
             guard !Task.isCancelled, let self else { return }
             if self.canHide(), !self.menuOpen, !self.controlFocused, !self.pointerOverControls() {
                 self.set(false)

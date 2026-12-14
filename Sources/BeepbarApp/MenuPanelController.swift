@@ -164,7 +164,7 @@ import BeepbarCore
     nonisolated static func closesPanel(_ action: MenuPanelAction) -> Bool {
         switch action {
         case .synchronize, .stopSync, .setLayout, .markAttended, .undoAttended: false
-        case .primary, .banner, .openCourse, .openCourseFiles, .play, .signInPolimi, .openApp, .openFolder, .openSettings, .quit: true
+        case .primary, .banner, .openCourse, .openCourseFiles, .openNews, .play, .signInPolimi, .openApp, .openFolder, .openSettings, .quit: true
         }
     }
 
@@ -184,6 +184,7 @@ import BeepbarCore
         case .primary: authentication.performMenuBarAction()
         case .banner(let banner): authentication.performMenuPanelBanner(banner)
         case .openCourse(let id), .openCourseFiles(let id): window.show(authentication, route: .page(.course(id)))
+        case .openNews: window.show(authentication, route: .page(.news))
         case .play(let target): authentication.playNextRecording(target)
         case .signInPolimi: authentication.performMenuPanelBanner(.signInPolimi)
         case .markAttended(let courseID, let key):

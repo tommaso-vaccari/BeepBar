@@ -988,13 +988,57 @@
    "missing": "Home course-area layout variant Griglia not implemented as a flag; needs e.g. --home-layout=griglia"
   },
   "MenuPanelExpanded": {
-   "missing": "panel row expansion («Riga aperta: azioni del corso») not implemented in the app yet"
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-open=1",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
   },
   "MenuPanelExpandedDark": {
-   "missing": "same as MenuPanelExpanded plus dark"
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-open=1",
+    "--appearance=dark",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
   },
   "MenuPanelGridOpen": {
-   "missing": "panel grid tile expansion not implemented in the app yet"
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--panel=ok",
+    "--panel-layout=grid",
+    "--panel-open=1",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24,
+   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
   },
   "MenuPanel7": {
    "kind": "panel",

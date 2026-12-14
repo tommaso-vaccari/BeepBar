@@ -18,6 +18,19 @@ struct MenuPanelView: View {
     /// Drives the opening and closing motion (`.pnl` `bb-panel` / `bb-panel-out`); the default is
     /// a panel with no motion (the screenshot harness and tests).
     @ObservedObject var presentation: MenuPanelPresentation = .still
+    /// The course opened in place (`s.px` in the prototype). View state: the panel opens with every
+    /// row closed, and a snapshot pushed while it is open keeps the row the student opened.
+    @State private var openID: Int64?
+
+    init(snapshot: MenuPanelSnapshot, dispatch: @escaping @Sendable (MenuPanelAction) -> Void, maxCardsHeight: CGFloat = 560,
+         artwork: CourseArtworkCache? = nil, presentation: MenuPanelPresentation = .still, initiallyOpen: Int64? = nil) {
+        self.snapshot = snapshot
+        self.dispatch = dispatch
+        self.maxCardsHeight = maxCardsHeight
+        self.artwork = artwork
+        self.presentation = presentation
+        _openID = State(initialValue: initiallyOpen)
+    }
 
     var body: some View {
         // Nothing is built while the panel is closed: no view tree, and no animation left running
@@ -44,9 +57,11 @@ struct MenuPanelView: View {
                 Text(countdown).font(.caption).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .accessibilityIdentifier("menu-panel-polimi-countdown")
             }
-            labelRow.panelEntrance(delay: 0.08)
+            // `.pnl > …{--b:n}` with `--bd: 70ms`: calm 1, pnext 2, lb 3, prows 4 (+ `--r0` 50 ms), pft 5.
+            if let hero = snapshot.hero { PanelHeroView(hero: hero, dispatch: dispatch).panelEntrance(delay: 0.14, duration: 0.34) }
+            labelRow.panelEntrance(delay: 0.21)
             cards
-            footer.panelEntrance(delay: 0.22)
+            footer.panelEntrance(delay: 0.35)
         }
         .environment(\.courseArtworkCache, artwork)
         .padding(PanelMetrics.panel.padding)
@@ -132,32 +147,13 @@ struct MenuPanelView: View {
         .frame(height: PanelMetrics.label.height)
     }
 
-    // MARK: Cards (.pcards)
+    // MARK: Courses (.prows)
 
     @ViewBuilder private var cards: some View {
         if snapshot.cards.isEmpty {
             ComponentDoneSummary(title: snapshot.emptyText, muted: true)
         } else {
-            // `.rcw:has(.mk.undo)`: once one card offers «Annulla», the other cards' «In aula» glyphs tick.
-            let anyUndo = snapshot.cards.contains { if case .undo? = $0.mark { true } else { false } }
-            ScrollView(.vertical) {
-                Group {
-                    if snapshot.layout == .grid {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: PanelMetrics.cards.gap, alignment: .top), GridItem(.flexible(), spacing: PanelMetrics.cards.gap, alignment: .top)],
-                                  spacing: PanelMetrics.cards.gap) {
-                            ForEach(Array(snapshot.cards.enumerated()), id: \.element.id) { MenuPanelCardView(card: $1, grid: true, index: $0, undoShown: anyUndo, dispatch: dispatch) }
-                        }
-                    } else {
-                        LazyVStack(spacing: PanelMetrics.cards.gap) {
-                            ForEach(Array(snapshot.cards.enumerated()), id: \.element.id) { MenuPanelCardView(card: $1, grid: false, index: $0, undoShown: anyUndo, dispatch: dispatch) }
-                        }
-                    }
-                }
-            }
-            .scrollIndicators(.never)
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: maxCardsHeight)
-            .fixedSize(horizontal: false, vertical: true)
+            PanelCoursesView(snapshot: snapshot, openID: $openID, dispatch: dispatch)
         }
     }
 
@@ -179,124 +175,6 @@ struct MenuPanelView: View {
         .overlay(alignment: .top) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: BeepbarStyle.hairline) }
     }
 }
-
-/// One course card (`.pcard`): the name row opens the course, then the progress row and the
-/// action row. List and grid differ only in what `MenuPanelModel.card` left in the card.
-struct MenuPanelCardView: View {
-    let card: MenuPanelCard
-    let grid: Bool
-    /// Position in the list: the prototype staggers the first five cards by 35 ms each.
-    var index = 0
-    /// Some card of the panel shows «Annulla»: the «In aula» glyphs of the others tick.
-    var undoShown = false
-    let dispatch: @Sendable (MenuPanelAction) -> Void
-
-    /// `.pca:hover .chev{translate:2px 0}`: the row (name, chips, chevron) is hovered.
-    @State private var rowHovered = false
-    /// `.pcard:has(> .pca:active){scale:.985}`: the whole card, not just the name, gives under the press.
-    @State private var namePressed = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// `.pcards{--k0:70ms}` plus `:nth-child(n){--k:(n-1)*35ms}`; later cards share the last delay.
-    private var delay: Double { 0.07 + 0.035 * Double(min(index, 4)) }
-
-    var body: some View {
-        ComponentPanelCard(hueIndex: card.hueIndex) {
-            nameRow
-            if let progress = card.progress { progressRow(progress) }
-            actionRow
-        }
-        .scaleEffect(namePressed && !reduceMotion ? 0.985 : 1)
-        .motionAnimation(namePressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: namePressed)
-        .panelEntrance(delay: delay, duration: 0.34)
-    }
-
-    private var nameRow: some View {
-        HStack(spacing: PanelMetrics.cardHead.gap) {
-            Button { dispatch(.openCourse(card.id)) } label: {
-                HStack(spacing: PanelMetrics.cardHead.gap) {
-                    CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, courseID: card.id, size: PanelMetrics.cardTile.width,
-                                   cornerRadius: PanelMetrics.cardTile.radius, cornerCount: card.cornerCount)
-                    VStack(alignment: .leading, spacing: PanelMetrics.cardName.gap) {
-                        Text(card.title).font(.system(size: PanelMetrics.cardName.font, weight: .semibold))
-                            .foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1).cssLineHeight(PanelMetrics.cardName.font)
-                            // The board's name sits 2 pt higher over its detail than a centred 1.35 line box does.
-                            .offset(y: -2)
-                        Text(card.meta).font(.system(size: PanelMetrics.cardMeta.font))
-                            .foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).cssLineHeight(PanelMetrics.cardMeta.font)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.contentShape(Rectangle())
-            }.buttonStyle(PanelCardPressStyle(pressed: $namePressed)).help(card.name).accessibilityLabel(card.openLabel)
-            // The board splits the chips: new lessons beside the name (`.rec`), the files chip
-            // at the end of the progress row (`.ppl .fl`).
-            if !grid, card.newLessons > 0 {
-                ComponentMaterialChips(newLessons: card.newLessons, files: 0)
-            }
-            PanelSVGGlyph.chevron(size: 12)
-                .frame(width: PanelMetrics.chevron.width, height: PanelMetrics.chevron.height)
-                .foregroundStyle(BeepbarStyle.Tokens.tertiary.color).accessibilityHidden(true)
-                .offset(x: rowHovered && !reduceMotion ? 2 : 0)
-                .motionAnimation(BeepbarStyle.Motion.hover(rowHovered), value: rowHovered)
-        }
-        .onHover { rowHovered = $0 }
-        .frame(height: PanelMetrics.cardHead.height)
-    }
-
-    @ViewBuilder private func progressRow(_ progress: MenuPanelCard.Progress) -> some View {
-        HStack(spacing: PanelMetrics.progressRow.gap) {
-            switch progress {
-            case .histogram(let lessons):
-                ProgressHistogram(lessons: lessons, hueIndex: card.hueIndex).accessibilityLabel(card.progressLabel)
-                    .panelWipe(delay: delay + 0.12)
-            case .pie(let fraction, let count):
-                PanelEntrancePie(fraction: fraction, hueIndex: card.hueIndex, delay: delay + 0.12).accessibilityLabel(card.progressLabel)
-                Text(count).font(.system(size: 11)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
-                Spacer(minLength: 0)
-            case .fileLine(let line):
-                Text(line).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let status = card.status { StatusIndicator(status: status) }
-            if !grid, card.files > 0 {
-                ComponentMaterialChips(newLessons: 0, files: card.files) { dispatch(.openCourseFiles(card.id)) }
-                    .help(card.filesLabel).accessibilityLabel(card.filesLabel)
-            }
-        }
-        .frame(height: PanelMetrics.progressRow.height)
-    }
-
-    @ViewBuilder private var actionRow: some View {
-        HStack(spacing: PanelMetrics.actionRow.gap) {
-            switch card.action {
-            case .play(let title, let detail, let label, let action):
-                ComponentPlayButton(title: title, detail: detail, hueIndex: card.hueIndex) { dispatch(action) }
-                    .help(label).accessibilityLabel(label)
-            case .signIn(let title):
-                ComponentPlayButton(title: title, hueIndex: card.hueIndex, loginRequired: true) { dispatch(.signInPolimi) }
-                    .help(tr("Accedi con Polimi per riprodurre", "Sign in with Polimi to play"))
-            case .done(let text):
-                ComponentDoneSummary(title: text).frame(maxWidth: .infinity, alignment: .leading)
-            case .course(let title):
-                ComponentButton(title: title, systemImage: "book") { dispatch(.openCourse(card.id)) }
-            case .files(let title):
-                ComponentFilesAction(title: title) { dispatch(.openCourseFiles(card.id)) }
-            case .nothing(let text):
-                ComponentDoneSummary(title: text, muted: true).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            switch card.mark {
-            case .mark(let label, let action)?:
-                if grid { ComponentCompactMark(label: label, ticks: undoShown) { dispatch(action) } }
-                else { ComponentMarkButton(ticks: undoShown) { dispatch(action) }.help(label).accessibilityLabel(label) }
-            case .undo(let label, let action)?:
-                if grid { ComponentCompactMark(undo: true, label: label) { dispatch(action) } }
-                else { ComponentMarkButton(undo: true) { dispatch(action) }.help(label).accessibilityLabel(label) }
-            case nil:
-                EmptyView()
-            }
-        }
-    }
-}
-
 
 // MARK: - Motion (`app.css`, «Movimento: pannello»)
 
@@ -418,11 +296,11 @@ extension View {
     /// `.mac{line-height:1.35}`: a line of text is 1.35 times its size tall, centred in that box.
     /// SwiftUI's single line is shorter, so stacked lines (a card's name over its detail, the
     /// header's baseline-aligned pair) sat 2 pt off the board's.
-    fileprivate func cssLineHeight(_ size: CGFloat) -> some View { frame(height: size * 1.35) }
-    fileprivate func panelEntrance(delay: Double, duration: Double = 0.32) -> some View { modifier(PanelEntrance(delay: delay, duration: duration)) }
-    fileprivate func panelPop(delay: Double = 0, duration: Double = 0.4) -> some View { modifier(PanelPop(delay: delay, duration: duration)) }
-    fileprivate func panelFade() -> some View { modifier(PanelFade()) }
-    fileprivate func panelWipe(delay: Double) -> some View { modifier(PanelWipe(delay: delay)) }
+    func cssLineHeight(_ size: CGFloat) -> some View { frame(height: size * 1.35) }
+    func panelEntrance(delay: Double, duration: Double = 0.32) -> some View { modifier(PanelEntrance(delay: delay, duration: duration)) }
+    func panelPop(delay: Double = 0, duration: Double = 0.4) -> some View { modifier(PanelPop(delay: delay, duration: duration)) }
+    func panelFade() -> some View { modifier(PanelFade()) }
+    func panelWipe(delay: Double) -> some View { modifier(PanelWipe(delay: delay)) }
 }
 
 /// `bb-pie`: the pie fills from empty after `delay`; later changes use the pie's own animation.
@@ -535,14 +413,5 @@ private struct PanelSyncGlyph: Shape {
         path.move(to: point(17.8, 3.8)); path.addLine(to: point(17.8, 7.2)); path.addLine(to: point(14.4, 7.2))
         path.move(to: point(6.2, 20.2)); path.addLine(to: point(6.2, 16.8)); path.addLine(to: point(9.6, 16.8))
         return path
-    }
-}
-
-/// The name row's press: the label itself does not scale; it reports the press to the card, which
-/// scales as a whole (`.pcard:has(> .pca:active){scale:.985}`).
-private struct PanelCardPressStyle: ButtonStyle {
-    @Binding var pressed: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.onChange(of: configuration.isPressed) { _, now in pressed = now }
     }
 }

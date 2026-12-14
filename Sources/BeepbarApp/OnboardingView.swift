@@ -163,7 +163,9 @@ struct OnboardingPresentation<Recordings: View>: View {
                     }
                 }
                 HStack(spacing: OnboardingMetrics.chooserGap) {
-                    ComponentLink(title: tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
+                    if model.step == .account {
+                        ComponentLink(title: tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
+                    }
                     ComponentLink(title: tr("Come funziona", "How it works")) { showGuide = true }
                     Spacer(minLength: 0)
                     ComponentSegment(items: [

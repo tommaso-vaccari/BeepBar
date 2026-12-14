@@ -23,8 +23,7 @@ this macOS. The Advanced image shows a fixed sample path (`/Applications/BeepBar
 - Lessons: show recordings, Polimi sign-in link, audio enhancement (new popup over the player's two keys),
   default speed (player's `recordingPlayerSpeed`).
 - Account: site, status, verify, sign in/out, Polimi sign-in and email, forget study data, retries.
-- Advanced: automatic updates, version, check for updates, terminal command, CLI docs, privacy notice,
-  saved data and connections, privacy contact.
+- Advanced: automatic updates, version, check for updates, terminal command, CLI docs and the privacy notice link.
 
 ## Differences from the boards, and why
 - Read-only rows (shown, not bound, disabled): Appearance, menu-bar panel list/grid, progress style, the
@@ -34,10 +33,8 @@ this macOS. The Advanced image shows a fixed sample path (`/Applications/BeepBar
 - Default speed applies from the next player, not a lecture already playing.
 - Kept today's wording where it differs: Risparmio dati, Notifiche, the forget alert; "Controlla
   automaticamente gli aggiornamenti" (not "Installa gli aggiornamenti da solo"); "Copia il comando".
-- Privacy group: the mockup's sentences «Le credenziali restano nel Portachiavi» and «BeepBar parla solo con
-  WeBeep e Polimi. Nessuna statistica d'uso.» are not true (credentials are in the token file, recordings
-  reach Webex, updates reach GitHub), so today's rows are shown instead: «Informativa privacy», «Dati salvati
-  e collegamenti esterni», «Contatta per la privacy», with the link to the bundled notice.
+- Privacy section: removed. The bundled «Informativa privacy» / “Privacy notice” link remains at the bottom
+  of Advanced, without claims about credential storage or external connections.
 - Speed and audio popups read the preferences at render and refresh when they change, so a choice made in the
   player shows in an open Settings window.
 - The tab label «Sincronizzazione» shrinks slightly (min scale 0.8) instead of being cut.

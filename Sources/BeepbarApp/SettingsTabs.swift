@@ -56,8 +56,7 @@ enum SettingsFeature: String, CaseIterable, Sendable {
     case moodleSite, accountStatus, verify, signOut, signIn
     case retryStudyDeletion, retrySessionDeletion
     case automaticUpdates, version, checkForUpdates
-    case terminalCommand, copyCommand, cliDocumentation
-    case privacyNotice, savedDataAndConnections, privacyContact
+    case terminalCommand, copyCommand, cliDocumentation, privacyNotice
 
     var tab: SettingsTab {
         switch self {
@@ -67,7 +66,7 @@ enum SettingsFeature: String, CaseIterable, Sendable {
         case .polimiSignIn, .polimiEmail, .forgetStudyData, .moodleSite, .accountStatus, .verify, .signOut, .signIn,
              .retryStudyDeletion, .retrySessionDeletion: .account
         case .automaticUpdates, .version, .checkForUpdates, .terminalCommand, .copyCommand, .cliDocumentation,
-             .privacyNotice, .savedDataAndConnections, .privacyContact: .advanced
+             .privacyNotice: .advanced
         }
     }
 }
@@ -175,17 +174,6 @@ nonisolated enum DefaultSpeedModel {
         guard RecordingPlayerPolicy.speeds.contains(speed), current(defaults) != speed else { return }
         defaults.set(speed, forKey: RecordingPlayerPolicy.speedDefaultsKey)
     }
-}
-
-/// Advanced tab, Privacy group: today's wording from the old Settings page, no more. The mockup's
-/// sentences ("Credentials stay in the Keychain", "only talks to WeBeep and Polimi") are not true
-/// (credentials live in the token file; recordings reach Webex; updates reach GitHub), so none is
-/// shown; the bundled notice (`PrivacyNotice`) holds the full account.
-enum SettingsPrivacyCopy {
-    static var noticeTitle: String { tr("Informativa privacy", "Privacy notice") }
-    static var openNotice: String { tr("Apri", "Open") }
-    static var savedData: String { tr("Dati salvati e collegamenti esterni", "Saved data and external connections") }
-    static var contact: String { tr("Contatta per la privacy", "Privacy contact") }
 }
 
 /// Shared by Settings and the View menu. Automatic clears the override so macOS can follow

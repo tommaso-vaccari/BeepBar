@@ -102,7 +102,7 @@ Separate window, toolbar tabs with icons: **Generali · Sincronizzazione · Lezi
 - **Sincronizzazione**: «Controlla le novità» (Ogni ora…); «Risparmio dati»; «Notifiche»; Corsi list (refresh); «File esclusi» (Mostra…); «Organizzazione delle cartelle» (Organizza…).
 - **Lezioni**: «Mostra le lezioni registrate» (needs Polimi login); «Segna come fatta oltre il» 90%; player: default speed 1,5×, «Audio migliorato», «Salti con ← →» 10 s, «Mostra nel Centro di controllo».
 - **Account**: WeBeep (avatar, name, email, «Verifica», «Esci»); Polimi recordings access («Scade tra 7 giorni…», «Accedi di nuovo»), email; study data «Dimentica…».
-- **Avanzate**: updates («BeepBar 2.4 — sei aggiornato», «Cerca aggiornamenti…», auto-install); Terminal command («beepbar sync, beepbar status», «Installa il comando»); Privacy («Le credenziali restano nel Portachiavi…», «Informativa sulla privacy»).
+- **Avanzate**: updates («BeepBar 2.4 — sei aggiornato», «Cerca aggiornamenti…», auto-install); Terminal command («beepbar sync, beepbar status», «Installa il comando»); a Privacy notice link at the bottom of the pane.
 
 ## Keyboard shortcuts sheet — `AppShortcuts` (⌘/)
 

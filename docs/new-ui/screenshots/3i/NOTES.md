@@ -146,7 +146,7 @@ Branch `feature/new-ui-integration-merge`, base `794440d`. Board on the left, ap
 
 **Remaining differences (not changed, would alter behaviour or remove a feature):**
 
-- **Footer.** The extra footer row (Informativa privacy, Come funziona, EN/IT) stays; it was required for parity with today's onboarding.
+- **Footer.** «Informativa privacy» / “Privacy notice” appears only on the final onboarding step; «Come funziona» and EN/IT remain on every step.
 - **Window shape.** In production, onboarding is a 640 × 560 card centred inside the large configuration window, with a «BeepBar» title and the traffic lights outside the card. The board shows a dedicated 640 × 560 window. Changing that changes window behaviour, so it is the owner's decision. The host images show this.
 - **Typeface.** The boards were rendered in Inter and the app uses SF, so some lines wrap differently (for example the recordings subtitle).
 - **Brand tile streak.** The tile's specular streak is one frame of an animation on the board and is not reproduced, so no timer is added.

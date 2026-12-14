@@ -206,24 +206,71 @@ struct ComponentQuickLook<Document: View>: View {
     }
 }
 
-/// .vpop: a player menu remains dark in either app appearance.
+/// `.vpop`, `.mi.au`: player menus are CSS-drawn, independent of system menu/glass styling.
+/// Both appearances use the same dark surface. Audio has its own 14 pt check column and
+/// 5 pt row padding even for the Off row, which has no description.
 struct ComponentVideoMenu: View {
-    nonisolated static let width: CGFloat = 248 // == ComponentMetrics.videoMenu.width; the menu frame and popover clamp share it
+    nonisolated static let width: CGFloat = 248
     let heading: String
     let items: [ComponentMenu.Item]
+    var audio = false
+    var dismiss: () -> Void = {}
+    @State private var hovered: String?
+    @Environment(\.colorScheme) private var scheme
+    @FocusState private var focused: String?
+
     var body: some View {
-        ComponentMenu(heading: heading, items: items, video: true).frame(width: Self.width)
-            // The player overlays this menu on a bar only 44 pt high, which is the height it is
-            // proposed. Without this the rows were squeezed into it and the title and subtitle drew
-            // over each other (#383): the menu always takes its own height.
+        VStack(alignment: .leading, spacing: 0) {
+            Text(heading).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6)).cssLineHeight(size: 11)
+                .padding(.horizontal, 9).padding(.top, 4).padding(.bottom, 2)
+            ForEach(items) { item in
+                row(item).focused($focused, equals: item.id).focusEffectDisabled()
+                    .onHover { inside in hovered = inside ? item.id : nil }
+            }
+        }.padding(5).frame(width: Self.width)
+            .background(RGBA(36, 36, 44, 0.86).color, in: RoundedRectangle(cornerRadius: 12))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.12), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.6), radius: 20, y: 18)
             .fixedSize(horizontal: false, vertical: true).environment(\.colorScheme, .dark)
+            .accessibilityElement(children: .contain).accessibilityLabel(heading)
+            .onExitCommand(perform: dismiss)
+    }
+
+    private func row(_ item: ComponentMenu.Item) -> some View {
+        let active = (hovered ?? focused) == item.id && !item.disabled
+        return Button(action: item.action) {
+            HStack(alignment: audio ? .top : .center, spacing: audio ? 6 : 8) {
+                if let checked = item.checked {
+                    Text(checked ? "✓" : "").font(.system(size: 12))
+                        .frame(width: audio ? 14 : 12, height: audio ? 18 : 16.2)
+                        .padding(.leading, audio ? 0 : -3)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).font(.system(size: 13, weight: audio ? .medium : .regular))
+                        .cssLineHeight(size: 13)
+                    if let subtitle = item.subtitle {
+                        Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                            .cssLineHeight(size: 11)
+                    }
+                }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                if !item.shortcut.isEmpty {
+                    Text(item.shortcut).font(.system(size: 12.5)).tracking(0.5)
+                        .foregroundStyle(.white.opacity(active ? 0.85 : 0.6)).fixedSize()
+                }
+            }.foregroundStyle(.white.opacity(item.disabled ? 0.4 : 1))
+                .padding(.horizontal, 9).padding(.vertical, audio ? 5 : 2).frame(minHeight: 24)
+                .background(active ? RGBA(hex: scheme == .dark ? 0x3b9bff : 0x0a7aff).color : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(item.disabled)
+            .accessibilityIdentifier("component-menu-item-\(item.id)")
+            .accessibilityAddTraits(item.checked == true ? .isSelected : [])
     }
 }
 
-/// .nxt: a fullscreen player's next-lesson suggestion, with no playback ownership. Mockup layout:
-/// 44 pt course thumbnail (radius 8), then «Prossima» (11, 66 % white), the title (12 bold) and the
-/// length (11), on the dark glass of the bar. The real course artwork is not available here, so the
-/// thumbnail is the course's own tinted gradient.
+/// `.nxt`: the prototype's suggestion stays dark in both appearances. The solid course
+/// colour is the CSS fallback when no thumbnail artwork is supplied.
 struct ComponentNextCard: View {
     let title: String
     let subtitle: String
@@ -232,18 +279,24 @@ struct ComponentNextCard: View {
     var action: () -> Void = {}
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: ComponentMetrics.nextCard.gap) {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(LinearGradient(colors: [CoursePalette.hues[hueIndex].dark.color.opacity(0.9), CoursePalette.hues[hueIndex].dark.color.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5))
-                    .frame(width: 44, height: 44)
+            HStack(alignment: .center, spacing: 10) {
+                CourseTileIcon(abbreviation: "", hueIndex: hueIndex, size: 44, cornerRadius: 8, showsLabel: false)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66))
-                    Text(title).font(.system(size: 12, weight: .bold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                    if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66)) }
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66)).cssLineHeight(size: 11)
+                    Text(title).font(.system(size: 12, weight: .bold)).cssLineHeight(size: 12)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.66)).cssLineHeight(size: 11) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.foregroundStyle(.white).padding(ComponentMetrics.nextCard.padding).frame(width: ComponentMetrics.nextCard.width)
-                .videoBarGlass(ComponentMetrics.nextCard.radius, highlight: 0.2)
+            }.foregroundStyle(.white).padding(10).frame(width: 220)
+                .background(LinearGradient(colors: [RGBA(60, 60, 72, 0.55).color, RGBA(24, 24, 32, 0.5).color],
+                                           startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 14))
+                .background {
+                    RoundedRectangle(cornerRadius: 14).fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                }
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.2), lineWidth: 1)
+                        .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
+                }
         }.buttonStyle(ComponentPressStyle()).componentFocus(14)
     }
 }

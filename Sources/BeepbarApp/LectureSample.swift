@@ -22,7 +22,7 @@ import BeepbarCore
     }
 
     static var model: LectureModel {
-        LectureModel.make(recording: lessons[0], courseName: "Numerical Analysis for Machine Learning", abbreviation: "NAML", hueIndex: boardHue, lessons: lessons)
+        LectureModel.make(recording: PreviewFlags.lectureState == "course-end" ? lessons[lessons.count - 1] : lessons[0], courseName: "Numerical Analysis for Machine Learning", abbreviation: "NAML", hueIndex: boardHue, lessons: lessons)
     }
 
     private static var previewWindow: NSWindow?
@@ -89,7 +89,8 @@ struct LectureSampleView: View {
         } else {
             _localPlayer = State(initialValue: nil)
             _player = StateObject(wrappedValue: LecturePlayerPresentation(controller: nil, recordingID: "lecture-board-15",
-                sample: .init(state: .playing, position: 3571, duration: 5760, speed: 1.5, support: .all, audio: .on(.levelled))))
+                sample: .init(state: PreviewFlags.lectureState == "playing" ? .playing : .paused,
+                              position: ["end", "course-end"].contains(PreviewFlags.lectureState) ? 5760 : 3571, duration: 5760, speed: 1.5, support: .all, audio: .on(.levelled))))
         }
     }
 
@@ -144,7 +145,12 @@ struct LectureSampleView: View {
                 }
             }
             progress.setEntries([:], for: LectureSample.lessons.map(RecordingsStudyState.identity))
-            progress.setLive(0.62, for: RecordingsStudyState.identity(model.recording))
+            progress.setLive(["end", "course-end"].contains(PreviewFlags.lectureState) ? 1 : 0.62,
+                             for: RecordingsStudyState.identity(model.recording))
+            if PreviewFlags.lectureDone {
+                progress.setEntry(RecordingWatchProgress.setManual(progress.entry(for: model.recording), done: true),
+                                  for: RecordingsStudyState.identity(model.recording))
+            }
             if let key = RecmanCourseKey(courseCode: model.recording.courseCode, academicYear: model.recording.academicYear) {
                 progress.setSummary(CourseWatchSummary(done: 14, total: 24, remainingMinutes: 890, unknownDurationCount: 0, next: model.recording), for: key)
             }

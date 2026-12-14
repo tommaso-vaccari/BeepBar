@@ -71,6 +71,8 @@ struct ComponentVideoChip: View {
     let title: String
     var symbol: String? = nil
     var done = false
+    /// Video chrome is dark, but `.donechip` retains the app appearance’s semantic green.
+    var doneTint: Color? = nil
     /// A changed title ticks in (`.vlab`: .26 s ease, 6 pt up and a 2 pt blur): speed and audio.
     var ticks = false
     /// Names what the chip controls when its title is only the value ("1,25×"): VoiceOver then
@@ -92,7 +94,7 @@ struct ComponentVideoChip: View {
                     .motionAnimation(ticks ? BeepbarStyle.Motion.ease(0.26) : nil, value: title)
             }.font(.system(size: ComponentMetrics.videoChip.font, weight: .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, ComponentMetrics.videoChip.horizontal).frame(height: ComponentMetrics.videoChip.height)
-                .background((done ? ComponentTokens.videoDone : hovering ? ComponentTokens.videoChipHover : ComponentTokens.videoChip).color, in: Capsule())
+                .background(done ? (doneTint ?? ComponentTokens.videoDone.color) : (hovering ? ComponentTokens.videoChipHover : ComponentTokens.videoChip).color, in: Capsule())
         }.buttonStyle(ComponentPressStyle(scale: 0.9)).onHover { hovering = $0 }.componentFocus(ComponentMetrics.videoChip.radius)
             // `.vchip.donechip.just`: `donepulse` (.42 s spring, 6 % at 40 %) when the lesson becomes done.
             .confirmationPulse(done, amount: 1.06, peak: 0.4)

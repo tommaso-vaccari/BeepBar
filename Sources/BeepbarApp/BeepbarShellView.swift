@@ -256,11 +256,17 @@ struct BeepbarShellView: View {
     }
 
     private var courseName: String? {
-        // A lecture's title is «NAML › Lezione 15» (AppLecture), from the lesson's own «Lezione N · …».
+        // A lecture's title is «NAML › Lezione 15» (AppLecture).
         if case .lecture(let route) = shownPage {
             guard let id = route.courseID, let course = authentication.courses.first(where: { $0.id == id }) else { return nil }
             let abbreviation = CourseAbbreviation.make(course.displayName)
-            guard let head = route.recording.title.components(separatedBy: " · ").first, head != route.recording.title else { return abbreviation }
+            // The lesson's number comes from the course order (`LectureModel.numbers`), not from its title.
+            var model = recordings.lectureModel(for: route)
+#if DEBUG
+            if LectureSample.shellMode { model = LectureSample.model }
+#endif
+            guard let number = model.numbers[route.recording.id] else { return abbreviation }
+            let head = tr("Lezione \(number)", "Lesson \(number)")
             return "\(abbreviation) › \(head)"
         }
         guard case .course(let id) = shownPage else { return nil }
@@ -475,23 +481,9 @@ struct BeepbarShellView: View {
             }
             // A lecture's own actions (AppLecture): open the recording in the browser, copy its link.
             if case .lecture(let route) = shownPage {
-                // Previous / next lesson of the course (same action as the Lesson menu's, ⌥⌘→ for next).
-                let model = recordings.lectureModel(for: route)
-                ShellCap {
-                    ToolbarButton(systemImage: "chevron.left", accessibilityLabel: tr("Lezione precedente", "Previous lesson"), iconSize: 11, iconWeight: .semibold) {
-                        if let previous = model.previous, route.owner == recordings.manualLessonOwner { openLecture(previous, route.courseID) }
-                    }.disabled(model.previous == nil)
-                    ToolbarButton(systemImage: "chevron.right", accessibilityLabel: tr("Lezione successiva", "Next lesson"), iconSize: 11, iconWeight: .semibold) {
-                        if let next = model.next, route.owner == recordings.manualLessonOwner { openLecture(next, route.courseID) }
-                    }.disabled(model.next == nil)
-                }
-                // Show or hide the «Prossime lezioni» card (⌥⌘L); the video takes the full width when hidden.
-                ShellCap {
-                    ToolbarButton(systemImage: "sidebar.right",
-                                  accessibilityLabel: lectureLayout.nextLessonsHidden
-                                      ? tr("Mostra prossime lezioni (⌥⌘L)", "Show next lessons (⌥⌘L)")
-                                      : tr("Nascondi prossime lezioni (⌥⌘L)", "Hide next lessons (⌥⌘L)")) { lectureLayout.toggle() }
-                }
+                // The 7 Dec mockup's lecture toolbar holds only the globe and link caps. Previous/next
+                // lesson (⌥⌘←/→) and the «Prossime lezioni» toggle (⌥⌘L) stay available as menu
+                // commands and shortcuts, without toolbar buttons.
                 ShellCap {
                     let loading = recordings.openingAction(for: route.recording)
                     let copied = recordings.copiedRecordingIdentity == RecordingsStudyState.identity(route.recording)

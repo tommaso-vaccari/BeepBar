@@ -15,20 +15,40 @@ nonisolated struct LectureModel: Equatable {
     let previous: RecmanRecording?
     let next: RecmanRecording?
     let upcoming: [RecmanRecording]
+    /// Each archive lesson's place in its course (`RecmanPresentation.numbers`), the number the
+    /// course page's rows and the header write. Linked (manual) lessons have none.
+    var numbers: [String: Int] = [:]
 
     static func make(recording: RecmanRecording, courseName: String, abbreviation: String,
-                     hueIndex: Int, lessons: [RecmanRecording]) -> Self {
+                     hueIndex: Int, lessons: [RecmanRecording], numberOffset: Int = 0) -> Self {
         let identity = RecordingsStudyState.identity(recording)
         let ordered = lessons.sorted { $0.recordedAt == $1.recordedAt ? $0.id < $1.id : $0.recordedAt < $1.recordedAt }
         let index = ordered.firstIndex { RecordingsStudyState.identity($0) == identity }
         let previous = index.flatMap { $0 > 0 ? ordered[$0 - 1] : nil }
         let next = index.flatMap { $0 + 1 < ordered.count ? ordered[$0 + 1] : nil }
         let upcoming = index.map { Array(ordered.dropFirst($0 + 1)) } ?? []
+        // `numberOffset` lets a synthetic fixture that lists only the tail of a course number from its real place.
+        let numbers = RecmanPresentation.numbers(lessons.filter { !ManualWebexLesson.isManual($0) }).mapValues { $0 + numberOffset }
         return Self(recording: recording, courseName: courseName, abbreviation: abbreviation,
-                    hueIndex: hueIndex, previous: previous, next: next, upcoming: upcoming)
+                    hueIndex: hueIndex, previous: previous, next: next, upcoming: upcoming, numbers: numbers)
     }
 
-    var title: String { RecmanPresentation.title(recording) }
+    /// «15 · Gradient descent», or «Lezione 15» when the title is empty (`lrow`, course mode: the
+    /// «Prossime lezioni» rows, like the course page's). A lesson without a number keeps its title.
+    func rowTitle(_ lesson: RecmanRecording) -> String {
+        let name = lesson.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number = numbers[lesson.id] else { return RecmanPresentation.title(lesson) }
+        return name.isEmpty || name == lesson.kind ? tr("Lezione \(number)", "Lesson \(number)") : "\(number) · \(name)"
+    }
+
+    /// «Lezione 15 · Gradient descent»: the page header's and the full-screen bar's long form.
+    func fullTitle(_ lesson: RecmanRecording) -> String {
+        let name = lesson.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number = numbers[lesson.id], !name.isEmpty, name != lesson.kind else { return RecmanPresentation.title(lesson) }
+        return tr("Lezione \(number) · \(name)", "Lesson \(number) · \(name)")
+    }
+
+    var title: String { fullTitle(recording) }
     var date: String { Self.day(recording.recordedAt) }
     var duration: String { recording.minutes.map(Self.minutes) ?? recording.duration }
 

@@ -111,6 +111,8 @@ struct CourseLessonRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.title)
         .accessibilityValue(model.accessibilityValue)
+        // The keyboard selection (↑ ↓, Return plays) is otherwise only a background colour.
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: Text(LessonRow.playActionLabel)) { if model.playEnabled { play() } }
         .accessibilityAction(named: Text(LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist))) { toggleWatchlist() }
     }

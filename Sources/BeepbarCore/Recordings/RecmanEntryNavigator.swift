@@ -43,6 +43,8 @@ public struct RecmanEntryNavigator: Sendable {
         case patienceElapsed(id: Int)
         /// The overall deadline scheduled when the entry started ran out.
         case deadlineElapsed
+        /// The stall timer armed as `generation` ran out without the load making progress.
+        case stallElapsed(generation: Int)
         /// The user closed the sign-in window.
         case windowClosed
         case cancelled
@@ -51,6 +53,10 @@ public struct RecmanEntryNavigator: Sendable {
     public enum Command: Sendable, Equatable {
         /// Report `patienceElapsed(id:)` after `delay`, unless the entry ended.
         case schedulePatience(id: Int, delay: Duration)
+        /// Report `stallElapsed(generation:)` after `delay`, unless the entry ended.
+        case scheduleStall(generation: Int, delay: Duration)
+        /// The load hung: cancel it and start the entry again from its first URL.
+        case restartLoad(attempt: Int)
         case showWindow
         /// The entry is over: cancel the timers, hide the window, return `Outcome`.
         case finish(Outcome)
@@ -60,6 +66,13 @@ public struct RecmanEntryNavigator: Sendable {
     /// rest is room for a slow network, not for waiting on anyone.
     public static let deadline: Duration = .seconds(30)
 
+    /// How long a load may go without starting a new hop (redirect) or finishing before it is
+    /// considered hung (typically right after launch or wake, before the network is usable).
+    /// A live session finishes a hop in 1-3 s, so 8 s leaves ample room.
+    public static let stallPatience: Duration = .seconds(8)
+    /// Restarts allowed per entry; with `stallPatience` the attempts fit inside `deadline`.
+    public static let maxRestarts = 2
+
     private enum Phase: Sendable { case entering, waitingForUser, finished }
 
     public let mode: Mode
@@ -68,8 +81,28 @@ public struct RecmanEntryNavigator: Sendable {
     /// What load `currentLoad` turns into if it stays still for its patience.
     private var ifStill: PolimiPage.StillOutcome?
 
+    private var stallGeneration = 0
+    private var restarts = 0
+
     public init(mode: Mode) {
         self.mode = mode
+    }
+
+    /// Call once when the entry begins, before the first load is started.
+    public mutating func begin() -> [Command] {
+        armStall()
+    }
+
+    /// Arms a fresh stall timer, which also invalidates the previous one.
+    private mutating func armStall() -> [Command] {
+        stallGeneration += 1
+        guard phase == .entering, restarts <= Self.maxRestarts else { return [] }
+        return [.scheduleStall(generation: stallGeneration, delay: Self.stallPatience)]
+    }
+
+    /// The load reached a verdict page: nothing is hanging, so the stall timer is moot.
+    private mutating func disarmStall() {
+        stallGeneration += 1
     }
 
     public var isFinished: Bool { phase == .finished }
@@ -82,9 +115,10 @@ public struct RecmanEntryNavigator: Sendable {
         case .loadStarted(let id):
             currentLoad = id
             ifStill = nil
-            return []
+            return armStall()
         case .loadFinished(let id, let url, let facts):
             guard id == currentLoad else { return [] }
+            disarmStall()
             switch PolimiPage.classify(url, facts: facts) {
             case .archive:
                 return finish(.archive)
@@ -110,6 +144,12 @@ public struct RecmanEntryNavigator: Sendable {
         case .deadlineElapsed:
             guard phase == .entering else { return [] }
             return mode == .background ? finish(.timedOut) : showWindow()
+        case .stallElapsed(let generation):
+            guard generation == stallGeneration, phase == .entering, restarts < Self.maxRestarts else { return [] }
+            restarts += 1
+            currentLoad = nil
+            ifStill = nil
+            return [.restartLoad(attempt: restarts)] + armStall()
         case .windowClosed:
             return finish(.cancelled)
         case .cancelled:

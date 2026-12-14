@@ -41,6 +41,61 @@ struct RecmanEntryNavigatorTests {
         #expect(replay.windowShows == 1)
     }
 
+    // MARK: Stalled loads (launch / wake before the network is usable)
+
+    private static func stallGeneration(_ commands: [RecmanEntryNavigator.Command]) -> Int? {
+        for case .scheduleStall(let generation, _) in commands { return generation }
+        return nil
+    }
+
+    @Test func beginArmsTheStallTimer() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        let commands = navigator.begin()
+        #expect(commands == [.scheduleStall(generation: 1, delay: RecmanEntryNavigator.stallPatience)])
+    }
+
+    @Test func hungLoadIsRestartedAndAnswersCountAfterTheRestart() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        let first = Self.stallGeneration(navigator.begin())!
+        _ = navigator.handle(.loadStarted(id: 1))  // hangs: never finishes
+        let stale = navigator.handle(.stallElapsed(generation: first))
+        #expect(stale.isEmpty)  // superseded by loadStarted's own timer
+        let current = first + 1
+        let commands = navigator.handle(.stallElapsed(generation: current))
+        #expect(commands.first == .restartLoad(attempt: 1))
+        // The retried load goes through and the entry ends normally.
+        _ = navigator.handle(.loadStarted(id: 2))
+        let done = navigator.handle(.loadFinished(id: 2, url: Self.archive, facts: Self.archiveForm))
+        #expect(done == [.finish(.archive)])
+    }
+
+    @Test func finishedLoadDisarmsTheStallTimer() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        _ = navigator.begin()
+        let armed = Self.stallGeneration(navigator.handle(.loadStarted(id: 1)))!
+        _ = navigator.handle(.loadFinished(id: 1, url: Self.loginJSP, facts: Self.autoSubmit))
+        #expect(navigator.handle(.stallElapsed(generation: armed)).isEmpty)
+    }
+
+    @Test func restartsAreCappedAndTheDeadlineStillEndsTheEntry() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        var generation = Self.stallGeneration(navigator.begin())!
+        var restarts = 0
+        while true {
+            let commands = navigator.handle(.stallElapsed(generation: generation))
+            guard commands.contains(.restartLoad(attempt: restarts + 1)) else { break }
+            restarts += 1
+            generation = Self.stallGeneration(commands)!
+        }
+        #expect(restarts == RecmanEntryNavigator.maxRestarts)
+        #expect(navigator.handle(.deadlineElapsed) == [.finish(.timedOut)])
+    }
+
+    @Test func attemptsFitInsideTheDeadline() {
+        let attempts = RecmanEntryNavigator.maxRestarts + 1
+        #expect(RecmanEntryNavigator.stallPatience * attempts <= RecmanEntryNavigator.deadline)
+    }
+
     /// Replays loads as the web view reports them: each starts, may redirect, then finishes.
     struct Replay {
         var navigator: RecmanEntryNavigator

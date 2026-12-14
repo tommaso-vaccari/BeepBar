@@ -255,7 +255,7 @@
     "--shell-preview",
     "--page=player",
     "--language=it",
-    "--lecture-state=pause",
+    "--lecture-state=playing",
     "--lecture-menu-sim=none"
    ],
    "refCrop": null,

@@ -45,7 +45,9 @@ import BeepbarCore
         let fullscreen = page == "--page=player"
         let dark = (arguments.contains("--gallery-scheme=dark") || arguments.contains("--appearance=dark"))
         let size = fullscreen ? NSSize(width: 1440, height: 900) : NSSize(width: 1020, height: 736)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: fullscreen ? [.borderless] : [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        // Harness only: the fullscreen player is a 1440x900 board with no title bar in the mockup; a borderless
+        // window makes the capture exactly the board so the fidelity compare is not shifted by 32 pt.
         window.title = fullscreen ? tr("Player · Anteprima", "Player · Preview") : tr("Lezione · Anteprima", "Lecture · Preview")
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: board(dark: dark, fullscreen: fullscreen))

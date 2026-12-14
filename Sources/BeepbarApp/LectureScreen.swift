@@ -466,7 +466,9 @@ struct LectureFullscreen<Video: View>: View {
                 }
             }.environment(\.componentVideoControls, true).fixedSize()
             ComponentVideoChip(title: inWatchlist ? tr("In watchlist", "In watchlist") : tr("Watchlist", "Watchlist"),
-                               symbol: inWatchlist ? "bookmark.fill" : "bookmark", action: toggleWatchlist)
+                               symbol: inWatchlist ? "bookmark.fill" : "bookmark", done: inWatchlist,
+                               // `.ptop .vchip` of the prototype: the saved chip is filled with the course colour (--c0).
+                               doneTint: inWatchlist ? CoursePalette.hues[model.hueIndex].light.color : nil, action: toggleWatchlist)
                 .disabled(!canEditWatchlist).fixedSize()
         }.frame(height: LectureMetrics.fullscreenTop)
             .padding(.leading, LectureMetrics.fullscreenHorizontal)

@@ -92,7 +92,11 @@ struct ComponentLectureSampleSlide: View {
     var body: some View {
         GeometryReader { proxy in
             let w = proxy.size.width
-            let side = w * (compact ? 0.08 : 0.09)
+            // CSS percent padding resolves against the CONTAINING BLOCK's width. Inline (.video .slide, inset 0)
+            // that is the slide itself; in `.pfull` the slide is inset 240 pt each side of the full-width
+            // overlay, so 7%/9% are of the overlay (slide + 480), which is wider than the slide.
+            let basis = compact ? w : w + 2 * LectureMetrics.slideHorizontal
+            let side = basis * (compact ? 0.08 : 0.09)
             let contentWidth = max(0, w - 2 * side)
             let artWidth = contentWidth * (compact ? 0.38 : 0.44)
             let hue = CoursePalette.hues[LectureSample.boardHue].light.color
@@ -129,8 +133,8 @@ struct ComponentLectureSampleSlide: View {
                 }
                 Text("xₖ₊₁ = xₖ − η ∇f(xₖ) + β (xₖ − xₖ₋₁)").font(.custom("Times New Roman", size: compact ? 18 : 22).italic())
             }
-            .padding(.horizontal, side).padding(.top, w * (compact ? 0.05 : 0.07))
-            .padding(.bottom, compact ? 76 : w * 0.07)
+            .padding(.horizontal, side).padding(.top, basis * (compact ? 0.05 : 0.07))
+            .padding(.bottom, compact ? 76 : basis * 0.07)
             .frame(width: w, height: proxy.size.height, alignment: .leading)
             .foregroundStyle(RGBA(hex: 0x1d1d24).color)
             .background(LinearGradient(colors: [RGBA(hex: 0xfbfbfd).color, RGBA(hex: 0xeef0f6).color], startPoint: UnitPoint(x: 0.28, y: 0), endPoint: UnitPoint(x: 0.72, y: 1)))

@@ -64,27 +64,42 @@ nonisolated struct RGBA: Equatable, Sendable {
 nonisolated struct ColorToken: Equatable, Sendable {
     let light: RGBA
     let dark: RGBA
+    /// Values used while System Settings > Accessibility > Display > Increase Contrast is on; nil
+    /// keeps the normal value. Only the tokens that fall short of 4.5:1 (text) or 3:1 (glyphs and
+    /// borders) on the window surface have one (see `ContrastTests`).
+    let increasedLight: RGBA?
+    let increasedDark: RGBA?
 
-    init(light: RGBA, dark: RGBA) {
+    init(light: RGBA, dark: RGBA, increasedLight: RGBA? = nil, increasedDark: RGBA? = nil) {
         self.light = light
         self.dark = dark
+        self.increasedLight = increasedLight
+        self.increasedDark = increasedDark
     }
 
     func value(for scheme: ColorScheme) -> RGBA { scheme == .dark ? dark : light }
 
+    /// The value for an appearance with or without Increase Contrast: the pure rule the dynamic
+    /// colours below apply, kept apart so tests can check it without AppKit.
+    func value(dark isDark: Bool, increasedContrast: Bool) -> RGBA {
+        if isDark { return (increasedContrast ? increasedDark : nil) ?? dark }
+        return (increasedContrast ? increasedLight : nil) ?? light
+    }
+
+    private func resolved(_ appearance: NSAppearance) -> NSColor {
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return value(dark: isDark, increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast).nsColor
+    }
+
     /// The same dynamic colour for AppKit (`NSTextField.textColor`, placeholders).
     var dynamicNSColor: NSColor {
-        let light = light, dark = dark
-        return NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark.nsColor : light.nsColor
-        }
+        let token = self
+        return NSColor(name: nil) { token.resolved($0) }
     }
 
     var color: Color {
-        let light = light, dark = dark
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark.nsColor : light.nsColor
-        })
+        let token = self
+        return Color(nsColor: NSColor(name: nil) { token.resolved($0) })
     }
 }
 
@@ -94,10 +109,10 @@ extension BeepbarStyle {
     nonisolated enum Tokens {
         // Text
         static let label = ColorToken(light: .black(0.88), dark: .white(0.93))
-        static let secondary = ColorToken(light: .black(0.6), dark: .white(0.66))
-        static let tertiary = ColorToken(light: .black(0.4), dark: .white(0.4))
+        static let secondary = ColorToken(light: .black(0.6), dark: .white(0.66), increasedLight: .black(0.75), increasedDark: .white(0.82))
+        static let tertiary = ColorToken(light: .black(0.4), dark: .white(0.4), increasedLight: .black(0.62), increasedDark: .white(0.68))
         // Lines, fills and selection
-        static let hair = ColorToken(light: .black(0.09), dark: .white(0.1))
+        static let hair = ColorToken(light: .black(0.09), dark: .white(0.1), increasedLight: .black(0.45), increasedDark: .white(0.36))
         static let fill = ColorToken(light: .black(0.045), dark: .white(0.06))
         static let fill2 = ColorToken(light: .black(0.08), dark: .white(0.1))
         static let selection = ColorToken(light: .black(0.075), dark: .white(0.1))

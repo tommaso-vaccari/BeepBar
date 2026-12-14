@@ -139,7 +139,7 @@ struct FileHashCancellationTests {
         guard case .present(let snapshot) = try await fixture.store.snapshotRegularFile(fixture.path) else { Issue.record("fixture file missing"); return }
         let before = await fixture.store.counters()
         fixture.probe.arm()
-        let result = await Task { try await fixture.store.trashRegularFile(fixture.path, expected: snapshot) }.result
+        let result = await Task { _ = try await fixture.store.trashRegularFile(fixture.path, expected: snapshot) }.result
         #expect(result.isCancellation)
         #expect(fixture.probe.chunksAfterCancellation == 0)
         // Stopped 8 MiB into the read that was meant to be cancelled, not in a later one.

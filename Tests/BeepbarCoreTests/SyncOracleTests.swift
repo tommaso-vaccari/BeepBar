@@ -106,6 +106,8 @@ struct OracleScenario: Decodable {
         let timemodified: Int?
         /// `resource` for a single-file resource module; `folder` otherwise.
         let modname: String?
+        /// Moodle's `timecreated`, as a day (`2025-10-08`), published at 12:00 UTC.
+        let created: String?
     }
 
     struct Local: Decodable {
@@ -125,10 +127,24 @@ struct OracleScenario: Decodable {
         let to: String
     }
 
+    /// «Organizza» a course's layout (sync rules §3.2).
+    struct OrganizeLayout: Decodable {
+        let course: Int64
+        let layout: String
+        let moveEdited: Bool?
+    }
+
     struct Organize: Decodable {
         let course: Int64
         let module: Int64
         /// Absent restores Moodle's layout.
+        let folder: String?
+    }
+
+    /// Rinomina (`to` is a name) or Sposta in (`folder`), from BeepBar.
+    struct FileAction: Decodable {
+        let path: String
+        let to: String?
         let folder: String?
     }
 
@@ -143,6 +159,16 @@ struct OracleScenario: Decodable {
         let resolveRemoteChange: Choice?
         let renameCourse: Rename?
         let organizeModule: Organize?
+        let fileAction: FileAction?
+        /// ⌘Z of the last `fileAction`.
+        let undo: Bool?
+        /// «Sposta nel Cestino» of this path (sync rules §2.1).
+        let trash: String?
+        /// ⌘Z of the last `trash`.
+        let undoTrash: Bool?
+        /// «Scarica di nuovo» of the file excluded from this path (§2.4).
+        let downloadAgain: String?
+        let organizeLayout: OrganizeLayout?
     }
 }
 
@@ -234,6 +260,9 @@ private final class OracleRun: @unchecked Sendable {
     var labels: [String: String] = [:]
     /// Moodle content hash → "hash(text)", for every contents Moodle lists in the scenario.
     var revisions: [String: String] = [:]
+    /// Renames and moves from BeepBar, most recent last, for `undo` steps.
+    var undoStack: [LocalMoveRecord] = []
+    var trashStack: [LocalTrashRecord] = []
 
     private init(courses: [String: String]) async throws {
         container = FileManager.default.temporaryDirectory.appendingPathComponent("oracle-" + UUID().uuidString, isDirectory: true)
@@ -249,9 +278,17 @@ private final class OracleRun: @unchecked Sendable {
         client = WeBeepAPIClient(policy: policy, transport: transport)
         let downloader = RemoteDownloader(transport: transport, policy: policy)
         let trash = trashDirectory
+        #if os(Windows)
         fileStore = try FileStore(root: root, trash: { url in
             try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(UUID().uuidString))
         })
+        #else
+        fileStore = try FileStore(root: root, beforeMove: nil, locatingTrash: { url in
+            let destination = trash.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.moveItem(at: url, to: destination)
+            return destination
+        })
+        #endif
         coordinator = try SyncCoordinator(rootID: rootID, rootURL: root, database: database, gate: gate, apiClient: client, downloader: downloader, fileStore: fileStore)
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         for (course, folder) in courses {
@@ -288,6 +325,24 @@ private final class OracleRun: @unchecked Sendable {
                 } else if let organize = step.organizeModule {
                     action = "organizeModule \(organize.course) \(organize.module) \(organize.folder ?? "-")"
                     outcome = try await run.organize(organize)
+                } else if let fileAction = step.fileAction {
+                    action = fileAction.to.map { "rename \(fileAction.path) \($0)" } ?? "moveTo \(fileAction.path) \(fileAction.folder ?? "-")"
+                    outcome = try await run.perform(fileAction)
+                } else if step.undo == true {
+                    action = "undo"
+                    outcome = try await run.undoLast()
+                } else if let path = step.trash {
+                    action = "trash \(path)"
+                    outcome = try await run.trash(path)
+                } else if step.undoTrash == true {
+                    action = "undoTrash"
+                    outcome = try await run.undoTrash()
+                } else if let layout = step.organizeLayout {
+                    action = "organizeLayout \(layout.course) \(layout.layout)"
+                    outcome = try await run.organizeLayout(layout)
+                } else if let path = step.downloadAgain {
+                    action = "downloadAgain \(path)"
+                    outcome = try await run.downloadAgain(path)
                 }
             } catch {
                 outcome = ["error": .string(Self.describe(error))]
@@ -363,7 +418,7 @@ private final class OracleRun: @unchecked Sendable {
             "preservedLocal": .int(progress.preservedLocal), "unchanged": .int(progress.unchanged),
             "conflicts": .int(progress.conflicts), "failures": .int(progress.failures),
             "failedCourses": .int(progress.failedCourses),
-        ]
+        ].merging(progress.excludedUpdates.isEmpty ? [:] : ["excludedUpdates": .array(progress.excludedUpdates.map { .string($0.fileName) })]) { first, _ in first }
     }
 
     private func resolveConflict(_ choice: OracleScenario.Choice) async throws -> [String: OracleValue] {
@@ -396,6 +451,67 @@ private final class OracleRun: @unchecked Sendable {
         }
     }
 
+    private var fileActions: LocalFileActions {
+        LocalFileActions(rootID: rootID, rootURL: root, database: database, fileStore: fileStore, gate: gate)
+    }
+
+    private func perform(_ action: OracleScenario.FileAction) async throws -> [String: OracleValue] {
+        let path = try RelativePath(action.path)
+        let record = if let name = action.to {
+            try await fileActions.rename(path, to: name, expectedIdentity: nil)
+        } else {
+            try await fileActions.move(path, toFolder: try RelativePath(try #require(action.folder)), expectedIdentity: nil)
+        }
+        undoStack.append(record)
+        return ["result": .string("done"), "path": .string(record.to.value), "tracked": .bool(record.remoteID != nil)]
+    }
+
+    private func undoLast() async throws -> [String: OracleValue] {
+        let last = undoStack.popLast()
+        let record = try #require(last)
+        let undone = try await fileActions.undo(record)
+        return ["result": .string("done"), "path": .string(undone.to.value)]
+    }
+
+    private func trash(_ path: String) async throws -> [String: OracleValue] {
+        let record = try await fileActions.moveToTrash(try RelativePath(path), expectedIdentity: nil)
+        trashStack.append(record)
+        return ["result": .string("done"), "excluded": .bool(record.remoteID != nil), "locallyModified": .bool(record.wasLocallyModified)]
+    }
+
+    private func undoTrash() async throws -> [String: OracleValue] {
+        let last = trashStack.popLast()
+        try await fileActions.undo(try #require(last))
+        return ["result": .string("done")]
+    }
+
+    private func downloadAgain(_ path: String) async throws -> [String: OracleValue] {
+        let item = try #require(try await database.excludedItems(rootID: rootID).first { $0.relativePath.value == path })
+        try await fileActions.downloadAgain(remoteID: item.remoteID)
+        return ["result": .string("done")]
+    }
+
+    private func organizeLayout(_ step: OracleScenario.OrganizeLayout) async throws -> [String: OracleValue] {
+        let layout = try #require(CourseLayout(rawValue: step.layout))
+        let folder = try #require(try await database.scopeFolder(rootID: rootID, courseID: step.course))
+        let contents = try await client.fetchContents(courseID: step.course, token: "oracle-token")
+        let organizer = CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: fileStore, gate: gate, apiClient: client)
+        let preview = try await organizer.preview(courseID: step.course, courseFolder: folder, to: layout, contents: contents, moveEditedFiles: step.moveEdited ?? true)
+        try await organizer.apply(preview, courseFolder: folder, token: "oracle-token")
+        return ["result": .string("applied"), "files": .int(preview.files.count), "tracked": .int(preview.trackedCount),
+                "waiting": .int(preview.waitingForAChoice.count), "keptEdited": .int(preview.keptEdited.count), "datesDoNotSeparateWeeks": .bool(preview.datesDoNotSeparateWeeks)]
+    }
+
+    /// A week folder's name ends in the app's language (§3.1), which differs between machines:
+    /// the oracle keeps only its date.
+    private static func neutral(_ path: String) -> String {
+        path.split(separator: "/", omittingEmptySubsequences: false).map { component -> String in
+            let text = String(component)
+            guard text.count > 13, text.prefix(10).allSatisfy({ $0.isNumber || $0 == "-" }), text.dropFirst(10).hasPrefix(" · ") else { return text }
+            return String(text.prefix(10)) + " · week"
+        }.joined(separator: "/")
+    }
+
     private func organize(_ organize: OracleScenario.Organize) async throws -> [String: OracleValue] {
         let migrator = ModulePathMigrator(rootID: rootID, database: database, fileStore: fileStore, gate: gate, apiClient: client)
         let folder = try #require(try await database.scopeFolder(rootID: rootID, courseID: organize.course))
@@ -416,10 +532,10 @@ private final class OracleRun: @unchecked Sendable {
                 var isDirectory: ObjCBool = false
                 _ = fm.fileExists(atPath: item.path, isDirectory: &isDirectory)
                 if isDirectory.boolValue {
-                    tree[path + "/"] = .string("")
+                    tree[Self.neutral(path) + "/"] = .string("")
                     try walk(item, path)
                 } else {
-                    tree[path] = .string(String(decoding: try Data(contentsOf: item), as: UTF8.self))
+                    tree[Self.neutral(path)] = .string(String(decoding: try Data(contentsOf: item), as: UTF8.self))
                 }
             }
         }
@@ -427,7 +543,12 @@ private final class OracleRun: @unchecked Sendable {
 
         let baselines: [OracleValue] = try await database.baselines(rootID: rootID).values
             .sorted { $0.remoteID < $1.remoteID }
-            .map { .object(["remoteID": .string($0.remoteID), "path": .string($0.relativePath.value), "contents": .string(label($0.sha256)), "revision": .string(revisionLabel($0.remoteRevision))]) }
+            .map { baseline in
+                var fields: [String: OracleValue] = ["remoteID": .string(baseline.remoteID), "path": .string(Self.neutral(baseline.relativePath.value)), "contents": .string(label(baseline.sha256)), "revision": .string(revisionLabel(baseline.remoteRevision))]
+                // Only when set, so references from before the wave 5 rules stay valid.
+                if let placement = baseline.userPlacement { fields["userPlacement"] = .string(placement.rawValue) }
+                return .object(fields)
+            }
         var conflicts: [(key: String, value: OracleValue)] = []
         for conflict in try await database.conflicts(rootID: rootID) {
             let stored = try await fileStore.conflictArtifact(at: conflict.incomingPath, checksCancellation: false) != nil
@@ -458,9 +579,37 @@ private final class OracleRun: @unchecked Sendable {
                 "pendingRemoteMoves": .int(try await database.pendingRemoteMoves(rootID: rootID).count),
                 "pendingModuleMoves": .int(try await database.pendingModuleMoves(rootID: rootID).count),
                 "pendingScopeMoves": .int(try await database.pendingScopeMoves(rootID: rootID).count),
-            ]),
+            ].merging(try await database.pendingLocalMoves(rootID: rootID).isEmpty ? [:] : ["pendingLocalMoves": .int(try await database.pendingLocalMoves(rootID: rootID).count)]) { first, _ in first }),
             "trash": .array(trash.map { .string($0) }),
-        ])
+        ].merging(try await excludedState()) { first, _ in first })
+    }
+
+    /// Files moved to the Trash from BeepBar, only when there are any, so references from
+    /// before the wave 5 rules stay valid.
+    private func excludedState() async throws -> [String: OracleValue] {
+        var extra: [String: OracleValue] = [:]
+        let layouts = try await database.scopes(rootID: rootID).filter { $0.layout != .webeep }
+        if !layouts.isEmpty { extra["layouts"] = .object(Dictionary(uniqueKeysWithValues: layouts.map { ("\($0.courseID)", .string($0.layout.rawValue)) })) }
+        let weeks = try await database.weekStarts(rootID: rootID)
+        if !weeks.isEmpty { extra["weeks"] = .object(weeks.mapValues { .string($0) }) }
+        // Include pending layout plans without UUIDs or inode numbers, which differ by run.
+        let layoutJournals = try await database.pendingLayoutMoves(rootID: rootID)
+        if !layoutJournals.isEmpty {
+            extra["layoutJournals"] = .array(layoutJournals.map { move in
+                .object(["course": .int(Int(move.courseID)), "layout": .string(move.layout.rawValue),
+                         "files": .array(move.files.map { file in
+                             .object(["remoteID": .string(file.remoteID), "from": .string(Self.neutral(file.oldPath.value)),
+                                      "to": .string(Self.neutral(file.newPath.value)), "week": .string(file.weekStart ?? ""),
+                                      "requiresUnchangedContents": .bool(file.requiresUnchangedContents)])
+                         })])
+            })
+        }
+        let items = try await database.excludedItems(rootID: rootID)
+        guard !items.isEmpty else { return extra }
+        return extra.merging(["excluded": .array(items.sorted { $0.relativePath.value < $1.relativePath.value }.map { item in
+            .object(["path": .string(Self.neutral(item.relativePath.value)), "phase": .string(item.phase.rawValue), "locallyModified": .bool(item.isLocallyModified),
+                     "updatedOnMoodle": .bool(item.isUpdatedOnMoodle), "notified": .bool(item.notifiedRevision != nil)])
+        })]) { first, _ in first }
     }
 }
 
@@ -538,6 +687,7 @@ private final class OracleUpstream: @unchecked Sendable {
                             "timemodified": file.timemodified ?? 1,
                             "fileurl": "https://oracle.beepbar.test/webservice/pluginfile.php/\(course)/\(file.file).bin",
                         ]
+                        if let created = file.created, let day = ISO8601DateFormatter().date(from: created + "T12:00:00Z") { entry["timecreated"] = day.timeIntervalSince1970 }
                         if let revision = Self.revision(file) { entry["contenthash"] = revision }
                         return entry
                     },

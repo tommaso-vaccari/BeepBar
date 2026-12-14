@@ -13,6 +13,10 @@ public actor ConflictResolver {
 
     public func keepLocal(id: UUID) async throws {
         try await gate.withLease(.resolving(id)) { [database, fileStore] in
+            guard let pending = try await database.conflict(id: id) else { throw SyncDatabaseError.execution }
+            // A rename may have reached disk without committing its metadata (#367). Settle it
+            // under the same lease before resolving; acceptRemoteAndResolve reads the new path.
+            try await LocalMoveJournal.recover(rootID: pending.rootID, database: database, fileStore: fileStore)
             let conflict = try await database.acceptRemoteAndResolve(id: id)
             try? await fileStore.discardConflictArtifact(at: conflict.incomingPath, expectedSHA256: conflict.remoteSHA256)
         }
@@ -20,6 +24,10 @@ public actor ConflictResolver {
 
     public func useRemote(id: UUID) async throws -> TransactionOutcome {
         try await gate.withLease(.resolving(id)) { [database, fileStore] in
+            guard let pending = try await database.conflict(id: id) else { throw SyncDatabaseError.execution }
+            // Re-read after recovery: using the displayed path could install at the old name
+            // after an interrupted in-app rename (#367). The local hash check remains required.
+            try await LocalMoveJournal.recover(rootID: pending.rootID, database: database, fileStore: fileStore)
             guard let conflict = try await database.conflict(id: id) else { throw SyncDatabaseError.execution }
             let remote = RemoteState(sha256: conflict.remoteSHA256, revision: conflict.remoteRevision)
             if try await fileStore.inspect(conflict.relativePath) == .present(sha256: remote.sha256),

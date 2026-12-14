@@ -10,8 +10,8 @@ extension ProbeHostedUI {
 /// Activity’s pending choices hosted offscreen (buttons reach the controller), and an opt-in capture of
 /// the Courses and Activity pages in the real window. Alpha stays at zero throughout.
 @MainActor struct PagesSnapshotTests {
-    private static func conflict(_ path: String, rootID: UUID = UUID()) throws -> ConflictRecord {
-        ConflictRecord(id: UUID(), rootID: rootID, remoteID: path, relativePath: try RelativePath(path), incomingPath: try RelativePath(internal: ".beepbar/conflicts/\(UUID().uuidString)/x"), baseSHA256: "b", localSHA256: "l", remoteSHA256: "r", remoteRevision: "2", detectedAt: Date().addingTimeInterval(-3600), status: .open)
+    private static func conflict(_ path: String, rootID: UUID = UUID(), detectedAt: Date = Date().addingTimeInterval(-3600)) throws -> ConflictRecord {
+        ConflictRecord(id: UUID(), rootID: rootID, remoteID: path, relativePath: try RelativePath(path), incomingPath: try RelativePath(internal: ".beepbar/conflicts/\(UUID().uuidString)/x"), baseSHA256: "b", localSHA256: "l", remoteSHA256: "r", remoteRevision: "2", detectedAt: detectedAt, status: .open)
     }
 
     private static func remoteChange(_ kind: RemoteChange.Kind, _ path: String, target: String?) throws -> RemoteChange {
@@ -39,55 +39,62 @@ extension ProbeHostedUI {
         let object = element as AnyObject
         let role: NSAccessibility.Role? = object.accessibilityRole?() ?? nil
         let label: String = (object.accessibilityLabel?() ?? nil) ?? ""
-        let current = (role == .button || role == .link) && label == title ? [object] : []
+        // News choice buttons publish «title, subtitle» as one AX label (ComponentOption), with no
+        // children. Match the exact title or that title followed by the subtitle separator, or the
+        // exact title in the button's subtree, retaining the control role so a text node cannot
+        // pass as a button and «Mantieni la mia» never matches a longer, different title.
+        let hasTitle = label == title || label.hasPrefix(title + ", ") || text(title, in: object) != nil
+        let current = (role == .button || role == .link) && hasTitle ? [object] : []
         return current + ((object.accessibilityChildren?() ?? nil) ?? []).flatMap { buttons($0, titled: title, depth: depth + 1) }
     }
 
-    /// A sync can populate the choices after the full-size window has laid out Activity.
+    /// Count badges can join a segment's AX label. Match its own title, never another button.
+    private static func segment(_ title: String, in window: NSWindow) -> AnyObject? {
+        MeasuredShell.elements(window).first { element in
+            guard element.accessibilityRole?() == .button else { return false }
+            let label: String = (element.accessibilityLabel?() ?? nil) ?? ""
+            return label == title || label.hasPrefix(title + " ") || label.hasPrefix(title + ",")
+                || text(title, in: element) != nil
+        }
+    }
+
+    /// #343 draws pending cards instead of tables. Inserting choices must keep the actual
+    /// choice controls below the toolbar and preserve the already rendered last-sync file.
     @Test(.timeLimit(.minutes(2))) func choicesInsertedWhileActivityIsOpenStayBelowToolbar() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()
         defer { shell.close() }
-        shell.window.makeKeyAndOrderFront(nil)
         let controller = shell.authentication
         let counts = [CourseSyncCount(courseID: 1, courseFolder: "Analisi", added: 1, updated: 0,
             items: [SyncedItem(id: "a", name: "Riepilogo.pdf", kind: .added)])]
         controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(),
             added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
-        shell.router.go(.activity)
-        try await shell.settle { shell.window.title == "Attività" && lastSyncTable() != nil }
-        try await Task.sleep(for: .milliseconds(350))
-        let table = try #require(lastSyncTable())
-        #expect(Self.text("Da risolvere", in: shell.window) == nil)
-
+        var refreshes = 0
+        controller.setBeforePendingChoicesForTesting { refreshes += 1 }
+        shell.router.go(.news)
+        // Entering News reloads pending choices from the (empty) fixture database. Inject only
+        // after that reload published, or it would wipe the injected choices and the test would
+        // prove nothing about insertion while the page is open.
+        try await shell.settle { refreshes == 1 && shell.element(containing: "Riepilogo.pdf") != nil }
+        #expect(refreshes == 1)
+        #expect(shell.element(containing: "Riepilogo.pdf") != nil)
+        #expect(Self.buttons(shell.window, titled: "Mantieni la mia").isEmpty)
         controller.setConflictsForTesting([try Self.conflict("Analisi/Scelta.pdf"), try Self.conflict("Fisica/Note.pdf")],
             remoteChanges: [try Self.remoteChange(.removed, "Chimica/Vecchio.pdf", target: nil)])
-        try await shell.settle { Self.text("Da risolvere", in: shell.window) != nil }
-        try await Task.sleep(for: .milliseconds(150))
-        let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
-        let element = try #require(Self.text("Da risolvere", in: shell.window))
-        let screenFrame = try #require(element.accessibilityFrame?())
-        let headerFrame = shell.window.convertFromScreen(screenFrame)
-        let detailTop = detail.convert(detail.bounds, to: nil).maxY
-        let headerTop = detailTop - headerFrame.maxY
-        #expect(detail.safeAreaInsets.top > 0)
-        #expect(headerTop >= detail.safeAreaInsets.top,
-                "Header starts at \(headerTop) pt, toolbar ends at \(detail.safeAreaInsets.top) pt")
-        #expect(lastSyncTable() === table)
-
-        func lastSyncTable() -> NSTableView? {
-            guard let detail = shell.split?.splitViewItems.last?.viewController.view else { return nil }
-            return Self.views(of: NSTableView.self, in: detail).first { $0.tableColumns.count == 5 && $0.numberOfRows == 2 }
-        }
+        try await shell.settle { Self.buttons(shell.window, titled: "Mantieni la mia").count == 2 }
+        let buttons = Self.buttons(shell.window, titled: "Mantieni la mia")
+        #expect(buttons.count == 2)
+        for button in buttons { try shell.expectBelowToolbar(button) }
+        #expect(shell.element(containing: "Riepilogo.pdf") != nil)
+        try shell.expectBelowToolbar(try #require(shell.element(containing: "Riepilogo.pdf")))
     }
 
     private static func text(_ title: String, in element: Any, depth: Int = 0) -> AnyObject? {
         guard depth < 40 else { return nil }
         let object = element as AnyObject
-        let role = object.accessibilityRole?() ?? nil
-        let value: String? = role == .staticText ? object.accessibilityValue?() ?? nil : nil
-        if value == title || object.accessibilityLabel?() == title {
+        // Static text publishes its copy as the AX value (read safely by `MeasuredShell.strings`).
+        if MeasuredShell.strings(of: object).contains(title) {
             return object
         }
         return ((object.accessibilityChildren?() ?? nil) ?? []).lazy.compactMap {
@@ -106,25 +113,27 @@ extension ProbeHostedUI {
         let controller = shell.authentication
         var refreshes = 0
         controller.setBeforePendingChoicesForTesting { refreshes += 1 }
-        try await shell.settle { shell.window.title == "Corsi" && shell.toggle != nil }
+        try await shell.settle { shell.window.pageTitle == "Home" && shell.search != nil }
         let shortcut = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
-            characters: "2", charactersIgnoringModifiers: "2", isARepeat: false, keyCode: 19))
+            characters: "3", charactersIgnoringModifiers: "3", isARepeat: false, keyCode: 20))
         #expect(shell.window.performKeyEquivalent(with: shortcut))
-        try await shell.settle { shell.window.title == "Attività" && refreshes == 1 }
+        try await shell.settle { shell.window.pageTitle == "Novità" && refreshes == 1 }
         #expect(refreshes == 1)
         #expect(emptyMessage() == nil)
 
-        shell.router.go(.resolveActivity)
+        shell.router.goToResolve()
         try await shell.settle { refreshes == 2 && emptyMessage() != nil }
         #expect(refreshes == 2)
         #expect(emptyMessage() != nil)
         #expect(shell.router.activityScrollRequest == nil)
 
-        controller.setNeedsOnboardingForTesting(true)
-        try await shell.settle { shell.split == nil }
-        try #require(shell.split == nil)
-        controller.setNeedsOnboardingForTesting(false)
+        // Onboarding now owns another window. Recreate this shell directly to prove the
+        // consumed Activity request survives a new hierarchy with the same navigation state.
+        let previousWindow = shell.window
+        shell.rebuildWindow()
+        #expect(shell.window !== previousWindow)
+        #expect(!previousWindow.isVisible)
         try await shell.settle { emptyMessage() != nil }
         try await Task.sleep(for: .milliseconds(150))
         #expect(refreshes == 2)
@@ -132,13 +141,11 @@ extension ProbeHostedUI {
         #expect(shell.router.activityScrollRequest == nil)
 
         shell.router.go(.home)
-        try await shell.settle { shell.window.title == "Corsi" }
-        let sidebar = try #require(shell.sidebar?.viewController.view)
-        let outline = try #require(Self.views(of: NSTableView.self, in: sidebar).first { $0.selectedRow >= 0 })
-        // Activity is the next Library row after the selected Courses row.
-        outline.selectRowIndexes(IndexSet(integer: outline.selectedRow + 1), byExtendingSelection: false)
-        try await shell.settle { shell.window.title == "Attività" && refreshes == 3 }
-        #expect(shell.window.title == "Attività")
+        try await shell.settle { shell.window.pageTitle == "Home" }
+        // The sidebar is BeepBar's own rows now (#337), which call `router.go` on click.
+        shell.router.go(.news)
+        try await shell.settle { shell.window.pageTitle == "Novità" && refreshes == 3 }
+        #expect(shell.window.pageTitle == "Novità")
         #expect(refreshes == 3)
         #expect(emptyMessage() == nil)
 
@@ -160,7 +167,7 @@ extension ProbeHostedUI {
         let conflict = try Self.conflict("Analisi/esame.pdf")
         let change = try Self.remoteChange(.moved, "Fisica/tema.pdf", target: "Fisica/Archivio/tema.pdf")
         controller.setConflictsForTesting([conflict], remoteChanges: [change])
-        let host = NSHostingView(rootView: ActivityPage(authentication: controller))
+        let host = NSHostingView(rootView: NewsScreen(authentication: controller, router: shell.router))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
@@ -199,7 +206,8 @@ extension ProbeHostedUI {
         _ = NSApplication.shared
         final class Asked { var resolutions: [ConflictResolution] = [] }
         let asked = Asked()
-        let row = ConflictRow(conflict: try Self.conflict("Analisi/esame.pdf"), localURL: nil, isResolving: false, isLocked: false, resolve: { asked.resolutions.append($0) })
+        let row = NewsPendingCard(pending: .conflict(try Self.conflict("Analisi/esame.pdf")), platform: "WeBeep", locked: false, resolving: false,
+            resolveConflict: { _, resolution in asked.resolutions.append(resolution) }, resolveRemote: { _, _ in }, reveal: {})
         let host = NSHostingView(rootView: row.frame(width: 900, height: 80))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -221,99 +229,73 @@ extension ProbeHostedUI {
         #expect(asked.resolutions == [expected])
     }
 
-    /// The widest the columns of the first table under `root` get against the room its scroll view
-    /// gives them: (sum of the columns plus the gaps between them, visible width).
-    private static func columnFit(in root: NSView) -> (columns: CGFloat, visible: CGFloat, count: Int)? {
-        var tables: [NSTableView] = []
-        func walk(_ view: NSView) {
-            if let table = view as? NSTableView { tables.append(table) }
-            view.subviews.forEach(walk)
-        }
-        walk(root)
-        guard let table = tables.first(where: { $0.tableColumns.count >= 4 }) else { return nil }
-        let widths = table.tableColumns.filter { !$0.isHidden }.map(\.width).reduce(0, +)
-        let gaps = table.intercellSpacing.width * CGFloat(max(0, table.tableColumns.count - 1))
-        return (widths + gaps, table.enclosingScrollView?.contentView.bounds.width ?? table.bounds.width, table.tableColumns.count)
-    }
-
-    /// At the supported minimum window (820 pt) every column of Courses and of Activity is fully
-    /// visible: the columns' total never exceeds the pane, so there is no horizontal scroll and
-    /// nothing at the right edge (Status, the actions, Time) is clipped. Fails with the old,
-    /// wider ideal widths.
-    @Test(.timeLimit(.minutes(3))) func tablesFitTheMinimumWindow() async throws {
+    /// News's choice buttons must fit the supported minimum window.
+    @Test(.timeLimit(.minutes(3))) func pagesFitTheMinimumWindow() async throws {
+        AssistiveClient.acquire()
+        defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()
         defer { shell.close() }
-        let controller = shell.authentication
-        let courses = Array(controller.courses.prefix(3))
-        try #require(courses.count == 3)
-        let counts = courses.enumerated().map { index, course in
-            CourseSyncCount(courseID: course.id, courseFolder: "Cartella \(index)", added: 1, updated: 0, items: [SyncedItem(id: "a\(index)", name: "Lezione \(index).pdf", kind: .added)])
-        }
-        controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(), added: 3, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
-        try await shell.settle { shell.window.title == "Corsi" && controller.lastSyncSummary != nil }
         shell.window.setContentSize(ConfigurationWindowController.contentMinSize)
-        for (page, route) in [("Courses", ShellPage.home), ("Activity", .activity)] {
-            shell.router.go(route)
-            var fit: (columns: CGFloat, visible: CGFloat, count: Int)?
-            try await shell.settle {
-                shell.window.contentView?.layoutSubtreeIfNeeded()
-                fit = shell.window.contentView.flatMap(Self.columnFit(in:))
-                return fit != nil
-            }
-            try await Task.sleep(for: .milliseconds(300))
-            let measured = try #require(shell.window.contentView.flatMap(Self.columnFit(in:)))
-            // The detail view spans the window under the sidebar; its left safe-area inset is the
-            // sidebar, and the pane the table can use is what is left.
-            let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
-            let pane = measured.visible - detail.safeAreaInsets.left - detail.safeAreaInsets.right
-            #expect(measured.columns <= pane + 0.5, "\(page): columns \(measured.columns) pt in a \(pane) pt pane")
+        // Stored like a real conflict, so News's own entry reload is what shows it.
+        try await shell.fixture.database.insertConflict(try Self.conflict("Analisi/Scelta.pdf", rootID: shell.fixture.rootID))
+        shell.router.go(.news)
+        try await shell.settle { !Self.buttons(shell.window, titled: "Mantieni la mia").isEmpty }
+        for title in ["Mantieni la mia", "Usa la versione remota"] {
+            let button = try #require(Self.buttons(shell.window, titled: title).first)
+            try shell.expectBelowToolbar(button)
         }
     }
 
-    /// The Activity filter is a native segmented control in the toolbar; its selected segment
-    /// carries its label ("Tutto"). An empty white pill in an offscreen capture is the inactive
-    /// window drawing, not an empty label: this reads the labels from the control itself.
-    /// Each segment filters the last-sync table while the choices above it remain visible.
-    @Test(.timeLimit(.minutes(3))) func activityFilterSegmentsKeepTheirLabels() async throws {
+    /// Last-sync filters moved from a native segment to a menu (#343). Drive its actual actions:
+    /// All/New keep the added file; Updated/Problems hide it, while pending choices stay present.
+    @Test(.timeLimit(.minutes(3))) func activityFilterMenuKeepsItsLabelsAndFiltersOnlyLastSync() async throws {
+        AssistiveClient.acquire()
+        defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()
         defer { shell.close() }
         let controller = shell.authentication
         let course = try #require(controller.courses.first)
-        let counts = [CourseSyncCount(courseID: course.id, courseFolder: "A", added: 1, updated: 0, items: [SyncedItem(id: "a", name: "a.pdf", kind: .added)])]
-        controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
-        shell.window.makeKeyAndOrderFront(nil)
+        let counts = [CourseSyncCount(courseID: course.id, courseFolder: "A", added: 1, updated: 0,
+            items: [SyncedItem(id: "a", name: "Filter-proof.pdf", kind: .added)])]
+        controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0,
+            unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
         let choice = try Self.conflict("Analisi/Scelta.pdf", rootID: shell.fixture.rootID)
         try await shell.fixture.database.insertConflict(choice)
-        shell.router.go(.activity)
-        try await shell.settle { Self.activityFilter(in: shell.window) != nil && controller.conflicts.map(\.id) == [choice.id] }
-        #expect(controller.conflicts.map(\.id) == [choice.id])
-        let control = Self.activityFilter(in: shell.window)
-        let found = try #require(control)
-        let labels = (0..<found.segmentCount).map { found.label(forSegment: $0) ?? "" }
-        #expect(labels == ["Tutto", "Nuovi", "Aggiornati", "Problemi"])
-        #expect(found.selectedSegment == 0)
-        let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
-        for (segment, hasRows) in [true, true, false, false].enumerated() {
-            if segment != 0 {
-                found.selectedSegment = segment
-                #expect(found.sendAction(found.action, to: found.target))
+        shell.router.go(.news)
+        try await shell.settle { filterButton("Tutto") != nil && !Self.buttons(shell.window, titled: "Mantieni la mia").isEmpty }
+        var selected = "Tutto"
+        for (id, label, visible) in [("new", "Nuovi", true), ("updated", "Aggiornati", false),
+                                     ("problems", "Problemi", false), ("all", "Tutto", true)] {
+            let button = try #require(filterButton(selected), "the current filter must remain reachable")
+            #expect(button.accessibilityPerformPress?() == true)
+            try await shell.settle { menuItem(id) != nil }
+            for (itemID, itemLabel) in [("all", "Tutto"), ("new", "Nuovi"), ("updated", "Aggiornati"), ("problems", "Problemi")] {
+                let item = try #require(menuItem(itemID), "missing filter item: \(itemLabel)")
+                #expect(MeasuredShell.strings(of: item).contains { $0.contains(itemLabel) })
             }
-            try await shell.settle { lastSyncTableIsVisible() == hasRows && pendingListIsVisible() }
-            #expect(lastSyncTableIsVisible() == hasRows)
-            #expect(pendingListIsVisible(), "segment \(segment) must keep the pending choice visible")
+            let item = try #require(menuItem(id))
+            #expect(item.accessibilityPerformPress?() == true)
+            try await shell.settle { filterButton(label) != nil && menuItem(id) == nil
+                && (shell.element(containing: "Filter-proof.pdf") != nil) == visible }
+            #expect(filterButton(label) != nil)
+            #expect(menuItem(id) == nil, "choosing a filter closes the menu")
+            #expect((shell.element(containing: "Filter-proof.pdf") != nil) == visible, "\(label): the added file")
+            #expect(!Self.buttons(shell.window, titled: "Mantieni la mia").isEmpty, "\(label): pending choices stay")
+            selected = label
         }
-
-        func lastSyncTableIsVisible() -> Bool {
-            Self.views(of: NSTableView.self, in: detail).contains { $0.tableColumns.count == 5 && $0.numberOfRows == 2 }
+        func filterButton(_ title: String) -> AnyObject? {
+            MeasuredShell.elements(shell.window).first { element in
+                element.accessibilityRole?() == .button && element.accessibilityLabel?() == title
+                    && !(element.accessibilityIdentifier?() ?? "").hasPrefix("component-menu-item-")
+            }
         }
-
-        func pendingListIsVisible() -> Bool {
-            Self.views(of: NSTableView.self, in: detail).contains { $0.tableColumns.count == 1 && $0.numberOfRows == 2 }
+        func menuItem(_ id: String) -> AnyObject? {
+            MeasuredShell.elements(shell.window).first { $0.accessibilityIdentifier?() == "component-menu-item-\(id)" }
         }
     }
 
-    /// The Courses banner opens Activity at the pending choices, and a repeated resolution route
-    /// scrolls back to the first choice. Loading the choices keeps the last-sync rows.
+    /// #343 resolves in a dedicated tab. Repeated routes must reload and reveal the first card,
+    /// keep the saved summary intact, and restore its file when the user returns to File.
     @Test(.timeLimit(.minutes(2))) func reopeningResolutionScrollsAndKeepsLastSync() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
@@ -322,33 +304,56 @@ extension ProbeHostedUI {
         let controller = shell.authentication
         let counts = [CourseSyncCount(courseID: 1, courseFolder: "Analisi", added: 1, updated: 0,
             items: [SyncedItem(id: "a", name: "Riepilogo.pdf", kind: .added)])]
-        let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0,
+            preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)
         controller.setSyncStateForTesting(.synced(summary))
-        let items = try (0..<24).map { try Self.conflict("Analisi/Scelta \($0).pdf", rootID: shell.fixture.rootID) }
+        // One second apart, so the reload (newest first) is the exact reverse of `items`.
+        let oldest = Date().addingTimeInterval(-3600)
+        let items = try (0..<24).map { try Self.conflict("Analisi/Scelta \($0).pdf", rootID: shell.fixture.rootID, detectedAt: oldest.addingTimeInterval(Double($0))) }
         for item in items { try await shell.fixture.database.insertConflict(item) }
-        controller.setConflictsForTesting(Array(items.prefix(1)))
-
-        try await shell.settle { !Self.buttons(shell.window, titled: "Risolvi").isEmpty }
-        let resolve = try #require(Self.buttons(shell.window, titled: "Risolvi").first)
-        #expect(resolve.accessibilityPerformPress?() == true)
-        try await shell.settle { controller.conflicts.count == 24 && pendingTable()?.numberOfRows == 25 }
-        #expect(shell.router.page == .activity)
-        #expect(shell.router.activityScrollRequest == nil)
-        #expect(shell.router.openedToResolve)
-        #expect(controller.conflicts.count == 24)
-        #expect(controller.lastSyncSummary == summary)
-        let table = try #require(pendingTable())
-        let visible = try #require(table.enclosingScrollView?.contentView)
-        table.scrollRowToVisible(table.numberOfRows - 1)
-        try await shell.settle { visible.bounds.minY > 50 }
-        #expect(visible.bounds.minY > 50)
-        shell.router.go(.resolveActivity)
-        try await shell.settle { visible.bounds.minY < 50 }
-        #expect(visible.bounds.minY < 50, "the first choice must be visible after reopening the resolver")
-
-        func pendingTable() -> NSTableView? {
-            guard let detail = shell.split?.splitViewItems.last?.viewController.view else { return nil }
-            return Self.views(of: NSTableView.self, in: detail).first { $0.numberOfRows > 20 }
+        controller.setConflictsForTesting(items)
+        shell.router.go(.news)
+        try await shell.settle { Self.segment("File", in: shell.window) != nil }
+        let files = try #require(Self.segment("File", in: shell.window))
+        #expect(files.accessibilityPerformPress?() == true)
+        try await shell.settle { shell.element(containing: "Riepilogo.pdf") != nil }
+        #expect(shell.element(containing: "Riepilogo.pdf") != nil)
+        for _ in 0..<2 {
+            let all = try #require(Self.segment("Tutte", in: shell.window))
+            #expect(all.accessibilityPerformPress?() == true)
+            // Scroll away from the top before each resolution request, using the real scroll view.
+            let detail = try #require(shell.split?.splitViewItems.last?.viewController.view)
+            let scroll = try #require(Self.views(of: NSScrollView.self, in: detail).first)
+            let document = try #require(scroll.documentView)
+            try await shell.settle { document.bounds.height > scroll.contentSize.height + 50 }
+            document.scroll(NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
+            try await shell.settle { scroll.contentView.bounds.minY > 50 }
+            #expect(scroll.contentView.bounds.minY > 50, "precondition: the first pending card is scrolled away")
+            // The count is 24 before the route too: start from the opposite order, so that the
+            // reload the route asks for is what the wait below sees.
+            controller.setConflictsForTesting(items)
+            let reloaded = items.reversed().map(\.id)
+            shell.router.goToResolve()
+            try await shell.settle { shell.router.activityScrollRequest == nil && controller.conflicts.map(\.id) == reloaded }
+            #expect(shell.router.openedToResolve && shell.router.page == .news)
+            #expect(controller.conflicts.count == 24)
+            #expect(controller.lastSyncSummary == summary)
+            // The first card is the first choice as reloaded (the database orders by detection
+            // time, newest first), not the insertion order of `items`.
+            var firstCard: AnyObject?
+            try await shell.settle {
+                guard scroll.contentView.bounds.minY < 50,
+                      let first = NewsPending.list(conflicts: controller.conflicts, changes: controller.remoteChanges).first else { return false }
+                firstCard = shell.element(containing: first.name)
+                return firstCard != nil
+            }
+            #expect(Set(controller.conflicts.map(\.id)) == Set(items.map(\.id)))
+            #expect(scroll.contentView.bounds.minY < 50, "a repeated resolve route returns to the first card")
+            try shell.expectBelowToolbar(try #require(firstCard))
+            let files = try #require(Self.segment("File", in: shell.window))
+            #expect(files.accessibilityPerformPress?() == true)
+            try await shell.settle { shell.element(containing: "Riepilogo.pdf") != nil }
+            #expect(shell.element(containing: "Riepilogo.pdf") != nil, "the last-sync file survives loading and reopening choices")
         }
     }
 
@@ -378,7 +383,7 @@ extension ProbeHostedUI {
             ]
             let summary = SyncCompletionSummary(completedAt: Date().addingTimeInterval(-600), added: 3, updated: 1, unchanged: 12, preservedLocal: 1, conflicts: 0, failures: 2, perCourse: counts)
             controller.setSyncStateForTesting(.synced(summary))
-            try await shell.settle { shell.window.title == "Corsi" }
+            try await shell.settle { shell.window.pageTitle == "Home" }
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             try await capture("courses-idle")
             let operation = UUID()
@@ -393,8 +398,8 @@ extension ProbeHostedUI {
             shell.window.setContentSize(NSSize(width: 820, height: ConfigurationWindowController.defaultContentSize.height))
             try await capture("courses-820")
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
-            shell.router.go(.activity)
-            try await shell.settle { shell.window.title == "Attività" }
+            shell.router.go(.news)
+            try await shell.settle { shell.window.pageTitle == "Novità" }
             try await capture("activity-all")
             shell.window.setContentSize(NSSize(width: 820, height: ConfigurationWindowController.defaultContentSize.height))
             try await capture("activity-820")
@@ -428,7 +433,7 @@ extension ProbeHostedUI {
                 try await capture("activity-to-resolve-new")
                 // An unselected row keeps its text and badge legible in an alpha-zero window.
                 shell.router.go(.home)
-                try await shell.settle { shell.window.title == "Corsi" }
+                try await shell.settle { shell.window.pageTitle == "Home" }
                 try await capture("activity-sidebar-badge")
             }
 

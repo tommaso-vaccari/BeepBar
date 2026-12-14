@@ -90,8 +90,13 @@ enum CoursesTableModel {
     /// sync, which has not been synced yet: no signal in the summary tells the two apart, so
     /// it shows "up to date" until the next sync.
     nonisolated static func status(courseID: Int64, isEnabled: Bool, perCourse: [CourseSyncCount]?) -> CourseStatus {
-        guard isEnabled, let perCourse else { return .unknown }
-        guard let count = perCourse.first(where: { $0.courseID == courseID }) else { return .upToDate }
+        status(isEnabled: isEnabled, hasSummary: perCourse != nil, count: perCourse?.first { $0.courseID == courseID })
+    }
+
+    /// Table callers index a summary once, avoiding a scan of all courses for every row.
+    nonisolated static func status(isEnabled: Bool, hasSummary: Bool, count: CourseSyncCount?) -> CourseStatus {
+        guard isEnabled, hasSummary else { return .unknown }
+        guard let count else { return .upToDate }
         if count.courseFailure != nil { return .notSynced }
         if !count.failedItems.isEmpty { return .notUpdated(count.failedItems.count) }
         if count.added > 0 || count.updated > 0 || count.moved > 0 {
@@ -235,6 +240,40 @@ struct SyncSummaryIdentity: Equatable {
     }
 }
 
+/// Which of the last sync's file news the student has already looked at (#384). The file badges
+/// (a course row, Home's tile, the What's New count) have no stored seen state: they are tied to
+/// ONE sync summary, so opening a course or Novità clears what that summary showed and a later
+/// sync (another identity) makes them show again. In memory only, never persisted; a summary that
+/// is gone (logout, site or account change) matches nothing, so stale marks are never applied.
+struct FileNewsSeen: Equatable {
+    private(set) var summary: SyncSummaryIdentity?
+    private(set) var courses: Set<Int64> = []
+    private(set) var news = false
+
+    /// Courses whose news were seen, for `current`'s summary only.
+    func seenCourses(for current: SyncSummaryIdentity?) -> Set<Int64> {
+        current != nil && current == summary ? courses : []
+    }
+    func seesNews(for current: SyncSummaryIdentity?) -> Bool { current != nil && current == summary && news }
+
+    mutating func openCourse(_ id: Int64, summary current: SyncSummaryIdentity?) {
+        guard rebase(current) else { return }
+        courses.insert(id)
+    }
+    mutating func openNews(summary current: SyncSummaryIdentity?) {
+        guard rebase(current) else { return }
+        news = true
+    }
+    /// Starts over when the summary changed; false when there is no summary to mark. A nil summary
+    /// (a sync running) keeps the marks: a cancelled sync republishes the same summary, and reads
+    /// already compare against the identity, so stale marks never apply to another summary.
+    private mutating func rebase(_ current: SyncSummaryIdentity?) -> Bool {
+        guard let current else { return false }
+        if summary != current { self = FileNewsSeen(); summary = current }
+        return true
+    }
+}
+
 enum SyncSummaryLine {
     /// "Sync finished at 10:42" for today, "… on 29 Nov at 10:42" for another day this year and
     /// "… on 29 Nov 2025" for an earlier year, so an old result never reads as today's. `now`,
@@ -243,12 +282,12 @@ enum SyncSummaryLine {
     nonisolated static func headline(completedAt: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
         func style() -> Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone) }
         if calendar.isDate(completedAt, inSameDayAs: now) {
-            let time = completedAt.formatted(style().hour().minute())
+            let time = ClockText.time(completedAt, calendar: calendar)
             return tr("Sincronizzazione completata alle \(time)", "Sync finished at \(time)")
         }
         if calendar.component(.year, from: completedAt) == calendar.component(.year, from: now) {
             let day = completedAt.formatted(style().day().month(.abbreviated))
-            let time = completedAt.formatted(style().hour().minute())
+            let time = ClockText.time(completedAt, calendar: calendar)
             return tr("Sincronizzazione completata il \(day) alle \(time)", "Sync finished on \(day) at \(time)")
         }
         let day = completedAt.formatted(style().day().month(.abbreviated).year())
@@ -390,14 +429,30 @@ enum ActivityTableModel {
 
 /// The subtitle under each library page's title in the window toolbar.
 enum ShellSubtitle {
+    /// Home's subtitle (mockup `.ttl small`): «mercoledì 2 dicembre · 27 lezioni da guardare ·
+    /// 5 file nuovi». The lessons part only when it is known (Recordings on and its summaries
+    /// read), the files part only when the last sync brought any: the line never claims a zero
+    /// it has not counted.
+    nonisolated static func home(date: Date, lessonsToWatch: Int?, newFiles: Int, locale: Locale, calendar: Calendar) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        style = style.weekday(.wide).day().month(.wide)
+        var parts = [date.formatted(style)]
+        if let lessonsToWatch, lessonsToWatch > 0 {
+            parts.append(tr("\(italianCount(lessonsToWatch, "lezione", "lezioni")) da guardare", "\(englishCount(lessonsToWatch, "lesson", "lessons")) to watch"))
+        }
+        if newFiles > 0 {
+            parts.append(tr("\(italianCount(newFiles, "file nuovo", "file nuovi"))", "\(englishCount(newFiles, "new file", "new files"))"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Novità's subtitle as the board writes it (`AppNews`): «9 dall'ultima sincronizzazione ·
+    /// 3 da risolvere». Each part only when it is not zero.
     nonisolated static func activity(changes: Int, pending: Int) -> String {
-        let lastSync = changes == 0 ? "" : tr(
-            "\(italianCount(changes, "modifica", "modifiche")) nell’ultima sincronizzazione",
-            "\(englishCount(changes, "change", "changes")) in the last sync"
-        )
+        let lastSync = changes == 0 ? "" : tr("\(changes) dall’ultima sincronizzazione", "\(changes) since the last sync")
         guard pending > 0 else { return lastSync }
-        let toResolve = tr("\(pending) da risolvere", "\(englishCount(pending, "to resolve", "to resolve"))")
-        return lastSync.isEmpty ? toResolve : "\(toResolve) · \(lastSync)"
+        let toResolve = tr("\(pending) da risolvere", "\(pending) to resolve")
+        return lastSync.isEmpty ? toResolve : "\(lastSync) · \(toResolve)"
     }
 }
 

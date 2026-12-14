@@ -11,9 +11,12 @@ import BeepbarCore
 /// the app is never activated, so they run in CI and leave the desktop alone; it also means the
 /// window is never key, and SwiftUI-drawn buttons (`.plain`, the tab bar) don't react to clicks,
 /// so only AppKit-backed controls are clicked here.
-@MainActor @Suite(.serialized) struct SearchFieldFocusTests {
+// AppKit key-window/focus state is process-wide. A separate serialized suite still overlaps
+// ProbeHostedUI while an async query assertion suspends, letting another window steal focus.
+extension ProbeHostedUI {
+@MainActor struct SearchFieldFocusTests {
     /// Opening the window leaves the window itself first responder, not SwiftUI's key view proxy,
-    /// which hands focus to "Cerca corsi" once the window is key. Guards `initialFirstResponder`;
+    /// which hands focus to «Cerca» once the window is key. Guards `initialFirstResponder`;
     /// what a key window then does with the proxy can't be shown here (see the suite comment).
     @Test func openingTheWindowLeavesTheFocusToTheWindow() throws {
         let page = try OpenPage()
@@ -23,7 +26,7 @@ import BeepbarCore
         #expect(!ConfigurationWindow.isEditingText(firstResponder: page.window.firstResponder))
         #expect(!(page.window.firstResponder is NSTextField))
         #expect(!page.searchIsFocused)
-        #expect(page.searchField.placeholderString == "Cerca corsi")
+        #expect(page.searchField.placeholderAttributedString?.string == tr("Cerca", "Search"))
     }
 
     /// Clicking a course row (not a control on it) takes the cursor out of the field and changes
@@ -31,30 +34,14 @@ import BeepbarCore
     @Test func clickingACourseRowLetsGoOfTheField() throws {
         let page = try OpenPage()
         defer { page.close() }
-        page.clickSearchField()
-        #expect(page.searchIsFocused, "precondition: a click on the field focuses it")
+        page.focusSearchFieldAtCenter()
+        #expect(page.searchIsFocused, "precondition: the field has focus")
         let point = page.rowTextPoint
         let hit = page.hitView(at: point)
         #expect(hit?.enclosingScrollView != nil && !(hit is NSControl), "the point must be on a row in the list, not on a control: \(String(describing: hit))")
         page.click(point)
         #expect(page.eventually { !page.searchIsFocused })
         #expect(page.authentication.enabledCourseIDs == [1])
-    }
-
-    /// A switch is an AppKit control that never takes the focus itself, so clicking it left the
-    /// field focused. Now the field lets go, and the switch (in the Corsi table) still toggles.
-    @Test func clickingASwitchLetsGoOfTheFieldAndStillToggles() throws {
-        let page = try OpenPage()
-        defer { page.close() }
-        page.clickSearchField()
-        #expect(page.searchIsFocused, "precondition: a click on the field focuses it")
-        // The click on the switch's place ends the editing, as any click in the window does.
-        page.click(try page.firstSwitchPoint())
-        #expect(page.eventually { !page.searchIsFocused })
-        // A table cell's switch is not reachable by a synthetic click in an invisible window (the
-        // click lands on the table), so the toggle itself is pressed as the control's own action.
-        try page.pressFirstSwitch()
-        #expect(page.eventually { page.authentication.enabledCourseIDs.isEmpty }, "the switch must still turn course 1 off")
     }
 
     /// The empty part of the header and the page background hold nothing focusable either.
@@ -64,8 +51,8 @@ import BeepbarCore
         for point in [page.headerBlankPoint, page.backgroundPoint] {
             let hit = page.hitView(at: point)
             #expect(hit != nil && hit?.enclosingScrollView == nil && !(hit is NSControl) && !(hit is NSText), "the point must be on the background: \(String(describing: hit))")
-            page.clickSearchField()
-            #expect(page.eventually { page.searchIsFocused }, "precondition: a click on the field focuses it")
+            page.focusSearchFieldAtCenter()
+            #expect(page.eventually { page.searchIsFocused }, "precondition: the field has focus")
             page.click(point)
             #expect(page.eventually { !page.searchIsFocused })
         }
@@ -75,10 +62,10 @@ import BeepbarCore
     /// alone can't tell: a click that ended editing would be delivered to the field right after,
     /// which starts editing again, losing the undo history on every click. So it counts the
     /// field's end-of-editing notifications during the click.
-    @Test func clickingInsideTheFieldKeepsTyping() throws {
+    @Test func theFieldHitTargetPreservesEditing() throws {
         let page = try OpenPage()
         defer { page.close() }
-        page.clickSearchField()
+        page.focusSearchFieldAtCenter()
         page.press("a", keyCode: 0)
         #expect(page.eventually { page.searchField.stringValue == "a" }, "precondition: typing reaches the field")
         let editingEnded = Counter()
@@ -87,7 +74,7 @@ import BeepbarCore
             MainActor.assumeIsolated { editingEnded.value += 1 }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
-        page.clickSearchField()
+        page.focusSearchFieldAtCenter()
         #expect(editingEnded.value == 0)
         #expect(page.searchIsFocused)
         #expect(page.searchField.stringValue == "a")
@@ -97,16 +84,34 @@ import BeepbarCore
     /// press. That is the system field's behavior when the window isn't key, which is how tests
     /// run it (a key window may differ: not verifiable here); the old page field kept the cursor
     /// after the first press.
-    @Test func escapeClearsTheQueryThenLetsGo() throws {
+    @Test func escapeClearsTheQueryThenLetsGo() async throws {
         let page = try OpenPage()
         defer { page.close() }
-        page.clickSearchField()
+        page.focusSearchFieldAtCenter()
         page.press("c", keyCode: 8)
         #expect(page.eventually { page.searchField.stringValue == "c" }, "precondition: typing reaches the field")
+        #expect(await page.queryBecomes("c"), "precondition: the typed text reaches the router's query")
         page.press("\u{1b}", keyCode: 53)
-        #expect(page.eventually { page.searchField.stringValue.isEmpty })
+        #expect(await page.stateBecomes { page.searchField.stringValue.isEmpty })
+        // The query the pages filter by, not only the field's text (Codex review of wave 2, P2):
+        // a cleared field with a stale query would leave the sidebar and tables filtered.
+        #expect(await page.queryBecomes(""), "Esc must clear the router's query, it is \"\(page.router.searchQuery)\"")
         // Pinned as observed: one Esc does both (clears and lets go). A second press is not needed.
-        #expect(page.eventually { !page.searchIsFocused }, "one Esc must release the field")
+        #expect(await page.stateBecomes { !page.searchIsFocused }, "one Esc must release the field")
+    }
+
+    /// ⌘F's window half (`ConfigurationWindowController.focusSearchField`, which the command runs
+    /// after opening the window) puts the cursor in the toolbar's field from anywhere, and typing then
+    /// reaches the router's query (Esc is `escapeClearsTheQueryThenLetsGo`). The shortcut itself is `ShellCommand.search`
+    /// (⌘F, checked in `ShellCommandsTests`); a menu key equivalent can't be sent to a test window.
+    @Test func commandFFocusesTheFieldAndTypingFillsTheQuery() async throws {
+        let page = try OpenPage()
+        defer { page.close() }
+        #expect(!page.searchIsFocused, "precondition: the field starts without the cursor")
+        #expect(ConfigurationWindowController.focusSearchField(in: page.window))
+        #expect(page.eventually { page.searchIsFocused }, "⌘F must give the field the cursor")
+        page.press("c", keyCode: 8)
+        #expect(await page.queryBecomes("c"), "typing after ⌘F fills the router's query")
     }
 
     /// The decision on its own, including the cases the page doesn't reach: with no editing going
@@ -125,6 +130,8 @@ import BeepbarCore
     }
 }
 
+}
+
 @MainActor private final class Counter {
     var value = 0
 }
@@ -134,9 +141,11 @@ import BeepbarCore
     let authentication: WeBeepAuthenticationController
     let window: ConfigurationWindow
     let searchField: NSTextField
+    /// The router the window was built with: its `searchQuery` is what the toolbar field edits.
+    let router = ShellRouter()
     private let root: URL
 
-    init() throws {
+    init(route: ShellPage = .home) throws {
         _ = NSApplication.shared
         root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -146,7 +155,8 @@ import BeepbarCore
         authentication.setCoursesForTesting((1...12).map { index in
             RemoteCourseSummary(id: Int64(index), shortName: "\(index)", displayName: "Corso \(index)", isVisible: true, startDate: nil, endDate: nil)
         })
-        window = ConfigurationWindowController.makeWindow(authentication: authentication, router: ShellRouter())
+        router.go(route)
+        window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
         window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
         var found: NSTextField?
@@ -175,6 +185,17 @@ import BeepbarCore
     /// The view a click at `point` lands on, as `ConfigurationWindow` sees it.
     func hitView(at point: NSPoint) -> NSView? { window.hitView(at: point) }
 
+    /// Waits for the router's query to equal `expected`. The field reports its text through a
+    /// `Task { @MainActor }` hop, which only runs while the test suspends, so this awaits instead
+    /// of spinning the run loop.
+    func queryBecomes(_ expected: String) async -> Bool {
+        for _ in 0..<200 {
+            if router.searchQuery == expected { return true }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return router.searchQuery == expected
+    }
+
     /// Waits for SwiftUI to apply a change instead of trusting a fixed delay on a slow CI machine.
     func eventually(_ condition: () -> Bool) -> Bool {
         Self.settle(until: condition)
@@ -195,9 +216,18 @@ import BeepbarCore
         return NSPoint(x: contentBounds.midX, y: contentBounds.midY)
     }
 
-    /// The empty space between "Corsi" and the search field.
+    /// The empty space between the title and the toolbar's controls. Since wave 2 the sync
+    /// control and the keyboard button sit left of the field (#337), so the first blank point is
+    /// found by scanning left from the field instead of at a fixed offset.
     var headerBlankPoint: NSPoint {
         let field = searchField.convert(searchField.bounds, to: nil)
+        var x = field.minX - 8
+        while x > 0 {
+            let point = NSPoint(x: x, y: field.midY)
+            if let hit = hitView(at: point), hit.enclosingScrollView == nil, !(hit is NSControl), !(hit is NSText),
+               !String(describing: type(of: hit)).contains("Button") { return point }
+            x -= 4
+        }
         return NSPoint(x: field.minX - 60, y: field.midY)
     }
 
@@ -214,25 +244,22 @@ import BeepbarCore
         return NSPoint(x: contentBounds.maxX - 6, y: contentBounds.maxY - 56)
     }
 
-    func firstSwitchPoint() throws -> NSPoint {
-        let content = try #require(window.contentView)
-        let switches = Self.findAll(in: content) { $0 is NSSwitch }
-            .map { $0.convert($0.bounds, to: nil) }
-        // The highest one on screen is the first row's, course 1.
-        let top = try #require(switches.max { $0.midY < $1.midY }, "the course rows must have switches")
-        return NSPoint(x: top.midX, y: top.midY)
+    /// Suspends so main-actor controller callbacks can commit state; spinning RunLoop cannot
+    /// drain those jobs while an async test owns the main actor.
+    func stateBecomes(attempts: Int = 200, _ condition: () -> Bool) async -> Bool {
+        for _ in 0..<attempts {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return condition()
     }
 
-    func pressFirstSwitch() throws {
-        let content = try #require(window.contentView)
-        let first = try #require(Self.findAll(in: content) { $0 is NSSwitch }.first as? NSSwitch, "the course rows must have switches")
-        first.performClick(nil)
-        Self.settle(for: 0.2)
-    }
-
-    func clickSearchField() {
+    func focusSearchFieldAtCenter() {
         let frame = searchField.convert(searchField.bounds, to: nil)
-        click(NSPoint(x: frame.midX, y: frame.midY))
+        let hit = hitView(at: NSPoint(x: frame.midX, y: frame.midY))
+        #expect(hit is NSTextField || hit is NSText)
+        #expect(!ConfigurationWindow.clickEndsTextEditing(firstResponder: window.firstResponder, clickedView: hit))
+        if !searchIsFocused { #expect(ConfigurationWindowController.focusSearchField(in: window)) }
     }
 
     func click(_ point: NSPoint) {

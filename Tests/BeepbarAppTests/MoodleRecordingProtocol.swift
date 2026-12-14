@@ -185,6 +185,11 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
         held.forEach { $0() }
     }
 
+    /// Changes the remote material listing without touching the local sync fixture.
+    static func setFiles(token: String, files: [Int64: [String]]) {
+        accounts.withLock { $0[token]?.files = files }
+    }
+
     static func setCourses(token: String, courses: [(id: Int64, name: String)]) {
         accounts.withLock { $0[token]?.courses = courses }
     }

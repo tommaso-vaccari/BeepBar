@@ -153,6 +153,10 @@ public struct RemoteFileCandidate: Sendable, Equatable, Identifiable {
     public let observedRevision: String
     public var isSupported: Bool
     public var ineligibilityReason: String?
+    /// When the teacher published the file (Moodle's `timecreated`), `nil` when Moodle does not
+    /// say or the date cannot be right (zero, in the future, before 2000). Decides the file's week
+    /// in the «Per settimana» layout (sync rules §3.1); never part of its revision.
+    public var createdAt: Date?
 
     public init(id: String, courseID: Int64, sectionID: Int64, moduleID: Int64, sectionName: String, moduleName: String, moduleType: String = "unknown", isSingleFileResource: Bool = false, filename: String, remoteFilePath: String, canonicalPluginPath: String, downloadURL: URL?, size: Int64, modifiedAt: Date?, observedRevision: String, isSupported: Bool, ineligibilityReason: String? = nil) {
         self.id = id
@@ -172,6 +176,14 @@ public struct RemoteFileCandidate: Sendable, Equatable, Identifiable {
         self.observedRevision = observedRevision
         self.isSupported = isSupported
         self.ineligibilityReason = ineligibilityReason
+        self.createdAt = nil
+    }
+
+    /// Moodle's `timecreated`, kept only when it can be a publication date (§3.1).
+    static func publicationDate(_ seconds: TimeInterval?, now: Date = Date()) -> Date? {
+        guard let seconds, seconds.isFinite, seconds >= 946_684_800 else { return nil } // 2000-01-01
+        let date = Date(timeIntervalSince1970: seconds)
+        return date <= now.addingTimeInterval(86_400) ? date : nil
     }
 }
 
@@ -437,7 +449,7 @@ public final class WeBeepAPIClient: @unchecked Sendable {
                     else { reason = nil }
                     if reason != nil { issueCount += 1 }
                     let revision = validContentHash(content.contenthash) ?? "\(modifiedSeconds):\(filesize)"
-                    return RemoteFileCandidate(
+                    var candidate = RemoteFileCandidate(
                         id: identity, courseID: courseID, sectionID: section.id, moduleID: module.id,
                         sectionName: sectionName, moduleName: name,
                         moduleType: module.modname?.lowercased() ?? "unknown", isSingleFileResource: isSingleFileResource,
@@ -446,6 +458,8 @@ public final class WeBeepAPIClient: @unchecked Sendable {
                         modifiedAt: Date(timeIntervalSince1970: timemodified), observedRevision: revision,
                         isSupported: reason == nil, ineligibilityReason: reason
                     )
+                    candidate.createdAt = RemoteFileCandidate.publicationDate(content.timecreated)
+                    return candidate
                 }
                 return RemoteContentModule(id: module.id, name: name, files: files)
             }
@@ -890,6 +904,7 @@ private struct ContentResponse: Decodable {
     let filesize: Int64?
     let fileurl: String?
     let timemodified: TimeInterval?
+    let timecreated: TimeInterval?
     let contenthash: String?
     let isexternalfile: Bool?
 }

@@ -271,14 +271,3 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, S
         Task { @MainActor in open(destination) }
     }
 }
-
-extension ShellPage {
-    init(_ destination: NotificationDestination) {
-        switch destination {
-        case .conflicts: self = .resolveActivity
-        case .activity: self = .activity
-        case .home: self = .home
-        case .recordings: self = .recordings
-        }
-    }
-}

@@ -12,6 +12,42 @@ struct PagesModelTests {
         return CourseSyncCount(courseID: id, courseFolder: "Course \(id)", added: added, updated: updated, items: items, failedItems: failed, courseFailure: failure, movedItems: moved)
     }
 
+    private func sync(at seconds: TimeInterval, _ courses: [CourseSyncCount]) -> SyncCompletionSummary {
+        SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: seconds), added: courses.reduce(0) { $0 + $1.added }, updated: 0, unchanged: 0,
+                              preservedLocal: 0, conflicts: 0, failures: 0, perCourse: courses)
+    }
+
+    /// #384: file news are read by opening their course or Novità, per sync summary.
+    @Test func openingACourseReadsItsFileBadgeUntilANewSync() {
+        let first = sync(at: 1_000, [count(1, added: 2), count(2, added: 1)])
+        var seen = FileNewsSeen()
+        #expect(ShellLiveState.newCounts(summary: first, seen: seen) == [1: 2, 2: 1])
+        seen.openCourse(1, summary: SyncSummaryIdentity(first))
+        #expect(ShellLiveState.newCounts(summary: first, seen: seen)[1] ?? 0 == 0)
+        #expect(ShellLiveState.newCounts(summary: first, seen: seen)[2] == 1, "other courses keep their badge")
+        let second = sync(at: 2_000, [count(1, added: 3)])
+        #expect(ShellLiveState.newCounts(summary: second, seen: seen)[1] == 3, "a new sync shows the badge again")
+        #expect(ShellLiveState.newCounts(summary: nil, seen: seen).isEmpty)
+        // A sync running has no summary: marks survive it, and the same summary coming back
+        // (cancelled sync) keeps them; another identity (account/site, new sync) never inherits.
+        let before = seen
+        seen.openCourse(2, summary: nil)
+        #expect(seen == before, "no summary, nothing to mark and nothing reset")
+        #expect(ShellLiveState.newCounts(summary: first, seen: seen)[1] ?? 0 == 0, "the same summary coming back keeps its marks")
+        #expect(ShellLiveState.newCounts(summary: second, seen: seen)[1] == 3, "another summary still shows its badge")
+    }
+
+    @Test func openingNewsReadsTheFileCountButNotTheSummaryAfter() {
+        let first = sync(at: 1_000, [count(1, added: 2)])
+        var seen = FileNewsSeen()
+        let before = ShellLiveState.newsCount(summary: first, seen: seen)
+        #expect(before > 0)
+        seen.openNews(summary: SyncSummaryIdentity(first))
+        #expect(ShellLiveState.newsCount(summary: first, seen: seen) == 0)
+        #expect(ShellLiveState.newsCount(summary: sync(at: 2_000, [count(1, added: 1)]), seen: seen) > 0)
+        #expect(!seen.seesNews(for: nil))
+    }
+
     private let failedItem = FailedSyncItem(id: "f", name: "bad.pdf", reason: "x")
     private let movedItem = MovedSyncItem(id: "m", name: "m.pdf", folder: "Sub", outcome: .moved)
     private let keptItem = MovedSyncItem(id: "k", name: "k.pdf", folder: "Sub", outcome: .keptEdited)
@@ -201,10 +237,24 @@ struct PagesModelTests {
     /// Activity keeps the last-sync count, adding pending choices only when there are any.
     @Test func subtitlesCountAndStayEmptyWhenThereIsNothing() {
         #expect(ShellSubtitle.activity(changes: 0, pending: 0) == "")
-        #expect(ShellSubtitle.activity(changes: 1, pending: 0) == "1 modifica nell’ultima sincronizzazione")
-        #expect(ShellSubtitle.activity(changes: 3, pending: 1) == "1 da risolvere · 3 modifiche nell’ultima sincronizzazione")
-        #expect(ShellSubtitle.activity(changes: 1, pending: 3) == "3 da risolvere · 1 modifica nell’ultima sincronizzazione")
+        #expect(ShellSubtitle.activity(changes: 1, pending: 0) == "1 dall’ultima sincronizzazione")
+        #expect(ShellSubtitle.activity(changes: 3, pending: 1) == "3 dall’ultima sincronizzazione · 1 da risolvere")
+        #expect(ShellSubtitle.activity(changes: 1, pending: 3) == "1 dall’ultima sincronizzazione · 3 da risolvere")
         #expect(ShellSubtitle.activity(changes: 0, pending: 2) == "2 da risolvere")
+    }
+
+    /// Home's toolbar subtitle is the mockup's «date · lessons to watch · new files», each count
+    /// only when known and above zero, singular at one. Fails if a part is dropped or reordered,
+    /// if an unknown lesson count reads «0», or if the date loses its weekday.
+    @Test func homeSubtitleSaysTheDateTheLessonsAndTheNewFiles() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let locale = Locale(identifier: "it_IT")
+        let date = Date(timeIntervalSince1970: 1_796_212_800) // Wednesday 2 December 2026, 12:00 UTC
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 27, newFiles: 5, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 27 lezioni da guardare · 5 file nuovi")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 1, newFiles: 1, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 1 lezione da guardare · 1 file nuovo")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: nil, newFiles: 0, locale: locale, calendar: calendar) == "mercoledì 2 dicembre")
+        #expect(ShellSubtitle.home(date: date, lessonsToWatch: 0, newFiles: 2, locale: locale, calendar: calendar) == "mercoledì 2 dicembre · 2 file nuovi")
     }
 
     // MARK: Singular and plural
@@ -300,5 +350,28 @@ struct PagesModelTests {
         let later = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 200), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [count(1, added: 1)])
         #expect(SyncSummaryIdentity(one) == SyncSummaryIdentity(one))
         #expect(SyncSummaryIdentity(one) != SyncSummaryIdentity(later))
+    }
+}
+
+extension PagesModelTests {
+    /// Codex review P1-3 (#337): the Novità row selected in the table becomes the file «Apri»
+    /// (⌘↓) and «Mostra nel Finder» (⌥⌘R) act on: a file row gives its remote id and name, a
+    /// failure row and an unknown or empty selection give nothing. Fails if the menu's selection
+    /// stops following the table, or a row without a file enables the commands.
+    @Test func activitySelectionNamesTheFileForTheMenus() {
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1,
+                                            perCourse: [count(1, added: 1, failed: [failedItem], moved: [movedItem])])
+        let rows = ActivityTableModel.rows(summary: summary, filter: .all, courseNames: [1: "Analisi"])
+        let file = try? #require(rows.first { if case .file = $0.row.content { true } else { false } })
+        let failure = try? #require(rows.first { if case .failed = $0.row.content { true } else { false } })
+        let moved = try? #require(rows.first { if case .moved = $0.row.content { true } else { false } })
+        // Novità rows are `NewsItem`s now: the menu's selection is `NewsItem.file`. The table-selection
+        // cases of the removed ActivityPage (nil id, an id the filter hid) have no counterpart there.
+        func item(_ row: ActivityTableRow?) -> NewsItem? {
+            row.map { NewsItem(id: $0.id, courseID: 1, title: "", subtitle: "", date: Date(), activity: $0) }
+        }
+        #expect(item(file)?.file == ShellSelectedFile(id: "a0", name: "new0.pdf"))
+        #expect(item(moved)?.file == ShellSelectedFile(id: "m", name: "m.pdf"))
+        #expect(item(failure)?.file == nil)
     }
 }

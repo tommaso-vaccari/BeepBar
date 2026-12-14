@@ -690,12 +690,14 @@ extension RecmanBrowsing {
         let entry = Entry(mode: mode)
         self.entry = entry
         trace("entering (\(mode == .background ? "background" : "interactive"))")
+        log.notice("Archive entry started mode=\(mode == .background ? "background" : "interactive", privacy: .public)")
         entry.timers.append(Task { [weak self] in
             do { try await Task.sleep(for: RecmanEntryNavigator.deadline) } catch { return }
             self?.feed(.deadlineElapsed, to: entry)
         })
         let webView = browser()
         webView.stopLoading()
+        apply(entry.navigator.begin(), to: entry)
         startArchiveEntry(webView, PolimiPage.entryURL)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -727,8 +729,23 @@ extension RecmanBrowsing {
     /// dropped here.
     private func feed(_ event: RecmanEntryNavigator.Event, to entry: Entry) {
         guard self.entry === entry else { return }
-        for command in entry.navigator.handle(event) {
+        apply(entry.navigator.handle(event), to: entry)
+    }
+
+    private func apply(_ commands: [RecmanEntryNavigator.Command], to entry: Entry) {
+        for command in commands {
             switch command {
+            case .scheduleStall(let generation, let delay):
+                entry.timers.append(Task { [weak self] in
+                    do { try await Task.sleep(for: delay) } catch { return }
+                    self?.feed(.stallElapsed(generation: generation), to: entry)
+                })
+            case .restartLoad(let attempt):
+                trace("entry load stalled; restarting (attempt \(attempt))")
+                log.notice("Archive entry stalled, restarting attempt=\(attempt, privacy: .public)")
+                guard let webView = self.webView else { break }
+                webView.stopLoading()
+                startArchiveEntry(webView, PolimiPage.entryURL)
             case .schedulePatience(let id, let delay):
                 entry.timers.append(Task { [weak self] in
                     do { try await Task.sleep(for: delay) } catch { return }
@@ -739,6 +756,7 @@ extension RecmanBrowsing {
                 showWindow()
             case .finish(let outcome):
                 trace("entry ended: \(outcome)")
+                log.notice("Archive entry ended outcome=\(String(describing: outcome), privacy: .public)")
                 entry.timers.forEach { $0.cancel() }
                 entry.timers = []
                 self.entry = nil
@@ -1140,6 +1158,8 @@ extension RecmanBrowsing {
             trace("loaded \(Self.redacted(url))")
             return
         }
+        // Before the probe: the page has loaded, so the stall timer must not restart it.
+        feed(.loadArrived(id: id), to: entry)
         let operation = operationID
         Task { [weak self] in
             guard let self else { return }

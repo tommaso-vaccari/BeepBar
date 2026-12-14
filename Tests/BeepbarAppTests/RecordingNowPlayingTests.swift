@@ -141,8 +141,7 @@ struct RecordingNowPlayingTests {
     }
 
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(200))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 
     // MARK: What the record says
@@ -301,7 +300,7 @@ struct RecordingNowPlayingTests {
         #expect(first.artist == "Analisi matematica 1")
         #expect(first.artwork == nil)
         #expect(controller.player?.rate != 0)
-        #expect(controller.window?.title == "Lezione 3 - Integrali")
+        #expect(controller.window?.pageTitle == "Lezione 3 - Integrali")
         #expect(controller.window?.subtitle == "Analisi matematica 1")
         await Self.waitUntil { gate.isWaiting(Self.courseA) }
         #expect(publisher.published.allSatisfy { $0.artwork == nil })
@@ -426,7 +425,7 @@ struct RecordingNowPlayingTests {
         let gate = GatedLoader()
         let controller = makeController(publisher: publisher, loader: gate.loader)
         controller.play(media, title: "Lezione 7", cookies: [], startAt: nil, recordingID: "7", metadata: nil)
-        #expect(controller.window?.title == "Lezione 7")
+        #expect(controller.window?.pageTitle == "Lezione 7")
         #expect(publisher.published.last?.title == "Lezione 7")
         #expect(publisher.published.last?.artist == "")
         let noLoader = makeController(publisher: FakePublisher())

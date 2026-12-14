@@ -957,6 +957,67 @@ struct RecordingsWatchProgressTests {
         controller.turnOff()
     }
 
+    /// The existing session lifecycle publishes the saved expiry and removes it immediately
+    /// on account change, before a stale asynchronous read can restore it (#347).
+    @Test func sessionCountdownClearsOnAccountChange() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        await controller.settleSessionFile()
+        await settle("session expiry published") { controller.sessionExpiration != nil }
+        world.owner = 7
+        controller.webBeepAccountChanged(to: 7)
+        #expect(controller.sessionExpiration == nil)
+        await drainTasks()
+        #expect(controller.sessionExpiration == nil, "old expiry cannot return after the account change")
+        controller.turnOff()
+    }
+
+    /// Undo clicked while the mark's save is suspended waits for publication, then saves the
+    /// reversal. Calling setDone(false) immediately would drop it as pending (#347).
+    @Test func panelUndoWaitsForSuspendedMarkSave() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let gate = FakeRecmanBrowser.Gate()
+        gates.after = gate
+        #expect(controller.setDone(recording("a"), true))
+        await settle("mark save suspended") { gate.isWaiting }
+        let reversal = controller.undoDoneAfterPendingSave(recording("a"))
+        var started = false
+        var accepted: Bool?
+        let undo = Task { @MainActor in
+            started = true
+            accepted = await reversal.value
+        }
+        await settle("Undo started") { started }
+        #expect(accepted == nil, "Undo must wait rather than be rejected")
+        gates.after = nil
+        gate.release()
+        await undo.value
+        await controller.settleWatchProgress()
+        #expect(accepted == true)
+        #expect(!controller.watchProgress.isCompleted(recording("a")))
+        #expect(try storedEntry("a")?.completed == nil)
+        controller.turnOff()
+    }
+
+    /// A suspended Undo belongs to its original identity; resetting during the save must not
+    /// enqueue the reversal against the new progress namespace (#347).
+    @Test func suspendedPanelUndoRejectsIdentityReset() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let gate = FakeRecmanBrowser.Gate()
+        gates.after = gate
+        controller.setDone(recording("a"), true)
+        await settle("mark save suspended") { gate.isWaiting }
+        let undo = controller.undoDoneAfterPendingSave(recording("a"))
+        // Reset before the reversal task even starts: ownership was captured at the click.
+        controller.turnOff()
+        gates.after = nil
+        gate.release()
+        #expect(await undo.value == false)
+        #expect(!controller.watchProgress.isPending(recording("a")))
+    }
+
     // MARK: Review fixes
 
     /// P1-a: a close at 95 % whose save failed, retried after the student ticked and then
@@ -1282,6 +1343,18 @@ struct RecordingsWatchProgressTests {
         RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress).row(for: recording)
     }
 
+    /// #384: a lesson the user adds by hand is never news. Its synthetic row has no Recman course
+    /// key, so no seen snapshot can mark it unseen.
+    @Test func aLessonAddedByHandIsNeverNews() async throws {
+        defer { cleanUp() }
+        let controller = await listedController(["a", "b"])
+        let before = controller.newCount(for: course)
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        #expect(!controller.isNew(lesson.recording))
+        #expect(controller.newCount(for: course) == before)
+        controller.turnOff()
+    }
+
     /// "Mark all" covers the whole course (#289): the archive's rows and the lessons added by link
     /// and assigned to it, in both directions; the saved summary (menu bar, notifications) keeps
     /// counting the archive only. Guards against a linked lesson left unticked by the course button.
@@ -1487,6 +1560,46 @@ struct RecordingsWatchProgressTests {
         let recording = try #require(controller.listing(for: course)?.recordings?.first)
         controller.toggleWatchlist(recording, courseName: "Synthetic")
         #expect(controller.watchlistCount() == 2)
+    }
+
+    /// Being on the Watchlist is the bookmark, not the progress: a bookmarked lesson that is done still counts
+    /// beside «Watchlist» (the page lists it too), and bookmarking an already-done lesson adds one. Guards the
+    /// 6 Dec 2026 bug where the count (and the page) skipped done lessons, so a Watchlist of watched lessons read 0.
+    @Test func theWatchlistCountIncludesDoneLessons() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "Synthetic")
+        #expect(controller.setDone(recording("a"), true))
+        await controller.settleWatchProgress()
+        #expect(controller.watchProgress.isCompleted(recording("a")))
+        #expect(controller.watchlistCount() == 1, "a done bookmark is still on the Watchlist")
+        #expect(controller.setDone(recording("b"), true))
+        await controller.settleWatchProgress()
+        controller.toggleWatchlist(recording("b"), courseName: "Synthetic")
+        #expect(controller.watchlistCount() == 2, "bookmarking a watched lesson adds it")
+        controller.turnOff()
+    }
+
+    /// A tick on the Watchlist page takes the lesson off by removing its bookmark (`setWatchlisted(_, false)`), which
+    /// survives a relaunch; its Undo puts back the very bookmark saved before (course name, «unavailable»). Both are
+    /// idempotent. Fails if the removal is not persisted, the Undo re-creates a different bookmark, or a repeat toggles.
+    @Test func takingOffAndPuttingBackIsExactAndPersisted() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "Synthetic")
+        var saved = try #require(controller.study.bookmarks.first)
+        saved.unavailable = true
+        #expect(controller.setWatchlisted(saved, false) && controller.setWatchlisted(saved, false))
+        #expect(controller.study.bookmarks.isEmpty && controller.watchlistCount() == 0)
+        let relaunched = makeController()
+        relaunched.pageAppeared()
+        #expect(relaunched.study.bookmarks.isEmpty, "the removal is saved")
+        #expect(controller.setWatchlisted(saved, true) && controller.setWatchlisted(saved, true))
+        #expect(controller.study.bookmarks == [saved], "the same bookmark, once")
+        let again = makeController()
+        again.pageAppeared()
+        #expect(again.study.bookmarks == [saved])
+        controller.turnOff()
     }
 
     /// A lesson added by its link gets the bar and the checkbox an archive lecture has: known

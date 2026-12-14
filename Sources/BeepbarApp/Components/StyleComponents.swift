@@ -1,0 +1,1113 @@
+import BeepbarCore
+import SwiftUI
+
+// Building blocks of the new visual system (issue #336), each matching a class of
+// docs/new-ui/design/app.css in size, radius and colour. They are fed plain values: none of them
+// reads a controller, so a page adopts them by mapping its own model onto these structs, and the
+// gallery (`StyleGallery`) can show them with the prototype's sample data.
+//
+// Colour rules (spec section 2): the course hue is identity (tile, bars, play); status is a dot
+// plus a word; blue means new; graphite means action and selection.
+
+extension View {
+    /// Sets the hairline-ring background used by cards, fields and floating pieces.
+    func hairlineRing(cornerRadius: CGFloat) -> some View {
+        overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: BeepbarStyle.hairline))
+    }
+}
+
+// MARK: Status
+
+/// The status dot, `.dot` / `.sw::before`: 6 pt.
+struct StatusDot: View {
+    let token: ColorToken
+    var body: some View {
+        Circle().fill(token.color).frame(width: ComponentMetrics.dot.width, height: ComponentMetrics.dot.height)
+            // `.dot, .sw::before { transition: background-color .3s }`: a status changing colour fades.
+            .motionAnimation(.easeOut(duration: 0.3), value: token)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A status as a dot plus its word (`.sw`): the word is what carries the meaning, so colour is
+/// never the only signal.
+struct StatusIndicator: View {
+    let status: ProgressStatus
+
+    var body: some View {
+        HStack(spacing: 5) {
+            StatusDot(token: status.dot)
+            Text(status.word)
+                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .semibold))
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                .lineLimit(1)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: Progress
+
+/// One bar per lesson (`.hist` / `.hb`): the height is how much of the lesson was watched, a
+/// half-height bar means started, and a blue outline means new. Colour is the course hue.
+struct ProgressHistogram: View {
+    let lessons: [LessonProgress]
+    let hueIndex: Int
+    var height: CGFloat = ComponentMetrics.histogram.height
+    var barSpacing: CGFloat = ComponentMetrics.histogram.gap
+    var barRadius: CGFloat = ComponentMetrics.histogramBar.radius
+    /// `bb-wipe` (`.pcard .hist`): when set, the bars are revealed from the left after this many
+    /// seconds the first time they appear. nil draws them at once.
+    var entranceDelay: Double? = nil
+    @Environment(\.colorScheme) private var scheme
+
+    /// The most bars one histogram draws. The mockup's `.hist` has `flex: 1` bars and no limit
+    /// (its boards show 20), but a real course has 45-80 lessons: at 2 pt of gap the bars of a
+    /// grid card would shrink to hairlines, so past this many lessons neighbouring ones share a
+    /// bar (`barLessons`). One rule for every histogram: Home, the panel and the gallery.
+    static let maxBars = 30
+
+    /// What the histogram draws for `lessons`: all of them up to `maxBars`; beyond that,
+    /// consecutive lessons are merged into `maxBars` buckets keeping their order. A bucket's
+    /// height is the mean of its lessons' bar fill (so the overall shape and the share watched
+    /// survive) and it is outlined blue when any lesson in it is new, so a new lesson is never
+    /// hidden by the merge. Pure and cheap: O(lessons), run once per body.
+    nonisolated static func barLessons(_ lessons: [LessonProgress]) -> [LessonProgress] {
+        guard lessons.count > maxBars else { return lessons }
+        return (0..<maxBars).map { bucket in
+            let slice = lessons[(bucket * lessons.count / maxBars)..<((bucket + 1) * lessons.count / maxBars)]
+            let mean = slice.reduce(0.0) { $0 + $1.barFill } / Double(slice.count)
+            return LessonProgress(watched: mean, isNew: slice.contains { $0.isNew && !$0.isDone })
+        }
+    }
+
+    var body: some View {
+        let fill = CoursePalette.hues[hueIndex].solid(for: scheme).color
+        HStack(alignment: .bottom, spacing: barSpacing) {
+            ForEach(Array(Self.barLessons(lessons).enumerated()), id: \.offset) { _, lesson in
+                RoundedRectangle(cornerRadius: barRadius, style: .continuous)
+                    .fill(BeepbarStyle.Tokens.fill2.color)
+                    // `.hb{flex:1}`: a bar is as wide as the row leaves it, never as wide as it
+                    // would like to be. A shape's ideal width is 10 pt, and an HStack of many bars
+                    // reported the sum to the panel's grid, which grew its columns past the panel.
+                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
+                    .overlay(alignment: .bottom) {
+                        GeometryReader { proxy in
+                            RoundedRectangle(cornerRadius: barRadius, style: .continuous)
+                                .fill(fill)
+                                .frame(height: proxy.size.height * lesson.barFill)
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                                // `.hb span { transition: height .45s var(--ease) }`
+                                .motionAnimation(BeepbarStyle.Motion.progress, value: lesson.barFill)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
+                    .overlay {
+                        if lesson.isNew {
+                            RoundedRectangle(cornerRadius: barRadius, style: .continuous).strokeBorder(BeepbarStyle.Tokens.new.color, lineWidth: 1.5)
+                        }
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .wipeEntrance(delay: entranceDelay)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tr("\(lessons.filter(\.isDone).count) di \(lessons.count) lezioni viste", "\(lessons.filter(\.isDone).count) of \(lessons.count) lessons watched"))
+    }
+}
+
+/// A filled sector, starting at 12 o'clock.
+struct PieSlice: Shape {
+    var fraction: Double
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard fraction > 0 else { return path }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        path.move(to: center)
+        path.addArc(center: center, radius: min(rect.width, rect.height) / 2, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * min(1, fraction)), clockwise: false)
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// How much of the course was watched, as a pie (`.pie`): calmer than the histogram, it says how
+/// many lessons were seen, not which are missing or new.
+struct ProgressPie: View {
+    let fraction: Double
+    let hueIndex: Int
+    var size: CGFloat = ComponentMetrics.pie.width
+    /// `bb-pie` (`.pcard .pie`): when set, the slice grows from empty over .7 s after this many seconds.
+    var entranceDelay: Double? = nil
+    @State private var filled = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            Circle().fill(BeepbarStyle.Tokens.fill2.color)
+            PieSlice(fraction: entranceDelay == nil || filled ? fraction : 0).fill(CoursePalette.hues[hueIndex].solid(for: scheme).color)
+        }
+        .onAppear {
+            guard let entranceDelay, !filled else { return }
+            if reduceMotion { filled = true } else { withAnimation(BeepbarStyle.Motion.ease(0.7, delay: entranceDelay)) { filled = true } }
+        }
+        .frame(width: size, height: size * ComponentMetrics.pie.height / ComponentMetrics.pie.width)
+        .overlay(Circle().strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: BeepbarStyle.hairline))
+        // `transition: --p .45s var(--ease)`
+        .motionAnimation(BeepbarStyle.Motion.progress, value: fraction)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tr("\(Int((fraction * 100).rounded()))% visto", "\(Int((fraction * 100).rounded()))% watched"))
+    }
+}
+
+/// The thin progress bar inside a lesson row (`.prog`): 44 x 4.
+struct LessonProgressBar: View {
+    let fraction: Double
+    let hueIndex: Int
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: ComponentMetrics.progress.radius)
+            .fill(BeepbarStyle.Tokens.fill2.color)
+            .frame(width: ComponentMetrics.progress.width, height: ComponentMetrics.progress.height)
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: ComponentMetrics.progress.radius).fill(CoursePalette.hues[hueIndex].solid(for: scheme).color)
+                    .frame(width: ComponentMetrics.progress.width * min(1, max(0, fraction)), height: ComponentMetrics.progress.height)
+            }
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: Course tile
+
+/// The square at the head of a course tile.
+/// - With `image` (the course's own picture, `.ci` in the mockup) the picture fills the square,
+///   clipped to the same rounded shape.
+/// - Without it (`nil`, the default) the tile shows the course colour with the abbreviation. This is
+///   the documented fallback, used while no picture is available or when loading one failed.
+///
+/// The abbreviation is drawn whole or not at all (`fallbackLabelSize`), never cut to «N…»: a
+/// 18 pt tile once showed NAML that way in the sidebar (wave 1 fix, issue #337). It takes the
+/// type of the abbreviation chip (`.cab`: bold, tracking .02 em) at 10.5 pt, or smaller down to
+/// `minimumLabelSize` to fit; a tile too small for the whole abbreviation shows its colour alone,
+/// as the mockup's 20 pt sidebar tile (`.th`) carries no text beside the name.
+struct CourseTileIcon: View {
+    /// The `.cab` type size, the largest the label takes.
+    nonisolated static let labelSize: CGFloat = BeepbarStyle.TypeSize.badge
+    /// Below this the label is no longer legible, so the tile draws none. 7 pt, not 7.5: at 7.5
+    /// a five-letter abbreviation (NMPDE) did not fit the menu bar panel's 34 pt tile, which then
+    /// showed its colour alone (#347).
+    nonisolated static let minimumLabelSize: CGFloat = 7
+    /// Room kept on each side of the label inside the tile.
+    nonisolated static let labelInset: CGFloat = 3
+
+    /// The point size at which `abbreviation` fits whole in a `size` pt tile, or `nil` when it
+    /// would have to go below `minimumLabelSize` (the tile then shows only its colour).
+    /// `width(text, pointSize)` measures the label; AppKit's measurement in the app.
+    nonisolated static func fallbackLabelSize(_ abbreviation: String, size: CGFloat,
+                                              width: (String, CGFloat) -> CGFloat = measuredWidth) -> CGFloat? {
+        guard !abbreviation.isEmpty else { return nil }
+        let room = size - 2 * labelInset
+        let natural = width(abbreviation, labelSize)
+        guard natural > 0 else { return nil }
+        let fitted = natural <= room ? labelSize : (labelSize * room / natural * 2).rounded(.down) / 2
+        return fitted >= minimumLabelSize ? fitted : nil
+    }
+
+    /// The label's width in its font (bold system, tracking .02 em), rounded up.
+    nonisolated static func measuredWidth(_ text: String, _ pointSize: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: pointSize, weight: .bold)
+        let attributed = NSAttributedString(string: text, attributes: [.font: font, .kern: pointSize * 0.02])
+        return ceil(attributed.size().width)
+    }
+
+    let abbreviation: String
+    let hueIndex: Int
+    /// The course picture, or `nil` for the colour + abbreviation fallback.
+    var image: Image? = nil
+    var courseID: Int64? = nil
+    @Environment(\.courseArtworkCache) private var artwork
+    var size: CGFloat = 40
+    var cornerRadius: CGFloat = BeepbarStyle.Radius.tile
+    /// The grid card's `.nbg` count on the icon's corner; the list tile shows its count beside the name.
+    var cornerCount = 0
+    /// `false` where the abbreviation is already written beside the tile (the sidebar row), so
+    /// every row's tile looks alike instead of only the short abbreviations fitting.
+    var showsLabel = true
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let hue = CoursePalette.hues[hueIndex]
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(hue.solid(for: scheme).color)
+            .frame(width: size, height: size)
+            .overlay {
+                if let image {
+                    image.resizable().scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipShape(shape)
+                } else if showsLabel, let labelSize = Self.fallbackLabelSize(abbreviation, size: size) {
+                    // `fixedSize` so the text is never cut: `fallbackLabelSize` chose a size at
+                    // which it fits whole.
+                    Text(abbreviation)
+                        .font(BeepbarStyle.font(labelSize, .bold))
+                        .tracking(labelSize * 0.02)
+                        .foregroundStyle(hue.onSolid(for: scheme).color)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .overlay {
+                if let artwork, let courseID {
+                    CourseArtwork(cache: artwork, slot: artwork.slot(for: courseID)).clipShape(shape)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if cornerCount > 0 { CornerCountBadge(count: cornerCount).offset(x: 5, y: -5) }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The count on a grid card's icon (`.nbg`): 16 pt, blue, ringed in the surface colour.
+struct CornerCountBadge: View {
+    let count: Int
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Text("\(count)")
+            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.micro, .bold))
+            .foregroundStyle(scheme == .dark ? RGBA(hex: 0x06162B).color : .white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(BeepbarStyle.Tokens.new.color, in: Capsule())
+            .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.surface2.color, lineWidth: 1.5).padding(-1.5))
+            // `.nbg { animation: bb-pop .4s var(--spring) both; animation-delay: .2 s + stagger }`
+            .popInMotion(delay: 0.2)
+    }
+}
+
+/// A small count (`.bdg`): blue for new items, amber for things that need attention.
+struct CountBadge: View {
+    enum Style { case new, warning }
+    let count: Int
+    var style: Style = .new
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let background = (style == .new ? BeepbarStyle.Tokens.new : BeepbarStyle.Tokens.warn).color
+        // `.bdg.w` is dark brown on amber, `.bdg.n` white on blue (near-black on the lighter dark blue).
+        let ink: Color = style == .new ? (scheme == .dark ? ShellMetrics.badgeNewInkDark.color : .white) : ShellMetrics.badgeWarningInk.color
+        Text("\(count)")
+            .font(BeepbarStyle.font(ShellMetrics.badgeTextSize, .semibold))
+            .monospacedDigit()
+            .foregroundStyle(ink)
+            .padding(.horizontal, ShellMetrics.badgePadding)
+            .frame(minWidth: ShellMetrics.badgeSize, minHeight: ShellMetrics.badgeSize)
+            .background(background, in: Capsule())
+    }
+}
+
+/// Everything a course tile shows, as plain values.
+struct CourseTileModel: Identifiable, Equatable {
+    let id: Int64
+    var abbreviation: String
+    var name: String
+    /// The line under the name ("12 da guardare · ~4 h").
+    var meta: String
+    var hueIndex: Int
+    var newCount = 0
+    var lessons: [LessonProgress]
+}
+
+/// A course on the Home page, in two pieces with their own styling (app.css):
+/// - list (`.cc`): 64 pt row, 14 pt radius, `surface` fill (`surface-2` on hover), 40 pt icon with a
+///   10 pt radius, the new-count badge beside the name;
+/// - grid (`.pcard`): 16 pt radius, `fill` (`fill-2` on hover), 12 pt padding, 34 pt icon with a 9 pt
+///   radius, the count on the icon's corner, a chevron, then the progress row.
+/// A wash of the course hue sits over the fill; the status is a dot and a word.
+struct CourseTile: View {
+    enum Variant { case list, grid }
+    enum Progress { case histogram, pie }
+
+    let model: CourseTileModel
+    var variant: Variant = .list
+    var progress: Progress = .histogram
+    /// The course's own picture, shown in the icon square of both variants. `nil` (the default) keeps
+    /// the course colour with the abbreviation, the documented fallback. Kept out of the model so
+    /// `CourseTileModel` stays plain, `Equatable` data.
+    var image: Image? = nil
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    /// The sizes that differ between the two pieces (`.cc` vs `.pcard`), kept pure so a test can
+    /// pin them to app.css: the grid card is not the list row at another width.
+    nonisolated static func metrics(for variant: Variant) -> (radius: CGFloat, icon: CGFloat, iconRadius: CGFloat) {
+        switch variant {
+        case .list: (BeepbarStyle.Radius.course, 40, 10)
+        case .grid: (ComponentMetrics.card.radius, 34, 9)
+        }
+    }
+
+    /// The list row sits on `surface` (`surface-2` on hover), the grid card on `fill` (`fill-2`).
+    nonisolated static func backgroundToken(for variant: Variant, hovering: Bool) -> ColorToken {
+        switch variant {
+        case .list: hovering ? BeepbarStyle.Tokens.surface2 : BeepbarStyle.Tokens.surface
+        case .grid: hovering ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill
+        }
+    }
+
+    var body: some View {
+        let hue = CoursePalette.hues[model.hueIndex]
+        let wash = hue.tileWash(for: scheme)
+        let status = model.lessons.status
+        let radius = Self.metrics(for: variant).radius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let base = Self.backgroundToken(for: variant, hovering: hovering)
+        Group {
+            switch variant {
+            case .list:
+                HStack(spacing: BeepbarStyle.space(3)) {
+                    CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, image: image)
+                    titleBlock(status: status)
+                    Spacer(minLength: 0)
+                    if model.newCount > 0 { CountBadge(count: model.newCount, style: .new).padding(.top, 12).frame(maxHeight: .infinity, alignment: .top) }
+                }
+                .padding(.horizontal, BeepbarStyle.space(3))
+                .frame(height: 64)
+            case .grid:
+                VStack(alignment: .leading, spacing: ComponentMetrics.card.gap) {
+                    HStack(spacing: 10) {
+                        CourseTileIcon(abbreviation: model.abbreviation, hueIndex: model.hueIndex, image: image, size: Self.metrics(for: .grid).icon, cornerRadius: Self.metrics(for: .grid).iconRadius, cornerCount: model.newCount)
+                        titleBlock(status: status, showsStatus: false, spacing: 1)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+                    }
+                    .frame(height: 34)
+                    HStack(spacing: 10) {
+                        switch progress {
+                        case .histogram: ProgressHistogram(lessons: model.lessons, hueIndex: model.hueIndex)
+                        case .pie:
+                            ProgressPie(fraction: model.lessons.watchedFraction, hueIndex: model.hueIndex)
+                            Text("\(model.lessons.filter(\.isDone).count)/\(model.lessons.count)")
+                                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).monospacedDigit()
+                                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                            Spacer(minLength: 0)
+                        }
+                        StatusIndicator(status: status)
+                    }
+                }
+                .padding(ComponentMetrics.card.padding)
+            }
+        }
+        .background {
+            shape.fill(base.color)
+            shape.fill(LinearGradient(colors: [wash.0.color, wash.1.color], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .hairlineRing(cornerRadius: radius)
+        .contentShape(shape)
+        .onHover { hovering = $0 }
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func titleBlock(status: ProgressStatus, showsStatus: Bool = true, spacing: CGFloat = 2) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            Text(model.name)
+                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold))
+                .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                .lineLimit(1)
+            HStack(spacing: 8) {
+                Text(model.meta)
+                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .lineLimit(1)
+                if showsStatus { StatusIndicator(status: status) }
+            }
+        }
+    }
+}
+
+// MARK: Rows
+
+/// A small round icon button inside a row or toolbar (`.icb`): 28 pt, quiet until hovered.
+struct IconButton: View {
+    let systemImage: String
+    let label: String
+    var isOn = false
+    var role: Role = .normal
+    /// The new glyph appears with `swap` (.26 s spring from scale .5, blurred) when `systemImage`
+    /// changes: the player's play/pause button.
+    var swapsSymbol = false
+    /// Degrees the glyph turns while pressed (`.vctl .icb[aria-label^="Indietro di 10"]:active .ic`).
+    var pressRotation: Double = 0
+    let action: () -> Void
+    enum Role { case normal, destructive }
+    @Environment(\.componentVideoControls) private var video
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                .id(swapsSymbol ? systemImage : "")
+                .transition(swapsSymbol ? .asymmetric(insertion: .modifier(active: SwapPose(active: true), identity: SwapPose(active: false)), removal: .identity) : .identity)
+                .motionAnimation(swapsSymbol ? OverlayCurve.spring(0.26) : nil, value: systemImage)
+                .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
+                .foregroundStyle(foreground)
+                .background(background, in: Circle())
+        }
+        .buttonStyle(IconPressStyle(scale: ComponentInteraction.iconScale, rotation: pressRotation))
+        .componentFocus(ComponentMetrics.icon.radius)
+        .onHover { hovering = $0 }
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private var foreground: Color {
+        if video { return ComponentTokens.white.color }
+        if role == .destructive, hovering { return BeepbarStyle.Tokens.badInk.color }
+        return (hovering || isOn ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color
+    }
+
+    private var background: Color {
+        guard hovering else { return .clear }
+        if video { return ComponentTokens.videoIconHover.color }
+        return (role == .destructive ? BeepbarStyle.Tokens.badBackground : BeepbarStyle.Tokens.fill2).color
+    }
+}
+
+/// `swap`: opacity 0, scale .5 and a 2 pt blur at the start.
+private struct SwapPose: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        content.opacity(active ? 0 : 1).scaleEffect(active ? 0.5 : 1).blur(radius: active ? 2 : 0)
+    }
+}
+
+/// Press feedback of `IconButton`: the shared scale (see `ComponentPressStyle`) plus an optional
+/// turn of the glyph, quick on press (.08 s) and sprung back on release (.32 s).
+private struct IconPressStyle: ButtonStyle {
+    var scale: CGFloat
+    var rotation: Double
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && enabled && !reduceMotion
+        configuration.label
+            .rotationEffect(.degrees(pressed ? rotation : 0))
+            .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale))
+            .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release), value: configuration.isPressed)
+    }
+}
+
+/// The handoff's `.chk`: 20 pt Reminders-style circle inside a 24 pt target.
+///
+/// The resting look (off, hover, on, on+hover, in any row state) is a pure function of `isDone` and
+/// `hovering`, drawn by implicit animations that always converge on the target: it cannot be left
+/// half-drawn (a white tick on no green fill, owner bug of 6 Dec). Only the one-shot extras of a
+/// false->true change (`chk-pop` scale, `chk-ring` ripple) run in a keyframe animator, and their
+/// resting values draw nothing, so a stalled animator is invisible. The cascade delay staggers a
+/// multi-select. No task or timer runs while idle.
+struct DoneCheckbox: View {
+    let isDone: Bool
+    let label: String
+    let toggle: () -> Void
+    var cascade = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+    @State private var pulse = 0
+
+    /// `chk-pop`'s scale and `chk-ring`'s progress; at rest 1 and 1 (ring invisible).
+    private struct Phase {
+        var scale = 1.0
+        var ring = 1.0
+    }
+
+    var body: some View {
+        let calm = reduceMotion
+        let hovered = hovering
+        let delay = Double(min(cascade, 5)) * 0.045
+        // `.chk i::before` scale .3 -> 1 (`chk-fill`, spring .3 s) and `.ic path` draw (`chk-stroke`,
+        // .24 s from 110 ms) on; `ease-in` .16 s back off.
+        let fillAnimation: Animation? = calm ? nil : (isDone ? .spring(duration: 0.3, bounce: 0.2).delay(delay) : .timingCurve(0.4, 0, 1, 1, duration: 0.16))
+        let strokeAnimation: Animation? = calm ? nil : (isDone ? .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.24).delay(delay + 0.11) : .timingCurve(0.4, 0, 1, 1, duration: 0.14))
+        Button(action: toggle) {
+            Color.clear.frame(width: 20, height: 20)
+                .overlay {
+                    Circle().strokeBorder((hovered ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.tertiary).color, lineWidth: 1.25)
+                        .opacity(isDone ? 0 : 1)
+                    Circle().stroke(BeepbarStyle.Tokens.ok.color.opacity(hovered && !isDone ? 0.1 : 0), lineWidth: 3)
+                        .padding(-1.5)
+                    Circle()
+                        .fill(LinearGradient(stops: [
+                            .init(color: BeepbarStyle.Tokens.ok.color.opacity(0.8), location: 0),
+                            .init(color: BeepbarStyle.Tokens.ok.color, location: 0.7)
+                        ], startPoint: .top, endPoint: .bottom))
+                        .overlay(Circle().strokeBorder(.black.opacity(0.1), lineWidth: 0.5))
+                        .overlay {
+                            Circle().strokeBorder(.white.opacity(0.45), lineWidth: 0.5)
+                                .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
+                        }
+                        .shadow(color: BeepbarStyle.Tokens.ok.color.opacity(0.55), radius: 0.75, y: 0.5)
+                        .scaleEffect(isDone ? 1 : 0.3)
+                        .opacity(isDone ? 1 : 0)
+                        .animation(fillAnimation, value: isDone)
+                    CheckmarkShape().trim(from: 0, to: isDone ? 1 : 0)
+                        .stroke(ComponentTokens.checkInk.color, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                        .frame(width: 12, height: 12)
+                        .animation(strokeAnimation, value: isDone)
+                }
+                .keyframeAnimator(initialValue: Phase(), trigger: pulse) { view, phase in
+                    view.scaleEffect(calm ? 1 : phase.scale)
+                        .overlay {
+                            Circle().stroke(BeepbarStyle.Tokens.ok.color, lineWidth: 1.5 - phase.ring)
+                                .scaleEffect(1 + phase.ring * 0.75)
+                                .opacity(calm ? 0 : 0.55 * (1 - phase.ring))
+                        }
+                } keyframes: { _ in
+                    KeyframeTrack(\.scale) {
+                        LinearKeyframe(1, duration: delay)
+                        CubicKeyframe(0.88, duration: 0.059)
+                        CubicKeyframe(1.1, duration: 0.172)
+                        CubicKeyframe(1, duration: 0.189)
+                    }
+                    KeyframeTrack(\.ring) {
+                        LinearKeyframe(0, duration: 0)
+                        LinearKeyframe(0, duration: delay + 0.06)
+                        CubicKeyframe(1, duration: 0.4)
+                    }
+                }
+                .frame(width: 24, height: 24).contentShape(Circle())
+        }
+        .buttonStyle(ComponentPressStyle(scale: 0.86))
+        .componentFocus(12)
+        .onHover { hovering = $0 }
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .onChange(of: isDone) { _, done in if done && !reduceMotion { pulse += 1 } }
+        .accessibilityLabel(label)
+        .accessibilityValue(isDone ? tr("Fatta", "Done") : tr("Da fare", "To do"))
+        .accessibilityAddTraits(.isToggle)
+    }
+}
+
+/// The course abbreviation chip on a lesson row (`.cab`): course colour at low opacity.
+struct CourseAbbreviationBadge: View {
+    let text: String
+    let hueIndex: Int
+    var accessibilityName: String? = nil
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let hue = CoursePalette.hues[hueIndex]
+        Text(text)
+            .font(BeepbarStyle.font(ComponentMetrics.badge.font, .bold))
+            .tracking(ComponentMetrics.badge.font * 0.02)
+            .foregroundStyle(hue.badgeInk(for: scheme).color)
+            // Whole, never «N…» in a narrow column: the chip grows past its 50 pt minimum
+            // instead (`.cab` has no truncation; wave 1 fix, #337).
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, ComponentMetrics.badge.horizontal)
+            .frame(minWidth: ComponentMetrics.badge.width, minHeight: ComponentMetrics.badge.height)
+            .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: ComponentMetrics.badge.radius, style: .continuous))
+            .accessibilityLabel(accessibilityName ?? text)
+            .accessibilityHidden(accessibilityName == nil)
+    }
+}
+
+/// What a lesson row shows (`.row`).
+struct LessonRowModel: Identifiable, Equatable {
+    let id: String
+    var title: String
+    /// The line under the title (date, kind).
+    var subtitle: String
+    var courseAbbreviation: String
+    var hueIndex: Int
+    var isDone = false
+    var isNew = false
+    /// 0...1 for a lesson started and not finished; nil draws no bar.
+    var progress: Double?
+    /// The right-hand text (duration).
+    var meta: String
+    /// The checkbox keeps its place but is hidden while the lesson's saved state is unknown, and
+    /// disabled while a save of it is in flight (as the Recordings table's).
+    var checkboxVisible = true
+    var checkboxEnabled = true
+    var courseAccessibilityName: String? = nil
+}
+
+extension LessonRowModel {
+    /// A retained snapshot keeps its title and place while showing the confirmed checked state.
+    /// Progress and «Nuova» cease to apply as soon as the existing owner commits completion.
+    func completionVisual(_ completing: Bool) -> Self {
+        guard completing else { return self }
+        var result = self
+        result.isDone = true
+        result.progress = nil
+        let prefix = tr("Nuova · ", "New · ")
+        if result.subtitle.hasPrefix(prefix) { result.subtitle.removeFirst(prefix.count) }
+        return result
+    }
+}
+
+/// A lesson as a 40 pt row: done checkbox, course chip, title and subtitle, optional progress bar,
+/// duration, and play / watchlist actions that appear on hover, focus or selection. Structure only:
+/// the caller supplies the actions.
+struct LessonRow: View {
+    let model: LessonRowModel
+    var isSelected = false
+    var isInWatchlist = false
+    var isCompleting = false
+    var completionOrder = 0
+    var playInRow = false
+    var playEnabled = true
+    var play: () -> Void = {}
+    var toggleDone: () -> Void = {}
+    var toggleWatchlist: () -> Void = {}
+    @State private var hovering = false
+    /// Which control of the row has keyboard focus: the row's actions show then, as `.row:focus-within`.
+    @FocusState private var focused: Control?
+    enum Control: Hashable { case done, play, watchlist }
+    /// Width of the course chip's slot: the 50 pt chip plus room for a six-letter abbreviation.
+    private static let badgeSlot: CGFloat = 60
+
+    /// Whether the hover actions are visible. Pure so it is tested: they show on hover, when the
+    /// row is selected, and whenever any control in the row has keyboard focus. They are never
+    /// removed from the view tree, only hidden, so Tab and VoiceOver still reach them.
+    nonisolated static func actionsVisible(hovering: Bool, selected: Bool, focusWithin: Bool) -> Bool {
+        hovering || selected || focusWithin
+    }
+
+    var body: some View {
+        let showsActions = Self.actionsVisible(hovering: hovering, selected: isSelected, focusWithin: focused != nil)
+        HStack(spacing: ComponentMetrics.row.gap) {
+            DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone, cascade: completionOrder)
+                .focused($focused, equals: .done)
+                .disabled(!model.checkboxEnabled)
+                .opacity(model.checkboxVisible ? 1 : 0)
+                .accessibilityHidden(!model.checkboxVisible)
+            // A fixed slot (the widest usual chip), so titles start at the same x in every row even
+            // when a long abbreviation such as «NMPDE» grows its chip past the 50 pt minimum (#335 bug 21).
+            CourseAbbreviationBadge(text: model.courseAbbreviation, hueIndex: model.hueIndex, accessibilityName: model.courseAccessibilityName)
+                .frame(minWidth: Self.badgeSlot, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.title)
+                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew && !model.isDone ? .bold : .medium))
+                    .foregroundStyle((model.isDone ? BeepbarStyle.Tokens.secondary : BeepbarStyle.Tokens.label).color)
+                    .motionAnimation(BeepbarStyle.Motion.ease, value: model.isDone)  // `.row .ttl2 b { transition: color .25s }`
+                    .lineLimit(1)
+                    .modifier(LessonStrikeModifier(completing: isCompleting, order: completionOrder))
+                Text(model.subtitle)
+                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .lineLimit(1)
+                    .opacity(isCompleting ? 0.55 : 1)
+                    .motionAnimation(BeepbarStyle.Motion.ease(0.3).delay(0.15 + Double(completionOrder) * 0.07), value: isCompleting)
+            }
+            Spacer(minLength: 0)
+            // While the overlaid actions are shown they cover the right edge: the length and the bar
+            // step aside instead of showing through the translucent row fill (#335 bug 20).
+            Group {
+                if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex) }
+                Text(model.meta)
+                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .lineLimit(1)
+            }.opacity(showsActions && !playInRow ? 0 : 1)
+            if playInRow {
+                HStack(spacing: 2) {
+                    playButton
+                    watchlistButton
+                        .opacity(showsActions ? 1 : 0)
+                        .allowsHitTesting(showsActions)
+                }
+            }
+        }
+        .padding(.horizontal, ComponentMetrics.row.horizontal)
+        .frame(height: ComponentMetrics.row.height)
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
+        .overlay(alignment: .trailing) {
+            if !playInRow {
+                HStack(spacing: 2) {
+                    playButton
+                    watchlistButton
+                }
+                .padding(.leading, 20)
+                .padding(.trailing, 6)
+                .background(LinearGradient(colors: [.clear, rowBackground], startPoint: .leading, endPoint: UnitPoint(x: 0.4, y: 0.5)))
+                .opacity(showsActions ? 1 : 0)
+                // `.row .acts { translate: 6px 0; transition: opacity .12s, translate .22s var(--ease) }`
+                .offset(x: showsActions ? 0 : 6)
+                .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
+                .allowsHitTesting(showsActions)
+            }
+        }
+        .onHover { hovering = $0 }
+        .motionAnimation(BeepbarStyle.Motion.hover(showsActions), value: showsActions)
+        .accessibilityElement(children: .contain)
+        // The buttons are hidden with opacity 0, which removes them from the VoiceOver tree, and
+        // accessibility focus does not drive `focused`. The same actions are therefore exposed on
+        // the row itself, always, so VoiceOver users never depend on hover (review of #336, P1-2).
+        .accessibilityAction(named: Text(Self.playActionLabel)) { if playEnabled { play() } }
+        .accessibilityAction(named: Text(Self.watchlistActionLabel(isInWatchlist: isInWatchlist))) { toggleWatchlist() }
+    }
+
+    private var playButton: some View {
+        IconButton(systemImage: "play.fill", label: Self.playActionLabel, action: play)
+            .focused($focused, equals: .play)
+            .disabled(!playEnabled)
+    }
+
+    private var watchlistButton: some View {
+        IconButton(systemImage: isInWatchlist ? "bookmark.fill" : "bookmark",
+                   label: Self.watchlistActionLabel(isInWatchlist: isInWatchlist),
+                   isOn: isInWatchlist, action: toggleWatchlist)
+            .focused($focused, equals: .watchlist)
+    }
+
+    nonisolated static var playActionLabel: String { tr("Riproduci", "Play") }
+    nonisolated static func watchlistActionLabel(isInWatchlist: Bool) -> String {
+        isInWatchlist ? tr("Togli dalla watchlist", "Remove from Watchlist") : tr("Aggiungi alla watchlist", "Add to Watchlist")
+    }
+
+    /// CSS focus-within reveals actions only; the row fill still depends on hover/selection.
+    private var rowBackground: Color {
+        if isSelected { return BeepbarStyle.Tokens.rowSelected.color }
+        return hovering ? BeepbarStyle.Tokens.rowHover.color : .clear
+    }
+}
+
+/// What a file row shows (the Materials list).
+struct FileRowModel: Identifiable, Equatable {
+    let id: String
+    var name: String
+    /// "PDF", "ZIP"... drawn on the file glyph.
+    var fileExtension: String
+    var modified: String
+    var size: String
+    var isNew = false
+    var isFolder = false
+    var hueIndex = 0
+}
+
+/// A file or folder as a row (`.frow`): glyph, name with a «Nuovo» pill, date and size columns of
+/// 84 and 64 pt. Structure only.
+struct FileRow: View {
+    let model: FileRowModel
+    var isSelected = false
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            glyph
+            Text(model.name)
+                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, model.isNew ? .bold : .medium))
+                .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                .lineLimit(1)
+            if model.isNew { Pill(text: tr("Nuovo", "New"), style: .new) }
+            Spacer(minLength: 0)
+            Text(model.modified)
+                .frame(width: 84, alignment: .trailing)
+            Text(model.size)
+                .frame(width: 64, alignment: .trailing)
+        }
+        .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
+        .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+        .padding(.horizontal, ComponentMetrics.row.horizontal)
+        .frame(height: ComponentMetrics.row.height)
+        .background(isSelected ? BeepbarStyle.Tokens.rowSelected.color : (hovering ? BeepbarStyle.Tokens.rowHover.color : .clear),
+                    in: RoundedRectangle(cornerRadius: BeepbarStyle.Radius.row, style: .continuous))
+        .onHover { hovering = $0 }
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var glyph: some View {
+        ComponentFileIcon(fileExtension: model.fileExtension, folder: model.isFolder, hueIndex: model.hueIndex)
+    }
+}
+
+/// The colour behind the extension on a file glyph. Presentation only, so unknown extensions get
+/// a neutral grey rather than any state colour.
+nonisolated enum FileKindColor {
+    static func rgba(for fileExtension: String) -> RGBA {
+        switch fileExtension.lowercased() {
+        case "pdf": RGBA(hex: 0xc4262e)
+        case "ipynb": RGBA(hex: 0xa35200)
+        case "zip": RGBA(hex: 0x6b55c0)
+        default: RGBA(hex: 0x5b5b66)
+        }
+    }
+
+    /// The prototype has four extension labels; unsupported document kinds use DOC.
+    static func label(for fileExtension: String) -> String {
+        switch fileExtension.lowercased() {
+        case "pdf": "PDF"
+        case "ipynb": "NB"
+        case "zip": "ZIP"
+        case "md": "MD"
+        default: "DOC"
+        }
+    }
+
+    static func color(for fileExtension: String) -> Color { rgba(for: fileExtension).color }
+}
+
+/// A small label (`.pill`): «Nuovo» in blue, neutral for «Aggiornato» and the like, amber for attention.
+struct Pill: View {
+    enum Style { case new, neutral, warning }
+    let text: String
+    var style: Style = .neutral
+    var compressible = false
+
+    var body: some View {
+        Text(text).lineLimit(1)
+            .font(BeepbarStyle.font(ComponentMetrics.pill.font, .semibold))
+            .foregroundStyle(ink.color)
+            .padding(.horizontal, ComponentMetrics.pill.horizontal)
+            .frame(height: ComponentMetrics.pill.height)
+            .background(background.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.pill.radius))
+            .fixedSize(horizontal: !compressible, vertical: true)
+    }
+
+    private var ink: ColorToken {
+        switch style {
+        case .new: BeepbarStyle.Tokens.newInk
+        case .neutral: BeepbarStyle.Tokens.secondary
+        case .warning: BeepbarStyle.Tokens.warnInk
+        }
+    }
+
+    private var background: ColorToken {
+        switch style {
+        case .new: BeepbarStyle.Tokens.newBackground
+        case .neutral: BeepbarStyle.Tokens.fill2
+        case .warning: BeepbarStyle.Tokens.warnBackground
+        }
+    }
+}
+
+// MARK: Buttons
+
+/// The mockup's `.btn`: a 28 pt pill. `primary` is graphite, `course` takes the course hue,
+/// `destructive` shows red text; `ghost` has no fill until hovered.
+struct BeepbarButtonStyle: ButtonStyle {
+    enum Kind: Equatable { case regular, primary, course(Int), destructive, ghost }
+    var kind: Kind = .regular
+    var large = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        BeepbarButtonBody(configuration: configuration, kind: kind, large: large)
+    }
+}
+
+/// The view behind `BeepbarButtonStyle`: a style value cannot keep hover state, a view can.
+private struct BeepbarButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let kind: BeepbarButtonStyle.Kind
+    let large: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.componentFullWidthButtons) private var fullWidth
+    /// Observe the Button's focus, not its non-focusable label, so keyboard focus draws a ring (#336).
+    @Environment(\.isFocused) private var buttonFocused
+    @State private var hovering = false
+    /// `:focus-visible`: the ring follows keyboard focus only (see `KeyboardModality`).
+    @State private var keyboardFocused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let hue: CourseHue? = if case .course(let index) = kind { CoursePalette.hues[index] } else { nil }
+        configuration.label
+            .font(BeepbarStyle.font(ComponentMetrics.button.font, weight))
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .foregroundStyle(foreground(hue))
+            .padding(.horizontal, large ? ComponentMetrics.largeButton.horizontal : ComponentMetrics.button.horizontal)
+            .frame(height: large ? ComponentMetrics.largeButton.height : ComponentMetrics.button.height)
+            .background(background(hue, pressed: configuration.isPressed), in: Capsule())
+            .opacity(!isEnabled ? ComponentInteraction.disabledOpacity : kind == .primary && hovering ? ComponentInteraction.primaryHoverOpacity : 1)
+            .scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: isEnabled, reduceMotion: reduceMotion, amount: ComponentInteraction.buttonScale))
+            .overlay {
+                if buttonFocused && keyboardFocused {
+                    RoundedRectangle(cornerRadius: (large ? ComponentMetrics.largeButton.radius : ComponentMetrics.button.radius) + ComponentMetrics.focusInset)
+                        .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: ComponentMetrics.focusWidth)
+                        .padding(-ComponentMetrics.focusInset).allowsHitTesting(false)
+                }
+            }
+            .contentShape(Capsule())
+            .focusEffectDisabled()
+            .onHover { hovering = $0 }
+            .onAppear { KeyboardModality.shared.start() }
+            .onChange(of: buttonFocused) { _, now in keyboardFocused = now && KeyboardModality.shared.isKeyboard }
+            .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+            .motionAnimation(configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: configuration.isPressed)
+    }
+
+    private var weight: Font.Weight {
+        switch kind {
+        case .primary, .course: .semibold
+        default: .medium
+        }
+    }
+
+    private func foreground(_ hue: CourseHue?) -> Color {
+        switch kind {
+        case .primary: BeepbarStyle.Tokens.onAccent.color
+        case .course: hue!.onSolid(for: scheme).shaded(hovering ? -0.06 : 0).color
+        case .destructive: BeepbarStyle.Tokens.badInk.color
+        default: BeepbarStyle.Tokens.label.color
+        }
+    }
+
+    private func background(_ hue: CourseHue?, pressed: Bool) -> Color {
+        switch kind {
+        case .primary: BeepbarStyle.Tokens.accent.color
+        case .course: hue!.solid(for: scheme).shaded(hovering ? -0.06 : 0).color
+        case .ghost: hovering ? BeepbarStyle.Tokens.fill.color : .clear
+        default: (hovering || pressed ? BeepbarStyle.Tokens.selectionStrong : BeepbarStyle.Tokens.fill2).color
+        }
+    }
+}
+
+/// A toolbar button (`.tbb`): 28 pt tall and at least 28 wide, round-ended, filled on hover and
+/// graphite-filled while on. With a title it is a labelled button (`.tbb.lbl`).
+struct ToolbarButton: View {
+    let systemImage: String
+    var title: String?
+    let accessibilityLabel: String
+    var isOn = false
+    /// How the glyph enters when the button appears (`bb-settle`, `bb-pop`), if it does.
+    var entrance: Entrance = .none
+    /// The glyph's point size and weight; the mockup's 16 pt `.ic` box holds strokes of 1.8
+    /// (2.2 for the chevrons, which are drawn smaller and bolder).
+    var iconSize: CGFloat = 14
+    var iconWeight: Font.Weight = .regular
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    enum Entrance { case none, settle, pop }
+
+    /// The glyph in the mockup's 16 pt `.ic` box.
+    @ViewBuilder private var glyph: some View {
+        let icon = Image(systemName: systemImage)
+            .font(.system(size: iconSize, weight: iconWeight))
+            .frame(width: 16, height: 16)
+        switch entrance {
+        case .none: icon
+        case .settle: icon.modifier(SettleEntranceModifier())
+        case .pop: icon.popEntrance(duration: 0.3)
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                glyph
+                if let title { Text(title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)) }
+            }
+            .padding(.horizontal, title == nil ? 6 : 10)
+            .frame(minWidth: 28, minHeight: 28, maxHeight: 28)
+            .foregroundStyle((isEnabled ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.tertiary).color)
+            .background(isOn ? BeepbarStyle.Tokens.selectionStrong.color : (hovering && isEnabled ? BeepbarStyle.Tokens.fill2.color : .clear), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .help(accessibilityLabel)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+// MARK: Sheet and undo banner
+
+/// The dimming layer behind a sheet (`.scrim`).
+struct SheetScrim: View {
+    var body: some View { BeepbarStyle.Tokens.scrim.color.ignoresSafeArea() }
+}
+
+/// The base of every sheet (`.sheet`): 18 pt radius, 20 pt padding, 14 pt rhythm, a 15 pt bold
+/// title, a 12 pt secondary explanation, your content, and right-aligned actions. Background is
+/// the menu glass, so the text keeps contrast on any window behind it.
+struct SheetBase<Content: View, Actions: View>: View {
+    let title: String
+    var message: String?
+    var width: CGFloat = 420
+    @ViewBuilder var content: Content
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ComponentMetrics.sheet.gap) {
+            Text(title)
+                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.headline, .bold))
+                .foregroundStyle(BeepbarStyle.Tokens.label.color)
+            if let message {
+                Text(message)
+                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small))
+                    .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            content
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                actions
+            }
+            .padding(.top, 4)
+        }
+        .padding(ComponentMetrics.sheet.padding)
+        .frame(width: width, alignment: .leading)
+        .componentGlass(ComponentMetrics.sheet.radius, menu: true)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The confirmation shown after an action that can be taken back (`.toast`): an icon, a short
+/// sentence and an «Annulla» button. 40 pt tall, floating glass.
+struct UndoBanner: View {
+    enum Icon: String { case done = "checkmark", trash = "trash" }
+    let text: String
+    var icon: Icon = .done
+    var wraps = false
+    let undo: () -> Void
+
+    var body: some View {
+        ComponentToast { dismiss in
+            HStack(spacing: ComponentMetrics.toast.gap) {
+                Group {
+                    if icon == .done { DrawnCheck(size: 14, color: BeepbarStyle.Tokens.secondary.color) }
+                    else { Image(systemName: icon.rawValue).font(.system(size: 12)) }
+                }.foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                Text(text)
+                    .font(BeepbarStyle.font(ComponentMetrics.toast.font))
+                    .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                    .lineLimit(wraps ? nil : 1)
+                    .accessibilityIdentifier("component-undo-message")
+                Button(tr("Annulla", "Undo")) { dismiss(); undo() }
+                    .buttonStyle(BeepbarButtonStyle()).fixedSize()
+                    .help(tr("Annulla (⌘Z)", "Undo (⌘Z)"))
+            }
+            .padding(ComponentMetrics.toastPadding)
+            .frame(height: wraps ? nil : ComponentMetrics.toast.height)
+            .frame(minHeight: ComponentMetrics.toast.height)
+            .componentGlass(ComponentMetrics.toast.radius, menu: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.updatesFrequently)
+        }
+    }
+}

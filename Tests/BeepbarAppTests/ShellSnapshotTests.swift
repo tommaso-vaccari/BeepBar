@@ -7,8 +7,13 @@ import BeepbarCore
 extension ProbeHostedUI {
 /// Opt-in capture of the real window. Alpha stays at zero throughout the test.
 @MainActor struct ShellSnapshotTests {
-    @Test(.timeLimit(.minutes(2))) func renderShell() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_SHELL_SNAPSHOT_DIR"] else { return }
+    /// The captures write PNGs for a person to look at, so they run only when a folder is asked
+    /// for; without one the suite reports them as skipped, with the reason (#306).
+    private nonisolated static let snapshotDirectory = ProcessInfo.processInfo.environment["BEEPBAR_SHELL_SNAPSHOT_DIR"]
+    private nonisolated static let snapshotSkip: Comment = "PNG capture for visual review only: set BEEPBAR_SHELL_SNAPSHOT_DIR to a folder to run it"
+
+    @Test(.enabled(if: Self.snapshotDirectory != nil, Self.snapshotSkip), .timeLimit(.minutes(2))) func renderShell() async throws {
+        let directory = try #require(Self.snapshotDirectory)
         let output = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
@@ -17,7 +22,7 @@ extension ProbeHostedUI {
             shell.window.makeKeyAndOrderFront(nil)
             let course = try #require(shell.authentication.courses.first)
             let key = try #require(RecmanCourseKey(course: course))
-            try await shell.settle { shell.search?.placeholderString == "Cerca corsi" }
+            try await shell.settle { shell.window.pageTitle == "Home" && shell.search?.placeholderAttributedString?.string == "Cerca" }
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             try await capture("courses")
             if suffix == "light" {
@@ -26,25 +31,23 @@ extension ProbeHostedUI {
                 shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             }
             shell.authentication.recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist)
             try await shell.settle { shell.authentication.recordings.listing(for: key)?.recordings?.isEmpty == false }
             try await capture("recordings-course")
             let lesson = try #require(shell.authentication.recordings.listing(for: key)?.recordings?.first)
             shell.authentication.recordings.toggleWatchlist(lesson, courseName: RecordingsPresentation.courseName(course))
             shell.authentication.recordings.selectDestination(.watchlist)
-            try await shell.settle { shell.window.title == "Watchlist" }
+            try await shell.settle { shell.window.pageTitle == "Watchlist" }
             try await capture("watchlist")
-            shell.router.go(.activity)
-            try await shell.settle { shell.window.title == "Attività" }
+            shell.router.go(.news)
+            try await shell.settle { shell.window.pageTitle == "Novità" }
             try await capture("activity")
-            shell.router.go(.resolveActivity)
+            shell.router.goToResolve()
             try await shell.settle { shell.router.activityScrollRequest == nil }
-            shell.router.go(.settings, section: .general)
-            try await shell.settle { shell.window.title == "Generali" }
-            try await capture("settings-general")
             shell.router.go(.home)
-            try await shell.settle { shell.toggle != nil && shell.window.title == "Corsi" }
-            try shell.clickToggle()
+            try await shell.settle { shell.window.pageTitle == "Home" }
+            // The system toggle is removed from the toolbar, so collapse as ⌃⌘S does.
+            try #require(try shell.pressSidebarShortcut())
             try await shell.settle { sidebarCollapseLaidOut() }
             try #require(sidebarCollapseLaidOut())
             try await capture("courses-collapsed")
@@ -72,8 +75,8 @@ extension ProbeHostedUI {
 
     /// Opt-in captures of the Recordings table with the design's data: the course in light and
     /// dark, the Watchlist, the window at its minimum width, and the empty state of a search.
-    @Test(.timeLimit(.minutes(3))) func renderRecordingsTable() async throws {
-        guard let directory = ProcessInfo.processInfo.environment["BEEPBAR_SHELL_SNAPSHOT_DIR"] else { return }
+    @Test(.enabled(if: Self.snapshotDirectory != nil, Self.snapshotSkip), .timeLimit(.minutes(3))) func renderRecordingsTable() async throws {
+        let directory = try #require(Self.snapshotDirectory)
         let output = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         defer { RecordingsController.previewUnseenIDs = []; RecordingsController.previewProgress = [:] }
@@ -90,7 +93,7 @@ extension ProbeHostedUI {
             shell.window.setContentSize(ConfigurationWindowController.defaultContentSize)
             if suffix == "dark" { try await capture(shell, "courses-dark", suffix) }
             recordings.selectDestination(.course(course.id))
-            shell.router.go(.recordings)
+            shell.router.go(.watchlist)
             try await shell.settle { recordings.listing(for: key)?.recordings?.count == 5 && shell.detailTable()?.numberOfRows ?? 0 >= 9 }
             let lessons = try #require(recordings.listing(for: key)?.recordings)
             let name = RecordingsPresentation.courseName(course)
@@ -112,7 +115,7 @@ extension ProbeHostedUI {
                 recordings.toggleWatchlist(WatchlistPreviewBrowser.lessons(for: secondKey)[0], courseName: RecordingsPresentation.courseName(second))
             }
             recordings.selectDestination(.watchlist)
-            try await shell.settle { shell.window.title == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 3 }
+            try await shell.settle { shell.window.pageTitle == "Watchlist" && shell.detailTable()?.numberOfRows ?? 0 >= 3 }
             try await capture(shell, "layer2-watchlist-\(suffix)", suffix)
             if suffix == "light" {
                 let sections = RecordingsStudyState.watchlistSections(recordings.study.bookmarks, manual: recordings.manualLessons, courses: shell.authentication.courses, fallback: "Senza corso")
@@ -154,11 +157,12 @@ extension ProbeHostedUI {
     }
 }
 
-/// The Recordings Watchlist registers its search in the window's toolbar (it once sat inside
-/// `#if DEBUG`, so release builds had none). Hosted in a real invisible configuration window,
-/// because only a window has a toolbar to receive it. Fails if the `.searchable` modifier is
-/// removed; the Debug-only gating itself cannot be seen from a Debug test run, the modifier now
-/// being outside `#if DEBUG` is what fixes that.
+/// The Watchlist is searched with the shell's own toolbar field, «Cerca» (`ShellSearchField`,
+/// which replaced the page's `.searchable` in wave 2). Hosted in a real invisible configuration
+/// window, because only a window has a toolbar. The field must exist on the Watchlist (and not
+/// the old «Cerca lezioni o corsi» one), ⌘F's window half must focus it, and typing must reach
+/// the router's query, which the Watchlist list reads (`shellSearchQuery`). Fails if the field is
+/// missing, is not the one ⌘F focuses, or is not bound to the router.
 @MainActor @Suite(.serialized) struct WatchlistToolbarSearchTests {
     @Test(.timeLimit(.minutes(2))) func theWatchlistRegistersAToolbarSearch() async throws {
         _ = NSApplication.shared
@@ -168,14 +172,14 @@ extension ProbeHostedUI {
         let authentication = fixture.controller
         authentication.recordings.selectDestination(.watchlist)
         let router = ShellRouter()
-        router.go(.recordings)
+        router.go(.watchlist)
         let window = ConfigurationWindowController.makeWindow(authentication: authentication, router: router)
         defer { window.close() }
         window.alphaValue = 0
         window.setContentSize(ConfigurationWindowController.defaultContentSize)
         window.orderFront(nil)
         func find(_ view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable, field.placeholderString == "Cerca lezioni o corsi" { return field }
+            if let field = view as? NSTextField, field.isEditable, field.placeholderAttributedString?.string == "Cerca" { return field }
             return view.subviews.lazy.compactMap(find).first
         }
         var found: NSTextField?
@@ -183,7 +187,29 @@ extension ProbeHostedUI {
             try await Task.sleep(for: .milliseconds(50))
             if let frame = window.contentView?.superview { found = find(frame) }
         }
-        #expect(found != nil, "the Watchlist must put its search in the toolbar")
+        let field = try #require(found, "the Watchlist must show the shell's «Cerca» field in the toolbar")
+        #expect(window.contentView?.superview.flatMap { frame -> NSView? in
+            func old(_ v: NSView) -> NSView? { if (v as? NSTextField)?.placeholderString == "Cerca lezioni o corsi" { return v }; return v.subviews.lazy.compactMap(old).first }
+            return old(frame)
+        } == nil, "the page's own .searchable field is gone")
+        window.makeKeyAndOrderFront(nil)
+        #expect(ConfigurationWindowController.focusSearchField(in: window), "⌘F's window half finds the field")
+        // Ordering the window and SwiftUI's first-key-view pass can replace the responder after
+        // makeFirstResponder returns. Wait for the actual editor before delivering text.
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(25))
+            if let editor = window.firstResponder as? NSTextView,
+               editor.isFieldEditor, editor.delegate as? NSTextField === field { break }
+        }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        try #require(editor.isFieldEditor && editor.delegate as? NSTextField === field, "⌘F gives the field the cursor")
+        editor.insertText("lez", replacementRange: NSRange(location: NSNotFound, length: 0))
+        var query = router.searchQuery
+        for _ in 0..<100 where query != "lez" {
+            try await Task.sleep(for: .milliseconds(25))
+            query = router.searchQuery
+        }
+        #expect(query == "lez", "typing reaches the query the Watchlist reads, got \"\(query)\"")
     }
 }
 }

@@ -1,0 +1,79 @@
+{
+  "behavior": "3.2 Your place stays, your name is kept, edited files stay with the toggle off, your files never move; then back to Come su WeBeep",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "a.pdf",
+          "contents": "a",
+          "created": "2025-10-08"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "b.pdf",
+          "contents": "b",
+          "created": "2025-10-15"
+        },
+        {
+          "course": 1,
+          "file": 3,
+          "section": "Lezioni",
+          "module": 163,
+          "moduleName": "Lezione 1",
+          "filename": "lezione 1.pdf",
+          "contents": "slides",
+          "modname": "resource",
+          "created": "2025-10-08"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "fileAction": {
+        "path": "Analisi/Lab 1/Esercizi/a.pdf",
+        "folder": "Analisi/Mie"
+      }
+    },
+    {
+      "fileAction": {
+        "path": "Analisi/Lab 1/Esercizi/b.pdf",
+        "to": "Bi.pdf"
+      }
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Lezioni/Lezione 1.pdf": "my slides",
+          "Analisi/Lab 1/Esercizi/mine.txt": "mine"
+        }
+      }
+    },
+    {
+      "organizeLayout": {
+        "course": 1,
+        "layout": "week",
+        "moveEdited": false
+      }
+    },
+    {
+      "organizeLayout": {
+        "course": 1,
+        "layout": "webeep"
+      }
+    }
+  ]
+}

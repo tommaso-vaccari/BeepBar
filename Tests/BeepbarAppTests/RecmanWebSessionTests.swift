@@ -739,7 +739,7 @@ struct RecmanWebSessionScriptTests {
     @Test func aStalledProbeOnTheLoginPageEndsAtTheDeadline() {
         let url = URL(string: "https://aunicalogin.polimi.it/aunicalogin/aunicalogin.jsp")
         var navigator = RecmanEntryNavigator(mode: .background)
-        #expect(navigator.handle(.loadStarted(id: 1)).isEmpty)
+        #expect(navigator.handle(.loadStarted(id: 1)) == [.scheduleStall(generation: 1, delay: RecmanEntryNavigator.stallPatience)])
         if let event = RecmanWebSession.entryEvent(afterProbe: .failure(RecmanBrowserError.unavailable), load: 1, url: url) {
             for command in navigator.handle(event) {
                 if case .schedulePatience(let id, _) = command { _ = navigator.handle(.patienceElapsed(id: id)) }

@@ -354,6 +354,17 @@ public enum RecordingWatchProgress {
         return new
     }
 
+    /// The entry after taking back a tick, or nil when nothing should change. `prior` is the entry
+    /// before the tick (nil: the lecture had no row). Applies only while the stored entry is still
+    /// what a tick leaves (done by hand, not blocked): a lecture completed by playback meanwhile,
+    /// or already un-ticked by the student, is never touched. The furthest point only grows, as
+    /// everywhere, and the completion and the block come back exactly as they were.
+    public static func restoreManual(_ entry: RecordingWatchEntry?, prior: RecordingWatchEntry?) -> RecordingWatchEntry? {
+        guard let entry, entry.completed == .manual, !entry.autoCompletionBlocked else { return nil }
+        let before = prior ?? .untouched
+        return RecordingWatchEntry(furthest: max(entry.furthest, before.furthest), completed: before.completed, autoCompletionBlocked: before.autoCompletionBlocked)
+    }
+
     /// Whether a checkpoint closes the session, which is the only moment a lecture can be completed
     /// by playback. A replacement closes only when a different lecture takes its place: recovery
     /// that re-plays the same recording, or Play pressed again on it, is not a close. A replacement

@@ -309,13 +309,22 @@ final class RecordingPlayerWindow: NSWindow {
     /// changes (data flows from the main actor to the AppKit side, as with `menuBarSnapshot`).
     /// Decides whether drags and scrolls over the video pan or go through to `AVPlayerView`.
     nonisolated(unsafe) var isVideoZoomed = false
+    /// Additive Lecture commands, pushed only while its fullscreen chrome is visible.
+    nonisolated(unsafe) var lectureStudyHandler: (@MainActor @Sendable (LectureStudyShortcut) -> Void)?
+    /// Pointer or key activity while the Lecture fullscreen chrome is installed, so it can show
+    /// again and restart its idle timer. Hops to the main actor like every other handler; nil
+    /// (the default) costs nothing per event.
+    nonisolated(unsafe) var activityHandler: (@MainActor @Sendable () -> Void)?
     /// The pinch or pan drag under way.
     nonisolated(unsafe) private(set) var gestures = PlayerGestureTracker()
     /// The view showing the video, looked up on first need and checked on every use:
     /// `AVPlayerView` moves it into a scroll view on the first zoom but keeps the object.
     nonisolated(unsafe) private weak var videoHost: NSView?
+    nonisolated(unsafe) weak var playbackView: NSView?
+    nonisolated(unsafe) var playerControlsNeedSpace = false
 
     nonisolated override func sendEvent(_ event: NSEvent) {
+        if let activity = activityHandler, Self.countsAsActivity(event.type) { Task { @MainActor in activity() } }
         if takeShortcut(event) { return }
         if let pointer = PlayerPointerEvent(event), handlePointer(pointer) { return }
         // The same event, on the same (main) thread AppKit called us on: `NSEvent` is not
@@ -335,8 +344,35 @@ final class RecordingPlayerWindow: NSWindow {
         return super.performKeyEquivalent(with: forwarded)
     }
 
+    private nonisolated static func countsAsActivity(_ type: NSEvent.EventType) -> Bool {
+        switch type {
+        case .mouseMoved, .leftMouseDown, .leftMouseDragged, .scrollWheel, .keyDown: true
+        default: false
+        }
+    }
+
+    /// Plain Esc while full screen. Static so a test can decide it without entering a real Space
+    /// (setting `.fullScreen` on an ordinary window throws). Esc never depends on the chrome being
+    /// visible: it is the way out when the overlay's buttons are hidden or unresponsive (#382).
+    nonisolated static func isFullScreenEscape(_ event: NSEvent, fullScreen: Bool) -> Bool {
+        event.type == .keyDown && event.keyCode == 53 && fullScreen
+            && event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock).isEmpty
+    }
+
     /// Takes the event if it is one of the player's keys, running its shortcut through a hop.
     private nonisolated func takeShortcut(_ event: NSEvent) -> Bool {
+        // Esc leaves full screen, as in every macOS video player. Plain Esc only, and only while
+        // full screen: in the inline player Esc keeps its normal meaning (closing a menu).
+        if Self.isFullScreenEscape(event, fullScreen: styleMask.contains(.fullScreen)), let handler = shortcutHandler {
+            if !event.isARepeat { Task { @MainActor in handler(.toggleFullScreen) } }
+            return true
+        }
+        if playerControlsNeedSpace, event.type == .keyDown, event.characters == " " { return false }
+        if let handler = lectureStudyHandler,
+           let command = LectureStudyShortcut.resolve(key: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) {
+            if !event.isARepeat { Task { @MainActor in handler(command) } }
+            return true
+        }
         guard let handler = shortcutHandler, let decision = RecordingPlayerPolicy.keyDecision(for: event) else { return false }
         if decision.perform {
             let shortcut = decision.shortcut
@@ -361,10 +397,11 @@ final class RecordingPlayerWindow: NSWindow {
     nonisolated func isOverVideo(_ location: CGPoint) -> Bool {
         guard let content = contentView else { return false }
         let point = content.superview?.convert(location, from: nil) ?? location
-        if videoHost.map({ !$0.isDescendant(of: content) }) ?? true {
-            videoHost = PlayerVideoViews.videoHost(in: content)
+        let video = playbackView ?? content
+        if videoHost.map({ !$0.isDescendant(of: video) }) ?? true {
+            videoHost = PlayerVideoViews.videoHost(in: video)
         }
-        return PlayerVideoViews.isVideo(content.hitTest(point), in: content, videoHost: videoHost)
+        return PlayerVideoViews.isVideo(content.hitTest(point), in: video, videoHost: videoHost)
     }
 }
 

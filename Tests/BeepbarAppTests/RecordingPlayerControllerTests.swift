@@ -1,6 +1,7 @@
 import AppKit
 @preconcurrency import AVFoundation
 import Foundation
+import SwiftUI
 import Testing
 @testable import BeepbarApp
 
@@ -69,8 +70,8 @@ struct RecordingPlayerControllerTests {
         let player = try #require(controller.player)
         let firstItem = try #require(player.currentItem)
         #expect(controller.isOpen)
-        #expect(window.title == "Lezione 1")
-        #expect(window.contentView === controller.playerView)
+        #expect(window.pageTitle == "Lezione 1")
+        #expect(window.contentView is NSHostingView<LecturePlayerWindowContent>)
         #expect(Self.player(of: controller.playerView) === player)
         #expect(firstItem.preferredForwardBufferDuration == RecordingPlayerController.forwardBufferDuration)
 
@@ -79,7 +80,7 @@ struct RecordingPlayerControllerTests {
         #expect(controller.player === player)
         #expect(player.currentItem !== firstItem)
         #expect(player.currentItem != nil)
-        #expect(window.title == "Lezione 2")
+        #expect(window.pageTitle == "Lezione 2")
         controller.close()
     }
 
@@ -180,6 +181,7 @@ struct RecordingPlayerControllerTests {
             controller.window?.close()
         }
         // The close finishes one main-actor turn after `windowWillClose` (#241).
+        try await Self.waitUntil { !controller.isOpen }
         await Self.settle()
         #expect(controller.isOpen == false)
         #expect(controller.player == nil)
@@ -198,7 +200,10 @@ struct RecordingPlayerControllerTests {
         #expect(player.rate != 0)
         if byUser { controller.window?.close() } else { controller.close() }
         // A user close stops playback on the hop that follows `windowWillClose` (#241).
-        if byUser { await Self.settle() }
+        if byUser {
+            try await Self.waitUntil { player.currentItem == nil }
+            await Self.settle()
+        }
         #expect(player.rate == 0)
         #expect(player.currentItem == nil)
     }
@@ -244,7 +249,7 @@ struct RecordingPlayerControllerTests {
         // before the release it queues.
         await Task.yield()
         #expect(Self.player(of: view) == nil)
-        #expect(window.contentView === view)
+        #expect(window.contentView is NSHostingView<LecturePlayerWindowContent>)
         try await Self.expectReleased { window.contentView == nil && window.delegate == nil && controller.window == nil }
     }
 
@@ -263,9 +268,11 @@ struct RecordingPlayerControllerTests {
         #expect(Self.player(of: controller.playerView) === controller.player)
         // The previous window's deferred release must not take the new one with it.
         let second = controller.window
+        // The release has run once the old window has lost its content.
+        try await Self.waitUntil { first?.contentView is NSHostingView<LecturePlayerWindowContent> == false }
         await Self.settle()
         #expect(controller.window != nil && controller.window === second)
-        #expect(controller.playerView != nil && controller.window?.contentView === controller.playerView)
+        #expect(controller.playerView != nil && controller.window?.contentView is NSHostingView<LecturePlayerWindowContent>)
         #expect(controller.isOpen)
         controller.close()
     }
@@ -303,7 +310,10 @@ struct RecordingPlayerControllerTests {
         controller.play(media, title: "Due", cookies: [])
         #expect(policy.changes == [.regular])
         if byUser { controller.window?.close() } else { controller.close() }
-        if byUser { await Self.settle() }
+        if byUser {
+            try await Self.waitUntil { policy.policy == .accessory }
+            await Self.settle()
+        }
         #expect(policy.policy == .accessory)
         #expect(policy.changes == [.regular, .accessory])
         controller.close()
@@ -473,10 +483,13 @@ struct RecordingPlayerControllerTests {
         NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: replaced)
         await Self.settle()
         #expect(failures == 0)
+        // The same notification for the current item does arrive, so the silence above is real.
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: current)
+        try await Self.waitUntil { failures == 1 }
         controller.close()
         NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: current)
         await Self.settle()
-        #expect(failures == 0)
+        #expect(failures == 1)
     }
 
     /// A failure report that lands after the player was closed is dropped: closing must not open
@@ -582,8 +595,7 @@ struct RecordingPlayerControllerTests {
     /// Lets queued main-actor hops and observer deliveries run, so a stray extra report would
     /// show.
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(300))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 
     /// Releases can complete on a later main-actor or run-loop turn (the deferred window release,

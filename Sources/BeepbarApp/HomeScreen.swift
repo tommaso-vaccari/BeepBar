@@ -684,7 +684,7 @@ private struct HomeCardView: View {
                 .buttonStyle(HomeCardHeaderStyle(pressed: $headerPressed))
                 .onHover { headerHovering = $0 }
                 .help(tr("Apri il corso in BeepBar", "Open the course in BeepBar"))
-                .accessibilityLabel(tr("Apri \(card.link.abbreviation) in BeepBar", "Open \(card.link.abbreviation) in BeepBar"))
+                .accessibilityLabel(tr("Apri \(card.link.name) in BeepBar", "Open \(card.link.name) in BeepBar"))
             // The rows are spread over the card (`justify-content:space-between`), the gap being the least between them.
             Spacer(minLength: ComponentMetrics.card.gap)
             if card.isPending {

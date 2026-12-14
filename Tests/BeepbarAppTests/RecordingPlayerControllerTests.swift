@@ -483,10 +483,13 @@ struct RecordingPlayerControllerTests {
         NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: replaced)
         await Self.settle()
         #expect(failures == 0)
+        // The same notification for the current item does arrive, so the silence above is real.
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: current)
+        try await Self.waitUntil { failures == 1 }
         controller.close()
         NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: current)
         await Self.settle()
-        #expect(failures == 0)
+        #expect(failures == 1)
     }
 
     /// A failure report that lands after the player was closed is dropped: closing must not open

@@ -9,6 +9,7 @@ if (( $# > 1 )) || [[ "$mode" != --development && "$mode" != --release ]]; then
 fi
 
 xcodebuild -version
+bash scripts/check-test-waits.sh
 swift --version
 # The GitHub runner (`xcode-27`) has the 27.0 SDK; local machines updated to Xcode 27.2 must still
 # pass the same gate. Any other SDK fails, so a toolchain change is a deliberate edit here.

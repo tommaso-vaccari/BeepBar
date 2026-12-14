@@ -41,12 +41,10 @@ import BeepbarCore
             host.displayIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
         } while !seen.kinds.contains(.activity) && Date() < deadline
-        // The rows' own markers land a little after the page's.
-        for _ in 0..<100 {
-            host.layoutSubtreeIfNeeded()
-            host.displayIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        // One more layout with what the page queued, so the rows are built too.
+        await drainMainQueue()
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
         #expect(seen.kinds.contains(.activity), "\(scenario): no .activity marker; saw \(seen.kinds)")
         // `.expandedActivity` sits in a Table cell, and a Table's cells are hosted apart from the
         // page: they do not inherit this test's `uiContentObserver` (it reads nil there, checked),

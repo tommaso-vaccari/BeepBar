@@ -895,10 +895,16 @@ extension ProbeHostedUI {
                 let menu = try await element("materials-context", host: host, window: window)
                 let row = try await element("materials-file-l22", host: host, window: window)
                 let rename = try await element("component-menu-item-rename", host: host, window: window)
+                // Wait for the position asserted below: near the page's edge the menu is clamped
+                // and never lines up with the row.
                 for _ in 0..<100 {
+                    let menuFrame = try #require(menu.accessibilityFrame?())
                     let rowFrame = try #require(row.accessibilityFrame?())
                     let renameFrame = try #require(rename.accessibilityFrame?())
-                    if abs(renameFrame.midY - rowFrame.midY) < 2 { break }
+                    let page = host.convertToScreenBounds()
+                    let expectedY = min(max(rowFrame.midY, page.minY + renameFrame.midY - menuFrame.minY),
+                                        page.maxY - (menuFrame.maxY - renameFrame.midY))
+                    if abs(renameFrame.midY - expectedY) < 2 { break }
                     try await Task.sleep(for: .milliseconds(20))
                 }
                 let menuFrame = try #require(menu.accessibilityFrame?())

@@ -10,8 +10,8 @@ extension ProbeHostedUI {
 /// Activity’s pending choices hosted offscreen (buttons reach the controller), and an opt-in capture of
 /// the Courses and Activity pages in the real window. Alpha stays at zero throughout.
 @MainActor struct PagesSnapshotTests {
-    private static func conflict(_ path: String, rootID: UUID = UUID()) throws -> ConflictRecord {
-        ConflictRecord(id: UUID(), rootID: rootID, remoteID: path, relativePath: try RelativePath(path), incomingPath: try RelativePath(internal: ".beepbar/conflicts/\(UUID().uuidString)/x"), baseSHA256: "b", localSHA256: "l", remoteSHA256: "r", remoteRevision: "2", detectedAt: Date().addingTimeInterval(-3600), status: .open)
+    private static func conflict(_ path: String, rootID: UUID = UUID(), detectedAt: Date = Date().addingTimeInterval(-3600)) throws -> ConflictRecord {
+        ConflictRecord(id: UUID(), rootID: rootID, remoteID: path, relativePath: try RelativePath(path), incomingPath: try RelativePath(internal: ".beepbar/conflicts/\(UUID().uuidString)/x"), baseSHA256: "b", localSHA256: "l", remoteSHA256: "r", remoteRevision: "2", detectedAt: detectedAt, status: .open)
     }
 
     private static func remoteChange(_ kind: RemoteChange.Kind, _ path: String, target: String?) throws -> RemoteChange {
@@ -307,7 +307,9 @@ extension ProbeHostedUI {
         let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0,
             preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)
         controller.setSyncStateForTesting(.synced(summary))
-        let items = try (0..<24).map { try Self.conflict("Analisi/Scelta \($0).pdf", rootID: shell.fixture.rootID) }
+        // One second apart, so the reload (newest first) is the exact reverse of `items`.
+        let oldest = Date().addingTimeInterval(-3600)
+        let items = try (0..<24).map { try Self.conflict("Analisi/Scelta \($0).pdf", rootID: shell.fixture.rootID, detectedAt: oldest.addingTimeInterval(Double($0))) }
         for item in items { try await shell.fixture.database.insertConflict(item) }
         controller.setConflictsForTesting(items)
         shell.router.go(.news)
@@ -327,8 +329,12 @@ extension ProbeHostedUI {
             document.scroll(NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
             try await shell.settle { scroll.contentView.bounds.minY > 50 }
             #expect(scroll.contentView.bounds.minY > 50, "precondition: the first pending card is scrolled away")
+            // The count is 24 before the route too: start from the opposite order, so that the
+            // reload the route asks for is what the wait below sees.
+            controller.setConflictsForTesting(items)
+            let reloaded = items.reversed().map(\.id)
             shell.router.goToResolve()
-            try await shell.settle { shell.router.activityScrollRequest == nil && controller.conflicts.count == 24 }
+            try await shell.settle { shell.router.activityScrollRequest == nil && controller.conflicts.map(\.id) == reloaded }
             #expect(shell.router.openedToResolve && shell.router.page == .news)
             #expect(controller.conflicts.count == 24)
             #expect(controller.lastSyncSummary == summary)

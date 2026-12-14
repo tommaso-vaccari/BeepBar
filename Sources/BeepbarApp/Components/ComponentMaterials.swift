@@ -140,12 +140,12 @@ struct ComponentMaterialsRow<Name: View>: View {
         .overlay(alignment: .trailing) {
             if showsActions, let preview {
                 HStack(spacing: ComponentMaterialsMetrics.actionGap) {
-                    IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Preview (Space)"), action: preview)
-                    IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), action: live?.rename ?? {})
+                    IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Preview (Space)"), glyphSize: 14, action: preview)
+                    IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), glyphSize: 14, action: live?.rename ?? {})
                         .disabled(!(live?.renameEnabled ?? false)).help(live == nil ? mutationHelp : "")
-                    IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), action: live?.trash ?? {})
+                    IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash"), glyphSize: 14, action: live?.trash ?? {})
                         .disabled(!(live?.trashEnabled ?? false)).help(live == nil ? mutationHelp : "")
-                    IconButton(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), action: { menuOpen.toggle() })
+                    IconButton(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), glyphSize: 14, action: { menuOpen.toggle() })
                         .dropdownPresenting($menuOpen) { lazyMenuItems?() ?? menuItems }
                 }
                 .padding(.leading, ComponentMaterialsMetrics.actionLeading)
@@ -238,38 +238,61 @@ struct ComponentMaterialsFooter: View {
 struct ComponentMaterialsDocument: View {
     var body: some View {
         GeometryReader { proxy in
-        VStack(alignment: .leading, spacing: ComponentMaterialsMetrics.slideGap) {
-            Text(tr("NAML · Slide", "NAML · Slides"))
-                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .bold))
-                .foregroundStyle(CoursePalette.hues[1].light.color)
-            Text(tr("Gradient descent", "Gradient descent"))
-                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.hero, .bold))
-            Spacer(minLength: 0)
-            HStack(spacing: ComponentMaterialsMetrics.figureGap) {
-                Canvas { context, size in
-                    for fraction in [0.35, 0.6, 0.85] {
-                        let rect = CGRect(x: size.width * (1 - fraction) / 2, y: size.height * (1 - fraction) / 2,
-                                          width: size.width * fraction, height: size.height * fraction)
-                        context.stroke(Path(ellipseIn: rect), with: .color(BeepbarStyle.Tokens.tertiary.color))
-                    }
-                    var path = Path()
-                    path.move(to: CGPoint(x: size.width * 0.1, y: size.height * 0.1))
-                    path.addLine(to: CGPoint(x: size.width * 0.3, y: size.height * 0.7))
-                    path.addLine(to: CGPoint(x: size.width * 0.65, y: size.height * 0.5))
-                    context.stroke(path, with: .color(CoursePalette.hues[1].light.color), lineWidth: ComponentMetrics.focusWidth)
+            // `.slide { padding: 7% 9% }`: both percentages are of the page's width.
+            let inner = proxy.size.width * (1 - 2 * ComponentMaterialsMetrics.slideHorizontal)
+            let accent = CoursePalette.hues[1].light.color
+            // `.slide`: the four parts are one group, centred vertically, 16 pt apart.
+            VStack(alignment: .leading, spacing: ComponentMaterialsMetrics.slideGap) {
+                Text(tr("NAML · Slide", "NAML · Slides"))
+                    .font(.system(size: BeepbarStyle.TypeSize.caption, weight: .bold)).tracking(0.88)
+                    .foregroundStyle(accent).cssLineHeight(size: BeepbarStyle.TypeSize.caption)
+                Text("Gradient descent")
+                    .font(.system(size: 26, weight: .bold)).tracking(-0.26).cssLineHeight(size: 26)
+                // `.fig`: the picture takes 44 % of the width, the caption at most 46 %.
+                HStack(spacing: ComponentMaterialsMetrics.figureGap) {
+                    SlideFigure(accent: accent).aspectRatio(220.0 / 150.0, contentMode: .fit).frame(width: inner * 0.44)
+                    Text(tr("Con il momentum le oscillazioni lungo le direzioni ripide si smorzano e la discesa accelera lungo la valle.",
+                            "With momentum, oscillations along steep directions dampen and descent accelerates along the valley."))
+                        .font(.system(size: 13)).foregroundStyle(RGBA(hex: 0x4a4a55).color).cssLineHeight(size: 13)
+                        .frame(maxWidth: inner * 0.46, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                 }
-                Text(tr("Con il momentum le oscillazioni lungo le direzioni ripide si smorzano e la discesa accelera lungo la valle.",
-                        "With momentum, oscillations along steep directions dampen and descent accelerates along the valley."))
-                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                Text("xₖ₊₁ = xₖ − η ∇f(xₖ) + β (xₖ − xₖ₋₁)")
+                    .font(.custom("Times New Roman", size: 22).italic()).cssLineHeight(size: 22)
             }
-            Spacer(minLength: 0)
-            Text(tr("xₖ₊₁ = xₖ − η ∇f(xₖ) + β (xₖ − xₖ₋₁)", "xₖ₊₁ = xₖ − η ∇f(xₖ) + β (xₖ − xₖ₋₁)"))
-                .font(.system(size: BeepbarStyle.TypeSize.title, design: .serif)).italic()
+            .frame(width: inner, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.vertical, proxy.size.width * ComponentMaterialsMetrics.slideVertical)
-        .padding(.horizontal, proxy.size.width * ComponentMaterialsMetrics.slideHorizontal)
         .foregroundStyle(ComponentMaterialsMetrics.paperInk.color)
-        .background(LinearGradient(colors: [ComponentMaterialsMetrics.paperTop.color, ComponentMaterialsMetrics.paperBottom.color], startPoint: .topLeading, endPoint: .bottomTrailing))
+        // `linear-gradient(160deg, #fbfbfd, #eef0f6)`
+        .background(LinearGradient(colors: [ComponentMaterialsMetrics.paperTop.color, ComponentMaterialsMetrics.paperBottom.color],
+                                   startPoint: UnitPoint(x: 0.29, y: 0.03), endPoint: UnitPoint(x: 0.71, y: 0.97)))
+    }
+}
+
+/// The slide's `<svg viewBox="0 0 220 150">`: contour ellipses, the dashed zig-zag and the descent path.
+private struct SlideFigure: View {
+    let accent: Color
+    var body: some View {
+        Canvas { context, size in
+            let k = size.width / 220
+            func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+            for (rx, ry) in [(66.0, 26.0), (46.0, 17.0), (26.0, 9.0)] {
+                var path = Path(ellipseIn: CGRect(x: 150 - rx, y: 80 - ry, width: rx * 2, height: ry * 2))
+                let transform = CGAffineTransform(translationX: 150, y: 80).rotated(by: -18 * .pi / 180).translatedBy(x: -150, y: -80)
+                path = path.applying(transform).applying(CGAffineTransform(scaleX: k, y: k))
+                context.stroke(path, with: .color(RGBA(hex: 0xc9c9d6).color), lineWidth: 1 * k)
+            }
+            func line(_ points: [(Double, Double)]) -> Path {
+                var path = Path()
+                path.move(to: point(points[0].0, points[0].1))
+                for p in points.dropFirst() { path.addLine(to: point(p.0, p.1)) }
+                return path
+            }
+            context.stroke(line([(30, 40), (58, 118), (74, 52), (98, 104), (112, 66), (128, 92), (140, 76), (150, 80)]),
+                           with: .color(RGBA(hex: 0xb9b9c6).color), style: StrokeStyle(lineWidth: 1.6 * k, dash: [3 * k, 3 * k]))
+            context.stroke(line([(30, 40), (62, 96), (96, 86), (124, 82), (142, 80), (150, 80)]),
+                           with: .color(accent), style: StrokeStyle(lineWidth: 2.4 * k, lineCap: .round, lineJoin: .round))
+            context.fill(Path(ellipseIn: CGRect(x: (150 - 3.5) * k, y: (80 - 3.5) * k, width: 7 * k, height: 7 * k)), with: .color(accent))
         }
     }
 }
@@ -326,7 +349,7 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
                 // Quick Look holds its exit frame; ComponentToast owns its own timeout and exit.
                 let quickLook = presented.first { $0.kind == .quickLook }
                 HeldPresence(isPresented: quickLook != nil, exitDuration: 0.16) {
-                    if let quickLook { quickLook.content(proxy.size).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    if let quickLook { quickLook.content(proxy.size).frame(maxWidth: .infinity, maxHeight: .infinity).offset(Self.quickLookShift(in: proxy)) }
                 } held: { view, shown in view.modifier(QuickLookMotion(shown: shown)) }
                 let trash = presented.first { $0.kind == .trash }
                 if let trash {
@@ -338,6 +361,22 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
                 }
             }
         }
+    }
+
+    /// `.ql { left: 300px; top: 70px }` is measured from the 1280 × 820 board's window corner, so the
+    /// panel is not centred: it sits 74 pt left of and 37 pt above the middle of a page that size
+    /// (`.main` starts at 248, `.content` below the 60 pt bar). Keeping the shift from the centre, not
+    /// the absolute corner, lets a resized window keep the same relation. The page host spans the
+    /// window's right and bottom edges, so its global frame gives the window size.
+    static func quickLookShift(in proxy: GeometryProxy) -> CGSize {
+        let frame = proxy.frame(in: .global)
+        let windowWidth = frame.maxX, windowHeight = frame.maxY
+        let panel = CGSize(width: ComponentMetrics.quickLook.width, height: ComponentMetrics.quickLook.height)
+        let left = 300 + (windowWidth - 1280) / 2 - frame.minX
+        let top = 70 + (windowHeight - 820) / 2 - frame.minY
+        let clampedLeft = max(0, min(left, proxy.size.width - panel.width))
+        let clampedTop = max(0, min(top, proxy.size.height - panel.height))
+        return CGSize(width: clampedLeft - (proxy.size.width - panel.width) / 2, height: clampedTop - (proxy.size.height - panel.height) / 2)
     }
 
     /// Keep the full footer and one gap visible, even when the banner wraps on a narrow page.

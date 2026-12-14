@@ -57,6 +57,12 @@ import Observation
             }
     }()
 
+    /// `--course-filter=all|todo` (default «Da fare», as the prototype opens a course).
+    var initialFilter: CourseLessonFilter = {
+        ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--course-filter=") }
+            .flatMap { CourseLessonFilter(rawValue: String($0.dropFirst("--course-filter=".count))) } ?? .todo
+    }()
+
     /// Set by the harness and the board previews; nothing else sets it, so the app never shows it.
     static var active: CourseLessonsSample?
 

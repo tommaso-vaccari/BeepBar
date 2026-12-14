@@ -506,8 +506,7 @@ struct BeepbarShellView: View {
                 }
             }
             ShellCap(horizontalPadding: ShellTitleBarMetrics.searchPadding, gap: ShellTitleBarMetrics.searchGap) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: ShellTitleBarMetrics.searchIcon - 2))
+                PanelSVGGlyph(ProtoGlyph.layers(for: "magnifyingglass") ?? [], size: ShellTitleBarMetrics.searchIcon)
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .accessibilityHidden(true)
                 ShellSearchField(text: $router.searchQuery, isFocused: $searchFocused)

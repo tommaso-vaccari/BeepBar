@@ -25,6 +25,8 @@ struct ComponentCourseCover<Actions: View>: View {
                 Text(title).font(.system(size: BeepbarStyle.TypeSize.title, weight: .bold)).tracking(-0.22)
                     .lineLimit(compactLayout ? nil : 1)
                     .fixedSize(horizontal: false, vertical: compactLayout)
+                    // `.cover h1` inherits `.mac`'s line-height 1.35: a 29.7 pt line, 3 pt more than SwiftUI's own.
+                    .cssLineHeight(size: BeepbarStyle.TypeSize.title)
                 if status == nil && meta.isEmpty {
                     Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
                 } else if compactLayout {
@@ -53,6 +55,7 @@ struct ComponentCourseCover<Actions: View>: View {
                         }
                         ForEach(Array(meta.enumerated()), id: \.offset) { _, item in Text(item).lineLimit(1) }
                     }.font(.system(size: 12)).foregroundStyle(.white.opacity(0.86))
+                        .cssLineHeight(size: 12)  // `.cm`: a 16.2 pt line
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             actions
@@ -166,8 +169,8 @@ struct ComponentQuickLook<Document: View>: View {
                 IconButton(systemImage: "chevron.right", label: tr("File successivo", "Next file"), action: { pageDirection = 1; next?() })
                     .disabled(next == nil).accessibilityIdentifier("materials-next")
                 VStack(spacing: 0) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).cssLineHeight(size: 13)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).cssLineHeight(size: 11)
                 }.frame(maxWidth: .infinity)
                     .modifier(QuickLookPageMotion(token: title, dx: 8 * pageDirection))
                 IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename"), action: {})
@@ -180,15 +183,18 @@ struct ComponentQuickLook<Document: View>: View {
             }.padding(.horizontal, ComponentMetrics.quickHeader.horizontal).frame(height: ComponentMetrics.quickHeader.height)
                 .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5) }
             HStack(alignment: .top, spacing: ComponentMetrics.quickBody.gap) {
+                // `.thumbs`: buttons and their number labels are siblings of one column, all 8 pt apart.
                 VStack(spacing: ComponentMetrics.quickThumbs.gap) {
                     ForEach(0..<max(0, pages), id: \.self) { page in
                         Button { selectedPage = page } label: {
-                            VStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).fill(.white).frame(height: ComponentMetrics.quickThumb.height)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selectedPage == page ? BeepbarStyle.Tokens.new.color : BeepbarStyle.Tokens.hair.color, lineWidth: selectedPage == page ? 2.5 : 0.5))
-                                Text(tr("\(page + 1)", "\(page + 1)")).font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                            }
+                            let ring: CGFloat = selectedPage == page ? 2.5 : 0.5
+                            RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).fill(Color.white).frame(height: ComponentMetrics.quickThumb.height)
+                                // `box-shadow: 0 0 0 2.5px var(--new)` / `0 0 0 .5px var(--hair)`: a ring outside the box.
+                                .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.quickThumb.radius).inset(by: -ring / 2)
+                                    .stroke(selectedPage == page ? BeepbarStyle.Tokens.new.color : BeepbarStyle.Tokens.hair.color, lineWidth: ring))
                         }.buttonStyle(.plain).componentFocus(6)
+                        Text(tr("\(page + 1)", "\(page + 1)")).font(.system(size: 10)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                            .cssLineHeight(size: 10)
                     }
                 }.frame(width: ComponentMetrics.quickThumbs.width)
                 document.modifier(QuickLookPageMotion(token: title, dx: 28 * pageDirection)).frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 8)).hairlineRing(cornerRadius: 8)

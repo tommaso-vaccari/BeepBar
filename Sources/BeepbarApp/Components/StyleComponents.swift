@@ -440,6 +440,43 @@ struct CourseTile: View {
 
 // MARK: Rows
 
+/// The prototype's own icons (`Prototipo.dc.html`, drawn from their SVG paths on a 24-unit grid with
+/// 1.8 strokes, round caps) for the SF Symbol names the shared controls are given: SF Symbols are
+/// heavier and differently shaped than the boards' glyphs, so `IconButton` and `ToolbarButton` draw
+/// these when the name is listed and fall back to the symbol otherwise.
+nonisolated enum ProtoGlyph {
+    private static func dot(_ cx: Double) -> String { "M\(cx + 1.4) 12a1.4 1.4 0 1 1-2.8 0a1.4 1.4 0 1 1 2.8 0z" }
+    static func layers(for systemName: String) -> [PanelSVGGlyph.Layer]? {
+        func stroke(_ d: String..., width: CGFloat = 1.8) -> [PanelSVGGlyph.Layer] { d.map { .init(d: $0, width: width) } }
+        switch systemName {
+        case "chevron.left": return stroke("m14.5 6-6 6 6 6", width: 2.2)
+        case "chevron.right": return stroke("m9.5 6 6 6-6 6", width: 2.2)
+        case "play.fill": return [.init(d: "M8 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z", filled: true)]
+        case "bookmark", "bookmark.fill": return stroke("M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1z")
+        case "plus": return stroke("M12 5v14M5 12h14", width: 2)
+        case "xmark": return stroke("m6.5 6.5 11 11M17.5 6.5l-11 11", width: 2)
+        case "eye": return stroke("M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z", "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z")
+        case "pencil": return stroke("M15.2 4.8a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L8.5 19.5 4 20.5l1-4.5z", "m13.5 6.5 4 4")
+        case "trash": return stroke("M4.5 6.5h15", "M9.5 6.5V4.5h5v2", "M6.5 6.5l1 13h9l1-13", "M10.2 10.5v5.5M13.8 10.5v5.5")
+        case "ellipsis": return [dot(6), dot(12), dot(18)].map { .init(d: $0, filled: true) }
+        case "folder": return stroke("M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2h7.4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z")
+        case "rectangle.3.group":
+            return stroke("M5 4.5h4a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z",
+                          "M15 4.5h4A1.5 1.5 0 0 1 20.5 6v3.5A1.5 1.5 0 0 1 19 11h-4a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 15 4.5z",
+                          "M15 13.5h4a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-3A1.5 1.5 0 0 1 15 13.5z")
+        case "arrow.triangle.2.circlepath": return stroke("M19.5 12a7.5 7.5 0 0 1-13 5.1", "M4.5 12a7.5 7.5 0 0 1 13-5.1", "M17.8 3.8v3.4h-3.4M6.2 20.2v-3.4h3.4")
+        case "stop.fill": return [.init(d: "M9 7h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", filled: true)]
+        case "keyboard":
+            return [.init(d: "M4.5 6h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"),
+                    .init(d: "M6 9.5h.01M9.5 9.5h.01M13 9.5h.01M16.5 9.5h.01M6 12.5h.01M18 12.5h.01M9.5 12.5h5M8 15.5h8", width: 2)]
+        case "magnifyingglass": return stroke("M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0z", "m15 15 5 5")
+        case "globe": return stroke("M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z", "M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5z")
+        case "link": return stroke("M10 14a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1 1", "M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1-1")
+        default: return nil
+        }
+    }
+}
+
 /// A small round icon button inside a row or toolbar (`.icb`): 28 pt, quiet until hovered.
 struct IconButton: View {
     let systemImage: String
@@ -451,6 +488,8 @@ struct IconButton: View {
     var swapsSymbol = false
     /// Degrees the glyph turns while pressed (`.vctl .icb[aria-label^="Indietro di 10"]:active .ic`).
     var pressRotation: Double = 0
+    /// The prototype's `.ic` is 16 pt, `.ic.s` (row actions) 14 pt.
+    var glyphSize: CGFloat = 16
     let action: () -> Void
     enum Role { case normal, destructive }
     @Environment(\.componentVideoControls) private var video
@@ -458,9 +497,8 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
+            glyph
                 .bookmarkDrop(systemImage == "bookmark.fill")
-                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
                 .id(swapsSymbol ? systemImage : "")
                 .transition(swapsSymbol ? .asymmetric(insertion: .modifier(active: SwapPose(active: true), identity: SwapPose(active: false)), removal: .identity) : .identity)
                 .motionAnimation(swapsSymbol ? BeepbarStyle.Motion.spring(0.26) : nil, value: systemImage)
@@ -474,6 +512,14 @@ struct IconButton: View {
         .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .help(label)
         .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if let layers = ProtoGlyph.layers(for: systemImage) {
+            PanelSVGGlyph(layers, size: glyphSize)
+        } else {
+            Image(systemName: systemImage).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+        }
     }
 
     private var foreground: Color {
@@ -1003,9 +1049,14 @@ struct ToolbarButton: View {
 
     /// The glyph in the mockup's 16 pt `.ic` box.
     @ViewBuilder private var glyph: some View {
-        let icon = Image(systemName: systemImage)
-            .font(.system(size: iconSize, weight: iconWeight))
-            .frame(width: 16, height: 16)
+        let icon = Group {
+            if let layers = ProtoGlyph.layers(for: systemImage) {
+                PanelSVGGlyph(layers, size: 16)
+            } else {
+                Image(systemName: systemImage).font(.system(size: iconSize, weight: iconWeight))
+            }
+        }
+        .frame(width: 16, height: 16)
         switch entrance {
         case .none: icon
         case .settle: icon.modifier(SettleEntranceModifier())

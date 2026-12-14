@@ -124,7 +124,13 @@ struct CourseLessonsScreen<Materials: View>: View {
                 recordings.pageAppeared()
                 refresh()
                 #if DEBUG
-                if let sample = CourseLessonsSample.active { selection = sample.preselectedIDs(courseID: courseID) }
+                if let sample = CourseLessonsSample.active {
+                    selection = sample.preselectedIDs(courseID: courseID)
+                    // The prototype opens a course on «Da fare» (`lessonFilter: 'todo'`); the persisted
+                    // choice of a real run would otherwise leak into the boards.
+                    filter = sample.initialFilter
+                    router?.lessonsShowAll = filter == .all
+                }
                 #endif
             }
             .onDisappear {

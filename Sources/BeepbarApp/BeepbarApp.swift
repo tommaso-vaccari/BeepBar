@@ -109,8 +109,35 @@ struct BeepbarApp: App {
             return
         }
 #endif
-        guard authentication.needsOnboarding, !CommandLine.arguments.contains("--terminal-launch") else { return }
-        ConfigurationWindowController.shared.show(authentication)
+        // `--open-window` lets scripts/perf-baseline.sh time a cold launch up to the main window.
+        if authentication.needsOnboarding || CommandLine.arguments.contains("--open-window"),
+           !CommandLine.arguments.contains("--terminal-launch") {
+            ConfigurationWindowController.shared.show(authentication)
+        }
+        startPerformanceCycleIfRequested()
+    }
+
+    /// Benchmark only, inert without `--perf-cycle <settle>,<hold>` (seconds): lets
+    /// scripts/perf-baseline.sh sample each window state unattended. With `--open-window` it holds the
+    /// window open and then minimized (the close button only minimizes), without it the menu bar alone,
+    /// and then quits the way the menu does. Each state is announced on stdout once it has settled.
+    private func startPerformanceCycleIfRequested() {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: "--perf-cycle"), arguments.indices.contains(flag + 1) else { return }
+        let seconds = arguments[flag + 1].split(separator: ",").compactMap { Int($0) }
+        guard seconds.count == 2 else { return }
+        let states = arguments.contains("--open-window") ? ["open", "minimized"] : ["closed"]
+        let authentication = authentication
+        Task { @MainActor in
+            for state in states {
+                if state == "minimized" { NSApp.windows.first { $0 is ConfigurationWindow }?.miniaturize(nil) }
+                try? await Task.sleep(for: .seconds(seconds[0]))
+                BeepbarLog.lifecycle.notice("perf-cycle state=\(state, privacy: .public)")
+                FileHandle.standardOutput.write(Data("perf-cycle state=\(state)\n".utf8))
+                try? await Task.sleep(for: .seconds(seconds[1]))
+            }
+            await authentication.performMenuQuit()
+        }
     }
 
     /// Reopening from the Dock/Finder always brings the main window to the front: `show`

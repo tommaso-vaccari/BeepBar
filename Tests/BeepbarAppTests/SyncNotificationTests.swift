@@ -128,7 +128,7 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
         let many = try #require(NotificationPolicy.recordingsNotification(newCount: 5))
         #expect(one.title == BilingualText("1 nuova registrazione", "1 new recording"))
         #expect(many.title == BilingualText("5 nuove registrazioni", "5 new recordings"))
-        #expect(many.body.english == "They're available in Recordings.")
+        #expect(many.body.english == "They're available in the Watchlist.")
     }
 
     /// The core promise of the switch: with it off, no path reaches macOS at all, not even a

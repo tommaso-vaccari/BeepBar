@@ -312,19 +312,21 @@ struct LecturePlayerChrome: View {
     }
 
     @ViewBuilder private func timeline(_ value: LecturePlayerPresentation.Snapshot) -> some View {
-            ComponentPlayerTime(text: LectureModel.clock(value.position))
+            ComponentPlayerTime(text: LectureModel.clock(value.position)).accessibilityHidden(true)
             ComponentScrubber(fraction: Binding(get: {
                 guard let duration = value.duration, let position = value.position else { return 0 }
                 return min(1, max(0, position / duration))
             }, set: { presentation.perform(.shortcut(.jump($0))) }), hueIndex: hueIndex,
-                              showsThumb: value.duration != nil && LectureControlPolicy.enabled(.shortcut(.jump(0)), state: value.state))
+                              showsThumb: value.duration != nil && LectureControlPolicy.enabled(.shortcut(.jump(0)), state: value.state),
+                              valueText: LectureModel.spokenPosition(value.position, duration: value.duration))
                 .disabled(value.duration == nil || !LectureControlPolicy.enabled(.shortcut(.jump(0)), state: value.state))
                 .accessibilityIdentifier("lecture-scrubber")
-            ComponentPlayerTime(text: LectureModel.clock(value.duration))
+            ComponentPlayerTime(text: LectureModel.clock(value.duration)).accessibilityHidden(true)
     }
 
     @ViewBuilder private func options(_ value: LecturePlayerPresentation.Snapshot) -> some View {
-            ComponentVideoChip(title: RecordingPlayerPolicy.speedLabel(value.speed), ticks: true) { toggle(.speed) }
+            ComponentVideoChip(title: RecordingPlayerPolicy.speedLabel(value.speed), ticks: true,
+                               accessibilityName: tr("Velocità di riproduzione", "Playback speed")) { toggle(.speed) }
                 .accessibilityIdentifier("lecture-speed")
                 .disabled(!LectureControlPolicy.enabled(.speed(value.speed), state: value.state))
                 .focused($focusedControl, equals: "speed")
@@ -344,7 +346,8 @@ struct LecturePlayerChrome: View {
                     ComponentVideoChip(title: AudioEnhancementKind.levelled.displayName, symbol: "waveform").hidden().accessibilityHidden(true)
                     ComponentVideoChip(title: AudioEnhancementKind.isolated.displayName, symbol: "waveform").hidden().accessibilityHidden(true)
                     if let audio = RecordingPlayerPolicy.audioSelector(value.audio) {
-                    ComponentVideoChip(title: audio.segments[audio.selected].label, symbol: "waveform", ticks: true) { toggle(.audio) }
+                    ComponentVideoChip(title: audio.segments[audio.selected].label, symbol: "waveform", ticks: true,
+                                       accessibilityName: RecordingPlayerPolicy.audioFeatureName()) { toggle(.audio) }
                         .accessibilityIdentifier("lecture-audio")
                         .help(audio.segments[audio.selected].toolTip)
                         .focused($focusedControl, equals: "audio")

@@ -108,7 +108,12 @@ struct NewsMaterialRow: View {
                 .disabled(link == nil)
         }
         .help([item.detailText, problem].compactMap { $0 }.joined(separator: " · "))
+        // A container that keeps its play and "show in course" buttons reachable, named by the whole row
+        // (course, title, detail, problem) and carrying the status word the pill shows.
+        .accessibilityElement(children: .contain)
         .accessibilityLabel([link?.name, item.title, item.detailText, problem].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(item.isLesson ? tr("Lezione nuova", "New lesson") : item.change.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             if item.isLesson {
                 Button(tr("Riproduci", "Play"), action: open)

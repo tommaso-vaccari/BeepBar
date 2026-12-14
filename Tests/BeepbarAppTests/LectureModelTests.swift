@@ -831,4 +831,14 @@ extension LectureRoutingTests {
         #expect(try await !shows(.failed, opening: true, problem: "Unavailable"))
     }
     #endif
+
+    /// VoiceOver reads the scrubber as elapsed of total, and drops what it cannot say.
+    @Test func spokenPositionReadsElapsedOfTotal() {
+        let text = LectureModel.spokenPosition(725, duration: 5400)
+        #expect(text.contains("12 min 5 s") && text.contains("1 h 30 min"))
+        #expect(LectureModel.spokenPosition(3600, duration: 7200).contains("1 h") )
+        #expect(LectureModel.spokenPosition(42, duration: nil) == "42 s")
+        #expect(!LectureModel.spokenPosition(.nan, duration: nil).isEmpty)
+        #expect(LectureModel.spokenPosition(-1, duration: .infinity) == LectureModel.spokenPosition(nil, duration: nil))
+    }
 }

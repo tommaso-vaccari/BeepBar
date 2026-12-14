@@ -44,6 +44,10 @@
 - The orange dot in the Recordings sidebar is gone. Each course has a badge with how many lectures are left to watch, and the number beside “Watchlist” now includes bookmarked lessons added by link.
 - BeepBar no longer sends anonymous usage statistics, and the “Telemetria” (“Telemetry”) option in Settings is gone. There is nothing to do after updating.
 
+- Keyboard and VoiceOver audit of the new window: every page, sheet and the menu-bar panel can be used from the keyboard, with labels for VoiceOver.
+- English copy reviewed across the new screens: wrong or missing English text fixed.
+- Performance budgets for launch, page changes and sync, measured on the new UI (figures to be filled in before release).
+
 ### Fixed
 
 - Lecture controls stay within the window when the sidebar collapses. The inline bar keeps Expand and removes the duplicate player button.

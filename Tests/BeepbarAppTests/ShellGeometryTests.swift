@@ -43,6 +43,32 @@ extension ProbeHostedUI {
             #expect(shell.authentication.enabledCourseIDs == [1])
         }
 
+        /// The hosting view behind a synced course row takes its size from the row and publishes no
+        /// intrinsic size: publishing one fed AppKit's constraint pass back into itself and killed
+        /// the process.
+        @Test func sidebarCourseRowHostTakesItsSizeFromTheRow() async throws {
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            shell.authentication.setCoursesForTesting((1...2).map { RemoteCourseSummary(id: Int64($0), shortName: "C\($0)", displayName: "Course \($0)", isVisible: true, startDate: nil, endDate: nil) })
+            shell.authentication.setEnabledCourseIDsForTesting([1, 2])
+            func hosts() -> [NSView] {
+                var queue = [shell.window.contentView].compactMap { $0 }, found: [NSView] = []
+                while let view = queue.popLast() {
+                    if String(describing: type(of: view)).hasPrefix("CourseMenuHost") { found.append(view) }
+                    queue += view.subviews
+                }
+                return found
+            }
+            // The list may not have made every row yet: each one it has made must hold.
+            try await shell.settle { !hosts().isEmpty }
+            #expect(!hosts().isEmpty)
+            for host in hosts() {
+                #expect(host.intrinsicContentSize == NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric))
+                #expect(host.frame.height == ShellMetrics.rowHeight)
+                #expect(host.frame.width > ShellSidebar.columnWidth / 2)
+            }
+        }
+
         @Test func courseToolbarMenuOpensFromEdgeOfButton() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }

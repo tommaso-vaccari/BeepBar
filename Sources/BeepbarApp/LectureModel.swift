@@ -49,6 +49,25 @@ nonisolated struct LectureModel: Equatable {
         return value >= 3600 ? "\(value / 3600):\(tail)" : "\(value / 60):" + String(format: "%02d", value % 60)
     }
 
+    /// The position as VoiceOver should say it: "12 min 5 s of 1 h 30 min". Unknown or invalid
+    /// times drop the part they cannot say, so the scrubber never announces a bogus "0".
+    static func spokenPosition(_ position: TimeInterval?, duration: TimeInterval?) -> String {
+        func say(_ seconds: TimeInterval?) -> String? {
+            guard let seconds, seconds.isFinite, seconds >= 0, seconds < Double(Int.max) else { return nil }
+            let total = Int(seconds)
+            let (h, m, s) = (total / 3600, total / 60 % 60, total % 60)
+            if h > 0 { return m == 0 && s == 0 ? "\(h) h" : s == 0 ? "\(h) h \(m) min" : "\(h) h \(m) min \(s) s" }
+            if m > 0 { return s == 0 ? "\(m) min" : "\(m) min \(s) s" }
+            return "\(s) s"
+        }
+        switch (say(position), say(duration)) {
+        case let (now?, total?): return tr("\(now) su \(total)", "\(now) of \(total)")
+        case let (now?, nil): return now
+        case let (nil, total?): return tr("durata \(total)", "duration \(total)")
+        default: return tr("Posizione non disponibile", "Position unavailable")
+        }
+    }
+
     /// Completion is the committed mark, not a rounded percentage. An un-ticked lecture stays
     /// below 100%, including one whose playback reached its end.
     static func status(_ progress: RecordingsPresentation.WatchRow, minutes: Int?) -> String {

@@ -696,6 +696,8 @@ struct RecordingPlayerMVPTests {
         #expect(controller.player?.rate != 0)
         try await park(controller, at: 10)
         controller.itemBecameReady(generation: controller.generation)
+        // A repeated resume would set its target at once, before the seek lands.
+        #expect(controller.pendingSeekTarget == nil)
         await Self.settle()
         #expect(abs(time(controller) - 10) <= 0.5)
         controller.close()
@@ -844,7 +846,8 @@ struct RecordingPlayerMVPTests {
         controller.play(media, title: "Terza", cookies: [], startAt: nil, recordingID: "rec-3", metadata: nil)
         #expect(player.counts.withLock { $0.removed } == removed + 1)
         #expect(player.active == 1, "re-added within `play`, not left to a status report that may never come")
-        try await Self.waitUntil { player.timeControlStatus == .playing && player.active == 1 }
+        // Ready too: only a lecture that was playing leaves a `.failed` checkpoint.
+        try await Self.waitUntil { controller.isCurrentItemReady && player.timeControlStatus == .playing && player.active == 1 }
         await Self.settle()
         #expect(player.active == 1)
 
@@ -1055,6 +1058,7 @@ struct RecordingPlayerMVPTests {
         let media = try await TestMedia.shared.url()
         controller.play(media, title: "Altra", cookies: [], startAt: nil, recordingID: "Altra", metadata: nil)
         #expect(controller.window != nil && controller.window !== closing)
+        try await Self.waitUntil { !closed.isEmpty }
         await Self.settle()
         let reports = recorder.checkpoints.dropFirst(before)
         #expect(reports.map(\.id) == ["Lezione"])
@@ -1077,6 +1081,7 @@ struct RecordingPlayerMVPTests {
         let before = recorder.checkpoints.count
         controller.window?.close()
         controller.close()
+        try await Self.waitUntil { !closed.isEmpty }
         await Self.settle()
         #expect(recorder.checkpoints.count == before + 1)
         #expect(recorder.checkpoints.last?.reason == .closed)
@@ -1518,7 +1523,6 @@ struct RecordingPlayerMVPTests {
     }
 
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(300))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 }

@@ -43,7 +43,10 @@ struct CourseContextMenu<Content: View>: NSViewRepresentable {
         let host = CourseMenuHost(rootView: content)
         host.contextMenuSnapshot = menu
         host.menu = menu
-        host.sizingOptions = [.intrinsicContentSize]
+        // `sizeThatFits` gives the size. With an intrinsic size of its own the nested host invalidates
+        // the outer layout from inside the constraint pass, which can repeat until AppKit raises
+        // «more Update Constraints in Window passes than there are views» and the app dies.
+        host.sizingOptions = []
         return host
     }
 

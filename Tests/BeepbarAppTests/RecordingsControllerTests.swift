@@ -3676,7 +3676,7 @@ struct RecordingsControllerTests {
                 let route = LectureRoute(recording: selected, courseID: nil, owner: world.owner)
                 router.go(.lecture(route))
                 controller.playFromLecture(route)
-            }, toggle: { _ in }, exit: {}))
+            }, toggle: { _ in }, exit: {}, nativeControls: {}))
         window.contentView = host
         window.alphaValue = 0
         AssistiveClient.acquire()

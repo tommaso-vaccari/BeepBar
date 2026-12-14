@@ -697,6 +697,7 @@ extension RecmanBrowsing {
         })
         let webView = browser()
         webView.stopLoading()
+        apply(entry.navigator.begin(), to: entry)
         startArchiveEntry(webView, PolimiPage.entryURL)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -728,8 +729,23 @@ extension RecmanBrowsing {
     /// dropped here.
     private func feed(_ event: RecmanEntryNavigator.Event, to entry: Entry) {
         guard self.entry === entry else { return }
-        for command in entry.navigator.handle(event) {
+        apply(entry.navigator.handle(event), to: entry)
+    }
+
+    private func apply(_ commands: [RecmanEntryNavigator.Command], to entry: Entry) {
+        for command in commands {
             switch command {
+            case .scheduleStall(let generation, let delay):
+                entry.timers.append(Task { [weak self] in
+                    do { try await Task.sleep(for: delay) } catch { return }
+                    self?.feed(.stallElapsed(generation: generation), to: entry)
+                })
+            case .restartLoad(let attempt):
+                trace("entry load stalled; restarting (attempt \(attempt))")
+                log.notice("Archive entry stalled, restarting attempt=\(attempt, privacy: .public)")
+                guard let webView = self.webView else { break }
+                webView.stopLoading()
+                startArchiveEntry(webView, PolimiPage.entryURL)
             case .schedulePatience(let id, let delay):
                 entry.timers.append(Task { [weak self] in
                     do { try await Task.sleep(for: delay) } catch { return }

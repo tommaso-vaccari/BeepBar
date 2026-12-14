@@ -346,7 +346,6 @@ struct RecordingStreamRecoveryPlayerTests {
     }
 
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(300))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 }

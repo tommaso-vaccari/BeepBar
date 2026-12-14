@@ -141,8 +141,7 @@ struct RecordingNowPlayingTests {
     }
 
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(200))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 
     // MARK: What the record says

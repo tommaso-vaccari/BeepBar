@@ -583,8 +583,7 @@ struct RecordingPlayerControllerTests {
     /// Lets queued main-actor hops and observer deliveries run, so a stray extra report would
     /// show.
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(300))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 
     /// Releases can complete on a later main-actor or run-loop turn (the deferred window release,

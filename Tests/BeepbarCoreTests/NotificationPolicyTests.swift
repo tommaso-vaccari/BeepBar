@@ -67,10 +67,10 @@ struct NotificationPolicyTests {
         #expect(NotificationPolicy.recordingsNotification(newCount: -2) == nil)
         let one = try #require(NotificationPolicy.recordingsNotification(newCount: 1))
         #expect(one.title == BilingualText("1 nuova registrazione", "1 new recording"))
-        #expect(one.body == BilingualText("È disponibile in Registrazioni.", "It's available in Recordings."))
+        #expect(one.body == BilingualText("È disponibile nella Watchlist.", "It's available in the Watchlist."))
         let three = try #require(NotificationPolicy.recordingsNotification(newCount: 3))
         #expect(three.title == BilingualText("3 nuove registrazioni", "3 new recordings"))
-        #expect(three.body == BilingualText("Sono disponibili in Registrazioni.", "They're available in Recordings."))
+        #expect(three.body == BilingualText("Sono disponibili nella Watchlist.", "They're available in the Watchlist."))
     }
 
     /// The key stored in `UserDefaults` is part of the installed app's state: renaming it would

@@ -24,7 +24,7 @@ public enum NotificationDestination: String, Sendable, Equatable {
     case activity
     /// Account and sync problems: the Courses page, whose status explains them and offers the fix.
     case home
-    /// "Nuove registrazioni": the Recordings page, where the new lectures carry their dot.
+    /// "Nuove registrazioni": the Watchlist, where the new lectures carry their dot.
     case recordings
 }
 
@@ -84,9 +84,9 @@ public enum NotificationPolicy {
         guard newCount > 0 else { return nil }
         if newCount == 1 {
             return NotificationText(title: BilingualText("1 nuova registrazione", "1 new recording"),
-                                    body: BilingualText("È disponibile in Registrazioni.", "It's available in Recordings."))
+                                    body: BilingualText("È disponibile nella Watchlist.", "It's available in the Watchlist."))
         }
         return NotificationText(title: BilingualText("\(newCount) nuove registrazioni", englishCount(newCount, "new recording", "new recordings")),
-                                body: BilingualText("Sono disponibili in Registrazioni.", "They're available in Recordings."))
+                                body: BilingualText("Sono disponibili nella Watchlist.", "They're available in the Watchlist."))
     }
 }

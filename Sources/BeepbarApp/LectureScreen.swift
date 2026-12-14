@@ -114,7 +114,7 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
                             isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
                             setDone: { recordings.setDone($0, $1) },
                             toggleWatchlist: { recordings.toggleWatchlist($0, courseName: model.courseName) },
-                            open: open, video: video, materials: materials, showsMaterials: showsMaterials, problem: recordings.studyProblem)
+                            open: open, video: video, materials: materials, isNew: { recordings.isNew($0) }, showsMaterials: showsMaterials, problem: recordings.studyProblem)
             }
         }
         .onAppear { visible = true; recordings.pageAppeared(); presentation.start() }
@@ -214,6 +214,8 @@ struct LecturePage<Video: View, Materials: View>: View {
     let open: (RecmanRecording) -> Void
     let video: Video
     let materials: Materials
+    /// A lesson not seen since the list was last opened gets «Nuova · » before its date.
+    var isNew: (RecmanRecording) -> Bool = { _ in false }
     var showsMaterials = true
     var showsAudioMenu = false
     var problem: BilingualText? = nil
@@ -233,6 +235,9 @@ struct LecturePage<Video: View, Materials: View>: View {
                 VStack(alignment: .leading, spacing: LectureMetrics.gap) {
                     LectureVideoStage(presentation: presentation, video: video, hueIndex: model.hueIndex, showsAudioMenu: showsAudioMenu, isOpening: isOpening, hasOpeningProblem: hasOpeningProblem)
                         .frame(maxWidth: Self.videoWidth(viewportHeight: viewport.size.height))
+                        // The flexible materials card must never take height from the 16:9 video: its
+                        // height is the one its width gives (ideal size under a definite width).
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                     header
                     if let problem {
@@ -245,9 +250,13 @@ struct LecturePage<Video: View, Materials: View>: View {
                                                     note: tr("doppio clic per l'anteprima", "double-click to preview")) {}
                                 materials.frame(maxWidth: .infinity, alignment: .topLeading)
                             }
+                            // `.pane` with `flex: 1` in `.lcol`: the card runs down to the column's bottom edge.
+                            .frame(maxHeight: .infinity, alignment: .top)
                         }
                     }
                 }
+                // The column is at least as tall as the viewport, so the flexible materials card has room to fill.
+                .frame(minHeight: viewport.size.height, alignment: .top)
             }
             }
             if !layout.nextLessonsHidden {
@@ -296,6 +305,8 @@ struct LecturePage<Video: View, Materials: View>: View {
                         .font(BeepbarStyle.font(LectureMetrics.meta)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
+            // `.lacts`: the two buttons are 8 pt apart (the 12 pt gap is `.lmeta`'s, title to buttons).
+            HStack(spacing: 8) {
             ComponentButton(title: progress.isOn ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done"), systemImage: "checkmark") {
                 setDone(model.recording, !progress.isOn)
             }.disabled(!progress.checkboxEnabled)
@@ -305,7 +316,7 @@ struct LecturePage<Video: View, Materials: View>: View {
                             systemImage: isWatchlisted(model.recording) ? "bookmark.fill" : "bookmark") {
                 toggleWatchlist(model.recording)
             }.disabled(!LectureControlPolicy.canEditWatchlist(canEditStudy: canEditStudy, progress: progress))
-
+            }.fixedSize()
         }
     }
 
@@ -317,8 +328,8 @@ struct LecturePage<Video: View, Materials: View>: View {
             Button { open(recording) } label: {
                 HStack(spacing: ComponentMetrics.row.gap) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(RecmanPresentation.title(recording)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body)).lineLimit(1)
-                        Text(LectureModel.day(recording.recordedAt)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
+                        Text(model.rowTitle(recording)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, isNew(recording) && !progress.isOn ? .bold : .medium)).lineLimit(1)
+                        Text((isNew(recording) && !progress.isOn ? tr("Nuova · ", "New · ") : "") + LectureModel.day(recording.recordedAt)).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption))
                             .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     // Tabular digits in a right-aligned column (`.row .m`), so the lengths line up.
@@ -399,7 +410,7 @@ struct LectureFullscreen<Video: View>: View {
                 topBar.reportZone().chromeFade(visibility)
                 // The prototype keeps `.nxt` visible in playing, paused and ended states,
                 // and uses «Fine del corso» when there is no following lesson.
-                ComponentNextCard(title: model.next.map(RecmanPresentation.title) ?? tr("Fine del corso", "End of course"),
+                ComponentNextCard(title: model.next.map(model.fullTitle) ?? tr("Fine del corso", "End of course"),
                                   subtitle: tr("Prossima", "Next"),
                                   detail: model.next.map { $0.minutes.map(LectureModel.minutes) ?? $0.duration },
                                   hueIndex: model.hueIndex) { if let next = model.next { open(next) } }

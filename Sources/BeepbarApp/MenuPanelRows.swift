@@ -452,13 +452,8 @@ struct PanelCoursesView: View {
         } else {
             // A short display can also run out of room with one expanded course. The
             // controller's screen budget applies here, without stretching a short panel.
-            ViewThatFits(in: .vertical) {
-                content.fixedSize(horizontal: false, vertical: true)
-                ScrollView(.vertical) { content.padding(.bottom, 6) }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(height: maxHeight)
-            }
-            .frame(maxHeight: maxHeight)
+            // (A ViewThatFits here looped AppKit's update-constraints pass in the hosting view.)
+            content
         }
     }
 

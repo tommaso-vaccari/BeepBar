@@ -119,15 +119,14 @@ import BeepbarCore
                 // Captures must not inherit a row hover from the pointer’s desktop position.
                 .allowsHitTesting(false)
                 .padding(24)
-                .background {
-                    GeometryReader { proxy in
-                        // Compare the panel crop over the same wallpaper coordinates as the
-                        // 440 pt design canvas: panel (46,34), 16 pt below it. The capture
-                        // keeps its uniform 24 pt inset for the comparison script.
-                        PreviewWall().frame(width: 440, height: proxy.size.height + 2)
-                            .offset(x: -22, y: -10)
-                    }
-                })
+                // Compare the panel crop over the same wallpaper coordinates as the 440 pt design
+                // canvas: panel (46,34). The capture keeps its uniform 24 pt inset for the
+                // comparison script. No GeometryReader sizing here: a background sized from the
+                // proxy fed the hosting view's intrinsic size back into itself (constraint loop).
+                .background(alignment: .topLeading) {
+                    PreviewWall().frame(width: 440, height: 1200).offset(x: -22, y: -10)
+                }
+                .clipped())
         }
         let host = NSHostingView(rootView: content)
         host.sizingOptions = [.intrinsicContentSize]

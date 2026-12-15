@@ -479,7 +479,7 @@ struct MenuPanelTests {
     /// The panel's «Esci» goes through `performMenuQuit`: the sync is drained before
     /// `terminate`, never a bare terminate. Mutation: call `terminate` before awaiting the drain,
     /// or return nil for `.quit`.
-    @Test(.timeLimit(.minutes(1))) func panelQuitDrainsBeforeItTerminates() async throws {
+    @Test(.timeLimit(.minutes(2))) func panelQuitDrainsBeforeItTerminates() async throws {
         let controller = try makeController()
         var drainedWhenTerminated: Bool?
         let task = try #require(MenuPanelController.perform(.quit, authentication: controller) { drainedWhenTerminated = controller.menuQuitDrained })

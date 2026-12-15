@@ -189,7 +189,7 @@ extension ProbeHostedUI {
     /// `Task { @MainActor }` hop, which only runs while the test suspends, so this awaits instead
     /// of spinning the run loop.
     func queryBecomes(_ expected: String) async -> Bool {
-        for _ in 0..<200 {
+        for _ in 0..<600 {
             if router.searchQuery == expected { return true }
             try? await Task.sleep(for: .milliseconds(25))
         }
@@ -283,7 +283,7 @@ extension ProbeHostedUI {
     /// Runs the main run loop, where SwiftUI lays out and applies focus changes, until `done`
     /// holds or ten seconds pass (a slow CI machine gets time, a broken page doesn't hang).
     static func settle(until done: () -> Bool) {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(15)
         while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     }
 

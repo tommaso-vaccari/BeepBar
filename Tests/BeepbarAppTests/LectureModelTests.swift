@@ -263,7 +263,7 @@ struct LectureModelTests {
         defer { window.close(); AssistiveClient.release() }
 
         func waitForHost(expanded: Bool, line: Int = #line) async throws {
-            for _ in 0..<100 {
+            for _ in 0..<750 {
                 host.layoutSubtreeIfNeeded()
                 if let surface = controller.inlineHost, surface.window === window,
                    surface.isLectureFullscreen == expanded, video.superview === surface { return }
@@ -377,7 +377,7 @@ struct LectureModelTests {
         // Under the parallel suite's main-thread load the first render can come later than that
         // (verify.sh, 15 Dec), so keep looking for the chip instead of failing on the first read.
         var exitChip = elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" }
-        for _ in 0..<250 where exitChip == nil {
+        for _ in 0..<750 where exitChip == nil {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
             exitChip = elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" }
@@ -416,7 +416,7 @@ struct LectureModelTests {
             ("backward", .shortcut(.skip(-10))), ("forward", .shortcut(.skip(10)))]
         for (id, action) in expected {
             var button: AnyObject?
-            for _ in 0..<50 {
+            for _ in 0..<750 {
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(20))
                 button = elements(window).first { $0.accessibilityIdentifier?() == "lecture-transport-" + id }
@@ -505,7 +505,7 @@ extension LecturePlayerLifetimeTests {
 
     /// Page and fullscreen observe the very same native player. Starting twice is idempotent;
     /// hiding either releases only its token, and callbacks remain owned by Recordings.
-    @Test(.timeLimit(.minutes(1))) func presentationsReuseNativePlayerAndStopIndependently() async throws {
+    @Test(.timeLimit(.minutes(2))) func presentationsReuseNativePlayerAndStopIndependently() async throws {
         let avPlayer = CountingPlayer()
         var made = 0
         var reported: [String] = []
@@ -703,7 +703,7 @@ extension LectureRoutingTests {
         window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        for _ in 0..<100 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             if video.window === window && video.bounds.height > 0 { break }
             try await Task.sleep(for: .milliseconds(20))
@@ -731,7 +731,7 @@ extension LectureRoutingTests {
         AssistiveClient.acquire()
         defer { window.close(); AssistiveClient.release() }
         var found: [AnyObject] = []
-        for _ in 0..<50 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
             found = elements(window)
@@ -756,7 +756,7 @@ extension LectureRoutingTests {
         defer { window.close(); AssistiveClient.release() }
 
         func frame() async throws -> CGRect {
-            for _ in 0..<50 {
+            for _ in 0..<750 {
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(20))
                 if let scrubber = elements(window).first(where: { $0.accessibilityIdentifier?() == "lecture-scrubber" }),

@@ -36,7 +36,7 @@ extension ProbeHostedUI {
         #expect(browser.listCalls.isEmpty)
         let name = "058167 - NUMERICAL LINEAR ALGEBRA [2026-27]"
         controller.setCoursesForTesting([RemoteCourseSummary(id: 1, shortName: name, displayName: name, isVisible: true, startDate: nil, endDate: nil)])
-        for _ in 0..<250 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             if controller.recordings.listing(for: key)?.recordings != nil { break }
             try await Task.sleep(for: .milliseconds(20))

@@ -229,7 +229,7 @@ private struct MaterialsWiringFixture: Sendable {
         let identity = controller.courseMaterialsIdentity
         let lease = try await controller.acquireOperationGateForTesting(.syncing(UUID()))
         let task = Task { await controller.performCourseMaterials(.rename(file, "New.pdf"), identity: identity) }
-        try await Task.sleep(for: .milliseconds(250))
+        for _ in 0..<750 where !controller.courseMaterialsBusy { try await Task.sleep(for: .milliseconds(20)) }
         #expect(controller.courseMaterialsBusy)
         #expect(await fixture.contents(fixture.path.value) == "original")
         #expect(await fixture.contents("Course/Slides/New.pdf") == nil)
@@ -379,7 +379,7 @@ private struct MaterialsWiringFixture: Sendable {
         let identity = controller.courseMaterialsIdentity
         let lease = try await controller.acquireOperationGateForTesting(.syncing(UUID()))
         let task = Task { await controller.performCourseMaterials(.rename(file, "New.pdf"), identity: identity) }
-        try await Task.sleep(for: .milliseconds(150))
+        for _ in 0..<750 where !controller.courseMaterialsBusy { try await Task.sleep(for: .milliseconds(20)) }
         #expect(controller.courseMaterialsBusy)
         task.cancel(); await task.value
         await lease.release()
@@ -473,7 +473,7 @@ private struct MaterialsWiringFixture: Sendable {
             if automatic { _ = await controller.runAutomaticSyncForTesting() }
             else { controller.synchronizeNow(); await controller.waitForSyncForTesting() }
         }
-        try await Task.sleep(for: .milliseconds(250))
+        for _ in 0..<750 where !controller.isSyncActive { try await Task.sleep(for: .milliseconds(20)) }
         #expect(controller.isSyncActive)
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
         await lease.release()
@@ -610,7 +610,7 @@ private struct MaterialsWiringFixture: Sendable {
             if automatic { _ = await controller.runAutomaticSyncForTesting() }
             else { controller.synchronizeNow(); await controller.waitForSyncForTesting() }
         }
-        try await Task.sleep(for: .milliseconds(250))
+        for _ in 0..<750 where !controller.isSyncActive { try await Task.sleep(for: .milliseconds(20)) }
         #expect(controller.isSyncActive)
         await pause.release()
         _ = try await listing.value
@@ -722,7 +722,7 @@ extension ProbeHostedUI {
             let lease = try await controller.acquireOperationGateForTesting(.syncing(UUID()))
             let perform = try #require(source.mutate)
             let mutation = try #require(actions.mutate(.trash(file), perform: perform))
-            try await Task.sleep(for: .milliseconds(150))
+            for _ in 0..<750 where !controller.courseMaterialsBusy { try await Task.sleep(for: .milliseconds(20)) }
             #expect(controller.courseMaterialsBusy)
             let refreshed = CourseMaterialsSource(files: [], identity: source.identity,
                 resolve: source.resolve, mutate: source.mutate, busy: true)
@@ -762,7 +762,7 @@ extension ProbeHostedUI {
             window.contentView = host
             window.orderFront(nil)
             defer { window.close() }
-            let deadline = Date().addingTimeInterval(5)
+            let deadline = Date().addingTimeInterval(15)
             while controller.courseMaterialsFiles[2] == nil && Date() < deadline {
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(20))

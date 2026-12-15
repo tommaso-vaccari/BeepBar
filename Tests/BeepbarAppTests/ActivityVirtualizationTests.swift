@@ -35,7 +35,7 @@ import BeepbarCore
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(15)
         repeat {
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()

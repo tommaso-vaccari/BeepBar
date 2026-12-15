@@ -1099,7 +1099,7 @@ private final class NetworkSequence: Sendable {
 
     /// Lets a manual sync end and anything it would start get going, for "nothing happened" checks.
     func settle() async {
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(15)
         while controller.isSyncActive, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
         try? await Task.sleep(for: .milliseconds(100))
     }

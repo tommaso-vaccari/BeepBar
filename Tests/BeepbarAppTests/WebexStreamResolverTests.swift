@@ -327,7 +327,7 @@ struct WebexStreamResolverTests {
     /// cancellation that leaves the request running, or that sends the Play on to another step.
     /// The transport's own error is observed before the resolver translates it: a request timeout
     /// was otherwise reported as "cancelled", a false green (#243).
-    @Test(.timeLimit(.minutes(1))) func cancellingMidRequestEndsAtOnce() async throws {
+    @Test(.timeLimit(.minutes(2))) func cancellingMidRequestEndsAtOnce() async throws {
         liveWebex(api: .hang)
         let browser = FakeBrowser(cookies: [])
         let apiCancelled = OSAllocatedUnfairLock<Bool?>(initialState: nil)

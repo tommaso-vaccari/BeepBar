@@ -102,12 +102,12 @@ struct RecordingPlayerControllerTests {
         // On screen without activating the test process, then into the Dock.
         window.orderFront(nil)
         window.miniaturize(nil)
-        for _ in 0..<500 where !window.isMiniaturized { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<3_000 where !window.isMiniaturized { try await Task.sleep(for: .milliseconds(5)) }
         try #require(window.isMiniaturized, "the window server must minimize the window for this test to mean anything")
 
         controller.bringToFront()
         // AppKit restores the window asynchronously (the Dock animation).
-        for _ in 0..<500 where window.isMiniaturized { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<3_000 where window.isMiniaturized { try await Task.sleep(for: .milliseconds(5)) }
         #expect(window.isMiniaturized == false)
         #expect(presented.count == 1 && presented.first === window)
 
@@ -344,7 +344,7 @@ struct RecordingPlayerControllerTests {
     /// A stream that never becomes playable reports `.beforeReady` exactly once, on the main
     /// actor, after the player has closed its window and returned to the menu bar. Guards against
     /// the browser fallback never happening, happening twice, or leaving an empty player behind.
-    @Test(.timeLimit(.minutes(1))) func aStreamThatNeverPlaysReportsBeforeReadyAndCloses() async throws {
+    @Test(.timeLimit(.minutes(2))) func aStreamThatNeverPlaysReportsBeforeReadyAndCloses() async throws {
         let policy = FakePolicy(.accessory)
         let controller = makeController(policy: policy)
         var failures: [RecordingPlaybackFailure] = []
@@ -376,7 +376,7 @@ struct RecordingPlayerControllerTests {
 
     /// AVKit failing to load is a before-ready failure: nothing is created and the browser
     /// fallback runs, once. Guards against a missing framework crashing or leaving Play silent.
-    @Test(.timeLimit(.minutes(1))) func aPlayerViewThatCannotLoadReportsBeforeReady() async throws {
+    @Test(.timeLimit(.minutes(2))) func aPlayerViewThatCannotLoadReportsBeforeReady() async throws {
         let policy = FakePolicy(.accessory)
         let controller = makeController(policy: policy, makePlayerView: { nil })
         var failures: [RecordingPlaybackFailure] = []
@@ -398,7 +398,7 @@ struct RecordingPlayerControllerTests {
 
     /// A playable file becomes ready and never reports a failure: the fallback opens only when
     /// needed.
-    @Test(.timeLimit(.minutes(1))) func aPlayableFileBecomesReadyWithoutFailure() async throws {
+    @Test(.timeLimit(.minutes(2))) func aPlayableFileBecomesReadyWithoutFailure() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
         var failures = 0
@@ -415,7 +415,7 @@ struct RecordingPlayerControllerTests {
     /// reports `.duringPlayback` once, with the position, and leaves the window open and paused so
     /// the caller can resume with a fresh stream URL. Guards against closing the lecture on a
     /// network blip, or missing mid-playback failures altogether.
-    @Test(.timeLimit(.minutes(1))) func aFailureDuringPlaybackKeepsTheWindowPaused() async throws {
+    @Test(.timeLimit(.minutes(2))) func aFailureDuringPlaybackKeepsTheWindowPaused() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
         var failures: [RecordingPlaybackFailure] = []
@@ -448,7 +448,7 @@ struct RecordingPlayerControllerTests {
     /// Mutations: drop the `failureReported = false` reset in `timeControlStatusChanged` (one
     /// failure only); drop the subtitle restore there (the problem stays); make `showProblem` a
     /// no-op (subtitle never changes).
-    @Test(.timeLimit(.minutes(1))) func resumingAfterAFailureReportsTheNextOneAgain() async throws {
+    @Test(.timeLimit(.minutes(2))) func resumingAfterAFailureReportsTheNextOneAgain() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
         var failures = 0
@@ -475,7 +475,7 @@ struct RecordingPlayerControllerTests {
 
     /// The failed-to-play-to-end notification of an item a newer Play replaced, or of the item
     /// playing when the player was closed, is ignored: the observer belongs to the current item.
-    @Test(.timeLimit(.minutes(1))) func notificationsForOldItemsAreIgnored() async throws {
+    @Test(.timeLimit(.minutes(2))) func notificationsForOldItemsAreIgnored() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
         var failures = 0
@@ -607,7 +607,7 @@ struct RecordingPlayerControllerTests {
     /// AVFoundation and AppKit autorelease), so let the main queue drain before deciding
     /// something leaked.
     private static func expectReleased(_ released: @MainActor () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(15)
         while !released() {
             if Date() > deadline { break }
             autoreleasepool { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }

@@ -32,6 +32,11 @@ import Foundation
              titles: ["Why parallel computing", "Performance models", "Memory hierarchy", "Vectorization", "Threads", "OpenMP basics", "OpenMP scheduling", "Data races", "OpenMP tasks", "Message passing", "MPI basics", "MPI collectives", "Domain decomposition", "Load balancing", "Parallel I/O", "Scalability", "Roofline model", "GPU architecture", "CUDA programming model", "CUDA memory model", "CUDA streams", "Multi-GPU"]),
         Spec(id: 104, days: [1, 4], count: 16, start: (11, 30), base: 101, done: 7, skipped: [5], partial: [:], fresh: [16],
              titles: ["Elliptic problems", "Weak formulation", "Lax–Milgram", "Galerkin method", "Finite elements in 1D", "Finite elements in 2D", "Error estimates", "Mesh generation", "Parabolic problems", "Time discretization", "Stability", "Advection–diffusion", "Stabilization", "The Stokes problem", "The inf-sup condition", "Navier–Stokes"]),
+        // The seven-course state (`courses: 7`): QP is caught up, ACA has one lesson in progress, ML one new lesson.
+        Spec(id: 105, days: [3], count: 12, start: (11, 25), base: 88, done: 12, skipped: [], partial: [:], fresh: [], titles: []),
+        Spec(id: 108, days: [1, 3], count: 18, start: (12, 1), base: 96, done: 13, skipped: [], partial: [14: 0.45], fresh: [],
+             titles: ["Introduction", "Performance and benchmarks", "Pipelining", "Hazards", "Branch prediction", "Dynamic scheduling", "Tomasulo", "Speculation", "Superscalar", "VLIW", "Memory hierarchy", "Caches", "Cache coherence", "Multithreading", "Vector processors", "GPU architectures", "Interconnects", "Domain-specific accelerators"]),
+        Spec(id: 109, days: [2], count: 11, start: (11, 25), base: 110, done: 9, skipped: [], partial: [:], fresh: [11], titles: []),
     ]
 
     /// Lessons marked done in this session (the harness's stand-in for the study-state store).
@@ -47,9 +52,21 @@ import Foundation
     let marksOnAppear: Bool
     var autoMarkCourse: Int64 { 101 }
 
-    init(marksOnAppear: Bool, noNewFiles: Bool = false) { self.marksOnAppear = marksOnAppear; self.noNewFiles = noNewFiles }
+    /// `--home-pari` (the prototype's `sync: caughtup`): every lesson done and nothing new.
+    let allDone: Bool
+    /// `--home-norec`: Recordings off, so Home has files and days but no lessons.
+    let recordingsOff: Bool
+    /// `--home-courses=7` (the prototype's `courses: 7`): how many courses are synced.
+    let courseCount: Int
 
-    static func start(marked: Bool, noNewFiles: Bool = false) { active = HomeSample(marksOnAppear: marked, noNewFiles: noNewFiles) }
+    init(marksOnAppear: Bool, noNewFiles: Bool = false, allDone: Bool = false, recordingsOff: Bool = false, courseCount: Int = 4) {
+        self.marksOnAppear = marksOnAppear; self.noNewFiles = noNewFiles || allDone; self.allDone = allDone
+        self.recordingsOff = recordingsOff; self.courseCount = courseCount
+    }
+
+    static func start(marked: Bool, noNewFiles: Bool = false, allDone: Bool = false, recordingsOff: Bool = false, courseCount: Int = 4) {
+        active = HomeSample(marksOnAppear: marked, noNewFiles: noNewFiles, allDone: allDone, recordingsOff: recordingsOff, courseCount: courseCount)
+    }
 
     var source: HomeSource {
         HomeSource(
@@ -80,7 +97,7 @@ import Foundation
             var fraction = n <= spec.done && !spec.skipped.contains(n) ? 1.0 : 0.0
             if let partial = spec.partial[n] { fraction = partial }
             let id = "\(spec.id):\(n)"
-            let done = fraction >= 1 || marked.contains(id)
+            let done = fraction >= 1 || marked.contains(id) || allDone
             return HomeLesson(id: id, courseID: spec.id, number: n, title: index < spec.titles.count ? spec.titles[index] : "", date: date,
                               minutes: spec.base + ((n * 37) % 9) - 4, fraction: done ? 1 : fraction, isDone: done,
                               isNew: spec.fresh.contains(n), canEdit: true, inWatchlist: false, recording: nil)
@@ -105,11 +122,11 @@ import Foundation
     }
 
     /// Palette indices (`CoursePalette.hues`): violet 1, blue 0, lagoon 8, magenta 2.
-    private static let boardHues: [Int64: Int] = [101: 1, 102: 0, 103: 8, 104: 2]
+    private static let boardHues: [Int64: Int] = [101: 1, 102: 0, 103: 8, 104: 2, 105: 4, 108: 9, 109: 7]
 
     func courses() -> [HomeCourseInput] {
-        let links = ShellSidebarModel.groups(courses: ShellPreview.courses.map { (id: $0.id, name: $0.displayName) },
-                                             enabledIDs: Set(ShellPreview.courses.prefix(4).map(\.id))).synced
+        let links = ShellSidebarModel.groups(courses: ShellPreview.sampleCourses(count: courseCount).map { (id: $0.id, name: $0.displayName) },
+                                             enabledIDs: Set(ShellPreview.sampleCourses(count: courseCount).map(\.id))).synced
         return links.map { link in
             var shown = link
             // The prototype's course colours (NAML violet, AMSC blue, PC teal, NMPDE magenta). The
@@ -117,7 +134,7 @@ import Foundation
             // colour store is untouched.
             if let hue = Self.boardHues[link.id] { shown = ShellCourseLink(id: link.id, abbreviation: link.abbreviation, name: link.name, hueIndex: hue, newCount: link.newCount) }
             var input = HomeCourseInput(link: shown)
-            if let spec = Self.specs.first(where: { $0.id == link.id }) { input.lessons = lessons(spec) }
+            if let spec = Self.specs.first(where: { $0.id == link.id }), !recordingsOff { input.lessons = lessons(spec) }
             let files = files(for: link.id)
             input.newFiles = noNewFiles ? [] : files
             input.recentFiles = files.map {

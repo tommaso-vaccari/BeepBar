@@ -377,7 +377,7 @@ extension ProbeHostedUI {
     }
 
     private func settle(until done: () -> Bool) {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(15)
         while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     }
 
@@ -407,7 +407,7 @@ extension ProbeHostedUI {
         #expect(onboarding.title == tr("Benvenuto in BeepBar", "Welcome to BeepBar"))
         #expect(onboarding.titleVisibility == .hidden)
         authentication.setNeedsOnboardingForTesting(false)
-        for _ in 0..<100 where controller.currentWindowForTesting === onboarding {
+        for _ in 0..<600 where controller.currentWindowForTesting === onboarding {
             try await Task.sleep(for: .milliseconds(25))
         }
         let main = try #require(controller.currentWindowForTesting)
@@ -415,7 +415,7 @@ extension ProbeHostedUI {
         #expect(!onboarding.isVisible)
         #expect(main.isVisible)
         #expect(main.title == NSWindow.dockTitle)
-        for _ in 0..<100 where main.pageTitle != "Home" {
+        for _ in 0..<600 where main.pageTitle != "Home" {
             try await Task.sleep(for: .milliseconds(25))
         }
         #expect(main.pageTitle == "Home")

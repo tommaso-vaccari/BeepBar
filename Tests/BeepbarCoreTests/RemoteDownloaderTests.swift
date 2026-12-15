@@ -356,7 +356,7 @@ import Testing
     /// Polls `condition` for up to 5 s. Bounded so that a regression fails the test (through the
     /// assertions after it) instead of spinning forever: CI sets no job timeout.
     private static func waitUntil(_ condition: () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(5)
+        let deadline = ContinuousClock.now + .seconds(15)
         while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
     }
 

@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<title>BeepBar — Pannello — elenco</title>
+<title>BeepBar — Prototipo completo — prova tutto in Play</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="./app.css">
 </head>
@@ -14,7 +14,7 @@ body{margin:0}
 a{color:#0059c7}a:hover{color:#00449a}
 </style>
 </helmet>
-<div class="{{rootCls}}" style="width: 440px; height: 516px">
+<div class="{{rootCls}}" style="width: 1440px; height: 900px; {{rootVars}}">
 
   <!-- BARRA DEI MENU -->
   <header class="{{mbarCls}}">
@@ -369,6 +369,160 @@ a{color:#0059c7}a:hover{color:#00449a}
             </div>
           </section>
           </sc-if>
+          <!-- Home v2 · I tuoi corsi: settimana · mosaico · semestre -->
+          <sc-if value="{{hlSet}}" hint-placeholder-val="{{ false }}">
+          <section class="pane cbb hwp" style="--b: 0" aria-label="I tuoi corsi · questa settimana">
+            <div class="ph"><h2>Questa settimana</h2><span class="phs">{{h2set.range}}</span></div>
+            <div class="hwbody">
+              <sc-for list="{{h2set.weeks}}" as="w" hint-placeholder-count="2">
+              <div class="{{w.cls}}">
+                <sc-if value="{{w.hasLabel}}" hint-placeholder-val="{{ false }}"><div class="hwlab"><b>{{w.label}}</b><span>{{w.range}}</span></div></sc-if>
+                <div class="hwgrid">
+                  <sc-for list="{{w.days}}" as="d" hint-placeholder-count="5">
+                  <div class="{{d.cls}}">
+                    <div class="hwh"><span class="hwdw">{{d.dow}}</span><span class="hwdn">{{d.num}}</span></div>
+                    <sc-for list="{{d.slots}}" as="b" hint-placeholder-count="2">
+                    <div class="{{b.cls}}" style="{{b.sty}}">
+                      <button class="hwa" onClick="{{b.go}}" aria-label="{{b.aria}}" title="{{b.tip}}">
+                        <span class="hwt ci {{b.img}}" style="{{b.tsty}}"></span>
+                        <span class="hwn">{{b.abbr}}</span>
+                        <sc-if value="{{b.hasLine}}" hint-placeholder-val="{{ true }}"><span class="hwl">{{b.line}}</span></sc-if>
+                      </button>
+                      <sc-if value="{{b.hasChk}}" hint-placeholder-val="{{ true }}"><button class="{{b.chkCls}}" role="checkbox" aria-checked="{{b.done}}" aria-label="{{b.chkAria}}" title="{{b.chkAria}}" onClick="{{b.toggle}}"><i><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></i></button></sc-if>
+                      <sc-if value="{{b.isNew}}" hint-placeholder-val="{{ false }}"><i class="hwnw">Nuova</i></sc-if>
+                      <sc-if value="{{b.hasBar}}" hint-placeholder-val="{{ false }}"><span class="hwbar"><span style="{{b.barSty}}"></span></span></sc-if>
+                    </div>
+                    </sc-for>
+                  </div>
+                  </sc-for>
+                </div>
+              </div>
+              </sc-for>
+              <sc-if value="{{h2set.hasNote}}" hint-placeholder-val="{{ false }}"><div class="hnote">{{h2set.note}}</div></sc-if>
+              <sc-if value="{{h2set.older.show}}" hint-placeholder-val="{{ true }}">
+              <div class="hwo" title="{{h2set.older.tip}}">
+                <div class="hwot"><b>{{h2set.older.text}}</b><span>le trovi a destra</span></div>
+                <div class="hwob"><sc-for list="{{h2set.older.segs}}" as="g" hint-placeholder-count="3"><button class="hwos" style="{{g.sty}}" onClick="{{g.go}}" aria-label="{{g.aria}}" title="{{g.tip}}"></button></sc-for></div>
+              </div>
+              </sc-if>
+            </div>
+            <div class="hgow">
+              <sc-if value="{{h2go.isPlay}}" hint-placeholder-val="{{ true }}">
+              <div class="hgo cbr" style="{{h2go.sty}}">
+                <button class="hgm" onClick="{{h2go.play}}" aria-label="{{h2go.aria}}" title="{{h2go.aria}}">
+                  <span class="hgc ci {{h2go.img}}" style="{{h2go.isty}}"></span>
+                  <span class="hgx"><b class="hgk">{{h2go.eyebrow}}</b><span class="hgs">{{h2go.title}}</span><small>{{h2go.why}}</small></span>
+                  <span class="hgbt"><sc-if value="{{h2go.showPlayIc}}" hint-placeholder-val="{{ true }}"><span class="hgp"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/></svg></span></sc-if><sc-if value="{{h2go.showLoginIc}}" hint-placeholder-val="{{ false }}"><span class="hgp alt"><svg class="ic xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.3-3.4 4-5 7-5s5.7 1.6 7 5"/></svg></span></sc-if><span class="hgl">{{h2go.btn}}</span></span>
+                </button>
+              </div>
+              </sc-if>
+              <sc-if value="{{h2go.isFiles}}" hint-placeholder-val="{{ false }}">
+              <div class="hgo calm2 cbr" style="--r: 0">
+                <button class="hgm" onClick="{{h2go.open}}"><span class="hgc ic2"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13 3.5V8h5"/></svg></span><span class="hgx"><b class="hgk">{{h2go.title}}</b><small>{{h2go.why}}</small></span><span class="hgbt"><span class="hgl">{{h2go.btn}}</span></span></button>
+              </div>
+              </sc-if>
+              <sc-if value="{{h2go.isCalm}}" hint-placeholder-val="{{ false }}">
+              <div class="hgo calm2 cbr" style="--r: 0">
+                <div class="hgm"><span class="hgc ic2 ok"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span><span class="hgx"><b class="hgk">{{h2go.title}}</b><small>{{h2go.why}}</small></span></div>
+              </div>
+              </sc-if>
+            </div>
+          </section>
+          </sc-if>
+
+          <sc-if value="{{hlMos}}" hint-placeholder-val="{{ false }}">
+          <section class="pane cbb hmp" style="--b: 0" aria-label="I tuoi corsi · arretrato">
+            <div class="ph"><h2>Arretrato</h2><span class="phs">{{h2mos.sub}}</span></div>
+            <div class="hmtot">
+              <span class="{{h2mos.tot.cls}}"><span class="rl"><sc-for list="{{h2mos.tot.rBig}}" as="d" hint-placeholder-count="2"><span class="{{d.cls}}" data-o="{{d.o}}"><span>{{d.n}}</span></span></sc-for></span><small>{{h2mos.tot.unit}}</small></span>
+              <span class="hmcap"><b>{{h2mos.tot.cap}}</b><span>{{h2mos.tot.cap2}}</span></span>
+            </div>
+            <div class="hmbox">
+              <sc-for list="{{h2mos.tiles}}" as="t" hint-placeholder-count="4">
+              <article class="{{t.cls}}" style="{{t.sty}}">
+                <button class="hmo" onClick="{{t.go}}" aria-label="{{t.openAria}}" title="Apri il corso in BeepBar"><span class="hmcv ci {{t.img}}" style="{{t.isty}}"></span></button>
+                <div class="hmin">
+                  <sc-if value="{{t.rec}}" hint-placeholder-val="{{ true }}"><span class="hnw hmnw"><span class="rl"><sc-for list="{{t.rRec}}" as="d" hint-placeholder-count="2"><span class="{{d.cls}}" data-o="{{d.o}}"><span>{{d.n}}</span></span></sc-for></span></span></sc-if>
+                  <div class="hmtop">
+                    <sc-if value="{{t.isPari}}" hint-placeholder-val="{{ false }}"><span class="hmck"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span></sc-if>
+                    <sc-if value="{{t.showMark}}" hint-placeholder-val="{{ true }}"><button class="mk" aria-label="{{t.markAria}}" title="{{t.markAria}}" onClick="{{t.mark}}"><svg class="ic s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg><span class="mkl">In aula</span></button></sc-if>
+                    <sc-if value="{{t.showUndo}}" hint-placeholder-val="{{ false }}"><button class="mk undo" aria-label="Annulla l'ultima lezione segnata come fatta" title="Annulla (⌘Z)" onClick="{{t.undo}}"><svg class="ic xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="mkl">Annulla</span></button></sc-if>
+                  </div>
+                  <div class="hmbot">
+                    <span class="hmtx">
+                      <sc-if value="{{t.hot}}" hint-placeholder-val="{{ false }}"><span class="hmey">Parti da qui</span></sc-if>
+                      <b class="hmnm">{{t.name}}</b>
+                      <sc-if value="{{t.showHrs}}" hint-placeholder-val="{{ true }}"><span class="hmhr"><span class="rl"><sc-for list="{{t.rHrs}}" as="d" hint-placeholder-count="2"><span class="{{d.cls}}" data-o="{{d.o}}"><span>{{d.n}}</span></span></sc-for></span><small>{{t.cap}}</small></span></sc-if>
+                      <span class="hms"><sc-if value="{{t.showStatus}}" hint-placeholder-val="{{ true }}"><span class="{{t.swCls}}" style="{{t.dsty}}">{{t.word}}</span></sc-if><sc-if value="{{t.hasRem}}" hint-placeholder-val="{{ true }}"><span class="hmrm">{{t.rem}}</span></sc-if></span><sc-if value="{{t.hasNx}}" hint-placeholder-val="{{ false }}"><span class="hmnx2">{{t.nx}}</span></sc-if>
+                    </span>
+                    <sc-if value="{{t.showPlay}}" hint-placeholder-val="{{ true }}"><button class="hmfb" onClick="{{t.play}}" title="{{t.playAria}}" aria-label="{{t.playAria}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/></svg></button></sc-if>
+                    <sc-if value="{{t.showLogin}}" hint-placeholder-val="{{ false }}"><button class="hmfb alt" onClick="{{t.login}}" title="Accedi con Polimi per riprodurre" aria-label="Accedi con Polimi per riprodurre"><svg class="ic xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.3-3.4 4-5 7-5s5.7 1.6 7 5"/></svg></button></sc-if>
+                    <sc-if value="{{t.showFiles}}" hint-placeholder-val="{{ false }}"><button class="hmfb" onClick="{{t.goFiles}}" title="{{t.filesAria}}" aria-label="{{t.filesAria}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13 3.5V8h5"/></svg></button></sc-if>
+                  </div>
+                </div>
+              </article>
+              </sc-for>
+              <sc-if value="{{h2mos.empty}}" hint-placeholder-val="{{ false }}">
+              <div class="hmem cbr" style="--r: 0"><span class="hmok"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span><b>{{h2mos.emptyTitle}}</b><span>{{h2mos.emptyText}}</span></div>
+              </sc-if>
+            </div>
+            <div class="hmft">
+              <sc-if value="{{h2mos.hasPari}}" hint-placeholder-val="{{ false }}">
+              <div class="hmpari"><span class="hmpl">{{h2mos.pariLabel}}</span>
+                <sc-for list="{{h2mos.pari}}" as="p" hint-placeholder-count="2"><button class="{{p.cls}}" onClick="{{p.go}}" aria-label="{{p.aria}}" title="{{p.aria}}"><span class="hpt2 ci {{p.img}}" style="{{p.isty}}"></span>{{p.abbr}}<span class="hpk"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span></button></sc-for>
+              </div>
+              </sc-if>
+              <div class="hmday"><b>{{h2mos.today}}</b><span>{{h2mos.next}}</span></div>
+            </div>
+          </section>
+          </sc-if>
+
+          <sc-if value="{{hlSem}}" hint-placeholder-val="{{ false }}">
+          <section class="pane cbb hsp" style="--b: 0" aria-label="I tuoi corsi · semestre">
+            <div class="ph"><h2>Il semestre</h2><span class="phs">{{h2sem.sub}}</span></div>
+            <div class="hsb">
+              <div class="hsplot">
+                <div class="hsch">
+                  <sc-for list="{{h2sem.grid}}" as="g" hint-placeholder-count="3"><div class="hsgl" style="{{g.sty}}"><span>{{g.txt}}</span></div></sc-for>
+                  <div class="hscols">
+                    <sc-for list="{{h2sem.weeks}}" as="w" hint-placeholder-count="13">
+                    <div class="{{w.cls}}">
+                      <sc-for list="{{w.segs}}" as="g" hint-placeholder-count="4"><button class="{{g.cls}}" style="{{g.sty}}" onClick="{{g.go}}" aria-label="{{g.aria}}" title="{{g.tip}}"><i></i></button></sc-for>
+                    </div>
+                    </sc-for>
+                  </div>
+                </div>
+                <div class="hsax"><sc-for list="{{h2sem.months}}" as="m" hint-placeholder-count="4"><span style="{{m.sty}}">{{m.txt}}</span></sc-for></div>
+              </div>
+              <sc-if value="{{h2sem.hasNote}}" hint-placeholder-val="{{ false }}"><div class="hnote">{{h2sem.note}}</div></sc-if>
+              <sc-if value="{{h2sem.showKey}}" hint-placeholder-val="{{ true }}"><div class="hskey"><span class="hk1"><i class="d"></i>visto</span><span class="hk1"><i class="t"></i>da guardare</span><span class="hk1"><i class="f"></i>in arrivo</span></div></sc-if>
+              <div class="hlcs">
+                <sc-for list="{{h2sem.chips}}" as="c" hint-placeholder-count="4"><button class="{{c.cls}}" onClick="{{c.go}}" aria-label="{{c.aria}}" title="{{c.aria}}"><span class="hpt2 ci {{c.img}}" style="{{c.isty}}"></span><b>{{c.abbr}}</b><sc-if value="{{c.showDot}}" hint-placeholder-val="{{ true }}"><span class="hlsw" style="{{c.dsty}}">{{c.txt}}</span></sc-if><sc-if value="{{c.isOk}}" hint-placeholder-val="{{ false }}"><span class="hlok"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span></sc-if></button></sc-for>
+              </div>
+            </div>
+            <div class="hgow">
+              <sc-if value="{{h2go.isPlay}}" hint-placeholder-val="{{ true }}">
+              <div class="hgo cbr" style="{{h2go.sty}}">
+                <button class="hgm" onClick="{{h2go.play}}" aria-label="{{h2go.aria}}" title="{{h2go.aria}}">
+                  <span class="hgc ci {{h2go.img}}" style="{{h2go.isty}}"></span>
+                  <span class="hgx"><b class="hgk">{{h2go.eyebrow}}</b><span class="hgs">{{h2go.title}}</span><small>{{h2go.why}}</small></span>
+                  <span class="hgbt"><sc-if value="{{h2go.showPlayIc}}" hint-placeholder-val="{{ true }}"><span class="hgp"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/></svg></span></sc-if><sc-if value="{{h2go.showLoginIc}}" hint-placeholder-val="{{ false }}"><span class="hgp alt"><svg class="ic xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.3-3.4 4-5 7-5s5.7 1.6 7 5"/></svg></span></sc-if><span class="hgl">{{h2go.btn}}</span></span>
+                </button>
+              </div>
+              </sc-if>
+              <sc-if value="{{h2go.isFiles}}" hint-placeholder-val="{{ false }}">
+              <div class="hgo calm2 cbr" style="--r: 0">
+                <button class="hgm" onClick="{{h2go.open}}"><span class="hgc ic2"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13 3.5V8h5"/></svg></span><span class="hgx"><b class="hgk">{{h2go.title}}</b><small>{{h2go.why}}</small></span><span class="hgbt"><span class="hgl">{{h2go.btn}}</span></span></button>
+              </div>
+              </sc-if>
+              <sc-if value="{{h2go.isCalm}}" hint-placeholder-val="{{ false }}">
+              <div class="hgo calm2 cbr" style="--r: 0">
+                <div class="hgm"><span class="hgc ic2 ok"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span><span class="hgx"><b class="hgk">{{h2go.title}}</b><small>{{h2go.why}}</small></span></div>
+              </div>
+              </sc-if>
+            </div>
+          </section>
+          </sc-if>
           <div class="hright">
             <sc-if value="{{hlDet}}" hint-placeholder-val="{{ false }}">
             <div class="hdh cbb" style="--b: 1; --c: {{hdet.col}}; --c0: {{hdet.color}}; --ta: {{hdet.ta}}; --tb: {{hdet.tb}}">
@@ -401,6 +555,7 @@ a{color:#0059c7}a:hover{color:#00449a}
               </div>
               </sc-for>
                 <sc-if value="{{hasHomeLessNote}}" hint-placeholder-val="{{ true }}"><div class="lh"><span>{{homeLessonsNote}}</span><button class="lnk" onClick="{{goHomeLess}}">{{homeLessonsLink}}</button></div></sc-if>
+                <sc-if value="{{h2empty}}" hint-placeholder-val="{{ false }}"><div class="hem2"><span class="hmok"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span><b>{{h2emptyTitle}}</b><span>{{h2emptyText}}</span></div></sc-if>
               </div>
             </section>
             <section class="pane cbb" style="--b: 2" aria-label="Materiali">
@@ -857,6 +1012,7 @@ a{color:#0059c7}a:hover{color:#00449a}
       <h2>{{setTitle}}</h2>
       <div class="tabs" role="tablist">
         <button class="{{tabGen}}" role="tab" onClick="{{tGen}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Generali</button>
+        <button class="{{tabLook}}" role="tab" onClick="{{tLook}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.9-.8 1.9-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.9-1.8H17a3.5 3.5 0 0 0 3.5-3.5C20.5 6.7 16.7 3.5 12 3.5z"/><circle cx="7.6" cy="11.4" r="1.1" fill="currentColor" stroke="none"/><circle cx="10.2" cy="7.4" r="1.1" fill="currentColor" stroke="none"/><circle cx="14.8" cy="7.4" r="1.1" fill="currentColor" stroke="none"/></svg>Aspetto</button>
         <button class="{{tabSync}}" role="tab" onClick="{{tSync}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1"/><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.8 3.8v3.4h-3.4M6.2 20.2v-3.4h3.4"/></svg>Sincronizzazione</button>
         <button class="{{tabLes}}" role="tab" onClick="{{tLes}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor" stroke="none"/></svg>Lezioni</button>
         <button class="{{tabAcc}}" role="tab" onClick="{{tAcc}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.3-3.4 4-5 7-5s5.7 1.6 7 5"/></svg>Account</button>
@@ -865,10 +1021,11 @@ a{color:#0059c7}a:hover{color:#00449a}
     </div>
     <div class="setb">
       <sc-if value="{{sGen}}" hint-placeholder-val="{{ true }}">
-      <div><div class="gt">Avvio e aspetto</div><div class="grpbox">
+      <div><div class="gt">Avvio e lingua</div><div class="grpbox">
         <div class="fr"><span class="fl"><b>Apri BeepBar al login</b><small>Resta nella barra dei menu e controlla le novità.</small></span><button class="{{o.login}}" role="switch" aria-checked="{{o.loginOn}}" aria-label="Apri BeepBar al login" onClick="{{o.tLogin}}"></button></div>
         <div class="fr"><span class="fl"><b>Lingua</b></span><button class="pop">Italiano<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8.5 9.5 3.5-3.5 3.5 3.5M8.5 14.5l3.5 3.5 3.5-3.5" stroke-width="2"/></svg></button></div>
-        <div class="fr"><span class="fl"><b>Aspetto</b></span><div class="seg"><button class="{{apAuto}}" onClick="{{setAuto}}">Automatico</button><button class="{{apLight}}" onClick="{{setLight}}">Chiaro</button><button class="{{apDark}}" onClick="{{setDark}}">Scuro</button></div></div>
+        <div class="fr"><span class="fl"><b>Tema e palette</b><small>Chiaro, scuro, colori dell’app e dei corsi.</small></span><button class="btn" onClick="{{tLook}}">Apri Aspetto</button></div>
+        <div class="fr"><span class="fl"><b>Tour di BeepBar</b><small>Rivedi dove sta tutto e come personalizzare l’app (circa un minuto).</small></span><button class="btn" onClick="{{tourOpen}}">Rivedi il tour</button></div>
       </div></div>
       <div><div class="gt">Cartella dei materiali</div><div class="grpbox">
         <div class="fr"><span class="fold" style="--c: #8e8e93"></span><span class="fl"><b>~/Documents/Polimi</b><small>Un sottocartella per corso. Per spostarla usa «Cambia…»: spostarla nel Finder interrompe la sincronizzazione.</small></span><button class="btn" onClick="{{showInFinder}}">Mostra</button><button class="btn">Cambia…</button></div>
@@ -877,6 +1034,44 @@ a{color:#0059c7}a:hover{color:#00449a}
         <div class="fr"><span class="fl"><b>Corsi</b></span><div class="seg"><button class="{{plList}}" onClick="{{setPList}}">Elenco</button><button class="{{plGrid}}" onClick="{{setPGrid}}">Griglia</button></div></div>
         <div class="fr"><span class="fl"><b>Avanzamento</b><small>Le barre e la torta usano il colore del corso; lo stato è il pallino con la parola.</small></span><div class="seg"><button class="{{prH}}" onClick="{{setPrH}}">Istogramma</button><button class="{{prP}}" onClick="{{setPrP}}">Torta</button><button class="{{prN}}" onClick="{{setPrN}}">Nascosto</button></div></div>
       </div></div>
+      </sc-if>
+
+      <sc-if value="{{sLook}}" hint-placeholder-val="{{ false }}">
+      <div><div class="gt">Tema</div><div class="grpbox thbox">
+        <div class="thm" role="radiogroup" aria-label="Tema">
+          <sc-for list="{{lk.themeOpts}}" as="t" hint-placeholder-count="3">
+          <button class="{{t.cls}}" role="radio" aria-checked="{{t.on}}" onClick="{{t.pick}}"><span class="pvbox" aria-hidden="true"><span class="{{t.lCls}}" style="{{t.lSty}}"><span class="pvw"><i class="pvsb"><b></b><b class="on"></b><b></b></i><span class="pvm"><i class="pvt"></i><i class="pvl"></i><span class="pvb"><u class="pvbn"></u><u class="pvnw">Nuovo</u></span><span class="pvd"><sc-for list="{{t.lDots}}" as="d" hint-placeholder-count="4"><i style="background: {{d.bg}}"></i></sc-for></span></span></span></span><span class="{{t.dCls}}" style="{{t.dSty}}"><span class="pvw"><i class="pvsb"><b></b><b class="on"></b><b></b></i><span class="pvm"><i class="pvt"></i><i class="pvl"></i><span class="pvb"><u class="pvbn"></u><u class="pvnw">Nuovo</u></span><span class="pvd"><sc-for list="{{t.dDots}}" as="d" hint-placeholder-count="4"><i style="background: {{d.bg}}"></i></sc-for></span></span></span></span><span class="pck"><svg class="ic xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span></span><span class="thl">{{t.label}}</span></button>
+          </sc-for>
+        </div>
+        <p class="thn">{{lk.themeNote}}</p>
+      </div></div>
+      <div><div class="gt">Palette</div><div class="grpbox pgbox">
+        <div class="pgrid" role="radiogroup" aria-label="Palette">
+          <sc-for list="{{lk.cards}}" as="c" hint-placeholder-count="7">
+          <sc-if value="{{c.std}}" hint-placeholder-val="{{ true }}">
+          <button class="{{c.cls}}" role="radio" aria-checked="{{c.on}}" aria-label="{{c.aria}}" style="--r: {{c.r}}" onClick="{{c.pick}}"><span class="pvbox" aria-hidden="true"><span class="{{c.lCls}}" style="{{c.lSty}}"><span class="pvw"><i class="pvsb"><b></b><b class="on"></b><b></b></i><span class="pvm"><i class="pvt"></i><i class="pvl"></i><span class="pvb"><u class="pvbn"></u><u class="pvnw">Nuovo</u></span><span class="pvd"><sc-for list="{{c.lDots}}" as="d" hint-placeholder-count="4"><i style="background: {{d.bg}}"></i></sc-for></span></span></span></span><span class="{{c.dCls}}" style="{{c.dSty}}"><span class="pvw"><i class="pvsb"><b></b><b class="on"></b><b></b></i><span class="pvm"><i class="pvt"></i><i class="pvl"></i><span class="pvb"><u class="pvbn"></u><u class="pvnw">Nuovo</u></span><span class="pvd"><sc-for list="{{c.dDots}}" as="d" hint-placeholder-count="4"><i style="background: {{d.bg}}"></i></sc-for></span></span></span></span><span class="pck"><svg class="ic xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span></span><span class="pgn"><b>{{c.name}}</b><sc-if value="{{c.tag}}" hint-placeholder-val="{{ false }}"><em>predefinita</em></sc-if></span><small>{{c.ch}}</small></button>
+          </sc-if>
+          <sc-if value="{{c.isCu}}" hint-placeholder-val="{{ false }}">
+          <div class="{{c.cls}}" style="--r: {{c.r}}">
+            <sc-if value="{{c.has}}" hint-placeholder-val="{{ false }}">
+            <button class="pcpv" role="radio" aria-checked="{{c.on}}" aria-label="{{c.name}}: palette personalizzata" onClick="{{c.pick}}"><span class="pvbox" aria-hidden="true"><span class="{{c.lCls}}" style="{{c.lSty}}"><span class="pvw"><i class="pvsb"><b></b><b class="on"></b><b></b></i><span class="pvm"><i class="pvt"></i><i class="pvl"></i><span class="pvb"><u class="pvbn"></u><u class="pvnw">Nuovo</u></span><span class="pvd"><sc-for list="{{c.lDots}}" as="d" hint-placeholder-count="4"><i style="background: {{d.bg}}"></i></sc-for></span></span></span></span><span class="{{c.dCls}}" style="{{c.dSty}}"><span class="pvw"><i class="pvsb"><b></b><b class="on"></b><b></b></i><span class="pvm"><i class="pvt"></i><i class="pvl"></i><span class="pvb"><u class="pvbn"></u><u class="pvnw">Nuovo</u></span><span class="pvd"><sc-for list="{{c.dDots}}" as="d" hint-placeholder-count="4"><i style="background: {{d.bg}}"></i></sc-for></span></span></span></span><span class="pck"><svg class="ic xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span></span></button>
+            <span class="pct"><span class="pgn"><b>{{c.name}}</b></span><small>{{c.ch}}</small><span class="pgc"><button class="btn" onClick="{{c.edit}}">Modifica…</button></span></span>
+            </sc-if>
+            <sc-if value="{{c.none}}" hint-placeholder-val="{{ true }}">
+            <button class="pcpv pnone" aria-label="Crea la tua palette" onClick="{{c.pick}}"><span class="pvbox plus" aria-hidden="true"><svg class="ic l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="2"/></svg></span></button>
+            <span class="pct"><span class="pgn"><b>Personalizzata</b></span><small>{{c.ch}}</small><span class="pgc"><button class="btn" onClick="{{c.edit}}"><svg class="ic s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="2"/></svg>Crea la tua</button></span></span>
+            </sc-if>
+          </div>
+          </sc-if>
+          </sc-for>
+        </div>
+      </div></div>
+      <div><div class="gtr"><span class="gt">Colori dei corsi</span><button class="btn ghost" disabled="{{lk.noOver}}" onClick="{{lk.reset}}">Ripristina i colori della palette</button></div><div class="grpbox ccgrid">
+        <sc-for list="{{lk.rows}}" as="r" hint-placeholder-count="4">
+        <div class="ccr"><button class="ccsw" style="{{r.sty}}" aria-label="{{r.aria}}" aria-haspopup="menu" onClick="{{r.pick}}"></button><span class="fl"><b>{{r.abbr}}</b><small>{{r.name}}</small></span></div>
+        </sc-for>
+      </div>
+      <p class="setfoot">Il blu è riservato a «Nuovo»; i colori di stato hanno sempre pallino e parola.</p></div>
       </sc-if>
 
       <sc-if value="{{sSync}}" hint-placeholder-val="{{ false }}">
@@ -931,6 +1126,50 @@ a{color:#0059c7}a:hover{color:#00449a}
       </div></div>
       </sc-if>
     </div>
+    <sc-if value="{{lk.swOpen}}" hint-placeholder-val="{{ false }}">
+    <div class="swclose" onClick="{{lk.closeSw}}"></div>
+    <div class="{{lk.swCls}}" role="menu" aria-label="{{lk.swTitle}}" style="{{lk.swPos}}">
+      <div class="mhd">{{lk.swTitle}}</div>
+      <div class="swr"><sc-for list="{{lk.swSw}}" as="w" hint-placeholder-count="10"><button class="{{w.cls}}" style="background: {{w.hex}}" aria-label="{{w.name}}" title="{{w.name}}" onClick="{{w.pick}}"></button></sc-for></div>
+    </div>
+    </sc-if>
+    <sc-if value="{{peOpen}}" hint-placeholder-val="{{ false }}">
+    <div class="{{pe.scrimCls}}" onClick="{{pe.cancel}}"></div>
+    <div class="{{pe.cls}}" role="dialog" aria-label="Palette personalizzata" style="{{pe.org}}">
+      <div class="peh"><h2>{{pe.title}}</h2><p>Parti da una palette e cambia solo ciò che vuoi: la prova a destra è in tempo reale, chiaro e scuro.</p></div>
+      <div class="peb">
+        <div class="pel">
+          <div class="pec inl"><span class="pel1">Parti da</span>
+            <span class="pospan"><button class="pop" aria-haspopup="menu" aria-expanded="{{pe.seedOpen}}" onClick="{{pe.toggleSeed}}">{{pe.seedName}}<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8.5 9.5 3.5-3.5 3.5 3.5M8.5 14.5l3.5 3.5 3.5-3.5" stroke-width="2"/></svg></button>
+            <sc-if value="{{pe.seedOpen}}" hint-placeholder-val="{{ false }}"><div class="swclose" onClick="{{pe.closeSeed}}"></div>
+            <div class="dd lgm sdd" role="menu"><sc-for list="{{pe.seeds}}" as="m" hint-placeholder-count="6"><button class="mi" role="menuitemradio" onClick="{{m.pick}}"><span class="ck">{{m.ck}}</span><span class="t">{{m.name}}</span></button></sc-for></div></sc-if></span>
+          </div>
+          <div class="pec"><span class="pel1">Colore delle azioni</span>
+            <div class="asws"><sc-for list="{{pe.sw}}" as="a" hint-placeholder-count="10"><button class="{{a.cls}}" style="background: {{a.hex}}" aria-label="{{a.name}}" title="{{a.name}}" onClick="{{a.pick}}"></button></sc-for>
+              <span class="{{pe.wellCls}}" style="{{pe.wellSty}}" title="Scegli un altro colore"><input type="color" value="{{pe.accent}}" aria-label="Scegli un altro colore" onInput="{{pe.onAccent}}" onChange="{{pe.onAccent}}"></span></div>
+            <sc-if value="{{pe.warn}}" hint-placeholder-val="{{ false }}"><div class="wchip" role="alert"><svg class="ic s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5 3.5 19.5h17z"/><path d="M12 10.5v4M12 17.2v.1"/></svg><span class="wt"><b>Colore da correggere</b><span>{{pe.warnText}}</span></span><span class="wfix"><button class="btn" onClick="{{pe.doFix}}">Correggi</button><span class="fxv"><i style="{{pe.fixSty}}"></i>{{pe.fixHex}} · {{pe.fixInfo}}</span></span></div></sc-if>
+            <sc-if value="{{pe.accOk}}" hint-placeholder-val="{{ true }}"><div class="okl"><i></i>{{pe.okText}}</div></sc-if>
+          </div>
+          <div class="pec"><span class="pel1">Tono dei neutri</span><input class="rng bi" type="range" min="-100" max="100" value="{{pe.tone}}" style="{{pe.toneSty}}" aria-label="Tono dei neutri: da freddo a caldo" onInput="{{pe.onTone}}"><span class="rl3"><span>Freddo</span><span>Neutro</span><span>Caldo</span></span></div>
+          <div class="pec"><span class="pel1">Sfondo<span class="pvn"> · {{pe.wpName}}</span></span>
+            <div class="wps"><sc-for list="{{pe.wps}}" as="w" hint-placeholder-count="6"><button class="{{w.cls}}" style="{{w.bg}}" aria-label="{{w.name}}" title="{{w.name}}" onClick="{{w.pick}}"></button></sc-for></div>
+            <div class="sli"><span class="pel2">Intensità</span><input class="rng" type="range" min="0" max="100" value="{{pe.inten}}" style="{{pe.intenSty}}" aria-label="Intensità dello sfondo: da tenue a vivo" onInput="{{pe.onInten}}"><span class="rl3"><span>Tenue</span><span>Vivo</span></span></div></div>
+          <div class="pec"><span class="pel1">Trasparenza</span><input class="rng" type="range" min="0" max="100" value="{{pe.trans}}" style="{{pe.transSty}}" aria-label="Trasparenza: da più solida a più vetro" onInput="{{pe.onTrans}}"><span class="rl3"><span>Più solida</span><span>Più vetro</span></span>
+            <sc-if value="{{pe.hasTransNote}}" hint-placeholder-val="{{ false }}"><span class="pnote">{{pe.transNote}}</span></sc-if></div>
+          <div class="pec"><span class="pel1">Colori dei corsi</span><div class="sli"><span class="pel2">Saturazione</span><input class="rng" type="range" min="0" max="100" value="{{pe.sat}}" style="{{pe.satSty}}" aria-label="Saturazione dei colori dei corsi: da pastello a intensi" onInput="{{pe.onSat}}"><span class="rl3"><span>Pastello</span><span>Intensi</span></span></div>
+            <span class="cdots"><sc-for list="{{pe.dots}}" as="d" hint-placeholder-count="10"><i style="background: {{d.bg}}"></i></sc-for></span></div>
+        </div>
+        <div class="per">
+          <div class="pvcap">Chiaro</div>
+          <span class="mac pvx" style="{{pe.lSty}}" aria-hidden="true"><span class="pxw"><i class="pvsb"><b></b><b class="on"></b><b></b></i><span class="pxm"><i class="pvt"></i><sc-for list="{{pe.lRows}}" as="r" hint-placeholder-count="3"><span class="pvr"><i class="pxd" style="background: {{r.bg}}"></i><i class="pxb"></i><i class="pxp"><u style="{{r.sty}}"></u></i></span></sc-for><span class="pvb"><u class="pvbn"></u><u class="pvnw">Nuovo</u></span></span></span><span class="pxpn"><i class="pxh"></i><sc-for list="{{pe.lRows}}" as="r" hint-placeholder-count="3"><span class="pxr2"><i class="pxd" style="background: {{r.bg}}"></i><i class="pxb"></i></span></sc-for><u class="pvbn wide"></u></span></span>
+          <div class="pvcap">Scuro</div>
+          <span class="mac dark pvx" style="{{pe.dSty}}" aria-hidden="true"><span class="pxw"><i class="pvsb"><b></b><b class="on"></b><b></b></i><span class="pxm"><i class="pvt"></i><sc-for list="{{pe.dRows}}" as="r" hint-placeholder-count="3"><span class="pvr"><i class="pxd" style="background: {{r.bg}}"></i><i class="pxb"></i><i class="pxp"><u style="{{r.sty}}"></u></i></span></sc-for><span class="pvb"><u class="pvbn"></u><u class="pvnw">Nuovo</u></span></span></span><span class="pxpn"><i class="pxh"></i><sc-for list="{{pe.dRows}}" as="r" hint-placeholder-count="3"><span class="pxr2"><i class="pxd" style="background: {{r.bg}}"></i><i class="pxb"></i></span></sc-for><u class="pvbn wide"></u></span></span>
+          <div class="lvr"><span class="pel1">Leggibilità</span><span class="{{pe.lvCls}}">{{pe.lvWord}}</span><small>{{pe.lvDetail}}</small></div>
+        </div>
+      </div>
+      <div class="pef"><label class="pel1" for="pen">Nome</label><input id="pen" class="fld" value="{{pe.name}}" placeholder="La mia palette" aria-label="Nome della palette" onChange="{{pe.onName}}"><span class="grow"></span><button class="btn ghost" onClick="{{pe.reset}}">Ripristina</button><button class="btn" onClick="{{pe.cancel}}">Annulla</button><button class="btn prim" onClick="{{pe.save}}">{{pe.saveLabel}}</button></div>
+    </div>
+    </sc-if>
     <sc-if value="{{forgetOpen}}" hint-placeholder-val="{{ false }}">
     <div class="{{forgetScrimCls}}" onClick="{{closeForget}}"></div>
     <div class="{{forgetCls}}" role="alertdialog" aria-label="Dimentica i dati di studio">
@@ -1091,20 +1330,66 @@ a{color:#0059c7}a:hover{color:#00449a}
   </div>
   </sc-if>
 
+  <!-- TOUR AL PRIMO AVVIO: velo con ritaglio sull'interfaccia vera, callout, etichette e cursore dimostrativo -->
+  <sc-if value="{{tourOn}}" hint-placeholder-val="{{ false }}">
+  <div class="{{trCls}}" style="{{trVars}}" onClick="{{trStop}}">
+    <i class="tr-hit" style="{{trHitT}}"></i><i class="tr-hit" style="{{trHitB}}"></i><i class="tr-hit" style="{{trHitL}}"></i><i class="tr-hit" style="{{trHitR}}"></i>
+    <i class="tr-hole" style="{{trSpot}}"></i>
+    <i class="{{trSpotCls}}" style="{{trSpot}}"></i>
+    <div class="{{trTagsCls}}" aria-hidden="true"><sc-for list="{{trTags}}" as="g" hint-placeholder-count="4"><span class="{{g.cls}}" style="{{g.sty}}">{{g.t}}</span></sc-for></div>
+    <div class="{{trNotifCls}}" aria-hidden="true"><span class="logo sm"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"/><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"/><path d="M21.5 9.5v5"/></svg></span><span class="trn"><b>BeepBar</b><span>Nuovo materiale · NAML</span><small>Lecture 24 - Graph neural networks.pdf</small></span><em>ora</em></div>
+    <div class="{{trCurCls}}" style="{{trCurSty}}" aria-hidden="true"><i class="{{trRipCls}}"></i><svg viewBox="0 0 16 22" width="22" height="30"><path d="M1.5 1.2v17.2l4.2-3.9 2.9 6.6 2.6-1.1-2.8-6.4 5.6-.2z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg></div>
+    <div class="{{trCardCls}}" style="{{trCardSty}}" role="dialog" aria-modal="true" aria-label="Tour di BeepBar" tabindex="0" onKeyDown="{{trKeyDown}}">
+      <sc-if value="{{isTrWelcome}}" hint-placeholder-val="{{ false }}">
+      <div class="{{trKey}}">
+        <span class="logo big"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"/><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"/><path d="M21.5 9.5v5"/></svg></span>
+        <h3>{{trTitle}}</h3>
+        <p>{{trBody}}</p>
+        <div class="tr-foot c"><button class="btn ghost" onClick="{{trSkip}}">Salta</button><button class="btn prim" onClick="{{trNext}}">{{trNextLabel}}<svg class="ic s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg></button></div>
+        <small class="tr-hint"><kbd class="k">←</kbd><kbd class="k">→</kbd> per muoverti · <kbd class="k">esc</kbd> per uscire</small>
+      </div>
+      </sc-if>
+      <sc-if value="{{isTrStep}}" hint-placeholder-val="{{ true }}">
+      <div class="{{trKey}}" aria-live="polite">
+        <div class="tr-top"><span class="tr-kick">{{trKicker}}</span><button class="tr-skip" onClick="{{trSkip}}">Salta</button></div>
+        <h3>{{trTitle}}</h3>
+        <p>{{trBody}}</p>
+        <div class="tr-foot"><span class="tr-dots" aria-hidden="true"><sc-for list="{{trDots}}" as="d" hint-placeholder-count="7"><i class="{{d.cls}}"></i></sc-for></span>
+          <sc-if value="{{trCanBack}}" hint-placeholder-val="{{ true }}"><button class="btn ghost" onClick="{{trBack}}">Indietro</button></sc-if>
+          <button class="btn prim" onClick="{{trNext}}">{{trNextLabel}}<svg class="ic s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg></button></div>
+      </div>
+      </sc-if>
+      <sc-if value="{{isTrFine}}" hint-placeholder-val="{{ false }}">
+      <div class="{{trKey}}">
+        <div class="tr-fh"><span class="tr-ok"><svg class="ic l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M6.2 12.9 10 16.7 17.9 8" stroke-width="2.8"/></svg></span><h3>{{trTitle}}</h3></div>
+        <p>{{trBody}}</p>
+        <div class="tr-rows"><sc-for list="{{trFineRows}}" as="r" hint-placeholder-count="3"><div class="tr-row"><span class="kk"><sc-for list="{{r.keys}}" as="k" hint-placeholder-count="2"><kbd class="k">{{k}}</kbd></sc-for></span><span>{{r.label}}</span></div></sc-for></div>
+        <div class="tr-foot c"><button class="btn prim" onClick="{{trNext}}">Inizia</button></div>
+      </div>
+      </sc-if>
+    </div>
+  </div>
+  </sc-if>
+
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"dark": {"editor": "boolean", "default": false}, "screen": {"editor": "enum", "options": ["home", "course", "lecture", "full", "wl", "news", "onboarding"], "default": "home"}, "course": {"editor": "enum", "options": ["naml", "amsc", "pc", "nmpde", "qp"], "default": "naml"}, "sync": {"editor": "enum", "options": ["ok", "syncing", "pending", "polimi", "webeep", "offline", "saver", "incomplete", "nofolder", "norec", "caughtup"], "default": "ok"}, "layout": {"editor": "enum", "options": ["elenco", "griglia"], "default": "elenco"}, "progress": {"editor": "enum", "options": ["lezioni", "torta", "nascosto"], "default": "lezioni"}, "courses": {"editor": "int", "min": 3, "max": 7, "default": 4}, "panel": {"editor": "boolean", "default": false}, "overlay": {"editor": "enum", "options": ["none", "ql", "add", "org", "unsync", "keys", "settings", "forget", "ctxfile", "ctxcourse", "more", "audio", "menu-app", "menu-file", "menu-edit", "menu-view", "menu-lesson", "menu-help"], "default": "none"}, "settingsTab": {"editor": "enum", "options": ["gen", "sync", "les", "acc", "adv"], "default": "gen"}, "obStep": {"editor": "int", "min": 1, "max": 3, "default": 1}, "orgStep": {"editor": "int", "min": 1, "max": 4, "default": 1}, "demo": {"editor": "enum", "options": ["none", "select", "rename", "trash", "marked", "playing", "resolve", "excluded", "logged", "organized", "nonew", "loading", "drag"], "default": "none"}, "frame": {"editor": "enum", "options": ["desktop", "panel"], "default": "panel"}, "expand": {"editor": "enum", "options": ["none", "naml", "amsc", "pc", "nmpde", "qp"], "default": "none"}, "homeLayout": {"editor": "enum", "options": ["colonna", "striscia", "righe", "griglia", "ultime", "colonne", "dettaglio"], "default": "colonna"}, "$preview": {"width": 440, "height": 516}}'>
+<script type="text/x-dc" data-dc-script data-props='{"dark": {"editor": "boolean", "default": false}, "screen": {"editor": "enum", "options": ["home", "course", "lecture", "full", "wl", "news", "onboarding"], "default": "home"}, "course": {"editor": "enum", "options": ["naml", "amsc", "pc", "nmpde", "qp"], "default": "naml"}, "sync": {"editor": "enum", "options": ["ok", "syncing", "pending", "polimi", "webeep", "offline", "saver", "incomplete", "nofolder", "norec", "caughtup"], "default": "ok"}, "layout": {"editor": "enum", "options": ["elenco", "griglia"], "default": "elenco"}, "progress": {"editor": "enum", "options": ["lezioni", "torta", "nascosto"], "default": "lezioni"}, "courses": {"editor": "int", "min": 2, "max": 7, "default": 4}, "panel": {"editor": "boolean", "default": false}, "overlay": {"editor": "enum", "options": ["none", "ql", "add", "org", "unsync", "keys", "settings", "forget", "palette-edit", "ctxfile", "ctxcourse", "more", "audio", "menu-app", "menu-file", "menu-edit", "menu-view", "menu-lesson", "menu-help"], "default": "none"}, "settingsTab": {"editor": "enum", "options": ["gen", "look", "sync", "les", "acc", "adv"], "default": "gen"}, "obStep": {"editor": "int", "min": 1, "max": 3, "default": 1}, "orgStep": {"editor": "int", "min": 1, "max": 4, "default": 1}, "demo": {"editor": "enum", "options": ["none", "select", "rename", "trash", "marked", "playing", "resolve", "excluded", "logged", "organized", "nonew", "loading", "drag"], "default": "none"}, "frame": {"editor": "enum", "options": ["desktop", "panel"], "default": "desktop"}, "expand": {"editor": "enum", "options": ["none", "naml", "amsc", "pc", "nmpde", "qp"], "default": "none"}, "palette": {"editor": "enum", "options": ["polimi", "classica", "carta", "nebbia", "nitido", "aurora", "custom"], "default": "polimi"}, "customSaved": {"editor": "enum", "options": ["none", "calda"], "default": "none"}, "customDraft": {"editor": "enum", "options": ["calda", "avviso"], "default": "calda"}, "tour": {"editor": "enum", "options": ["off", "0", "1", "2", "3", "4", "5", "6", "7", "8"], "default": "off"}, "homeLayout": {"editor": "enum", "options": ["colonna", "striscia", "righe", "griglia", "ultime", "colonne", "dettaglio", "settimana", "mosaico", "semestre"], "default": "colonna"}, "$preview": {"width": 1440, "height": 900}}'>
 class Component extends DCLogic {
   // ───────────── dati: una sola fonte per tutte le schermate ─────────────
   data() {
     if (this._data) return this._data;
     const D = (m, d) => new Date(2026, m - 1, d);
     const TODAY = D(12, 2);
-    const PAL = [
-      ['Blu', '#426DD7', '#95B6FE'], ['Viola', '#8756C7', '#C6A3FD'], ['Magenta', '#AF4498', '#EC96D6'], ['Lampone', '#C33D57', '#FF93A0'],
-      ['Arancio', '#B75301', '#FA9D69'], ['Senape', '#936E03', '#DDB049'], ['Oliva', '#697F01', '#ABC460'], ['Smeraldo', '#058B54', '#67D096'],
-      ['Laguna', '#0B8584', '#1DD1CE'], ['Cielo', '#0280A8', '#49C7F9']
-    ];
+    const PALS = {
+      classica: [['Blu', '#426DD7', '#95B6FE'], ['Viola', '#8756C7', '#C6A3FD'], ['Magenta', '#AF4498', '#EC96D6'], ['Lampone', '#C33D57', '#FF93A0'], ['Arancio', '#B75301', '#FA9D69'], ['Senape', '#936E03', '#DDB049'], ['Oliva', '#697F01', '#ABC460'], ['Smeraldo', '#058B54', '#67D096'], ['Laguna', '#0B8584', '#1DD1CE'], ['Cielo', '#0280A8', '#49C7F9']],
+      carta: [['Blu', '#4269B3', '#97BBFB'], ['Viola', '#7A58A7', '#C6ABF0'], ['Magenta', '#9A4B82', '#E6A1CF'], ['Lampone', '#A74858', '#F3A0A9'], ['Arancio', '#A25317', '#EEA87E'], ['Senape', '#866700', '#D5B76D'], ['Oliva', '#60760A', '#B0C57C'], ['Smeraldo', '#008053', '#7FCFA4'], ['Laguna', '#007C7D', '#61CFCF'], ['Cielo', '#00769F', '#74C6F0']],
+      nebbia: [['Blu', '#446CA8', '#95BBF3'], ['Viola', '#735DA0', '#C0ADEC'], ['Magenta', '#915383', '#DEA3CF'], ['Lampone', '#9E5060', '#ECA1AE'], ['Arancio', '#9C5731', '#E9A886'], ['Senape', '#88660C', '#D4B475'], ['Oliva', '#677423', '#B3C17E'], ['Smeraldo', '#2D7D51', '#89CBA1'], ['Laguna', '#007C79', '#6DCCC8'], ['Cielo', '#00779B', '#78C5E6']],
+      polimi: [['Blu', '#3267BF', '#8DB8FF'], ['Viola', '#7951B3', '#C3A5F9'], ['Magenta', '#9F4188', '#E999D2'], ['Lampone', '#AF3C56', '#F996A6'], ['Arancio', '#A74C00', '#F5A06F'], ['Senape', '#866500', '#D9B255'], ['Oliva', '#627400', '#ADC367'], ['Smeraldo', '#007F4E', '#6ECF9A'], ['Laguna', '#007A79', '#3CCFCE'], ['Cielo', '#00759B', '#59C5F5']],
+      nitido: [['Blu', '#2559BF', '#9ABEFF'], ['Viola', '#7440AF', '#CCABFE'], ['Magenta', '#9A2C7E', '#F19FD6'], ['Lampone', '#AA2446', '#FF9EAA'], ['Arancio', '#964700', '#FBA773'], ['Senape', '#785C00', '#DEB95C'], ['Oliva', '#556A00', '#B1CA70'], ['Smeraldo', '#00734A', '#71D6A3'], ['Laguna', '#006F70', '#44D5D7'], ['Cielo', '#00698F', '#63CBFE']],
+      aurora: [['Blu', '#4767B9', '#9FBDFF'], ['Viola', '#7F54A9', '#D0AAF9'], ['Magenta', '#9F477F', '#F29FD0'], ['Lampone', '#AC4551', '#FF9FA4'], ['Arancio', '#A35400', '#F6AA73'], ['Senape', '#826900', '#D8BB61'], ['Oliva', '#587900', '#ABCB78'], ['Smeraldo', '#00805A', '#70D5AA'], ['Laguna', '#007B80', '#4DD4DB'], ['Cielo', '#0074A5', '#6EC9FE']]
+    };
+    // Politecnico è la palette predefinita; «classica» è la vecchia tavolozza; «custom» si calcola da s.custom (vedi palOf)
+    const PAL = PALS.polimi;
     const courses = [
       { id: 'naml', abbr: 'NAML', short: 'NAML', name: 'Numerical Analysis for Machine Learning', pal: 1, img: 'ci-naml', folder: 'NAML',
         days: [2, 4], count: 24, start: D(12, 1), base: 94, done: 14, skipped: [], partial: { 15: 62 }, fresh: [24],
@@ -1183,7 +1468,7 @@ class Component extends DCLogic {
       { id: 'sten', file: 'amsc/Slide/Lecture 08 - Stencils.pdf', why: 'Su WeBeep ora è in «Archivio». La tua copia ha delle note, quindi non l\'ho spostata.',
         opts: [['Sposta la mia versione', 'In Archivio, con le tue note', 'move'], ['Lascia qui', 'Resta in Slide', 'stay']] }
     ];
-    this._data = { D, TODAY, PAL, courses, byId, off, fl, excluded, resolve, T };
+    this._data = { D, TODAY, PAL, PALS, courses, byId, off, fl, excluded, resolve, T };
     return this._data;
   }
 
@@ -1207,7 +1492,7 @@ class Component extends DCLogic {
     const p = this.props;
     const ov = p.overlay || 'none';
     const s = {
-      screen: p.screen && p.screen !== 'onboarding' ? p.screen : 'home', hist: [], cid: p.course || 'naml', lec: 'naml:15', theme: 'auto',
+      screen: p.screen && p.screen !== 'onboarding' ? p.screen : 'home', hist: [], cid: p.course || 'naml', lec: 'naml:15', theme: 'auto', palette: (p.palette === 'attuale' ? 'classica' : p.palette) || 'polimi', custom: p.customSaved === 'calda' ? this.demoCfg('calda') : null, pedit: null, peNew: false, peOrg: null, peOut: false, peSeed: false, swPop: null,
       done: {}, wl: {}, sel: {}, trashed: {}, renamed: {}, moved: {}, unsynced: {}, resync: {}, colors: {}, resolved: {}, folderName: {},
       renaming: null, renameVal: '', folderRen: false, query: '', fsel: null,
       ql: null, qlList: [], ctx: null, ctxX: 0, ctxY: 0, menu: null, more: false, panel: !!p.panel || p.frame === 'panel',
@@ -1220,13 +1505,15 @@ class Component extends DCLogic {
       layoutMode: {}, orgStep: p.orgStep || 1, orgMode: null, orgCid: null, orgNotes: true, orgPrev: 'webeep',
       nav: 0, panelOut: false, just: {}, rleaving: {}, cleared: false, obDir: 'fwd', obOut: false, obLogging: false, hello: false, leaving: {}, lord: {}, lback: {}, back: null, flash: null, justDone: {}, justOpen: null, reorg: false, sheetOut: false, toastOut: false, qlOut: false, qlFrom: null, qlDir: 1, qlN: 0, orgDir: null, blink: null,
       /* Continuità B */ ent: true, entSk: false, seen: (p.screen === 'course' ? { [p.course || 'naml']: true } : {}), ldCourse: p.demo === 'loading' ? (p.course || 'naml') : null, ldDemo: p.demo === 'loading', vload: false, qlLoad: false, ovOut: {}, pari: {}, ctxOx: 0, ctxOy: 0, audioFrom: null, selTick: 0,
-      drag: null, msel: {}, fl2: {}, land: null, hsel: null
+      drag: null, msel: {}, fl2: {}, land: null, hsel: null, tour: null, tutorialSeen: false
     };
     if (ov === 'ql') { s.ql = 'naml/Slide/Lecture 15 - Gradient descent.pdf'; s.qlList = this.data().fl.naml.map((f) => f.key); }
     if (ov === 'add' || ov === 'org' || ov === 'keys') s.sheet = ov;
     if (ov === 'unsync') { s.sheet = 'unsync'; s.unsyncId = 'nmpde'; }
     if (ov === 'settings') s.settings = true;
     if (ov === 'forget') { s.settings = true; s.setTab = 'acc'; s.forget = true; }
+    if (ov === 'palette-edit') { s.settings = true; s.setTab = 'look'; s.pedit = this.demoCfg(p.customDraft === 'avviso' ? 'avviso' : 'calda'); s.peNew = true; s.peOrg = { x: 505, y: 420 }; }
+    if (s.palette === 'custom' && !s.custom) s.palette = 'polimi';
     if (ov === 'onboarding') s.ob = true;
     if (ov === 'ctxfile') { s.ctx = 'file:naml/Slide/Lecture 22 - Convolutional networks.pdf'; s.ctxX = 900; s.ctxY = 360; }
     if (ov === 'ctxcourse') { s.ctx = 'course:nmpde'; s.ctxX = 150; s.ctxY = 236; }
@@ -1245,6 +1532,7 @@ class Component extends DCLogic {
     if (p.demo === 'organized' || (ov === 'org' && (p.orgStep || 1) >= 4)) s.layoutMode = { naml: 'module' };
     if (ov === 'org' && (p.orgStep || 1) >= 2) s.orgMode = 'module';
     if (p.demo === 'organized') { s.open = {}; }
+    if (p.tour && p.tour !== 'off') { const ti = parseInt(p.tour, 10); Object.assign(s, this.tourSteps()[ti].scene); s.tour = this.tourInit(ti, true, 0); }
     return s;
   }
   st() {
@@ -1310,10 +1598,13 @@ class Component extends DCLogic {
   }
   flash(keys) { const j = { _id: Math.random() }; keys.forEach((k) => { j[k] = 1; }); this.set({ just: j }); this.later(() => { if (this.st().just._id === j._id) this.set({ just: {} }); }, 700); }
   leaveR(id, fn, val, ms) { const s = this.st(); if (s.rleaving[id]) return; this.set({ rleaving: Object.assign({}, s.rleaving, { [id]: val || 1 }) }); this.soon(() => { fn(); const l = Object.assign({}, this.st().rleaving); delete l[id]; this.set({ rleaving: l }); }, ms || 260); }
-  setTheme(t) {
-    const go = () => this.set({ theme: t });
-    try { if (!document.startViewTransition || this.calm()) return go(); document.startViewTransition(() => new Promise((r) => { go(); requestAnimationFrame(() => requestAnimationFrame(r)); })); } catch (e) { go(); }
+  /* cambio di tema o di palette: dissolvenza dell'intera finestra (View Transition), subito se «Riduci movimento» */
+  fade(patch) {
+    const go = () => this.set(patch);
+    try { if (!document.startViewTransition || this.calm()) return go(); document.startViewTransition(() => new Promise((r) => { go(); setTimeout(r, 45); })); } catch (e) { go(); } // niente requestAnimationFrame qui: durante l'aggiornamento il rendering è sospeso e la transizione scadeva dopo 4 s
   }
+  setTheme(t) { this.fade({ theme: t }); }
+  setPalette(id) { if (this.st().palette !== id) this.fade({ palette: id }); }
   // ───────────── Continuità A: cifre che scorrono, selezione che scivola ─────────────
   // roll(id, testo): spezza il testo in cifre e testo; le cifre cambiate (confronto da destra con il valore precedente) portano la classe r0/r1 (alternata, così l'animazione riparte).
   roll(id, str) {
@@ -1356,7 +1647,7 @@ class Component extends DCLogic {
   closeAll() { return { menu: null, ctx: null, more: false, audioOpen: false }; }
 
   // ───────────── derivati ─────────────
-  courseColor(c, s) { const D = this.data(); const i = s.colors[c.id] !== undefined ? s.colors[c.id] : c.pal; return D.PAL[i]; }
+  courseColor(c, s) { const i = s.colors[c.id] !== undefined ? s.colors[c.id] : c.pal; return this.palOf(s)[i]; }
   lv(l, s) {
     const isDone = s.done[l.key] !== undefined ? s.done[l.key] : l.base >= 100;
     const prog = isDone ? 100 : (l.base < 100 ? l.base : 0);
@@ -1364,7 +1655,7 @@ class Component extends DCLogic {
     const inWl = s.wl[l.key] !== undefined ? s.wl[l.key] : !!WL0[l.key];
     return { isDone, prog, inWl };
   }
-  synced(s) { const n = Math.max(3, Math.min(7, this.props.courses || 4)); return this.data().courses.slice(0, n).filter((c) => !s.unsynced[c.id]); }
+  synced(s) { const n = Math.max(2, Math.min(7, this.props.courses || 4)); return this.data().courses.slice(0, n).filter((c) => !s.unsynced[c.id]); }
   cv(c, s, dark) {
     const pal = this.courseColor(c, s);
     const color = pal[1]; const color2 = pal[2];
@@ -1929,6 +2220,454 @@ class Component extends DCLogic {
     return c;
   }
 
+  // ═══ Home v2 · «I tuoi corsi»: settimana · mosaico · semestre (BEGIN) ═══
+  // Una sola fonte per le tre disposizioni. Parte da pcalc()/hcard() e riusa gli stessi gestori della Home:
+  // apri corso (c.go), riprendi/inizia (c.play), «In aula» (c.mark), segna fatta (setDone), accedi (Impostazioni › Account), file nuovi (c.goFiles).
+  // Dati usati: corsi, lezioni (data, durata, fatta/iniziata), file, giorni di lezione (days). Nessun dato nuovo.
+  h2k(dt) { return dt.getFullYear() * 10000 + (dt.getMonth() + 1) * 100 + dt.getDate(); }
+  h2add(dt, n) { return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + n); }
+  h2mon(dt) { return this.h2add(dt, -((dt.getDay() + 6) % 7)); }
+  // mosaico «squarified»: items = [{wgt}] in ordine decrescente → rettangoli in una scatola W×H
+  h2squarify(items, W, H) {
+    const out = []; let rest = items.slice(); let x = 0; let y = 0; let w = W; let h = H;
+    const tot = rest.reduce((a, b) => a + b.wgt, 0) || 1;
+    rest.forEach((it) => { it.a = it.wgt / tot * W * H; });
+    const worst = (row, side) => { const sm = row.reduce((a, b) => a + b.a, 0); const mx = Math.max.apply(null, row.map((r) => r.a)); const mn = Math.min.apply(null, row.map((r) => r.a)); return Math.max(side * side * mx / (sm * sm), sm * sm / (side * side * mn)); };
+    while (rest.length) {
+      const side = Math.min(w, h); const row = [rest[0]]; let i = 1;
+      while (i < rest.length && worst(row.concat([rest[i]]), side) <= worst(row, side)) { row.push(rest[i]); i++; }
+      const sm = row.reduce((a, b) => a + b.a, 0);
+      if (w >= h) { const cw = sm / h; let cy = y; row.forEach((r) => { const rh = r.a / cw; out.push({ it: r, x, y: cy, w: cw, h: rh }); cy += rh; }); x += cw; w -= cw; }
+      else { const rh = sm / w; let cx = x; row.forEach((r) => { const rw = r.a / rh; out.push({ it: r, x: cx, y, w: rw, h: rh }); cx += rw; }); y += rh; h -= rh; }
+      rest = rest.slice(row.length);
+    }
+    return out;
+  }
+  h2build(cvs, s, sync, dark, hl, X) {
+    const self = this; const D = this.data(); const T = D.TODAY; const tk = this.h2k(T);
+    const norec = sync === 'norec'; const polimi = sync === 'polimi';
+    const RANK = { red: 3, amber: 2, green: 1, done: 0 };
+    const login = (e) => { self.stop(e); self.set(Object.assign(self.closeAll(), { settings: true, setTab: 'acc', panel: false })); };
+    const cs = cvs.map((v, i) => {
+      const k = this.pcalc(v, s, sync); const c = this.hcard(v, s, sync, i, 'h2.');
+      const live = !k.norec && k.rem > 0; const hrs = k.caught || k.norec ? 0 : v.hrs; const files = k.caught ? 0 : v.newFiles.length;
+      if (k.caught) { c.word = 'In pari'; c.dot = 'var(--ok)'; }
+      return { v, k, c, i, id: v.id, live, hrs, files, rank: live ? RANK[v.lvl] * 1000 + hrs : -1 };
+    });
+    const allDone = cs.every((x) => x.k.rem === 0);
+    const sty = (x) => '--c: ' + x.v.col + '; --c0: ' + x.v.color + '; --ta: ' + x.v.ta + '; --tb: ' + x.v.tb;
+    const mon0 = this.h2mon(T);
+    const on = (d) => cs.filter((x) => x.v.c.days.indexOf(d.getDay()) >= 0).map((x) => x.v.abbr);
+    let nx = null; for (let k2 = 1; k2 < 8 && !nx; k2++) { const d = this.h2add(T, k2); const o = on(d); if (o.length) nx = { k: k2, d, o }; }
+    const todayOn = on(T);
+    const todayText = todayOn.length ? 'Oggi in aula · ' + todayOn.join(', ') : 'Oggi niente lezioni';
+    const nextText = nx ? (nx.k === 1 ? 'Domani' : this.fmtDay(nx.d)) + ' · ' + nx.o.join(', ') : '';
+    const C = { s, T, tk, mon0, norec, polimi, allDone, login, sty, todayText, nextText, dark };
+    const feat = {};
+    const go = this.h2go(cs, C);
+    const V = { h2empty: false, h2emptyTitle: '', h2emptyText: '', hlSet: hl === 'settimana', hlMos: hl === 'mosaico', hlSem: hl === 'semestre', h2go: go };
+    if (hl === 'settimana') V.h2set = this.h2week(cs, C, feat);
+    if (hl === 'mosaico') V.h2mos = this.h2mosaic(cs, C, X, go);
+    if (hl === 'semestre') V.h2sem = this.h2sem(cs, C);
+    const home = s.screen === 'home';
+    return { feat, vals: (nLess) => {
+      const o = Object.assign({}, V);
+      if (home && (allDone || norec)) {
+        o.subtitle = 'mercoledì 2 dicembre · ' + (norec ? 'registrazioni non attive · ' + (X.files === 1 ? '1 file nuovo' : X.files + ' file nuovi') : 'tutto in pari');
+        o.homeLessons = []; o.hasHomeLessNote = norec; o.homeLessonsNote = 'Registrazioni non attive: qui compariranno le lezioni';
+        o.h2empty = !norec; o.h2emptyTitle = 'Niente da guardare'; o.h2emptyText = 'Hai visto tutte le lezioni. Quando ne arriva una nuova la trovi qui.';
+      } else if (hl === 'settimana') {
+        o.homeLessonsTitle = 'Da recuperare'; o.homeLessonsSub = 'prima della settimana scorsa';
+        if (!nLess) { o.hasHomeLessNote = true; o.homeLessonsNote = 'Il resto è già nella settimana a sinistra'; }
+      }
+      return o;
+    } };
+  }
+  // dove cominciare: il corso più indietro (rosso › ambra › verde, poi ore), con la sua lezione da riprendere o iniziare
+  h2go(cs, C) {
+    const self = this; const livec = cs.filter((x) => x.live).sort((a, b) => b.rank - a.rank); const fc = livec[0];
+    const G = { isPlay: false, isCalm: false, isFiles: false, sty: '' };
+    if (C.norec) {
+      const n = cs.reduce((a, x) => a + x.files, 0);
+      return Object.assign(G, { isFiles: n > 0, isCalm: n === 0, title: n ? (n === 1 ? '1 file nuovo' : n + ' file nuovi') : 'Niente di nuovo', why: n ? 'Registrazioni non attive · solo materiali' : C.todayText,
+        btn: 'Mostra', open: (e) => { self.stop(e); self.go('news', { newsTab: 'files' }); } });
+    }
+    if (!fc) return Object.assign(G, { isCalm: true, title: 'Tutto in pari', why: C.nextText ? 'Prossima lezione · ' + C.nextText : 'Hai visto tutte le lezioni' });
+    const t = fc.k.partial || fc.k.target; const left = Math.round(t.dur * (1 - t.prog / 100));
+    const why = (livec.length > 1 ? (fc.v.lvl === 'red' ? 'Il più indietro' : 'Il più da recuperare') : 'Ti resta solo questo') + ' · ~' + fc.hrs + ' h';
+    return Object.assign(G, { isPlay: true, showPlayIc: !C.polimi, showLoginIc: C.polimi, id: fc.id, img: fc.v.img, isty: '--c: ' + fc.v.color, sty: C.sty(fc), name: fc.v.abbr,
+      eyebrow: 'Parti da ' + fc.v.abbr, title: 'L' + t.n + (t.name ? ' · ' + t.name : ''), why,
+      btn: C.polimi ? 'Accedi' : (t.prog ? 'Riprendi' : 'Inizia'), meta: C.polimi ? '' : (t.prog ? this.hm(left) + ' rimasti' : this.hm(t.dur)),
+      play: C.polimi ? C.login : fc.c.play, aria: C.polimi ? 'Accedi con Polimi per riprodurre' : (t.prog ? 'Riprendi ' : 'Inizia ') + t.title + ' · ' + (t.prog ? this.hm(left) + ' rimasti' : this.hm(t.dur)), polimi: C.polimi });
+  }
+  // A · Settimana: due settimane (questa e la scorsa) in colonne lun–ven; sotto, l'arretrato più vecchio in una barra
+  h2week(cs, C, feat) {
+    const self = this; const s = C.s; const WD = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
+    const slot = (x, d, dk, compact) => {
+      const v = x.v; const l = C.norec ? null : x.k.ls.find((q) => this.h2k(q.date) === dk);
+      if (l) feat[l.key] = 1;
+      const kind = l ? (l.isDone ? 'done' : l.prog > 0 ? 'part' : 'todo') : C.norec ? (dk < C.tk ? 'past' : dk === C.tk ? 'today' : 'next') : (dk < C.tk ? 'wait' : dk === C.tk ? 'today' : 'next');
+      const isNew = !!(l && l.fresh && !l.isDone);
+      const line = { done: 'L' + (l ? l.n : '') + ' · Fatta', todo: 'L' + (l ? l.n : '') + ' · ' + (l ? this.hm(l.dur) : ''), part: 'L' + (l ? l.n : '') + ' · ' + (l ? l.prog : 0) + '%', wait: 'In arrivo', today: 'Oggi in aula', next: '', past: '' }[kind];
+      const aria = l ? (C.polimi ? 'Accedi con Polimi per riprodurre' : (l.isDone ? 'Rivedi ' : l.prog > 0 ? 'Riprendi ' : 'Inizia ') + l.title) : 'Apri ' + v.abbr + ' in BeepBar';
+      return { cls: 'hwb ' + kind + (compact ? ' sm' : '') + (isNew ? ' nw' : ''), sty: C.sty(x), tsty: '--c: ' + v.color, img: v.img, abbr: v.abbr, line, hasLine: !!line,
+        tip: l ? v.abbr + ' · ' + l.title + ' · ' + this.fmtDay(l.date) : v.abbr + ' · ' + this.fmtDay(d) + (kind === 'wait' ? ' · la registrazione arriva dopo la lezione' : kind === 'today' ? ' · oggi in aula' : ' · prossima lezione'), aria,
+        go: l ? (C.polimi ? C.login : (e) => { self.stop(e); self.openLecture(l.key); }) : x.c.go,
+        hasChk: !!l, chkCls: 'chk' + (l && l.isDone ? ' on' : '') + (l && (s.justDone || {})[l.key] ? ' just' : ''), done: !!(l && l.isDone),
+        chkAria: l && l.isDone ? 'Fatta · clic per segnarla come non fatta' : 'Segna come fatta: vista o seguita in aula',
+        toggle: (e) => { self.stop(e); if (l) self.setDone([l.key], !l.isDone); },
+        isNew, hasBar: !!(l && !l.isDone && l.prog > 0 && !compact), barSty: 'width: ' + (l ? l.prog : 0) + '%' };
+    };
+    const weeks = [0, 1].map((back) => {
+      const mon = this.h2add(C.mon0, -7 * back);
+      const days = [0, 1, 2, 3, 4].map((di) => {
+        const d = this.h2add(mon, di); const dk = this.h2k(d); const dow = d.getDay(); const isT = dk === C.tk;
+        const slots = cs.filter((x) => x.v.c.days.indexOf(dow) >= 0).map((x) => slot(x, d, dk, back > 0));
+        return { cls: 'hwd' + (isT ? ' td' : dk < C.tk ? ' pa' : ' fu'), dow: WD[dow], num: String(d.getDate()), isT, slots, empty: slots.length === 0 };
+      });
+      return { cls: 'hwk' + (back ? ' prev' : ' cur') + (days.some((d) => d.slots.length > 2) ? ' dn' : ''), label: back ? 'Settimana scorsa' : 'Questa settimana', range: this.fmtShort(mon) + ' – ' + this.fmtShort(this.h2add(mon, 4)), days, hasLabel: back > 0 };
+    });
+    const cut = this.h2k(this.h2add(C.mon0, -7));
+    const old = C.norec ? [] : cs.map((x) => { const ls = x.k.ls.filter((q) => !q.isDone && this.h2k(q.date) < cut); return { x, n: ls.length, h: ls.reduce((a, q) => a + q.dur * (1 - q.prog / 100), 0) / 60 }; }).filter((o) => o.n > 0);
+    const oN = old.reduce((a, o) => a + o.n, 0); const oH = Math.round(old.reduce((a, o) => a + o.h, 0));
+    const older = { show: oN > 0, text: oN === 1 ? '1 lezione più indietro · ~' + oH + ' h' : oN + ' lezioni più indietro · ~' + oH + ' h', tip: old.map((o) => o.x.v.abbr + ' ' + Math.round(o.h) + ' h').join(' · '),
+      segs: old.map((o) => ({ sty: 'flex: ' + Math.max(o.h, 0.3).toFixed(2) + ' 1 0; --c: ' + o.x.v.col, go: o.x.c.go, aria: 'Apri ' + o.x.v.abbr + ' · ' + o.n + (o.n === 1 ? ' lezione' : ' lezioni') + ' più indietro', tip: o.x.v.abbr + ' · ~' + Math.round(o.h) + ' h' })) };
+    return { range: weeks[0].range, weeks, older, hasNote: C.norec, note: 'Registrazioni non attive: vedi solo i giorni di lezione.' };
+  }
+  // B · Mosaico: l'area di ogni riquadro è l'arretrato del corso (ore); chi è in pari esce dal mosaico e diventa un gettone
+  h2mosaic(cs, C, X, go) {
+    const self = this; const norec = C.norec; const W = 428; const H = 420;
+    const pariAll = !norec && C.allDone;
+    const pool = cs.filter((x) => (norec ? x.files > 0 : pariAll ? true : x.live));
+    const raw = pool.map((x) => ({ x, wgt: norec ? Math.max(x.files, 1) : pariAll ? 1 : Math.max(x.hrs, 4) })); const rs = raw.reduce((a, b) => a + b.wgt, 0) || 1; const fl = Math.min(0.2, 0.7 / Math.max(1, raw.length));
+    const items = raw.map((o) => ({ x: o.x, wgt: Math.max(o.wgt / rs, fl) })).sort((a, b) => b.wgt - a.wgt); // area ∝ ore, ma nessun riquadro sotto il 20 % (7 corsi: ~11 %): resta leggibile
+    const rects = this.h2squarify(items, W, H);
+    const hotId = go.isPlay ? go.id : null;
+    const tiles = rects.map((r) => {
+      const x = r.it.x; const c = x.c; const v = x.v;
+      const size = r.w >= 250 && r.h >= 200 ? 'xl' : r.w >= 140 && r.h >= 130 ? 'lg' : r.w >= 100 && r.h >= 90 ? 'md' : 'sm';
+      const hot = v.id === hotId && !pariAll; const hrsTxt = norec ? String(x.files) : x.hrs + ' h';
+      return { i: x.i, id: v.id, cls: 'hmt ' + size + (hot ? ' hot' : '') + (norec ? ' nr' : ''), hot,
+        sty: 'left: ' + (r.x / W * 100).toFixed(3) + '%; top: ' + (r.y / H * 100).toFixed(3) + '%; width: ' + (r.w / W * 100).toFixed(3) + '%; height: ' + (r.h / H * 100).toFixed(3) + '%; ' + C.sty(x),
+        img: v.img, isty: '--c: ' + v.color, name: size === 'xl' || r.w >= 200 ? c.name : v.abbr, rHrs: this.roll('h2.th' + v.id, hrsTxt), cap: norec ? (size === 'xl' ? (x.files === 1 ? 'file nuovo' : 'file nuovi') : 'file') : 'da guardare',
+        rem: norec ? '' : x.k.rem + (x.k.rem === 1 ? ' lezione' : ' lezioni'), hasRem: !norec && !pariAll, showHrs: !pariAll, isPari: pariAll, hasNx: pariAll, nx: 'Prossima · ' + this.nextLesson(v.c),
+        showStatus: c.showStatus, swCls: c.swCls, word: c.word, dsty: '--d: ' + c.dot,
+        rec: c.rec, rRec: c.rRec, go: c.go, openAria: c.openAria,
+        showPlay: c.showCta, play: c.play, playAria: c.ctaAria, showLogin: c.showLogin, login: C.login, showFiles: c.showFilesOnly, goFiles: c.goFiles, filesAria: c.filesCta,
+        showMark: c.showMark, mark: c.mark, markAria: c.markAria, showUndo: c.showUndo, undo: c.undo };
+    }).sort((a, b) => a.i - b.i);
+    const pari = norec || pariAll ? [] : cs.filter((x) => x.k.rem === 0).map((x) => ({ id: x.id, abbr: x.v.abbr, img: x.v.img, isty: '--c: ' + x.v.color, go: x.c.go, aria: 'Apri ' + x.v.abbr + ' · in pari', cls: 'hpc' + ((C.s.pari || {})[x.id] ? ' pari' : '') }));
+    const nF = cs.reduce((a, x) => a + x.files, 0);
+    const wk = cs.reduce((a, x) => a + x.v.c.days.length * x.v.c.base, 0) / 60; const hrsAll = cs.reduce((a, x) => a + x.hrs, 0); const nl = cs.reduce((a, x) => a + (x.live ? x.k.rem : 0), 0);
+    const wks = wk ? hrsAll / wk : 0;
+    const wText = wks < 0.75 ? 'meno di una settimana di lezioni' : Math.round(wks) <= 1 ? 'circa una settimana di lezioni' : 'circa ' + Math.round(wks) + ' settimane di lezioni';
+    let tot;
+    if (norec) tot = { big: String(nF), unit: nF === 1 ? 'file nuovo' : 'file nuovi', cap: nF ? 'Registrazioni non attive' : 'Niente di nuovo', cap2: nF ? 'solo materiali' : 'dall\'ultima sincronizzazione' };
+    else if (C.allDone) tot = { big: 'In pari', unit: '', cap: 'Hai visto tutte le lezioni', cap2: C.nextText ? 'Prossima lezione · ' + C.nextText : '', cls: 'hmbig ok' };
+    else tot = { big: String(hrsAll), unit: 'h', cap: nl + (nl === 1 ? ' lezione da guardare' : ' lezioni da guardare'), cap2: wText };
+    tot.cls = tot.cls || 'hmbig'; tot.rBig = this.roll('h2.tot', tot.big);
+    return { sub: norec ? 'solo materiali' : C.allDone ? 'in pari' : 'ore da guardare, per corso', tot, tiles, hasTiles: tiles.length > 0, empty: tiles.length === 0, emptyTitle: norec ? 'Niente di nuovo' : 'Tutto in pari',
+      emptyText: norec ? 'Nessun file nuovo dall\'ultima sincronizzazione.' : 'Hai visto tutte le lezioni. Ti avviso quando ne arriva una nuova.',
+      pari, hasPari: pari.length > 0, pariLabel: pari.length === cs.length ? 'Tutti in pari' : 'In pari', today: C.todayText, next: C.nextText };
+  }
+  // C · Semestre: una colonna per settimana, un blocco per lezione, alto quanto dura; pieno = visto, contorno = da guardare
+  h2sem(cs, C) {
+    const self = this; const MO = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+    let first = C.mon0; cs.forEach((x) => x.k.ls.forEach((l) => { const m = this.h2mon(l.date); if (this.h2k(m) < this.h2k(first)) first = m; }));
+    let wm = []; for (let m = first; this.h2k(m) <= this.h2k(C.mon0); m = this.h2add(m, 7)) wm.push(m);
+    wm = wm.slice(-14);
+    const cols = wm.map((m) => {
+      const mk = this.h2k(m); const end = this.h2k(this.h2add(m, 6)); const it = [];
+      cs.forEach((x) => {
+        x.k.ls.forEach((l) => { const dk = this.h2k(l.date); if (dk >= mk && dk <= end) it.push({ x, l, dk, dur: l.dur }); });
+        if (mk === this.h2k(C.mon0)) for (let di = 0; di < 5; di++) { const d = this.h2add(m, di); const dk = this.h2k(d); if (x.v.c.days.indexOf(d.getDay()) >= 0 && !x.k.ls.some((l) => this.h2k(l.date) === dk)) it.push({ x, l: null, dk, dur: x.v.c.base }); }
+      });
+      it.sort((a, b) => a.dk - b.dk || a.x.i - b.x.i);
+      return { m, it, h: it.reduce((a, b) => a + b.dur, 0) / 60 };
+    });
+    const mx = Math.max(5, Math.ceil(Math.max.apply(null, cols.map((c) => c.h)) / 5) * 5); const N = cols.length;
+    const seg = (q) => {
+      const x = q.x; const l = q.l; const pct = q.dur / 60 / mx * 100;
+      const st = C.norec ? 'n' : l ? (l.isDone ? 'd' : l.prog > 0 ? 'p' : 't') : (q.dk < C.tk ? 'w' : 'f');
+      const d = l ? l.date : this.h2add(C.mon0, 0);
+      const date = l ? this.fmtDay(l.date) : '';
+      const tip = l ? x.v.abbr + ' · ' + l.title + ' · ' + date + ' · ' + (l.isDone ? 'fatta' : l.prog > 0 ? l.prog + '%' : 'da guardare') : x.v.abbr + ' · ' + (q.dk < C.tk ? 'la registrazione arriva dopo la lezione' : q.dk === C.tk ? 'oggi in aula' : 'prossima lezione');
+      return { cls: 'hsg ' + st + (l && l.fresh && !l.isDone ? ' nw' : ''), sty: 'height: ' + pct.toFixed(2) + '%; --c: ' + x.v.col + (st === 'p' ? '; --p: ' + l.prog + '%' : ''), tip,
+        aria: l ? (C.polimi ? 'Accedi con Polimi per riprodurre' : (l.isDone ? 'Rivedi ' : l.prog > 0 ? 'Riprendi ' : 'Inizia ') + l.title) : 'Apri ' + x.v.abbr + ' in BeepBar',
+        go: l && !C.norec ? (C.polimi ? C.login : (e) => { self.stop(e); self.openLecture(l.key); }) : x.c.go };
+    };
+    const weeks = cols.map((c, i) => ({ cls: 'hsw' + (i === N - 1 ? ' cur' : ''), segs: c.it.map(seg) }));
+    const months = []; wm.forEach((m, i) => { if (i === 0 || m.getMonth() !== wm[i - 1].getMonth()) months.push({ txt: MO[m.getMonth()], sty: 'left: ' + (i / N * 100).toFixed(2) + '%' }); });
+    const step = mx <= 10 ? 2 : 5; const grid = []; for (let g = step; g < mx; g += step) grid.push({ sty: 'bottom: ' + (g / mx * 100).toFixed(2) + '%', txt: g + ' h' });
+    const tot = cs.reduce((a, x) => a + x.k.total, 0); const dn = cs.reduce((a, x) => a + x.k.done, 0);
+    const chips = cs.map((x) => ({ id: x.id, abbr: x.v.abbr, img: x.v.img, isty: '--c: ' + x.v.color, dsty: '--d: ' + x.c.dot, go: x.c.go, aria: 'Apri ' + x.v.abbr + ' in BeepBar',
+      txt: C.norec ? (x.files ? x.files + (x.files === 1 ? ' file' : ' file') : '') : x.live ? '~' + x.hrs + ' h' : 'In pari', cls: 'hlc' + (x.live ? ' lv' : ' ok'), isOk: !C.norec && !x.live, showDot: !C.norec && x.live }));
+    return { sub: C.norec ? 'solo il ritmo delle lezioni' : dn + ' di ' + tot + ' lezioni viste', weeks, months, grid, mx, hasNote: C.norec, note: 'Registrazioni non attive: qui vedi solo il ritmo delle lezioni.', chips, N, hasT: N > 0, showKey: !C.norec };
+  }
+  // ═══ Home v2 (END) ═══
+
+  // ───────────── Aspetto: palette, palette personalizzata, colori ─────────────
+  /* Strumenti colore (OKLab/OKLCH → sRGB), memorizzati: servono solo a «Personalizzata». */
+  pk() {
+    if (this._pk) return this._pk;
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    const gam = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255;
+    const hex2rgb = (h) => { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map((x) => x + x).join(''); const n = parseInt(h, 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+    const rgb2hex = (c) => '#' + c.map((v) => { const x = Math.round(clamp(v, 0, 255)).toString(16); return x.length < 2 ? '0' + x : x; }).join('').toUpperCase();
+    const rgb2ok = (c) => {
+      const r = lin(c[0]), g = lin(c[1]), b = lin(c[2]);
+      const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), q = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+      return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * q, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * q, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * q];
+    };
+    const ok2lin = (L, a, b) => {
+      const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3), m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3), q = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+      return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * q, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * q, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * q];
+    };
+    const inG = (v) => v.every((x) => x >= -0.0005 && x <= 1.0005);
+    /* OKLCH → [r,g,b] 0–255; se fuori gamma abbassa la croma (L e tinta restano) */
+    const lch = (L, C, h) => {
+      const r = h * Math.PI / 180; let c = Math.max(0, C); let v = ok2lin(L, c * Math.cos(r), c * Math.sin(r));
+      if (!inG(v)) { let lo = 0, hi = c; for (let i = 0; i < 16; i++) { const mid = (lo + hi) / 2; if (inG(ok2lin(L, mid * Math.cos(r), mid * Math.sin(r)))) lo = mid; else hi = mid; } c = lo; v = ok2lin(L, c * Math.cos(r), c * Math.sin(r)); }
+      return v.map((x) => gam(clamp(x, 0, 1)));
+    };
+    const toLch = (c) => { const o = rgb2ok(c); let h = Math.atan2(o[2], o[1]) * 180 / Math.PI; if (h < 0) h += 360; return [o[0], Math.hypot(o[1], o[2]), h]; };
+    const rl = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    const cr = (a, b) => { const x = rl(a), y = rl(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const mix = (f, a, bg) => f.map((v, i) => v * a + bg[i] * (1 - a));
+    const rgba = (c, a) => 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + (Math.round(a * 1000) / 1000) + ')';
+    const dist = (a, b) => { const x = rgb2ok(a), y = rgb2ok(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+    const hx = (L, C, h) => rgb2hex(lch(L, C, h));
+    this._pk = { clamp, hex2rgb, rgb2hex, toLch, lch, rl, cr, mix, rgba, dist, hx };
+    return this._pk;
+  }
+  /* Tabelle fisse: palette, semi, sfondi, tinte degli accenti */
+  PM() {
+    if (this._pm) return this._pm;
+    const NEW = ['#0D6FE0', '#0A4FB3'];
+    const metas = [
+      { id: 'polimi', name: 'Politecnico', tag: true, ch: 'Blu d’ateneo, cielo lombardo' },
+      { id: 'classica', name: 'Classica', ch: 'Grafite neutro, cielo pastello' },
+      { id: 'carta', name: 'Carta', ch: 'Avorio caldo e terracotta' },
+      { id: 'nebbia', name: 'Nebbia', ch: 'Ardesia fredda, molto macOS' },
+      { id: 'nitido', name: 'Nitido', ch: 'Contrasto alto, poco colore' },
+      { id: 'aurora', name: 'Aurora', ch: 'Lilla, pesca e menta' }
+    ];
+    // semi: i valori con cui «Parti da» riempie l'editor (tono −1 freddo … +1 caldo; 0–1 per gli altri cursori)
+    const seeds = {
+      polimi: { accent: '#14295C', tone: -0.8, wp: 'cielo', inten: 0.5, trans: 0.42, sat: 0.5 },
+      classica: { accent: '#2B2B30', tone: 0, wp: 'lavanda', inten: 0.45, trans: 0.45, sat: 0.45 },
+      carta: { accent: '#2E261E', tone: 0.5, wp: 'pesca', inten: 0.5, trans: 0.4, sat: 0.4 },
+      nebbia: { accent: '#1F2937', tone: -0.55, wp: 'mare', inten: 0.3, trans: 0.4, sat: 0.4 },
+      nitido: { accent: '#17171A', tone: 0, wp: 'grafite', inten: 0.2, trans: 0.2, sat: 0.75 },
+      aurora: { accent: '#2B2458', tone: -0.4, wp: 'lavanda', inten: 0.75, trans: 0.45, sat: 0.5 }
+    };
+    // sfondi: quattro tinte (angolo OKLCH) e un fattore di croma
+    const wps = [
+      { id: 'cielo', name: 'Cielo', hues: [262, 65, 280, 205], k: 1 },
+      { id: 'pesca', name: 'Pesca', hues: [65, 35, 350, 130], k: 1 },
+      { id: 'lavanda', name: 'Lavanda', hues: [295, 355, 60, 170], k: 1 },
+      { id: 'salvia', name: 'Salvia', hues: [150, 105, 215, 70], k: 0.9 },
+      { id: 'mare', name: 'Mare', hues: [215, 245, 175, 290], k: 1 },
+      { id: 'grafite', name: 'Grafite', hues: [258, 65, 258, 175], k: 0.3 }
+    ];
+    // colori d'azione proposti (tutti ≥ 4,5:1 col testo bianco e distanti dal blu di «Nuovo»)
+    const accents = [['Navy', '#14295C'], ['Grafite', '#2B2B30'], ['Terracotta', '#B4451F'], ['Bordeaux', '#8B2E3A'], ['Lampone', '#B0305A'], ['Prugna', '#8A3FA0'], ['Viola', '#6F2FA0'], ['Bosco', '#1B6B3A'], ['Petrolio', '#0B5D5A'], ['Bronzo', '#7A4B00']];
+    const demo = {
+      calda: { name: 'Terracotta', seed: 'carta', accent: '#B4451F', tone: 0.55, wp: 'pesca', inten: 0.6, trans: 0.5, sat: 0.55 },
+      avviso: { name: 'La mia palette', seed: 'polimi', accent: '#3B8FF0', tone: -0.3, wp: 'cielo', inten: 0.6, trans: 0.55, sat: 0.5 }
+    };
+    this._pm = { NEW, metas, seeds, wps, accents, demo, dots: [0, 1, 4, 7] };
+    return this._pm;
+  }
+  demoCfg(k) { const d = this.PM().demo[k]; return d ? Object.assign({ v: 1 }, d) : null; }
+  seedCfg(id, name) { const sd = this.PM().seeds[id] || this.PM().seeds.polimi; return Object.assign({ v: 1, name: name || 'La mia palette', seed: id in this.PM().seeds ? id : 'polimi' }, sd); }
+  /* controlli sull'accento: contrasto del testo bianco, distanza da «Nuovo» in OKLab */
+  accCheck(hex) {
+    this._ac = this._ac || {}; if (this._ac[hex]) return this._ac[hex];
+    const K = this.pk(); const c = K.hex2rgb(hex); const W = [255, 255, 255];
+    const cW = K.cr(c, W); const dE = Math.min.apply(null, this.PM().NEW.map((n) => K.dist(c, K.hex2rgb(n))));
+    return (this._ac[hex] = { cW, dE, okC: cW >= 4.5, okN: dE >= 0.12, ok: cW >= 4.5 && dE >= 0.12 });
+  }
+  /* «Correggi»: il colore valido più vicino (poca differenza di tinta e di luminosità) */
+  accFix(hex) {
+    this._af = this._af || {}; if (this._af[hex]) return this._af[hex];
+    const K = this.pk(); const ch = this.accCheck(hex); if (ch.ok) return (this._af[hex] = hex);
+    const [L, C, h] = K.toLch(K.hex2rgb(hex)); let best = null;
+    for (let dh = -64; dh <= 64; dh += 2) for (let dl = -0.6; dl <= 0.1001; dl += 0.01) {
+      const cand = K.rgb2hex(K.lch(Math.max(0.12, Math.min(0.9, L + dl)), C, (h + dh + 360) % 360));
+      const t = this.accCheck(cand); if (!t.ok || t.cW < 4.6 || t.dE < 0.13) continue; // un po' di margine oltre le soglie
+      const cost = K.dist(K.hex2rgb(hex), K.hex2rgb(cand)); // il colore valido più vicino in OKLab
+      if (!best || cost < best.cost) best = { cost, cand };
+    }
+    return (this._af[hex] = best ? best.cand : '#14295C');
+  }
+  /* sfondo della scrivania e aura dai quattro angoli di tinta */
+  wpCss(wp, inten, dark) {
+    const K = this.pk(); const w = this.PM().wps.filter((x) => x.id === wp)[0] || this.PM().wps[0];
+    const L = dark ? 0.38 : 0.8; const C = (dark ? 0.04 + 0.11 * inten : 0.03 + 0.12 * inten) * w.k; const mult = [1, 0.75, 1, 1];
+    const st = w.hues.map((h, i) => K.lch(L + (!dark && i === 1 ? 0.07 : 0), C * mult[i], h));
+    const hx = (c) => K.rgb2hex(c); const a0 = (c) => K.rgba(c, 0);
+    const pos = [['70% 60% at 8% 0%', 62], ['60% 55% at 100% 8%', 60], ['70% 70% at 70% 100%', 64], ['50% 50% at 0% 100%', 60]];
+    const base = dark ? [K.lch(0.15, 0.03 * w.k + 0.01, w.hues[0]), K.lch(0.16, 0.03 * w.k + 0.01, w.hues[0])] : [K.lch(0.935, 0.012 + 0.016 * inten * w.k, w.hues[0]), K.lch(0.945, 0.012 + 0.016 * inten * w.k, w.hues[0])];
+    const css = st.map((c, i) => 'radial-gradient(' + pos[i][0] + ',' + hx(c) + ' 0%,' + a0(c) + ' ' + pos[i][1] + '%)').join(',') + ',linear-gradient(' + hx(base[0]) + ',' + hx(base[1]) + ')';
+    const aura = w.hues.map((h) => K.hx(dark ? 0.42 : 0.83, (dark ? 0.06 + 0.1 * inten : 0.04 + 0.08 * inten) * w.k, h));
+    return { css, aura, stops: st };
+  }
+  /* trasparenza efficace: la più alta ≤ richiesta per cui testo secondario ≥ 4,5:1 e terziario ≥ 3:1 sul caso peggiore (sfondo più scuro/chiaro sotto la finestra) */
+  customTau(cfg) {
+    const K = this.pk(); const t0 = Math.max(0, Math.min(1, cfg.trans)); let t = t0;
+    const ink = (d) => { const cn = Math.abs(cfg.tone), hN = cfg.tone < 0 ? 262 : 68; return d ? K.lch(0.97, 0.02 * cn, hN) : K.lch(0.22, 0.05 * cn, hN); };
+    const fits = (tt) => [false, true].every((d) => {
+      const wp = this.wpCss(cfg.wp, cfg.inten, d); const worst = wp.stops.reduce((a, c) => (d ? (K.rl(c) > K.rl(a) ? c : a) : (K.rl(c) < K.rl(a) ? c : a)));
+      const tk = this.winTint(cfg, d); const al = this.alphas(tt, d).win; const comp = K.mix(tk, al, worst); const i = ink(d);
+      return K.cr(K.mix(i, d ? 0.68 : 0.64, comp), comp) >= 4.5 && K.cr(K.mix(i, d ? 0.46 : 0.5, comp), comp) >= 3;
+    });
+    while (t > 0 && !fits(t)) t = Math.max(0, t - 0.02);
+    return { tau: t, clamped: t < t0 - 0.005 };
+  }
+  alphas(t, d) { return d ? { win: 0.94 - 0.4 * t, sur: 0.055, g1: 0.62 - 0.28 * t, gm: 0.96 - 0.2 * t, mbar: 0.5 - 0.2 * t } : { win: 0.94 - 0.42 * t, sur: 0.84 - 0.5 * t, g1: 0.8 - 0.3 * t, gm: 0.94 - 0.2 * t, mbar: 0.46 - 0.2 * t }; }
+  winTint(cfg, d) {
+    const K = this.pk(); const cn = Math.abs(cfg.tone), hN = cfg.tone < 0 ? 262 : 68; const w = this.PM().wps.filter((x) => x.id === cfg.wp)[0] || this.PM().wps[0];
+    const h = cn > 0.12 ? hN : w.hues[0]; const C = 0.004 + 0.02 * cn + 0.014 * cfg.inten * w.k;
+    return K.lch(d ? 0.2 : 0.955, d ? C * 0.9 : C, h);
+  }
+  /* i token della palette personalizzata, come stringa per l'attributo style della radice */
+  customVars(cfg, dark) {
+    this._cv = this._cv || {}; const key = JSON.stringify([cfg, dark]); if (this._cv[key]) return this._cv[key];
+    const K = this.pk(); const cn = Math.abs(cfg.tone), hN = cfg.tone < 0 ? 262 : 68; const { tau } = this.customTau(cfg); const A = this.alphas(tau, dark);
+    const wp = this.wpCss(cfg.wp, cfg.inten, dark); const w = this.PM().wps.filter((x) => x.id === cfg.wp)[0] || this.PM().wps[0];
+    const acc = K.hex2rgb(cfg.accent); const [, aC, aH] = K.toLch(acc); const hW = w.hues[0];
+    const v = {}; const rg = K.rgba;
+    if (!dark) {
+      const ink = K.lch(0.22, 0.05 * cn, hN); const fb = K.lch(0.42, 0.13 * cn, hN); const T = K.lch(0.985, 0.006 + 0.01 * cn, hN); const T2 = K.lch(0.975, 0.008 + 0.012 * cn, hN);
+      const sh = K.lch(0.28, 0.09 * cn + 0.01, hN); const win = this.winTint(cfg, false);
+      Object.assign(v, { label: rg(ink, 0.9), sec: rg(ink, 0.64), ter: rg(ink, 0.5), hair: rg(fb, 0.11), fill: rg(fb, 0.05), 'fill-2': rg(fb, 0.085), sel: rg(fb, 0.08), 'sel-strong': rg(fb, 0.12),
+        accent: K.rgb2hex(acc), 'on-accent': '#FFFFFF', focus: rg(K.lch(0.62, 0.17, aH), 0.55),
+        win: rg(win, A.win), surface: rg([255, 255, 255], A.sur), 'surface-2': K.hx(0.99, 0.004 + 0.008 * cn, hN), field: 'rgba(255,255,255,.9)',
+        glass: 'linear-gradient(180deg,' + rg(T, A.g1) + ',' + rg(T, A.g1 - 0.24) + ')', 'glass-menu': rg(T2, A.gm), rim: rg(fb, 0.12),
+        drop: '0 10px 28px -14px ' + rg(sh, 0.32), 'drop-big': '0 40px 90px -30px ' + rg(sh, 0.5) + ',0 0 0 .5px ' + rg(sh, 0.12), scrim: rg(K.lch(0.22, 0.04 * cn, hN), 0.2), mbar: rg([255, 255, 255], A.mbar) });
+    } else {
+      const ink = K.lch(0.97, 0.02 * cn, hN); const fb = K.lch(0.82, 0.07 * cn, hN); const win = this.winTint(cfg, true);
+      Object.assign(v, { label: rg(ink, 0.94), sec: rg(ink, 0.68), ter: rg(ink, 0.46), hair: rg(fb, 0.11), fill: rg(fb, 0.055), 'fill-2': rg(fb, 0.095), sel: rg(fb, 0.095), 'sel-strong': rg(fb, 0.14),
+        accent: K.hx(0.9, Math.min(0.07, aC), aH), 'on-accent': K.hx(0.2, 0.04, aH), focus: rg(K.lch(0.72, 0.15, aH), 0.75),
+        win: rg(win, A.win), surface: rg(fb, 0.055), 'surface-2': rg(fb, 0.09), field: rg(fb, 0.09),
+        glass: 'linear-gradient(180deg,' + rg(K.lch(0.46, 0.03 + 0.05 * cn, hW), A.g1) + ',' + rg(K.lch(0.3, 0.03 + 0.04 * cn, hW), A.g1 - 0.04) + ')', 'glass-menu': rg(K.lch(0.27, 0.025 + 0.03 * cn, hN), A.gm),
+        spec: rg(fb, 0.24), 'spec-2': rg(fb, 0.07), mbar: rg(K.lch(0.16, 0.03, hN), A.mbar) });
+    }
+    v.a1 = wp.aura[0]; v.a2 = wp.aura[1]; v.a3 = wp.aura[2]; v.a4 = wp.aura[3]; v.wall = wp.css;
+    const out = Object.keys(v).map((k) => '--' + k + ': ' + v[k]).join('; ');
+    return (this._cv[key] = out);
+  }
+  /* colori dei corsi: stesse dieci tinte di Politecnico, stessa luminosità (L) per tutte, croma dal cursore Saturazione */
+  customPal(cfg) {
+    this._cp = this._cp || {}; const key = JSON.stringify([cfg.sat]); if (this._cp[key]) return this._cp[key];
+    const K = this.pk(); const base = this.data().PALS.polimi; const sat = Math.max(0, Math.min(1, cfg.sat));
+    const out = base.map((b) => { const h = K.toLch(K.hex2rgb(b[1]))[2]; return [b[0], K.hx(0.51, 0.07 + 0.1 * sat, h), K.hx(0.8, 0.065 + 0.09 * sat, h)]; });
+    return (this._cp[key] = out);
+  }
+  palOf(s) { const D = this.data(); return s.palette === 'custom' && s.custom ? this.customPal(s.custom) : (D.PALS[s.palette] || D.PALS.polimi); }
+  /* analisi di leggibilità della palette personalizzata (chiaro e scuro) */
+  customRead(cfg) {
+    const K = this.pk(); const cn = Math.abs(cfg.tone), hN = cfg.tone < 0 ? 262 : 68; const { tau, clamped } = this.customTau(cfg); let lab = 99, sec = 99, ter = 99;
+    [false, true].forEach((d) => {
+      const wp = this.wpCss(cfg.wp, cfg.inten, d); const worst = wp.stops.reduce((a, c) => (d ? (K.rl(c) > K.rl(a) ? c : a) : (K.rl(c) < K.rl(a) ? c : a)));
+      const comp = K.mix(this.winTint(cfg, d), this.alphas(tau, d).win, worst); const sur = d ? K.mix(K.lch(0.82, 0.07 * cn, hN), 0.055, comp) : K.mix([255, 255, 255], this.alphas(tau, d).sur, comp);
+      const ink = d ? K.lch(0.97, 0.02 * cn, hN) : K.lch(0.22, 0.05 * cn, hN); const bg = d ? sur : comp;
+      lab = Math.min(lab, K.cr(K.mix(ink, d ? 0.94 : 0.9, bg), bg)); sec = Math.min(sec, K.cr(K.mix(ink, d ? 0.68 : 0.64, bg), bg)); ter = Math.min(ter, K.cr(K.mix(ink, d ? 0.46 : 0.5, bg), bg));
+    });
+    const ac = this.accCheck(cfg.accent);
+    const level = !ac.okC || sec < 4.5 || ter < 3 ? 'warn' : (lab >= 9 && sec >= 6 && ac.cW >= 7 ? 'best' : 'good');
+    return { lab, sec, ter, ac, level, tau, clamped };
+  }
+  nf(x) { return (Math.round(x * 10) / 10).toFixed(1).replace('.', ','); }
+  /* anteprima in miniatura: classi e stile dei due strati (chiaro/scuro) di una palette */
+  scene(id, cfg, extra) {
+    const D = this.data(); const dots = this.PM().dots; const custom = id === 'custom' && cfg;
+    const pal = custom ? this.customPal(cfg) : (D.PALS[id] || D.PALS.polimi);
+    const pc = id && id !== 'polimi' ? ' pal-' + id : '';
+    const e = extra || {};
+    return {
+      lCls: 'mac pvs' + pc + (e.lOff ? ' off' : ''), dCls: 'mac dark pvs' + pc + (e.dOff ? ' off' : '') + (e.diag ? ' diag' : ''),
+      lSty: custom ? this.customVars(cfg, false) : '', dSty: custom ? this.customVars(cfg, true) : '',
+      lDots: dots.map((i) => ({ bg: pal[i][1] })), dDots: dots.map((i) => ({ bg: pal[i][2] }))
+    };
+  }
+  lookVals(s, dark, PALN) {
+    const self = this; const M = this.PM(); const cur = s.palette === 'custom' && s.custom ? 'custom' : (s.palette === 'custom' ? 'polimi' : s.palette);
+    const themeOpts = [['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([id, label]) => Object.assign({ id, label, cls: 'thb' + (s.theme === id ? ' on' : ''), on: s.theme === id, pick: (e) => { self.stop(e); self.setTheme(id); } },
+      this.scene(cur, s.custom, { lOff: id === 'dark', dOff: id === 'light', diag: id === 'auto' })));
+    themeOpts.forEach((t) => { if (t.id === 'dark') t.dCls += ' full'; });
+    const cards = M.metas.map((m, i) => Object.assign({ std: true, isCu: false, id: m.id, name: m.name, tag: !!m.tag, ch: m.ch, r: i, cls: 'pcrd' + (cur === m.id ? ' on' : ''), on: cur === m.id, pick: (e) => { self.stop(e); self.setPalette(m.id); }, aria: m.name + (m.tag ? ', predefinita' : '') + ': ' + m.ch },
+      this.scene(m.id, null, { diag: true })));
+    const cu = s.custom;
+    const cuCard = Object.assign({ std: false, isCu: true, has: !!cu, none: !cu, on: cur === 'custom', cls: 'pcrd cu' + (cur === 'custom' ? ' on' : '') + (cu ? '' : ' none'), name: cu ? cu.name : 'Personalizzata',
+      ch: cu ? 'Azione ' + this.accName(cu) + ' · ' + (cu.tone < -0.15 ? 'neutri freddi' : cu.tone > 0.15 ? 'neutri caldi' : 'neutri neutri') + ' · sfondo ' + (M.wps.filter((w) => w.id === cu.wp)[0] || M.wps[0]).name : 'Azione, neutri, sfondo e trasparenza: scegli tu.',
+      pick: (e) => { self.stop(e); if (cu) self.setPalette('custom'); else self.openEditor(e); }, edit: (e) => { self.stop(e); self.openEditor(e); }, r: 6 },
+    this.scene('custom', cu, { diag: true }));
+    cards.push(cuCard);
+    const swPop = s.swPop; const D = this.data();
+    const rows = this.synced(s).map((c) => { const col = this.courseColor(c, s); return { id: c.id, abbr: c.abbr, name: c.short === c.abbr ? c.name : c.short, hex: dark ? col[2] : col[1], on: s.swPop && s.swPop.id === c.id, sty: 'background: ' + (dark ? col[2] : col[1]), aria: 'Colore di ' + c.abbr + ': ' + col[0] + '. Cambia',
+      pick: (e) => { self.stop(e); self.set({ swPop: self.popAt(e, c.id) }); } }; });
+    const swSw = swPop ? PALN.map((pp, i) => ({ name: pp[0], hex: dark ? pp[2] : pp[1], cls: (s.colors[swPop.id] !== undefined ? s.colors[swPop.id] : D.byId[swPop.id].pal) === i ? 'on' : '', pick: (e) => { self.stop(e); const prev = s.colors[swPop.id]; self.set({ colors: Object.assign({}, s.colors, { [swPop.id]: i }), swPop: null }); self.toast(D.byId[swPop.id].abbr + ' ora è ' + pp[0], 'ok', { kind: 'color', id: swPop.id, prev, label: 'Cambia colore' }); } })) : [];
+    const nOver = Object.keys(s.colors).length;
+    return { themeOpts, cards, rows, noOver: nOver === 0, reset: (e) => { self.stop(e); if (!nOver) return; const prev = s.colors; self.set({ colors: {} }); self.toast('Colori dei corsi ripristinati', 'ok'); },
+      swOpen: !!swPop, swPos: swPop ? 'left: ' + Math.min(swPop.x, 400) + 'px; top: ' + swPop.y + 'px' : '', swTitle: swPop ? 'Colore di ' + D.byId[swPop.id].abbr : '', swSw, swCls: 'dd lgm swpop' + (s.swOut ? ' out' : ''), closeSw: (e) => { self.stop(e); self.set({ swPop: null }); },
+      themeNote: s.theme === 'auto' ? 'Segue l’aspetto del Mac: chiaro di giorno, scuro di sera.' : s.theme === 'light' ? 'Sempre chiaro, anche quando il Mac è in scuro.' : 'Sempre scuro, anche quando il Mac è in chiaro.' };
+  }
+  accName(cfg) { const n = this.PM().accents.filter((a) => a[1].toLowerCase() === String(cfg.accent).toLowerCase())[0]; return n ? n[0] : cfg.accent.toUpperCase(); }
+  /* posizione (in px della finestra Impostazioni) di un clic, per aprire i popover sul punto */
+  popAt(e, id) {
+    try { const t = e.currentTarget.getBoundingClientRect(); const w = e.currentTarget.closest('.setw'); const r = w.getBoundingClientRect(); const k = w.offsetWidth / r.width; return { id, x: Math.round((t.left - r.left) * k), y: Math.round((t.bottom - r.top) * k) + 6 }; } catch (err) { return { id, x: 400, y: 400 }; }
+  }
+  openEditor(e) {
+    const s = this.st(); let o = { x: 380, y: 300 };
+    try { const t = e.currentTarget.closest('.pcrd').getBoundingClientRect(); const w = e.currentTarget.closest('.setw'); const r = w.getBoundingClientRect(); const k = w.offsetWidth / r.width; o = { x: Math.round((t.left + t.width / 2 - r.left) * k), y: Math.round((t.top + t.height / 2 - r.top) * k) }; } catch (err) { /* nessun punto d'origine */ }
+    this.set({ pedit: Object.assign({}, s.custom || this.seedCfg('polimi')), peNew: !s.custom, peOrg: o, peOut: false, peSeed: false, swPop: null });
+  }
+  closeEditor(commit) {
+    this.set({ peOut: true, peSeed: false });
+    this.soon(() => { const t = this.st(); if (commit) this.fade({ custom: commit, palette: 'custom', pedit: null, peOut: false }); else this.set({ pedit: null, peOut: false }); }, 200);
+  }
+  peVals(s) {
+    const self = this; const M = this.PM(); const cfg = s.pedit;
+    if (!cfg) return { open: false };
+    const upd = (patch) => self.set({ pedit: Object.assign({}, self.st().pedit, patch) });
+    const num = (e) => { try { return parseFloat(e.target.value); } catch (err) { return NaN; } };
+    const R = this.customRead(cfg); const ac = R.ac; const fix = ac.ok ? null : this.accFix(cfg.accent);
+    const pal = this.customPal(cfg); const dots10 = pal.map((c) => ({ bg: c[1] }));
+    const curated = M.accents.some((a) => a[1].toLowerCase() === cfg.accent.toLowerCase());
+    const sw = M.accents.map((a) => ({ hex: a[1], name: a[0], cls: 'asw' + (cfg.accent.toLowerCase() === a[1].toLowerCase() ? ' on' : ''), pick: (e) => { self.stop(e); upd({ accent: a[1] }); } }));
+    const wps = M.wps.map((w) => ({ id: w.id, name: w.name, bg: 'background: ' + this.wpCss(w.id, Math.max(0.55, cfg.inten), false).css, cls: 'wpc' + (cfg.wp === w.id ? ' on' : ''), pick: (e) => { self.stop(e); upd({ wp: w.id }); } }));
+    const pct = (v, lo, hi) => '--rv: ' + Math.round((v - lo) / (hi - lo) * 100) + '%';
+    const seeds = M.metas.map((m) => ({ id: m.id, name: m.name, ck: cfg.seed === m.id ? '✓' : '', pick: (e) => { self.stop(e); self.set({ pedit: Object.assign(self.seedCfg(m.id, self.st().pedit.name)), peSeed: false }); } }));
+    const rowsOf = (d) => [0, 1, 2].map((i) => { const bg = pal[[0, 1, 4][i]][d ? 2 : 1]; return { bg, sty: 'width: ' + [72, 54, 38][i] + '%; background: ' + bg }; });
+    const wordLv = { best: 'Ottima', good: 'Buona', warn: 'Attenzione' }[R.level];
+    const nearTxt = !ac.okN ? 'è troppo vicino al blu di «Nuovo»' : '';
+    const conTxt = !ac.okC ? 'il testo bianco sul pulsante ha contrasto ' + this.nf(ac.cW) + ':1 (ne servono 4,5:1)' : '';
+    const warnTxt = (nearTxt && conTxt ? 'Questo colore ' + nearTxt + ' e ' + conTxt + '.' : nearTxt ? 'Questo colore ' + nearTxt + ': i due si confonderebbero.' : 'Qui ' + conTxt + '.');
+    const fixC = fix ? this.accCheck(fix) : null;
+    return {
+      open: true, scrimCls: 'scrim' + (s.peOut ? ' out' : ''), accOk: ac.ok, wpName: (M.wps.filter((w) => w.id === cfg.wp)[0] || M.wps[0]).name, cls: 'sheet pes lgm' + (s.peOut ? ' out' : ''), org: '--ox: ' + (s.peOrg ? s.peOrg.x - 18 : 380) + 'px; --oy: ' + (s.peOrg ? s.peOrg.y - 96 : 200) + 'px',
+      title: s.peNew ? 'Crea la tua palette' : 'Modifica la palette', name: cfg.name, onName: (e) => { try { const v = String(e.target.value).trim(); upd({ name: v || 'La mia palette' }); } catch (err) { /* ignora */ } },
+      seedName: (M.metas.filter((m) => m.id === cfg.seed)[0] || M.metas[0]).name, seedOpen: !!s.peSeed, seeds, toggleSeed: (e) => { self.stop(e); self.set({ peSeed: !self.st().peSeed }); },
+      sw, accent: cfg.accent.toUpperCase(), onAccent: (e) => { try { const v = String(e.target.value); if (/^#[0-9a-fA-F]{6}$/.test(v)) upd({ accent: v.toUpperCase() }); } catch (err) { /* ignora */ } },
+      wellCls: 'cwell' + (curated ? '' : ' on'), wellSty: '--wc: ' + cfg.accent,
+      warn: !ac.ok, warnText: warnTxt, fixHex: fix || '', fixSty: 'background: ' + (fix || '#000'), fixInfo: fixC ? 'contrasto ' + this.nf(fixC.cW) + ':1' : '', doFix: (e) => { self.stop(e); if (fix) upd({ accent: fix }); },
+      okText: 'Testo sul pulsante ' + this.nf(ac.cW) + ':1 · distinto da «Nuovo»',
+      tone: Math.round(cfg.tone * 100), toneSty: pct(cfg.tone, -1, 1), onTone: (e) => { const v = num(e); if (!isNaN(v)) upd({ tone: Math.max(-1, Math.min(1, v / 100)) }); },
+      wps, inten: Math.round(cfg.inten * 100), intenSty: pct(cfg.inten, 0, 1), onInten: (e) => { const v = num(e); if (!isNaN(v)) upd({ inten: Math.max(0, Math.min(1, v / 100)) }); },
+      trans: Math.round(cfg.trans * 100), transSty: pct(cfg.trans, 0, 1), onTrans: (e) => { const v = num(e); if (!isNaN(v)) upd({ trans: Math.max(0, Math.min(1, v / 100)) }); },
+      transNote: R.clamped ? 'Limitata al ' + Math.round(R.tau * 100) + '% per tenere il testo leggibile.' : '', hasTransNote: R.clamped,
+      sat: Math.round(cfg.sat * 100), satSty: pct(cfg.sat, 0, 1), onSat: (e) => { const v = num(e); if (!isNaN(v)) upd({ sat: Math.max(0, Math.min(1, v / 100)) }); }, dots: dots10,
+      lvCls: 'lvl ' + R.level, lvWord: wordLv, lvDetail: 'Testo ' + this.nf(R.lab) + ':1 · secondario ' + this.nf(R.sec) + ':1 · terziario ' + this.nf(R.ter) + ':1',
+      lSty: this.customVars(cfg, false), dSty: this.customVars(cfg, true), lRows: rowsOf(false), dRows: rowsOf(true),
+      cancel: (e) => { self.stop(e); self.closeEditor(null); }, save: (e) => { self.stop(e); self.closeEditor(Object.assign({}, self.st().pedit, { v: 1 })); },
+      reset: (e) => { self.stop(e); const c = self.st().pedit; self.set({ pedit: self.seedCfg(c.seed, c.name) }); }, saveLabel: s.peNew ? 'Salva e usa' : 'Salva',
+      closeSeed: (e) => { self.stop(e); self.set({ peSeed: false }); }
+    };
+  }
+
   // ───────────── render ─────────────
   renderVals() {
     const self = this; const s = this.st(); const p = this.props; const D = this.data();
@@ -1937,6 +2676,7 @@ class Component extends DCLogic {
     const dark = s.theme === 'dark' || (s.theme === 'auto' && !!p.dark);
     const sync = s.syncing ? 'syncing' : (p.sync === 'syncing' ? 'ok' : (p.sync || 'ok'));
     const list = this.synced(s);
+    const PALN = this.palOf(s);
     const cvs = list.map((c) => this.cv(c, s, dark));
     const cvById = {}; cvs.forEach((v) => { cvById[v.id] = v; });
     const allC = D.courses.map((c) => this.cv(c, s, dark)); const anyById = {}; allC.forEach((v) => { anyById[v.id] = v; });
@@ -2004,7 +2744,7 @@ class Component extends DCLogic {
         .concat(s.screen === 'course' ? [sep, head('Lezioni'), it('Da fare', '', () => self.set({ lessonFilter: 'todo', sel: {} }), ck(s.lessonFilter === 'todo')), it('Tutte', '', () => self.set({ lessonFilter: 'all', sel: {} }), ck(s.lessonFilter === 'all')),
           head('Materiali'), it('Tutti', '', () => self.set({ fileFilter: 'all' }), ck(s.fileFilter === 'all')), it('Nuovi', '', () => self.set({ fileFilter: 'new' }), ck(s.fileFilter === 'new')), it('Tuoi', '', () => self.set({ fileFilter: 'mine' }), ck(s.fileFilter === 'mine')),
           it(s.showExcluded ? 'Nascondi i file esclusi' : 'Mostra i file esclusi', '', () => self.set({ showExcluded: !s.showExcluded }))] : [])
-        .concat([sep, head('Aspetto'), it('Automatico', '', () => self.setTheme('auto'), ck(s.theme === 'auto')), it('Chiaro', '', () => self.setTheme('light'), ck(s.theme === 'light')), it('Scuro', '', () => self.setTheme('dark'), ck(s.theme === 'dark'))]),
+        .concat([sep, head('Aspetto'), it('Automatico', '', () => self.setTheme('auto'), ck(s.theme === 'auto')), it('Chiaro', '', () => self.setTheme('light'), ck(s.theme === 'light')), it('Scuro', '', () => self.setTheme('dark'), ck(s.theme === 'dark')), it('Palette e colori…', '', () => self.set({ settings: true, setTab: 'look' }))]),
       lesson: [head(lecHead),
         it(s.playing ? 'Pausa' : 'Riproduci', 'Spazio', inLec ? () => self.set({ playing: !s.playing }) : (selKeys.length === 1 ? () => self.openLecture(selKeys[0]) : null)),
         it('Indietro di 10 secondi', '←', inLec ? () => {} : null), it('Avanti di 10 secondi', '→', inLec ? () => {} : null),
@@ -2019,7 +2759,7 @@ class Component extends DCLogic {
       win: [it('Contrai', '⌘M', () => {}), it('Zoom', '', () => {}), sep,
         it('Mostra il pannello di BeepBar', '', () => self.set({ panel: true })), sep,
         it('BeepBar', '', () => self.set({ settings: false }), ck(!s.settings)), it('Impostazioni', '', s.settings ? () => {} : null, ck(s.settings))],
-      help: [it('Scorciatoie da tastiera', '⌘/', () => self.set({ sheet: 'keys' })), it('Cosa può fare BeepBar', '', () => self.toast('La guida è sul sito di BeepBar', 'ok')), sep,
+      help: [it('Tour di BeepBar', '', () => self.tourStart('help'), s.tour && s.tour.i === 8 ? 'tourhl' : ''), it('Scorciatoie da tastiera', '⌘/', () => self.set({ sheet: 'keys' })), it('Cosa può fare BeepBar', '', () => self.toast('La guida è sul sito di BeepBar', 'ok')), sep,
         it('Novità di questa versione', '', () => self.toast('BeepBar 2.4: nuova finestra, Organizza cartelle, Quick Look', 'ok')),
         it('Informativa sulla privacy', '', () => self.set({ settings: true, setTab: 'adv' })), it('Segnala un problema…', '', () => self.toast('Aperta la pagina dei problemi su GitHub', 'ok'))]
     };
@@ -2042,7 +2782,7 @@ class Component extends DCLogic {
     else if (sync === 'nofolder') { Object.assign(P, { hdWarn: true, title: 'Sincronizzazione ferma', sub: 'manca la cartella' }); banner('Non trovo ~/Documents/Polimi', 'spostata nel Finder?', 'Scegli…', () => self.set({ settings: true, setTab: 'gen', panel: false })); }
     else if (sync === 'caughtup') Object.assign(P, { hdOk: true, sub: 'alle 10:42 · nessuna novità' });
     else P.hdOk = true;
-
+    
     const syncLine = { syncing: 'Sincronizzazione…', webeep: 'Accesso a WeBeep scaduto', offline: 'Offline · riprovo', saver: 'In pausa · Risparmio dati', incomplete: 'Incompleta · riprovo alle 11:42', nofolder: 'Manca la cartella' }[sync] || 'Aggiornato alle 10:42';
     const syncDotCls = sync === 'syncing' ? 'dot n' : ({ webeep: 1, incomplete: 1, nofolder: 1, pending: 1 }[sync] ? 'dot w' : (dimStates[sync] ? 'dot g' : 'dot'));
     const prows = this.prows(cvs, s, sync); const hero = this.phero(cvs, s, sync, newFilesAll);
@@ -2074,18 +2814,20 @@ class Component extends DCLogic {
     const ctxFileObj = ctxKind === 'file' ? (D.fl[ctxId.split('/')[0]] || []).find((f) => f.key === ctxId) : null;
     const ctxFolders = ctxFileObj ? (D.fl[ctxFileObj.cid] || []).map((f) => this.folderOf(f, s)).filter((v, i, a) => a.indexOf(v) === i && v !== this.folderOf(ctxFileObj, s)).map((name) => ({ name, pick: (e) => { self.stop(e); self.moveTo(ctxId, name); } })) : [];
     const ctxCourse = ctxKind === 'course' ? anyById[ctxId] : null;
-    const swatches = ctxCourse ? D.PAL.map((pp, i) => ({ name: pp[0], hex: pp[1], cls: (s.colors[ctxId] !== undefined ? s.colors[ctxId] : D.byId[ctxId].pal) === i ? 'on' : '', pick: (e) => { self.stop(e); const prev = s.colors[ctxId]; self.set({ colors: Object.assign({}, s.colors, { [ctxId]: i }), ctx: null }); self.toast(D.byId[ctxId].abbr + ' ora è ' + pp[0], 'ok', { kind: 'color', id: ctxId, prev, label: 'Cambia colore' }); } })) : [];
+    const swatches = ctxCourse ? PALN.map((pp, i) => ({ name: pp[0], hex: pp[1], cls: (s.colors[ctxId] !== undefined ? s.colors[ctxId] : D.byId[ctxId].pal) === i ? 'on' : '', pick: (e) => { self.stop(e); const prev = s.colors[ctxId]; self.set({ colors: Object.assign({}, s.colors, { [ctxId]: i }), ctx: null }); self.toast(D.byId[ctxId].abbr + ' ora è ' + pp[0], 'ok', { kind: 'color', id: ctxId, prev, label: 'Cambia colore' }); } })) : [];
 
     // HOME
     const q = (s.query || '').toLowerCase();
     const match = (t) => !q || t.toLowerCase().indexOf(q) >= 0;
     // Home · studio tuoi corsi: tre nuove disposizioni («ultime», «colonne», «dettaglio»)
     const HLS = ['striscia', 'righe', 'griglia', 'ultime', 'colonne', 'dettaglio'];
-    const hl = HLS.indexOf(p.homeLayout) >= 0 ? p.homeLayout : 'colonna';
+    const H2L = ['settimana', 'mosaico', 'semestre'];
+    const hl = HLS.indexOf(p.homeLayout) >= 0 || H2L.indexOf(p.homeLayout) >= 0 ? p.homeLayout : 'colonna';
     const hmxOn = hl === 'ultime' || hl === 'colonne';
     const nPick = hl === 'ultime' ? 1 : (cvs.length <= 3 ? 3 : 2);
     const hpicks = hmxOn ? cvs.map((v) => this.hpick(v, s, sync, nPick, nPick, match)) : [];
     const feat = {}; if (hl === 'ultime') hpicks.forEach((pk) => { pk.l.forEach((l) => { feat[l.key] = 1; }); pk.f.forEach((f) => { feat[f.key] = 1; }); });
+    const h2 = H2L.indexOf(hl) >= 0 ? this.h2build(cvs, s, sync, dark, hl, { files: newFilesAll.length, remTotal, hrsTotal }) : null; if (h2) Object.assign(feat, h2.feat);
     const selId = hl === 'dettaglio' ? (s.hsel === 'all' || (s.hsel && cvById[s.hsel]) ? s.hsel : (cvs[0] ? cvs[0].id : 'all')) : 'all';
     const one = selId !== 'all';
     const homeL = [];
@@ -2337,7 +3079,7 @@ class Component extends DCLogic {
     ];
 
     // impostazioni
-    const tabNames = { gen: 'Generali', sync: 'Sincronizzazione', les: 'Lezioni', acc: 'Account', adv: 'Avanzate' };
+    const tabNames = { gen: 'Generali', look: 'Aspetto', sync: 'Sincronizzazione', les: 'Lezioni', acc: 'Account', adv: 'Avanzate' };
     const tab = (id) => (s.setTab === id ? 'tab on' : 'tab');
     const sw = (k) => (s.opts[k] ? 'tg on' : 'tg');
     const tgl = (k) => (e) => { self.stop(e); self.set({ opts: Object.assign({}, s.opts, { [k]: !s.opts[k] }) }); };
@@ -2360,8 +3102,8 @@ class Component extends DCLogic {
     }[s.screen] || ['', ''];
     const hasToast = !!s.toast;
 
-    return {
-      rootCls: 'mac' + (dark ? ' dark' : '') + (frame === 'panel' ? ' fpanel' : '') + (s.screen === 'full' && frame === 'desktop' ? ' isfull' : '') + (s.sheetOut ? ' sh-out' : ''), navCls: 'nv' + (s.nav % 2) + (s.ent ? ' ent' : '') + (s.entSk ? ' sk' : ''),
+    const RV = {
+      rootCls: 'mac' + (s.palette !== 'polimi' ? ' pal-' + s.palette : '') + (dark ? ' dark' : '') + (frame === 'panel' ? ' fpanel' : '') + (s.screen === 'full' && frame === 'desktop' ? ' isfull' : '') + (s.sheetOut ? ' sh-out' : ''), navCls: 'nv' + (s.nav % 2) + (s.ent ? ' ent' : '') + (s.entSk ? ' sk' : ''),
       closeMenus: () => { const t = self.st(); if (t.menu || t.ctx || t.more || t.panel || t.audioOpen) self.set(Object.assign(self.closeAll(), { panel: false })); },
       stop: (e) => self.stop(e),
       menus, menuOpen: !!s.menu, menuX: menuX[s.menu] || 10, menuCls: 'dd mbdd lgm' + (s.ovOut.menu ? ' out' : ''), menuOrg: '--ox: ' + (menuOx[s.menu] || 20) + 'px', menuItems: menuDefs[s.menu] || [],
@@ -2407,6 +3149,7 @@ class Component extends DCLogic {
       homeLessons, homeLessonsNote: homeLs.length > 8 ? 'Altre ' + (homeLs.length - 8) + (one ? ' nel corso' : ' nei corsi') : (hl === 'ultime' && !homeLs.length ? 'Il resto è già nelle schede a sinistra' : ''), homeLessonsTitle: hl === 'ultime' ? 'Da recuperare' : 'Da guardare', homeLessonsSub: hl === 'ultime' ? 'dopo le ultime di ogni corso' : 'dalla più recente', homeLessonsLink: one ? 'Apri il corso ›' : 'Watchlist ›', goHomeLess: (e) => { self.stop(e); if (one) self.openCourse(selId); else self.go('wl'); }, hasHomeLessNote: homeLs.length > 8 || (hl === 'ultime' && !homeLs.length),
       homeLayout: hl, hlCol: hl === 'colonna', hlStr: hl === 'striscia', hlRow: hl === 'righe', hlGrd: hl === 'griglia', hlLeft: hl !== 'striscia', homeCls: 'home h-' + hl + ' n' + cvs.length + (one ? ' hs1' : ''), hlUlt: hl === 'ultime', hlCols: hl === 'colonne', hlDet: hl === 'dettaglio', homeMx, homeDet, hdAll, hdIdx: String(hdIdx), hdOne: one, hdAllOn: !one && hl === 'dettaglio', hdet, hdHrs: '~' + hrsTotal + ' h', homeTiles, homeHero, hasHero: !!homeHero, homeTabs, homeFiles, homeFiles2, hasMoreFiles: homeFiles2.length > 0, homeCards, hasMoreLessons: homeLs.length > 8,
       goNewsFiles: (e) => { self.stop(e); self.go('news', { newsTab: 'files' }); }, homeFilesTitle: one ? 'Materiali' : noNew ? 'Materiali recenti' : hl === 'ultime' ? 'Altri materiali nuovi' : 'Nuovi materiali', homeFilesLink: noNew ? 'Tutti i file ›' : 'Tutte le novità ›', goHomeFilesLink: noNew ? (e) => { self.stop(e); self.openCourse(cvs[0].id); } : (e) => { self.stop(e); self.go('news', { newsTab: 'files' }); }, homeFilesNote: one ? (homeFiles.filter((f) => f.hasPill && f.pill === 'Nuovo').length ? homeFiles.filter((f) => f.pill === 'Nuovo').length + ' nuovi' : 'dal più recente') : noNew ? (q && !fLatest.length ? 'nessun risultato' : 'niente di nuovo dalle 10:42') : fNew.length ? fNew.length + ' da ieri' : (hl === 'ultime' ? 'il resto è nelle schede' : 'nessun file nuovo'), homeResolveHint: fRes.length > 0, goResolve: (e) => { self.stop(e); self.go('news', { newsTab: 'resolve' }); },
+      ...(h2 ? h2.vals(homeLs.length) : { h2empty: false, hlSet: false, hlMos: false, hlSem: false }),
       renameVal: s.renameVal, onRename: (e) => self.set({ renameVal: e.target.value }), onRenameKey: (e) => { if (e.key === 'Enter') { e.preventDefault(); self.commitRename(); } if (e.key === 'Escape') self.set({ renaming: null }); }, commitRename: () => self.commitRename(),
 
       treeCls: 'scroll' + (dr ? ' dragging' : ''), hasDrag: !!dr, dg: dgv,
@@ -2443,8 +3186,9 @@ class Component extends DCLogic {
       cc: { go: (e) => { self.stop(e); self.openCourse(ctxId); }, sync: (e) => { self.stop(e); self.syncNow(); }, ren: (e) => { self.stop(e); self.openCourse(ctxId); self.toast('Rinomina: clic sul percorso nella copertina del corso', 'ok'); }, unsync: (e) => { self.stop(e); self.set(Object.assign(self.closeAll(), { sheet: 'unsync', unsyncId: ctxId })); } },
       co: { resync: (e) => { self.stop(e); if (D.byId[ctxId]) { const d = Object.assign({}, s.unsynced); delete d[ctxId]; self.set(Object.assign(self.closeAll(), { unsynced: d })); self.toast(D.byId[ctxId].abbr + ' torna a essere sincronizzato', 'ok'); } else { self.set(Object.assign(self.closeAll(), { resync: Object.assign({}, s.resync, { [ctxId]: true }) })); self.toast('Lo scarico alla prossima sincronizzazione', 'ok'); } } },
 
-      setOpen: s.settings && frame === 'desktop', setCls: 'setw' + (s.ovOut.settings ? ' out' : ''), setTitle: tabNames[s.setTab], closeSettings: (e) => { self.stop(e); self.set({ settings: false, forget: false }); },
+      setOpen: s.settings && frame === 'desktop', setCls: 'setw' + (s.setTab === 'look' ? ' look' : '') + (s.tour && s.tour.i === 7 ? ' trs' : '') + (s.ovOut.settings ? ' out' : ''), setTitle: tabNames[s.setTab], closeSettings: (e) => { self.stop(e); self.set({ settings: false, forget: false, pedit: null, swPop: null }); },
       tabGen: tab('gen'), tabSync: tab('sync'), tabLes: tab('les'), tabAcc: tab('acc'), tabAdv: tab('adv'),
+      tabLook: tab('look'), tLook: () => self.set({ setTab: 'look', swPop: null }), sLook: s.setTab === 'look', lk: s.setTab === 'look' ? this.lookVals(s, dark, PALN) : { themeOpts: [], cards: [], cu: {}, rows: [] }, pe: this.peVals(s), peOpen: !!s.pedit && s.setTab === 'look', rootVars: s.palette === 'custom' && s.custom ? this.customVars(s.custom, dark) : '',
       tGen: () => self.set({ setTab: 'gen' }), tSync: () => self.set({ setTab: 'sync' }), tLes: () => self.set({ setTab: 'les' }), tAcc: () => self.set({ setTab: 'acc' }), tAdv: () => self.set({ setTab: 'adv' }),
       sGen: s.setTab === 'gen', sSync: s.setTab === 'sync', sLes: s.setTab === 'les', sAcc: s.setTab === 'acc', sAdv: s.setTab === 'adv', o,
       apAuto: s.theme === 'auto' ? 'on' : '', apLight: s.theme === 'light' ? 'on' : '', apDark: s.theme === 'dark' ? 'on' : '',
@@ -2460,14 +3204,156 @@ class Component extends DCLogic {
       obWbCls: 'choice' + (s.obLogged ? ' on' : ''), obWbIcon: s.obLogged ? 'hi ok' : 'hi off', obWbText: s.obLogged ? 'Collegato come Fabio Zorloni' : 'Serve per scaricare i materiali', obWbTodo: !s.obLogged, obLogin: () => { if (s.obLogging) return; self.set({ obLogging: true }); self.later(() => self.set({ obLogging: false, obLogged: true }), 900); }, obLogging: !!s.obLogging, obLoginCls: 'btn prim' + (s.obLogging ? ' busy' : ''), obLoginLabel: s.obLogging ? 'Accesso in corso…' : 'Accedi a WeBeep',
       obStepText: 'Passo ' + obStep + ' di 3', obCanBack: obStep > 1, obBack: () => self.set({ obStep: obStep - 1, obDir: 'back' }),
       obNextLabel: obStep < 3 ? 'Continua' : 'Inizia a usare BeepBar', obNextDisabled: obStep === 3 && !s.obLogged,
-      obNext: () => { if (obStep < 3) return self.set({ obStep: obStep + 1, obDir: 'fwd' }); self.set({ obOut: true }); self.soon(() => { self.set(Object.assign({ ob: false, obOut: false, obStep: 1, obDir: 'fwd', screen: 'home', hello: true }, self.entry())); self.later(() => self.set({ hello: false }), 900); }, 260); }, obCls: 'obw' + (s.obDir === 'back' ? ' back' : '') + (s.obOut ? ' out' : ''),
+      obNext: () => { if (obStep < 3) return self.set({ obStep: obStep + 1, obDir: 'fwd' }); self.set({ obOut: true }); self.soon(() => { self.set(Object.assign({ ob: false, obOut: false, obStep: 1, obDir: 'fwd', screen: 'home', hello: true }, self.entry())); self.later(() => self.set({ hello: false }), 900); self.later(() => { const t = self.st(); if (!t.tutorialSeen && !t.tour) self.tourStart('auto'); }, 1400); }, 260); }, obCls: 'obw' + (s.obDir === 'back' ? ' back' : '') + (s.obOut ? ' out' : ''),
 
+      tourOpen: (e) => { self.stop(e); self.set({ settings: false }); self.soon(() => self.tourStart('settings'), 160); },
       panelOpen: s.panel, pnlCls: 'pnl lgm' + (s.panelOut || s.ovOut.panel ? ' out' : ''), p: P, openApp: (e) => { self.stop(e); self.set({ panel: false, settings: false }); self.go('home'); }
     };
+    return Object.assign(RV, this.tourVals(s, dark, frame));
   }
   eq(cid) { return { naml: 'xₖ₊₁ = xₖ − η ∇f(xₖ) + β (xₖ − xₖ₋₁)', amsc: 'rₖ = b − A xₖ ,   xₖ₊₁ = xₖ + αₖ pₖ', pc: 'S(p) = T₁ / Tₚ ≤ 1 / (s + (1 − s) / p)', nmpde: 'a(uₕ, vₕ) = F(vₕ)   ∀ vₕ ∈ Vₕ', qp: 'iħ ∂ψ/∂t = Ĥ ψ' }[cid] || ''; }
   cap(cid) { return { naml: 'Con il momentum le oscillazioni lungo le direzioni ripide si smorzano e la discesa accelera lungo la valle.', amsc: 'Gradiente coniugato: ogni direzione è A-ortogonale alle precedenti.', pc: 'Legge di Amdahl: la parte seriale s limita lo speedup.', nmpde: 'Problema di Galerkin nello spazio degli elementi finiti Vₕ.', qp: 'Equazione di Schrödinger dipendente dal tempo.' }[cid] || ''; }
   cycleSpeed(d) { const sp = [1, 1.25, 1.5, 1.75, 2]; const s = this.st(); const i = sp.indexOf(s.speed); this.set({ speed: sp[(i + d + sp.length) % sp.length] }); }
+
+  // ───────────── Tutorial al primo avvio ─────────────
+  // Stato: s.tour = { i, n, ph, tg, cur, cd, snap, rip, notif, stat } · i: 0 benvenuto, 1–7 passi, 8 finale · s.tutorialSeen = chiave persistente «tutorialSeen»
+  // I rettangoli sono in coordinate della scrivania (1440×900); in produzione si misurano sugli elementi reali (vedi spec-tutorial.md).
+  tourSteps() {
+    const NAML = { screen: 'course', cid: 'naml', seen: { naml: true } };
+    const HOME = { screen: 'home' };
+    const F22 = 'file:naml/Slide/Lecture 22 - Convolutional networks.pdf';
+    const self = this;
+    const T = [];
+    T[0] = { id: 'welcome', title: 'Benvenuto in BeepBar', body: 'Ti mostro dove sta tutto e come farlo tuo. Dura un minuto e puoi uscire quando vuoi.',
+      scene: HOME, phases: [{ r: [720, 450, 0, 0], rad: 0 }], card: [500, 250, 440], dim: 0.42, tags: [], script: [] };
+    T[1] = { id: 'barra', title: 'Parti dalla barra dei menu', body: 'Un clic sull’icona: prossima lezione, «Fatta» e corsi. Si riempie mentre sincronizza.',
+      scene: { screen: 'home', panel: true }, start: { panel: false },
+      phases: [{ r: [1243, 0, 52, 26], rad: 13 }, { r: [1040, 0, 392, 550], rad: 22 }], card: [660, 400, 340], dim: 0.46, curEnd: [1394, 244],
+      tags: [{ x: 1030, y: 60, t: 'Stato e sincronizza', al: 'r', k: 1 }, { x: 1030, y: 162, t: 'La prossima lezione', al: 'r', k: 2 }, { x: 1030, y: 236, t: '«Fatta»: l’hai vista', al: 'r', k: 3 }, { x: 1030, y: 330, t: 'I tuoi corsi, un clic e vai', al: 'r', k: 4 }],
+      script: [{ t: 200, cur: [1150, 300], snap: true }, { t: 450, cur: [1272, 14], d: 900 }, { t: 1450, rip: true, ph: 1, set: { panel: true } },
+        { t: 2100, tg: 1 }, { t: 2500, tg: 2 }, { t: 2900, tg: 3 }, { t: 3300, tg: 4 }, { t: 3600, cur: [1394, 244], d: 800 }, { t: 4500, rip: true }] };
+    T[2] = { id: 'laterale', title: 'Tutto in una colonna', body: 'Home, Watchlist e Novità in alto, poi i tuoi corsi. Quelli che non sincronizzi stanno in fondo.',
+      scene: HOME, phases: [{ r: [88, 58, 232, 804], rad: 18 }], card: [350, 470, 340], dim: 0.46, curEnd: [240, 392],
+      tags: [{ x: 334, y: 110, t: 'Home · cosa guardare oggi', al: 'l', k: 1 }, { x: 334, y: 142, t: 'Watchlist · le lezioni per dopo', al: 'l', k: 2 }, { x: 334, y: 174, t: 'Novità · cosa è arrivato', al: 'l', k: 3 }, { x: 334, y: 250, t: 'I tuoi corsi · tasto destro per il colore', al: 'l', k: 4 }, { x: 334, y: 390, t: 'Non sincronizzati · li riattivi quando vuoi', al: 'l', k: 5 }],
+      script: [{ t: 200, cur: [240, 330], snap: true }, { t: 400, cur: [240, 110], d: 700 }, { t: 1100, tg: 1 }, { t: 1500, cur: [240, 142], d: 400 }, { t: 1900, tg: 2 }, { t: 2300, cur: [240, 174], d: 400 }, { t: 2700, tg: 3 },
+        { t: 3100, cur: [240, 250], d: 600 }, { t: 3600, tg: 4 }, { t: 4000, cur: [240, 392], d: 700 }, { t: 4700, tg: 5 }] };
+    T[3] = { id: 'lezioni', title: 'Le lezioni, una per una', body: 'Il cerchio la segna «Fatta». La barra dice a che punto sei, i filtri tengono l’elenco corto.',
+      scene: NAML, phases: [{ r: [336, 254, 498, 600], rad: 18 }], card: [862, 480, 340], dim: 0.46, curEnd: [368, 430],
+      tags: [{ x: 842, y: 354, t: 'Barra: a che punto sei', al: 'l', k: 1 }, { x: 842, y: 279, t: 'Da fare · Tutte', al: 'l', k: 2 }, { x: 842, y: 426, t: 'Cerchio: segna «Fatta»', al: 'l', k: 3 }],
+      script: [{ t: 200, cur: [700, 600], snap: true }, { t: 600, cur: [712, 362], d: 800 }, { t: 1500, tg: 1 }, { t: 1900, cur: [700, 288], d: 600 }, { t: 2600, rip: true, tg: 2 }, { t: 3100, cur: [368, 430], d: 900 }, { t: 4100, rip: true, tg: 3 }] };
+    T[4] = { id: 'materiali', title: 'I materiali, in ordine', body: 'Spazio per l’anteprima, tasto destro per le azioni, trascina per organizzare.',
+      scene: Object.assign({}, NAML, { ctx: F22, ctxX: 900, ctxY: 450 }), start: { ctx: null }, phases: [{ r: [846, 254, 498, 600], rad: 18 }], card: [486, 690, 340], dim: 0.46, curEnd: [982, 502],
+      tags: [{ x: 838, y: 394, t: 'Spazio: anteprima rapida', al: 'r', k: 1 }, { x: 838, y: 514, t: 'Tasto destro: rinomina, sposta, Cestino', al: 'r', k: 2 }, { x: 838, y: 634, t: 'Trascina in una cartella', al: 'r', k: 3 }],
+      script: [{ t: 200, cur: [1250, 560], snap: true }, { t: 500, cur: [960, 394], d: 800 }, { t: 1400, tg: 1, rip: true }, { t: 1900, cur: [982, 502], d: 600 }, { t: 2600, rip: true, tg: 2, set: { ctx: F22, ctxX: 900, ctxY: 450 } },
+        { t: 4200, set: { ctx: null } }, { t: 4400, cur: [940, 474], d: 500 },
+        { t: 5000, cur: [968, 656], d: 800, set: { drag: { keys: ['naml/Slide/Lecture 16 - Adam.pdf'], phase: 'on', over: 'Esercitazioni', ins: 1, x: 886, y: 604, ox: 0, oy: 0, demo: true } } }, { t: 5900, tg: 3 }, { t: 7000, set: { drag: null } }] };
+    T[5] = { id: 'lezione', title: 'Guarda, poi segna', body: 'Velocità e audio migliorato nel lettore; sotto «Fatta» e Watchlist per non perdere il filo.',
+      scene: { screen: 'lecture', cid: 'naml', lec: 'naml:15', last: 'naml:15', seen: { naml: true }, playing: false }, phases: [{ r: [336, 118, 660, 458], rad: 18 }], card: [1030, 200, 340], dim: 0.46, curEnd: [962, 528],
+      tags: [{ x: 670, y: 405, t: 'Velocità e voce livellata', al: 'n', k: 1 }],
+      script: [{ t: 700, cur: [900, 300], snap: true }, { t: 900, cur: [769, 456], d: 900 }, { t: 1900, tg: 1 }, { t: 2300, cur: [820, 528], d: 700 }, { t: 3100, rip: true }, { t: 3600, cur: [962, 528], d: 500 }, { t: 4200, rip: true }] };
+    T[6] = { id: 'novita', title: 'Novità e sincronizzazione', body: 'Sincronizzo da solo. Una notifica ti avvisa se arriva qualcosa o serve una tua scelta.',
+      scene: { screen: 'news' }, phases: [{ r: [330, 60, 1020, 320], rad: 18 }], card: [500, 440, 340], dim: 0.46, curEnd: [1076, 92], notif: true,
+      tags: [{ x: 896, y: 86, t: 'Sincronizza ora · ⌘R', al: 'r', k: 1 }],
+      script: [{ t: 700, cur: [900, 300], snap: true }, { t: 900, cur: [1076, 92], d: 900 }, { t: 1900, rip: true, tg: 1, fn: () => self.syncNow() }, { t: 3800, notif: true }] };
+    T[7] = { id: 'aspetto', title: 'Rendila tua', body: 'Tocca una palette: l’app cambia subito. Qui anche tema, «Crea la tua» e colori dei corsi.',
+      scene: { screen: 'home', settings: true, setTab: 'look' }, phases: [{ r: [300, 40, 760, 772], rad: 18 }], card: [1084, 300, 340], dim: 0.24, ix: true, curEnd: [420, 421],
+      tags: [{ x: 700, y: 164, t: 'Automatico segue il Mac', al: 'n', k: 1 }, { x: 560, y: 332, t: 'Provale: l’app cambia subito', al: 'n', k: 2 }, { x: 560, y: 674, t: 'Tasto destro su un corso per il colore', al: 'n', k: 3 }],
+      script: [{ t: 600, cur: [1040, 300], snap: true }, { t: 800, cur: [767, 421], d: 1000 }, { t: 1500, tg: 1 }, { t: 1900, rip: true, fn: () => self.tourDemoPal(1) }, { t: 2300, tg: 2 }, { t: 3300, tg: 3 }, { t: 3800, cur: [420, 421], d: 900 }, { t: 4800, rip: true, fn: () => self.tourDemoPal(0) }] };
+    T[8] = { id: 'fine', title: 'Sei pronto', body: 'Tre cose da ricordare:', scene: { screen: 'home', menu: 'help' }, phases: [{ r: [408, 0, 282, 204], rad: 16 }], card: [730, 76, 440], dim: 0.42, tags: [{ x: 702, y: 44, t: 'Rivedilo quando vuoi', al: 'l', k: 1 }], script: [{ t: 600, tg: 1 }] };
+    return T;
+  }
+  track(name, props) { try { (window.__tourEvents = window.__tourEvents || []).push(Object.assign({ name }, props || {})); } catch (e) { /* */ } }
+  tourDemoPal(on) {
+    const s = this.st();
+    if (!on) { if (s.palette === 'carta' && this._tourPrev) this.setPalette(this._tourPrev); return; }
+    this._tourPrev = s.palette; this.setPalette(s.palette === 'carta' ? 'nitido' : 'carta');
+  }
+  tourScene(patch) {
+    const s = this.st();
+    const want = Object.assign({ menu: null, ctx: null, more: false, audioOpen: false, panel: false, settings: false, sheet: null, drag: null, ql: null, fsel: null, sel: {}, forget: false, toast: null, toastOut: false }, patch);
+    const scr = want.screen || s.screen;
+    if (scr !== s.screen || (want.cid && want.cid !== s.cid) || (want.lec && want.lec !== s.lec)) this.go(scr, want); else this.set(want);
+  }
+  tourInit(i, final, n0) {
+    const st = this.tourSteps()[i];
+    return { i, n: (n0 === undefined ? (this.st().tour ? this.st().tour.n : 0) : n0) + 1, ph: final ? st.phases.length - 1 : 0, tg: final ? 99 : 0, cur: final ? (st.curEnd || null) : null, curLast: st.curEnd || [720, 450], cd: 900, snap: false, rip: 0, notif: !!(final && st.notif), stat: !!final };
+  }
+  tourStart(src) {
+    this._tt = (this._tt || 0) + 1; this.track('tour_started', { source: src || 'auto' });
+    this.set(Object.assign({ tour: this.tourInit(0, false), tourSrc: src || 'auto' }, { menu: null }));
+    this.tourScene(this.tourSteps()[0].scene); this.tourFocus();
+  }
+  /* se un aggiornamento dell'interfaccia fa perdere il focus (cade su body), lo riporta sulla scheda: le frecce e Esc continuano a funzionare */
+  tourRefocus() { if (this._rf) return; this._rf = true; this.later(() => { this._rf = false; try { const a = document.activeElement; if (a && a !== document.body) return; const c = document.querySelector('.tr-card'); if (c) c.focus({ preventScroll: true }); } catch (e) { /* */ } }, 70); }
+  tourFocus() { this.later(() => { try { const c = document.querySelector('.tr-card'); if (c) c.focus({ preventScroll: true }); } catch (e) { /* */ } }, 80); }
+  tourGo(i) {
+    const s = this.st(); if (!s.tour) return;
+    i = Math.max(0, Math.min(8, i)); const tok = (this._tt = (this._tt || 0) + 1); const st = this.tourSteps()[i]; const calm = this.calm();
+    const t = this.tourInit(i, calm); t.dir = i >= s.tour.i ? 1 : -1;
+    this.track('tour_step_viewed', { step: i, id: st.id });
+    this.set({ tour: t }); this.tourScene(calm ? st.scene : Object.assign({}, st.scene, st.start || {}));
+    this.tourFocus();
+    if (calm) return;
+    const run = (ev) => this.later(() => {
+      if (this._tt !== tok) return; const c = this.st().tour; if (!c || c.i !== i) return;
+      const p = {};
+      if (ev.cur) { p.cur = ev.cur; p.curLast = ev.cur; p.cd = ev.d || 900; p.snap = !!ev.snap; }
+      if (ev.rip) p.rip = c.rip + 1;
+      if (ev.ph !== undefined) p.ph = ev.ph;
+      if (ev.tg !== undefined) p.tg = ev.tg;
+      if (ev.notif) p.notif = true;
+      if (Object.keys(p).length) this.set({ tour: Object.assign({}, c, p) });
+      if (ev.set) this.set(ev.set);
+      if (ev.fn) ev.fn();
+    }, ev.t);
+    st.script.forEach(run);
+  }
+  tourNext() { const s = this.st(); if (!s.tour) return; if (s.tour.i >= 8) return this.tourEnd('done'); this.tourGo(s.tour.i + 1); }
+  tourBack() { const s = this.st(); if (s.tour && s.tour.i > 0) this.tourGo(s.tour.i - 1); }
+  tourEnd(how) {
+    const s = this.st(); if (!s.tour) return; const at = s.tour.i; this._tt = (this._tt || 0) + 1;
+    this.track(how === 'skip' ? 'tour_skipped' : 'tour_completed', { step: at });
+    this.set({ tour: null, tutorialSeen: true });
+    this.tourScene({ screen: 'home' });
+    if (how === 'skip') this.toast('Il tour è sempre in Aiuto › Tour di BeepBar', 'ok');
+  }
+  tourVals(s, dark, frame) {
+    const self = this; const tr = s.tour; const W = 1440; const H = 900;
+    const off = { tourOn: false, trCls: 'tr', trVars: '', trSpot: '', trSpotCls: 'tr-spot', trHitT: '', trHitB: '', trHitL: '', trHitR: '', trCardSty: '', trCardCls: 'tr-card lgm', trKey: 'tr-c', isTrWelcome: false, isTrStep: false, isTrFine: false,
+      trKicker: '', trTitle: '', trBody: '', trDots: [], trCanBack: false, trNextLabel: 'Avanti', trNext: () => {}, trBack: () => {}, trSkip: () => {}, trKeyDown: () => {}, trCurCls: 'tr-cur', trCurSty: '', trRipCls: 'tr-rip',
+      trTags: [], trTagsCls: 'tr-tags', trNotifCls: 'tr-notif', trFineRows: [], trStop: (e) => self.stop(e), trLive: '' };
+    if (!tr || frame !== 'desktop') return off;
+    const st = this.tourSteps()[tr.i]; const ph = st.phases[Math.min(tr.ph, st.phases.length - 1)];
+    this.tourRefocus();
+    const [x, y, w, h] = ph.r; const px = (n) => Math.round(n) + 'px';
+    const calm = this.calm();
+    const dots = []; for (let k = 1; k <= 7; k++) dots.push({ cls: k === tr.i ? 'on' : (k < tr.i ? 'past' : '') });
+    const tags = st.tags.map((g) => ({ t: g.t, cls: 'tr-tag ' + g.al + (tr.tg >= g.k ? ' on' : ''), sty: (g.al === 'r' ? 'right: ' + px(W - g.x) : 'left: ' + px(g.x)) + '; top: ' + px(g.y - 13) }));
+    const cur = tr.cur || tr.curLast || [720, 450]; const showCur = !!tr.cur && !calm;
+    const card = st.card; const fine = tr.i === 8; const wel = tr.i === 0;
+    const fineRows = [{ keys: ['⌘', 'R'], label: 'Sincronizza ora' }, { keys: ['⌘', '/'], label: 'Tutte le scorciatoie' }, { keys: ['Aiuto', 'Tour di BeepBar'], label: 'Rivedi questo giro' }];
+    return Object.assign(off, {
+      tourOn: true, trCls: 'tr' + (st.ix ? ' ix' : '') + (wel ? ' wel' : '') + (fine ? ' fin' : ''), trVars: '--td: ' + st.dim,
+      trSpot: 'left: ' + px(x) + '; top: ' + px(y) + '; width: ' + px(w) + '; height: ' + px(h) + '; border-radius: ' + px(ph.rad),
+      trSpotCls: 'tr-spot' + (w === 0 ? ' none' : ''),
+      trHitT: 'left: 0; top: 0; width: ' + px(W) + '; height: ' + px(y), trHitB: 'left: 0; top: ' + px(y + h) + '; width: ' + px(W) + '; height: ' + px(H - y - h),
+      trHitL: 'left: 0; top: ' + px(y) + '; width: ' + px(x) + '; height: ' + px(h), trHitR: 'left: ' + px(x + w) + '; top: ' + px(y) + '; width: ' + px(W - x - w) + '; height: ' + px(h),
+      trCardSty: 'left: ' + px(card[0]) + '; top: ' + px(card[1]) + '; width: ' + px(card[2]), trCardCls: 'tr-card lgm' + (wel || fine ? ' big' : ''), trKey: 'tr-c ' + (tr.n % 2 ? 'ka' : 'kb'),
+      isTrWelcome: wel, isTrStep: !wel && !fine, isTrFine: fine, trKicker: 'Passo ' + tr.i + ' di 7', trTitle: st.title, trBody: st.body, trDots: dots, trCanBack: tr.i > 1,
+      trNextLabel: wel ? 'Inizia il giro' : (tr.i === 7 ? 'Fine' : 'Avanti'),
+      trNext: (e) => { self.stop(e); self.tourNext(); }, trBack: (e) => { self.stop(e); self.tourBack(); }, trSkip: (e) => { self.stop(e); self.tourEnd('skip'); },
+      trKeyDown: (e) => {
+        const k = e.key; const onBtn = e.target && e.target.tagName === 'BUTTON';
+        if (k === 'ArrowRight' || (k === 'Enter' && !onBtn)) { e.preventDefault(); self.tourNext(); }
+        else if (k === 'ArrowLeft') { e.preventDefault(); self.tourBack(); }
+        else if (k === 'Escape') { e.preventDefault(); self.tourEnd(fine ? 'done' : 'skip'); }
+        else if (k === 'Tab' && !st.ix) { try { const f = Array.prototype.slice.call(e.currentTarget.querySelectorAll('button')); if (!f.length) return; const first = f[0]; const last = f[f.length - 1]; if (e.shiftKey && (e.target === first || e.target === e.currentTarget)) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && e.target === last) { e.preventDefault(); first.focus(); } } catch (err) { /* */ } }
+      },
+      trCurCls: 'tr-cur' + (showCur || (tr.stat && tr.cur && !calm) ? ' on' : '') + (tr.snap ? ' snap' : ''), trCurSty: 'translate: ' + px(cur[0]) + ' ' + px(cur[1]) + '; --cd: ' + (tr.cd || 900) + 'ms',
+      trRipCls: 'tr-rip' + (tr.stat ? ' rs' : (tr.rip ? (tr.rip % 2 ? ' ra' : ' rb') : '')),
+      trTags: tags, trTagsCls: 'tr-tags', trNotifCls: 'tr-notif' + (tr.notif ? ' on' : ''), trFineRows: fineRows, trLive: 'Passo ' + tr.i + ' di 7: ' + st.title
+    });
+  }
 }
 
 </script>

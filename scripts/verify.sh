@@ -57,7 +57,7 @@ webview_tests='^BeepbarAppTests\.(RecmanScriptsTests|RecmanWebSessionTests|Recma
 # `ProbeHostedUI.OnboardingWindowTests` while these suites' wall-clock waits (10-20 s) expired, on
 # plain `origin/dev` too; every test of a stalled moment finished together ~38 s late. They pass
 # alone, so they run in the serial pass with the web-view suites.
-player_tests='^BeepbarAppTests\.(RecordingNowPlayingTests|RecordingPlayerControllerTests|PlayerZoomControllerTests|RecordingPlayerMVPTests|RecordingStreamRecoveryPlayerTests)/'
+player_tests='^BeepbarAppTests\.(RecordingNowPlayingTests|RecordingPlayerControllerTests|PlayerZoomControllerTests|RecordingPlayerMVPTests|RecordingStreamRecoveryPlayerTests|LecturePlayerRenderedTests)/'
 serial_tests="$webview_tests|$player_tests"
 # The macOS loopback metadata suite must measure CFNetwork's behavior without test-runner load.
 # The gzip size-cap test times out in the parallel run and passes when run on its own.

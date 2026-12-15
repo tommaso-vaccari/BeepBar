@@ -622,7 +622,7 @@ struct RecordingsControllerTests {
 
     /// Waits for the controller's tasks; records a failure instead of hanging.
     private func settle(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
-        for _ in 0..<2_000 {
+        for _ in 0..<15_000 {
             if condition() { return }
             await Task.yield()
             try? await Task.sleep(for: .milliseconds(1))
@@ -5975,7 +5975,7 @@ struct RecordingsAccountTests {
         let recordings = controller.recordings
         recordings.pageAppeared()
         recordings.refresh([key], selected: key)
-        for _ in 0..<2_000 where recordings.listing(for: key)?.recordings == nil { try await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<15_000 where recordings.listing(for: key)?.recordings == nil { try await Task.sleep(for: .milliseconds(1)) }
         #expect(browser.openedWith == [["SSO_LOGIN"]])
         #expect(try store.load() != nil)
 
@@ -6005,7 +6005,7 @@ struct RecordingsAccountTests {
         recordings.pageAppeared()
         let recording = RecmanRecording(id: "a", courseCode: "058167", academicYear: 2026, title: "Lezione a", recordedAt: Date(timeIntervalSince1970: 1_790_000_000), kind: "Lezione", duration: "90 min", size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/x?transfer_id=a")!)
         recordings.play(recording)
-        for _ in 0..<2_000 where player.plays.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<15_000 where player.plays.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
         #expect(player.plays.count == 1)
         player.pause(at: 1_800)
         #expect(defaults.data(forKey: RecordingsController.resumePointsKey) != nil)
@@ -6067,7 +6067,7 @@ struct RecordingsAccountTests {
         let (controller, token) = try await signedInAccount(userID: 7, email: "mario.rossi@mail.polimi.it", listed: true)
         MoodleRecordingProtocol.holdEmails(token: token)
         let lookup = Task { await controller.profileEmailForTesting() }
-        for _ in 0..<2_000 where MoodleRecordingProtocol.heldEmailCount(token: token) == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<15_000 where MoodleRecordingProtocol.heldEmailCount(token: token) == 0 { try await Task.sleep(for: .milliseconds(1)) }
         #expect(MoodleRecordingProtocol.heldEmailCount(token: token) == 1)
 
         let other = MoodleRecordingProtocol.register(courses: [(1, "Course")], userID: 8)

@@ -1360,8 +1360,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func loadShellPreviewSample() {
         // The boards' sidebar: four synced courses and two not synced (no Quantum Physics). The
         // menu panel harness sets its own five on top of this.
-        courses = ShellPreview.courses.filter { $0.id != 105 }
-        enabledCourseIDs = Set(courses.prefix(4).map(\.id))
+        if ShellPreview.homeCourseCount > 4 {
+            // The prototype's seven-course state: QP, ACA and ML synced as well, Fisica Tecnica and Economia not.
+            courses = ShellPreview.courses.filter { $0.id != 105 } + ShellPreview.extraCourses
+            courses.insert(ShellPreview.courses[4], at: 4)
+            enabledCourseIDs = Set(ShellPreview.sampleCourses(count: ShellPreview.homeCourseCount).map(\.id))
+        } else {
+            courses = ShellPreview.courses.filter { $0.id != 105 }
+            enabledCourseIDs = Set(courses.prefix(4).map(\.id))
+        }
         // `--many-courses=N` (harness only): N extra synced courses, so the sidebar's list
         // overflows and its scrolling can be captured.
         if let extra = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--many-courses=") }).flatMap({ Int($0.dropFirst(15)) }) {

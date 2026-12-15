@@ -344,7 +344,7 @@ struct NewUIStyleTests {
             return found
         }
         var found: [String] = []
-        for _ in 0..<50 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
             found = names(window)

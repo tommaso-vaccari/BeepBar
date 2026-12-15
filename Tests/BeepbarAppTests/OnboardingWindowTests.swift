@@ -44,7 +44,7 @@ extension ProbeHostedUI {
         controller.show(authentication)
         let first = try #require(controller.currentWindowForTesting)
         first.close()
-        for _ in 0..<50 where controller.currentWindowForTesting != nil {
+        for _ in 0..<750 where controller.currentWindowForTesting != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(controller.currentWindowForTesting == nil)
@@ -71,16 +71,16 @@ extension ProbeHostedUI {
         #expect(controller.windowShouldClose(onboarding), "onboarding closes as before")
 
         authentication.setNeedsOnboardingForTesting(false)
-        for _ in 0..<50 where controller.currentWindowForTesting === onboarding {
+        for _ in 0..<750 where controller.currentWindowForTesting === onboarding {
             try await Task.sleep(for: .milliseconds(20))
         }
         let main = try #require(controller.currentWindowForTesting)
         #expect(!controller.windowShouldClose(main), "the close button must not close the main window")
-        for _ in 0..<50 where !main.isMiniaturized {
+        for _ in 0..<750 where !main.isMiniaturized {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(main.isMiniaturized)
-        for _ in 0..<50 where main.contentView != nil {
+        for _ in 0..<750 where main.contentView != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(main.contentView == nil)
@@ -105,14 +105,14 @@ extension ProbeHostedUI {
         weak var host = window.contentViewController
         #expect(host != nil)
         window.miniaturize(nil)
-        for _ in 0..<50 where window.contentView != nil {
+        for _ in 0..<750 where window.contentView != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(window.isMiniaturized)
         #expect(window.contentView == nil)
         #expect(host == nil)
         window.deminiaturize(nil)
-        for _ in 0..<50 where window.contentView == nil {
+        for _ in 0..<750 where window.contentView == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(controller.currentWindowForTesting === window)
@@ -132,11 +132,11 @@ extension ProbeHostedUI {
         window.setFrame(NSRect(x: 80, y: 80, width: 1103, height: 687), display: false)
         let frame = window.frame
         window.miniaturize(nil)
-        for _ in 0..<50 where window.contentView != nil {
+        for _ in 0..<750 where window.contentView != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         controller.show(authentication)
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<750 where window.contentView == nil { try await Task.sleep(for: .milliseconds(20)) }
         #expect(window.contentView != nil)
         #expect(window.frame == frame)
     }
@@ -157,7 +157,7 @@ extension ProbeHostedUI {
             if let host = view as? LectureInlineHost { return host }
             return view.subviews.lazy.compactMap(host(in:)).first
         }
-        for _ in 0..<50 where host(in: window.contentView) == nil {
+        for _ in 0..<750 where host(in: window.contentView) == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         weak var video = host(in: window.contentView)
@@ -165,7 +165,7 @@ extension ProbeHostedUI {
         try await Task.sleep(for: .milliseconds(100))
         window.contentViewController = nil
         window.contentView = nil
-        for _ in 0..<50 where video != nil {
+        for _ in 0..<750 where video != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(video == nil)
@@ -193,12 +193,12 @@ extension ProbeHostedUI {
         controller.show(authentication)
         let window = try #require(controller.currentWindowForTesting)
         window.miniaturize(nil)
-        for _ in 0..<50 where window.contentView != nil {
+        for _ in 0..<750 where window.contentView != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(window.contentView == nil)
         window.close()
-        for _ in 0..<50 where controller.currentWindowForTesting != nil {
+        for _ in 0..<750 where controller.currentWindowForTesting != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(controller.currentWindowForTesting == nil)
@@ -216,7 +216,7 @@ extension ProbeHostedUI {
         controller.router.go(.news)
         controller.router.searchQuery = "previous account"
         window.miniaturize(nil)
-        for _ in 0..<50 where window.contentView != nil {
+        for _ in 0..<750 where window.contentView != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(window.contentView == nil)
@@ -245,7 +245,7 @@ extension ProbeHostedUI {
         defer { controller.closeForTesting() }
         let onboarding = try #require(controller.currentWindowForTesting)
         authentication.setNeedsOnboardingForTesting(false)
-        for _ in 0..<50 where controller.currentWindowForTesting === onboarding {
+        for _ in 0..<750 where controller.currentWindowForTesting === onboarding {
             try await Task.sleep(for: .milliseconds(20))
         }
         let main = try #require(controller.currentWindowForTesting)

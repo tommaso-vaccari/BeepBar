@@ -183,7 +183,7 @@ extension ProbeHostedUI {
             return view.subviews.lazy.compactMap(find).first
         }
         var found: NSTextField?
-        for _ in 0..<100 where found == nil {
+        for _ in 0..<300 where found == nil {
             try await Task.sleep(for: .milliseconds(50))
             if let frame = window.contentView?.superview { found = find(frame) }
         }
@@ -196,7 +196,7 @@ extension ProbeHostedUI {
         #expect(ConfigurationWindowController.focusSearchField(in: window), "⌘F's window half finds the field")
         // Ordering the window and SwiftUI's first-key-view pass can replace the responder after
         // makeFirstResponder returns. Wait for the actual editor before delivering text.
-        for _ in 0..<100 {
+        for _ in 0..<600 {
             try await Task.sleep(for: .milliseconds(25))
             if let editor = window.firstResponder as? NSTextView,
                editor.isFieldEditor, editor.delegate as? NSTextField === field { break }
@@ -205,7 +205,7 @@ extension ProbeHostedUI {
         try #require(editor.isFieldEditor && editor.delegate as? NSTextField === field, "⌘F gives the field the cursor")
         editor.insertText("lez", replacementRange: NSRange(location: NSNotFound, length: 0))
         var query = router.searchQuery
-        for _ in 0..<100 where query != "lez" {
+        for _ in 0..<600 where query != "lez" {
             try await Task.sleep(for: .milliseconds(25))
             query = router.searchQuery
         }

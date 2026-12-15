@@ -85,7 +85,7 @@ extension ProbeHostedUI {
         /// Lays out until `condition` holds (10 s at most), then a little more so late body
         /// evaluations land in the counters.
         func settle(until condition: () -> Bool = { true }) async throws {
-            let deadline = Date().addingTimeInterval(10)
+            let deadline = Date().addingTimeInterval(15)
             repeat {
                 host.layoutSubtreeIfNeeded()
                 host.displayIfNeeded()

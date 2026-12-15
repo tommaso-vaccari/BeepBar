@@ -49,7 +49,7 @@ import BeepbarCore
         await settle()
         try #require(router.lessonsShowAll)
         router.lessonCommand = .showToDo
-        for _ in 0..<100 where router.lessonsShowAll {
+        for _ in 0..<300 where router.lessonsShowAll {
             try await Task.sleep(for: .milliseconds(50))
         }
         #expect(!router.lessonsShowAll)

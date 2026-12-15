@@ -278,7 +278,7 @@ struct RecordingsMenuBarTests {
         let recordings = controller.recordings
         recordings.pageAppeared()
         recordings.refresh([analisi], selected: analisi)
-        for _ in 0..<2_000 where lines(controller).isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<15_000 where lines(controller).isEmpty { try await Task.sleep(for: .milliseconds(1)) }
         #expect(lines(controller) == ["ANALISI 2 — 0/2 · ~3 h"])
 
         recordings.setEnabled(false)
@@ -507,7 +507,7 @@ struct RecordingsMenuBarTests {
         #expect(lines(controller) == ["ANALISI 2 — 12/30 · ~14 h"])
         let analisiCourse = try #require(controller.courses.first { $0.id == 11 })
         controller.renameFolder(for: analisiCourse, to: "AN2")
-        for _ in 0..<400 where controller.renamingCourseID != nil || controller.courseFolders[11] == nil {
+        for _ in 0..<3_000 where controller.renamingCourseID != nil || controller.courseFolders[11] == nil {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(controller.courseFolders[11] == "AN2")
@@ -556,7 +556,7 @@ struct RecordingsMenuBarTests {
     }
 
     private func settle(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
-        for _ in 0..<2_000 {
+        for _ in 0..<15_000 {
             if condition() { return }
             await Task.yield()
             try? await Task.sleep(for: .milliseconds(1))

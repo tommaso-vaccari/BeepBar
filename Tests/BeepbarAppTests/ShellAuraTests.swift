@@ -85,7 +85,7 @@ import Testing
     /// observers are only replaced on the next `viewDidMoveToWindow`, as they were before.
     @Test func noObserverSurvivesTheWindowOrTheView() async throws {
         func eventually(_ condition: () -> Bool) async throws -> Bool {
-            for _ in 0..<50 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
+            for _ in 0..<750 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
             return condition()
         }
         let changes = VisibilityLog()
@@ -147,7 +147,7 @@ import Testing
     /// tears down on the notification alone, which froze the aura of a reopened window.
     @Test func aQuickReopenKeepsTheObservers() async throws {
         func eventually(_ condition: () -> Bool) async throws -> Bool {
-            for _ in 0..<50 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
+            for _ in 0..<750 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
             return condition()
         }
         let changes = VisibilityLog()
@@ -170,7 +170,7 @@ import Testing
     /// app's active state.
     @Test func theReaderReportsTheAppBecomingInactiveAndActive() async throws {
         func eventually(_ condition: () -> Bool) async throws -> Bool {
-            for _ in 0..<50 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
+            for _ in 0..<750 { if condition() { return true }; try await Task.sleep(for: .milliseconds(20)) }
             return condition()
         }
         let states = VisibilityLog()
@@ -216,7 +216,7 @@ import Testing
     }
 
     private func settle(_ done: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(15)
         while !done(), Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
     }
 }

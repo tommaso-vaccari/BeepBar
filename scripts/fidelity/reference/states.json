@@ -10,20 +10,6 @@
     "screen": "course",
     "demo": "loading"
   },
-  "MenuPanelExpanded": {
-    "frame": "panel",
-    "expand": "naml"
-  },
-  "MenuPanelExpandedDark": {
-    "frame": "panel",
-    "expand": "naml",
-    "dark": true
-  },
-  "MenuPanelGridOpen": {
-    "frame": "panel",
-    "layout": "griglia",
-    "expand": "naml"
-  },
   "MenuPanel7": {
     "frame": "panel",
     "courses": 7

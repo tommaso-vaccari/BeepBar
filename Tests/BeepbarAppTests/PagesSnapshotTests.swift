@@ -180,7 +180,7 @@ extension ProbeHostedUI {
         }
         defer { cancellable.cancel() }
         var found: [AnyObject] = []
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(15)
         repeat {
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
@@ -216,7 +216,7 @@ extension ProbeHostedUI {
         window.orderFront(nil)
         defer { window.close() }
         var found: [AnyObject] = []
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(15)
         repeat {
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()

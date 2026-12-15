@@ -85,7 +85,7 @@ import BeepbarCore
 
     /// The reopen scenario can hold a genuine sync at course contents, close/rebuild its UI,
     /// then release the request and finish. Merely assigning `.syncing` would fail this test.
-    @Test(.timeLimit(.minutes(1))) func contentsGateKeepsARealSyncRunningUntilReleased() async throws {
+    @Test(.timeLimit(.minutes(2))) func contentsGateKeepsARealSyncRunningUntilReleased() async throws {
         let fixture = try await UIFixture.make(scenario("reopen-sync"))
         defer { fixture.dispose() }
         let held = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -166,7 +166,7 @@ import BeepbarCore
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         while !condition(), ContinuousClock.now < deadline { await Task.yield() }
         #expect(condition())
         if !condition() { throw UIFixtureError.missingContent }

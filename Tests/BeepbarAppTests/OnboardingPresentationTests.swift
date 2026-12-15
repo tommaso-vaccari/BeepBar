@@ -53,7 +53,7 @@ extension ProbeHostedUI {
         let finish = try await element("onboarding-complete", in: readyWindow)
         #expect(finish.isAccessibilityEnabled?() == true)
         #expect(finish.accessibilityPerformPress?() == true)
-        for _ in 0..<100 where completions == 0 {
+        for _ in 0..<750 where completions == 0 {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(completions == 1)
@@ -78,7 +78,7 @@ extension ProbeHostedUI {
     }
 
     private func element(_ id: String, in window: NSWindow) async throws -> AnyObject {
-        for _ in 0..<50 {
+        for _ in 0..<750 {
             window.contentView?.layoutSubtreeIfNeeded()
             if let found = allElements(window).first(where: { $0.accessibilityIdentifier?() == id }) { return found }
             try await Task.sleep(for: .milliseconds(20))

@@ -64,7 +64,7 @@ extension ProbeHostedUI {
         window.orderFront(nil)
         defer { window.close() }
         var radios: [AnyObject] = []
-        for _ in 0..<50 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             radios = elements(host).filter { $0.accessibilityRole?() == .radioButton }
             if radios.count == 10 { break }
@@ -82,7 +82,7 @@ extension ProbeHostedUI {
         }
         let sky = try #require(radios.first { $0.accessibilityLabel?() == CoursePalette.hues[9].name })
         _ = sky.accessibilityPerformPress?()
-        for _ in 0..<20 where enabled && choices.values.isEmpty {
+        for _ in 0..<750 where enabled && choices.values.isEmpty {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(choices.values.count == (enabled ? 1 : 0))

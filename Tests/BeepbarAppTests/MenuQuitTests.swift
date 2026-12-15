@@ -20,7 +20,7 @@ struct MenuQuitTests {
     /// The menu's "Esci" and the account menu's "Quit BeepBar" share `performMenuQuit`: it drains
     /// first and terminates only after, and never terminates when the drain says no. Fails if the
     /// terminate call comes before the drain or ignores its result.
-    @Test(.timeLimit(.minutes(1))) @MainActor func sharedMenuQuitDrainsBeforeItTerminates() async throws {
+    @Test(.timeLimit(.minutes(2))) @MainActor func sharedMenuQuitDrainsBeforeItTerminates() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }

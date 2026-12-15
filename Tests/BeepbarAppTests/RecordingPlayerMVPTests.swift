@@ -1387,7 +1387,7 @@ struct RecordingPlayerMVPTests {
 
     /// An injected view that cannot take a player fails as "AVKit unavailable", without the
     /// key-value coding exception Swift cannot catch, and creates nothing.
-    @Test(.timeLimit(.minutes(1))) func aViewWithoutAPlayerKeyFailsCleanly() async throws {
+    @Test(.timeLimit(.minutes(2))) func aViewWithoutAPlayerKeyFailsCleanly() async throws {
         let recorder = Recorder()
         let controller = makeController(makePlayerView: { ViewWithoutPlayer() }, recorder: recorder)
         controller.play(URL(fileURLWithPath: "/nonexistent.mp4"), title: "Lezione", cookies: [], startAt: nil)

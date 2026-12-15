@@ -35,49 +35,85 @@ private func hue(_ course: HomeLayoutCourse) -> CourseHue { CoursePalette.hues[m
 
 // MARK: Parti da qui
 
-/// `.hgo`: the course furthest behind and the lesson to start from, or the calm line.
-private struct HomeGoStrip: View {
+/// `.hgow > .hgo`: «Parti da qui», pinned under the pane's scrolling content (12 pt side and bottom
+/// padding): a 16 pt card tinted by the course colour, its 44 pt cover, eyebrow, title, reason and the
+/// action (label then a 36 pt accent disc). The calm and files variants have no tint.
+struct HomeGoStrip: View {
     let go: HomeGo
     let actions: HomeLayoutActions
     let courses: [HomeLayoutCourse]
     @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+    @State private var pressed = false
 
     var body: some View {
-        HStack(spacing: 10) {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        Group {
             switch go {
             case .play(let play):
                 let h = CoursePalette.hues[min(play.hueIndex, CoursePalette.hues.count - 1)]
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(play.eyebrow).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .semibold)).foregroundStyle(h.badgeInk(for: scheme).color)
-                    Text(play.title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1)
-                    Text(play.why).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                ComponentPlayButton(title: play.button, hueIndex: play.hueIndex, loginRequired: play.polimi) {
+                let tint = h.badgeFill(for: scheme).color
+                row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(h.solid(for: scheme).color)
+                        .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.black.opacity(0.14), lineWidth: 0.5) }),
+                    eyebrow: play.eyebrow, title: play.title, why: play.why, label: nil, trailing: AnyView(disc(login: play.polimi))) {
                     if play.polimi { actions.signIn() } else { actions.play(play.lesson) }
                 }
+                .background(shape.fill(BeepbarStyle.Tokens.fill.color))
+                .background(shape.fill(LinearGradient(colors: [tint.opacity(0.55), tint.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             case .files(let count):
-                Text(count == 1 ? tr("1 file nuovo da aprire", "1 new file to open") : tr("\(count) file nuovi da aprire", "\(count) new files to open"))
-                    .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                Spacer(minLength: 0)
-                ComponentButton(title: tr("Novità", "News"), systemImage: "newspaper") { actions.open(.newsFiles) }
+                row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BeepbarStyle.Tokens.fill2.color)
+                        .overlay { Image(systemName: "doc").font(.system(size: 18)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }),
+                    eyebrow: count == 1 ? tr("1 file nuovo da aprire", "1 new file to open") : tr("\(count) file nuovi da aprire", "\(count) new files to open"),
+                    title: nil, why: nil, label: tr("Novità", "News"), trailing: nil) { actions.open(.newsFiles) }
             case .calm(let title, let why):
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(BeepbarStyle.Tokens.okInk.color)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                    Text(why).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
-                }
-                Spacer(minLength: 0)
+                row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BeepbarStyle.Tokens.okBackground.color)
+                        .overlay { Image(systemName: "checkmark").font(.system(size: 18, weight: .bold)).foregroundStyle(BeepbarStyle.Tokens.okInk.color) }),
+                    eyebrow: title, title: nil, why: why, label: nil, trailing: nil, action: nil)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.card.radius, style: .continuous))
-        .hairlineRing(cornerRadius: ComponentMetrics.card.radius)
+        .clipShape(shape)
+        .hairlineRing(cornerRadius: 16)
+        .scaleEffect(pressed ? 0.98 : 1)
+        .onHover { hovering = $0 }
+        .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
+        .padding(.horizontal, 12).padding(.bottom, 12)
+    }
+
+    private func disc(login: Bool) -> some View {
+        Group {
+            if login { Image(systemName: "person").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(red: 42 / 255, green: 26 / 255, blue: 0)) }
+            else { Image(systemName: "play.fill").font(.system(size: 14)).foregroundStyle(BeepbarStyle.Tokens.onAccent.color).offset(x: 1.5) }
+        }.frame(width: 36, height: 36)
+            .background(login ? BeepbarStyle.Tokens.warn.color : BeepbarStyle.Tokens.accent.color, in: Circle())
+            .shadow(color: Color(red: 10 / 255, green: 25 / 255, blue: 80 / 255).opacity(0.45), radius: 5, y: 3)
+            .scaleEffect(hovering ? 1.08 : 1)
+            .motionAnimation(BeepbarStyle.Motion.springSoft, value: hovering)
+    }
+
+    /// `.hgm`: min 62 pt, gap 11, padding 9 10 9 9.
+    @ViewBuilder private func row(cover: AnyView, eyebrow: String, title: String?, why: String?, label: String?, trailing: AnyView?, action: (() -> Void)?) -> some View {
+        let content = HStack(spacing: 11) {
+            cover.frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(eyebrow).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+                if let title { Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1) }
+                if let why { Text(why).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if let label { Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.newInk.color) }
+            else if trailing != nil, case .play(let play) = go { Text(play.button).font(.system(size: 12, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+            if let trailing { trailing }
+        }.padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 10)).frame(minHeight: 62).contentShape(Rectangle())
+        if let action {
+            Button(action: action) { content }.buttonStyle(.plain)
+                .onLongPressGesture(minimumDuration: 100, maximumDistance: .infinity, pressing: { pressed = $0 }, perform: {})
+        } else { content }
     }
 }
 
 // MARK: Settimana
 
+/// `.hwp`: the weeks (`.hwbody`, scrolls only when it must) and «Parti da qui» pinned below (`.hgow`).
+/// The current week's grid takes the room left (`.hwk.cur{flex:1}`), its slots between 68 and 128 pt.
 private struct HomeWeekView: View {
     let courses: [HomeLayoutCourse]
     let plan: HomeWeekPlan
@@ -88,95 +124,178 @@ private struct HomeWeekView: View {
 
     var body: some View {
         let byID = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0) })
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(plan.weeks.enumerated()), id: \.element.id) { index, week in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(week.isCurrent ? tr("Questa settimana", "This week") : tr("Settimana scorsa", "Last week"))
-                            .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                        HStack(alignment: .top, spacing: 6) {
-                            ForEach(week.days) { day in
-                                VStack(spacing: 4) {
-                                    Text(day.date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale, calendar: context.calendar, timeZone: context.calendar.timeZone).weekday(.abbreviated).day()))
-                                        .font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, day.isToday ? .bold : .regular))
-                                        .foregroundStyle(day.isToday ? BeepbarStyle.Tokens.accent.color : BeepbarStyle.Tokens.secondary.color)
-                                        .frame(maxWidth: .infinity)
-                                    ForEach(day.slots) { slot in
-                                        if let course = byID[slot.courseID] { HomeWeekSlotView(slot: slot, course: course, dense: week.isDense, actions: actions) }
-                                    }
-                                    Spacer(minLength: 0)
-                                }.frame(maxWidth: .infinity)
-                            }
-                        }
-                    }.modifier(EntranceModifier(delay: 0.11 + Double(index) * 0.035))
-                }
-                if !plan.older.segments.isEmpty { older(byID) }
-                Spacer(minLength: 0)
-                HomeGoStrip(go: go, actions: actions, courses: courses)
-            }.padding(12).frame(maxWidth: .infinity, minHeight: 0, alignment: .topLeading)
+        VStack(spacing: 0) {
+            // Fits: the current week stretches. Does not (7 courses): the body scrolls at natural size.
+            ViewThatFits(in: .vertical) {
+                weeks(byID, flexible: true)
+                ScrollView { weeks(byID, flexible: false) }.scrollIndicators(.automatic)
+            }
+            HomeGoStrip(go: go, actions: actions, courses: courses)
         }
     }
 
-    /// The backlog further back than last week, one segment per course (`.hold`).
+    private func weeks(_ byID: [Int64: HomeLayoutCourse], flexible: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(plan.weeks.enumerated()), id: \.element.id) { index, week in
+                VStack(alignment: .leading, spacing: 6) {
+                    if !week.isCurrent {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(tr("Settimana scorsa", "Last week")).font(.system(size: 12, weight: .semibold))
+                            Text(range(week.monday)).font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                        }.padding(.horizontal, 4)
+                    }
+                    HStack(alignment: .top, spacing: 6) {
+                        ForEach(week.days) { day in HomeWeekDayView(day: day, week: week, byID: byID, context: context, actions: actions) }
+                    }
+                    .frame(maxHeight: week.isCurrent && flexible ? .infinity : nil)
+                }.frame(maxHeight: week.isCurrent && flexible ? .infinity : nil, alignment: .top)
+                    .modifier(EntranceModifier(delay: 0.11 + Double(index) * 0.035))
+            }
+            if !plan.older.segments.isEmpty { older(byID) }
+        }.padding(EdgeInsets(top: 2, leading: 12, bottom: 12, trailing: 12))
+    }
+
+    private func range(_ monday: Date) -> String {
+        HomeLayoutMath.weekRange(monday: monday, calendar: context.calendar)
+    }
+
+    /// `.hwo`: the backlog further back than last week, one segment per course (8 pt bar, 3 pt gaps).
     private func older(_ byID: [Int64: HomeLayoutCourse]) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(plan.older.text).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(plan.older.text).font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 8)
+                Text(tr("le trovi a destra", "you'll find them on the right")).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            }
             GeometryReader { proxy in
-                let total = max(plan.older.segments.reduce(0) { $0 + $1.hours }, 0.001)
-                HStack(spacing: 2) {
+                let total = max(plan.older.segments.reduce(0) { $0 + max($1.hours, 0.3) }, 0.001)
+                let usable = proxy.size.width - 3 * Double(max(plan.older.segments.count - 1, 0))
+                HStack(spacing: 3) {
                     ForEach(plan.older.segments) { segment in
                         if let course = byID[segment.courseID] {
-                            Capsule().fill(hue(course).solid(for: scheme).color)
-                                .frame(width: max(4, proxy.size.width * segment.hours / total - 2))
+                            Button { actions.open(.course(course.id)) } label: {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(hue(course).solid(for: scheme).color)
+                            }.buttonStyle(.plain).frame(width: max(6, usable * max(segment.hours, 0.3) / total))
                         }
                     }
                 }
-            }.frame(height: 6)
-        }
+            }.frame(height: 8)
+        }.padding(EdgeInsets(top: 2, leading: 4, bottom: 0, trailing: 4))
     }
 }
 
+/// `.hwd`: one weekday column, 15 pt radius, 6/5 padding; today's is tinted and ringed.
+private struct HomeWeekDayView: View {
+    let day: HomeWeekDay
+    let week: HomeWeek
+    let byID: [Int64: HomeLayoutCourse]
+    let context: HomeLayoutContext
+    let actions: HomeLayoutActions
+
+    var body: some View {
+        let prev = !week.isCurrent
+        let weekday = day.date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale, calendar: context.calendar, timeZone: context.calendar.timeZone).weekday(.abbreviated))
+            .replacingOccurrences(of: ".", with: "").uppercased()
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        VStack(spacing: prev ? 4 : 6) {
+            HStack(spacing: 5) {
+                Text(weekday).font(.system(size: 11, weight: .semibold)).tracking(0.44)
+                    .foregroundStyle(day.isToday ? BeepbarStyle.Tokens.label.color : BeepbarStyle.Tokens.secondary.color)
+                Text("\(context.calendar.component(.day, from: day.date))").font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(day.isToday ? BeepbarStyle.Tokens.onAccent.color : BeepbarStyle.Tokens.label.color)
+                    .padding(.horizontal, 3).frame(minWidth: 22, minHeight: 22)
+                    .background(day.isToday ? BeepbarStyle.Tokens.accent.color : .clear, in: Capsule())
+            }.frame(maxWidth: .infinity).frame(height: prev ? 18 : 22)
+            ForEach(day.slots) { slot in
+                if let course = byID[slot.courseID] {
+                    HomeWeekSlotView(slot: slot, course: course, dense: week.isDense, small: prev, actions: actions)
+                        .frame(minHeight: prev ? 64 : 68, maxHeight: prev ? 64 : 128)
+                }
+            }
+            if !prev { Spacer(minLength: 0) }
+        }
+        .padding(.horizontal, prev ? 4 : 5).padding(.vertical, prev ? 4 : 6)
+        .frame(maxWidth: .infinity, maxHeight: prev ? nil : .infinity, alignment: .top)
+        .background { if day.isToday { shape.fill(BeepbarStyle.Tokens.selection.color).overlay { shape.strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5) } } }
+    }
+}
+
+/// `.hwb`: a lesson of the grid. Tinted for done/part/todo, dashed and bare for what has not
+/// happened (`wait`, `next`, `past`), ringed in the accent for today in class; the check is the
+/// course's lesson tick, «Nuova» sits at the bottom left.
 private struct HomeWeekSlotView: View {
     let slot: HomeWeekSlot
     let course: HomeLayoutCourse
     let dense: Bool
+    let small: Bool
     let actions: HomeLayoutActions
     @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
+    @State private var pressed = false
 
     var body: some View {
         let h = hue(course)
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        let dashed = slot.kind == .wait || slot.kind == .today || slot.kind == .next
-        let faded = slot.kind == .done || slot.kind == .past
-        Button {
-            if let lesson = slot.lesson { actions.play(lesson) } else { actions.open(.course(course.id)) }
-        } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 3) {
-                    Text(course.link.abbreviation).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .bold)).foregroundStyle(h.badgeInk(for: scheme).color)
-                    if slot.isNew { Circle().fill(BeepbarStyle.Tokens.new.color).frame(width: 5, height: 5) }
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let bare = slot.kind == .wait || slot.kind == .next || slot.kind == .past
+        let tint = h.badgeFill(for: scheme).color
+        let tile = small ? 22.0 : 26.0
+        ZStack(alignment: .topLeading) {
+            Button {
+                if let lesson = slot.lesson { actions.play(lesson) } else { actions.open(.course(course.id)) }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    RoundedRectangle(cornerRadius: small ? 7 : 8, style: .continuous).fill(h.solid(for: scheme).color).frame(width: tile, height: tile)
+                        .overlay { RoundedRectangle(cornerRadius: small ? 7 : 8, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5) }
+                        .opacity(bare ? 0.7 : 1).padding(.bottom, small ? 2 : 3)
+                    Text(course.link.abbreviation).font(.system(size: small ? 11.5 : 12, weight: .semibold)).lineLimit(1)
+                    if !slot.line.isEmpty, !small, !(slot.isNew && slot.lesson != nil && dense) {
+                        Text(slot.line).font(.system(size: 10.5)).monospacedDigit().lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(slot.kind == .today ? BeepbarStyle.Tokens.label.color : BeepbarStyle.Tokens.secondary.color)
+                            .fontWeight(slot.kind == .today ? .semibold : .regular)
+                    }
                     Spacer(minLength: 0)
-                    if slot.kind == .done { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(BeepbarStyle.Tokens.okInk.color) }
-                }
-                if !slot.line.isEmpty {
-                    Text(slot.line).font(BeepbarStyle.font(BeepbarStyle.TypeSize.micro)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
-                }
-                if slot.kind == .part, let f = slot.lesson?.fraction {
-                    GeometryReader { p in Capsule().fill(h.solid(for: scheme).color).frame(width: p.size.width * f) }.frame(height: 2)
+                }.padding(small ? EdgeInsets(top: 7, leading: 7, bottom: 6, trailing: 7) : dense ? EdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 8) : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).contentShape(shape)
+                    .opacity(slot.kind == .done ? 0.5 : 1)
+            }.buttonStyle(.plain)
+            if let lesson = slot.lesson, lesson.known {
+                HStack { Spacer(); VStack { checkbox(lesson); Spacer() } }.padding(.top, 3).padding(.trailing, 2)
+            }
+            if slot.isNew, slot.kind != .done {
+                if small {
+                    Circle().fill(BeepbarStyle.Tokens.new.color).frame(width: 7, height: 7).offset(x: 34, y: 10)
+                } else {
+                    Text(tr("Nuova", "New")).font(.system(size: 10, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 6).frame(height: dense ? 15 : 16)
+                        .background(BeepbarStyle.Tokens.new.color, in: Capsule())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(dense ? 7 : 8).allowsHitTesting(false)
                 }
             }
-            .padding(.horizontal, dense ? 5 : 7).padding(.vertical, dense ? 3 : 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(h.badgeFill(for: scheme).color.opacity(slot.kind == .next || slot.kind == .past ? 0.4 : 1)))
-            .overlay { if dashed { shape.strokeBorder(h.solid(for: scheme).color.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [3, 2])) } }
-            .opacity(faded ? 0.6 : 1)
-            .scaleEffect(hovering ? 1.02 : 1)
+            if slot.kind == .part, !small, let f = slot.lesson?.fraction {
+                Capsule().fill(BeepbarStyle.Tokens.fill2.color).frame(height: 3).overlay(alignment: .leading) {
+                    GeometryReader { p in Capsule().fill(h.solid(for: scheme).color).frame(width: p.size.width * f) }
+                }.frame(maxHeight: .infinity, alignment: .bottom).padding(.horizontal, 8).padding(.bottom, 8).allowsHitTesting(false)
+            }
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .background {
+            if !bare {
+                shape.fill(BeepbarStyle.Tokens.surface2.color)
+                    .overlay { shape.fill(LinearGradient(colors: [tint.opacity(0.5), tint.opacity(0.15)], startPoint: .topLeading, endPoint: .bottomTrailing)) }
+                    .overlay { shape.strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5) }
+            }
+        }
+        .overlay {
+            if bare { shape.strokeBorder(BeepbarStyle.Tokens.secondary.color.opacity(slot.kind == .wait ? 0.38 : 0.26), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+            if slot.kind == .today { shape.strokeBorder(BeepbarStyle.Tokens.accent.color, lineWidth: 1.5) }
+        }
+        .clipShape(shape)
+        .scaleEffect(pressed ? 0.96 : 1)
+        .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
         .accessibilityLabel("\(course.link.name) \(slot.line)")
+    }
+
+    private func checkbox(_ lesson: HomeLesson) -> some View {
+        DoneCheckbox(isDone: lesson.isDone, label: lesson.isDone ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done")) {
+            if !lesson.isDone { actions.marks.mark(lesson) }
+        }.scaleEffect(0.9)
     }
 }
 

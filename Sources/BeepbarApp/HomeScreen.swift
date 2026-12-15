@@ -455,7 +455,9 @@ private struct HomeContent: View {
         pane {
             // The mockup titles each disposition itself: «Questa settimana», «Arretrato», «Semestre».
             // No refresh button: the mockup's `.ph` of these panes holds only the title and note.
-            ComponentPaneHeader(title: layout.paneTitle, note: layout.paneNote(model)) { EmptyView() }
+            ComponentPaneHeader(title: layout.paneTitle, note: layout == .settimana
+                                    ? HomeLayoutMath.weekRange(monday: HomeLayoutMath.monday(of: layoutContext.now, layoutContext.calendar), calendar: layoutContext.calendar)
+                                    : layout.paneNote(model)) { EmptyView() }
             HomeLayoutBody(layout: layout, courses: layoutCourses(model, source.courses()), context: layoutContext,
                            actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, open: { open($0.route) }))
                 .id(layout)

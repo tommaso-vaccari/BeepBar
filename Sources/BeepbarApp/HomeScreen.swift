@@ -34,6 +34,10 @@ import QuickLook
 /// - a state that needs the user (signed out, a data-saver pause, an interrupted folder move)
 ///   shows as a quiet row above the cards with its existing action.
 struct HomeScreen: View {
+    /// «Da guardare» exists only with recordings (`RecordingsController.isEnabled`, which is also
+    /// false for a university without them); without it the files pane takes the column (#403).
+    nonisolated static func showsLessonsPane(recordingsEnabled: Bool) -> Bool { recordingsEnabled }
+
     @ObservedObject var authentication: WeBeepAuthenticationController
     let open: (ShellRoute) -> Void
     /// Opens the «Da link Webex» sheet (⌘N); `nil` where the shell offers none.
@@ -256,7 +260,9 @@ private struct HomeContent: View {
                 let rows = ComponentMetrics.homeRows
                 let top = (proxy.size.height - gap) * rows.top / (rows.top + rows.bottom)
                 VStack(spacing: gap) {
-                    lessonsPane(model).frame(height: top)
+                    // Recordings off (switch off, or a university without them): no «Da guardare»
+                    // pane and no message about it; the files pane takes the whole column (#403).
+                    if HomeScreen.showsLessonsPane(recordingsEnabled: recordings.isEnabled) { lessonsPane(model).frame(height: top) }
                     filesPane(model).frame(maxHeight: .infinity)
                 }
             }
@@ -431,9 +437,7 @@ private struct HomeContent: View {
             ScrollView {
                 VStack(spacing: 0) {
                     if model.lessonRows.isEmpty {
-                        emptyNote(model.isSearching ? tr("Nessun risultato.", "No results.") : recordings.isEnabled
-                                  ? tr("Nessuna lezione da guardare.", "Nothing left to watch.")
-                                  : tr("Le registrazioni sono disattivate nelle Impostazioni.", "Recordings are off in Settings."))
+                        emptyNote(model.isSearching ? tr("Nessun risultato.", "No results.") : tr("Nessuna lezione da guardare.", "Nothing left to watch."))
                     }
                     // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
                     ForEach(Array(lessonPresentation.entries.enumerated()), id: \.element.id) { index, entry in

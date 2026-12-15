@@ -63,6 +63,8 @@
 		C3380000000000000000B0A1 /* HomeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000A1 /* HomeModel.swift */; };
 		C3380000000000000000B0D2 /* HomeLayoutViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000D2 /* HomeLayoutViews.swift */; };
 		C3380000000000000000B0D1 /* HomeLayouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000D1 /* HomeLayouts.swift */; };
+		C3380000000000000000B0E2 /* TourOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000E2 /* TourOverlay.swift */; };
+		C3380000000000000000B0E1 /* TourSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000E1 /* TourSteps.swift */; };
 		C3380000000000000000B0A2 /* HomeSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C338000000000000000000A2 /* HomeSample.swift */; };
 		C345000000000000000000B1 /* SettingsTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = C345000000000000000000F1 /* SettingsTabs.swift */; };
 		C337000000000000000005B1 /* HomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000005F1 /* HomeScreen.swift */; };
@@ -182,6 +184,8 @@
 		C338000000000000000000A1 /* HomeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeModel.swift; sourceTree = "<group>"; };
 		C338000000000000000000D2 /* HomeLayoutViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLayoutViews.swift; sourceTree = "<group>"; };
 		C338000000000000000000D1 /* HomeLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLayouts.swift; sourceTree = "<group>"; };
+		C338000000000000000000E2 /* TourOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TourOverlay.swift; sourceTree = "<group>"; };
+		C338000000000000000000E1 /* TourSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TourSteps.swift; sourceTree = "<group>"; };
 		C338000000000000000000A2 /* HomeSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSample.swift; sourceTree = "<group>"; };
 		C345000000000000000000F1 /* SettingsTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTabs.swift; sourceTree = "<group>"; };
 		C337000000000000000005F1 /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeScreen.swift; sourceTree = "<group>"; };
@@ -350,6 +354,8 @@
 				C338000000000000000000A1 /* HomeModel.swift */,
 				C338000000000000000000D2 /* HomeLayoutViews.swift */,
 				C338000000000000000000D1 /* HomeLayouts.swift */,
+				C338000000000000000000E2 /* TourOverlay.swift */,
+				C338000000000000000000E1 /* TourSteps.swift */,
 				C338000000000000000000A2 /* HomeSample.swift */,
 				C345000000000000000000F1 /* SettingsTabs.swift */,
 				C337000000000000000005F1 /* HomeScreen.swift */,
@@ -549,6 +555,8 @@
 				C3380000000000000000B0A1 /* HomeModel.swift in Sources */,
 				C3380000000000000000B0D2 /* HomeLayoutViews.swift in Sources */,
 				C3380000000000000000B0D1 /* HomeLayouts.swift in Sources */,
+				C3380000000000000000B0E2 /* TourOverlay.swift in Sources */,
+				C3380000000000000000B0E1 /* TourSteps.swift in Sources */,
 				C3380000000000000000B0A2 /* HomeSample.swift in Sources */,
 				C345000000000000000000B1 /* SettingsTabs.swift in Sources */,
 				C337000000000000000005B1 /* HomeScreen.swift in Sources */,

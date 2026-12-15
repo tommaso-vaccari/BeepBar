@@ -117,7 +117,7 @@ enum ShellCommand: Hashable, Sendable {
     // Finestra
     case showPanel, showMainWindow, showSettings
     // Aiuto
-    case shortcuts, whatBeepBarCanDo, releaseNotes, privacyNotice, reportProblem
+    case tour, shortcuts, whatBeepBarCanDo, releaseNotes, privacyNotice, reportProblem
     // Navigation (toolbar and keys; no menu item in the mockup)
     case back
 
@@ -197,7 +197,7 @@ enum ShellCommand: Hashable, Sendable {
         .homeLayout(.colonna), .homeLayout(.settimana), .homeLayout(.mosaico), .homeLayout(.semestre),
         .playPause, .back10, .forward10, .faster, .slower, .audioOff, .audioLeveled, .audioIsolated,
         .markDone, .addToWatchlist, .nextLesson, .fullScreen, .zoomIn, .zoomOut, .openOnWebex, .copyLessonLink,
-        .showPanel, .showMainWindow, .showSettings, .shortcuts, .whatBeepBarCanDo, .releaseNotes, .privacyNotice, .reportProblem, .back,
+        .showPanel, .showMainWindow, .showSettings, .tour, .shortcuts, .whatBeepBarCanDo, .releaseNotes, .privacyNotice, .reportProblem, .back,
     ]
 }
 
@@ -419,7 +419,7 @@ enum MenuCommandPolicy {
         case .undo: return context.hasWindow
         case .selectAllToWatch: return context.hasWindow && onCourse && context.showsRecordings
         case .deselect: return context.hasWindow && (context.lessonsSelected > 0 || context.fileSelected)
-        case .search, .home, .news, .shortcuts, .toggleSidebar: return navigable
+        case .search, .home, .news, .tour, .shortcuts, .toggleSidebar: return navigable
         case .toggleNextLessons:
             if case .lecture? = context.page { return navigable && context.hasWindow }
             return false
@@ -573,7 +573,8 @@ enum ShellMenuCatalog {
                     item(.showMainWindow, "BeepBar", checked: context.hasWindow),
                     item(.showSettings, tr("Impostazioni", "Settings"))]
         case .help:
-            return [item(.shortcuts, tr("Scorciatoie da tastiera", "Keyboard Shortcuts")), item(.whatBeepBarCanDo, tr("Cosa può fare BeepBar", "What BeepBar Can Do")), sep(),
+            return [item(.tour, tr("Tour di BeepBar", "BeepBar Tour")),
+                    item(.shortcuts, tr("Scorciatoie da tastiera", "Keyboard Shortcuts")), item(.whatBeepBarCanDo, tr("Cosa può fare BeepBar", "What BeepBar Can Do")), sep(),
                     item(.releaseNotes, tr("Novità di questa versione", "What's New in This Version")),
                     item(.privacyNotice, tr("Informativa sulla privacy", "Privacy Notice")),
                     item(.reportProblem, tr("Segnala un problema…", "Report a Problem…"))]
@@ -732,6 +733,9 @@ enum ShellMenuCatalog {
                 window.router.lessonCommand = Self.lessonCommand(command)
             }
         case .showMainWindow: window.show(authentication)
+        case .tour:
+            window.show(authentication)
+            TourController.shared.start()
         case .shortcuts:
             window.show(authentication)
             window.router.showsShortcuts = true

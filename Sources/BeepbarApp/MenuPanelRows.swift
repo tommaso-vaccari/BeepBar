@@ -78,7 +78,7 @@ struct PanelHeroView: View {
                 }
                 if let fraction = resume.fraction {
                     Capsule().fill(BeepbarStyle.Tokens.fill2.color).frame(height: 5)
-                        .overlay(alignment: .leading) { GeometryReader { Capsule().fill(hue.light.color).frame(width: $0.size.width * min(1, max(0, fraction))).panelBarGrow(delay: 0.37) } }
+                        .overlay(alignment: .leading) { GeometryReader { Capsule().fill(hue.light.color).frame(width: $0.size.width * min(1, max(0, fraction))).panelBarGrow(delay: 0.31) } }
                         .clipShape(Capsule())
                         .accessibilityElement().accessibilityLabel(tr("Avanzamento della lezione", "Lesson progress")).accessibilityValue("\(Int(fraction * 100))%")
                 }
@@ -249,10 +249,9 @@ struct PanelCourseRow: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if open {
+            PanelAccordion(open: open) {
                 PanelExpandedContent(card: card, undoShown: undoShown, dispatch: dispatch)
                     .padding(.horizontal, 8).padding(.bottom, 10)
-                    .transition(.opacity.combined(with: .offset(y: -4)))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -281,11 +280,12 @@ struct PanelCourseRow: View {
                     PanelRowViz(progress: progress, hueIndex: card.hueIndex, label: card.progressLabel)
                         // `.prow:hover .pmv:has(.phist,.pie){opacity:0}` while the quick play is offered.
                         .opacity(hovering && card.quickPlay != nil && !open ? 0 : 1)
+                        .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.15), value: hovering)
                 }
                 PanelSVGGlyph.chevron(size: 12).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
                     .rotationEffect(.degrees(open ? 90 : 0)).offset(x: hovering && !open && !reduceMotion ? 2 : 0)
                     .motionAnimation(BeepbarStyle.Motion.selection, value: open)
-                    .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+                    .motionAnimation(BeepbarStyle.Motion.ease(0.25), value: hovering)
             }
             .padding(.leading, 8).padding(.trailing, 10).frame(height: 44)
             .background(hovering && !open ? BeepbarStyle.Tokens.fill.color : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -296,13 +296,19 @@ struct PanelCourseRow: View {
                                  : tr("Mostra le azioni di \(card.abbreviation) · \(card.meta)", "Show \(card.abbreviation) actions · \(card.meta)"))
         .accessibilityAddTraits(open ? .isSelected : [])
         .overlay(alignment: .trailing) {
-            if let quick = card.quickPlay, hovering, !open {
+            if let quick = card.quickPlay {
                 Button { dispatch(quick.action) } label: {
                     PanelSVGGlyph.play(size: 10).offset(x: 0.5).foregroundStyle(.white).frame(width: 26, height: 26)
                         .background(CoursePalette.hues[card.hueIndex].light.color, in: Circle())
                 }.buttonStyle(ComponentPressStyle(scale: 0.92)).componentFocus(13)
-                    .help(quick.label).accessibilityLabel(quick.label).padding(.trailing, 32)
-                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                    .help(quick.label).accessibilityLabel(quick.label)
+                    .opacity(hovering && !open ? 1 : 0)
+                    .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.15), value: hovering && !open)
+                    .scaleEffect(reduceMotion || (hovering && !open) ? 1 : 0.7)
+                    .motionAnimation(BeepbarStyle.Motion.spring(0.3), value: hovering && !open)
+                    .allowsHitTesting(hovering && !open)
+                    .accessibilityHidden(!hovering || open)
+                    .padding(.trailing, 32)
             }
         }
         .onHover { hovering = $0 }
@@ -476,11 +482,60 @@ struct PanelCoursesView: View {
                     }
                     if pair.count == 1 { Color.clear.frame(maxWidth: .infinity) }
                 }.fixedSize(horizontal: false, vertical: true)
-                if let open = pair.first(where: { $0.id == openID }) {
-                    PanelTileDetail(card: open, undoShown: anyUndo, dispatch: dispatch).transition(.opacity.combined(with: .offset(y: -4)))
-                }
+                PanelGridAccordion(cards: pair, openID: openID, undoShown: anyUndo, dispatch: dispatch)
             }
         }
         .motionAnimation(BeepbarStyle.Motion.selection, value: openID)
+    }
+}
+
+/// CSS `.pex`: height uses the 350 ms selection curve, while `.pexc` fades in 200 ms
+/// and slides from -4 pt after 50 ms. Keep the content mounted until the collapse ends.
+private struct PanelAccordion<Content: View>: View {
+    let open: Bool
+    @ViewBuilder var content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        PanelAccordionLayout(progress: open ? 1 : 0) {
+            content()
+                .opacity(open ? 1 : 0)
+                .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.2, delay: open ? 0.05 : 0), value: open)
+                .offset(y: open || reduceMotion ? 0 : -4)
+                .motionAnimation(BeepbarStyle.Motion.Curve.slide.animation(0.35, delay: open ? 0.05 : 0), value: open)
+        }
+        .motionAnimation(BeepbarStyle.Motion.selection, value: open)
+        .clipped().allowsHitTesting(open).accessibilityHidden(!open)
+    }
+}
+
+private struct PanelAccordionLayout: Layout {
+    var progress: Double
+    var animatableData: Double { get { progress } set { progress = newValue } }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: size.width, height: max(0, size.height * progress))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+private struct PanelGridAccordion: View {
+    let cards: [MenuPanelCard]
+    let openID: Int64?
+    let undoShown: Bool
+    let dispatch: @Sendable (MenuPanelAction) -> Void
+    @State private var lastID: Int64?
+    var body: some View {
+        let selected = cards.first { $0.id == openID }
+        let remembered = cards.first { $0.id == lastID } ?? cards.first
+        if let card = selected ?? remembered {
+            PanelAccordion(open: selected != nil) {
+                PanelTileDetail(card: card, undoShown: undoShown, dispatch: dispatch)
+            }
+            // Cancel the stack gap for a closed (zero-height) slot.
+            .padding(.top, selected == nil ? -8 : 0)
+            .onChange(of: selected?.id, initial: true) { _, id in if let id { lastID = id } }
+        }
     }
 }

@@ -146,5 +146,40 @@
     "duration": 700,
     "selector": ".side",
     "padding": 5
+  },
+  "home-mosaic-hover": {
+    "board": "AppHomeMosaico",
+    "trigger": "f.class('.hmt','fid-hover')",
+    "duration": 800
+  },
+  "home-mosaic-press": {
+    "board": "AppHomeMosaico",
+    "trigger": "f.class('.hmo','fid-active')",
+    "duration": 200
+  },
+  "home-week-press": {
+    "board": "AppHomeSettimana",
+    "trigger": "f.class('.hwa','fid-active')",
+    "duration": 200
+  },
+  "home-go-hover": {
+    "board": "AppHomeSettimana",
+    "trigger": "f.class('.hgo','fid-hover')",
+    "duration": 500
+  },
+  "home-week-entrance": {
+    "board": "AppHomeSettimana",
+    "trigger": "f.action('goWl'); f.action('goHome')",
+    "duration": 800
+  },
+  "home-mosaic-entrance": {
+    "board": "AppHomeMosaico",
+    "trigger": "f.action('goWl'); f.action('goHome')",
+    "duration": 800
+  },
+  "home-semester-entrance": {
+    "board": "AppHomeSemestre",
+    "trigger": "f.action('goWl'); f.action('goHome')",
+    "duration": 800
   }
 }

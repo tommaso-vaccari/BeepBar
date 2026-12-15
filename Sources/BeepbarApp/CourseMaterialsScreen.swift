@@ -263,7 +263,8 @@ struct CourseMaterialsContent: View {
                         }
                         if showsExcluded {
                             ComponentGroupHeader(title: tr("Esclusi", "Excluded"), note: tr("non vengono più scaricati", "no longer downloaded"))
-                            ForEach(model.excluded) { file in
+                                .modifier(EntranceModifier(duration: 0.28, pageOnly: false))
+                            ForEach(Array(model.excluded.enumerated()), id: \.element.id) { index, file in
                                 ComponentRow(title: file.name, subtitle: excludedSubtitle(file)) {
                                     ComponentFileIcon(fileExtension: file.fileExtension)
                                 } trailing: {
@@ -271,6 +272,7 @@ struct CourseMaterialsContent: View {
                                     ComponentButton(title: CourseMaterialsAction.include.title) { perform(.include, file) }
                                         .disabled(!canPerform(.include, file) || source.busy)
                                 }.dropdownContextMenu { exampleMenu(file) }
+                                    .modifier(EntranceModifier(delay: 0.04 + Double(index) * 0.04, duration: 0.28, pageOnly: false))
                             }
                             if model.excluded.isEmpty { ComponentTableFooter(text: tr("Nessun file escluso.", "No excluded files.")) }
                         }
@@ -445,6 +447,9 @@ struct CourseMaterialsContent: View {
             .accessibilityAddTraits(actions.selection == file.id ? .isSelected : [])
             .accessibilityAction(named: CourseMaterialsAction.preview.title) { perform(.preview, file) }
             .anchorPreference(key: ComponentMaterialsOverlayKey.self, value: .bounds) { anchor in
+                if source.isPreviewFixture, samplePreview?.id == file.id {
+                    return [.init(kind: .quickLookOrigin, anchor: anchor, content: { _ in AnyView(EmptyView()) })]
+                }
                 guard source.isPreviewFixture, contextExampleID == file.id, !contextDismissed else { return [] }
                 return [.init(kind: .context, anchor: anchor, menuHeight: ComponentMaterialsOverlayHost.menuHeight(items: exampleMenu(file)),
                               menuRowOffset: ComponentMaterialsOverlayHost.menuRowOffset(items: exampleMenu(file), id: CourseMaterialsAction.rename.rawValue), content: { _ in

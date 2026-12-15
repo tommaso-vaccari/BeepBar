@@ -301,7 +301,7 @@ private struct SlideFigure: View {
 /// Preferences carry presentation only, never URLs or file operations. SwiftUI transports this
 /// value through layout; the view builder is invoked solely by the main-actor overlay host.
 struct ComponentMaterialsOverlay {
-    enum Kind { case quickLook, context, trash }
+    enum Kind { case quickLook, quickLookOrigin, context, trash }
     let kind: Kind
     var anchor: Anchor<CGRect>? = nil
     var menuHeight: CGFloat = 0
@@ -322,6 +322,9 @@ nonisolated enum ComponentMaterialsOverlayKey: PreferenceKey {
 struct ComponentMaterialsOverlayHost: ViewModifier {
     enum Scope { case page, window, standalone }
     var scope: Scope = .standalone
+    // Preserve the launch point through the retained exit, including if its row disappears.
+    @State private var originMemory = QuickLookOriginMemory()
+    private final class QuickLookOriginMemory { var value = UnitPoint(x: 0.5, y: 0.3) }
 
     func body(content: Content) -> some View {
         content.overlayPreferenceValue(ComponentMaterialsOverlayKey.self) { overlays in
@@ -332,7 +335,7 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
                 ForEach(presented.indices, id: \.self) { index in
                     let overlay = presented[index]
                     switch overlay.kind {
-                    case .quickLook:
+                    case .quickLook, .quickLookOrigin:
                         EmptyView()
                     case .context:
                         if let anchor = overlay.anchor {
@@ -350,7 +353,9 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
                 let quickLook = presented.first { $0.kind == .quickLook }
                 HeldPresence(isPresented: quickLook != nil, exitDuration: 0.16) {
                     if let quickLook { quickLook.content(proxy.size).frame(maxWidth: .infinity, maxHeight: .infinity).offset(Self.quickLookShift(in: proxy)) }
-                } held: { view, shown in view.modifier(QuickLookMotion(shown: shown)) }
+                } held: { view, shown in
+                    view.modifier(QuickLookMotion(shown: shown, origin: motionOrigin(overlays: presented, proxy: proxy, shown: shown)))
+                }
                 let trash = presented.first { $0.kind == .trash }
                 if let trash {
                     trash.content(proxy.size)
@@ -361,6 +366,24 @@ struct ComponentMaterialsOverlayHost: ViewModifier {
                 }
             }
         }
+    }
+
+    private func motionOrigin(overlays: [ComponentMaterialsOverlay], proxy: GeometryProxy, shown: Bool) -> UnitPoint {
+        guard shown else { return originMemory.value }
+        let point: CGPoint
+        if let anchor = overlays.first(where: { $0.kind == .quickLookOrigin })?.anchor {
+            let row = proxy[anchor]
+            point = CGPoint(x: row.midX, y: row.midY)
+        } else {
+            let shift = Self.quickLookShift(in: proxy)
+            let height = min(ComponentMetrics.quickLook.height, proxy.size.height)
+            point = CGPoint(x: proxy.size.width / 2 + shift.width, y: proxy.size.height / 2 + shift.height - height * 0.2)
+        }
+        // The animated view spans the host; convert the panel's default 50%/30% (or the
+        // source row) into that space instead of scaling about 50%/30% of the entire page.
+        let value = UnitPoint(x: point.x / max(1, proxy.size.width), y: point.y / max(1, proxy.size.height))
+        originMemory.value = value
+        return value
     }
 
     /// `.ql { left: 300px; top: 70px }` is measured from the 1280 × 820 board's window corner, so the

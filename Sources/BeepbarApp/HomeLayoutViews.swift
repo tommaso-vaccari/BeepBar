@@ -43,6 +43,7 @@ struct HomeGoStrip: View {
     let actions: HomeLayoutActions
     let courses: [HomeLayoutCourse]
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
     @State private var pressed = false
 
@@ -58,7 +59,6 @@ struct HomeGoStrip: View {
                     eyebrow: play.eyebrow, title: play.title, why: play.why, label: nil, trailing: AnyView(disc(login: play.polimi))) {
                     if play.polimi { actions.signIn() } else { actions.play(play.lesson) }
                 }
-                .background(shape.fill(BeepbarStyle.Tokens.fill.color))
                 .background(shape.fill(LinearGradient(colors: [tint.opacity(0.55), tint.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             case .files(let count):
                 row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BeepbarStyle.Tokens.fill2.color)
@@ -71,11 +71,14 @@ struct HomeGoStrip: View {
                     eyebrow: title, title: nil, why: why, label: nil, trailing: nil, action: nil)
             }
         }
+        .background(shape.fill(hovering ? BeepbarStyle.Tokens.fill2.color : BeepbarStyle.Tokens.fill.color))
+        .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.2), value: hovering)
         .clipShape(shape)
         .hairlineRing(cornerRadius: 16)
-        .scaleEffect(pressed ? 0.98 : 1)
+        .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
         .onHover { hovering = $0 }
         .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
+        .pageEntrance()
         .padding(.horizontal, 12).padding(.bottom, 12)
     }
 
@@ -86,8 +89,8 @@ struct HomeGoStrip: View {
         }.frame(width: 36, height: 36)
             .background(login ? BeepbarStyle.Tokens.warn.color : BeepbarStyle.Tokens.accent.color, in: Circle())
             .shadow(color: Color(red: 10 / 255, green: 25 / 255, blue: 80 / 255).opacity(0.45), radius: 5, y: 3)
-            .scaleEffect(hovering ? 1.08 : 1)
-            .motionAnimation(BeepbarStyle.Motion.springSoft, value: hovering)
+            .scaleEffect(hovering && !reduceMotion ? 1.08 : 1)
+            .motionAnimation(BeepbarStyle.Motion.springSoft(0.3), value: hovering)
     }
 
     /// `.hgm`: min 62 pt, gap 11, padding 9 10 9 9.
@@ -104,8 +107,7 @@ struct HomeGoStrip: View {
             if let trailing { trailing }
         }.padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 10)).frame(minHeight: 62).contentShape(Rectangle())
         if let action {
-            Button(action: action) { content }.buttonStyle(.plain)
-                .onLongPressGesture(minimumDuration: 100, maximumDistance: .infinity, pressing: { pressed = $0 }, perform: {})
+            Button(action: action) { content }.buttonStyle(HomeLayoutPressTracking(pressed: $pressed))
         } else { content }
     }
 }
@@ -136,7 +138,7 @@ private struct HomeWeekView: View {
 
     private func weeks(_ byID: [Int64: HomeLayoutCourse], flexible: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(plan.weeks.enumerated()), id: \.element.id) { index, week in
+            ForEach(plan.weeks) { week in
                 VStack(alignment: .leading, spacing: 6) {
                     if !week.isCurrent {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -149,7 +151,7 @@ private struct HomeWeekView: View {
                     }
                     .frame(maxHeight: week.isCurrent && flexible ? .infinity : nil)
                 }.frame(maxHeight: week.isCurrent && flexible ? .infinity : nil, alignment: .top)
-                    .modifier(EntranceModifier(delay: 0.11 + Double(index) * 0.035))
+
             }
             if !plan.older.segments.isEmpty { older(byID) }
         }.padding(EdgeInsets(top: 2, leading: 12, bottom: 12, trailing: 12))
@@ -175,7 +177,7 @@ private struct HomeWeekView: View {
                         if let course = byID[segment.courseID] {
                             Button { actions.open(.course(course.id)) } label: {
                                 RoundedRectangle(cornerRadius: 4, style: .continuous).fill(hue(course).solid(for: scheme).color)
-                            }.buttonStyle(.plain).frame(width: max(6, usable * max(segment.hours, 0.3) / total))
+                            }.buttonStyle(HomeLayoutBrightnessStyle()).frame(width: max(6, usable * max(segment.hours, 0.3) / total))
                         }
                     }
                 }
@@ -231,6 +233,7 @@ private struct HomeWeekSlotView: View {
     let actions: HomeLayoutActions
     @Environment(\.colorScheme) private var scheme
     @State private var pressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let h = hue(course)
@@ -256,7 +259,8 @@ private struct HomeWeekSlotView: View {
                 }.padding(small ? EdgeInsets(top: 7, leading: 7, bottom: 6, trailing: 7) : dense ? EdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 8) : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).contentShape(shape)
                     .opacity(slot.kind == .done ? 0.5 : 1)
-            }.buttonStyle(.plain)
+                    .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.2), value: slot.kind)
+            }.buttonStyle(HomeLayoutPressTracking(pressed: $pressed))
             if let lesson = slot.lesson, lesson.known {
                 HStack { Spacer(); VStack { checkbox(lesson); Spacer() } }.padding(.top, 3).padding(.trailing, 2)
             }
@@ -287,7 +291,7 @@ private struct HomeWeekSlotView: View {
             if slot.kind == .today { shape.strokeBorder(BeepbarStyle.Tokens.accent.color, lineWidth: 1.5) }
         }
         .clipShape(shape)
-        .scaleEffect(pressed ? 0.96 : 1)
+        .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
         .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
         .accessibilityLabel("\(course.link.name) \(slot.line)")
     }
@@ -336,11 +340,11 @@ private struct HomeMosaicView: View {
                             HomeMosaicTileView(tile: tile, course: course, allCaughtUp: plan.allCaughtUp, recordingsOff: context.recordingsOff, context: context, actions: actions)
                                 .frame(width: max(0, tile.frame.w * proxy.size.width - 6), height: max(0, tile.frame.h * proxy.size.height - 6))
                                 .offset(x: tile.frame.x * proxy.size.width + 3, y: tile.frame.y * proxy.size.height + 3)
+                                .motionAnimation(BeepbarStyle.Motion.ease(0.5), value: tile.frame)
+                                .motionAnimation(BeepbarStyle.Motion.ease(0.5), value: proxy.size)
                         }
                     }
                 }
-                // `.tile { transition: … .5s ease }`: tiles glide to their new place when hours change.
-                .motionAnimation(BeepbarStyle.Motion.ease(0.5), value: plan.tiles.map(\.frame))
             }.padding(.horizontal, 9)
             VStack(alignment: .leading, spacing: 9) {
                 if !plan.caughtUp.isEmpty {
@@ -348,13 +352,14 @@ private struct HomeMosaicView: View {
                         Text(tr("In pari", "Caught up")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.trailing, 2)
                         ForEach(plan.caughtUp, id: \.self) { id in
                             if let course = byID[id] {
+                                Button { actions.open(.course(course.id)) } label: {
                                 HStack(spacing: 6) {
                                     RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hue(course).solid(for: scheme).color).frame(width: 20, height: 20)
                                         .overlay { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5) }
                                     Text(course.link.abbreviation).font(.system(size: 12, weight: .semibold))
                                     Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(BeepbarStyle.Tokens.ok.color)
                                 }.padding(.leading, 4).padding(.trailing, 9).frame(height: 28)
-                                    .background(BeepbarStyle.Tokens.fill2.color, in: Capsule())
+                                }.buttonStyle(HomeLayoutChipStyle(mosaic: true))
                             }
                         }
                         Spacer(minLength: 0)
@@ -380,8 +385,8 @@ private struct HomeMosaicTileView: View {
     let context: HomeLayoutContext
     let actions: HomeLayoutActions
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
-    @State private var pressed = false
 
     private var xl: Bool { tile.size == .xl }
     private var md: Bool { tile.size == .md }
@@ -394,21 +399,21 @@ private struct HomeMosaicTileView: View {
         // The covers do not change in dark: the mockup draws the same artwork under the same scrim.
         let base = h.solid(for: .light)
         ZStack {
-            shape.fill(LinearGradient(colors: [base.color, base.shaded(0.1).color], startPoint: .top, endPoint: .bottom))
-                .scaleEffect(hovering ? 1.05 : 1)
-            // `.hmo::after`: 34 % dark at the top, clear by 36 %, 78 % at the bottom.
-            shape.fill(LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.36), .init(color: .black.opacity(0.78), location: 1)], startPoint: .top, endPoint: .bottom))
-            shape.strokeBorder(.black.opacity(0.14), lineWidth: 0.5)
+            Button { actions.open(.course(course.id)) } label: {
+                ZStack {
+                    shape.fill(LinearGradient(colors: [base.color, base.shaded(0.1).color], startPoint: .top, endPoint: .bottom))
+                        .scaleEffect(hovering && !reduceMotion ? 1.05 : 1)
+                        .motionAnimation(BeepbarStyle.Motion.ease(0.6), value: hovering)
+                    // `.hmo::after` stays still while the cover zooms underneath it.
+                    shape.fill(LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.36), .init(color: .black.opacity(0.78), location: 1)], startPoint: .top, endPoint: .bottom))
+                    shape.strokeBorder(.black.opacity(0.14), lineWidth: 0.5)
+                }.clipShape(shape)
+            }.buttonStyle(HomeLayoutScaleStyle(amount: 0.97))
             content
         }
         .clipShape(shape)
         .contentShape(shape)
-        .scaleEffect(pressed ? 0.97 : 1)
-        .onTapGesture { actions.open(.course(course.id)) }
-        .onLongPressGesture(minimumDuration: 100, maximumDistance: .infinity, pressing: { pressed = $0 }, perform: {})
         .onHover { hovering = $0 }
-        .motionAnimation(hovering ? Animation.easeOut(duration: 0.6) : Animation.easeOut(duration: 0.6), value: hovering)
-        .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
     }
 
     private var pad: CGFloat { compact ? 9 : 11 }
@@ -426,8 +431,14 @@ private struct HomeMosaicTileView: View {
                     if allCaughtUp {
                         Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(red: 0.435, green: 0.89, blue: 0.69))
                             .frame(width: 26, height: 26).background(Color(red: 14 / 255, green: 18 / 255, blue: 34 / 255).opacity(0.5), in: Circle())
-                    } else if hovering, !sm, let target = course.card.markTarget, target.canEdit, course.card.toWatch > 0 {
-                        ComponentMarkButton { actions.marks.mark(target) }.transition(.opacity)
+                    } else if !sm, let target = course.card.markTarget, target.canEdit, course.card.toWatch > 0 {
+                        ComponentMarkButton { actions.marks.mark(target) }
+                            .opacity(hovering ? 1 : 0)
+                            .motionAnimation(BeepbarStyle.Motion.ease(0.2), value: hovering)
+                            .offset(y: hovering || reduceMotion ? 0 : -3)
+                            .motionAnimation(BeepbarStyle.Motion.springSoft(0.3), value: hovering)
+                            .allowsHitTesting(hovering)
+                            .accessibilityHidden(!hovering)
                     }
                 }.frame(minHeight: 26)
                 Spacer(minLength: 0)
@@ -458,15 +469,15 @@ private struct HomeMosaicTileView: View {
                             }
                         }
                     }
-                }.shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                }.shadow(color: .black.opacity(0.4), radius: 4, y: 1).allowsHitTesting(false)
             }
             .padding(pad)
             if !sm, course.card.newLessons > 0 {
                 Text(tr("\(course.card.newLessons) nuova", "\(course.card.newLessons) new")).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 9).frame(height: 20).background(BeepbarStyle.Tokens.new.color, in: Capsule()).padding(pad)
+                    .padding(.horizontal, 9).frame(height: 20).background(BeepbarStyle.Tokens.new.color, in: Capsule()).padding(pad).allowsHitTesting(false)
             } else if sm, course.card.newLessons > 0 {
                 Text(tr("\(course.card.newLessons) nuova", "\(course.card.newLessons) new")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 7).frame(height: 18).background(BeepbarStyle.Tokens.new.color, in: Capsule()).padding(9)
+                    .padding(.horizontal, 7).frame(height: 18).background(BeepbarStyle.Tokens.new.color, in: Capsule()).padding(9).allowsHitTesting(false)
             }
             if let next = course.card.next, course.isLive {
                 Button {
@@ -476,7 +487,7 @@ private struct HomeMosaicTileView: View {
                         .offset(x: 1.5)
                         .frame(width: playSize, height: playSize).background(Color.white.opacity(0.94), in: Circle())
                         .shadow(color: .black.opacity(0.45), radius: 7, y: 4)
-                }.buttonStyle(.plain).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, pad).padding(.bottom, pad + playBottom)
+                }.buttonStyle(HomeLayoutScaleStyle(amount: 0.94, hover: 1.1)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, pad).padding(.bottom, pad + playBottom)
                     .accessibilityLabel(tr("Riprendi \(next.title)", "Resume \(next.title)"))
             }
         }.foregroundStyle(.white)
@@ -533,7 +544,7 @@ private struct HomeSemesterView: View {
                         .frame(width: 30, alignment: .leading).position(x: 15, y: y)
                 }
                 HStack(alignment: .bottom, spacing: 3) {
-                    ForEach(Array(plan.columns.enumerated()), id: \.element.id) { index, column in
+                    ForEach(plan.columns) { column in
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
                             ForEach(column.segments.reversed()) { segment in
@@ -545,7 +556,7 @@ private struct HomeSemesterView: View {
                             }
                         }.frame(maxWidth: .infinity)
                             .background(column.isCurrent ? BeepbarStyle.Tokens.selection.color : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .modifier(EntranceModifier(delay: 0.11 + Double(min(index, 8)) * 0.02, duration: 0.34))
+
                     }
                 }.frame(width: plotWidth, height: height).offset(x: 30)
             }
@@ -578,6 +589,7 @@ private struct HomeSemesterView: View {
 private struct HomeSemesterSegmentView: View {
     let segment: HomeSemesterSegment
     let color: Color
+    @State private var hovering = false
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         Group {
@@ -589,7 +601,10 @@ private struct HomeSemesterSegmentView: View {
             case .future: shape.strokeBorder(color.opacity(0.36), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
             case .none: shape.fill(BeepbarStyle.Tokens.fill2.color)
             }
-        }.overlay(alignment: .topTrailing) {
+        }
+        .modifier(HomeLayoutBrightness(hovering: hovering))
+        .onHover { hovering = $0 }
+        .overlay(alignment: .topTrailing) {
             if segment.isNew, segment.state != .done {
                 Circle().fill(BeepbarStyle.Tokens.new.color).frame(width: 7, height: 7).overlay { Circle().strokeBorder(BeepbarStyle.Tokens.surface2.color, lineWidth: 1.5).padding(-1.5) }.padding(.top, 3).padding(.trailing, 3)
             }
@@ -624,9 +639,8 @@ private struct FlowChips: View {
                             Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(BeepbarStyle.Tokens.ok.color)
                         }
                     }.padding(.leading, 5).padding(.trailing, 11).frame(height: 30)
-                        .background(BeepbarStyle.Tokens.fill.color, in: Capsule())
                         .foregroundStyle(course.isLive || recordingsOff ? BeepbarStyle.Tokens.label.color : BeepbarStyle.Tokens.secondary.color)
-                }.buttonStyle(.plain)
+                }.buttonStyle(HomeLayoutChipStyle())
             }
         }
     }
@@ -649,5 +663,60 @@ private struct HomeChipFlow: Layout {
             origins.append(CGPoint(x: x, y: y)); x += size.width + spacing; rowHeight = max(rowHeight, size.height); maxX = max(maxX, x - spacing)
         }
         return (CGSize(width: maxX, height: y + rowHeight), origins)
+    }
+}
+
+// CSS timings are scoped to each property: a hover must not retime a press or tile glide.
+private struct HomeLayoutPressTracking: ButtonStyle {
+    @Binding var pressed: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onChange(of: configuration.isPressed) { _, value in pressed = value }
+            .onDisappear { pressed = false }
+    }
+}
+
+private struct HomeLayoutScaleStyle: ButtonStyle {
+    let amount: CGFloat
+    var hover: CGFloat = 1
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(reduceMotion || !enabled ? 1 : configuration.isPressed ? amount : hovering ? hover : 1)
+            .motionAnimation(configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: configuration.isPressed)
+            .motionAnimation(BeepbarStyle.Motion.springSoft(0.3), value: hovering)
+            .onHover { hovering = $0 }
+    }
+}
+
+private struct HomeLayoutChipStyle: ButtonStyle {
+    var mosaic = false
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background((hovering ? (mosaic ? BeepbarStyle.Tokens.selectionStrong : BeepbarStyle.Tokens.fill2) : (mosaic ? BeepbarStyle.Tokens.fill2 : BeepbarStyle.Tokens.fill)).color, in: Capsule())
+            .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.15), value: hovering)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .motionAnimation(configuration.isPressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: configuration.isPressed)
+            .onHover { hovering = $0 }
+    }
+}
+
+private struct HomeLayoutBrightness: ViewModifier {
+    let hovering: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        // CSS brightness(1.12) multiplies RGB; a white screen blend would wash out course hues.
+        content.colorMultiply(hovering ? Color(.sRGB, red: 1.12, green: 1.12, blue: 1.12, opacity: 1) : .white)
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.Curve.css.animation(0.15), value: hovering)
+    }
+}
+
+private struct HomeLayoutBrightnessStyle: ButtonStyle {
+    @State private var hovering = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(HomeLayoutBrightness(hovering: hovering)).onHover { hovering = $0 }
     }
 }

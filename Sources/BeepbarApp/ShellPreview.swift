@@ -79,13 +79,37 @@ import BeepbarCore
             let action = String(parts[0])
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
-                run(action, router: router)
+                run(action, router: router, window: window)
                 fputs("shell-preview-trigger \(action) \(Date().timeIntervalSince1970)\n", stderr)
             }
         }
     }
 
-    private static func run(_ action: String, router: ShellRouter) {
+    private static func run(_ action: String, router: ShellRouter, window: NSWindow) {
+        // Window-local events only: no system cursor movement or interaction with other apps.
+        let parts = action.split(separator: "-").map(String.init)
+        if parts.count == 4, parts[0] == "pointer", let x = Double(parts[2]), let y = Double(parts[3]), let content = window.contentView {
+            let type: NSEvent.EventType
+            switch parts[1] {
+            case "move": type = .mouseMoved
+            case "down": type = .leftMouseDown
+            case "up": type = .leftMouseUp
+            default: return
+            }
+            if let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: content.bounds.height - y), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                window.sendEvent(event)
+            }
+            return
+        }
+        if parts.count == 3, parts[0] == "resize", let width = Double(parts[1]), let height = Double(parts[2]), width >= 960, height >= 640 {
+            var frame = window.frame
+            frame.origin.y += frame.height - height
+            frame.size = NSSize(width: width, height: height)
+            window.setFrame(frame, display: true)
+            return
+        }
         switch action {
         case "organize-open": router.showOrganizeForPreview(ShellPreview.organizeFlow(step: 1))
         case "organize-next", "organize-step-2": router.showOrganizeForPreview(ShellPreview.organizeFlow(step: 2))

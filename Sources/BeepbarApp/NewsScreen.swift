@@ -320,7 +320,7 @@ private struct NewsContent: View {
                             if case .remote(let record) = entry { return link.id == record.courseID }
                             return link.abbreviation == entry.path.components.first || link.name == entry.path.components.first
                         }?.hueIndex ?? 0)
-                    .modifier(ResolveCardExit(leaving: departed.contains { $0.entry.id == entry.id }))
+                    .modifier(ResolveCardExit(leaving: departed.contains { $0.entry.id == entry.id }, last: displayedPending.count == 1))
                 }
             }
             if pending.contains(where: { if case .remote = $0 { return true }; return false }) {

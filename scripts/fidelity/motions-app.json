@@ -1,5 +1,5 @@
 {
- "_doc": "Motion name (same keys as motions.json) -> how the app reproduces it. flags: harness flags (initial state); trigger: --trigger=action@seconds fired after the window is up (delay should exceed the READY cue, ~2.5 s, so the recorder is running); crop: board rect [x,y,w,h] in points the window covers (the reference motion frames are whole boards). 'missing' explains the rest.",
+ "_doc": "Motion name (same keys as motions.json) -> how the app reproduces it. flags: harness flags (initial state); trigger: --trigger=action@seconds fired after the window is up (delay should exceed the READY cue, ~2.5 s, so the recorder is running); crop: board rect [x,y,w,h] in points the window covers (the reference motion frames are whole boards). 'missing' explains the rest. Pointer triggers pointer-move-X-Y, pointer-down-X-Y and pointer-up-X-Y use content-local points from the top left. resize-W-H resizes only the harness window. New coordinate captures are unverified until orchestrator playback; missing entries are not executable.",
  "sheet-organize-open": {
   "flags": [
    "--page=course",
@@ -153,5 +153,132 @@
  },
  "rolling-digits": {
   "missing": "needs a trigger that changes the sidebar badge counts"
+ },
+ "home-mosaic-hover": {
+  "flags": [
+   "--page=home",
+   "--home-layout=mosaico"
+  ],
+  "trigger": "pointer-move-350-250@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "Window-local pointer; initial coordinate assumes the default 1280 \u00d7 820 shell. Playback and hit target need orchestrator verification."
+ },
+ "home-mosaic-press": {
+  "flags": [
+   "--page=home",
+   "--home-layout=mosaico"
+  ],
+  "trigger": "pointer-down-350-250@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "Window-local pointer; initial coordinate assumes the default 1280 \u00d7 820 shell. Playback and hit target need orchestrator verification."
+ },
+ "home-week-press": {
+  "flags": [
+   "--page=home",
+   "--home-layout=settimana"
+  ],
+  "trigger": "pointer-down-350-250@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "Window-local pointer; initial coordinate assumes the default 1280 \u00d7 820 shell. Playback and hit target need orchestrator verification."
+ },
+ "home-go-hover": {
+  "flags": [
+   "--page=home",
+   "--home-layout=settimana"
+  ],
+  "trigger": "pointer-move-450-750@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "Window-local pointer; initial coordinate assumes the default 1280 \u00d7 820 shell. Playback and hit target need orchestrator verification."
+ },
+ "home-week-entrance": {
+  "flags": [
+   "--page=watchlist",
+   "--home-layout=settimana"
+  ],
+  "trigger": "go-home@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "home-mosaic-entrance": {
+  "flags": [
+   "--page=watchlist",
+   "--home-layout=mosaico"
+  ],
+  "trigger": "go-home@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "home-semester-entrance": {
+  "flags": [
+   "--page=watchlist",
+   "--home-layout=semestre"
+  ],
+  "trigger": "go-home@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "home-mosaic-resize": {
+  "flags": [
+   "--page=home",
+   "--home-layout=mosaico"
+  ],
+  "trigger": "resize-1100-820@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "App-only geometry probe: compare the 500 ms E tile track; the reference board has fixed dimensions."
+ },
+ "menubar-resume-bar": {
+  "missing": "700 ms E after 310 ms, left origin. Requires the real panel open recorder; shell pointer triggers do not open the status item."
+ },
+ "menubar-accordion": {
+  "missing": "Height 350 ms selection; content opacity 200 ms CSS ease, translate 350 ms selection with 50 ms open delay. Requires real panel recorder."
+ },
+ "quicklook-row-origin": {
+  "missing": "Source-row origin is wired for the synthetic Quick Look overlay, but a double-click/Space trigger and verified row coordinate are still required."
+ },
+ "excluded-row-entrance": {
+  "missing": "Code updated; needs a dedicated presentation trigger. See motion-study.md for exact timing and source."
+ },
+ "fullscreen-top-fade": {
+  "missing": "Code updated; needs a dedicated presentation trigger. See motion-study.md for exact timing and source."
+ },
+ "news-last-card-exit": {
+  "missing": "Continuous340 ms E rcfade after100 ms now differs from multi-card rcout; needs an isolated last-card resolution trigger."
  }
 }

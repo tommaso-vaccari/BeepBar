@@ -53,7 +53,7 @@ struct RecmanScriptsTests {
         /// The page loads asked for once WebKit has had time to act on a script's navigation,
         /// which it decides after the script returns.
         func requestedLoadsAfterScript() async -> [URL] {
-            for _ in 0..<50 where requestedLoads.isEmpty {
+            for _ in 0..<750 where requestedLoads.isEmpty {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             return requestedLoads

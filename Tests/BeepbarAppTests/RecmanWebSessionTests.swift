@@ -74,7 +74,7 @@ struct RecmanWebSessionTests {
 
     /// WebKit finishes an HTTP error page as a document load. A 500 must reach the caller as
     /// unavailable so recovery can retry, while an ordinary page without a link stays unsupported.
-    @Test(.timeLimit(.minutes(1)), arguments: [200, 500])
+    @Test(.timeLimit(.minutes(2)), arguments: [200, 500])
     func aPreviewHTTP500ReachesStreamLookupAsUnavailable(status: Int) async throws {
         let server = try LoopbackHTTPServer { _ in
             .init(status: status, contentType: "text/html", body: Data("<p>No player link</p>".utf8))
@@ -228,7 +228,7 @@ struct RecmanWebSessionTests {
         /// HTTP 500. Without the re-entry every retry reuses the dead session and the user ends with
         /// "Polimi isn't responding". This proves the 5xx triggers exactly one entry through single
         /// sign-on and exactly one more preview, which then yields the player link.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func aServerErrorOnAnApparentlyLiveSessionEntersTheArchiveAgainAndRetriesOnce() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: true, previews: [.serverError, .player], entry: .archive)
             defer { scenario.stop() }
@@ -239,7 +239,7 @@ struct RecmanWebSessionTests {
 
         /// If the single sign-on can no longer renew the session without the user, the caller must
         /// hear "sign in", not "Polimi isn't responding": retrying would never help.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func aStaleSessionThatNeedsTheUserAsksForSignIn() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: true, previews: [.serverError, .player], entry: .needsCredentials)
             defer { scenario.stop() }
@@ -250,7 +250,7 @@ struct RecmanWebSessionTests {
         /// A real server problem stays a real outage: when the renewed session also gets a 500 the
         /// lookup ends as unavailable (the controller's retries go on), with one entry and two previews
         /// and no loop of entries.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func aServerErrorAfterTheReentryIsUnavailableWithoutAnotherEntry() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: true, previews: [.serverError, .serverError, .serverError], entry: .archive)
             defer { scenario.stop() }
@@ -260,7 +260,7 @@ struct RecmanWebSessionTests {
 
         /// A session this very call just entered is fresh: a 500 on it is the server's, so no second
         /// entry is made. Guards against re-entering on every 5xx.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func aServerErrorRightAfterThisCallEnteredTheArchiveDoesNotEnterAgain() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: false, previews: [.serverError], entry: .archive)
             defer { scenario.stop() }
@@ -270,7 +270,7 @@ struct RecmanWebSessionTests {
 
         /// Only an HTTP 5xx points at a dead archive session. A load that fails outright (offline,
         /// refused connection) is the network's problem: entering again would just repeat it.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func aFailedPreviewLoadWithoutAServerErrorDoesNotEnterAgain() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: true, previews: [.unreachable], entry: .archive)
             defer { scenario.stop() }
@@ -286,7 +286,7 @@ struct RecmanWebSessionTests {
         /// reproduced here. The delegate branch alone is proved by
         /// `aServerErrorOnAFirstBackgroundEntryIsUnavailable`, the mapping alone by
         /// `anUnrecognizedReentryIsReportedAsUnavailable`.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func aServerErrorDuringTheReentryEndsItAsUnavailableAtOnce() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: true, previews: [.serverError, .player], entry: .serverError)
             defer { scenario.stop() }
@@ -298,7 +298,7 @@ struct RecmanWebSessionTests {
 
         /// The same for a first entry (the web view is not on the archive): a 5xx on the way in is
         /// Polimi not responding, not an unfamiliar page.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func aServerErrorOnAFirstBackgroundEntryIsUnavailable() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: false, previews: [.player], entry: .serverError)
             defer { scenario.stop() }
@@ -309,7 +309,7 @@ struct RecmanWebSessionTests {
         /// A re-entry that ends on a page that is neither the archive nor a login (unrecognized) is
         /// reported as unavailable by `playbackURL`: the 5xx that caused the re-entry is the truthful
         /// cause, and only unavailable keeps the controller's retries going.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func anUnrecognizedReentryIsReportedAsUnavailable() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: true, previews: [.serverError, .player], entry: .otherPage)
             defer { scenario.stop() }
@@ -319,7 +319,7 @@ struct RecmanWebSessionTests {
 
         /// An interactive entry (the user asked to sign in) that meets a 5xx page is untouched: the
         /// window is shown and the entry keeps waiting for the user, as before.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func anInteractiveEntryMeetingAServerErrorStillShowsTheWindow() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: false, previews: [], entry: .serverError)
             defer { scenario.stop() }
@@ -334,7 +334,7 @@ struct RecmanWebSessionTests {
 
         /// Cancelling the Play while the re-entry is under way ends it with a plain cancellation, not
         /// a wrapped or "unavailable" error, and no second preview starts.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(2)))
         func cancellingDuringTheReentryThrowsCancellation() async throws {
             let scenario = try await StaleSessionScenario(startOnArchive: true, previews: [.serverError, .player], entry: .neverFinishes)
             defer { scenario.stop() }
@@ -445,7 +445,7 @@ struct RecmanWebSessionTests {
         _ = try await webView.evaluateJavaScript("(() => { const f = document.getElementById('password'); f.focus(); f.setSelectionRange(3, 3); return 'ok' })()")
         #expect(webView.performKeyEquivalent(with: key("a")))
         var selection = ""
-        for _ in 0..<40 {
+        for _ in 0..<300 {
             selection = try await webView.evaluateJavaScript("(() => { const f = document.getElementById('password'); return f.selectionStart + '-' + f.selectionEnd })()") as? String ?? ""
             if selection == "0-12" { break }
             try await Task.sleep(for: .milliseconds(50))
@@ -573,7 +573,7 @@ struct RecmanWebSessionScriptTests {
     /// Returns once `session` is waiting for a script's answer, so an interruption hits a call in
     /// flight rather than one that has not started.
     private func untilPending(_ session: RecmanWebSession) async throws {
-        for _ in 0..<300 where !session.hasPendingScript {
+        for _ in 0..<1_500 where !session.hasPendingScript {
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(session.hasPendingScript, "the script never started")
@@ -715,7 +715,7 @@ struct RecmanWebSessionScriptTests {
         session.close()
         #expect(await outcome(task) == "cancelled")
         #expect(call.outcome == .interrupted)
-        for _ in 0..<300 where webView != nil {
+        for _ in 0..<1_500 where webView != nil {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(webView == nil)

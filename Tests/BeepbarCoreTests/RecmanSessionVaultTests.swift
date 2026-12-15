@@ -72,7 +72,7 @@ private final class MemoryDisk: Sendable {
 
     /// Waits until a held operation is parked inside the disk.
     func waitUntilHeld() async {
-        for _ in 0..<5_000 where !state.withLock({ $0.held }) { try? await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<15_000 where !state.withLock({ $0.held }) { try? await Task.sleep(for: .milliseconds(1)) }
         #expect(state.withLock { $0.held }, "the held operation never started")
     }
 

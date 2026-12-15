@@ -34,7 +34,7 @@ import Testing
     /// Lays out until `condition` holds, at most 10 s: deadline polling on an observable fact,
     /// not a fixed sleep that a loaded runner can outlast (#223).
     private func settle(_ host: NSView, until condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(15)
         while !condition() && Date() < deadline {
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()

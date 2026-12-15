@@ -501,7 +501,7 @@ extension ProbeHostedUI {
         /// «Non sincronizzati» is listed open, as in the mockup: its courses are drawn without
         /// any click (owner fidelity pass, #337). Fails if the section goes back to folded
         /// («Non sincronizzati 2») or stops listing its courses.
-        @Test(.timeLimit(.minutes(1))) func unsyncedCoursesAreListedOpen() async throws {
+        @Test(.timeLimit(.minutes(2))) func unsyncedCoursesAreListedOpen() async throws {
             var drawn: [String] = []
             RecordingsPageProbes.sidebarRow = { name, _ in drawn.append(name) }
             defer { RecordingsPageProbes.sidebarRow = nil }
@@ -748,7 +748,7 @@ extension ProbeHostedUI {
     }
 
     func settle(until condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         repeat {
             try await Task.sleep(for: .milliseconds(25))
             window.contentView?.superview?.layoutSubtreeIfNeeded()

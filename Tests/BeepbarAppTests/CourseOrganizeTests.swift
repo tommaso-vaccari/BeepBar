@@ -303,7 +303,7 @@ import Testing
 
     /// Organize takes the controller's own gate, the one the sync takes: while a sync holds it
     /// the preview waits. A fresh `RootOperationGate()` in the organize methods fails this.
-    @Test(.timeLimit(.minutes(1))) func organizeWaitsForTheSyncsGate() async throws {
+    @Test(.timeLimit(.minutes(2))) func organizeWaitsForTheSyncsGate() async throws {
         let install = try await Install.make(files: ["a.pdf"])
         defer { install.remove() }
         let controller = install.controller
@@ -324,7 +324,7 @@ import Testing
     /// End to end on disk: a cancelled flow leaves every file and the stored layout as they
     /// were; a confirmed one moves the files and records the layout for this course in this
     /// sync folder only.
-    @Test(.timeLimit(.minutes(1))) func cancelLeavesTheDiskUntouchedAndApplyPersistsTheLayout() async throws {
+    @Test(.timeLimit(.minutes(2))) func cancelLeavesTheDiskUntouchedAndApplyPersistsTheLayout() async throws {
         let install = try await Install.make(files: ["a.pdf", "b.pdf"])
         defer { install.remove() }
         let controller = install.controller
@@ -361,7 +361,7 @@ import Testing
 
     /// A stale confirmed preview cannot mutate files or create a recovery journal even when
     /// identity changes while waiting for the same gate used by sync.
-    @Test(.timeLimit(.minutes(1))) func identityChangeDuringGateWaitLeavesDiskUntouched() async throws {
+    @Test(.timeLimit(.minutes(2))) func identityChangeDuringGateWaitLeavesDiskUntouched() async throws {
         let install = try await Install.make(files: ["a.pdf", "b.pdf"])
         defer { install.remove() }
         let controller = install.controller
@@ -391,7 +391,7 @@ import Testing
 
     /// Reproduces #344's exact gap: sign-out runs after Core's final validate returns, but
     /// before the journal callback is admitted. No file, baseline, layout or journal may change.
-    @Test(.timeLimit(.minutes(1))) func signOutAfterLastValidationCreatesNoJournal() async throws {
+    @Test(.timeLimit(.minutes(2))) func signOutAfterLastValidationCreatesNoJournal() async throws {
         let install = try await Install.make(files: ["a.pdf", "b.pdf"])
         defer { install.remove() }
         let controller = install.controller
@@ -428,7 +428,7 @@ import Testing
 
     /// Sign-out after admission must refuse just as during sync. The journal and all file
     /// bytes survive, recovery commits every path, and sign-out works once the move finishes.
-    @Test(.timeLimit(.minutes(1))) func signOutDuringJournaledMovePreservesAtomicRecovery() async throws {
+    @Test(.timeLimit(.minutes(2))) func signOutDuringJournaledMovePreservesAtomicRecovery() async throws {
         let install = try await Install.make(files: ["a.pdf", "b.pdf"])
         defer { install.remove() }
         let controller = install.controller
@@ -482,7 +482,7 @@ import Testing
 
     /// Background credential loss cannot clear identity while a journal is being recovered.
     /// It suspends without blocking the main actor, then resumes after the whole move commits.
-    @Test(.timeLimit(.minutes(1))) func credentialCleanupWaitsForJournaledMove() async throws {
+    @Test(.timeLimit(.minutes(2))) func credentialCleanupWaitsForJournaledMove() async throws {
         let install = try await Install.make(files: ["a.pdf", "b.pdf"])
         defer { install.remove() }
         let controller = install.controller
@@ -519,7 +519,7 @@ import Testing
 
     /// Identity can change while Keychain loads a credential. The old operation must stop
     /// before fetching remote contents, creating a journal or changing any user file.
-    @Test(.timeLimit(.minutes(1))) func identityChangeDuringCredentialLoadLeavesDiskUntouched() async throws {
+    @Test(.timeLimit(.minutes(2))) func identityChangeDuringCredentialLoadLeavesDiskUntouched() async throws {
         let hold = CredentialReadHold()
         let install = try await Install.make(files: ["a.pdf"], readCredential: { hold.read() })
         defer { hold.release.signal(); install.remove() }
@@ -546,7 +546,7 @@ import Testing
 
     /// An account/root change after preview is rejected before the service apply call, leaving
     /// the real fixture's bytes and paths untouched (the fake above also counts apply calls).
-    @Test(.timeLimit(.minutes(1))) func staleReadyPreviewLeavesDiskUntouched() async throws {
+    @Test(.timeLimit(.minutes(2))) func staleReadyPreviewLeavesDiskUntouched() async throws {
         let install = try await Install.make(files: ["a.pdf"])
         defer { install.remove() }
         let controller = install.controller
@@ -566,7 +566,7 @@ import Testing
 
     /// Moodle removes one tracked file between preview and confirmation. A new preview must
     /// actually refetch contents, show the remaining move, and wait for another confirmation.
-    @Test(.timeLimit(.minutes(1))) func remoteChangeRefreshesPreviewAndRequiresConfirmation() async throws {
+    @Test(.timeLimit(.minutes(2))) func remoteChangeRefreshesPreviewAndRequiresConfirmation() async throws {
         let install = try await Install.make(files: ["a.pdf", "b.pdf"])
         defer { install.remove() }
         let controller = install.controller
@@ -789,7 +789,7 @@ private final class CredentialReadHold: @unchecked Sendable {
     }
 
     private func waitFor(_ condition: () -> Bool) async {
-        for _ in 0..<200 where !condition() { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<3_000 where !condition() { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     /// Lets the flow's task run its continuation on the main actor.

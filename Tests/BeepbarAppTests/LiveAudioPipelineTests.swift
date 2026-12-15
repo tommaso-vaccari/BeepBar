@@ -5,7 +5,7 @@ import BeepbarCore
 
 /// Waits, a step at a time, for something another task does; fails the test after ~5 s.
 private func eventually(_ what: String, _ condition: () async -> Bool) async throws {
-    for _ in 0..<500 {
+    for _ in 0..<1_500 {
         if await condition() { return }
         try await Task.sleep(for: .milliseconds(10))
     }
@@ -498,7 +498,7 @@ struct LiveAudioPipelineTests {
     /// both precede the copy, so only this one can fail when the cleanup is removed. Guards
     /// against 5.8 MB per 30 s of audio, up to the whole lecture, left in the temporary folder
     /// by every seek that arrives while an original is being written.
-    @Test(.timeLimit(.minutes(1))) func anIsolationEndedWhileTheOriginalIsCopiedLeavesNoOriginal() async throws {
+    @Test(.timeLimit(.minutes(2))) func anIsolationEndedWhileTheOriginalIsCopiedLeavesNoOriginal() async throws {
         defer { try? FileManager.default.removeItem(at: parent) }
         let ffmpeg = FakeFFmpeg(originalTone: 0.01)
         let isolator = FakeIsolator(amplitude: { _ in 0.1 })

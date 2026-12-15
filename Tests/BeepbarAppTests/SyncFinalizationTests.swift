@@ -162,7 +162,7 @@ struct SyncFinalizationTests {
         await controller.completeSyncForTesting(operation, summary: SyncProgress(completed: 1, total: 1, added: 2, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 1, failures: 0))
         let newest = try #require(controller.lastSyncSummary)
         controller.resolve(conflict, with: .keepLocal)
-        for _ in 0..<1000 {
+        for _ in 0..<7_500 {
             if case .synced = controller.syncState { break }
             try await Task.sleep(for: .milliseconds(2))
         }

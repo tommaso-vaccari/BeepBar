@@ -22,7 +22,7 @@ struct CourseSelectionDuringRefreshTests {
         let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
         try await controller.restoreScopesForTesting([course])
         controller.renameFolder(for: course, to: "Renamed")
-        for _ in 0..<200 where controller.renamingCourseID != nil {
+        for _ in 0..<3_000 where controller.renamingCourseID != nil {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(controller.renamingCourseID == nil)

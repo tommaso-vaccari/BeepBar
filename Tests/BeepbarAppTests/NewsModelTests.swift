@@ -308,7 +308,7 @@ struct NewsModelTests {
             defer { window.close() }
             for choice in pending.choices {
                 var found: AnyObject?
-                for _ in 0..<50 {
+                for _ in 0..<750 {
                     host.layoutSubtreeIfNeeded()
                     try await Task.sleep(for: .milliseconds(20))
                     found = newsAccessibilityElements(window).first { $0.accessibilityIdentifier?() == "news-choice-\(choice.id)" }

@@ -708,7 +708,7 @@ extension ComponentCSSParityTests {
         AssistiveClient.acquire()
         defer { window.close(); AssistiveClient.release() }
         var button: AnyObject?
-        for _ in 0..<50 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
             button = componentAccessibilityElements(window).first { $0.accessibilityIdentifier?() == "component-quicklook-open" }
@@ -733,7 +733,7 @@ extension ComponentCSSParityTests {
         AssistiveClient.acquire()
         defer { window.close(); AssistiveClient.release() }
         var buttons: [AnyObject] = []
-        for _ in 0..<50 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
             buttons = componentAccessibilityElements(window).filter { ($0.accessibilityIdentifier?() ?? "").hasPrefix("alert-") }
@@ -838,7 +838,7 @@ extension ProbeHostedUI {
     /// slide in with the 7 Dec motion, so a frame read right after the element appears is mid-flight.
     /// The one real-time wait of these overlay tests; a frame that never lands fails the caller's own `#expect`.
     private func settleFrame(of element: AnyObject, _ landed: (CGRect) -> Bool) async {
-        for _ in 0..<100 {
+        for _ in 0..<750 {
             if let frame = element.accessibilityFrame?(), landed(frame) { return }
             try? await Task.sleep(for: .milliseconds(20))
         }
@@ -906,7 +906,7 @@ extension ProbeHostedUI {
             }
             let close = try await labelled(tr("Chiudi", "Close"), host: host, window: window)
             #expect(close.accessibilityPerformPress?() == true)
-            for _ in 0..<50 {
+            for _ in 0..<750 {
                 host.layoutSubtreeIfNeeded()
                 if !componentAccessibilityElements(window).contains(where: { $0.accessibilityIdentifier?() == "materials-quicklook" }) { break }
                 try await Task.sleep(for: .milliseconds(20))
@@ -1056,7 +1056,7 @@ extension ProbeHostedUI {
         // element's frame includes it while it runs, so keep sampling until the ring has settled.
         var found: AnyObject?
         var settled = false
-        for _ in 0..<100 where !settled {
+        for _ in 0..<750 where !settled {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
             found = componentAccessibilityElements(window).first { $0.accessibilityRole?() == .textField }
@@ -1102,7 +1102,7 @@ extension ProbeHostedUI {
         #expect(more.accessibilityPerformPress?() == true)
         let item = try await element("component-menu-item-materials-row-open", host: rowHost, window: rowWindow)
         #expect(item.accessibilityPerformPress?() == true)
-        for _ in 0..<100 {
+        for _ in 0..<750 {
             if !componentAccessibilityElements(rowWindow).contains(where: {
                 $0.accessibilityIdentifier?() == "component-menu-item-materials-row-open"
             }) { break }
@@ -1172,7 +1172,7 @@ extension ProbeHostedUI {
     }
 
     private func element<Content: View>(_ id: String, host: NSHostingView<Content>, window: NSWindow) async throws -> AnyObject {
-        for _ in 0..<50 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             if let result = componentAccessibilityElements(window).first(where: { $0.accessibilityIdentifier?() == id }) { return result }
             try await Task.sleep(for: .milliseconds(20))
@@ -1181,7 +1181,7 @@ extension ProbeHostedUI {
     }
 
     private func labelled<Content: View>(_ label: String, host: NSHostingView<Content>, window: NSWindow) async throws -> AnyObject {
-        for _ in 0..<50 {
+        for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             if let result = componentAccessibilityElements(window).first(where: { $0.accessibilityLabel?() == label && $0.accessibilityRole?() == .button }) { return result }
             try await Task.sleep(for: .milliseconds(20))

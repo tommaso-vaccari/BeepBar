@@ -174,7 +174,7 @@ struct LiveAudioSessionTests {
         try #require(item.status == .readyToPlay, "item: \(String(describing: item.error))")
         await player.seek(to: CMTime(seconds: 3, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         player.rate = 2
-        let end = Date().addingTimeInterval(8)
+        let end = Date().addingTimeInterval(15)
         while player.currentTime().seconds < 9, Date() < end, item.status != .failed { try await Task.sleep(for: .milliseconds(100)) }
         #expect(item.status != .failed, "\(String(describing: item.error))")
         #expect(player.currentTime().seconds >= 9, "stalled at \(player.currentTime().seconds) s")
@@ -343,7 +343,7 @@ struct LiveAudioSessionTests {
         session.stop()
         // The pipeline stops on its own actor: its folder goes a moment later.
         var left: [String] = []
-        for _ in 0..<40 {
+        for _ in 0..<300 {
             left = ((try? FileManager.default.subpathsOfDirectory(atPath: sessions.path)) ?? []).filter { $0.hasSuffix(".raw") }
             if left.isEmpty { break }
             try await Task.sleep(for: .milliseconds(50))

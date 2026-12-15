@@ -45,7 +45,7 @@ nonisolated enum HomeLayout: String, CaseIterable, Sendable {
         case .colonna: tr("Una scheda per corso", "One card per course")
         case .settimana: tr("Settimana", "Week")
         case .mosaico: tr("Mosaico", "Mosaic")
-        case .semestre: tr("Semestre", "Semester")
+        case .semestre: tr("Il semestre", "The semester")
         }
     }
 
@@ -55,7 +55,7 @@ nonisolated enum HomeLayout: String, CaseIterable, Sendable {
         case .colonna: tr("I tuoi corsi", "Your courses")
         case .settimana: tr("Questa settimana", "This week")
         case .mosaico: tr("Arretrato", "Backlog")
-        case .semestre: tr("Semestre", "Semester")
+        case .semestre: tr("Il semestre", "The semester")
         }
     }
 
@@ -125,6 +125,13 @@ nonisolated struct HomeLayoutContext: Equatable {
 // MARK: Pure math
 
 nonisolated enum HomeLayoutMath {
+    /// «30 nov – 4 dic»: Monday to Friday of the week starting `monday` (`fmtShort`).
+    static func weekRange(monday: Date, calendar: Calendar) -> String {
+        let style = Date.FormatStyle(locale: BeepbarStyle.locale, calendar: calendar, timeZone: calendar.timeZone).day().month(.abbreviated)
+        let friday = addDays(monday, 4, calendar)
+        return monday.formatted(style).replacingOccurrences(of: ".", with: "") + " – " + friday.formatted(style).replacingOccurrences(of: ".", with: "")
+    }
+
     /// A day as a sortable number (`h2k`).
     static func dayKey(_ date: Date, _ calendar: Calendar) -> Int {
         let c = calendar.dateComponents([.year, .month, .day], from: date)

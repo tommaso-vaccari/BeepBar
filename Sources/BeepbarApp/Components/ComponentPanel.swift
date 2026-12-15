@@ -4,7 +4,8 @@ import SwiftUI
 /// `ComponentMetrics` so the panel slice adds no line to a file other slices edit;
 /// `ComponentCSSParityTests.panelDimensionsFollowCSS` reads every value back from the CSS.
 nonisolated enum PanelMetrics {
-    /// `.pnl`: the glass panel.
+    /// `.pnl`: the glass panel. The 440×516 default board includes the menu bar and desktop;
+    /// its panel remains 380 pt wide and sizes to its compact content (466 pt for four rows).
     static let panel = ComponentDimensions(width: 380, radius: 26, padding: 10, gap: 8)
     /// `.pnl .hd`: the header row, padded 0 2 0 9.
     static let header = ComponentDimensions(height: 34, gap: 8)
@@ -143,15 +144,60 @@ struct ComponentOpenAppButton: View {
             // `.pft .open{gap:9px;padding:0 10px 0 5px;font-weight:590}`; `.oa` is the 11 pt arrow
             // that slides in on hover (opacity 0 → 1, translate -3 → 0, margin-left -2).
             HStack(spacing: 9) {
-                ComponentBrandTile(small: true).accessibilityHidden(true)
-                    .rotationEffect(.degrees(hovering ? -8 : 0)).scaleEffect(hovering ? 1.06 : 1)
-                    .transaction { $0.animation = nil }
+                PanelBrandTile().accessibilityHidden(true)
                 Text(title).font(.system(size: 13, weight: .semibold))
                 PanelSVGGlyph.chevron(size: 11).foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
                     .padding(.leading, -2).opacity(hovering ? 1 : 0).offset(x: hovering ? 0 : -3).accessibilityHidden(true)
             }.foregroundStyle(BeepbarStyle.Tokens.label.color)
                 .padding(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 10)).frame(height: PanelMetrics.open.height)
-                .background(hovering ? BeepbarStyle.Tokens.fill2.color : .clear, in: RoundedRectangle(cornerRadius: PanelMetrics.open.radius))
+                .background(hovering ? BeepbarStyle.Tokens.fill.color : .clear, in: RoundedRectangle(cornerRadius: PanelMetrics.open.radius))
         }.buttonStyle(ComponentPressStyle(scale: 0.97)).onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering).componentFocus(PanelMetrics.open.radius)
+    }
+}
+
+/// `.lgm`: one palette tint over a tint-free blur. Native Liquid Glass adds its own
+/// material colour and refraction, which changes both the light and dark reference colours.
+struct PanelGlass: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PanelMetrics.panel.radius, style: .circular)
+        let tint = BeepbarStyle.Tokens.glassMenu.value(for: scheme)
+        content
+            .background(reduceTransparency ? tint.with(alpha: 1).color : tint.color, in: shape)
+            .background {
+                if !reduceTransparency { BackdropBlur(radius: 26, saturation: 1.8).clipShape(shape) }
+            }
+            .overlay(shape.inset(by: -0.5).strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: 0.5))
+            .overlay(shape.strokeBorder(BeepbarStyle.Tokens.spec2.color, lineWidth: 1)
+                .mask(alignment: .top) { Rectangle().frame(height: 1) })
+            // CSS shadow: blur 44 (sigma 22), spread -12, offset 18.
+            .background { shape.inset(by: 12).fill(.black.opacity(0.36)).blur(radius: 22).offset(y: 18) }
+    }
+}
+
+/// The footer's `.logo.sm`, independent of the app icon proposals: graphite with
+/// teal and pink glows, the prototype's 15 pt cap and its quiet top highlight.
+private struct PanelBrandTile: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .circular)
+        BrandCapGlyph().stroke(.white, style: StrokeStyle(lineWidth: 1.8 * 15 / 24, lineCap: .round, lineJoin: .round))
+            .frame(width: 15, height: 15).frame(width: 24, height: 24)
+            .background {
+                Canvas { context, size in
+                    let rect = Path(CGRect(origin: .zero, size: size))
+                    context.fill(rect, with: .linearGradient(Gradient(colors: [RGBA(hex: 0x3a3b43).color, RGBA(hex: 0x131317).color]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                    for (x, y, w, h, colour) in [(0.95, 0.0, 0.5, 0.45, RGBA(236, 150, 214, 0.32)), (0.1, 1.0, 0.6, 0.55, RGBA(29, 209, 206, 0.35))] {
+                        var layer = context
+                        layer.translateBy(x: size.width * x, y: size.height * y)
+                        layer.scaleBy(x: size.width * w, y: size.height * h)
+                        layer.fill(Path(CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(Gradient(stops: [.init(color: colour.color, location: 0), .init(color: colour.with(alpha: 0).color, location: 0.7)]), center: .zero, startRadius: 0, endRadius: 1))
+                    }
+                }.clipShape(shape)
+            }
+            .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+            .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 1).mask(alignment: .top) { Rectangle().frame(height: 1) })
+            .background { shape.inset(by: 6).fill(.black.opacity(0.55)).blur(radius: 8).offset(y: 6) }
     }
 }

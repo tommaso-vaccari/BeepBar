@@ -397,7 +397,7 @@ private struct VideoBarGlass: ViewModifier {
 /// `backdrop-filter: blur(r) saturate(s)` without any tint: Core Image filters applied to what lies
 /// behind the layer. System materials (`NSVisualEffectView`, SwiftUI materials) always add their own
 /// tint, which made the player bar darker than the mockup (see `VideoBarGlass`).
-private struct BackdropBlur: NSViewRepresentable {
+struct BackdropBlur: NSViewRepresentable {
     let radius: CGFloat
     let saturation: CGFloat
     func makeNSView(context: Context) -> NSView {

@@ -619,7 +619,8 @@
     "--ui-preview",
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -628,7 +629,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelDark": {
    "kind": "panel",
@@ -637,7 +638,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
     "--appearance=dark",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -646,7 +648,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelGrid": {
    "kind": "panel",
@@ -655,7 +657,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
     "--panel-layout=grid",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -664,7 +667,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelGridDark": {
    "kind": "panel",
@@ -674,7 +677,8 @@
     "--panel=ok",
     "--panel-layout=grid",
     "--appearance=dark",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -683,7 +687,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelPie": {
    "kind": "panel",
@@ -692,7 +696,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
     "--panel-progress=pie",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -701,7 +706,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelHidden": {
    "kind": "panel",
@@ -710,7 +715,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
     "--panel-progress=hidden",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -719,7 +725,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanel5": {
    "kind": "panel",
@@ -728,7 +734,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
     "--panel-courses=5",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -737,7 +744,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanel3": {
    "kind": "panel",
@@ -747,7 +754,8 @@
     "--panel=ok",
     "--panel-courses=3",
     "--appearance=dark",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -756,7 +764,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelSyncing": {
    "kind": "panel",
@@ -764,7 +772,8 @@
     "--ui-preview",
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=syncing",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -773,7 +782,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelPending": {
    "kind": "panel",
@@ -781,7 +790,8 @@
     "--ui-preview",
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=pending",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -790,7 +800,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelPolimi": {
    "kind": "panel",
@@ -798,7 +808,8 @@
     "--ui-preview",
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=polimi",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -807,7 +818,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelWebeep": {
    "kind": "panel",
@@ -816,7 +827,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=webeep",
     "--language=it",
-    "--appearance=dark"
+    "--appearance=dark",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -825,7 +837,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest",
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height.",
    "dark": true
   },
   "MenuPanelOffline": {
@@ -834,7 +846,8 @@
     "--ui-preview",
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=offline",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -843,7 +856,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelSaver": {
    "kind": "panel",
@@ -852,7 +865,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=saver",
     "--language=it",
-    "--appearance=dark"
+    "--appearance=dark",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -861,7 +875,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest",
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height.",
    "dark": true
   },
   "MenuPanelIncomplete": {
@@ -870,7 +884,8 @@
     "--ui-preview",
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=incomplete",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -879,7 +894,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelNoFolder": {
    "kind": "panel",
@@ -887,7 +902,8 @@
     "--ui-preview",
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=nofolder",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -896,7 +912,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelNoRec": {
    "kind": "panel",
@@ -904,7 +920,8 @@
     "--ui-preview",
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=norec",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -913,7 +930,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelCaughtUp": {
    "kind": "panel",
@@ -922,7 +939,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=caughtup",
     "--language=it",
-    "--appearance=dark"
+    "--appearance=dark",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -931,7 +949,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest",
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height.",
    "dark": true
   },
   "MenuIcon": {
@@ -1083,9 +1101,11 @@
    "kind": "panel",
    "flags": [
     "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
-    "--panel-open=1",
-    "--language=it"
+    "--panel-open=2",
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -1094,16 +1114,18 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelExpandedDark": {
    "kind": "panel",
    "flags": [
     "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
-    "--panel-open=1",
+    "--panel-open=4",
     "--appearance=dark",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -1112,16 +1134,18 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanelGridOpen": {
    "kind": "panel",
    "flags": [
     "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
     "--panel-layout=grid",
-    "--panel-open=1",
-    "--language=it"
+    "--panel-open=2",
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -1130,7 +1154,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanel7": {
    "kind": "panel",
@@ -1139,7 +1163,8 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--panel=ok",
     "--panel-courses=7",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -1148,7 +1173,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "MenuPanel7Grid": {
    "kind": "panel",
@@ -1158,7 +1183,8 @@
     "--panel=ok",
     "--panel-courses=7",
     "--panel-layout=grid",
-    "--language=it"
+    "--language=it",
+    "--palette=polimi"
    ],
    "refCrop": [
     46,
@@ -1167,7 +1193,7 @@
     0
    ],
    "appInset": 24,
-   "note": "refCrop matches the static webp (4 courses); the prototype render may frame it differently, adjust per manifest"
+   "note": "15 Dec prototype: 380 pt panel at (46,34); board canvas height is state-specific, not the panel height."
   },
   "AppHomeColonne": {
    "missing": "Home course-area layout variant Colonne not implemented as a flag; needs e.g. --home-layout=colonne"

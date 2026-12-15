@@ -27,7 +27,10 @@ import BeepbarCore
 
     /// The shell sample's courses with a Recordings key each (code and academic year in the
     /// short name, as Polimi's WeBeep writes it), so the cards can show lessons.
-    static let courses: [RemoteCourseSummary] = ShellPreview.courses.prefix(5).enumerated().map { index, course in
+    static let courses: [RemoteCourseSummary] = (Array(ShellPreview.courses.prefix(5)) + [
+        RemoteCourseSummary(id: 106, shortName: "106", displayName: "Advanced Computer Architectures", isVisible: true, startDate: nil, endDate: nil),
+        RemoteCourseSummary(id: 107, shortName: "107", displayName: "Machine Learning", isVisible: true, startDate: nil, endDate: nil),
+    ]).enumerated().map { index, course in
         RemoteCourseSummary(id: course.id, shortName: String(format: "0543%02d - %@ [2026-27]", index + 1, course.displayName),
                             displayName: course.displayName, isVisible: true, startDate: nil, endDate: nil)
     }
@@ -37,32 +40,30 @@ import BeepbarCore
     /// last sync added. NAML 14/24 with one new, AMSC 15/20 (the skipped lesson counts as not
     /// done) with one new, PC 20/22, NMPDE 6/16 with one new, QP all 12 done.
     private static let board: [(done: Int, total: Int, minutes: Int, new: Int, next: String?, length: Int, files: Int)] = [
-        (14, 24, 900, 1, "L15 · Gradient descent and momentum", 98, 3),
-        (15, 20, 480, 1, "L17 · MPI collective operations", 112, 1),
+        (14, 24, 900, 1, "L15 · Gradient descent and momentum", 96, 3),
+        (15, 20, 480, 1, "L17 · MPI collective operations", 110, 1),
         (20, 22, 180, 0, "L21 · CUDA streams", 91, 0),
         (6, 16, 1020, 1, "L5 · Finite elements in 1D", 102, 1),
         (12, 12, 0, 0, nil, 0, 1),
+        (13, 18, 480, 0, "L14 · Multithreading", 97, 0),
+        (9, 11, 180, 1, "L10", 107, 0),
     ]
 
-    /// The colours the boards give the five courses (the prototype's `pal`: violet, blue, lagoon,
-    /// magenta, orange). Production assigns colours in ascending course ID order
-    /// (`CoursePalette.resolve`: blue, violet, magenta, raspberry, orange) and keeps them stable
-    /// for the student, and the boards' choice is a colour picked per course, which the app does not
-    /// store yet (slice 3g). So the harness recolours its own cards to compare with the boards,
-    /// and the production assignment stays untouched.
     /// The newest new file of each course, as the NoRec board's «Ultimo: …» lines name them.
     private static let newestFiles: [Int: String] = [
         0: "Lecture 24 - Graph neural networks.pdf", 1: "Lab 08 - MPI collectives.pdf", 3: "Lecture 16 - Navier-Stokes.pdf", 4: "Problem set 6.pdf",
     ]
 
-    static let boardHues: [Int64: Int] = [101: 1, 102: 0, 103: 8, 104: 2, 105: 4]
+    /// The prototype's per-course colour choices, applied to this preview only.
+    static let boardHues: [Int64: Int] = [101: 1, 102: 0, 103: 8, 104: 2, 105: 4, 106: 9, 107: 7]
 
     /// `done`: the CaughtUp board, where every lesson of every course is watched and nothing is new.
     static func summaries(allDone done: Bool = false) -> [RecmanCourseKey: CourseWatchSummary] {
         func next(_ course: RemoteCourseSummary, _ title: String, _ minutes: Int) -> RecmanRecording? {
             guard let key = RecmanCourseKey(course: course), let url = URL(string: "https://recman.webex.com/preview/\(course.id)") else { return nil }
             return RecmanRecording(id: "next-\(course.id)", courseCode: key.courseCode, academicYear: key.academicYear, title: title,
-                                   recordedAt: PreviewClock.now, kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
+                                   // Stable ordering: NAML is the prototype’s last resumed lesson, including without --sample-now.
+                                   recordedAt: PreviewClock.now.addingTimeInterval(-Double(course.id - 101) * 86_400), kind: "Lezione", duration: "\(minutes) min", size: nil, previewURL: url)
         }
         // `--panel-lessons=N`: every course has N lessons, 60 % watched (the owner's real data has 45-80),
         // to check how the histogram and the cards cope with many lessons.
@@ -105,11 +106,28 @@ import BeepbarCore
         } else {
             let shown = snapshot(authentication, state: ShellSyncState(rawValue: state) ?? .ok)
             let open = value("panel-open").flatMap(Int.init).flatMap { shown.cards.indices.contains($0 - 1) ? shown.cards[$0 - 1].id : nil }
+            let artwork = CourseArtworkCache()
+            for id in [Int64(106), 107] {
+                let renderer = ImageRenderer(content: PanelPreviewCourseArt(id: id).frame(width: 56, height: 56))
+                renderer.scale = 2
+                if let image = renderer.nsImage { artwork.installPreviewImage(image, for: id) }
+            }
             content = AnyView(MenuPanelView(snapshot: shown, dispatch: { _ in },
                            // A 1440×900 canvas, the boards' screen: its menu bar (34 pt) leaves 866 pt.
                            maxCardsHeight: MenuPanelController.cardsLimit(visibleHeight: 866, banner: state == "pending" || state == "polimi" || state == "webeep" || state == "nofolder"),
-                           initiallyOpen: open)
-                .padding(24).background(PreviewWall()))
+                           artwork: artwork, initiallyOpen: open)
+                // Captures must not inherit a row hover from the pointer’s desktop position.
+                .allowsHitTesting(false)
+                .padding(24)
+                .background {
+                    GeometryReader { proxy in
+                        // Compare the panel crop over the same wallpaper coordinates as the
+                        // 440 pt design canvas: panel (46,34), 16 pt below it. The capture
+                        // keeps its uniform 24 pt inset for the comparison script.
+                        PreviewWall().frame(width: 440, height: proxy.size.height + 2)
+                            .offset(x: -22, y: -10)
+                    }
+                })
         }
         let host = NSHostingView(rootView: content)
         host.sizingOptions = [.intrinsicContentSize]
@@ -134,15 +152,18 @@ import BeepbarCore
         // `--language=it|en`: the isolated preview language otherwise follows the system, so the
         // captures compared with the Italian boards set it explicitly (isolated defaults only).
         if let language = value("language").flatMap(AppLanguage.init(rawValue:)) { authentication.setLanguage(language) }
+        authentication.setMenuPanelStyleForTesting(
+            layout: value("panel-layout").flatMap(MenuPanelLayout.init(rawValue:)) ?? .list,
+            progress: value("panel-progress").flatMap(MenuPanelProgressStyle.init(rawValue:)) ?? .histogram)
         // The boards show four courses by default (`synced` in the prototype), three or five on
-        // MenuPanel3 / MenuPanel5.
+        // MenuPanel3 / MenuPanel5 / MenuPanel7.
         let count = value("panel-courses").flatMap(Int.init) ?? 4
         var sample = Array(courses.prefix(max(1, min(count, courses.count))))
         if count > courses.count {
             // More courses than the sample: repeat it under new ids, to check the scroll limit.
             sample = (0..<count).map { index in
-                let base = courses[index % 5]
-                return RemoteCourseSummary(id: 1000 + Int64(index), shortName: base.shortName, displayName: "\(base.displayName) \(index / 5 + 1)" + (arguments.contains("--panel-long-names") ? " · Fondamenti di calcolo parallelo e sistemi distribuiti" : ""),
+                let base = courses[index % courses.count]
+                return RemoteCourseSummary(id: 1000 + Int64(index), shortName: base.shortName, displayName: "\(base.displayName) \(index / courses.count + 1)" + (arguments.contains("--panel-long-names") ? " · Fondamenti di calcolo parallelo e sistemi distribuiti" : ""),
                                            isVisible: true, startDate: nil, endDate: nil)
             }
         }
@@ -150,9 +171,9 @@ import BeepbarCore
         // Every course shown is synced.
         let enabled = Set(sample.map(\.id))
         authentication.setEnabledCourseIDsForTesting(enabled)
-        if count <= courses.count { authentication.setSyncStateForTesting(.synced(lastSync(enabled: state == .caughtup ? [] : enabled, failing: state == .incomplete ? 104 : nil))) }
+        authentication.setSyncStateForTesting(.synced(lastSync(enabled: state == .caughtup ? [] : enabled, failing: state == .incomplete ? 104 : nil)))
         authentication.setWatchSummariesForTesting(summaries(allDone: state == .caughtup))
-        authentication.watchedPercentForTesting = [101: 62, 102: 38]
+        authentication.watchedPercentForTesting = [101: 62, 102: 38, 106: 45]
         authentication.setMenuPanelRecordingsForTesting(enabled: state != .norec, needsSignIn: state == .polimi)
         if state == .syncing {
             // The board's running sync, «7 di 11 file», through the progress store's own path.
@@ -165,7 +186,42 @@ import BeepbarCore
         authentication.refreshMenuPanel()
         var panel = authentication.menuBarSnapshot.panel
         for index in panel.cards.indices {
-            if let hue = boardHues[panel.cards[index].id] { panel.cards[index].hueIndex = hue }
+            let id = panel.cards[index].id
+            if let hue = boardHues[id] { panel.cards[index].hueIndex = hue }
+            // Summaries deliberately do not retain individual skipped lessons. The design fixture
+            // does: lesson 5 is skipped in AMSC and NMPDE, and the partial is L17 / L15 / L14.
+            if value("panel-lessons") == nil, state != .norec, state != .caughtup, (101...107).contains(id) {
+                let row = board[Int(id - 101)]
+                let lastDone = id == 102 || id == 104 ? row.done + 1 : row.done
+                let partial: [Int64: (Int, Double)] = [101: (15, 0.62), 102: (17, 0.38), 106: (14, 0.45)]
+                let lessons = (1...row.total).map { number -> LessonProgress in
+                    let done = number <= lastDone && !((id == 102 || id == 104) && number == 5)
+                    let watched = done ? 1.0 : partial[id].flatMap { $0.0 == number ? $0.1 : nil } ?? 0
+                    return LessonProgress(watched: watched, isNew: number > row.total - row.new)
+                }
+                switch panel.progressStyle {
+                case .histogram: panel.cards[index].progress = .histogram(lessons)
+                case .pie: panel.cards[index].progress = .pie(fraction: (lessons.watchedFraction * 100).rounded() / 100, count: "\(row.done)/\(row.total)")
+                case .hidden: break
+                }
+            }
+        }
+        if case .resume(var hero)? = panel.hero, let hue = boardHues[hero.courseID] {
+            hero.hueIndex = hue
+            panel.hero = .resume(hero)
+        }
+        if state == .norec, case .summary(var summary)? = panel.hero, let latest = newestFiles[0] {
+            // File summaries carry counts, not individual sync timestamps. In this fixture
+            // NAML's Graph neural networks PDF is the newest file, as on the prototype.
+            let courseCount = panel.cards.filter { $0.files > 0 }.count
+            let place = courseCount == 1 ? tr("in 1 corso", "in 1 course") : tr("in \(courseCount) corsi", "in \(courseCount) courses")
+            summary.subtitle = place + tr(" · ultimo: \(latest)", " · latest: \(latest)")
+            panel.hero = .summary(summary)
+        }
+        if state == .syncing { panel.header.subtitle += tr(" · NAML", " · NAML") }
+        // These are short names in the prototype, while the sidebar derives abbreviations.
+        for index in panel.cards.indices where panel.cards[index].id == 106 || panel.cards[index].id == 107 {
+            panel.cards[index].title = panel.cards[index].id == 106 ? "ACA" : tr("Machine Learning", "Machine Learning")
         }
         return panel
     }
@@ -227,6 +283,39 @@ private struct IconsPreview: View {
         if case .syncing(let p) = state { return CGFloat(p ?? 0.04) }
         if state == .cancelling { return 0.5 }
         return 0
+    }
+}
+
+/// The two extra courses' procedural artwork (`.ci-aca`, `.ci-ml`), installed only
+/// in the isolated preview cache. The first five tiles in the prototype are flat hues.
+private struct PanelPreviewCourseArt: View {
+    let id: Int64
+    var body: some View {
+        Canvas { context, size in
+            let aca = id == 106
+            let rect = Path(CGRect(origin: .zero, size: size))
+            // CSS linear gradients 150° and 160°, respectively.
+            let angle = (aca ? 150.0 : 160.0) * Double.pi / 180
+            let dx = sin(angle), dy = -cos(angle)
+            let length = abs(size.width * dx) + abs(size.height * dy)
+            let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+            context.fill(rect, with: .linearGradient(Gradient(colors: [RGBA(hex: aca ? 0x0a6d93 : 0x0a7a4c).color, RGBA(hex: aca ? 0x0b2f47 : 0x08321f).color]), startPoint: CGPoint(x: centre.x - dx * length / 2, y: centre.y - dy * length / 2), endPoint: CGPoint(x: centre.x + dx * length / 2, y: centre.y + dy * length / 2)))
+            if aca {
+                // The tile is rendered at 56 pt then displayed at 28: keep the stripes 6 pt apart.
+                for x in stride(from: 0.0, to: size.width, by: 12) {
+                    context.fill(Path(CGRect(x: x, y: 0, width: 2, height: size.height)), with: .color(.white.opacity(0.16)))
+                }
+            }
+            let glows: [(Double, Double, Double, Double, RGBA, Double)] = aca
+                ? [(0.85, 0.1, 1.2, 0.9, RGBA(73, 199, 249, 0.55), 0.6)]
+                : [(0.8, 0.2, 0.6, 0.5, .white(0.22), 0.6), (0.2, 0.85, 0.9, 0.8, RGBA(103, 208, 150, 0.65), 0.62)]
+            for (x, y, w, h, colour, fade) in glows {
+                var layer = context
+                layer.translateBy(x: size.width * x, y: size.height * y)
+                layer.scaleBy(x: size.width * w, y: size.height * h)
+                layer.fill(Path(CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(Gradient(stops: [.init(color: colour.color, location: 0), .init(color: colour.with(alpha: 0).color, location: fade)]), center: .zero, startRadius: 0, endRadius: 1))
+            }
+        }
     }
 }
 #endif

@@ -11,10 +11,10 @@ fi
 xcodebuild -version
 bash scripts/check-test-waits.sh
 swift --version
-# The GitHub runner (`xcode-27`) has the 27.0 SDK; local machines updated to Xcode 27.2 must still
+# The GitHub runner (`xcode-27`) has the 27.0 SDK; local machines updated to Xcode 27.2 or 27.3 must still
 # pass the same gate. Any other SDK fails, so a toolchain change is a deliberate edit here.
 case "$(xcrun --sdk macosx --show-sdk-version)" in
-    27.0|27.2) ;;
+    27.0|27.2|27.3) ;;
     *) echo "Unsupported macOS SDK $(xcrun --sdk macosx --show-sdk-version)" >&2; exit 1 ;;
 esac
 if [[ "$mode" == --release ]]; then

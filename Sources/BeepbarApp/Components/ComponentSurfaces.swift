@@ -1,5 +1,7 @@
 import BeepbarCore
 import SwiftUI
+import AppKit
+import CoreImage
 
 /// .fi/.fold: reusable file glyphs, including the prototype's asymmetric document corners.
 struct ComponentFileIcon: View {
@@ -382,12 +384,40 @@ private struct VideoBarGlass: ViewModifier {
             .background(shape.fill(LinearGradient(colors: [RGBA(60, 60, 72, 0.55).color, RGBA(24, 24, 32, 0.5).color], startPoint: .top, endPoint: .bottom)))
             // No system material under the gradient: a dark `.ultraThinMaterial` darkens whatever is behind it
             // (measured: over a white slide the bar came out ~115/255 against the prototype's ~153, which is
-            // just rgba(60,60,72,.55) over the slide). The prototype's backdrop-filter only blurs, it adds no tint.
+            // just rgba(60,60,72,.55) over the slide). The prototype's backdrop-filter only blurs, it adds no
+            // tint, so the blur is a tint-free backdrop filter instead (owner's decision, 15 Dec).
+            .background(BackdropBlur(radius: 20, saturation: 1.8).clipShape(shape))
             .overlay(shape.strokeBorder(.white.opacity(highlight), lineWidth: 1)
                 .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: .clear, location: 0.35)], startPoint: .top, endPoint: .bottom)))
             .overlay(shape.strokeBorder(.black.opacity(0.4), lineWidth: 0.5))
             .clipShape(shape)
     }
+}
+
+/// `backdrop-filter: blur(r) saturate(s)` without any tint: Core Image filters applied to what lies
+/// behind the layer. System materials (`NSVisualEffectView`, SwiftUI materials) always add their own
+/// tint, which made the player bar darker than the mockup (see `VideoBarGlass`).
+private struct BackdropBlur: NSViewRepresentable {
+    let radius: CGFloat
+    let saturation: CGFloat
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        view.layerUsesCoreImageFilters = true
+        var filters: [CIFilter] = []
+        if let blur = CIFilter(name: "CIGaussianBlur") {
+            blur.setValue(radius, forKey: kCIInputRadiusKey) // CSS blur(r) is the standard deviation, as is inputRadius
+            filters.append(blur)
+        }
+        if let colour = CIFilter(name: "CIColorControls") {
+            colour.setValue(saturation, forKey: kCIInputSaturationKey)
+            filters.append(colour)
+        }
+        view.layer?.backgroundFilters = filters
+        view.layer?.masksToBounds = true
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 extension View {

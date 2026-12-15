@@ -1408,6 +1408,565 @@
   },
   "WinAppIcon": {
    "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "AppSettingsAspetto": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=look",
+    "--language=it"
+   ],
+   "refCrop": [
+    380,
+    96,
+    680,
+    0
+   ]
+  },
+  "AppSettingsAspettoDark": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=look",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    380,
+    96,
+    680,
+    0
+   ]
+  },
+  "AppSettingsAspettoCarta": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=look",
+    "--palette=carta",
+    "--palette-custom=calda",
+    "--language=it"
+   ],
+   "refCrop": [
+    380,
+    96,
+    680,
+    0
+   ]
+  },
+  "AppPaletteCustom": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=look",
+    "--palette-editor=calda",
+    "--language=it"
+   ],
+   "refCrop": [
+    380,
+    96,
+    680,
+    0
+   ]
+  },
+  "AppPaletteCustomDark": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=look",
+    "--palette-editor=calda",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    380,
+    96,
+    680,
+    0
+   ]
+  },
+  "AppPaletteCustomWarn": {
+   "kind": "settings",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=settings",
+    "--tab=look",
+    "--palette-editor=avviso",
+    "--language=it"
+   ],
+   "refCrop": [
+    380,
+    96,
+    680,
+    0
+   ]
+  },
+  "PalAurora_Home": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=aurora",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalAurora_HomeDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=aurora",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalAurora_Course": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=course",
+    "--sync-state=ok",
+    "--course=101",
+    "--course-selection=16-18",
+    "--palette=aurora",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalAurora_Panel": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=aurora",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalAurora_PanelDark": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=aurora",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalCarta_Home": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=carta",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalCarta_HomeDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=carta",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalCarta_Course": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=course",
+    "--sync-state=ok",
+    "--course=101",
+    "--course-selection=16-18",
+    "--palette=carta",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalCarta_Panel": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=carta",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalCarta_PanelDark": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=carta",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalNebbia_Home": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=nebbia",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalNebbia_HomeDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=nebbia",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalNebbia_Course": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=course",
+    "--sync-state=ok",
+    "--course=101",
+    "--course-selection=16-18",
+    "--palette=nebbia",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalNebbia_Panel": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=nebbia",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalNebbia_PanelDark": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=nebbia",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalNitido_Home": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=nitido",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalNitido_HomeDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=nitido",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalNitido_Course": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=course",
+    "--sync-state=ok",
+    "--course=101",
+    "--course-selection=16-18",
+    "--palette=nitido",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalNitido_Panel": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=nitido",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalNitido_PanelDark": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=nitido",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalPolimi_Home": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=polimi",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalPolimi_HomeDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--palette=polimi",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalPolimi_Course": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=course",
+    "--sync-state=ok",
+    "--course=101",
+    "--course-selection=16-18",
+    "--palette=polimi",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "PalPolimi_Panel": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=polimi",
+    "--language=it"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
+  },
+  "PalPolimi_PanelDark": {
+   "kind": "panel",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--panel=ok",
+    "--palette=polimi",
+    "--language=it",
+    "--appearance=dark"
+   ],
+   "refCrop": [
+    46,
+    34,
+    380,
+    0
+   ],
+   "appInset": 24
   }
  }
 }

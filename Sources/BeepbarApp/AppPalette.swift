@@ -80,7 +80,7 @@ nonisolated struct PaletteTokens: Equatable, Sendable {
             (light.label.with(alpha: alphaLight), dark.label.with(alpha: alphaDark))
         }
         label = plain(\.label)
-        let sec = ink(0.75, 0.82), ter = ink(0.62, 0.68), line = ink(0.45, 0.36)
+        let sec = ink(0.75, 0.82), ter = ink(0.62, 0.68), line = ink(0.58, 0.40)
         secondary = ColorToken(light: light.secondary, dark: dark.secondary, increasedLight: sec.0, increasedDark: sec.1)
         tertiary = ColorToken(light: light.tertiary, dark: dark.tertiary, increasedLight: ter.0, increasedDark: ter.1)
         hair = ColorToken(light: light.hair, dark: dark.hair, increasedLight: line.0, increasedDark: line.1)

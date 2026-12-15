@@ -31,9 +31,15 @@ import BeepbarCore
     /// `--palette=polimi|classica|carta|nebbia|nitido|aurora|custom[:calda|avviso]`: the palette a capture draws
     /// with (never saved). `custom` alone is the «calda» demo from the prototype's `customSaved`.
     static func applyPalette() {
-        guard let spec = value("palette") else { return }
+        // `--palette-custom=calda`: a saved custom palette that is NOT the one in use (the AppSettingsAspettoCarta board).
+        let saved = value("palette-custom").flatMap(CustomPaletteConfig.demo)
+        guard let spec = value("palette") else {
+            if let saved { PaletteController.shared.previewSavedCustom(saved) }
+            return
+        }
         let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
         guard let id = AppPaletteID(rawValue: parts[0]) else { return }
+        defer { if let saved, id != .custom { PaletteController.shared.previewSavedCustom(saved) } }
         if id == .custom {
             PaletteController.shared.previewSelect(.custom, custom: CustomPaletteConfig.demo(parts.count > 1 ? parts[1] : "calda"))
         } else {

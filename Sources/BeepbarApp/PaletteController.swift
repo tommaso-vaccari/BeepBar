@@ -61,6 +61,9 @@ import SwiftUI
         }
     }
 
+    /// Debug harness only (`--palette-custom=`): a saved custom palette shown on its card, not selected.
+    func previewSavedCustom(_ config: CustomPaletteConfig) { custom = config.sanitized }
+
     /// Debug harness only (`--palette=`): the palette for a capture, never persisted.
     func previewSelect(_ id: AppPaletteID, custom config: CustomPaletteConfig? = nil) {
         let palette: AppPalette

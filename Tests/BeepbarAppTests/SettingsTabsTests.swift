@@ -27,10 +27,18 @@ import Testing
     /// The app menus, privacy item and sidebar still ask for today's sections: each must land on
     /// the tab that now holds it.
     @Test func everyOldSectionOpensItsNewTab() {
-        let expected: [SettingsSection: SettingsTab] = [.general: .general, .sync: .sync, .notifications: .sync,
+        let expected: [SettingsSection: SettingsTab] = [.general: .general, .appearance: .look, .sync: .sync, .notifications: .sync,
                                                         .recordings: .lessons, .account: .account, .privacy: .advanced, .terminal: .advanced]
         #expect(Set(SettingsSection.allCases) == Set(expected.keys))
         for (section, tab) in expected { #expect(SettingsTab(section: section) == tab) }
+    }
+
+    /// The sixth tab sits between Generali and Sincronizzazione (15 Dec revision), and the View menu's
+    /// «Palette e colori…» opens it through `SettingsSection.appearance`.
+    @Test func aspettoIsTheSecondTab() {
+        #expect(SettingsTab.allCases == [.general, .look, .sync, .lessons, .account, .advanced])
+        #expect(SettingsTab(section: .appearance) == .look)
+        #expect(SettingsFeature.theme.tab == .look && SettingsFeature.palette.tab == .look && SettingsFeature.courseColors.tab == .look)
     }
 
     /// The frequency popup lists today's intervals and shows the nearest one for a stored value
@@ -112,11 +120,15 @@ import Testing
     @Test func settingsViewsUseNoLiteralColours() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/BeepbarApp")
-        for name in ["SettingsScreen.swift", "SettingsTabs.swift"] {
+        for name in ["SettingsScreen.swift", "SettingsTabs.swift", "SettingsLookTab.swift"] {
             let text = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
-            for banned in ["Color(red", "Color(white", "Color.red", "Color.blue", "NSColor(", "#colorLiteral", "Color(hex", ".foregroundColor(."] {
-                #expect(!text.contains(banned), "\(name) uses \(banned)")
-            }
+            // Aspetto draws OTHER palettes' colours (previews, swatches, wallpapers) from data, and the
+            // colour well converts hex: those need `Color(red` / `NSColor(` / `Color(hex`. Every
+            // chrome colour there still comes from tokens, so the rest of the list applies to it too.
+            let banned = name == "SettingsLookTab.swift"
+                ? ["Color(white", "Color.red", "Color.blue", "#colorLiteral", ".foregroundColor(."]
+                : ["Color(red", "Color(white", "Color.red", "Color.blue", "NSColor(", "#colorLiteral", "Color(hex", ".foregroundColor(."]
+            for word in banned { #expect(!text.contains(word), "\(name) uses \(word)") }
         }
     }
 
@@ -155,7 +167,7 @@ import Testing
     /// Connects the view to the model: every feature the model assigns to a tab is tagged in the
     /// view source, so a control dropped from the view (not only from the enum) fails here.
     @Test func everyFeatureIsInItsTabsView() throws {
-        let text = try settingsSource()
+        let text = try settingsSource() + settingsSource("SettingsLookTab.swift")
         for feature in SettingsFeature.allCases {
             #expect(text.contains("SettingsFeature.\(feature.rawValue)") || text.contains("(.\(feature.rawValue),"),
                     "\(feature.rawValue) is no longer in the Settings view")

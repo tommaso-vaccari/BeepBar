@@ -9,7 +9,8 @@ nonisolated enum ComponentTokens {
     static let checkInk = ColorToken(light: .white(1), dark: RGBA(hex: 0x06210f))
     static let toggleThumb = ColorToken(light: .white(1), dark: RGBA(hex: 0x1c1c1e))
     static let viewSelected = ColorToken(light: .white(1), dark: .white(0.2))
-    static let segmentSelected = ColorToken(light: .white(1), dark: .white(0.18))
+    /// `.seg button.on`: `--surface-2` in light (it follows the palette), white 18% in dark.
+    static var segmentSelected: ColorToken { ColorToken(light: BeepbarStyle.Tokens.surface2.light, dark: .white(0.18)) }
     /// `--glass-menu` of the palette in use (read each time: see `BeepbarStyle.Tokens`).
     static var glassMenu: ColorToken { BeepbarStyle.Tokens.glassMenu }
     static let videoMenu = ColorToken(light: RGBA(36,36,44,0.86), dark: RGBA(36,36,44,0.86))
@@ -21,7 +22,8 @@ nonisolated enum ComponentTokens {
     static let coverButton = ColorToken(light: .white(0.94), dark: .white(0.94))
     static let coverGhost = ColorToken(light: .white(0.16), dark: .white(0.16))
     static let coverInk = ColorToken(light: RGBA(hex: 0x1d1d1f), dark: RGBA(hex: 0x1d1d1f))
-    static let cta = ColorToken(light: .white(1), dark: .white(0.1))
+    /// `.cta`: `--surface-2` in light (it follows the palette), white 10% in dark.
+    static var cta: ColorToken { ColorToken(light: BeepbarStyle.Tokens.surface2.light, dark: .white(0.1)) }
     static let markHover = ColorToken(light: RGBA(hex: 0x30a46c, alpha: 0.26), dark: RGBA(hex: 0x3dd68c, alpha: 0.26))
     static let coverShade = [RGBA(10,8,30,0.86), RGBA(10,8,30,0.55), RGBA(10,8,30,0.1)]
     static let brand = [RGBA(hex: 0x6b9bf5), RGBA(hex: 0x2b4fc7), RGBA(hex: 0x5a3fd1)]

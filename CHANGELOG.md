@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 2026-12-15
+
+### Release highlights
+
+- BeepBar 4.0 has a completely new design: a new Home, course pages with lessons and materials, a redesigned Watchlist, What’s New and menu bar panel, Settings in their own window, and a new app icon.
+- A short tour shows you around the first time you open BeepBar 4.0. Reopen it any time from Help › BeepBar Tour.
+- Choose the app's colours in Settings › Appearance from six palettes, or make your own.
+- Lay out the Home from View › Course Layout: one card per course, by week, as a mosaic, or the whole semester.
+
+**After updating:** the first time BeepBar 4.0 starts, it opens its main window and shows the tour once. Skip it with Esc. Your courses, files, lessons and progress are unchanged.
+
 ### New
 
 - BeepBar 4.0 has a completely new design. There's a new Home, course pages with lessons and materials, and a redesigned Watchlist and What’s New. Use ⌘F to search courses, lessons and files. Settings opens in a separate window with General, Appearance, Sync, Lessons, Account and Advanced tabs. BeepBar also has a new app icon.

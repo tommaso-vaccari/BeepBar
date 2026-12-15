@@ -202,6 +202,26 @@ struct SyncCompletionSummary: Codable, Equatable, Sendable {
         return SyncCompletionSummary(completedAt: time, added: added, updated: updated, unchanged: unchanged, preservedLocal: preservedLocal, conflicts: conflicts, failures: failures, perCourse: perCourse)
     }
 
+    /// This summary after a run that synced only `courseID` (#365): that course's entry and its
+    /// share of the totals are replaced by the run's; every other course, and the time of the last
+    /// complete run, stay as they were, so a one-course run never reads as «all courses synced now».
+    func replacingCourse(_ courseID: Int64, with run: SyncProgress) -> SyncCompletionSummary {
+        func failureCount(_ course: CourseSyncCount) -> Int { course.failedItems.count + (course.courseFailure == nil ? 0 : 1) }
+        let old = perCourse.first { $0.courseID == courseID }
+        let new = run.perCourse.first { $0.courseID == courseID }
+        let kept = perCourse.filter { $0.courseID != courseID }
+        let merged = (kept + (new.map { [$0] } ?? [])).sorted { $0.courseFolder.localizedStandardCompare($1.courseFolder) == .orderedAscending }
+        return SyncCompletionSummary(
+            completedAt: completedAt,
+            added: max(0, added - (old?.added ?? 0)) + run.added,
+            updated: max(0, updated - (old?.updated ?? 0)) + run.updated,
+            unchanged: unchanged,
+            preservedLocal: preservedLocal,
+            conflicts: conflicts,
+            failures: max(0, failures - (old.map(failureCount) ?? 0)) + run.failures,
+            perCourse: merged)
+    }
+
     var affectedCourses: [CourseSyncCount] { perCourse.filter { $0.total > 0 } }
     var hasDetail: Bool { !affectedCourses.isEmpty }
     /// Files moved to follow a move made on Moodle. Derived from `perCourse` rather than stored,
@@ -2734,7 +2754,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    /// Shared admission for Sync now and the course menu's temporary full-sync action (#365).
+    /// Shared admission for Sync now and the course menu's one-course sync (#365).
     nonisolated static func canStartManualSync(connected: Bool, hasCredential: Bool, hasRoot: Bool,
         hasCourses: Bool, syncing: Bool, loadingCourses: Bool, recoveryBlocked: Bool) -> Bool {
         connected && hasCredential && hasRoot && hasCourses && !syncing && !loadingCourses && !recoveryBlocked
@@ -3388,7 +3408,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
         startManualSync(requestNotificationPermission: true)
     }
 
-    private func startManualSync(requestNotificationPermission: Bool) {
+    /// «Sincronizza solo questo corso» (#365): the same manual run, with the one course as its only
+    /// target. Nothing else is read, downloaded or reported; the other courses keep their state.
+    func synchronizeCourse(_ courseID: Int64) {
+        startManualSync(requestNotificationPermission: true, onlyCourseID: courseID)
+    }
+
+    /// Whether the course menu may offer a one-course sync: a manual run is possible and the
+    /// course is one of the synced ones.
+    func canSynchronizeCourse(_ courseID: Int64) -> Bool { canSynchronize && enabledCourseIDs.contains(courseID) }
+
+    private func startManualSync(requestNotificationPermission: Bool, onlyCourseID: Int64? = nil) {
 #if DEBUG
         if Self.isUIPreview {
             courses = Self.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
@@ -3438,7 +3468,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 }
                 // Only a list Moodle confirmed selects anything: if the refresh above could not run
                 // (not connected), a saved list on screen still selects nothing (#98).
-                let selected = self.courseListFreshness == .current ? self.courses.filter { self.enabledCourseIDs.contains($0.id) } : []
+                let selected = self.courseListFreshness == .current ? self.courses.filter { self.enabledCourseIDs.contains($0.id) && (onlyCourseID == nil || $0.id == onlyCourseID) } : []
                 guard !selected.isEmpty else {
                     self.recordRunEnd(operationID, .unconfigured)
                     self.restoreStateBeforeSync()
@@ -3460,7 +3490,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: self.operationGate, apiClient: self.apiClient, downloader: self.downloader, platformName: self.selectedSite.platformName)
                 let run = self.beginTransfer(operationID, automatic: false)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .manual, networkAccess: .unrestricted, progress: self.progressSink(operationID, run: run))
-                await self.completeSync(operationID, rootID: rootID, summary: summary, automatic: false)
+                await self.completeSync(operationID, rootID: rootID, summary: summary, automatic: false, onlyCourseID: onlyCourseID)
             } catch is CancellationError {
                 self?.cancelledSync(operationID)
             } catch let error as WeBeepAPIError {
@@ -4696,19 +4726,26 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// state published belong to the current folder, so a run whose folder was replaced
     /// meanwhile has nothing it may publish or save; `completeSync` then ends it as superseded
     /// (#167).
-    private func finishReconciliation(progress: SyncProgress, operationID: UUID, rootID: UUID?) async throws {
+    private func finishReconciliation(progress: SyncProgress, operationID: UUID, rootID: UUID?, onlyCourseID: Int64? = nil) async throws {
         let pending = try await loadPendingChoices()
         let open = pending.conflicts
         let changes = pending.changes
         // The same check as the guard below, before paying for the encode: a sync cancelled or
         // replaced while its pending choices were read has nothing left to encode (R01, #109).
         guard activeOperationID == operationID, operationIdentityEpoch == courseListEpoch, self.rootID == rootID, !Task.isCancelled else { return }
-        let summary = SyncCompletionSummary(progress: progress)
+        // A one-course run (#365) is folded into the last complete result; with none to fold into
+        // it publishes no result at all, so it can never stand for a sync of every course.
+        let summary: SyncCompletionSummary?
+        if let onlyCourseID {
+            summary = stateBeforeSync.flatMap(Self.summary(of:))?.replacingCourse(onlyCourseID, with: progress)
+        } else {
+            summary = SyncCompletionSummary(progress: progress)
+        }
         // Only a successful result is saved. Its encode runs off the main actor here, while this
         // operation is still the active one, and before the guard below, which then also drops a
         // result superseded or cancelled during the encode (R01, #109). Encoding after the guard
         // would publish across a suspension the guard no longer covers.
-        let encoded = progress.failures == 0 ? await EncodedSyncSummary.encode(summary) : nil
+        let encoded: EncodedSyncSummary? = if let summary, progress.failures == 0 { await EncodedSyncSummary.encode(summary) } else { nil }
 #if DEBUG
         if let encoded { summaryEncodedOnMainThreadForTesting = encoded.encodedOnMainThread }
         await beforeReconciliationStateForTesting?()
@@ -4721,6 +4758,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseMaterialsUpdates = progress.excludedUpdates
         let ordered = Self.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
         if courses != ordered { courses = ordered }
+        guard let summary else {
+            // One-course run with no earlier complete result: pending choices are shown, the
+            // state goes back to what it was.
+            if open.isEmpty { restoreStateBeforeSync() } else { publishSyncState(.conflicts(open.count, nil)) }
+            return
+        }
         if let encoded, open.isEmpty {
             setSyncState(synced: encoded, rootID: rootID)
         } else if let encoded {
@@ -4728,6 +4771,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
             saveSuccessfulResult(summary, data: encoded.data, rootID: rootID)
         } else {
             setSyncState(.partial(summary))
+        }
+    }
+
+    /// The complete-run summary a state carries, if any.
+    nonisolated static func summary(of state: AppSyncState) -> SyncCompletionSummary? {
+        switch state {
+        case .synced(let summary), .partial(let summary): summary
+        case .conflicts(_, let summary): summary
+        default: nil
         }
     }
 
@@ -5219,10 +5271,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Ends `operationID`, a run that synced the folder `rootID` (captured when it started). The
     /// folder is checked again after every suspension: if it was replaced meanwhile, the run ends
     /// as superseded instead of reporting over the new folder (#167).
-    private func completeSync(_ operationID: UUID, rootID: UUID?, summary: SyncProgress, automatic: Bool) async {
+    private func completeSync(_ operationID: UUID, rootID: UUID?, summary: SyncProgress, automatic: Bool, onlyCourseID: Int64? = nil) async {
         guard currentOperation(operationID) else { return }
         do {
-            try await finishReconciliation(progress: summary, operationID: operationID, rootID: rootID)
+            try await finishReconciliation(progress: summary, operationID: operationID, rootID: rootID, onlyCourseID: onlyCourseID)
         } catch {
             guard currentOperation(operationID) else { return }
             guard self.rootID == rootID else { await supersededByFolderChange(operationID); return }

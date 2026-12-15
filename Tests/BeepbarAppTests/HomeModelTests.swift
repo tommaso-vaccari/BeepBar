@@ -7,6 +7,16 @@ import BeepbarCore
 /// proves and which change turns it red. Italian is the default language, never switched here.
 @MainActor
 @Suite struct HomeModelTests {
+    /// #403: without recordings (switch off, or a university that has none) Home has no «Da guardare»
+    /// pane and the course page has no lessons pane; with them both stay as in the mockup. Red if
+    /// either screen draws a recordings block again while `isEnabled` is false.
+    @Test func recordingsBlocksFollowTheSingleSwitch() {
+        #expect(HomeScreen.showsLessonsPane(recordingsEnabled: true))
+        #expect(!HomeScreen.showsLessonsPane(recordingsEnabled: false))
+        #expect(CourseScreen.showsLessons(recordingsEnabled: true))
+        #expect(!CourseScreen.showsLessons(recordingsEnabled: false))
+    }
+
     private func link(_ id: Int64, _ name: String = "Course", hue: Int = 0) -> ShellCourseLink {
         ShellCourseLink(id: id, abbreviation: CourseAbbreviation.make(name), name: name, hueIndex: hue)
     }

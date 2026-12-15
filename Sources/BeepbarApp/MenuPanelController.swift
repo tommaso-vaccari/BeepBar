@@ -38,9 +38,41 @@ import BeepbarCore
 
     var isShown: Bool { panel?.isVisible == true }
 
+    /// Uptime of the last close caused by the outside-click monitors, the resign-key observer or
+    /// Esc (not by the status item's own toggle). See `toggleDecision`.
+    private var lastOutsideDismissal: TimeInterval?
+
+    /// What a status item click does. Geometry alone (button frame in the monitors) is not enough:
+    /// if any dismissal path closes the panel on the same mouse-down before this click's hop runs,
+    /// the click would see a closed (or closing) panel and reopen it, so the icon never seemed
+    /// to close it. A click right after such a dismissal is therefore the click that caused it
+    /// and must not reopen.
+    enum ToggleDecision: Equatable { case open, close, ignore }
+
+    /// Window within which a status item click is attributed to a dismissal that just happened.
+    nonisolated static let outsideDismissalWindow: TimeInterval = 0.35
+
+    nonisolated static func toggleDecision(isShown: Bool, closing: Bool, sinceOutsideDismissal: TimeInterval?) -> ToggleDecision {
+        if isShown, !closing { return .close }
+        if let since = sinceOutsideDismissal, since >= 0, since < outsideDismissalWindow { return .ignore }
+        return .open
+    }
+
     /// The status item's click: opens the panel, or closes it when it is open.
     func toggle() {
-        if isShown, !presentation.closing { close() } else { show() }
+        let since = lastOutsideDismissal.map { ProcessInfo.processInfo.systemUptime - $0 }
+        switch Self.toggleDecision(isShown: isShown, closing: presentation.closing, sinceOutsideDismissal: since) {
+        case .close: close()
+        case .open: show()
+        case .ignore: break
+        }
+    }
+
+    /// Close requested by a monitor or the resign observer: remembers when, for `toggleDecision`.
+    func closeFromOutside() {
+        guard isShown, !presentation.closing else { return }
+        lastOutsideDismissal = ProcessInfo.processInfo.systemUptime
+        close()
     }
 
     func show() {
@@ -259,7 +291,7 @@ import BeepbarCore
         { [weak controller] in
             Task { @MainActor in
                 guard let controller, controller.motionToken == motionToken else { return }
-                controller.close()
+                controller.closeFromOutside()
             }
         }
     }

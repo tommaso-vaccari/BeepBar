@@ -206,7 +206,7 @@ struct SyncCompletionSummary: Codable, Equatable, Sendable {
     /// share of the totals are replaced by the run's; every other course, and the time of the last
     /// complete run, stay as they were, so a one-course run never reads as «all courses synced now».
     func replacingCourse(_ courseID: Int64, with run: SyncProgress) -> SyncCompletionSummary {
-        func failures(_ course: CourseSyncCount) -> Int { course.failedItems.count + (course.courseFailure == nil ? 0 : 1) }
+        func failureCount(_ course: CourseSyncCount) -> Int { course.failedItems.count + (course.courseFailure == nil ? 0 : 1) }
         let old = perCourse.first { $0.courseID == courseID }
         let new = run.perCourse.first { $0.courseID == courseID }
         let kept = perCourse.filter { $0.courseID != courseID }
@@ -218,7 +218,7 @@ struct SyncCompletionSummary: Codable, Equatable, Sendable {
             unchanged: unchanged,
             preservedLocal: preservedLocal,
             conflicts: conflicts,
-            failures: max(0, failures - (old.map(failures) ?? 0)) + run.failures,
+            failures: max(0, failures - (old.map(failureCount) ?? 0)) + run.failures,
             perCourse: merged)
     }
 

@@ -448,6 +448,18 @@ struct MenuPanelTests {
         #expect(MenuPanelModel.failedCourse(summary, abbreviations: [:]) == "Parallel")
     }
 
+    /// A course that failed in the last run and was then deselected no longer marks the panel as
+    /// failing; a failing course still selected is reported. Mutation: ignore `enabledIDs`.
+    @Test func failedCourseIgnoresDeselectedCourses() {
+        let summary = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 10_000), added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 2, perCourse: [
+            CourseSyncCount(courseID: 1, courseFolder: "Gone", added: 0, updated: 0, courseFailure: "timeout"),
+            CourseSyncCount(courseID: 2, courseFolder: "Kept", added: 0, updated: 0, courseFailure: "timeout"),
+        ])
+        #expect(MenuPanelModel.failedCourse(summary, abbreviations: [:], enabledIDs: [2]) == "Kept")
+        #expect(MenuPanelModel.failedCourse(summary, abbreviations: [:], enabledIDs: [3]) == nil)
+        #expect(MenuPanelModel.failedCourse(summary, abbreviations: [:], enabledIDs: []) == nil)
+    }
+
     /// «In aula» ticks the newest lecture that is known, not done and editable. Mutation: pick
     /// the oldest, or ignore `checkboxEnabled`.
     @Test func attendedLectureIsTheNewestOpenOne() {

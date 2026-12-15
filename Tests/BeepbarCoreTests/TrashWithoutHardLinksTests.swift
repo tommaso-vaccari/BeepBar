@@ -227,4 +227,47 @@ struct TrashWithoutHardLinksTests {
         #expect([ENOTSUP, EOPNOTSUPP, EPERM, EXDEV].allSatisfy(FileStore.meansNoHardLinks))
         #expect(![EACCES, ENOENT, EEXIST, EIO, ENOSPC, ELOOP].contains(where: FileStore.meansNoHardLinks))
     }
+
+    /// The Trash resolves the path at its own instant: an editor saving by rename after the last
+    /// check hands it the new file. The call must not report success, and the other file goes
+    /// back to the path; the verified original is untouched under its backup name.
+    @Test func restoresAFileTheTrashTookInPlaceOfTheVerifiedOne() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let backup = setup.source.appendingPathExtension("bak")
+        let source = setup.source
+        let destination = setup.trashDestination
+        let store = try FileStore(root: setup.root, beforeMove: nil, locatingTrash: { url in
+            try FileManager.default.moveItem(at: url, to: backup)
+            try Data("editor save".utf8).write(to: source)
+            try FileManager.default.moveItem(at: url, to: destination)
+            return destination
+        }, hardLink: { _, _, _, _ in ENOTSUP })
+        let expected = try await snapshot(store, setup.path)
+
+        await #expect(throws: FileStoreError.localChanged) { try await store.trashRegularFile(setup.path, expected: expected, restorable: true) }
+
+        #expect(try Data(contentsOf: source) == Data("editor save".utf8))
+        #expect(try Data(contentsOf: backup) == Data("original".utf8))
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    /// The normal path: the item at the resulting location is the verified file, so it succeeds
+    /// and reports that location.
+    @Test func reportsTheResultingLocationOfTheVerifiedFile() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let destination = setup.trashDestination
+        let store = try FileStore(root: setup.root, beforeMove: nil, locatingTrash: { url in
+            try FileManager.default.moveItem(at: url, to: destination)
+            return destination
+        }, hardLink: { _, _, _, _ in ENOTSUP })
+        let expected = try await snapshot(store, setup.path)
+
+        let location = try await store.trashRegularFile(setup.path, expected: expected, restorable: true)
+
+        #expect(location?.standardizedFileURL == destination.standardizedFileURL)
+        #expect(try Data(contentsOf: destination) == Data("original".utf8))
+        #expect(!FileManager.default.fileExists(atPath: setup.source.path))
+    }
 }

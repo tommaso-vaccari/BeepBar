@@ -25,6 +25,11 @@ private struct NewsContent: View {
     @FocusState private var rowsFocused: Bool
     @State private var pendingCache = DerivedValueCache<PendingInputs, [NewsPending]>()
     @State private var lessonRevision = 0
+    /// Cards that just left `pending`, kept `ResolveCardExit.lifetime` so they can play `rcout` before the
+    /// cards after them jump up (the mockup's `leaveR`). Empty under Reduce Motion and for samples.
+    @State private var departed: [Departed] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private struct Departed: Equatable { let entry: NewsPending; let index: Int }
     private struct PendingInputs: Equatable {
         let conflicts: [ConflictRecord]
         let changes: [RemoteChange]
@@ -101,6 +106,25 @@ private struct NewsContent: View {
 #endif
         return pendingCache.value(for: PendingInputs(conflicts: authentication.conflicts, changes: authentication.remoteChanges)) { input in
             NewsPending.list(conflicts: input.conflicts, changes: input.changes)
+        }
+    }
+    /// `pending` with the cards that are still leaving put back where they were.
+    private var displayedPending: [NewsPending] {
+        var list = pending
+        for gone in departed.sorted(by: { $0.index < $1.index }) where !list.contains(where: { $0.id == gone.entry.id }) {
+            list.insert(gone.entry, at: min(gone.index, list.count))
+        }
+        return list
+    }
+    private func hold(removed old: [NewsPending], now new: [NewsPending]) {
+        guard !reduceMotion, !sample else { return }
+        let kept = Set(new.map(\.id))
+        let gone = old.enumerated().filter { !kept.contains($0.element.id) }.map { Departed(entry: $0.element, index: $0.offset) }
+        guard !gone.isEmpty else { return }
+        departed += gone
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(ResolveCardExit.lifetime))
+            departed.removeAll { held in gone.contains { $0.entry.id == held.entry.id } }
         }
     }
     private var links: [ShellCourseLink] {
@@ -235,6 +259,8 @@ private struct NewsContent: View {
                 if !sample { authentication.refreshConflicts() }
             }
         }
+        // The card a choice resolved leaves through `rcout` instead of vanishing (see `departed`).
+        .onChange(of: pending) { old, new in hold(removed: old, now: new) }
         .padding(NewsMetrics.contentInsets)
         // Subscribe only to sources that change the already-loaded lesson list or newness.
         // Recordings playback/opening publications must not invalidate either projection.
@@ -271,7 +297,7 @@ private struct NewsContent: View {
     }
 
     @ViewBuilder private var pendingBlock: some View {
-        if !pending.isEmpty || sample {
+        if !displayedPending.isEmpty || sample {
             // The board has no heading here; retain the guarantee and failed-choice feedback.
             if !sample {
                 Text(tr("La versione remota è conservata separatamente: nessun file locale viene mai sovrascritto senza una tua scelta.", "The remote version is kept separately: no local file is ever overwritten without your choice."))
@@ -282,7 +308,7 @@ private struct NewsContent: View {
 #if DEBUG
                 if sample { NewsSample.conflictCard }
 #endif
-                ForEach(pending) { entry in
+                ForEach(displayedPending) { entry in
                     NewsPendingCard(pending: entry, platform: authentication.selectedSite.platformName,
                         locked: authentication.resolvingConflictID != nil || authentication.resolvingRemoteChangeID != nil,
                         resolving: authentication.resolvingConflictID == entry.id || authentication.resolvingRemoteChangeID == entry.id,
@@ -294,6 +320,7 @@ private struct NewsContent: View {
                             if case .remote(let record) = entry { return link.id == record.courseID }
                             return link.abbreviation == entry.path.components.first || link.name == entry.path.components.first
                         }?.hueIndex ?? 0)
+                    .modifier(ResolveCardExit(leaving: departed.contains { $0.entry.id == entry.id }))
                 }
             }
             if pending.contains(where: { if case .remote = $0 { return true }; return false }) {

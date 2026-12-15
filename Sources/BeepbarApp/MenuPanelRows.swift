@@ -78,7 +78,7 @@ struct PanelHeroView: View {
                 }
                 if let fraction = resume.fraction {
                     Capsule().fill(BeepbarStyle.Tokens.fill2.color).frame(height: 5)
-                        .overlay(alignment: .leading) { GeometryReader { Capsule().fill(hue.light.color).frame(width: $0.size.width * min(1, max(0, fraction))) } }
+                        .overlay(alignment: .leading) { GeometryReader { Capsule().fill(hue.light.color).frame(width: $0.size.width * min(1, max(0, fraction))).panelBarGrow(delay: 0.37) } }
                         .clipShape(Capsule())
                         .accessibilityElement().accessibilityLabel(tr("Avanzamento della lezione", "Lesson progress")).accessibilityValue("\(Int(fraction * 100))%")
                 }

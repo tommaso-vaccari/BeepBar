@@ -29,6 +29,8 @@ struct BeepbarShellView: View {
     @State private var lectureFullscreenTransition = false
     @State private var lectureSavedColumns: NavigationSplitViewVisibility?
     @State private var lecturePendingNativeControls = false
+    /// The onboarding page was on screen since the shell was last built: the shell that follows plays `.win.hello`.
+    @State private var cameFromOnboarding = false
 
     /// Only the main shell rebuilds on a language change: onboarding owns its current step in
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
@@ -58,11 +60,13 @@ struct BeepbarShellView: View {
             OnboardingScreen(authentication: authentication)
                 .frame(width: OnboardingMetrics.width, height: OnboardingMetrics.height)
                 .navigationTitle(ShellRouter.windowTitle(page: router.page, courseName: nil, needsOnboarding: true))
+                .onAppear { cameFromOnboarding = true }
         case .shell:
             NavigationSplitView(columnVisibility: $router.columnVisibility) {
                 ShellSidebar(authentication: authentication, recordings: recordings, router: router,
                              open: { router.go($0) }, openSettings: openSettings,
                              requestSignOut: { showSignOutConfirmation = true })
+                    .windowHello(cameFromOnboarding, part: .sidebar)
             } detail: {
                 detail
             }
@@ -84,6 +88,9 @@ struct BeepbarShellView: View {
                     .padding(.top, ShellTitleBarMetrics.lightsCentreY - ShellTitleBarMetrics.sidebarButtonSize / 2)
                     .ignoresSafeArea()
             }
+            // `.win.hello`: the welcome after onboarding; the flag is consumed once the shell is on screen.
+            .windowHello(cameFromOnboarding, part: .window)
+            .onAppear { cameFromOnboarding = false }
             // The window's own translucent background (`--win`); the sidebar panel floats on it.
             .background {
                 ShellWindowBackground(reportingSizeTo: windowSize)

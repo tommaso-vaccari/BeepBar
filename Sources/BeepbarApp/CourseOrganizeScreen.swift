@@ -46,8 +46,7 @@ enum CourseOrganizeScreen {
                 Finder.reveal(root.appending(path: folder, directoryHint: .isDirectory))
             }
         }
-        // #365: the owner chose the existing full sync until single-course sync is available.
-        item(tr("Sincronizza solo questo corso", "Sync Only This Course"), enabled: authentication.canSynchronize) { authentication.synchronizeNow() }
+        item(tr("Sincronizza solo questo corso", "Sync Only This Course"), enabled: authentication.canSynchronizeCourse(course.id)) { authentication.synchronizeCourse(course.id) }
         item(tr("Apri su WeBeep", "Open on WeBeep")) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }

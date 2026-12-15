@@ -367,6 +367,9 @@ struct PlayerZoomControllerTests {
 
         controller.handleZoomInput(.pan(CGVector(dx: -5000, dy: -5000)))
         window.setContentSize(NSSize(width: 640, height: 480))
+        // The resize is delivered on the main run loop, which a few task hops do not always reach
+        // under the parallel suite's load: wait for the controller to take the new size.
+        try await Self.waitUntil { controller.zoom.viewport == CGSize(width: 640, height: 480) }
         await Self.drainHops()
         #expect(controller.zoom.viewport == CGSize(width: 640, height: 480))
         #expect(controller.zoom.scale == 2)

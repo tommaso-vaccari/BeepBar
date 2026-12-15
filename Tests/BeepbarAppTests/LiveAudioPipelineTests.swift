@@ -876,7 +876,10 @@ private enum FFmpegTestError: Error {
 }
 
 /// Polls `condition` until it holds or `limit` of wall time has passed. For the events of the
-/// FFmpeg runner tests, which wait on a process being spawned or reaped: under the full parallel
+/// FFmpeg runner tests, which wait on a process being spawned or reaped. The launch runs on a
+/// global GCD queue, which the full parallel suite can starve: PR #360's gate (runs
+/// 49504979112, 49594017894) waited over 60 s for the launch to be entered at all, so the
+/// waits for the launch itself allow 240 s. Under the full parallel
 /// suite a spawn has taken tens of seconds (gate run 46970178389 on a GitHub macOS runner:
 /// `ffmpegRunnerReportsNormalExits`, two runs of `/usr/bin/true`, took 58 s), more than
 /// `eventually`'s 500 polls of 10 ms.
@@ -901,7 +904,7 @@ private func within(_ limit: Duration, _ what: String, _ condition: () async -> 
 /// It stops the helper, and fails the test, only if the helper is still running a minute after
 /// that point. The helper sleeps far longer than that, so a natural exit cannot hide a runner
 /// that never kills it.
-@Test(.timeLimit(.minutes(3)), arguments: [false, true]) func ffmpegTimeoutKillsAStubbornChild(cancel: Bool) async throws {
+@Test(.timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegTimeoutKillsAStubbornChild(cancel: Bool) async throws {
     let child = FFmpegTestChild()
     let grace = Duration.seconds(60)
     let watchdog = Task { () -> Bool in
@@ -916,7 +919,7 @@ private func within(_ limit: Duration, _ what: String, _ condition: () async -> 
         _ = child.killIfRunning()
     }
 
-    let runner = FFmpegRunner(timeLimit: cancel ? 120 : 0.5, startupLimit: 120, launch: { process in
+    let runner = FFmpegRunner(timeLimit: cancel ? 300 : 0.5, startupLimit: 300, launch: { process in
         let ready = Pipe()
         process.standardOutput = ready
         try process.run()
@@ -934,7 +937,7 @@ private func within(_ limit: Duration, _ what: String, _ condition: () async -> 
     }
     defer { task.cancel() }
     if cancel {
-        try await within(.seconds(60), "helper ready") { child.isStarted }
+        try await within(.seconds(240), "helper ready") { child.isStarted }
         child.arm()
         task.cancel()
     }
@@ -984,11 +987,11 @@ private final class FFmpegTestChild: @unchecked Sendable {
 }
 
 /// The runner must return before the test releases the launch, and reap the late child.
-@Test(.timeLimit(.minutes(4)), arguments: [false, true]) func ffmpegStartupDeadlineReapsLateChild(cancel: Bool) async throws {
+@Test(.timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegStartupDeadlineReapsLateChild(cancel: Bool) async throws {
     let gate = DispatchSemaphore(value: 0)
     let child = FFmpegTestChild()
     defer { gate.signal() }
-    let runner = FFmpegRunner(timeLimit: 30, startupLimit: cancel ? 120 : 0.2, launch: { process in
+    let runner = FFmpegRunner(timeLimit: 30, startupLimit: cancel ? 300 : 0.2, launch: { process in
         child.markStarted()
         guard gate.wait(timeout: .now() + .seconds(45)) == .success else {
             throw FFmpegTestError.blockedLaunchExpired
@@ -998,7 +1001,7 @@ private final class FFmpegTestChild: @unchecked Sendable {
     })
     let task = Task { try await runner.run(URL(fileURLWithPath: "/bin/sleep"), ["30"]) }
     defer { task.cancel() }
-    try await within(.seconds(60), "launch entered") { child.isStarted }
+    try await within(.seconds(240), "launch entered") { child.isStarted }
     if cancel { task.cancel() }
     do {
         try await task.value

@@ -24,6 +24,11 @@ import BeepbarCore
     /// `--shell-preview` only: the window frame, and a tab switch as the user's click would do it.
     var frameForPreview: NSRect { window?.frame ?? .zero }
     func selectTabForPreview(_ tab: SettingsTab) { model.tab = tab }
+    /// `--palette-editor=new|calda|avviso`: the editor opens once the window is up (preview only).
+    func openEditorForPreview(_ spec: String) {
+        model.editorDraft = CustomPaletteConfig.demo(spec)
+        model.showEditor = true
+    }
     /// Whether the window was placed (centred) since it was built; later resizes keep its top edge.
     private var placed = false
     /// Sizes the window to the pane shown, as the mockup's `.setw` is (680 pt wide, height auto: a
@@ -142,6 +147,9 @@ import BeepbarCore
     }
     /// `--shell-preview --forget` only: opens the study-data alert for the Account board.
     @Published var showForget = false
+    /// `--shell-preview --palette-editor=…` only: opens the custom palette editor on a demo draft.
+    @Published var showEditor = false
+    var editorDraft: CustomPaletteConfig?
     /// Content height of the pane shown; nil until measured (and again after every tab change).
     /// While nil the screen lays out at its natural height; once set the window is sized to it.
     @Published var lockedHeight: CGFloat?
@@ -173,6 +181,10 @@ struct SettingsScreen: View {
     @State private var terminalFeedback: BilingualText?
     @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
     @State private var windowSize = ShellWindowSizeModel()
+    @ObservedObject private var palette = PaletteController.shared
+    @State private var showPaletteEditor = false
+
+    private struct SettingsIdentity: Hashable { let language: AppLanguage; let palette: Int }
 
     private var isPolimi: Bool { authentication.selectedSite.university == .polimi }
 
@@ -201,8 +213,11 @@ struct SettingsScreen: View {
             authentication.recordings.forgetStudyData()
         }
         .onChange(of: model.showForget, initial: true) { _, on in if on { showForgetConfirmation = true; model.showForget = false } }
+        .onChange(of: model.showEditor, initial: true) { _, on in if on { showPaletteEditor = true; model.showEditor = false } }
         .navigationTitle(model.tab.title)
         .overlaySheet(isPresented: $showPrivacy, top: nil, glass: true) { PrivacyNoticeView() }
+        // The custom palette editor grows from the Aspetto tab (`.sheet.pes`, 96 pt from the top).
+        .overlaySheet(isPresented: $showPaletteEditor, top: 96) { PaletteEditorSheet(palettes: palette, initial: model.editorDraft) }
         .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
         .modifier(DropdownHost())
         // On the root, not on one row: modifiers on a row can run once per row.
@@ -216,7 +231,8 @@ struct SettingsScreen: View {
                 await authentication.refreshNotificationAuthorization()
             }
         }
-        .id(authentication.language)
+        // A language or palette change rebuilds the whole window (a token is read when a view is built).
+        .id(SettingsIdentity(language: authentication.language, palette: palette.generation))
         .environment(\.locale, authentication.language.locale)
         .environment(\.motionAlertTravel, 170)
     }
@@ -251,6 +267,7 @@ struct SettingsScreen: View {
             MotionCascade {
             switch model.tab {
             case .general: general
+            case .look: SettingsLookView(authentication: authentication, palettes: palette, edit: { showPaletteEditor = true })
             case .sync: sync
             case .lessons: lessons
             case .account: account
@@ -297,11 +314,10 @@ struct SettingsScreen: View {
                                    options: AppLanguage.allCases.map { .init(value: $0, title: $0.nativeName) },
                                    selection: Binding(get: { authentication.language }, set: { authentication.setLanguage($0) }))
             }.accessibilityIdentifier(SettingsFeature.language.rawValue)
-            ComponentFormRow(title: tr("Aspetto", "Appearance")) {
-                ComponentSegment(items: [.init(id: "auto", title: tr("Automatico", "Automatic")),
-                                         .init(id: "light", title: tr("Chiaro", "Light")),
-                                         .init(id: "dark", title: tr("Scuro", "Dark"))], selection: Binding(get: { appearance }, set: { SettingsAppearance.select($0) }))
-            }
+            ComponentFormRow(title: tr("Tema e palette", "Theme and palette"),
+                             subtitle: tr("Chiaro, scuro, colori dell’app e dei corsi.", "Light, dark, the app's and the courses' colours.")) {
+                button(tr("Apri Aspetto", "Open Appearance")) { model.tab = .look }
+            }.accessibilityIdentifier("open-appearance")
         }
         ComponentSettingsGroup(title: tr("Cartella dei materiali", "Materials folder")) {
             ComponentFormRow(title: authentication.rootURL.map { ($0.path as NSString).abbreviatingWithTildeInPath }

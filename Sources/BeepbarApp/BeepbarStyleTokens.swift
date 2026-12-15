@@ -96,8 +96,12 @@ nonisolated struct ColorToken: Equatable, Sendable {
 
     /// A translucent material whose opaque twin is itself composited over the opaque window.
     static func material(light: RGBA, dark: RGBA) -> ColorToken {
-        ColorToken(light: light, dark: dark,
-                   opaqueLight: light.over(opaqueWindowLight), opaqueDark: dark.over(opaqueWindowDark))
+        material(light: light, dark: dark, baseLight: opaqueWindowLight, baseDark: opaqueWindowDark)
+    }
+
+    /// The same over a palette's own opaque window colour (each palette has its own).
+    static func material(light: RGBA, dark: RGBA, baseLight: RGBA, baseDark: RGBA) -> ColorToken {
+        ColorToken(light: light, dark: dark, opaqueLight: light.over(baseLight), opaqueDark: dark.over(baseDark))
     }
 
     func value(for scheme: ColorScheme) -> RGBA { scheme == .dark ? dark : light }
@@ -131,60 +135,71 @@ nonisolated struct ColorToken: Equatable, Sendable {
 }
 
 extension BeepbarStyle {
-    /// Semantic colours. Selection is graphite and never the course colour; blue (`new`) means
-    /// new; green/amber/red mean state and always come with a word (see `ProgressStatus`).
+    /// Semantic colours of the palette in use (`PaletteRuntime`). The accent (selection, primary buttons)
+    /// is the palette's ink and never the course colour; blue (`new`) means new; green/amber/red mean
+    /// state and always come with a word (see `ProgressStatus`).
+    ///
+    /// Every property reads the live palette each time, so a view that is rebuilt after a palette
+    /// change picks up the new colours. Never keep a token in a `static let` or a stored property that
+    /// outlives a palette change (it would show the old palette); `PaletteController` rebuilds the
+    /// views, it cannot reach a cached value.
     nonisolated enum Tokens {
+        private static var t: PaletteTokens { PaletteRuntime.current.tokens }
         // Text
-        static let label = ColorToken(light: .black(0.88), dark: .white(0.93))
-        static let secondary = ColorToken(light: .black(0.6), dark: .white(0.66), increasedLight: .black(0.75), increasedDark: .white(0.82))
-        static let tertiary = ColorToken(light: .black(0.4), dark: .white(0.4), increasedLight: .black(0.62), increasedDark: .white(0.68))
+        static var label: ColorToken { t.label }
+        static var secondary: ColorToken { t.secondary }
+        static var tertiary: ColorToken { t.tertiary }
         // Lines, fills and selection
-        static let hair = ColorToken(light: .black(0.09), dark: .white(0.1), increasedLight: .black(0.45), increasedDark: .white(0.36))
-        static let fill = ColorToken(light: .black(0.045), dark: .white(0.06))
-        static let fill2 = ColorToken(light: .black(0.08), dark: .white(0.1))
-        static let selection = ColorToken(light: .black(0.075), dark: .white(0.1))
-        static let selectionStrong = ColorToken(light: .black(0.11), dark: .white(0.15))
+        static var hair: ColorToken { t.hair }
+        static var fill: ColorToken { t.fill }
+        static var fill2: ColorToken { t.fill2 }
+        static var selection: ColorToken { t.selection }
+        static var selectionStrong: ColorToken { t.selectionStrong }
         // Primary buttons and focus
-        static let accent = ColorToken(light: RGBA(hex: 0x1d1d1f), dark: RGBA(hex: 0xf2f2f7))
-        static let onAccent = ColorToken(light: .white(1), dark: RGBA(hex: 0x141416))
-        static let focus = ColorToken(light: RGBA(10, 122, 255, 0.55), dark: RGBA(59, 155, 255, 0.7))
+        static var accent: ColorToken { t.accent }
+        static var onAccent: ColorToken { t.onAccent }
+        static var focus: ColorToken { t.focus }
         // New (blue)
-        static let new = ColorToken(light: RGBA(hex: 0x0a7aff), dark: RGBA(hex: 0x3b9bff))
-        static let newInk = ColorToken(light: RGBA(hex: 0x0059c7), dark: RGBA(hex: 0x8cc4ff))
-        static let newBackground = ColorToken(light: RGBA(10, 122, 255, 0.11), dark: RGBA(59, 155, 255, 0.2))
+        static var new: ColorToken { t.new }
+        static var newInk: ColorToken { t.newInk }
+        static var newBackground: ColorToken { t.newBackground }
         // Good state (green)
-        static let ok = ColorToken(light: RGBA(hex: 0x30a46c), dark: RGBA(hex: 0x3dd68c))
-        static let okInk = ColorToken(light: RGBA(hex: 0x12703c), dark: RGBA(hex: 0x5ad49a))
-        static let okBackground = ColorToken(light: RGBA(48, 164, 108, 0.14), dark: RGBA(61, 214, 140, 0.16))
+        static var ok: ColorToken { t.ok }
+        static var okInk: ColorToken { t.okInk }
+        static var okBackground: ColorToken { t.okBackground }
         // Attention (amber)
-        static let warn = ColorToken(light: RGBA(hex: 0xf2a10d), dark: RGBA(hex: 0xffb224))
-        static let warnInk = ColorToken(light: RGBA(hex: 0x8a4b00), dark: RGBA(hex: 0xffc252))
-        static let warnBackground = ColorToken(light: RGBA(242, 161, 13, 0.17), dark: RGBA(255, 178, 36, 0.16))
+        static var warn: ColorToken { t.warn }
+        static var warnInk: ColorToken { t.warnInk }
+        static var warnBackground: ColorToken { t.warnBackground }
         // Error (red)
-        static let bad = ColorToken(light: RGBA(hex: 0xe5484d), dark: RGBA(hex: 0xff6369))
-        static let badInk = ColorToken(light: RGBA(hex: 0xb3261e), dark: RGBA(hex: 0xff8a8f))
-        static let badBackground = ColorToken(light: RGBA(229, 72, 77, 0.11), dark: RGBA(255, 99, 105, 0.16))
+        static var bad: ColorToken { t.bad }
+        static var badInk: ColorToken { t.badInk }
+        static var badBackground: ColorToken { t.badBackground }
         // Window and content surfaces
-        static let window = ColorToken.material(light: RGBA(246, 246, 250, 0.72), dark: RGBA(22, 22, 30, 0.74))
-        /// `.lg`'s glass fill (a gradient in the mockup, white .66 to .44 in light, (86,86,104,.5)
-        /// to (44,44,56,.44) in dark), as one tint: the system glass draws its own light.
-        static let panel = ColorToken.material(light: .white(0.55), dark: RGBA(65, 65, 80, 0.47))
+        static var window: ColorToken { t.window }
+        /// `.lg`'s glass fill (a gradient in the mockup), as one tint (the midpoint of its two stops):
+        /// the system glass draws its own light.
+        static var panel: ColorToken { t.panel }
         /// `--glass`'s two stops, top and bottom (the panel's actual fill; `panel` is their midpoint).
-        static let glassStart = ColorToken.material(light: .white(0.66), dark: RGBA(86, 86, 104, 0.5))
-        static let glassEnd = ColorToken.material(light: .white(0.44), dark: RGBA(44, 44, 56, 0.44))
+        static var glassStart: ColorToken { t.glassStart }
+        static var glassEnd: ColorToken { t.glassEnd }
         /// `--spec` (the glass's top highlight) and `--spec-2` (its edge lines).
-        static let spec = ColorToken(light: .white(0.96), dark: .white(0.24))
-        static let spec2 = ColorToken(light: .white(0.42), dark: .white(0.07))
-        static let surface = ColorToken.material(light: .white(0.62), dark: .white(0.05))
-        static let surface2 = ColorToken.material(light: .white(1), dark: .white(0.08))
-        static let field = ColorToken.material(light: .white(0.9), dark: .white(0.08))
-        // Rows (`--row-h`, `--row-s`), glass rim and sheet scrim
+        static var spec: ColorToken { t.spec }
+        static var spec2: ColorToken { t.spec2 }
+        static var surface: ColorToken { t.surface }
+        static var surface2: ColorToken { t.surface2 }
+        static var field: ColorToken { t.field }
+        /// `--glass-menu`: menus, the menu panel and popovers.
+        static var glassMenu: ColorToken { t.glassMenu }
+        /// `--mbar`: the tint of the desktop's menu bar in the mockup (used by the Aspetto previews).
+        static var menuBar: ColorToken { t.menuBar }
+        // Rows (`--row-h`, `--row-s`: the same in every palette), glass rim and sheet scrim
         static let rowHover = ColorToken(light: RGBA(hex: 0xeeeef2), dark: RGBA(hex: 0x33333b))
         static let rowSelected = ColorToken(light: RGBA(hex: 0xe3e3e9), dark: RGBA(hex: 0x3d3d46))
-        static let rim = ColorToken(light: .black(0.1), dark: .black(0.55))
-        static let scrim = ColorToken(light: RGBA(18, 20, 40, 0.18), dark: .black(0.3))
+        static var rim: ColorToken { t.rim }
+        static var scrim: ColorToken { t.scrim }
         /// `--drop`: the shadow under floating glass, as colour only (radius and offset below).
-        static let drop = ColorToken(light: RGBA(30, 32, 80, 0.32), dark: .black(0.6))
+        static var drop: ColorToken { t.drop }
     }
 
     /// The type scale: SF system font. 13 is the body size; 10, 10.5 and 26 are isolated cases

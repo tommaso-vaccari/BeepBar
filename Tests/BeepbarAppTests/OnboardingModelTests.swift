@@ -20,11 +20,20 @@ struct OnboardingModelTests {
     @Test func languageSwitchRebuildsOnlyCompletedShell() {
         let italian = BeepbarShellView.pageIdentity(needsOnboarding: false, language: .italian)
         let english = BeepbarShellView.pageIdentity(needsOnboarding: false, language: .english)
-        #expect(italian == .shell(.italian))
-        #expect(english == .shell(.english))
+        #expect(italian == .shell(.italian, palette: 0))
+        #expect(english == .shell(.english, palette: 0))
         #expect(italian != english)
         #expect(italian != .onboarding)
         #expect(english != .onboarding)
+    }
+
+    /// A palette change rebuilds the completed shell (tokens are read when a view is built, so the old
+    /// views would keep the old colours) but never the onboarding, whose local step would reset.
+    @Test func paletteChangeRebuildsOnlyCompletedShell() {
+        #expect(BeepbarShellView.pageIdentity(needsOnboarding: false, language: .italian, palette: 0)
+                != BeepbarShellView.pageIdentity(needsOnboarding: false, language: .italian, palette: 1))
+        #expect(BeepbarShellView.pageIdentity(needsOnboarding: true, language: .italian, palette: 0)
+                == BeepbarShellView.pageIdentity(needsOnboarding: true, language: .italian, palette: 1))
     }
 
     /// The pure policy must drive the actual ancestor identity, not just branch selection.
@@ -37,7 +46,7 @@ struct OnboardingModelTests {
         let start = try #require(source.range(of: "    var body: some View {"))
         let end = try #require(source.range(of: "    @ViewBuilder private var page: some View {"))
         let body = source[start.upperBound..<end.lowerBound].filter { !$0.isWhitespace }
-        #expect(body.contains("page.respectReducedMotion().environment(\\.locale,authentication.language.locale).id(Self.pageIdentity(needsOnboarding:authentication.needsOnboarding,language:authentication.language))"))
+        #expect(body.contains("page.respectReducedMotion().environment(\\.locale,authentication.language.locale).id(Self.pageIdentity(needsOnboarding:authentication.needsOnboarding,language:authentication.language,palette:paletteController.generation))"))
     }
 
     /// Both directions preserve all three existing steps and stop at either end.

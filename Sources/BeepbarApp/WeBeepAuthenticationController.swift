@@ -4638,6 +4638,25 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseColorRevision += 1
     }
 
+    /// The colour every course of `courseIDs` shows (chosen, else its automatic one), for Settings ›
+    /// Aspetto's per-course list. Reading may record the automatic colour of a course seen for the first time.
+    func resolvedCourseHues(for courseIDs: [Int64]) -> [Int64: Int] {
+        guard let scope = courseColorScope else { return [:] }
+        return CourseColorStore(defaults: operationDefaults).resolve(courseIDs: courseIDs, in: scope)
+    }
+
+    /// «Ripristina i colori della palette»: every course goes back to its automatic colour. Writes
+    /// only for courses that had a choice (`CourseColorStore.reset`).
+    func resetCourseColors(for courseIDs: [Int64]) {
+        guard let scope = courseColorScope else { return }
+        let store = CourseColorStore(defaults: operationDefaults)
+        var changed = false
+        for id in courseIDs where store.reset(courseID: id, in: scope) { changed = true }
+        guard changed else { return }
+        courseColorCache = nil
+        courseColorRevision += 1
+    }
+
 #if DEBUG
     /// Tests only: the gate every root operation of this controller takes, to prove that
     /// Organize waits for the sync's lease on the very same instance (issue #344).

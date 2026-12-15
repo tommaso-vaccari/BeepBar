@@ -214,7 +214,7 @@ struct ShellNavigationTests {
     }
 
     @Test func settingsSectionsFollowTheUniversity() {
-        #expect(SettingsSection.visible(isPolimi: true).map(\.rawValue) == ["general", "sync", "recordings", "notifications", "account", "privacy", "terminal"])
+        #expect(SettingsSection.visible(isPolimi: true).map(\.rawValue) == ["general", "appearance", "sync", "recordings", "notifications", "account", "privacy", "terminal"])
         #expect(!SettingsSection.visible(isPolimi: false).contains(.recordings))
         #expect(SettingsSection.shown(.recordings, isPolimi: false) == .general)
         #expect(SettingsSection.shown(.recordings, isPolimi: true) == .recordings)

@@ -118,6 +118,10 @@
 		C346000000000000000001B1 /* OnboardingModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C346000000000000000001F1 /* OnboardingModel.swift */; };
 		C346000000000000000002B1 /* OnboardingSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C346000000000000000002F1 /* OnboardingSample.swift */; };
 		C346000000000000000003B1 /* ComponentOnboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = C346000000000000000003F1 /* ComponentOnboarding.swift */; };
+		C1A0000000000000000FA02 /* AppPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000FA01 /* AppPalette.swift */; };
+		C1A0000000000000000FA12 /* AppPaletteData.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000FA11 /* AppPaletteData.swift */; };
+		C1A0000000000000000FA22 /* PaletteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000FA21 /* PaletteController.swift */; };
+		C1A0000000000000000FA32 /* SettingsLookTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000FA31 /* SettingsLookTab.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -233,6 +237,10 @@
 		C346000000000000000001F1 /* OnboardingModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingModel.swift; sourceTree = "<group>"; };
 		C346000000000000000002F1 /* OnboardingSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSample.swift; sourceTree = "<group>"; };
 		C346000000000000000003F1 /* ComponentOnboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components/ComponentOnboarding.swift; sourceTree = "<group>"; };
+		C1A0000000000000000FA01 /* AppPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPalette.swift; sourceTree = "<group>"; };
+		C1A0000000000000000FA11 /* AppPaletteData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPaletteData.swift; sourceTree = "<group>"; };
+		C1A0000000000000000FA21 /* PaletteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteController.swift; sourceTree = "<group>"; };
+		C1A0000000000000000FA31 /* SettingsLookTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsLookTab.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -304,6 +312,10 @@
 				C1A0000000000000000004A2 /* ProgressStatus.swift */,
 				C1A0000000000000000003A2 /* CourseColorStore.swift */,
 				C1A0000000000000000002A2 /* CoursePalette.swift */,
+				C1A0000000000000000FA31 /* SettingsLookTab.swift */,
+				C1A0000000000000000FA21 /* PaletteController.swift */,
+				C1A0000000000000000FA11 /* AppPaletteData.swift */,
+				C1A0000000000000000FA01 /* AppPalette.swift */,
 				C1A0000000000000000001A2 /* BeepbarStyleTokens.swift */,
 				A100000000000000000000A5 /* SettingsSupport.swift */,
 				A100000000000000000000A9 /* NewsFileActions.swift */,
@@ -499,6 +511,10 @@
 				C1A0000000000000000004A1 /* ProgressStatus.swift in Sources */,
 				C1A0000000000000000003A1 /* CourseColorStore.swift in Sources */,
 				C1A0000000000000000002A1 /* CoursePalette.swift in Sources */,
+				C1A0000000000000000FA32 /* SettingsLookTab.swift in Sources */,
+				C1A0000000000000000FA22 /* PaletteController.swift in Sources */,
+				C1A0000000000000000FA12 /* AppPaletteData.swift in Sources */,
+				C1A0000000000000000FA02 /* AppPalette.swift in Sources */,
 				C1A0000000000000000001A1 /* BeepbarStyleTokens.swift in Sources */,
 				A100000000000000000000A4 /* SettingsSupport.swift in Sources */,
 				A100000000000000000000A8 /* NewsFileActions.swift in Sources */,

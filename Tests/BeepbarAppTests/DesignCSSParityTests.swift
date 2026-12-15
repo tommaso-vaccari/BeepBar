@@ -51,18 +51,29 @@ import Testing
         }
     }
 
-    /// The ten course hues, A (light) and B (dark), in order, from the prototype's `PAL`.
+    /// The ten course hues of each of the six palettes, A (light) and B (dark), in order, from the
+    /// prototype's `PALS` (15 Dec revision: every palette has its own ten).
     @Test func coursePaletteEqualsThePrototype() throws {
         let html = try String(contentsOf: Self.design.appendingPathComponent("Prototipo.dc.html"), encoding: .utf8)
-        let regex = try NSRegularExpression(pattern: #"\['([^']+)', '(#[0-9A-Fa-f]{6})', '(#[0-9A-Fa-f]{6})'\]"#)
-        let matches = regex.matches(in: html, range: NSRange(html.startIndex..., in: html))
-        let pal = matches.map { m in (1...3).map { String(html[Range(m.range(at: $0), in: html)!]) } }
-        #expect(pal.count == CoursePalette.hues.count)
-        for (hue, entry) in zip(CoursePalette.hues, pal) {
-            #expect(hue.italianName == entry[0])
-            #expect(Self.same(hue.light, try #require(Self.css.colour(entry[1]))), "\(entry[0]) A")
-            #expect(Self.same(hue.dark, try #require(Self.css.colour(entry[2]))), "\(entry[0]) B")
+        let entry = #"\['([^']+)', '(#[0-9A-Fa-f]{6})', '(#[0-9A-Fa-f]{6})'\]"#
+        let block = try NSRegularExpression(pattern: #"(polimi|classica|carta|nebbia|nitido|aurora): \[((?:"# + entry + #",? ?)+)\]"#)
+        let entries = try NSRegularExpression(pattern: entry)
+        var seen: Set<String> = []
+        for match in block.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            let name = String(html[Range(match.range(at: 1), in: html)!])
+            let body = String(html[Range(match.range(at: 2), in: html)!])
+            let pal = entries.matches(in: body, range: NSRange(body.startIndex..., in: body)).map { m in (1...3).map { String(body[Range(m.range(at: $0), in: body)!]) } }
+            let id = try #require(AppPaletteID(rawValue: name))
+            let hues = AppPalette.builtIn(id).courseHues
+            #expect(pal.count == 10 && hues.count == 10, "\(name)")
+            for (hue, entry) in zip(hues, pal) {
+                #expect(hue.italianName == entry[0], "\(name)")
+                #expect(Self.same(hue.light, try #require(Self.css.colour(entry[1]))), "\(name) \(entry[0]) A")
+                #expect(Self.same(hue.dark, try #require(Self.css.colour(entry[2]))), "\(name) \(entry[0]) B")
+            }
+            seen.insert(name)
         }
+        #expect(seen == Set(AppPaletteID.builtIn.map(\.rawValue)), "every built-in palette has its course colours in the prototype")
     }
 
     /// The window, the sidebar panel and its rows, badges, tiles, footer, toolbar buttons and the

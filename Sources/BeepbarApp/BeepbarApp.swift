@@ -78,6 +78,8 @@ struct BeepbarApp: App {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
         BeepbarLog.lifecycle.notice("Application launched version=\(version, privacy: .public) build=\(build, privacy: .public)")
         if !PreviewMode.isActive { SettingsAppearance.apply() }
+        // The saved palette is installed before any window or panel draws (tokens are read when a view is built).
+        _ = PaletteController.shared
         _ = UpdaterController.shared
         // Once per launch, before anything else: clears the preferences the removed telemetry left
         // behind (#239). A no-op, with no write, once they are gone.
@@ -103,6 +105,7 @@ struct BeepbarApp: App {
                 StyleGalleryWindow.show()
                 return
             }
+            PreviewFlags.applyPalette()
             if MenuPanelPreview.start(authentication) { return }
             if ShellPreview.start(authentication) { return }
             ConfigurationWindowController.shared.show(authentication, route: ProcessInfo.processInfo.arguments.contains("--watchlist-preview") ? .recordings : .page(.home))

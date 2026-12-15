@@ -2245,7 +2245,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 latestFileName: counts?.items.last(where: { $0.kind == .added })?.name)
         }
         return PanelCourses(courses: courseInputs, lessonsToWatch: lessonsToWatch,
-            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(links.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { first, _ in first })))
+            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(links.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { first, _ in first }), enabledIDs: enabledCourseIDs))
     }
 
     /// The watched share of a course's next lecture from the entries the recordings model already
@@ -3454,6 +3454,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             do {
                 guard let self else { return }
                 await self.bootstrapTask?.value
+                // A course ticked a moment ago (Home's «Sync this course?») has its scope written
+                // by a task of its own: the run must see it, or the course's folder identity is
+                // never recorded and a just-disabled course could still be read as enabled.
+                await self.scopeWriteTask?.value
                 try Task.checkCancellation()
                 guard self.currentOperation(operationID) else { return }
                 // Launch recovery or credential failure is authoritative: do not start work over it.

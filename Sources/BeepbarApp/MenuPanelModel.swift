@@ -627,8 +627,9 @@ enum MenuPanelModel {
 
     /// The course WeBeep did not answer for, from the last run's per-course failures: the first
     /// failed course's short name, `nil` when none failed as a whole.
-    nonisolated static func failedCourse(_ summary: SyncCompletionSummary?, abbreviations: [Int64: String]) -> String? {
-        guard let failed = summary?.perCourse.first(where: { $0.courseFailure != nil }) else { return nil }
+    /// `enabledIDs`: a course the user stopped syncing since the last run no longer counts as failing.
+    nonisolated static func failedCourse(_ summary: SyncCompletionSummary?, abbreviations: [Int64: String], enabledIDs: Set<Int64>? = nil) -> String? {
+        guard let failed = summary?.perCourse.first(where: { $0.courseFailure != nil && enabledIDs?.contains($0.courseID) ?? true }) else { return nil }
         return abbreviations[failed.courseID] ?? failed.courseFolder
     }
 

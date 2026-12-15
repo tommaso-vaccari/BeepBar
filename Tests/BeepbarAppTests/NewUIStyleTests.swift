@@ -63,11 +63,15 @@ struct NewUIStyleTests {
 
     /// Light mode uses variant A and dark mode variant B (spec section 2). Fails if they swap.
     @Test func lightUsesAAndDarkUsesB() {
-        let blue = CoursePalette.hues[0]
+        let blue = CoursePalette.classicHues[0]
         #expect(blue.solid(for: .light) == RGBA(hex: 0x426DD7))
         #expect(blue.solid(for: .dark) == RGBA(hex: 0x95B6FE))
-        #expect(CoursePalette.hues.allSatisfy { $0.light != $0.dark })
-        #expect(Set(CoursePalette.hues.map(\.id)).count == 10)
+        for id in AppPaletteID.builtIn {
+            let hues = AppPalette.builtIn(id).courseHues
+            #expect(hues.allSatisfy { $0.light != $0.dark }, "\(id)")
+            #expect(Set(hues.map(\.id)).count == 10, "\(id)")
+            #expect(hues.allSatisfy { $0.solid(for: .light) == $0.light && $0.solid(for: .dark) == $0.dark })
+        }
     }
 
     // MARK: Stored preference
@@ -264,9 +268,14 @@ struct NewUIStyleTests {
     /// Light and dark differ where the spec says they do, and a few exact values match app.css.
     /// Fails if a token lost its dark variant or a value drifted from the stylesheet.
     @Test func tokensMatchTheSpec() {
-        typealias T = BeepbarStyle.Tokens
-        for token in [T.label, T.secondary, T.accent, T.onAccent, T.new, T.ok, T.warn, T.bad, T.surface2, T.window, T.fill] {
-            #expect(token.light != token.dark)
+        // Classica is the old graphite palette: its values are the ones this test always pinned. The
+        // process-global palette is never switched in a test, so the tokens are read from the palette itself.
+        let T = AppPalette.builtIn(.classica).tokens
+        for palette in AppPaletteID.builtIn.map(AppPalette.builtIn) {
+            let t = palette.tokens
+            for token in [t.label, t.secondary, t.accent, t.onAccent, t.new, t.ok, t.warn, t.bad, t.surface2, t.window, t.fill] {
+                #expect(token.light != token.dark, "\(palette.id)")
+            }
         }
         #expect(T.accent.light == RGBA(hex: 0x1d1d1f) && T.accent.dark == RGBA(hex: 0xf2f2f7))
         #expect(T.new.light == RGBA(hex: 0x0a7aff) && T.new.dark == RGBA(hex: 0x3b9bff))

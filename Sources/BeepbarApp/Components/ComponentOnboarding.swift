@@ -221,12 +221,8 @@ private struct ComponentOnboardingBackdrop: View {
 
 /// CSS tokens scoped to the onboarding aura; parity checks cover both appearances.
 nonisolated enum OnboardingPaint {
-    static let aura: [ColorToken] = [
-        ColorToken(light: RGBA(hex: 0xffcdb2), dark: RGBA(hex: 0x6a2c70)),
-        ColorToken(light: RGBA(hex: 0xc8b6ff), dark: RGBA(hex: 0x28407f)),
-        ColorToken(light: RGBA(hex: 0xa8d1ff), dark: RGBA(hex: 0x3b2468)),
-        ColorToken(light: RGBA(hex: 0xb5ead7), dark: RGBA(hex: 0x0f5552))
-    ]
+    /// `--a1`…`--a4` of the palette in use (the aura follows the palette; rebuilt when it changes).
+    static var aura: [ColorToken] { ShellAura.defaultColours }
     static let blobWidth: CGFloat = 420
     static let blobHeight: CGFloat = 380
     static let blur: CGFloat = 70

@@ -173,7 +173,7 @@ struct SettingsLookView: View {
                     Text(id.name).font(.system(size: 13, weight: .semibold))
                     if id == AppPalette.defaultID {
                         Text(tr("Predefinita", "Default")).font(.system(size: 10, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                            .padding(.horizontal, 6).padding(.vertical, 3).background(BeepbarStyle.Tokens.fill2.color, in: Capsule())
+                            .lineLimit(1).fixedSize().padding(.horizontal, 6).padding(.vertical, 3).background(BeepbarStyle.Tokens.fill2.color, in: Capsule())
                     }
                 }.padding(.top, 7)
                 Text(id.caption).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineSpacing(1.5)
@@ -185,33 +185,32 @@ struct SettingsLookView: View {
         .accessibilityIdentifier("palette-\(id.rawValue)")
     }
 
-    /// The seventh card spans two columns: the saved custom palette, or the dashed «Crea la tua».
-    private var customCard: some View {
+    /// The seventh card takes two grid cells, as in the mockup: the preview (the saved custom palette,
+    /// or the dashed «Crea la tua») and, beside it, its name, caption and button. (`gridCellColumns`
+    /// does nothing in a `LazyVGrid`, so the two halves are separate cells.)
+    @ViewBuilder private var customCard: some View {
         let selected = palettes.selection == .custom
-        return HStack(alignment: .top, spacing: 14) {
-            if let custom = palettes.custom {
-                Button { palettes.select(.custom) } label: {
-                    PalettePreviewBox(palette: PaletteMath.customPalette(custom), theme: theme)
-                        .overlay(alignment: .topTrailing) { if selected { SelectedCheck().padding(6) } }
-                        .overlay { if selected { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(BeepbarStyle.Tokens.accent.color, lineWidth: 2.5) } }
-                }.buttonStyle(PressScaleStyle())
-                    .accessibilityLabel(tr("\(custom.name): palette personalizzata", "\(custom.name): custom palette"))
-                    .accessibilityAddTraits(selected ? [.isSelected] : [])
-                    .accessibilityIdentifier("palette-custom")
-                customText(name: custom.name, button: ComponentButton(title: tr("Modifica…", "Edit…"), action: edit))
-            } else {
-                Button(action: edit) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(BeepbarStyle.Tokens.tertiary.color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                        .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay { Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
-                        .frame(height: 84).frame(maxWidth: .infinity)
-                }.buttonStyle(PressScaleStyle()).accessibilityLabel(tr("Crea la tua palette", "Create your palette"))
-                    .accessibilityIdentifier("palette-custom-new")
-                customText(name: AppPaletteID.custom.name, button: ComponentButton(title: tr("Crea la tua", "Create yours"), systemImage: "plus", action: edit))
-            }
+        if let custom = palettes.custom {
+            Button { palettes.select(.custom) } label: {
+                PalettePreviewBox(palette: PaletteMath.customPalette(custom), theme: theme)
+                    .overlay(alignment: .topTrailing) { if selected { SelectedCheck().padding(6) } }
+                    .overlay { if selected { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(BeepbarStyle.Tokens.accent.color, lineWidth: 2.5) } }
+            }.buttonStyle(PressScaleStyle())
+                .accessibilityLabel(tr("\(custom.name): palette personalizzata", "\(custom.name): custom palette"))
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+                .accessibilityIdentifier("palette-custom")
+            customText(name: custom.name, button: ComponentButton(title: tr("Modifica…", "Edit…"), action: edit))
+        } else {
+            Button(action: edit) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(BeepbarStyle.Tokens.tertiary.color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay { Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                    .frame(height: 84).frame(maxWidth: .infinity)
+            }.buttonStyle(PressScaleStyle()).accessibilityLabel(tr("Crea la tua palette", "Create your palette"))
+                .accessibilityIdentifier("palette-custom-new")
+            customText(name: AppPaletteID.custom.name, button: ComponentButton(title: tr("Crea la tua", "Create yours"), systemImage: "plus", action: edit))
         }
-        .gridCellColumns(2)
     }
 
     private func customText(name: String, button: ComponentButton) -> some View {
@@ -386,14 +385,15 @@ struct PaletteEditorSheet: View {
                 Text(tr("Parti da una palette e cambia solo ciò che vuoi: la prova a destra è in tempo reale, chiaro e scuro.",
                         "Start from a palette and change only what you want: the preview on the right is live, light and dark."))
                     .font(.system(size: 12)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            }.padding(EdgeInsets(top: 18, leading: 22, bottom: 8, trailing: 22))
-            HStack(alignment: .top, spacing: 24) {
+            }.padding(EdgeInsets(top: 18, leading: 20, bottom: 8, trailing: 20))
+            HStack(alignment: .top, spacing: 16) {
                 controls(reading: reading, check: check).frame(maxWidth: .infinity, alignment: .topLeading)
-                previews(reading: reading).frame(width: 300)
-            }.padding(EdgeInsets(top: 8, leading: 22, bottom: 14, trailing: 22))
+                previews(reading: reading).frame(width: 250)
+            }.padding(EdgeInsets(top: 8, leading: 22, bottom: 14, trailing: 20))
             footer
         }
-        .frame(width: 724)
+        // Narrower than the 680 pt Settings window (the sheet is centred in it): a wider sheet is clipped on both sides.
+        .frame(width: 656)
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
         .componentGlass(ComponentMetrics.sheet.radius, menu: true)
         .accessibilityElement(children: .contain)
@@ -414,7 +414,7 @@ struct PaletteEditorSheet: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 caption(tr("Colore delle azioni", "Action colour"))
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     ForEach(PaletteMath.accents, id: \.hex) { accent in
                         Button { config.accent = accent.hex } label: {
                             Circle().fill(Color(nsColor: PaletteEditorColour.ns(accent.hex))).frame(width: 22, height: 22)
@@ -425,10 +425,12 @@ struct PaletteEditorSheet: View {
                     ColorPicker("", selection: Binding(get: { Color(nsColor: PaletteEditorColour.ns(config.accent)) },
                                                        set: { if let hex = PaletteEditorColour.hex($0) { config.accent = hex } }), supportsOpacity: false)
                         .labelsHidden().accessibilityLabel(tr("Scegli un altro colore", "Choose another colour"))
-                    ComponentField(label: "#RRGGBB", text: Binding(get: { config.accent.uppercased() },
-                                                                  set: { if PaletteMath.parseHex($0) != nil { config.accent = $0.uppercased() } }))
-                        .frame(width: 84).accessibilityIdentifier("palette-editor-hex")
                 }
+                // The hex field sits under the swatches: with it inline the row is wider than the column
+                // that fits the 680 pt Settings window (the sheet was clipped on both sides).
+                ComponentField(label: "#RRGGBB", text: Binding(get: { config.accent.uppercased() },
+                                                              set: { if PaletteMath.parseHex($0) != nil { config.accent = $0.uppercased() } }))
+                    .frame(width: 96).accessibilityIdentifier("palette-editor-hex")
                 if check.ok {
                     HStack(spacing: 6) {
                         Circle().fill(BeepbarStyle.Tokens.ok.color).frame(width: 6, height: 6)
@@ -525,12 +527,18 @@ struct PaletteEditorSheet: View {
 
     // MARK: Previews
 
+    /// `EditorPreview` is drawn at 300 x 176 pt; the column is narrower so the sheet fits the 680 pt Settings window.
+    private static let previewWidth: CGFloat = 250
+    private static let previewScale: CGFloat = previewWidth / 300
+
     private func previews(reading: PaletteMath.Reading) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             caption(tr("Chiaro", "Light"))
             EditorPreview(mode: preview.light, hues: preview.courseHues.map(\.light), dark: false)
+                .scaleEffect(Self.previewScale, anchor: .topLeading).frame(width: Self.previewWidth, height: 176 * Self.previewScale, alignment: .topLeading)
             caption(tr("Scuro", "Dark"))
             EditorPreview(mode: preview.dark, hues: preview.courseHues.map(\.dark), dark: true)
+                .scaleEffect(Self.previewScale, anchor: .topLeading).frame(width: Self.previewWidth, height: 176 * Self.previewScale, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     caption(tr("Leggibilità", "Legibility"))
@@ -544,6 +552,7 @@ struct PaletteEditorSheet: View {
                 Text(tr("Testo \(SettingsLookModel.ratio(reading.text)):1 · secondario \(SettingsLookModel.ratio(reading.secondary)):1 · terziario \(SettingsLookModel.ratio(reading.tertiary)):1",
                         "Text \(SettingsLookModel.ratio(reading.text)):1 · secondary \(SettingsLookModel.ratio(reading.secondary)):1 · tertiary \(SettingsLookModel.ratio(reading.tertiary)):1"))
                     .font(.system(size: 11).monospacedDigit()).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
             .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).padding(.top, 3)

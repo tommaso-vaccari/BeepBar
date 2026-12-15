@@ -1421,9 +1421,9 @@
    ],
    "refCrop": [
     380,
-    96,
+    34,
     680,
-    0
+    831
    ]
   },
   "AppSettingsAspettoDark": {
@@ -1439,9 +1439,9 @@
    ],
    "refCrop": [
     380,
-    96,
+    34,
     680,
-    0
+    831
    ]
   },
   "AppSettingsAspettoCarta": {
@@ -1458,9 +1458,9 @@
    ],
    "refCrop": [
     380,
-    96,
+    34,
     680,
-    0
+    831
    ]
   },
   "AppPaletteCustom": {
@@ -1476,9 +1476,9 @@
    ],
    "refCrop": [
     380,
-    96,
+    34,
     680,
-    0
+    831
    ]
   },
   "AppPaletteCustomDark": {
@@ -1495,9 +1495,9 @@
    ],
    "refCrop": [
     380,
-    96,
+    34,
     680,
-    0
+    831
    ]
   },
   "AppPaletteCustomWarn": {
@@ -1513,9 +1513,9 @@
    ],
    "refCrop": [
     380,
-    96,
+    34,
     680,
-    0
+    831
    ]
   },
   "PalAurora_Home": {

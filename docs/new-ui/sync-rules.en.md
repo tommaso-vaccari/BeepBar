@@ -182,6 +182,7 @@ A `trashing` row found at start: if the file (same identity) is still in its pla
 | Open conflict, entry under Da risolvere, unfinished download | They stay where they are and are listed in the preview; organizing again later moves them |
 | Excluded files | Nothing to move; if downloaded again, they go to the new layout's place |
 | Destination taken by a file BeepBar does not track | As «Organizza cartelle» today: it blocks the operation and says which path |
+| Interrupted move, and a destination now taken by a folder or any other item | The next start (or sync) gives that move up: files already moved stay where they are and are tracked there, the others stay at their old place, the course keeps its previous layout, and nothing of yours is touched. Sync then goes on |
 | Moving (step 3) | In the background, even with the sheet closed. A sync waits for it to finish. Every move is journaled: if BeepBar is interrupted, the next start completes it, as for module moves today |
 | Old folders left empty | Removed; never the course folder, never a folder with something in it |
 | Annulla in step 4, or ⌘Z | Applies the previous layout with the same rules: it is a new organization, not a time machine. Files you edited or moved meanwhile follow the rules above |

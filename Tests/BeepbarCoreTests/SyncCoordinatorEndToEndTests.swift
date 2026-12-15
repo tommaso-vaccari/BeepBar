@@ -3459,6 +3459,74 @@ extension SyncCoordinatorEndToEndTests {
 }
 
 extension SyncCoordinatorEndToEndTests {
+    /// P1: a directory sitting at a remaining destination of an interrupted Organize is a blocker,
+    /// not a probe failure. The sync abandons the move, reconciles the files already moved, never
+    /// touches the directory, and goes on instead of failing with `ioFailure` on every run.
+    @Test func interruptedOrganizeWithDirectoryAtDestinationDoesNotBlockSync() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let dbURL = fixture.supportDirectory.appending(path: "state.sqlite")
+        let store = try FileStore(root: fixture.root, beforeMove: { _, _ in
+            try count.withLock { value in
+                if value == 1 { throw LayoutInterruption.stopped }
+                value += 1
+            }
+        })
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client)
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
+        let reopened = try SyncDatabase(url: dbURL)
+        let journal = try #require(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).first)
+        let movedFile = try #require(journal.files.first { fixture.contents($0.newPath.value) != nil })
+        let remaining = try #require(journal.files.first { fixture.contents($0.newPath.value) == nil })
+        let blocker = fixture.root.appending(path: remaining.newPath.value)
+        try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: blocker.appending(path: "mine.txt"))
+
+        let abandoned = try await LayoutMoveRecovery.recoverAll(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore)
+        #expect(abandoned == [journal.id])
+        #expect(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+        #expect(try await reopened.baseline(rootID: fixture.rootID, remoteID: movedFile.remoteID)?.relativePath == movedFile.newPath)
+        #expect(try await reopened.baseline(rootID: fixture.rootID, remoteID: remaining.remoteID)?.relativePath == remaining.oldPath)
+        #expect(fixture.contents(remaining.oldPath.value) == "x")
+        #expect(try String(contentsOf: blocker.appending(path: "mine.txt"), encoding: .utf8) == "keep")
+    }
+
+    /// Same state, through the sync entry point: the run must not fail on the journal.
+    @Test func syncProceedsPastOrganizeJournalBlockedByDirectory() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let store = try FileStore(root: fixture.root, beforeMove: { _, _ in
+            try count.withLock { value in
+                if value == 1 { throw LayoutInterruption.stopped }
+                value += 1
+            }
+        })
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client)
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
+        let journal = try #require(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).first)
+        let remaining = try #require(journal.files.first { fixture.contents($0.newPath.value) == nil })
+        let blocker = fixture.root.appending(path: remaining.newPath.value)
+        try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: true)
+        for _ in 0..<2 {
+            _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+            #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+        }
+        var isDirectory: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: blocker.path, isDirectory: &isDirectory) && isDirectory.boolValue)
+    }
+}
+
+extension SyncCoordinatorEndToEndTests {
     /// #364: stop exactly after the download baseline commits, before the old best-effort
     /// recording point. Compute the chosen week in a different zone across Monday, without
     /// mutating the process-global time zone. Restart and Organize use the current zone instead.

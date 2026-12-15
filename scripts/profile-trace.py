@@ -29,6 +29,8 @@ PHASE_PREFIX = "ui.profile."
 NEVER_EXPORT = ("swiftui-updates",)
 DEFAULT_APP_PATTERN = r"(?i)beepbar"
 MAIN_THREAD = re.compile(r"^Main Thread")
+# Entry-point and run-loop frames sit under every main-thread sample; they would top every ranking.
+ENTRY = re.compile(r"UIPerformanceMain|^main$|^start$|withExtendedLifetime|^NSApplicationMain$|applicationDidFinishLaunching")
 THUNK = re.compile(r"^(partial apply for|specialized thunk for|thunk for|reabstraction thunk|protocol witness for)")
 
 
@@ -401,7 +403,7 @@ class Profile:
             interner = self.registry.interner
             name = interner.names[frame_id]
             # Compiler thunks repeat the function they wrap and would double every ranking row.
-            found = (not THUNK.match(name)) and bool(self.app.search(interner.binaries[frame_id]) or self.app.search(name))
+            found = (not THUNK.match(name)) and (not ENTRY.search(name)) and bool(self.app.search(interner.binaries[frame_id]) or self.app.search(name))
             self.app_cache[frame_id] = found
         return found
 
@@ -594,6 +596,11 @@ def table(headers, rows):
     return lines
 
 
+def top_symbol(hang):
+    ranked = hang.get("attribution", {}).get("appInclusive") or []
+    return "%s (%.0f%%)" % (ranked[0]["symbol"][:80], ranked[0]["percentOfMainThread"]) if ranked else "-"
+
+
 def symbol_rows(entries, limit=None):
     return [(entry["symbol"].replace("|", "\\|")[:110], "%.0f" % entry["ms"], "%.1f%%" % entry["percentOfMainThread"])
             for entry in entries[:limit]]
@@ -616,8 +623,7 @@ def render_markdown(report):
     if report["hangs"]["top"]:
         lines += table(["#", "start ms", "duration ms", "type", "top app symbol in the window"],
                        [(i + 1, "%.0f" % h["startMs"], "%.0f" % h["durationMs"], h["type"],
-                         (h.get("attribution", {}).get("appInclusive") or [{"symbol": "-", "percentOfMainThread": 0}])[0]["symbol"][:80] +
-                         " (%.0f%%)" % (h.get("attribution", {}).get("appInclusive") or [{"percentOfMainThread": 0}])[0]["percentOfMainThread"])
+                         top_symbol(h))
                         for i, h in enumerate(report["hangs"]["top"])]) + [""]
     lines += ["## Top app symbols, whole run (main thread)", "", "Inclusive (frames of the app binary on the stack):", ""]
     lines += table(["symbol", "ms", "% of main-thread CPU"], symbol_rows(report["symbols"]["appInclusive"])) + [""]

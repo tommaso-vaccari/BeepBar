@@ -282,6 +282,9 @@ def main(argv=None):
     parser.add_argument("--dependency-cache", type=Path)
     parser.add_argument("--rank-only", type=Path, help="only rebuild ranking.md/json from the reports in this directory")
     args = parser.parse_args(argv)
+    for name in ("out", "app", "rank_only", "dependency_cache"):
+        if getattr(args, name):
+            setattr(args, name, getattr(args, name).resolve())  # the fixture refuses relative report paths
     if args.runs < 1:
         parser.error("--runs must be positive")
     try:

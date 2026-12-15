@@ -48,7 +48,8 @@ PROFILE = """<trace-query-result><node><schema name="time-profile"/>
   <frame id="7" name="swift_retain"><binary id="8" name="libswiftCore.dylib"/></frame>
   <frame id="9" name="HomeContent.fileMenu"><binary id="10" name="Beepbar"/></frame>
   <frame id="11" name="partial apply for HomeContent.fileMenu"><binary ref="10"/></frame>
-  <frame id="12" name="main"><binary ref="10"/></frame>
+  <frame id="12" name="HomeModel.build()"><binary ref="10"/></frame>
+  <frame id="18" name="main"><binary ref="10"/></frame>
  </backtrace></tagged-backtrace></row>
 <row><sample-time>2001000000</sample-time><thread ref="2"/><process ref="3"/><weight ref="4"/><tagged-backtrace ref="5"/></row>
 <row><sample-time>2002000000</sample-time><thread ref="2"/><process ref="3"/><weight ref="4"/>
@@ -100,13 +101,14 @@ class ProfileTraceTests(unittest.TestCase):
         symbols = self.report["symbols"]
         inclusive = {row["symbol"]: row["samples"] for row in symbols["appInclusive"]}
         self.assertEqual(inclusive["HomeContent.fileMenu"], 2)
-        self.assertEqual(inclusive["main"], 4)
+        self.assertEqual(inclusive["HomeModel.build()"], 4)
+        self.assertNotIn("main", inclusive)   # entry-point frames are not ranked
         self.assertNotIn("partial apply for HomeContent.fileMenu", inclusive)
         self.assertNotIn("swift_retain", inclusive)   # not an app binary
         innermost = {row["symbol"]: row["samples"] for row in symbols["appInnermost"]}
-        self.assertEqual(innermost, {"HomeContent.fileMenu": 2, "main": 2})
+        self.assertEqual(innermost, {"HomeContent.fileMenu": 2, "HomeModel.build()": 2})
         leaf = {row["symbol"]: row["samples"] for row in symbols["leafSelf"]}
-        self.assertEqual(leaf, {"swift_retain": 2, "main": 2})
+        self.assertEqual(leaf, {"swift_retain": 2, "HomeModel.build()": 2})
         self.assertEqual(symbols["appInclusive"][0]["percentOfMainThread"], 100.0)
 
     def test_hang_windows_attribute_only_their_samples(self):
@@ -117,7 +119,7 @@ class ProfileTraceTests(unittest.TestCase):
         # 1.9 s to 2.4 s holds the three early main-thread samples.
         attribution = first["attribution"]
         self.assertEqual(attribution["mainThreadSamples"], 3)
-        self.assertEqual(attribution["appInclusive"][0]["symbol"], "main")
+        self.assertEqual(attribution["appInclusive"][0]["symbol"], "HomeModel.build()")
         self.assertEqual(hangs["top"][1]["attribution"]["mainThreadSamples"], 0)
 
     def test_hitches(self):

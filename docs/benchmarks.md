@@ -36,6 +36,20 @@ Incompatible native harnesses fail the comparison. If the scenario can be reprod
 
 See [UI fixture](ui-benchmarks.md) for running window, list, Activity, recordings and idle scenarios. Use Instruments to evaluate main-thread cost and scrolling separately from first-content timing.
 
+## Where the time goes: scripted Instruments profile
+
+```sh
+scripts/profile-app.py --ref HEAD --scenarios session navigate idle     # build, record, analyse, rank
+scripts/profile-app.py --app PerformanceReports/profile-builds/<sha>/BeepbarUIFixture.app --scenarios navigate
+scripts/profile-trace.py PerformanceReports/<dir>/session/run-1/run.trace   # one trace -> .json and .md
+scripts/profile-app.py --rank-only PerformanceReports/<dir>                 # rebuild ranking.md
+python3 scripts/test_profile_trace.py && python3 scripts/test_profile_app.py
+```
+
+`profile-app.py` builds the committed ref as the isolated UI fixture (synthetic account and data, never the installed app), runs its `profile-session` scenario under `xctrace` (SwiftUI template, signposts, Hangs, Network Connections) and writes `ranking.md` and `ranking.json` plus one `report.md`/`report.json` per run. The scenario is cold launch to Home, Home and course round trips, the recordings listing arriving (300 synthetic recordings), scrolling Recordings, What's New and Home, then idle. Each phase is a `ui.profile.*` signpost interval, so CPU, hangs and symbols are attributed per phase. Use `--keep-traces` to retain the `.trace` bundles. The window needs an unlocked GUI session; a battery run is allowed but labelled not comparable.
+
+`profile-trace.py` streams each table from `xctrace export` (bounded memory, `--max-mib` cap) and never exports `swiftui-updates`. It reports hangs and hitches with per-hang symbol attribution, main-thread busy per second, CPU per thread and process, app symbols (inclusive, innermost, leaf), the BeepBar signpost timeline with count, total, median and p95 per name, and a network table summary. Tracing is limited to the fixture process: WebKit helper processes are not recorded.
+
 ## Persisted Activity summary restore
 
 ```sh

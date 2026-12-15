@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>BeepBar — l'AI dentro l'app</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#0059c7}a:hover{color:#00449a}
+.am{flex-direction:column;gap:20px;padding:44px 48px;display:flex}
+.am h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.015em}
+.am .lead{margin:6px 0 0;max-width:1500px;font-size:14px;line-height:20px;color:var(--sec)}
+.leg{display:flex;flex-wrap:wrap;gap:18px;margin-top:10px;font-size:12px;color:var(--sec);align-items:center}
+.leg span{display:inline-flex;align-items:center;gap:6px}
+.cols4{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.08fr);gap:18px;align-items:start}
+.ar{padding:14px 16px 8px}
+.arh{display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:.5px solid var(--hair)}
+.arh i{width:10px;height:10px;border-radius:3px}
+.arh b{font-size:15px;font-weight:700}
+.arh span{font-size:12px;color:var(--sec)}
+.uc{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-bottom:.5px solid var(--hair)}
+.uc:last-child{border-bottom:0}
+.uc .l1{display:flex;align-items:center;gap:6px}
+.uc .l1 b{font-size:13px;font-weight:600}
+.uc .l1 .wow{font-size:10.5px;font-weight:700;color:#7a4500;background:rgba(242,161,13,.18);padding:1px 6px;border-radius:6px}
+.mac.dark .uc .l1 .wow{color:#ffc252}
+.uc .d{font-size:12px;line-height:16px;color:var(--label)}
+.uc .w{font-size:11px;line-height:15px;color:var(--sec)}
+.sc{margin-left:auto;display:flex;gap:8px;font-size:10.5px;color:var(--sec);white-space:nowrap}
+.sc span{display:inline-flex;align-items:center;gap:3px}
+.sc i{width:5px;height:5px;border-radius:50%;background:var(--fill-2)}
+.sc i.on{background:var(--label)}
+.tb{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:6px;white-space:nowrap}
+.tb.mac14{background:var(--ok-bg);color:var(--ok-ink)}
+.tb.mac26{background:var(--fill-2);color:var(--sec)}
+.tb.cloud{box-shadow:inset 0 0 0 1px var(--hair);color:var(--sec)}
+.tb.noai{background:var(--fill);color:var(--sec)}
+.bx{padding:14px 16px}
+.bx h3{margin:0 0 6px;font-size:14px;font-weight:700}
+.bx p,.bx li{font-size:12px;line-height:17px;color:var(--label)}
+.bx p{margin:0 0 6px}
+.bx ul,.bx ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.bx .s{color:var(--sec)}
+.stack{display:flex;flex-direction:column;gap:14px}
+.top5 li b{font-weight:600}
+</style>
+</helmet>
+<div class="mac am" style="width: 2720px; height: 1400px">
+  <div>
+    <h1>L'AI dentro BeepBar: tutto quello che può fare, funzione per funzione</h1>
+    <p class="lead">Quattro ricerche parallele (videolezioni, materiali, studio ed esami, fattibilità tecnica), unite e senza doppioni. Ogni idea indica dove vive nell'app, con che tecnologia e quanto vale. Il principio: l'AI aiuta a imparare meglio, non a studiare di meno, e lavora prima di tutto sul Mac.</p>
+    <div class="leg">
+      <span><span class="wow" style="font-size: 10.5px; font-weight: 700; color: #7a4500; background: rgba(242,161,13,.18); padding: 1px 6px; border-radius: 6px">PRIMA ONDATA</span>da progettare per prime</span>
+      <span><span class="tb mac14">Sul Mac · da macOS 14</span>funziona su tutti i Mac supportati</span>
+      <span><span class="tb mac26">Sul Mac · macOS 26</span>serve Apple Intelligence</span>
+      <span><span class="tb cloud">Cloud facoltativo</span>solo testo, con la tua chiave, se lo attivi</span>
+      <span><span class="tb noai">Senza AI</span>calcolo, nessun modello</span>
+      <span>I = impatto per lo studente · F = fattibilità (1–5)</span>
+    </div>
+  </div>
+  <div class="cols4">
+    <sc-for list="{{areas}}" as="a" hint-placeholder-count="3">
+    <section class="pane ar">
+      <div class="arh"><i style="background: {{a.c}}"></i><b>{{a.name}}</b><span>{{a.sub}}</span></div>
+      <sc-for list="{{a.rows}}" as="r" hint-placeholder-count="12">
+      <div class="uc">
+        <div class="l1"><b>{{r.n}}</b><sc-if value="{{r.wow}}" hint-placeholder-val="{{ false }}"><span class="wow">PRIMA ONDATA</span></sc-if>
+          <span class="sc"><span class="{{r.tc}}">{{r.tl}}</span><span>I <sc-for list="{{r.i}}" as="d" hint-placeholder-count="5"><i class="{{d}}"></i></sc-for></span><span>F <sc-for list="{{r.f}}" as="d" hint-placeholder-count="5"><i class="{{d}}"></i></sc-for></span></span></div>
+        <div class="d">{{r.d}}</div>
+        <div class="w">{{r.w}}</div>
+      </div>
+      </sc-for>
+    </section>
+    </sc-for>
+    <div class="stack">
+      <section class="pane bx top5">
+        <h3>Le prime cinque da progettare</h3>
+        <ol>
+          <li><b>Indice della lezione.</b> Trascrizione cliccabile, capitoli sulla barra del player, slide che seguono il video. È la base di quasi tutto il resto e costa zero.</li>
+          <li><b>«Dove l'ha spiegato?»</b> Una sola ricerca su lezioni, slide, appunti e scansioni, che porta al minuto o alla pagina giusta. Funziona già da macOS 14.</li>
+          <li><b>Radar d'esame.</b> I segnalini «importante per l'esame» nella lezione, più la mappa minuti a lezione × frequenza negli appelli. Si parte da NAML: nessun concorrente ha insieme registrazioni e appelli.</li>
+          <li><b>«Oggi» ed «Ero in aula» nel pannello.</b> Una riga su cosa fare adesso, al tuo ritmo; dopo una lezione seguita in aula, 3 domande e solo gli spezzoni da rivedere.</li>
+          <li><b>«Cosa è cambiato» e «Porta le mie note».</b> Quando il docente aggiorna un PDF: cosa è cambiato in due righe, e le tue annotazioni spostate sulla nuova versione. Solo un'app di sync può farlo.</li>
+        </ol>
+      </section>
+      <section class="pane bx">
+        <h3>Le fondamenta: un indice, sul Mac</h3>
+        <p>Per ogni lezione e ogni file: testo, slide, argomenti con i minuti e le pagine. Sta in un database a parte da quello del sync, si aggiorna da solo e si cancella con un clic. Regge più di 30 funzioni su 45.</p>
+        <ul>
+          <li>Trascrizione: SpeechTranscriber di macOS 26, circa 1,5–2 minuti per una lezione da 1,5 h su un M4. Su macOS 14–15 WhisperKit. Prima di tutto: verificare se Webex del Polimi fornisce già trascrizione e capitoli.</li>
+          <li>Testo: PDFKit, poi Vision per scansioni e lavagna. Le formule in LaTeX vengono dopo.</li>
+          <li>Ricerca: testo completo più embedding di sistema, da macOS 14.</li>
+          <li>Linguaggio: Foundation Models sul Mac, a blocchi perché il contesto è piccolo (circa 4K token).</li>
+        </ul>
+      </section>
+      <section class="pane bx">
+        <h3>Privacy e costi</h3>
+        <ul>
+          <li>Tutto spento finché non lo attivi; poi solo sul Mac. L'audio delle lezioni non esce mai dal Mac.</li>
+          <li>Cloud facoltativo, per funzione: solo testo, con la tua chiave API. Stima circa 0,5 $ per corso a semestre con un modello piccolo, circa 10 $ con uno grande.</li>
+          <li>Private Cloud Compute di Apple non è usabile: richiede la distribuzione su App Store, BeepBar è su GitHub.</li>
+          <li>Registro di cosa è uscito dal Mac: data, fornitore, funzione, senza contenuti. Informativa privacy da aggiornare.</li>
+        </ul>
+      </section>
+      <section class="pane bx">
+        <h3>Impostazioni › Intelligenza</h3>
+        <ul>
+          <li>Un interruttore per funzione.</li>
+          <li>«Solo su questo Mac» oppure «Consenti cloud», con fornitore e chiave.</li>
+          <li>Indicizza solo con l'alimentatore e a Mac inattivo.</li>
+          <li>Spazio usato dall'indice e dai modelli; «Cancella l'indice».</li>
+        </ul>
+      </section>
+      <section class="pane bx">
+        <h3>Decisioni che spettano a te</h3>
+        <ul>
+          <li>Oggi BeepBar a finestra chiusa non lavora («quiet at rest»): l'indicizzazione in background va concessa, con dei limiti.</li>
+          <li>I video sono solo in streaming: per trascrivere bisogna leggere tutto l'audio, tenendo solo il testo.</li>
+          <li>Rinomine e spostamenti proposti dall'AI passano sempre da «Organizza», con anteprima e Annulla. L'AI non scrive mai dentro i file sincronizzati.</li>
+          <li>Per «Cosa è cambiato» va conservato il testo della versione precedente di ogni file.</li>
+        </ul>
+        <p class="s" style="margin-top: 8px">Escluse di proposito, perché fanno studiare meno: riassunti al posto della lezione, spunta automatica, risolvere le consegne, streak punitivi, conflitti risolti dall'AI senza chiedere.</p>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2720,"height":1400}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const TC = { 14: ['tb mac14', 'Sul Mac · 14+'], 26: ['tb mac26', 'Sul Mac · 26'], c: ['tb cloud', 'Cloud facoltativo'], x: ['tb noai', 'Senza AI'] };
+    const dots = (n) => [1, 2, 3, 4, 5].map((k) => (k <= n ? 'on' : ''));
+    const R = ([n, d, w, t, i, f, wow]) => ({ n, d, w, tc: TC[t][0], tl: TC[t][1], i: dots(i), f: dots(f), wow: !!wow });
+    const A = (name, sub, c, rows) => ({ name, sub, c, rows: rows.map(R) });
+    return {
+      areas: [
+        A('Videolezioni', 'player e pagina della lezione', '#8756C7', [
+          ['Trascrizione cliccabile', 'Il testo segue l\'audio; clic su una frase e salti lì.', 'Player, pannello «Trascrizione»', 26, 5, 4, 1],
+          ['Capitoli', 'La barra del player divisa in argomenti con il titolo.', 'Player, pagina della lezione', 26, 5, 4, 1],
+          ['Slide che seguono il video', 'La pagina del PDF giusta accanto al video; dal PDF salti al minuto.', 'Player, Quick Look', 26, 5, 3, 1],
+          ['«Dove l\'ha spiegato?»', 'Cerchi «Adam» e arrivi al minuto esatto, anche in altri corsi.', 'Ricerca ⌘F, risultati con anteprima', 14, 5, 4, 1],
+          ['«Importante per l\'esame»', 'Segnalini dove il docente dice «all\'esame», «domanda classica».', 'Barra del player, elenco nel corso', 26, 5, 5, 1],
+          ['Spiegami questo punto', 'Spiega gli ultimi 90 secondi con la slide che vedi.', 'Pulsante nel player, menu Lezione', 26, 4, 4],
+          ['Chiedi alla lezione', 'Domande con risposte che citano i minuti, cliccabili.', 'Pannello laterale del player', 26, 5, 3],
+          ['Cosa mi sono perso', '«Ero distratto 10:40–11:00»: riassunto solo di quel pezzo.', 'Dopo «In aula»', 26, 4, 4],
+          ['Salta pause', 'Accorcia silenzi, attese iniziali e intervalli.', 'Accanto ad Audio migliorato', 14, 4, 5],
+          ['Titoli automatici', '«Registrazione 29/10» diventa «Gradient descent e momentum».', 'Elenchi delle lezioni', 26, 4, 5],
+          ['Note al minuto', 'Appunti legati al punto del video; «Arricchisci» li completa.', 'Player, file Appunti', 26, 4, 4],
+          ['Sottotitoli IT/EN', 'Didascalie e traduzione, sul Mac.', 'Pulsante CC nel player', 26, 3, 4],
+          ['Velocità adattiva', 'Rallenta sulle formule, accelera sui riepiloghi.', 'Velocità › Auto', 26, 3, 3],
+          ['Copia formula in LaTeX', 'Dalla lavagna o dalla slide in pausa.', 'Player in pausa, tasto destro', 'c', 4, 2],
+          ['Lezioni doppie o mancanti', '«L12 registrata due volte», «manca giovedì 7/11».', 'Novità', 26, 3, 4]
+        ]),
+        A('Materiali', 'il Finder integrato', '#426DD7', [
+          ['Chiedi al corso', 'Risposte da slide, appunti e lezioni, con citazioni che aprono la pagina.', 'Pagina del corso, pannello laterale', 26, 5, 3, 1],
+          ['Cosa è cambiato', '«+3 slide su Nesterov, corretto l\'es. 4» quando il docente aggiorna.', 'Novità, Quick Look › Confronta', 26, 5, 4, 1],
+          ['Porta le mie note', 'Le tue annotazioni spostate sulla nuova versione del PDF.', 'Da risolvere, un clic', 14, 5, 3, 1],
+          ['Avvisi utili', '«Sono arrivate le soluzioni del Problem set 8».', 'Novità, notifiche, Home', 26, 5, 4],
+          ['Ricerca nei contenuti', 'Trova dentro PDF, appunti e scansioni, alla pagina esatta.', 'Ricerca ⌘F, Spotlight', 14, 5, 4],
+          ['Riassunto in Quick Look', 'Il succo e i punti chiave, prima di aprire il PDF.', 'Quick Look, tasto destro', 26, 4, 4],
+          ['Collegamenti', 'Slide → minuto della lezione → lab → esercizi d\'esame.', 'Quick Look, colonna «Collegati»', 26, 5, 3],
+          ['Rinomina intelligente', '«Lecture 13 - ….pdf» → «13 · Gradient descent.pdf», uno schema per corso.', 'Tasto destro, passo «Nomi» in Organizza', 26, 4, 4],
+          ['Organizza per argomento', 'Cartelle per tema, capite dal contenuto.', 'Organizza, accanto a modulo e settimana', 26, 4, 3],
+          ['Scansioni ricercabili', 'Appunti a mano e PDF scansionati diventano testo.', 'Automatico, badge «Testo riconosciuto»', 14, 4, 4],
+          ['Appunti al posto giusto', '«Appunti L15.md» proposto nel modulo della Lecture 15.', 'Organizza › I tuoi file', 14, 4, 4],
+          ['Tipo di documento e tag', 'Slide, esercitazioni, soluzioni, appelli, lab; tag anche nel Finder.', 'Filtri e colonna Tag', 26, 3, 5],
+          ['Doppioni', '«v2 quasi uguale alla v1: tengo la più recente?»', 'Novità, poi Cestino', 14, 3, 4],
+          ['Glossario e indice del corso', 'Termini con definizione e pagina; argomento → file.', 'Pagina del corso', 26, 3, 4],
+          ['Notebook spiegati', 'Cosa fa il lab, cella per cella, e cosa cambia dal precedente.', 'Quick Look dei .ipynb', 26, 3, 4]
+        ]),
+        A('Studio ed esami', 'pannello, Home, Watchlist, Novità', '#0B8584', [
+          ['Oggi', '«Prima delle 18: L15 NAML, 40′ a 1,5×, più 5 carte».', 'Testata del pannello e della Home', 26, 5, 4, 1],
+          ['Radar d\'esame', 'Minuti a lezione × frequenza negli appelli: l\'ordine in cui studiare.', 'Pagina del corso › Esame', 'c', 5, 3, 1],
+          ['Ero in aula', 'Dopo «In aula», 3 domande e solo gli spezzoni da rivedere.', 'Pulsante «In aula»', 26, 4, 4, 1],
+          ['Tempo al tuo ritmo', '«~15 h» diventa «~9 h al tuo ritmo», da velocità e pause reali.', 'Pannello, Home, Watchlist', 'x', 4, 5],
+          ['Piano di recupero', 'Se sei indietro, le lezioni distribuite sui giorni liberi, anche nel Calendario.', 'Riquadro del corso, Calendario', 'x', 5, 4],
+          ['Ripasso spaziato', '3 minuti di carte al giorno, ognuna legata al minuto della lezione.', 'Pannello, widget', 26, 5, 4],
+          ['Esercizi dagli appelli', 'Ogni appello diviso in esercizi, con argomento e soluzione.', 'Corso › Esami, vista «Esercizi»', 'c', 5, 3],
+          ['Simulazione d\'appello', 'Esercizi nuovi nello stile degli appelli, cronometrati.', 'Corso, Modalità esame', 'c', 5, 3],
+          ['Spiega l\'esercizio', 'Prima un indizio, la soluzione solo dopo un tentativo.', 'Esercizi d\'esame', 'c', 5, 3],
+          ['Modalità esame', 'Dai giorni prima dell\'appello: lacune, ripasso tarato, simulazioni.', 'Pannello e Home', 26, 5, 4],
+          ['Quiz del venerdì', '10 domande che mescolano i corsi della settimana.', 'Notifica, Home', 26, 4, 4],
+          ['Avvisi → Calendario', 'Scadenze, consegne e cambi d\'aula letti dagli avvisi di WeBeep.', 'Notifica, Novità, Calendario', 26, 4, 5],
+          ['Domande-anteprima', '2 domande prima di guardare una lezione.', 'Riga della Watchlist', 26, 3, 4],
+          ['Digest del lunedì', '5 righe sulle novità di tutti i corsi.', 'Novità, notifica', 26, 3, 5],
+          ['Coach discreto', 'Al massimo una nota al giorno: «pensavi 80%, hai fatto 55%».', 'Pannello; tace in Full immersione', 26, 3, 4],
+          ['Per i tuoi agenti', '«beepbar search» e «beepbar transcript» per Claude o Codex.', 'Terminale', 14, 4, 5]
+        ])
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

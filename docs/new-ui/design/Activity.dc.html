@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BeepBar Activity</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#007aff}a:hover{color:#0062cc}
+.root{--bg:#ffffff;--side:rgba(243,243,246,.94);--side-line:rgba(0,0,0,.07);--label:rgba(0,0,0,.86);--sec:rgba(0,0,0,.56);--sep:rgba(0,0,0,.09);--glass:rgba(255,255,255,.8);--glass-line:rgba(0,0,0,.09);--accent:#007aff;--sel-side:rgba(0,0,0,.075);--seg:rgba(0,0,0,.06);--seg-on:#ffffff;--green:#248a3d;--blue:#007aff;--orange:#c45500;--red:#d70015;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Inter,system-ui,sans-serif;font-size:13px;color:var(--label);-webkit-font-smoothing:antialiased}
+.root.dark{--bg:#1e1e20;--side:rgba(44,44,47,.94);--side-line:rgba(255,255,255,.08);--label:rgba(255,255,255,.88);--sec:rgba(255,255,255,.6);--sep:rgba(255,255,255,.1);--glass:rgba(58,58,62,.8);--glass-line:rgba(255,255,255,.1);--accent:#0a84ff;--sel-side:rgba(255,255,255,.1);--seg:rgba(255,255,255,.08);--seg-on:rgba(255,255,255,.2);--green:#30d158;--blue:#0a84ff;--orange:#ff9f0a;--red:#ff6961}
+.win{position:relative;width:1280px;height:720px;background:var(--bg);overflow:hidden;display:flex}
+.side{position:absolute;left:8px;top:8px;bottom:8px;width:248px;box-sizing:border-box;background:var(--side);border:.5px solid var(--side-line);border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.07);display:flex;flex-direction:column;padding:12px 10px 10px}
+.lights{display:flex;align-items:center;gap:8px;padding:4px 6px 0}
+.lights span{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.14)}
+.side-btn{margin-left:auto;width:28px;height:24px;border:0;background:none;color:var(--sec);border-radius:6px;display:grid;place-items:center;padding:0}
+.sec-h{font-size:11px;font-weight:600;color:var(--sec);padding:16px 8px 5px}
+.item{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:8px;border:0;background:none;width:100%;box-sizing:border-box;text-align:left;font:inherit;color:var(--label)}
+.item svg{width:16px;height:16px;color:var(--accent);flex:none}
+.item .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .n{font-size:12px;color:var(--sec);font-variant-numeric:tabular-nums}
+.item.on{background:var(--sel-side)}
+.foot{margin-top:auto;display:flex;align-items:center;gap:7px;padding:8px;font-size:11px;color:var(--sec)}
+.foot i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.main{margin-left:264px;flex:1;min-width:0;display:flex;flex-direction:column}
+.tb{height:60px;display:flex;align-items:center;gap:10px;padding:6px 16px 0 18px;box-sizing:border-box}
+.ttl{font-size:15px;font-weight:700;line-height:19px;white-space:nowrap}
+.sub{font-size:11px;color:var(--sec);line-height:14px}
+.grow{flex:1}
+.seg{display:flex;height:28px;padding:2px;border-radius:14px;background:var(--seg)}
+.seg button{border:0;background:none;font:inherit;font-size:12px;padding:0 12px;border-radius:12px;color:var(--label)}
+.seg button.on{background:var(--seg-on);box-shadow:0 .5px 2px rgba(0,0,0,.15);font-weight:500}
+.search{display:flex;align-items:center;gap:6px;height:36px;width:210px;box-sizing:border-box;padding:0 12px;border-radius:18px;background:var(--glass);border:.5px solid var(--glass-line);box-shadow:0 1px 5px rgba(0,0,0,.07);color:var(--sec)}
+.search svg{width:15px;height:15px;flex:none}
+.search input{border:0;background:none;outline:none;font:inherit;color:var(--label);width:100%;padding:0}
+.search input::placeholder{color:var(--sec)}
+.tbl{flex:1;padding:8px 16px 0 12px;--cols:28px minmax(0,1fr) 260px 110px 70px}
+.th{display:grid;grid-template-columns:var(--cols);align-items:center;height:28px;padding:0 10px;font-size:11px;font-weight:600;color:var(--sec);border-bottom:.5px solid var(--sep)}
+.gh{display:flex;justify-content:space-between;align-items:baseline;padding:14px 10px 5px;font-size:12px;font-weight:600}
+.gh span{font-size:11px;font-weight:400;color:var(--sec)}
+.row{display:grid;grid-template-columns:var(--cols);align-items:center;height:30px;padding:0 10px;border-radius:8px}
+.row .muted{color:var(--sec);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.row.sel{background:var(--accent);color:#fff}
+.row.sel .muted,.row.sel .ic{color:rgba(255,255,255,.9)!important}
+.ic{width:15px;height:15px;display:grid;place-items:center}
+.ic svg{width:15px;height:15px}
+.name{display:flex;align-items:center;gap:6px;min-width:0}
+.name b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name small{font-size:11px;color:var(--sec);white-space:nowrap}
+.row.sel .name small{color:rgba(255,255,255,.85)}
+.run{display:flex;align-items:center;gap:8px;height:26px;padding:0 10px;margin-top:4px;font-size:11px;color:var(--sec)}
+.run svg{width:12px;height:12px}
+.acct{margin-top:auto;display:flex;align-items:center;gap:2px;padding-top:8px;border-top:.5px solid var(--side-line)}.me{flex:1;min-width:0;display:flex;align-items:center;gap:9px;padding:5px 6px;border:0;background:none;border-radius:8px;font:inherit;color:var(--label);text-align:left}.me:hover,.gear:hover{background:var(--sel-side)}.av{width:28px;height:28px;border-radius:50%;background:linear-gradient(180deg,#a7adb9,#7f8694);color:#fff;font-size:11px;font-weight:600;display:grid;place-items:center;flex:none}.who{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}.who b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who small{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--sec)}.who small i{width:6px;height:6px;border-radius:50%;background:var(--green)}.me .chev{width:12px;height:12px;color:var(--sec);flex:none}.gear{width:30px;height:30px;border:0;background:none;color:var(--sec);border-radius:8px;display:grid;place-items:center;padding:0;flex:none}.gear svg{width:17px;height:17px}
+</style>
+</helmet>
+<div class="{{theme}}">
+<div class="win">
+  <nav class="side" aria-label="Sidebar">
+    <div class="lights">
+      <span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span>
+      <button class="side-btn" aria-label="Hide sidebar"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3.5"></rect><path d="M9.5 4.5v15"></path></svg></button>
+    </div>
+    <div class="sec-h">Library</div>
+    <button class="item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="4.5" width="4.5" height="15" rx="1"></rect><rect x="10" y="4.5" width="4.5" height="15" rx="1"></rect><path d="m16.6 6 3.9-1 2.9 13.6-3.9 1z"></path></svg><span class="t">Courses</span></button>
+    <button class="item on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg><span class="t">Activity</span><span class="n">16</span></button>
+    <button class="item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.8 2.8 19.8h18.4z"></path><path d="M12 10v4.6M12 17.3v.2"></path></svg><span class="t">Conflicts</span><span class="n">1</span></button>
+    <div class="sec-h">Recordings</div>
+    <button class="item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h10v17l-5-3.7-5 3.7z"></path></svg><span class="t">Watchlist</span><span class="n">12</span></button>
+    <sc-for list="{{side}}" as="c" hint-placeholder-count="5">
+      <button class="item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3.5"></rect><path d="M10.2 9.4v5.2l4.4-2.6z" fill="currentColor" stroke="none"></path></svg><span class="t">{{c.name}}</span><span class="n">{{c.n}}</span></button>
+    </sc-for>
+    <div class="acct"><button class="me" aria-label="Account: Max Kernel"><span class="av">MK</span><span class="who"><b>Max Kernel</b><small><i></i>Up to date · 10:42</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></button><button class="gear" aria-label="Settings" title="Settings (⌘,)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button></div>
+  </nav>
+
+  <main class="main">
+    <header class="tb">
+      <div>
+        <div class="ttl">Activity</div>
+        <div class="sub">16 changes in the last 7 days</div>
+      </div>
+      <div class="grow"></div>
+      <div class="seg" role="tablist" aria-label="Filter">
+        <button class="on" role="tab" aria-selected="true">All</button>
+        <button role="tab" aria-selected="false">New</button>
+        <button role="tab" aria-selected="false">Updated</button>
+        <button role="tab" aria-selected="false">Problems</button>
+      </div>
+      <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"></circle><path d="m15 15 5 5"></path></svg><input type="search" placeholder="Search" aria-label="Search activity"></label>
+    </header>
+
+    <section class="tbl" aria-label="Activity">
+      <div class="th"><span></span><span>File</span><span>Course</span><span>Change</span><span style="text-align: right">Time</span></div>
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+        <div class="gh">{{g.title}}<span>{{g.meta}}</span></div>
+        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4">
+          <div class="{{r.cls}}">
+            <span class="ic" style="color: {{r.color}}">
+              <sc-if value="{{r.isNew}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 8v8M8 12h8"></path></svg></sc-if>
+              <sc-if value="{{r.isUpd}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M15.5 10.5a4 4 0 0 0-7-1M8.5 13.5a4 4 0 0 0 7 1"></path></svg></sc-if>
+              <sc-if value="{{r.isWarn}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.8 2.8 19.8h18.4z"></path><path d="M12 10v4.6M12 17.3v.2" stroke-linecap="round"></path></svg></sc-if>
+            </span>
+            <div class="name"><b>{{r.file}}</b><small>{{r.folder}}</small></div>
+            <span class="muted">{{r.course}}</span>
+            <span class="muted">{{r.kind}}</span>
+            <span class="muted" style="text-align: right">{{r.time}}</span>
+          </div>
+        </sc-for>
+        <div class="run"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg>{{g.run}}</div>
+      </sc-for>
+    </section>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const c = dark
+      ? { n: '#0a84ff', u: '#30d158', w: '#ff9f0a' }
+      : { n: '#007aff', u: '#248a3d', w: '#c45500' };
+    const side = [
+      { name: 'Numerical Analysis for Machine Learning', n: '5' },
+      { name: 'Parallel Computing', n: '' },
+      { name: 'Advanced Methods for Scientific Computing', n: '10' },
+      { name: 'Numerical Methods for Partial Differential Equations', n: '1' },
+      { name: 'Quantum Physics', n: '' }
+    ];
+    const r = (x) => ({
+      ...x,
+      cls: x.sel ? 'row sel' : 'row',
+      isNew: x.t === 'n', isUpd: x.t === 'u', isWarn: x.t === 'w',
+      color: c[x.t],
+      kind: x.t === 'n' ? 'New' : x.t === 'u' ? 'Updated' : 'Kept your copy'
+    });
+    const groups = [
+      { title: 'Today', meta: '10:42', run: 'Sync finished at 10:42 · 4 changes, 1 needs your choice', rows: [
+        { t: 'n', file: 'Lab07_cluster_PBS.pdf', folder: 'Labs', course: 'Advanced Methods for Scientific Computing', time: '10:42', sel: true },
+        { t: 'n', file: 'Lecture 14 - Gradient methods.pdf', folder: 'Slides', course: 'Numerical Analysis for ML', time: '10:42' },
+        { t: 'u', file: 'Exam rules 2026.pdf', folder: '', course: 'Numerical Methods for PDEs', time: '10:42' },
+        { t: 'w', file: 'Homework 3.ipynb', folder: 'Homework', course: 'Numerical Analysis for ML', time: '10:42' }
+      ] },
+      { title: 'Yesterday', meta: '3 syncs', run: 'Last sync at 21:00 · nothing new', rows: [
+        { t: 'n', file: 'Lecture 22 - MPI collectives.pdf', folder: 'Slides', course: 'Parallel Computing', time: '18:00' },
+        { t: 'n', file: 'Problem set 9.pdf', folder: 'Exercises', course: 'Quantum Physics', time: '18:00' },
+        { t: 'u', file: 'Syllabus.pdf', folder: '', course: 'Parallel Computing', time: '09:00' }
+      ] }
+    ].map((g) => ({ ...g, rows: g.rows.map(r) }));
+    return { theme: dark ? 'root dark' : 'root', side, groups };
+  }
+}
+</script>
+</body>
+</html>

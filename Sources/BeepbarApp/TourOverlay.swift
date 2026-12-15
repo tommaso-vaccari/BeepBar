@@ -24,6 +24,10 @@ import BeepbarCore
 
 @MainActor final class TourController: ObservableObject {
     static let shared = TourController()
+    /// Only the real app launch turns the first-launch start on (`BeepbarApp`). Tests and the
+    /// `--ui-preview` harness host the shell too, and there the Tour must never start by itself:
+    /// its overlay would cover the elements a test looks for and it would mark itself seen.
+    static var autoStartAllowed = false
 
     @Published private(set) var state: TourState?
     /// Step 7's cut-out follows the real Settings window when it is open.
@@ -262,7 +266,7 @@ struct TourHost: ViewModifier {
 
 extension TourHost {
     @MainActor static func isDue(_ authentication: WeBeepAuthenticationController, tour: TourController) -> Bool {
-        TourFlag.shouldAutoStart(seen: TourFlag.hasSeen(), needsOnboarding: authentication.needsOnboarding,
+        TourController.autoStartAllowed && TourFlag.shouldAutoStart(seen: TourFlag.hasSeen(), needsOnboarding: authentication.needsOnboarding,
                                  isPreview: ProcessInfo.processInfo.arguments.contains("--ui-preview"), isActive: tour.isActive)
     }
 }

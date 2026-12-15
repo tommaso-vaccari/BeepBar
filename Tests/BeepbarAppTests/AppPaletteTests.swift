@@ -50,6 +50,11 @@ struct AppPaletteTests {
         // A pale yellow is distinct from the blue but white text on it fails.
         let yellow = PaletteMath.checkAccent("#F0E060")
         #expect(yellow.distinctFromNew && !yellow.contrastOK && !yellow.ok)
+        // A mid orange: clearly distinct from the blue, white on it reads about 3.5:1. That is below the
+        // 4.5:1 bar, so it must be refused (guards the threshold itself, which the other cases do not reach).
+        let orange = PaletteMath.checkAccent("#C47A1E")
+        #expect(orange.distinctFromNew && orange.whiteContrast > 3 && orange.whiteContrast < 4.5)
+        #expect(!orange.contrastOK && !orange.ok, "3.x:1 white-on-button text must not pass")
         // Garbage reads as black (valid contrast, but black is not a fixed point of the parser: no crash).
         #expect(PaletteMath.checkAccent("zzz").whiteContrast >= 4.5)
     }

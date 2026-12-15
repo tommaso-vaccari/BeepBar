@@ -54,6 +54,31 @@ private let temporaryVolumeIgnoresCase: Bool = {
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: one)?.relativePath == new)
     }
 
+    /// #365: a run whose targets are one course reads, downloads and reports that course only. The
+    /// other courses keep their files and baselines, and a later run still finds their changes.
+    @Test func aRunOfOneCourseLeavesTheOtherCoursesAlone() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let first = fixture.targets[0], second = fixture.targets[1]
+        _ = try await fixture.synchronize(targets: [first, second])
+        let secondBefore = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 2, file: 0)))
+        fixture.upstream.setFile(course: 1, file: 0, value: "new one", revision: "2")
+        fixture.upstream.setFile(course: 2, file: 0, value: "new two", revision: "2")
+        fixture.upstream.resetDownloadCount()
+
+        let partial = try await fixture.synchronize(targets: [first])
+        #expect(partial.perCourse.map(\.courseID) == [first.courseID])
+        #expect(partial.updated == 1)
+        #expect(fixture.upstream.downloadCount == 1)
+        #expect(fixture.contents("Course 1/Lezioni/0.txt") == "new one")
+        #expect(fixture.contents("Course 2/Lezioni/0.txt") == "x")
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 2, file: 0)) == secondBefore)
+
+        let rest = try await fixture.synchronize(targets: [second])
+        #expect(rest.perCourse.map(\.courseID) == [second.courseID])
+        #expect(fixture.contents("Course 2/Lezioni/0.txt") == "new two")
+    }
+
     /// A path recovery cannot read (here a symlinked destination folder) keeps the move's row and
     /// stops the sync before it plans or downloads: a transient read error must not lose a move
     /// that completed (R-004). The user can clear it by fixing the path.

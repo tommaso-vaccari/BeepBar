@@ -37,15 +37,45 @@ struct CourseScreen: View {
         return (groups.synced + groups.unsynced).first { $0.id == courseID }
     }
 
+    /// Whether the page has the lessons pane. `RecordingsController.isEnabled` is the single source:
+    /// it is false with the switch off and for a university without recordings (#403).
+    nonisolated static func showsLessons(recordingsEnabled: Bool) -> Bool { recordingsEnabled }
+
     var body: some View {
-        if recordings.isEnabled {
+        if Self.showsLessons(recordingsEnabled: recordings.isEnabled) {
             CourseLessonsScreen(authentication: authentication, recordings: recordings, router: router, link: link, courseID: courseID, compactLayout: compactLayout,
                                 materials: { CourseMaterialsScreen(authentication: authentication, router: router, courseID: courseID) },
                                 sampleSource: sampleSource)
                 // A new course starts with its own selection, filter and pinned rows.
                 .id(courseID)
         } else {
-            CourseMaterialsScreen(authentication: authentication, router: router, courseID: courseID)
+            materialsOnly
         }
+    }
+
+    /// Recordings off (switch off, or a university without them): the page is the cover and the
+    /// materials pane at full width, with the same insets and gap as the two-pane page, so the
+    /// cover stays and the pane takes the room the lessons would have had (#403).
+    private var materialsOnly: some View {
+        let hue = link?.hueIndex ?? 1
+        let course = authentication.courses.first { $0.id == courseID }
+        let title = course?.displayName ?? link?.name ?? ""
+        let folder: String? = {
+            guard let root = authentication.rootURL, let name = authentication.courseFolders[courseID] else { return nil }
+            return CoursesTableModel.displayPath(of: root.appending(path: name, directoryHint: .isDirectory))
+        }()
+        return VStack(spacing: ComponentMetrics.courseGap) {
+            ComponentCourseCover(title: title, detail: "", courseID: courseID, hueIndex: hue,
+                                 meta: folder.map { [$0] } ?? [], compactLayout: compactLayout) { EmptyView() }
+                .courseEntrance(token: courseID)
+            ComponentSurface {
+                CourseMaterialsScreen(authentication: authentication, router: router, courseID: courseID)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.pane.radius))
+            .courseEntrance(token: courseID, delay: 0.07)
+        }
+        .padding(ComponentMetrics.contentPadding)
+        .id(courseID)
     }
 }

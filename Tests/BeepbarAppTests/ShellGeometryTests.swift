@@ -568,6 +568,26 @@ extension ProbeHostedUI {
             }
         }
 
+        /// A page's own content must never size the window: the empty Watchlist (what Tom saw while
+        /// WeBeep was down) asked for a minimum height of ~1900pt, so the shell overflowed the window,
+        /// pushing the title bar and toolbar out of view and the sidebar under the traffic lights.
+        @Test(.timeLimit(.minutes(2))) func emptyWatchlistDoesNotInflateTheShell() async throws {
+            AssistiveClient.acquire()
+            defer { AssistiveClient.release() }
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            shell.router.go(.watchlist)
+            try await shell.settle { shell.element(containing: "La watchlist è vuota") != nil }
+            #expect(shell.element(containing: "La watchlist è vuota") != nil)
+            for size in [ConfigurationWindowController.defaultContentSize, ConfigurationWindowController.contentMinSize] {
+                shell.window.setContentSize(size)
+                try await shell.settle { shell.split?.splitView.frame.height == shell.window.contentView?.bounds.height }
+                let split = try #require(shell.split?.splitView)
+                #expect(split.frame.height == shell.window.contentView?.bounds.height, "the shell must fit the window at \(size)")
+                #expect(split.frame.minY >= 0, "the shell must not be scrolled above the title bar")
+            }
+        }
+
         /// Search must replace real course lessons with an explicit no-results message, then restore
         /// the lessons when cleared. An absent table alone cannot prove this on the new page (#339).
         @Test(.timeLimit(.minutes(2))) func searchWithoutResultsShowsTheEmptyState() async throws {

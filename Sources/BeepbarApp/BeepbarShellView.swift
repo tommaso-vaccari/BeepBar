@@ -302,14 +302,24 @@ struct BeepbarShellView: View {
         // below it (the pane's own 8 pt padding then lands them at the board's 68 pt).
         VStack(spacing: 0) {
             titleBar
-            pageContent
-                // Resets the page's creation time, which the staggered entrances (`pageEntrance`) are keyed to.
-                .modifier(ShellPageBirth())
-                .id(pageKind)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                // `.content { padding-top: 8px }`: the panes start 68 pt from the top, under the 60 pt bar.
-                // The course page, Novità and Non sincronizzati already carry that 8 pt themselves.
-                .padding(.top, pageKind == "home" || pageKind == "watchlist" || pageKind == "lecture" ? ShellMetrics.contentTopPadding : 0)
+            // The page is an overlay of an empty flexible view, so nothing it draws can size the
+            // window: the hosting controller turns the SwiftUI minimum into the window's minimum
+            // (`sizingOptions = [.minSize]`), and a wrapping text asked for its minimum at zero
+            // width reports one word per line. An empty Watchlist's placeholder (or any banner)
+            // made the whole shell ~1900 pt tall, pushing the title bar and the sidebar's top out
+            // of the window. The window's minimum is the shell's explicit `minWidth`/`minHeight`.
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .topLeading) {
+                    pageContent
+                        // Resets the page's creation time, which the staggered entrances (`pageEntrance`) are keyed to.
+                        .modifier(ShellPageBirth())
+                        .id(pageKind)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        // `.content { padding-top: 8px }`: the panes start 68 pt from the top, under the 60 pt bar.
+                        // The course page, Novità and Non sincronizzati already carry that 8 pt themselves.
+                        .padding(.top, pageKind == "home" || pageKind == "watchlist" || pageKind == "lecture" ? ShellMetrics.contentTopPadding : 0)
+                }
         }
         .ignoresSafeArea(.container, edges: .top)
         .modifier(ComponentMaterialsOverlayHost(scope: .page))

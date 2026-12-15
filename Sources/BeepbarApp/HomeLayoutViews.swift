@@ -192,105 +192,175 @@ private struct HomeMosaicView: View {
 
     var body: some View {
         let byID = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0) })
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if plan.allCaughtUp { Image(systemName: "checkmark.circle.fill").font(.system(size: 22)).foregroundStyle(BeepbarStyle.Tokens.okInk.color) }
-                Text(plan.bigNumber).font(.system(size: plan.allCaughtUp ? 26 : 46, weight: .bold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                if !plan.bigUnit.isEmpty { Text(plan.bigUnit).font(BeepbarStyle.font(BeepbarStyle.TypeSize.title3, .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(plan.caption).font(BeepbarStyle.font(BeepbarStyle.TypeSize.body, .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                    if !plan.caption2.isEmpty { Text(plan.caption2).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
-                }.padding(.leading, 6)
-            }
+        // `.hmtot` (big number + caption), `.hmbox` (tiles, margin 0 9), `.hmft` (pari chips + today line).
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .bottom, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if plan.allCaughtUp {
+                        Text(plan.bigNumber).font(.system(size: 34, weight: .bold)).kerning(-0.85).foregroundStyle(BeepbarStyle.Tokens.okInk.color)
+                    } else {
+                        Text(plan.bigNumber).font(.system(size: 46, weight: .bold)).kerning(-1.6).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.label.color)
+                            .frame(height: 42, alignment: .bottom)
+                    }
+                    if !plan.bigUnit.isEmpty { Text(plan.bigUnit).font(.system(size: 18, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(plan.caption).font(.system(size: 13, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
+                    if !plan.caption2.isEmpty { Text(plan.caption2).font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                }.padding(.bottom, 2).lineLimit(1)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 16).padding(.bottom, 10)
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
                     ForEach(plan.tiles) { tile in
                         if let course = byID[tile.courseID] {
-                            HomeMosaicTileView(tile: tile, course: course, allCaughtUp: plan.allCaughtUp, context: context, actions: actions)
-                                .frame(width: max(0, tile.frame.w * proxy.size.width - 3), height: max(0, tile.frame.h * proxy.size.height - 3))
-                                .offset(x: tile.frame.x * proxy.size.width + 1.5, y: tile.frame.y * proxy.size.height + 1.5)
+                            HomeMosaicTileView(tile: tile, course: course, allCaughtUp: plan.allCaughtUp, recordingsOff: context.recordingsOff, context: context, actions: actions)
+                                .frame(width: max(0, tile.frame.w * proxy.size.width - 6), height: max(0, tile.frame.h * proxy.size.height - 6))
+                                .offset(x: tile.frame.x * proxy.size.width + 3, y: tile.frame.y * proxy.size.height + 3)
                         }
                     }
                 }
                 // `.tile { transition: … .5s ease }`: tiles glide to their new place when hours change.
                 .motionAnimation(BeepbarStyle.Motion.ease(0.5), value: plan.tiles.map(\.frame))
-            }
-            if !plan.caughtUp.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(plan.caughtUp, id: \.self) { id in
-                        if let course = byID[id] {
-                            Text("\(course.link.abbreviation) · " + tr("In pari", "Caught up")).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .semibold))
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(BeepbarStyle.Tokens.okBackground.color, in: Capsule()).foregroundStyle(BeepbarStyle.Tokens.okInk.color)
+            }.padding(.horizontal, 9)
+            VStack(alignment: .leading, spacing: 9) {
+                if !plan.caughtUp.isEmpty {
+                    HStack(spacing: 6) {
+                        Text(tr("In pari", "Caught up")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).padding(.trailing, 2)
+                        ForEach(plan.caughtUp, id: \.self) { id in
+                            if let course = byID[id] {
+                                HStack(spacing: 6) {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hue(course).solid(for: scheme).color).frame(width: 20, height: 20)
+                                        .overlay { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5) }
+                                    Text(course.link.abbreviation).font(.system(size: 12, weight: .semibold))
+                                    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(BeepbarStyle.Tokens.ok.color)
+                                }.padding(.leading, 4).padding(.trailing, 9).frame(height: 28)
+                                    .background(BeepbarStyle.Tokens.fill2.color, in: Capsule())
+                            }
                         }
+                        Spacer(minLength: 0)
                     }
                 }
-            }
-            HStack {
-                Text(plan.today.today)
-                Spacer(minLength: 8)
-                if !plan.today.next.isEmpty { Text(plan.today.next) }
-            }.font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
-        }.padding(12)
+                HStack(spacing: 8) {
+                    Text(plan.today.today).fontWeight(.semibold).foregroundStyle(BeepbarStyle.Tokens.label.color).fixedSize()
+                    if !plan.today.next.isEmpty { Text("· " + plan.today.next).lineLimit(1) }
+                    Spacer(minLength: 0)
+                }.font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
+            }.padding(EdgeInsets(top: 10, leading: 14, bottom: 13, trailing: 14))
+        }
     }
 }
 
+/// `.hmt`: a treemap tile (`.hmo` cover with the `::after` scrim, `.hmin` content). Sizes follow the
+/// prototype's `xl/lg/md/sm` classes; the cover is the course colour gradient (artwork is not exported).
 private struct HomeMosaicTileView: View {
     let tile: HomeMosaicTile
     let course: HomeLayoutCourse
     let allCaughtUp: Bool
+    let recordingsOff: Bool
     let context: HomeLayoutContext
     let actions: HomeLayoutActions
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
+    @State private var pressed = false
+
+    private var xl: Bool { tile.size == .xl }
+    private var md: Bool { tile.size == .md }
+    private var sm: Bool { tile.size == .sm }
+    private var compact: Bool { md || sm }
 
     var body: some View {
         let h = hue(course)
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let small = tile.size == .sm
-        ZStack(alignment: .topLeading) {
-            shape.fill(LinearGradient(colors: [h.solid(for: scheme).color, h.solid(for: scheme).shaded(0.35).color], startPoint: .topLeading, endPoint: .bottomTrailing))
-            shape.fill(LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom))
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    if tile.hot { chip(tr("Parti da qui", "Start here")) }
-                    if course.card.newLessons > 0, !small { chip(tr("\(course.card.newLessons) nuova", "\(course.card.newLessons) new")) }
-                    if allCaughtUp { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white) }
-                    Spacer(minLength: 0)
-                    if hovering, !small, let target = course.card.markTarget, target.canEdit, course.card.toWatch > 0 {
-                        ComponentMarkButton { actions.marks.mark(target) }.transition(.opacity)
-                    }
-                }
-                Spacer(minLength: 0)
-                Text(tile.fullName ? HomeFormat.courseTitle(course.link) : course.link.abbreviation)
-                    .font(BeepbarStyle.font(small ? 11 : tile.size == .xl ? 17 : 13, .bold)).foregroundStyle(.white).lineLimit(tile.size == .xl ? 2 : 1)
-                if !small {
-                    HStack(spacing: 6) {
-                        if course.isLive { Text("~\(course.hours) h").font(BeepbarStyle.font(BeepbarStyle.TypeSize.small, .semibold)).foregroundStyle(.white.opacity(0.9)) }
-                        Text(course.card.status.word).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-                    }
-                }
-            }.padding(small ? 6 : 10)
-            if !small, let next = course.card.next, course.isLive {
-                Button {
-                    if course.card.needsPlaySignIn { actions.signIn() } else { actions.play(next) }
-                } label: {
-                    Image(systemName: "play.fill").font(.system(size: 11)).foregroundStyle(h.solid(for: scheme).color)
-                        .frame(width: 28, height: 28).background(.white, in: Circle())
-                }.buttonStyle(.plain).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(8)
-                    .accessibilityLabel(tr("Riprendi \(next.title)", "Resume \(next.title)"))
-            }
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        // The covers do not change in dark: the mockup draws the same artwork under the same scrim.
+        let base = h.solid(for: .light)
+        ZStack {
+            shape.fill(LinearGradient(colors: [base.color, base.shaded(0.1).color], startPoint: .top, endPoint: .bottom))
+                .scaleEffect(hovering ? 1.05 : 1)
+            // `.hmo::after`: 34 % dark at the top, clear by 36 %, 78 % at the bottom.
+            shape.fill(LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.36), .init(color: .black.opacity(0.78), location: 1)], startPoint: .top, endPoint: .bottom))
+            shape.strokeBorder(.black.opacity(0.14), lineWidth: 0.5)
+            content
         }
         .clipShape(shape)
         .contentShape(shape)
+        .scaleEffect(pressed ? 0.97 : 1)
         .onTapGesture { actions.open(.course(course.id)) }
+        .onLongPressGesture(minimumDuration: 100, maximumDistance: .infinity, pressing: { pressed = $0 }, perform: {})
         .onHover { hovering = $0 }
-        .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
+        .motionAnimation(hovering ? Animation.easeOut(duration: 0.6) : Animation.easeOut(duration: 0.6), value: hovering)
+        .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
     }
 
-    private func chip(_ text: String) -> some View {
-        Text(text).font(BeepbarStyle.font(BeepbarStyle.TypeSize.micro, .bold)).foregroundStyle(.white)
-            .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.35), in: Capsule())
+    private var pad: CGFloat { compact ? 9 : 11 }
+
+    private var content: some View {
+        let hrsSize: CGFloat = xl ? 46 : tile.size == .lg ? 34 : md ? 23 : sm ? 19 : 26
+        let nameSize: CGFloat = xl ? 19 : md ? 13 : sm ? 12.5 : 14
+        let playSize: CGFloat = xl ? 48 : md ? 34 : sm ? 30 : 40
+        let playBottom: CGFloat = xl ? 26 : compact ? 18 : 21
+        let hot = tile.hot
+        return ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Spacer(minLength: 0)
+                    if allCaughtUp {
+                        Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(red: 0.435, green: 0.89, blue: 0.69))
+                            .frame(width: 26, height: 26).background(Color(red: 14 / 255, green: 18 / 255, blue: 34 / 255).opacity(0.5), in: Circle())
+                    } else if hovering, !sm, let target = course.card.markTarget, target.canEdit, course.card.toWatch > 0 {
+                        ComponentMarkButton { actions.marks.mark(target) }.transition(.opacity)
+                    }
+                }.frame(minHeight: 26)
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 1) {
+                    if hot {
+                        Text(tr("Parti da qui", "Start here").uppercased()).font(BeepbarStyle.font(10.5, .bold)).tracking(0.74).opacity(0.82).padding(.bottom, 2)
+                    }
+                    Text(tile.fullName ? HomeFormat.courseTitle(course.link) : course.link.abbreviation)
+                        .font(BeepbarStyle.font(nameSize, .semibold)).lineLimit(1).padding(.trailing, xl ? 52 : 44)
+                    if !allCaughtUp {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(recordingsOff ? "\(course.files)" : "\(course.hours) h").font(.system(size: hrsSize, weight: .bold)).kerning(-0.02 * hrsSize).monospacedDigit()
+                            if xl || recordingsOff && !compact {
+                                Text(recordingsOff ? (course.files == 1 ? tr("file nuovo", "new file") : tr("file nuovi", "new files")) : tr("da guardare", "to watch"))
+                                    .font(BeepbarStyle.font(xl ? 13 : 11.5, .medium)).opacity(0.82)
+                            }
+                        }
+                    }
+                    if !recordingsOff {
+                        HStack(spacing: 9) {
+                            HStack(spacing: 5) {
+                                StatusDot(token: course.card.status.dot)
+                                Text(course.card.status.word).font(.system(size: compact ? 10.5 : xl ? 12 : 11, weight: .semibold)).lineLimit(1)
+                            }.fixedSize().opacity(0.92)
+                            if xl, !allCaughtUp, course.card.toWatch > 0 {
+                                Text(course.card.toWatch == 1 ? tr("1 lezione", "1 lesson") : tr("\(course.card.toWatch) lezioni", "\(course.card.toWatch) lessons"))
+                                    .font(.system(size: 12, weight: .medium)).opacity(0.86)
+                            }
+                        }
+                    }
+                }.shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+            }
+            .padding(pad)
+            if !sm, course.card.newLessons > 0 {
+                Text(tr("\(course.card.newLessons) nuova", "\(course.card.newLessons) new")).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 9).frame(height: 20).background(BeepbarStyle.Tokens.new.color, in: Capsule()).padding(pad)
+            } else if sm, course.card.newLessons > 0 {
+                Text(tr("\(course.card.newLessons) nuova", "\(course.card.newLessons) new")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 7).frame(height: 18).background(BeepbarStyle.Tokens.new.color, in: Capsule()).padding(9)
+            }
+            if let next = course.card.next, course.isLive {
+                Button {
+                    if course.card.needsPlaySignIn { actions.signIn() } else { actions.play(next) }
+                } label: {
+                    Image(systemName: "play.fill").font(.system(size: sm ? 12 : 15)).foregroundStyle(Color(red: 10 / 255, green: 22 / 255, blue: 48 / 255))
+                        .offset(x: 1.5)
+                        .frame(width: playSize, height: playSize).background(Color.white.opacity(0.94), in: Circle())
+                        .shadow(color: .black.opacity(0.45), radius: 7, y: 4)
+                }.buttonStyle(.plain).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, pad).padding(.bottom, pad + playBottom)
+                    .accessibilityLabel(tr("Riprendi \(next.title)", "Resume \(next.title)"))
+            }
+        }.foregroundStyle(.white)
     }
 }
 

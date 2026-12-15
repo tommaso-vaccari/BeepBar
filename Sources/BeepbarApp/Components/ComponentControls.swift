@@ -329,8 +329,35 @@ private struct ComponentFieldChrome: ViewModifier {
                         in: RoundedRectangle(cornerRadius: radius))
             .hairlineRing(cornerRadius: radius)
             .focused($focused)
-            .overlay(RoundedRectangle(cornerRadius: radius)
-                .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: focused || renaming ? 3 : 0).padding(-1.5).allowsHitTesting(false))
+            .overlay { FieldFocusRing(radius: radius, active: focused || renaming) }
+    }
+}
+
+/// `.ren, .fld:focus { animation: ring-in .24s var(--ease) }`: the focus ring closes in on the field, from a
+/// 10 pt spread that is fully transparent to the resting 3 pt one (the end of `box-shadow: 0 0 0 3px var(--focus)`).
+/// It plays when the ring appears; leaving focus removes it at once, as the CSS does. Reduce Motion
+/// (`animation: none`) shows the final ring.
+private struct FieldFocusRing: View {
+    let radius: CGFloat
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 0 = the first keyframe, 1 = the resting ring.
+    @State private var progress = 1.0
+    var body: some View {
+        let spread = 10 - 7 * progress
+        RoundedRectangle(cornerRadius: radius + (spread - 3) / 2)
+            .stroke(BeepbarStyle.Tokens.focus.color, lineWidth: active ? spread : 0)
+            .padding(-spread / 2)
+            .opacity(progress)
+            .allowsHitTesting(false)
+            .onAppear { if active { play() } }
+            .onChange(of: active) { _, now in if now { play() } else { progress = 1 } }
+    }
+    private func play() {
+        guard !reduceMotion else { progress = 1; return }
+        var instant = Transaction(); instant.disablesAnimations = true
+        withTransaction(instant) { progress = 0 }
+        Task { @MainActor in withAnimation(BeepbarStyle.Motion.ease(0.24)) { progress = 1 } }
     }
 }
 

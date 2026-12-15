@@ -29,6 +29,31 @@ struct StatusDot: View {
     }
 }
 
+/// The syncing dot, `.stt .dot.n, .who .dot.n`: the "new" blue dot breathing, `bb-breathe`
+/// (1.4 s `ease-in-out`, infinite, opacity 1 → .35 at 50% → 1). Only while it is on screen; a
+/// clock-driven timeline, so nothing runs once it leaves. Under Reduce Motion
+/// (`animation: none !important`) it stays at full opacity.
+struct BreathingDot: View {
+    var token: ColorToken = BeepbarStyle.Tokens.new
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var born = Date()
+    var body: some View {
+        Group {
+            if reduceMotion { dot(1) } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    let cycle = BeepbarStyle.Motion.breatheDuration
+                    let p = context.date.timeIntervalSince(born).truncatingRemainder(dividingBy: cycle) / cycle
+                    dot(BeepbarStyle.Motion.keyframes(p, BeepbarStyle.Motion.Frames.breathe, curve: .easeInOut))
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+    private func dot(_ opacity: Double) -> some View {
+        Circle().fill(token.color).frame(width: ComponentMetrics.dot.width, height: ComponentMetrics.dot.height).opacity(opacity)
+    }
+}
+
 /// A status as a dot plus its word (`.sw`): the word is what carries the meaning, so colour is
 /// never the only signal.
 struct StatusIndicator: View {

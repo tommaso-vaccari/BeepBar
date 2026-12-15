@@ -294,6 +294,25 @@ private struct PanelWipe: ViewModifier {
     }
 }
 
+/// `pn-bar`: the resume card's progress bar grows from the left (`scale: 0 1` → 1, .7 s ease, origin
+/// `0 50%`) after `delay`; `.pnl .pn-bar i` is `animation: none` under Reduce Motion.
+private struct PanelBarGrow: ViewModifier {
+    let delay: Double
+    @State private var shown: Bool?
+    @Environment(\.panelEntranceActive) private var active
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let visible = shown ?? (!active || reduceMotion)
+        content
+            .scaleEffect(x: visible ? 1 : 0, y: 1, anchor: .leading)
+            .onAppear {
+                guard shown == nil, active, !reduceMotion else { return }
+                withAnimation(BeepbarStyle.Motion.ease(BeepbarStyle.Motion.panelBarDuration, delay: delay)) { shown = true }
+            }
+    }
+}
+
 extension View {
     /// `.mac{line-height:1.35}`: a line of text is 1.35 times its size tall, centred in that box.
     /// SwiftUI's single line is shorter, so stacked lines (a card's name over its detail, the
@@ -303,6 +322,7 @@ extension View {
     func panelPop(delay: Double = 0, duration: Double = 0.4) -> some View { modifier(PanelPop(delay: delay, duration: duration)) }
     func panelFade() -> some View { modifier(PanelFade()) }
     func panelWipe(delay: Double) -> some View { modifier(PanelWipe(delay: delay)) }
+    func panelBarGrow(delay: Double) -> some View { modifier(PanelBarGrow(delay: delay)) }
 }
 
 /// `bb-pie`: the pie fills from empty after `delay`; later changes use the pie's own animation.

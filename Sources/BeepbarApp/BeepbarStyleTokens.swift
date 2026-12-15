@@ -305,6 +305,11 @@ extension BeepbarStyle {
             static let rowBack = [(0.0, 0.0), (0.5, 1.0), (1.0, 1.0)]
             static let rowBackWash = [(0.0, 1.0), (0.5, 1.0), (1.0, 0.0)]
             static let skeleton = [(0.0, 1.0), (0.5, 0.45), (1.0, 1.0)]
+            /// `bb-breathe`: `50%{opacity:.35}`, 1.4 s `ease-in-out` per segment.
+            static let breathe = [(0.0, 1.0), (0.5, 0.35), (1.0, 1.0)]
+            /// `rcout`: opacity/scale reach their end at 30%, the card then collapses (`rcfade`: no collapse).
+            static let resolveOutOpacity = [(0.0, 1.0), (0.3, 0.0), (1.0, 0.0)]
+            static let resolveOutScale = [(0.0, 1.0), (0.3, 0.97), (1.0, 0.97)]
             static let quickLookOpacity = [(0.0, 0.0), (0.35, 1.0), (1.0, 1.0)]
             static let flyOpacity = [(0.0, 0.0), (0.6, 1.0), (1.0, 1.0)]
         }
@@ -351,6 +356,12 @@ extension BeepbarStyle {
         static let progress = ease(0.45)
         static let rolling = ease(0.3)
         static let skeletonDuration = 1.4
+        static let breatheDuration = 1.4
+        /// `.rc.out`: `rcout .34s .1s var(--ease) forwards`.
+        static let resolveOutDuration = 0.34
+        static let resolveOutDelay = 0.1
+        /// `.pn-bar i`: `pn-bar .7s var(--ease)`.
+        static let panelBarDuration = 0.7
         static let skeletonHalf = Curve.easeInOut.animation(0.7)
         static let organizeFill = Curve.organize.animation(1.6)
         static let selectionBarIn = spring(0.4)

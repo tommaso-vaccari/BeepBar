@@ -288,9 +288,17 @@ struct LectureModelTests {
             window.setContentSize(NSSize(width: paused ? 960 : 1100, height: 660))
             host.layoutSubtreeIfNeeded()
             if paused {
-                try await Task.sleep(for: .milliseconds(500))
-                let button = try #require(elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" })
-                #expect(button.accessibilityPerformPress?() == true)
+                // The bars fade in before the chip takes clicks, and under the parallel suite's load
+                // that can take longer than a fixed delay: keep pressing the chip until it accepts.
+                var pressed = false
+                for _ in 0..<250 where !pressed {
+                    host.layoutSubtreeIfNeeded()
+                    if let chip = elements(window).first(where: { $0.accessibilityIdentifier?() == "lecture-exit" }) {
+                        pressed = chip.accessibilityPerformPress?() == true
+                    }
+                    if !pressed { try await Task.sleep(for: .milliseconds(20)) }
+                }
+                #expect(pressed)
             } else {
                 try sendKey("\u{1b}", 53)
             }
@@ -341,11 +349,11 @@ struct LectureModelTests {
         #expect(events.handle(event) != nil)
     }
 
-    /// The click is awaited through the exit callback itself, not a fixed pause: in the parallel
+    /// The click is confirmed through the exit callback itself, not a fixed pause: in the parallel
     /// pass the main thread is busy with other hosted windows for seconds at a time, so a 200 ms
     /// sleep after `sendEvent` could end before SwiftUI delivered the click (seen failing once with
-    /// `exits == 1` on a quiet machine). A stream rather than a continuation, so the time limit can
-    /// still cancel the wait if the click never arrives.
+    /// `exits == 1` on a quiet machine). The click is repeated until the callback has run, and the
+    /// time limit still bounds the whole wait.
     @Test(.timeLimit(.minutes(2)), arguments: [CGFloat(960), CGFloat(1440)]) func fullscreenExitRespondsToWindowMouseEvents(width: CGFloat) async throws {
         let model = LectureSample.model
         let presentation = LecturePlayerPresentation(controller: nil, recordingID: model.recording.id,
@@ -353,11 +361,10 @@ struct LectureModelTests {
         let progress = RecordingsWatchProgressModel()
         let row = RecordingsPresentation.WatchValues(progress, canEdit: true).row(for: model.recording)
         var exits = 0
-        let (exitReports, reportExit) = AsyncStream.makeStream(of: Void.self)
         let root = LectureFullscreen(model: model, presentation: presentation, progress: row,
             inWatchlist: false, canEditWatchlist: true, mark: {}, toggleWatchlist: {}, open: { _ in },
             video: LectureInlineVideo(player: nil, recordingID: model.recording.id, isLectureFullscreen: true),
-            fillsAvailableSpace: true, exit: { exits += 1; reportExit.yield() })
+            fillsAvailableSpace: true, exit: { exits += 1 })
         let host = NSHostingView(rootView: root.ignoresSafeArea())
         let window = ConfigurationWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -372,10 +379,8 @@ struct LectureModelTests {
         window.makeKeyAndOrderFront(nil)
         defer { window.close(); AssistiveClient.release() }
         host.layoutSubtreeIfNeeded()
-        // The bars fade in before the chip takes clicks; 500 ms covers that entrance.
-        try await Task.sleep(for: .milliseconds(500))
-        // Under the parallel suite's main-thread load the first render can come later than that
-        // (verify.sh, 15 Dec), so keep looking for the chip instead of failing on the first read.
+        // Under the parallel suite's main-thread load the first render can come later than a fixed
+        // delay (verify.sh, 15 Dec), so keep looking for the chip instead of failing on the first read.
         var exitChip = elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" }
         for _ in 0..<750 where exitChip == nil {
             host.layoutSubtreeIfNeeded()
@@ -390,12 +395,22 @@ struct LectureModelTests {
         #expect(abs(frame.minX - LectureMetrics.fullscreenHorizontal) < 1)
         #expect(frame.maxX < window.frame.width)
         let point = NSPoint(x: frame.midX, y: frame.midY)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
+        // A click that reaches the window before SwiftUI has made the chip hit-testable is dropped,
+        // so the click is repeated until the exit callback reports it (each try is awaited, not slept
+        // through). Mutation: a chip that never exits fails after the attempts run out.
+        var attempts = 0
+        while exits == 0 && attempts < 40 {
+            attempts += 1
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                window.sendEvent(event)
+            }
+            for _ in 0..<75 where exits == 0 {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+            }
         }
-        for await _ in exitReports { break }
         #expect(exits == 1)
     }
 

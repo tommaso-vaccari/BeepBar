@@ -12,6 +12,7 @@ import BeepbarCore
 //
 //   .build/debug/Beepbar --ui-preview --shell-preview [--gallery-scheme=dark]
 //       [--sync-state=ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup]
+//       [--tour=0..8]
 //       [--page=home|watchlist|news|course|unsynced|lecture|lecture-window|player|onboarding-host] [--course=101..107 (with --page=course)] [--unsync[=104]] [--organize=1..4] [--materials-state=normal|quicklook|rename|context|trash|new|mine|excluded|empty] [--context-menu-at=x,y [--menu-snapshot=path.png]] [--language=it|en] [--course-selection=16-18] [--add-sheet (with --page=watchlist)] [--shortcuts] [--menus] [--width=W] [--height=H] [--min] [--fullscreen]
 //
 // Each window prints `shell-preview-window <number>` on stderr for `screencapture -l`.
@@ -258,6 +259,8 @@ import BeepbarCore
         installSampleArtwork(authentication)
         controller.router.previewSyncState = value("sync-state").flatMap(ShellSyncState.init(rawValue:)) ?? .ok  // the boards are the prototype's default `sync: ok` (pending files show as a banner, not an amber dot)
         if arguments.contains("--shortcuts") { controller.router.showsShortcuts = true }
+        // `--tour=0..8`: the first-launch Tour at that step's final frame, over whichever page the other flags show.
+        if let step = value("tour").flatMap(Int.init) { TourController.shared.showForPreview(step: step) }
         if page == .watchlist, arguments.contains("--add-sheet") { controller.router.addingWebexLesson = true }
         if let step = value("organize").flatMap(Int.init) { controller.router.showOrganizeForPreview(organizeFlow(step: step)) }
         // `--unsync[=id]` (default NMPDE, AppUnsync) and `--rename[=id]` open the in-window alerts.

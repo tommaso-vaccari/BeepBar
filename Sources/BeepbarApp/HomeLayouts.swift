@@ -45,7 +45,7 @@ nonisolated enum HomeLayout: String, CaseIterable, Sendable {
         case .colonna: tr("Una scheda per corso", "One card per course")
         case .settimana: tr("Settimana", "Week")
         case .mosaico: tr("Mosaico", "Mosaic")
-        case .semestre: tr("Semestre", "Semester")
+        case .semestre: tr("Il semestre", "The semester")
         }
     }
 
@@ -55,7 +55,7 @@ nonisolated enum HomeLayout: String, CaseIterable, Sendable {
         case .colonna: tr("I tuoi corsi", "Your courses")
         case .settimana: tr("Questa settimana", "This week")
         case .mosaico: tr("Arretrato", "Backlog")
-        case .semestre: tr("Semestre", "Semester")
+        case .semestre: tr("Il semestre", "The semester")
         }
     }
 

@@ -485,6 +485,9 @@ private struct HomeMosaicTileView: View {
 
 // MARK: Semestre
 
+/// `.hsp`: the chart (`.hsb`) and «Parti da qui» pinned under it. Each week is a column of one box per
+/// lesson (`.hsg`, its height the lesson's length against the chart's top); the left 30 pt carry the
+/// hour gridlines' labels (`.hsch{margin-left:30px}`).
 private struct HomeSemesterView: View {
     let courses: [HomeLayoutCourse]
     let plan: HomeSemesterPlan
@@ -495,84 +498,156 @@ private struct HomeSemesterView: View {
 
     var body: some View {
         let byID = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0) })
-        VStack(alignment: .leading, spacing: 8) {
-            Text(plan.subtitle).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-            GeometryReader { proxy in
-                ZStack(alignment: .bottomLeading) {
-                    ForEach(plan.gridHours, id: \.self) { hours in
-                        Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: 0.5)
-                            .offset(y: -proxy.size.height * Double(hours) / Double(plan.maxHours))
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(spacing: 6) {
+                    chart(byID)
+                    axis
+                }.frame(minHeight: 170)
+                if !context.recordingsOff {
+                    HStack(spacing: 14) {
+                        key(tr("visto", "watched")) { RoundedRectangle(cornerRadius: 3).fill(BeepbarStyle.Tokens.secondary.color.opacity(0.32)) }
+                        key(tr("da guardare", "to watch")) { RoundedRectangle(cornerRadius: 3).fill(BeepbarStyle.Tokens.secondary.color) }
+                        key(tr("in arrivo", "coming")) { RoundedRectangle(cornerRadius: 3).strokeBorder(BeepbarStyle.Tokens.secondary.color.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
                     }
-                    HStack(alignment: .bottom, spacing: 4) {
-                        ForEach(Array(plan.columns.enumerated()), id: \.element.id) { index, column in
-                            VStack(spacing: 1) {
-                                Spacer(minLength: 0)
-                                ForEach(column.segments.reversed()) { segment in
-                                    if let course = byID[segment.courseID] {
-                                        HomeSemesterSegmentView(segment: segment, color: hue(course).solid(for: scheme).color)
-                                            .frame(height: max(3, proxy.size.height * segment.share - 1))
-                                    }
-                                }
-                            }.frame(maxWidth: .infinity)
-                                .modifier(EntranceModifier(delay: 0.11 + Double(min(index, 8)) * 0.02, duration: 0.34))
-                        }
-                    }
+                } else {
+                    Text(tr("Registrazioni non attive: qui vedi solo il ritmo delle lezioni.", "Recordings are off: you only see the rhythm of the lectures here."))
+                        .font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                 }
-            }
-            HStack(spacing: 4) {
-                ForEach(Array(plan.columns.enumerated()), id: \.element.id) { index, _ in
-                    Text(plan.months.first { $0.column == index }?.label ?? "").font(BeepbarStyle.font(BeepbarStyle.TypeSize.micro))
-                        .foregroundStyle(BeepbarStyle.Tokens.tertiary.color).frame(maxWidth: .infinity, alignment: .leading).lineLimit(1).fixedSize()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            HStack(spacing: 12) {
-                key(tr("visto", "watched"), filled: true); key(tr("da guardare", "to watch"), filled: false); key(tr("in arrivo", "coming"), dashed: true)
-            }
-            FlowChips(courses: courses)
+                FlowChips(courses: courses, actions: actions, recordingsOff: context.recordingsOff)
+            }.padding(EdgeInsets(top: 6, leading: 14, bottom: 12, trailing: 14)).frame(maxHeight: .infinity, alignment: .top)
             HomeGoStrip(go: go, actions: actions, courses: courses)
-        }.padding(12)
+        }
     }
 
-    private func key(_ text: String, filled: Bool = false, dashed: Bool = false) -> some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(filled ? BeepbarStyle.Tokens.secondary.color.opacity(0.6) : .clear)
-                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(BeepbarStyle.Tokens.secondary.color, style: StrokeStyle(lineWidth: 1, dash: dashed ? [2, 2] : [])) }.frame(width: 10, height: 8)
-            Text(text).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+    private func chart(_ byID: [Int64: HomeLayoutCourse]) -> some View {
+        GeometryReader { proxy in
+            let height = proxy.size.height
+            let plotWidth = max(0, proxy.size.width - 30)
+            ZStack(alignment: .topLeading) {
+                ForEach(plan.gridHours, id: \.self) { hours in
+                    let y = height * (1 - Double(hours) / Double(plan.maxHours))
+                    Path { path in path.move(to: CGPoint(x: 30, y: y)); path.addLine(to: CGPoint(x: proxy.size.width, y: y)) }
+                        .stroke(BeepbarStyle.Tokens.hair.color, style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
+                    Text("\(hours) h").font(.system(size: 10)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.tertiary.color)
+                        .frame(width: 30, alignment: .leading).position(x: 15, y: y)
+                }
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(Array(plan.columns.enumerated()), id: \.element.id) { index, column in
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            ForEach(column.segments.reversed()) { segment in
+                                if let course = byID[segment.courseID] {
+                                    HomeSemesterSegmentView(segment: segment, color: hue(course).solid(for: scheme).color)
+                                        .frame(height: max(3, height * segment.share)).padding(.vertical, 1)
+                                        .onTapGesture { if let lesson = segment.lesson, !context.recordingsOff { actions.play(lesson) } else { actions.open(.course(course.id)) } }
+                                }
+                            }
+                        }.frame(maxWidth: .infinity)
+                            .background(column.isCurrent ? BeepbarStyle.Tokens.selection.color : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .modifier(EntranceModifier(delay: 0.11 + Double(min(index, 8)) * 0.02, duration: 0.34))
+                    }
+                }.frame(width: plotWidth, height: height).offset(x: 30)
+            }
+        }
+    }
+
+    /// `.hsax`: month names at their week's left edge.
+    private var axis: some View {
+        GeometryReader { proxy in
+            let n = max(plan.columns.count, 1)
+            let width = max(0, proxy.size.width - 30)
+            ForEach(Array(plan.months.enumerated()), id: \.offset) { _, month in
+                Text(month.label).font(.system(size: 10.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).fixedSize()
+                    .offset(x: 30 + width * Double(month.column) / Double(n))
+            }
+        }.frame(height: 14)
+    }
+
+    private func key<S: View>(_ text: String, @ViewBuilder swatch: () -> S) -> some View {
+        HStack(spacing: 5) {
+            swatch().frame(width: 12, height: 12)
+            Text(text).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
         }
     }
 }
 
+/// `.hsg`: one lesson's box. Done 30 % of the colour, to watch solid, started a fill rising with the
+/// progress, waiting and coming dashed (coming fainter), no recordings a neutral fill; a new lesson
+/// carries the blue dot at the top right.
 private struct HomeSemesterSegmentView: View {
     let segment: HomeSemesterSegment
     let color: Color
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 2, style: .continuous)
-        switch segment.state {
-        case .done: shape.fill(color.opacity(0.45))
-        case .part: shape.fill(color.opacity(0.15)).overlay(alignment: .bottom) { GeometryReader { p in shape.fill(color.opacity(0.45)).frame(height: p.size.height * segment.progress).frame(maxHeight: .infinity, alignment: .bottom) } }
-        case .todo: shape.fill(color).overlay { if segment.isNew { shape.strokeBorder(BeepbarStyle.Tokens.new.color, lineWidth: 1.5) } }
-        case .wait, .future: shape.strokeBorder(color.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-        case .none: shape.fill(color.opacity(0.25))
+        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        Group {
+            switch segment.state {
+            case .done: shape.fill(color.opacity(0.3))
+            case .part: shape.fill(LinearGradient(stops: [.init(color: color, location: 0), .init(color: color, location: 1 - segment.progress), .init(color: color.opacity(0.3), location: 1 - segment.progress), .init(color: color.opacity(0.3), location: 1)], startPoint: .top, endPoint: .bottom))
+            case .todo: shape.fill(color)
+            case .wait: shape.strokeBorder(color.opacity(0.58), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+            case .future: shape.strokeBorder(color.opacity(0.36), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+            case .none: shape.fill(BeepbarStyle.Tokens.fill2.color)
+            }
+        }.overlay(alignment: .topTrailing) {
+            if segment.isNew, segment.state != .done {
+                Circle().fill(BeepbarStyle.Tokens.new.color).frame(width: 7, height: 7).overlay { Circle().strokeBorder(BeepbarStyle.Tokens.surface2.color, lineWidth: 1.5).padding(-1.5) }.padding(.top, 3).padding(.trailing, 3)
+            }
         }
     }
 }
 
-/// The course chips under the chart (`.hchips`): abbreviation and about the hours left.
+/// `.hlcs`: one chip per course (20 pt colour tile, bold abbreviation, status dot with the hours left,
+/// or a check when there is nothing left), wrapping onto a second line.
 private struct FlowChips: View {
     let courses: [HomeLayoutCourse]
+    let actions: HomeLayoutActions
+    let recordingsOff: Bool
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        HStack(spacing: 6) {
+        HomeChipFlow(spacing: 6) {
             ForEach(courses) { course in
                 let h = hue(course)
-                HStack(spacing: 4) {
-                    Circle().fill(h.solid(for: scheme).color).frame(width: 6, height: 6)
-                    Text(course.link.abbreviation + (course.isLive ? " ~\(course.hours)h" : "")).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption, .semibold))
-                        .foregroundStyle(h.badgeInk(for: scheme).color)
-                }.padding(.horizontal, 7).padding(.vertical, 3).background(h.badgeFill(for: scheme).color, in: Capsule())
+                Button { actions.open(.course(course.id)) } label: {
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(h.solid(for: scheme).color).frame(width: 20, height: 20)
+                            .overlay { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5) }
+                        Text(course.link.abbreviation).font(.system(size: 12, weight: .semibold))
+                        if recordingsOff {
+                            if course.files > 0 { Text(tr("\(course.files) file", "\(course.files) files")).font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                        } else if course.isLive {
+                            HStack(spacing: 5) {
+                                StatusDot(token: course.card.status.dot)
+                                Text("~\(course.hours) h").font(.system(size: 11.5)).monospacedDigit().foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+                            }
+                        } else {
+                            Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(BeepbarStyle.Tokens.ok.color)
+                        }
+                    }.padding(.leading, 5).padding(.trailing, 11).frame(height: 30)
+                        .background(BeepbarStyle.Tokens.fill.color, in: Capsule())
+                        .foregroundStyle(course.isLive || recordingsOff ? BeepbarStyle.Tokens.label.color : BeepbarStyle.Tokens.secondary.color)
+                }.buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
         }
+    }
+}
+
+/// A left-aligned wrapping row (`display:flex; flex-wrap:wrap`).
+private struct HomeChipFlow: Layout {
+    var spacing: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { arrange(proposal.width ?? .infinity, subviews).size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(bounds.width, subviews)
+        for (index, origin) in result.origins.enumerated() { subviews[index].place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified) }
+    }
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, maxX: CGFloat = 0
+        var origins: [CGPoint] = []
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += rowHeight + spacing; rowHeight = 0 }
+            origins.append(CGPoint(x: x, y: y)); x += size.width + spacing; rowHeight = max(rowHeight, size.height); maxX = max(maxX, x - spacing)
+        }
+        return (CGSize(width: maxX, height: y + rowHeight), origins)
     }
 }

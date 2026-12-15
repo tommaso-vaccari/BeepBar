@@ -1,0 +1,410 @@
+[
+  {
+    "board" : "AppCourse",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — lezioni e Finder integrato (3 lezioni selezionate)",
+    "width" : 1440
+  },
+  {
+    "board" : "AppCourseDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppCourseOrganized",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso dopo: cartelle per modulo, sempre sincronizzate",
+    "width" : 1440
+  },
+  {
+    "board" : "AppCourseOrganizedDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso dopo: cartelle per modulo — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppHome",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — metà lezioni, metà materiali",
+    "width" : 1440
+  },
+  {
+    "board" : "AppHomeDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppHomeMosaico",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home · B · Mosaico (consigliato) — 4 corsi",
+    "width" : 1440
+  },
+  {
+    "board" : "AppHomeMosaicoDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home · B · Mosaico (consigliato) — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppHomeSemestre",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home · C · Semestre — 4 corsi",
+    "width" : 1440
+  },
+  {
+    "board" : "AppHomeSemestreDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home · C · Semestre — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppHomeSettimana",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home · A · Settimana — 4 corsi",
+    "width" : 1440
+  },
+  {
+    "board" : "AppHomeSettimanaDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home · A · Settimana — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppIcon",
+    "dark" : false,
+    "height" : 1720,
+    "scale" : 2,
+    "title" : "Icona dell'app — tocco, colori dei corsi, vetro (proposta)",
+    "width" : 2400
+  },
+  {
+    "board" : "AppLecture",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Lezione — video, materiali della lezione, prossime",
+    "width" : 1440
+  },
+  {
+    "board" : "AppLectureDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Lezione — scuro, menu Audio migliorato",
+    "width" : 1440
+  },
+  {
+    "board" : "AppNews",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Novità e Da risolvere",
+    "width" : 1440
+  },
+  {
+    "board" : "AppNewsDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Novità — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppOrganize2",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Organizza le cartelle · 2 Anteprima",
+    "width" : 1440
+  },
+  {
+    "board" : "AppOrganize3",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Organizza le cartelle · 3 Sposto i file",
+    "width" : 1440
+  },
+  {
+    "board" : "AppOrganize4",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Organizza le cartelle · 4 Fatto",
+    "width" : 1440
+  },
+  {
+    "board" : "AppPaletteCustom",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Palette personalizzata: editor con un accento caldo, anteprima chiaro e scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppPaletteCustomDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Palette personalizzata: editor — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppPaletteCustomWarn",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Palette personalizzata: accento troppo vicino a «Nuovo», con «Correggi»",
+    "width" : 1440
+  },
+  {
+    "board" : "AppPanelOpen",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Pannello aperto dalla barra dei menu",
+    "width" : 1440
+  },
+  {
+    "board" : "AppPlayer",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Player a schermo intero (F)",
+    "width" : 1440
+  },
+  {
+    "board" : "AppSettingsAspetto",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Aspetto: tema e palette (Politecnico, predefinita)",
+    "width" : 1440
+  },
+  {
+    "board" : "AppSettingsAspettoCarta",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Aspetto: scelgo Carta, tutta l’app cambia (con una palette personalizzata salvata)",
+    "width" : 1440
+  },
+  {
+    "board" : "AppSettingsAspettoDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Aspetto — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppSheetOrganize",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Organizza le cartelle · 1 Scegli come",
+    "width" : 1440
+  },
+  {
+    "board" : "AppShortcuts",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Scorciatoie da tastiera (⌘\/)",
+    "width" : 1440
+  },
+  {
+    "board" : "AppShortcutsDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Scorciatoie da tastiera — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTour0",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · Benvenuto: scheda di apertura sull’app vera",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTour1",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · 1 di 7 — La barra dei menu: icona e pannello",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTour2",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · 2 di 7 — La barra laterale",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTour3",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · 3 di 7 — Le lezioni di un corso",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTour4",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · 4 di 7 — I materiali: Spazio, tasto destro, trascina",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTour5",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · 5 di 7 — La lezione e la watchlist",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTour6",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · 6 di 7 — Novità, sincronizzazione e notifiche",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTour7",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · 7 di 7 — Rendila tua: palette dal vivo (passo interattivo)",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTourDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · passo 7 in scuro, con la palette Aurora scelta",
+    "width" : 1440
+  },
+  {
+    "board" : "AppTourFine",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tour · Finale: «Inizia» e dove ritrovare il tour",
+    "width" : 1440
+  },
+  {
+    "board" : "AppWatchlist",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Watchlist",
+    "width" : 1440
+  },
+  {
+    "board" : "AppWatchlistDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Watchlist — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "MenuPanel",
+    "dark" : false,
+    "height" : 516,
+    "scale" : 2,
+    "title" : "Pannello — elenco",
+    "width" : 440
+  },
+  {
+    "board" : "MenuPanelDark",
+    "dark" : true,
+    "height" : 516,
+    "scale" : 2,
+    "title" : "Pannello — elenco, scuro",
+    "width" : 440
+  },
+  {
+    "board" : "MenuPanelExpanded",
+    "dark" : false,
+    "height" : 617,
+    "scale" : 2,
+    "title" : "Riga aperta: azioni del corso",
+    "width" : 440
+  },
+  {
+    "board" : "MenuPanelExpandedDark",
+    "dark" : true,
+    "height" : 617,
+    "scale" : 2,
+    "title" : "Riga aperta, scuro",
+    "width" : 440
+  },
+  {
+    "board" : "MenuPanelGrid",
+    "dark" : false,
+    "height" : 522,
+    "scale" : 2,
+    "title" : "Pannello — griglia",
+    "width" : 440
+  },
+  {
+    "board" : "MenuPanelGridDark",
+    "dark" : true,
+    "height" : 522,
+    "scale" : 2,
+    "title" : "Pannello — griglia, scuro",
+    "width" : 440
+  },
+  {
+    "board" : "PaletteConfronto",
+    "dark" : false,
+    "height" : 1500,
+    "scale" : 2,
+    "title" : "Palette — confronto: Classica (vecchia predefinita) e le cinque proposte, chiaro e scuro, con i contrasti misurati",
+    "width" : 2400
+  },
+  {
+    "board" : "TourMappa",
+    "dark" : false,
+    "height" : 1300,
+    "scale" : 2,
+    "title" : "Tutorial al primo avvio — la mappa: passi, tempi, cosa impara l’utente, equivalenti Windows",
+    "width" : 2400
+  }
+]

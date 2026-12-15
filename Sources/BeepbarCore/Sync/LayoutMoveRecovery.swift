@@ -14,8 +14,8 @@ enum LayoutMoveRecovery {
         let total = move.files.filter { $0.oldPath != $0.newPath }.count
         var settled = 0
         for file in move.files where file.oldPath != file.newPath {
-            let source = try await fileStore.regularFileIdentity(file.oldPath)
-            let destination = try await fileStore.regularFileIdentity(file.newPath)
+            let source = try await occupantIdentity(file.oldPath, fileStore: fileStore)
+            let destination = try await occupantIdentity(file.newPath, fileStore: fileStore)
             switch file.source {
             case .missing:
                 // A tracked file missing from disk: only its baseline moves, if nothing took
@@ -53,6 +53,17 @@ enum LayoutMoveRecovery {
         return true
     }
 
+    /// Identity of the regular file at `path`; nil when nothing is there. A directory (or any
+    /// other non-regular item) is somebody else's: it gets an identity no journaled file has,
+    /// so it blocks the move like an occupied destination instead of making the probe throw.
+    private static func occupantIdentity(_ path: RelativePath, fileStore: FileStore) async throws -> DirectoryIdentity? {
+        do { return try await fileStore.regularFileIdentity(path) }
+        catch FileStoreError.ioFailure {
+            guard try await fileStore.destinationIsOccupied(path) else { throw FileStoreError.ioFailure }
+            return DirectoryIdentity(device: -1, inode: UInt64.max)
+        }
+    }
+
     /// Gives up on a move `recover` cannot finish, touching no file: each baseline follows its
     /// file by identity, a file found at neither end loses its baseline (it is downloaded again,
     /// never written over something else), and the course keeps its previous layout.
@@ -61,8 +72,8 @@ enum LayoutMoveRecovery {
         for file in move.files where file.oldPath != file.newPath {
             guard case .present(let expected) = file.source else { continue }
             let identity = DirectoryIdentity(device: expected.device, inode: expected.inode)
-            if try await fileStore.regularFileIdentity(file.oldPath) == identity { actual[file.remoteID] = .some(file.oldPath) }
-            else if try await fileStore.regularFileIdentity(file.newPath) == identity { actual[file.remoteID] = .some(file.newPath) }
+            if try await occupantIdentity(file.oldPath, fileStore: fileStore) == identity { actual[file.remoteID] = .some(file.oldPath) }
+            else if try await occupantIdentity(file.newPath, fileStore: fileStore) == identity { actual[file.remoteID] = .some(file.newPath) }
             else { actual[file.remoteID] = .some(nil) }
         }
         try await database.commitLayoutMove(move, actualPaths: actual)

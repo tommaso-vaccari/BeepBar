@@ -182,6 +182,7 @@ Una riga `trashing` trovata all'avvio: se il file (stessa identità) è ancora a
 | Conflitto aperto, voce sotto Da risolvere, download non finito | Restano dove sono e sono elencati nell'anteprima; organizzare di nuovo più tardi li sposta |
 | File esclusi | Niente da spostare; se riscaricati, vanno nel posto della nuova disposizione |
 | Destinazione occupata da un file che BeepBar non segue | Come «Organizza cartelle» oggi: blocca l'operazione e dice quale percorso |
+| Spostamento interrotto e destinazione ora occupata da una cartella o da altro | Al riavvio (o alla sincronizzazione) lo spostamento viene abbandonato: i file già spostati restano dove sono e sono seguiti lì, gli altri restano al posto di prima, il corso mantiene la disposizione precedente e niente di tuo viene toccato. La sincronizzazione prosegue |
 | Spostamento (passo 3) | In background, anche con il foglio chiuso. Una sincronizzazione aspetta che finisca. Ogni spostamento è nel giornale: se BeepBar si interrompe, il riavvio lo completa, come per gli spostamenti di modulo oggi |
 | Cartelle vecchie rimaste vuote | Rimosse; mai la cartella del corso, mai una cartella con qualcosa dentro |
 | Annulla al passo 4, o ⌘Z | Applica la disposizione precedente con le stesse regole: è una nuova organizzazione, non una macchina del tempo. I file che hai modificato o spostato nel frattempo seguono le regole sopra |

@@ -659,4 +659,20 @@ struct MenuPanelTests {
         MenuPanelController.makeClose(panel, motionToken: 0)()
         MenuPanelController.makeDispatcher { _ in }(.openApp)
     }
+
+    /// Proves the status item toggle decision: a click on an open panel closes it, and a click
+    /// right after an outside dismissal (monitor / resign key on the same mouse-down) is that same
+    /// click and is ignored instead of reopening. Fails if `.ignore` is removed (the click
+    /// reopens the panel) or if an open panel is not closed.
+    @Test func statusItemClickTogglesAndNeverReopensAfterItsOwnDismissal() {
+        typealias C = MenuPanelController
+        #expect(C.toggleDecision(isShown: true, closing: false, sinceOutsideDismissal: nil) == .close)
+        #expect(C.toggleDecision(isShown: false, closing: false, sinceOutsideDismissal: nil) == .open)
+        // The mouse-down closed the panel just before the toggle hop ran: no close-then-reopen.
+        #expect(C.toggleDecision(isShown: false, closing: false, sinceOutsideDismissal: 0.02) == .ignore)
+        #expect(C.toggleDecision(isShown: true, closing: true, sinceOutsideDismissal: 0.02) == .ignore)
+        // A later click opens as usual, also mid-fade of a dismissal that is old.
+        #expect(C.toggleDecision(isShown: false, closing: false, sinceOutsideDismissal: 2) == .open)
+        #expect(C.toggleDecision(isShown: true, closing: true, sinceOutsideDismissal: nil) == .open)
+    }
 }

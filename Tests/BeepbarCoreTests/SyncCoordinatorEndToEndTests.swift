@@ -2191,7 +2191,7 @@ private final class Fixture: @unchecked Sendable {
         let client: WeBeepAPIClient
         let downloader: RemoteDownloader
 
-        init(beforeMove: (@Sendable (URL, RelativePath, RelativePath) throws -> Void)? = nil, syncDirectory: (@Sendable (Int32) throws -> Void)? = nil, hardLink: (@Sendable (Int32, String, Int32, String) -> Int32)? = nil) async throws {
+        init(beforeMove: (@Sendable (URL, RelativePath, RelativePath) throws -> Void)? = nil, beforeTrash: (@Sendable (URL) throws -> Void)? = nil, syncDirectory: (@Sendable (Int32) throws -> Void)? = nil, hardLink: (@Sendable (Int32, String, Int32, String) -> Int32)? = nil) async throws {
             let container = fixtureTemporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             root = container.appending(path: "Sync", directoryHint: .isDirectory)
             supportDirectory = container.appending(path: "Support", directoryHint: .isDirectory)
@@ -2212,6 +2212,7 @@ private final class Fixture: @unchecked Sendable {
                 try beforeMove?(syncRoot, source, destination)
             }, locatingTrash: { url in
                 if refuses.withLock({ $0 }) { throw FileStoreError.unsupported }
+                try beforeTrash?(url)
                 let destination = trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent)
                 try FileManager.default.moveItem(at: url, to: destination)
                 return destination
@@ -2756,6 +2757,30 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.contents(baseline.relativePath.value) == nil)
         #expect(try await excluded(fixture).map(\.phase) == [.excluded])
         #expect(try await fixture.changes().isEmpty)
+    }
+
+    /// An editor saving by rename between the check and the Trash call hands the Trash its new
+    /// file instead of the verified one. The save goes back to its place, the original Moodle
+    /// material is not excluded, and the call does not report success.
+    @Test func trashThatTookAnEditorsRenamedSaveExcludesNothing() async throws {
+        let swapped = OSAllocatedUnfairLock(initialState: false)
+        let fixture = try await Fixture(beforeTrash: { url in
+            guard swapped.withLock({ let was = $0; $0 = true; return !was }) else { return }
+            try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("bak"))
+            try Data("editor save".utf8).write(to: url)
+        })
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        let original = try #require(fixture.contents(baseline.relativePath.value))
+        await #expect(throws: LocalFileActionError.changed) {
+            try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        }
+        #expect(try await excluded(fixture).isEmpty)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID) != nil)
+        #expect(fixture.contents(baseline.relativePath.value) == "editor save")
+        #expect(fixture.contents(baseline.relativePath.value + ".bak") == original)
     }
 
     /// D6: an excluded file updated on Moodle is not downloaded; each new revision is reported

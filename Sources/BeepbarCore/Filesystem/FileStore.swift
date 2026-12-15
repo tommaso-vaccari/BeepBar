@@ -580,6 +580,19 @@ public actor FileStore {
         var after = stat()
         if fstatat(parent, name, &after, AT_SYMLINK_NOFOLLOW) == 0,
            Int64(after.st_dev) == identity.device, UInt64(after.st_ino) == identity.inode { throw FileStoreError.localChanged }
+        // The Trash took whatever the path named at that instant: an editor saving by rename
+        // between the check above and the call puts its new file there. Success means the item
+        // now in the Trash IS the verified one (same device and inode); otherwise the other file
+        // goes back to the path when it is free, and the caller commits nothing.
+        if let location {
+            var trashed = stat()
+            if lstat(location.path, &trashed) == 0,
+               (trashed.st_mode & S_IFMT) == S_IFREG,
+               Int64(trashed.st_dev) == identity.device, UInt64(trashed.st_ino) == identity.inode { return location }
+            // Exclusive rename: never over something that appeared at the path meanwhile.
+            _ = renameatx_np(AT_FDCWD, location.path, parent, name, UInt32(RENAME_EXCL))
+            throw FileStoreError.localChanged
+        }
         return location
     }
 

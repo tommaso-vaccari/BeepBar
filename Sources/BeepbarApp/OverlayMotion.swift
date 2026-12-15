@@ -433,7 +433,12 @@ struct DropdownRequest {
 
 struct DropdownKey: PreferenceKey {
     nonisolated(unsafe) static var defaultValue: [DropdownRequest] = []
-    static func reduce(value: inout [DropdownRequest], nextValue: () -> [DropdownRequest]) { value += nextValue() }
+    /// Almost every reduction merges empty lists (closed menus publish nothing): skip the append so
+    /// those stay trivial however many rows a page has.
+    static func reduce(value: inout [DropdownRequest], nextValue: () -> [DropdownRequest]) {
+        let next = nextValue()
+        if !next.isEmpty { value += next }
+    }
 }
 
 /// Draws the open dropdown under its trigger with the mockup's `menu-in`, over a transparent layer
@@ -573,7 +578,11 @@ private struct RightClickCatcher: NSViewRepresentable {
 }
 
 /// A right-click menu drawn as the mockup's `.dd` at the pointer, through the same `DropdownHost` as
-/// every other menu. `items` is read only while the menu is open.
+/// every other menu. `items` is read only while the menu is open: never in `body`. A row carries this
+/// modifier and Home redraws often, so building the menu per body evaluation made every redraw pay
+/// for every row's menu (a measured multi-second hang). Accessibility therefore gets one cheap action
+/// that opens the menu, not one action per item (which needed the items to exist while closed).
+/// The `DropdownKey` preference is published only while open, so it stays empty (trivial to reduce) otherwise.
 private struct ContextDropdown: ViewModifier {
     var heading: String?
     let items: () -> [ComponentMenu.Item]
@@ -581,11 +590,9 @@ private struct ContextDropdown: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(RightClickCatcher { point = $0 })
-            .accessibilityActions {
-                ForEach(items().filter { !$0.disabled }) { item in
-                    Button(item.checked == true ? tr("\(item.title), selezionato", "\(item.title), selected") : item.title,
-                           action: item.action)
-                }
+            .accessibilityAction(named: Text(tr("Mostra azioni", "Show actions"))) {
+                // Near the row's leading edge, the same place a click on it would open it.
+                if point == nil { point = CGPoint(x: 24, y: 12) }
             }
             .overlay(alignment: .topLeading) {
                 if let location = point {

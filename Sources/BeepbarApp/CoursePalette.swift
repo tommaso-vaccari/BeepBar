@@ -34,19 +34,29 @@ nonisolated struct CourseHue: Equatable, Sendable, Identifiable {
 /// colours in order, and the student can change one from the course's context menu (stored by
 /// `CourseColorStore`). Everything here is pure, so the assignment is covered by tests.
 nonisolated enum CoursePalette {
-    /// Ten OKLCH hues 36 degrees apart: A has lightness 0.56, B 0.78.
-    static let hues: [CourseHue] = [
-        CourseHue(id: "blue", italianName: "Blu", englishName: "Blue", light: RGBA(hex: 0x426DD7), dark: RGBA(hex: 0x95B6FE)),
-        CourseHue(id: "violet", italianName: "Viola", englishName: "Violet", light: RGBA(hex: 0x8756C7), dark: RGBA(hex: 0xC6A3FD)),
-        CourseHue(id: "magenta", italianName: "Magenta", englishName: "Magenta", light: RGBA(hex: 0xAF4498), dark: RGBA(hex: 0xEC96D6)),
-        CourseHue(id: "raspberry", italianName: "Lampone", englishName: "Raspberry", light: RGBA(hex: 0xC33D57), dark: RGBA(hex: 0xFF93A0)),
-        CourseHue(id: "orange", italianName: "Arancio", englishName: "Orange", light: RGBA(hex: 0xB75301), dark: RGBA(hex: 0xFA9D69)),
-        CourseHue(id: "mustard", italianName: "Senape", englishName: "Mustard", light: RGBA(hex: 0x936E03), dark: RGBA(hex: 0xDDB049)),
-        CourseHue(id: "olive", italianName: "Oliva", englishName: "Olive", light: RGBA(hex: 0x697F01), dark: RGBA(hex: 0xABC460)),
-        CourseHue(id: "emerald", italianName: "Smeraldo", englishName: "Emerald", light: RGBA(hex: 0x058B54), dark: RGBA(hex: 0x67D096)),
-        CourseHue(id: "lagoon", italianName: "Laguna", englishName: "Lagoon", light: RGBA(hex: 0x0B8584), dark: RGBA(hex: 0x1DD1CE)),
-        CourseHue(id: "sky", italianName: "Cielo", englishName: "Sky", light: RGBA(hex: 0x0280A8), dark: RGBA(hex: 0x49C7F9)),
+    /// The ten hues' stable ids and names, in palette order. The colours depend on the app palette
+    /// (`hues`); the ids are what is stored on disk, so they are the same in every palette.
+    static let hueNames: [(id: String, italian: String, english: String)] = [
+        ("blue", "Blu", "Blue"), ("violet", "Viola", "Violet"), ("magenta", "Magenta", "Magenta"), ("raspberry", "Lampone", "Raspberry"),
+        ("orange", "Arancio", "Orange"), ("mustard", "Senape", "Mustard"), ("olive", "Oliva", "Olive"), ("emerald", "Smeraldo", "Emerald"),
+        ("lagoon", "Laguna", "Lagoon"), ("sky", "Cielo", "Sky"),
     ]
+
+    /// The hues built from (light, dark) hex pairs in `hueNames` order (a palette's `PALS` row).
+    static func hues(forHex pairs: [(UInt32, UInt32)]) -> [CourseHue] {
+        zip(hueNames, pairs).map { name, pair in
+            CourseHue(id: name.id, italianName: name.italian, englishName: name.english, light: RGBA(hex: pair.0), dark: RGBA(hex: pair.1))
+        }
+    }
+
+    /// The ten course colours of the palette in use: ten OKLCH hues 36 degrees apart, re-derived per
+    /// palette at the same lightness. Read when a view is built; `PaletteController` rebuilds the
+    /// views when the palette changes. A student's hand-picked colour is stored as an id, so it
+    /// survives every palette change.
+    static var hues: [CourseHue] { PaletteRuntime.current.courseHues }
+
+    /// Classica's ten colours, the course colours the app had before palettes existed.
+    static let classicHues: [CourseHue] = AppPalette.builtIn(.classica).courseHues
 
     /// The hue stored under `id`, or nil for a value this version does not know (written by a
     /// future version, or damaged).

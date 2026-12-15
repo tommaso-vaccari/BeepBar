@@ -28,6 +28,24 @@ import BeepbarCore
 ///     the capture scripts' cue to take a still.
 @MainActor enum PreviewFlags {
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
+    /// `--palette=polimi|classica|carta|nebbia|nitido|aurora|custom[:calda|avviso]`: the palette a capture draws
+    /// with (never saved). `custom` alone is the «calda» demo from the prototype's `customSaved`.
+    static func applyPalette() {
+        guard let spec = value("palette") else { return }
+        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        guard let id = AppPaletteID(rawValue: parts[0]) else { return }
+        if id == .custom {
+            PaletteController.shared.previewSelect(.custom, custom: CustomPaletteConfig.demo(parts.count > 1 ? parts[1] : "calda"))
+        } else {
+            PaletteController.shared.previewSelect(id)
+        }
+    }
+
+    /// `--palette-editor=new|calda|avviso`: Settings › Aspetto opens the custom palette editor (empty seed,
+    /// the saved «calda» palette, or the «avviso» draft whose accent fails the checks).
+    static var paletteEditor: String? { value("palette-editor") }
+
+    private static func value(_ name: String) -> String? { arguments.first { $0.hasPrefix("--\(name)=") }.map { String($0.dropFirst(name.count + 3)) } }
     static var isDark: Bool { arguments.contains("--gallery-scheme=dark") || arguments.contains("--appearance=dark") }
 
     /// Synthetic lecture states only; never applied to a live controller.
@@ -391,11 +409,12 @@ import BeepbarCore
         }
     }
 
-    /// `--page=settings [--tab=general|sync|lessons|account|advanced] [--forget]`: the Settings window (3h).
+    /// `--page=settings [--tab=general|look|sync|lessons|account|advanced] [--forget]`: the Settings window (3h).
     private static func showSettings(_ authentication: WeBeepAuthenticationController) {
         let tab = value("tab").flatMap(SettingsTab.init(rawValue:)) ?? .general
         let section: SettingsSection = switch tab {
         case .general: .general
+        case .look: .appearance
         case .sync: .sync
         case .lessons: .recordings
         case .account: .account
@@ -406,6 +425,7 @@ import BeepbarCore
         authentication.recordings.setPreviewSessionExpiration(PreviewClock.now.addingTimeInterval(7 * 86_400 + 3_600))
         DefaultSpeedModel.set(1.5, .standard)
         authentication.recordings.setAudioPreference(.levelled)
+        if let editor = PreviewFlags.paletteEditor { SettingsWindowController.shared.openEditorForPreview(editor) }
         SettingsWindowController.shared.show(authentication, section: section, previewForget: arguments.contains("--forget"))
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))

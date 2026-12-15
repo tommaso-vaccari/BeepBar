@@ -106,13 +106,14 @@ struct ActivityScrollRequest: Equatable {
 /// controls and disabled rules the single Settings page used to hold, regrouped. Slice 3h
 /// replaces them with the mockup's five tabs.
 enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
-    case general, sync, recordings, notifications, account, privacy, terminal
+    case general, appearance, sync, recordings, notifications, account, privacy, terminal
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: tr("Generali", "General")
+        case .appearance: tr("Aspetto", "Appearance")
         case .sync: tr("Sincronizzazione", "Sync")
         case .recordings: tr("Registrazioni", "Recordings")
         case .notifications: tr("Notifiche", "Notifications")
@@ -125,6 +126,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     var systemImage: String {
         switch self {
         case .general: "gearshape"
+        case .appearance: "paintpalette"
         case .sync: "arrow.triangle.2.circlepath"
         case .recordings: "play.fill"
         case .notifications: "bell.fill"
@@ -138,6 +140,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     var tint: Color {
         switch self {
         case .general: .gray
+        case .appearance: .pink
         case .sync: .blue
         case .recordings: .red
         case .notifications: .orange

@@ -106,6 +106,8 @@ enum ShellCommand: Hashable, Sendable {
     case openCourse(Int64)
     case lessonsToWatch, lessonsAll, materialsAll, materialsNew, materialsMine, toggleExcluded
     case appearanceAutomatic, appearanceLight, appearanceDark
+    /// «Palette e colori…»: opens Settings › Aspetto (15 Dec revision).
+    case paletteAndColors
     // Lezione
     case playPause, back10, forward10, faster, slower
     case audioOff, audioLeveled, audioIsolated
@@ -189,7 +191,7 @@ enum ShellCommand: Hashable, Sendable {
         .preview, .previewPrevious, .previewNext, .openWithDefaultApp, .showInFinder, .rename, .moveToTrash,
         .openFolder, .organizeFolders, .closeWindow, .undo, .selectAllToWatch, .deselect, .search,
         .toggleSidebar, .toggleNextLessons, .home, .watchlist, .news, .lessonsToWatch, .lessonsAll, .materialsAll, .materialsNew, .materialsMine, .toggleExcluded,
-        .appearanceAutomatic, .appearanceLight, .appearanceDark,
+        .appearanceAutomatic, .appearanceLight, .appearanceDark, .paletteAndColors,
         .playPause, .back10, .forward10, .faster, .slower, .audioOff, .audioLeveled, .audioIsolated,
         .markDone, .addToWatchlist, .nextLesson, .fullScreen, .zoomIn, .zoomOut, .openOnWebex, .copyLessonLink,
         .showPanel, .showMainWindow, .showSettings, .shortcuts, .whatBeepBarCanDo, .releaseNotes, .privacyNotice, .reportProblem, .back,
@@ -380,7 +382,7 @@ enum MenuCommandPolicy {
     nonisolated static func isWired(_ command: ShellCommand, in context: MenuCommandContext) -> Bool {
         if command.owner == nil { return true }
         switch command {
-        case .appearanceAutomatic, .appearanceLight, .appearanceDark: return true
+        case .appearanceAutomatic, .appearanceLight, .appearanceDark, .paletteAndColors: return true
         default: break
         }
         // The materials filters work with Recordings off too (the materials take the whole page).
@@ -422,7 +424,7 @@ enum MenuCommandPolicy {
         case .openCourse(let id): return navigable && context.courses.contains { $0.id == id }
         case .lessonsToWatch, .lessonsAll: return context.hasWindow && onCourse && context.showsRecordings
         case .materialsAll, .materialsNew, .materialsMine, .toggleExcluded: return context.hasWindow && onCourse
-        case .appearanceAutomatic, .appearanceLight, .appearanceDark: return true
+        case .appearanceAutomatic, .appearanceLight, .appearanceDark, .paletteAndColors: return true
         case .playPause, .back10, .forward10, .faster, .slower, .fullScreen, .zoomIn, .zoomOut,
              .audioOff, .audioLeveled, .audioIsolated, .nextLesson, .openOnWebex, .copyLessonLink:
             return playerKey
@@ -541,7 +543,8 @@ enum ShellMenuCatalog {
             }
             entries += [sep(), .header(tr("Aspetto", "Appearance")),
                         item(.appearanceAutomatic, tr("Automatico", "Automatic"), checked: SettingsAppearance.current == "auto"),
-                        item(.appearanceLight, tr("Chiaro", "Light"), checked: SettingsAppearance.current == "light"), item(.appearanceDark, tr("Scuro", "Dark"), checked: SettingsAppearance.current == "dark")]
+                        item(.appearanceLight, tr("Chiaro", "Light"), checked: SettingsAppearance.current == "light"), item(.appearanceDark, tr("Scuro", "Dark"), checked: SettingsAppearance.current == "dark"),
+                        item(.paletteAndColors, tr("Palette e colori…", "Palette and Colours…"))]
             return entries
         case .lesson:
             return [.header(context.isPlayerOpen ? tr("Lezione aperta nel player", "Lesson open in the player") : tr("Apri o seleziona una lezione", "Open or select a lesson")),
@@ -680,6 +683,7 @@ enum ShellMenuCatalog {
         case .appearanceAutomatic: SettingsAppearance.select("auto")
         case .appearanceLight: SettingsAppearance.select("light")
         case .appearanceDark: SettingsAppearance.select("dark")
+        case .paletteAndColors: SettingsWindowController.shared.show(authentication, section: .appearance)
         // The menu bar's own quit routine, never a plain `terminate` (hard rule on quitting).
         case .quit: Task { @MainActor in await authentication.performMenuQuit() }
         case .syncNow: authentication.synchronizeNow()

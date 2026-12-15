@@ -23,6 +23,8 @@ struct BeepbarShellView: View {
     @State private var compactCourseLayout = true
     /// The window's subtitle as a hosted page set it (`WindowSubtitleReader`), for the title bar.
     @State private var windowSubtitle = ""
+    /// The palette generation is part of the page identity (see `pageIdentity`).
+    @ObservedObject private var paletteController = PaletteController.shared
     @State private var searchFocused = false
     @State private var lectureFullscreen = false
     @State private var lectureFullscreenWindow: NSWindow?
@@ -36,26 +38,28 @@ struct BeepbarShellView: View {
     /// transient @State, which must survive EN/IT switches on Folder and Account (#346).
     nonisolated enum PageIdentity: Hashable {
         case onboarding
-        case shell(AppLanguage)
+        case shell(AppLanguage, palette: Int)
     }
 
-    /// A language-independent onboarding branch preserves navigation without persisting steps.
-    nonisolated static func pageIdentity(needsOnboarding: Bool, language: AppLanguage) -> PageIdentity {
-        needsOnboarding ? .onboarding : .shell(language)
+    /// A language-independent onboarding branch preserves navigation without persisting steps. The
+    /// shell is rebuilt on a language change and on a palette change (`PaletteController.generation`):
+    /// a token is read when a view is built, so views that drew with the old palette must be replaced.
+    nonisolated static func pageIdentity(needsOnboarding: Bool, language: AppLanguage, palette: Int = 0) -> PageIdentity {
+        needsOnboarding ? .onboarding : .shell(language, palette: palette)
     }
 
     var body: some View {
         page
             .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
-            .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language))
+            .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language, palette: paletteController.generation))
             .onChange(of: authentication.needsOnboarding) { _, needsOnboarding in
                 if needsOnboarding { leaveLectureFullscreen() }
             }
     }
 
     @ViewBuilder private var page: some View {
-        switch Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language) {
+        switch Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language, palette: paletteController.generation) {
         case .onboarding:
             OnboardingScreen(authentication: authentication)
                 .frame(width: OnboardingMetrics.width, height: OnboardingMetrics.height)

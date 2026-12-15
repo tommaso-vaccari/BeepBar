@@ -10,7 +10,8 @@ nonisolated enum ComponentTokens {
     static let toggleThumb = ColorToken(light: .white(1), dark: RGBA(hex: 0x1c1c1e))
     static let viewSelected = ColorToken(light: .white(1), dark: .white(0.2))
     static let segmentSelected = ColorToken(light: .white(1), dark: .white(0.18))
-    static let glassMenu = ColorToken(light: RGBA(248,248,251,0.82), dark: RGBA(44,44,52,0.86))
+    /// `--glass-menu` of the palette in use (read each time: see `BeepbarStyle.Tokens`).
+    static var glassMenu: ColorToken { BeepbarStyle.Tokens.glassMenu }
     static let videoMenu = ColorToken(light: RGBA(36,36,44,0.86), dark: RGBA(36,36,44,0.86))
     static let videoBar = ColorToken(light: RGBA(42,42,52,0.525), dark: RGBA(42,42,52,0.525))
     static let videoIconHover = ColorToken(light: .white(0.16), dark: .white(0.16))
@@ -30,7 +31,7 @@ nonisolated enum ComponentTokens {
     static let nextCardTop = ColorToken(light: RGBA(60,60,72,0.55), dark: RGBA(60,60,72,0.55))
     static let nextCardBottom = ColorToken(light: RGBA(24,24,32,0.5), dark: RGBA(24,24,32,0.5))
     /// .mac.dark .cta has greater specificity than .cta:hover, so dark hover keeps its fill.
-    static let ctaHover = ColorToken(light: BeepbarStyle.Tokens.field.light, dark: cta.dark)
+    static var ctaHover: ColorToken { ColorToken(light: BeepbarStyle.Tokens.field.light, dark: cta.dark) }
 }
 
 /// Whether the last input was the keyboard, i.e. CSS `:focus-visible`: a click or the sheet's initial

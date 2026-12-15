@@ -6,15 +6,16 @@ import BeepbarCore
 // Swift Testing can cover them. Nothing here persists anything of its own: every value is read
 // from, and every write goes to, the store that already owned it (see each model).
 
-/// The mockup's five tabs: Generali, Sincronizzazione, Lezioni, Account, Avanzate.
+/// The mockup's six tabs: Generali, Aspetto (15 Dec revision), Sincronizzazione, Lezioni, Account, Avanzate.
 enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
-    case general, sync, lessons, account, advanced
+    case general, look, sync, lessons, account, advanced
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: tr("Generali", "General")
+        case .look: tr("Aspetto", "Appearance")
         case .sync: tr("Sincronizzazione", "Sync")
         case .lessons: tr("Lezioni", "Lessons")
         case .account: tr("Account", "Account")
@@ -26,6 +27,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     var symbol: String {
         switch self {
         case .general: "tab.general"
+        case .look: "tab.look"
         case .sync: "arrow.triangle.2.circlepath"
         case .lessons: "tab.lessons"
         case .account: "tab.account"
@@ -38,6 +40,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     init(section: SettingsSection) {
         switch section {
         case .general: self = .general
+        case .appearance: self = .look
         case .sync, .notifications: self = .sync
         case .recordings: self = .lessons
         case .account: self = .account
@@ -51,6 +54,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
 /// accessibility identifier, and a test lists them, so removing one is a failing test.
 enum SettingsFeature: String, CaseIterable, Sendable {
     case language, materialsFolder, openAtLogin, backgroundActivityLink
+    case theme, palette, courseColors
     case frequency, dataSaver, notifications, notificationsSystemSettingsLink
     case recordings, polimiSignIn, polimiEmail, audioEnhancement, forgetStudyData
     case moodleSite, accountStatus, verify, signOut, signIn
@@ -61,6 +65,7 @@ enum SettingsFeature: String, CaseIterable, Sendable {
     var tab: SettingsTab {
         switch self {
         case .language, .materialsFolder, .openAtLogin, .backgroundActivityLink: .general
+        case .theme, .palette, .courseColors: .look
         case .frequency, .dataSaver, .notifications, .notificationsSystemSettingsLink: .sync
         case .recordings, .audioEnhancement: .lessons
         case .polimiSignIn, .polimiEmail, .forgetStudyData, .moodleSite, .accountStatus, .verify, .signOut, .signIn,
@@ -199,11 +204,16 @@ nonisolated enum DefaultSpeedModel {
     nonisolated static let key = "io.github.tvaccari.beepbar.appearance.v1"
     nonisolated static var current: String { UserDefaults.standard.string(forKey: key) ?? "auto" }
 
-    static func select(_ value: String) {
+    /// The theme change cross-fades like the palette change (`PaletteTransition`, the mockup's
+    /// View Transition); under Reduce Motion it is applied at once.
+    static func select(_ value: String, animated: Bool = true) {
         guard ["auto", "light", "dark"].contains(value) else { return }
-        UserDefaults.standard.set(value, forKey: key)
-        apply()
-        ShellCommandCenter.shared.objectWillChange.send()
+        guard value != current else { return }
+        PaletteTransition.run(animated: animated) {
+            UserDefaults.standard.set(value, forKey: key)
+            apply()
+            ShellCommandCenter.shared.objectWillChange.send()
+        }
     }
 
     static func apply() {

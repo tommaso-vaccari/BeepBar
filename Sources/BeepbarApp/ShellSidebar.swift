@@ -315,16 +315,29 @@ nonisolated enum ShellWall {
         let fade: CGFloat
     }
 
-    /// First is on top, as in the CSS.
-    static let layers: [Layer] = [
-        Layer(colour: ColorToken(light: RGBA(hex: 0xa3bdff), dark: RGBA(hex: 0x203f8a)), radius: CGSize(width: 0.7, height: 0.6), centre: CGPoint(x: 0.08, y: 0), fade: 0.62),
-        Layer(colour: ColorToken(light: RGBA(hex: 0xffc4a8), dark: RGBA(hex: 0x5e2a4f)), radius: CGSize(width: 0.6, height: 0.55), centre: CGPoint(x: 1, y: 0.08), fade: 0.6),
-        Layer(colour: ColorToken(light: RGBA(hex: 0xcbb8ff), dark: RGBA(hex: 0x2e2369)), radius: CGSize(width: 0.7, height: 0.7), centre: CGPoint(x: 0.7, y: 1), fade: 0.64),
-        Layer(colour: ColorToken(light: RGBA(hex: 0xa6e3d2), dark: RGBA(hex: 0x0f4a45)), radius: CGSize(width: 0.5, height: 0.5), centre: CGPoint(x: 0, y: 1), fade: 0.6),
+    /// Where each of the four layers sits, as in the CSS (radius and centre are the same in every
+    /// palette; only the colours differ).
+    static let geometryForPreview = geometry
+    private static let geometry: [(radius: CGSize, centre: CGPoint, fade: CGFloat)] = [
+        (CGSize(width: 0.7, height: 0.6), CGPoint(x: 0.08, y: 0), 0.62),
+        (CGSize(width: 0.6, height: 0.55), CGPoint(x: 1, y: 0.08), 0.6),
+        (CGSize(width: 0.7, height: 0.7), CGPoint(x: 0.7, y: 1), 0.64),
+        (CGSize(width: 0.5, height: 0.5), CGPoint(x: 0, y: 1), 0.6),
     ]
+
+    /// First is on top, as in the CSS. The colours are the palette in use's `--wall`.
+    static var layers: [Layer] {
+        let palette = PaletteRuntime.current
+        return zip(geometry, zip(palette.light.wall, palette.dark.wall)).map { shape, colours in
+            Layer(colour: ColorToken(light: colours.0, dark: colours.1), radius: shape.radius, centre: shape.centre, fade: shape.fade)
+        }
+    }
     /// `linear-gradient(top, bottom)` underneath.
-    static let base = (top: ColorToken(light: RGBA(hex: 0xe9edf6), dark: RGBA(hex: 0x0c0f1d)),
-                       bottom: ColorToken(light: RGBA(hex: 0xeef0f6), dark: RGBA(hex: 0x0e0f1c)))
+    static var base: (top: ColorToken, bottom: ColorToken) {
+        let palette = PaletteRuntime.current
+        return (ColorToken(light: palette.light.wallTop, dark: palette.dark.wallTop),
+                ColorToken(light: palette.light.wallBottom, dark: palette.dark.wallBottom))
+    }
 }
 
 /// Draws `ShellWall` in the size it is given. A `Canvas`, so the ellipses are true radial
@@ -486,13 +499,11 @@ nonisolated enum ShellAura {
     /// `.aura { transition: --a1 .6s, --a2 .6s }`.
     static let colourTransition: Double = 0.6
 
-    /// `--a1`…`--a4` of `.mac` / `.mac.dark`.
-    static let defaultColours: [ColorToken] = [
-        ColorToken(light: RGBA(hex: 0xffcdb2), dark: RGBA(hex: 0x6a2c70)),
-        ColorToken(light: RGBA(hex: 0xc8b6ff), dark: RGBA(hex: 0x28407f)),
-        ColorToken(light: RGBA(hex: 0xa8d1ff), dark: RGBA(hex: 0x3b2468)),
-        ColorToken(light: RGBA(hex: 0xb5ead7), dark: RGBA(hex: 0x0f5552)),
-    ]
+    /// `--a1`…`--a4` of the palette in use.
+    static var defaultColours: [ColorToken] {
+        let palette = PaletteRuntime.current
+        return zip(palette.light.aura, palette.dark.aura).map { ColorToken(light: $0, dark: $1) }
+    }
 
     /// The four colours for a page: the defaults, or on a course page the course's hue in
     /// `--a1` (its B value) and `--a2` (its A value), as the prototype's `aura` binding.
@@ -951,8 +962,8 @@ nonisolated enum ShellMetrics {
     static let rowHeight: CGFloat = 32
     static let rowPadding: CGFloat = 8
     static let rowRadius: CGFloat = 8
-    static let rowSelectedFill = BeepbarStyle.Tokens.selectionStrong
-    static let rowHoverFill = BeepbarStyle.Tokens.fill
+    static var rowSelectedFill: ColorToken { BeepbarStyle.Tokens.selectionStrong }
+    static var rowHoverFill: ColorToken { BeepbarStyle.Tokens.fill }
     static let iconSize: CGFloat = 16
     static let rowGap: CGFloat = 8
     static let rowCountSize: CGFloat = 11

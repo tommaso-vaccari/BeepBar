@@ -89,6 +89,30 @@ Times below are milliseconds. E = `Curve.ease`; X = `Curve.exit`; S = `Curve.spr
 | `spin` | Header1200 linear; busy button800 linear; status1000 linear | Linear repeating clock → `PanelSyncRing`, `ComponentSpinner` (mounted only while needed) |
 | Aura `drift` / colours | Durations42/51/47/58 seconds, delays0/−14/−7/−21, alternate; (0,0,1)→(48,34,1.08)@50%→(−36,22,.95); `ease-in-out` per segment; colour600 C | Shared curve math → `ShellSidebar.swift`: `ShellAura.drift`, colour transition |
 
+## Audit status (15 Dec)
+
+Every `@keyframes` and `transition` of the final cascade in app.css was checked against the app. Status: **match** = same duration, curve, delay, from/to values and stagger by code reading (and, where marked, by frame sequence from `capture-app-motion.sh` against `render-motion.sh`); **fixed** = changed in this audit; **different** = deliberately not reproduced.
+
+| Animation | Status |
+|---|---|
+| Sheets, alerts, scrim, keyboard sheet and its group stagger | match (frames: `sheet-add-open`, `sheet-shortcuts-open`, `alert-drop`) |
+| Toasts, menus `.dd`, `.vpop`, selection bar, settings/onboarding window pop, logo sheen | match (code) |
+| Sidebar pill, segmented/tab/layout sliders, toggle, radio, checkbox, press scale, hover timings | match (frames: `sidebar-selection`; code for the rest) |
+| Page entrance cascade (`cb-a/b`, rows ×35 ms, first six), Settings/onboarding cascades, cover zoom | match (frames: `page-entrance-cascade`) |
+| Watchlist done/removal/undo, rename flash, disclosure, row actions, Organize steps and done mark | match (code) |
+| Menu bar panel open/close and content cascade, histogram wipe, pie, badges, ping, «In aula» tick/undo grow, icon fill/pop | match (code) |
+| `pn-bar` (resume card progress bar grows from the left, .7 s ease, after 370 ms) | **fixed**: was drawn at its final width |
+| `bb-breathe` (syncing dot in the sidebar footer: blue dot, 1.4 s ease-in-out, opacity 1 to .35) | **fixed**: the app showed a spinning ring instead |
+| `rcout/rcfade` (a «Da risolvere» card leaves after a choice: 100 ms pause, 340 ms fade and shrink to .97, then the cards after it move up) | **fixed**: the card vanished at once; the held-card list lives in `NewsScreen` (`departed`) |
+| `ring-in` (focus ring of `.fld`/`.ren` closes from a 10 pt transparent spread, .24 s ease) | **fixed**: the ring appeared instantly |
+| `.win.hello` / `.win.hello .side` (window `winin` .45 s from .97, sidebar `rise` .4 s after 100 ms, once after onboarding) | **fixed**: the shell appeared without the welcome |
+| Quick Look grows from the clicked row | different: the board presentation uses the default 50%/30% origin; real files use the system Quick Look |
+| `mi-blink` (menu-bar menu item blink) | different: the menu bar menus are native `NSMenu` |
+| Drag ghost `dg/dgc`, `slot-in`, `fold-bnc`, `frow.dto` | different: the prototype's Finder-like drag of files has no counterpart in the app |
+| Swatch hover `.swr button` | different: the swatches live in a native context menu |
+| `pari-th` (caught-up course thumbnail pulse in the sidebar) | different: the sidebar has no caught-up state to pulse |
+| Reduce Motion | match: every addition above is static under `accessibilityReduceMotion` |
+
 Reduce Motion follows the CSS `animation:none!important; transition:none!important` on `.mac *`, pseudo-elements and view transitions, plus `:active { scale:none }` and the hidden strike pseudo-element. It does **not** substitute a short fade. `respectReducedMotion` clears animation transactions; each standalone modifier also handles the environment. Skeletons stay at opacity 1, digits show their current value, press scaling and strike/ripple are absent, status-icon progress jumps, aura does not run. Existing prototype removal timers still run (including Watchlist 1000+order×70); retained surfaces remain at their underlying static pose until removal.
 
 Verification: no physical `Animation.spring` or `SpringKeyframe` remains in app motion. Normal `swift build --product Beepbar` is blocked by sandbox module-cache permissions and, with a writable cache, by GitHub DNS while resolving Sparkle. A disposable offline package compiles the app/Core sources with only `UpdaterController` replaced by a no-op stand-in; this checks SwiftUI type correctness but does not validate Sparkle integration. No normal app was launched, no tests were added, and no account data was used. GitHub issue access was unavailable for the same network reason.

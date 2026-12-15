@@ -605,7 +605,7 @@ extension View {
 
 // MARK: - Onboarding
 
-/// `.obb > .logo.big`: `logoin` (.45 s spring from scale .5, rotated -12 degrees, transparent) and a
+/// `.obb > .logo.big`: the block entrance `cb-a` (.34 s ease, from opacity 0 and 6 pt below) and a
 /// light `sheen` crossing the tile from .32 s (.45 s ease-in-out). Once, when the tile appears.
 struct LogoEntrance: ViewModifier {
     var cornerRadius: CGFloat = 18
@@ -654,9 +654,62 @@ struct WindowPopEntrance: ViewModifier {
     }
 }
 
+/// `.win.hello` / `.win.hello .side`: once onboarding ends the window is given a short welcome, `winin`
+/// (.45 s ease, from opacity 0 and scale .97) and the sidebar's `rise` (.4 s ease after .1 s, from 8 pt
+/// below). `hello` is read when the shell is built, so a shell rebuilt later (a language switch) does
+/// not replay it. Reduce Motion (`animation: none`) shows the window as it is.
+struct WindowHello: ViewModifier {
+    enum Part { case window, sidebar }
+    let part: Part
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered: Bool
+    init(hello: Bool, part: Part) { self.part = part; _entered = State(initialValue: !hello) }
+    func body(content: Content) -> some View {
+        content
+            .opacity(entered || reduceMotion ? 1 : 0)
+            .scaleEffect(part == .window && !entered && !reduceMotion ? 0.97 : 1)
+            .offset(y: part == .sidebar && !entered && !reduceMotion ? 8 : 0)
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(part == .window ? 0.45 : 0.4, delay: part == .window ? 0 : 0.1), value: entered)
+            .onAppear { entered = true }
+    }
+}
+
 extension View {
+    func windowHello(_ hello: Bool, part: WindowHello.Part) -> some View { modifier(WindowHello(hello: hello, part: part)) }
     func logoEntrance(cornerRadius: CGFloat = 18) -> some View { modifier(LogoEntrance(cornerRadius: cornerRadius)) }
     func windowPopEntrance(leaving: Bool = false, settings: Bool = false) -> some View { modifier(WindowPopEntrance(settings: settings, leaving: leaving)) }
+}
+
+// MARK: - News: a resolved card leaves
+
+/// The pose of `rcout` / `rcfade`: opacity and scale both reach their end (0 and .97) at 30% of the
+/// .34 s, easing between the keyframes. The grid cell is not collapsed here: `rcout` only collapses
+/// from 30% to 100% (flex-grow 0, side padding, -12 margin), when the card is already invisible, and
+/// `.rcards` is a grid where those properties change nothing the eye can see.
+private struct ResolveCardExitPose: AnimatableModifier {
+    nonisolated var progress: Double
+    nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
+    func body(content: Content) -> some View {
+        content
+            .opacity(BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.resolveOutOpacity))
+            .scaleEffect(BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.resolveOutScale))
+    }
+}
+
+/// `.rc.out`: `rcout .34s .1s var(--ease) forwards` (a pause of .1 s, then the fade and shrink), with
+/// `pointer-events: none`. The caller keeps the card mounted for `ResolveCardExit.lifetime` after it
+/// leaves the data (the mockup's `leaveR`), and drops it then: the cards after it jump up, as in the
+/// mockup's grid. Reduce Motion (`animation: none`) is handled by the caller not holding the card.
+struct ResolveCardExit: ViewModifier {
+    let leaving: Bool
+    /// `.1 s` delay + `.34 s` run: when the held card may be removed.
+    static let lifetime = BeepbarStyle.Motion.resolveOutDelay + BeepbarStyle.Motion.resolveOutDuration
+    func body(content: Content) -> some View {
+        content
+            .modifier(ResolveCardExitPose(progress: leaving ? 1 : 0))
+            .animation(leaving ? .linear(duration: BeepbarStyle.Motion.resolveOutDuration).delay(BeepbarStyle.Motion.resolveOutDelay) : nil, value: leaving)
+            .allowsHitTesting(!leaving)
+    }
 }
 
 // MARK: - Presence that outlives its state

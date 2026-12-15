@@ -1047,19 +1047,23 @@ extension ProbeHostedUI {
         let window = componentTestWindow(host: host, size: NSSize(width: 640, height: 40))
         AssistiveClient.acquire()
         defer { window.close(); AssistiveClient.release() }
-        // The row's materials-name identifier propagates to everything inside the name column,
-        // so find the actual editable element by its role, before the field's horizontal padding.
-        var found: AnyObject?
-        for _ in 0..<100 where found == nil {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
-            found = componentAccessibilityElements(window).first { $0.accessibilityRole?() == .textField }
-        }
-        let field = try #require(found)
-        let frame = try #require(field.accessibilityFrame?())
         let expected = 640 - ComponentMaterialsMetrics.fileIndent - ComponentMetrics.file.width
             - ComponentMetrics.row.horizontal - 3 * ComponentMetrics.row.gap
             - ComponentMaterialsMetrics.dateWidth - ComponentMaterialsMetrics.sizeWidth
+        // The row's materials-name identifier propagates to everything inside the name column,
+        // so find the actual editable element by its role, before the field's horizontal padding.
+        // The rename ring plays `ring-in` on appear (a 10 pt spread closing to 3 pt in 0.24 s) and the
+        // element's frame includes it while it runs, so keep sampling until the ring has settled.
+        var found: AnyObject?
+        var settled = false
+        for _ in 0..<100 where !settled {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            found = componentAccessibilityElements(window).first { $0.accessibilityRole?() == .textField }
+            if let width = found?.accessibilityFrame?().width, width <= expected + 8 { settled = true }
+        }
+        let field = try #require(found)
+        let frame = try #require(field.accessibilityFrame?())
         #expect(field.accessibilityRole?() == .textField)
         #expect((field as? NSObject)?.accessibilityAttributeValue(.value) as? String == "Lecture 23.pdf")
         // The editable bounds span the whole name column, within the field's 8 pt side

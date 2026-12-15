@@ -41,8 +41,8 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
         shutil.copy(root / "Sources/BeepbarApp" / name, app / name)
     # Watchlist reconciliation now depends on the unchanged pure presentation rules.
     # Extract their source before the SwiftUI page rather than substitute the matcher.
-    presentation = (root / "Sources/BeepbarApp/RecordingsPage.swift").read_text()
-    marker = "/// Registrazioni: the chosen course's (or the Watchlist's) recordings"
+    presentation = (root / "Sources/BeepbarApp/LessonPresentation.swift").read_text()
+    marker = "struct RecordingsSignInPage: View {"
     if presentation.count(marker) != 1:
         raise SystemExit("Presentation extraction anchor changed; update the isolated fixture")
     probe = "    static var bulkScan: ((Int) -> Void)?"

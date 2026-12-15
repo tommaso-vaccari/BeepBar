@@ -321,12 +321,12 @@ import BeepbarCore
         return panel
     }
 
-    /// The cards' scroll limit: what the screen leaves under the icon after the header, the label
-    /// row, the footer and the panel's padding and gaps (154 pt; the banner adds 52) and a
-    /// margin of 16. Five courses (644 pt of cards) fit a 900 pt screen without scrolling, as the
-    /// «Cinque corsi» board shows them; the old 240 pt reserve scrolled them.
+    /// The compact panel reserves 284 pt for its header, two-line resume hero,
+    /// label, footer, padding and four gaps, plus a 16 pt screen margin. A banner
+    /// adds its 36 pt row and one 8 pt gap. The board's 440×516 is the canvas,
+    /// not a fixed panel frame: short lists keep their intrinsic height.
     nonisolated static func cardsLimit(visibleHeight: CGFloat, banner: Bool) -> CGFloat {
-        max(200, visibleHeight - 170 - (banner ? 52 : 0))
+        max(44, visibleHeight - 300 - (banner ? 44 : 0))
     }
 
     private func maxCardsHeight(for button: NSStatusBarButton?, banner: Bool) -> CGFloat {

@@ -266,6 +266,8 @@ struct CourseTileIcon: View {
     @Environment(\.courseArtworkCache) private var artwork
     var size: CGFloat = 40
     var cornerRadius: CGFloat = BeepbarStyle.Radius.tile
+    /// Compact panel artwork uses the CSS circular border radius.
+    var cornerStyle: RoundedCornerStyle = .continuous
     /// The grid card's `.nbg` count on the icon's corner; the list tile shows its count beside the name.
     var cornerCount = 0
     /// `false` where the abbreviation is already written beside the tile (the sidebar row), so
@@ -275,7 +277,7 @@ struct CourseTileIcon: View {
 
     var body: some View {
         let hue = CoursePalette.hues[hueIndex]
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
         shape
             .fill(hue.solid(for: scheme).color)
             .frame(width: size, height: size)

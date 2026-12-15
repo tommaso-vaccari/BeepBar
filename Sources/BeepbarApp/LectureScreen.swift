@@ -473,7 +473,7 @@ struct LectureFullscreen<Video: View>: View {
         }.frame(height: LectureMetrics.fullscreenTop)
             .padding(.leading, LectureMetrics.fullscreenHorizontal)
             .padding(.trailing, LectureMetrics.fullscreenHorizontal)
-            .appearMotion(.fadeIn, delay: 0.12, duration: 0.3)
+            .appearMotion(.fadeCSS, delay: 0.12, duration: 0.3)
     }
 }
 

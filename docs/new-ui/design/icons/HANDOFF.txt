@@ -1,0 +1,31 @@
+15 December icon handoff
+
+Selection
+AppIcon.dc.html is the final single graphite/course-spectrum icon. Its lead says
+"Un'icona sola"; AppIconOptions.dc.html contains five design proposals (Grafite,
+Carta, Aurora, Smalto, Lezione), with no in-app selector or Settings labels.
+The prototype's Aspetto page offers theme/palette choices, not app icon choices.
+No Settings hook is required by these designs. Settings files were not edited.
+
+Artwork
+app-icon-default.svg: AppIcon.dc.html hero, IDs i1* (also Predefinito, i3*).
+app-icon-dark.svg: Scuro, IDs i4*.
+app-icon-transparent.svg: Trasparente, IDs i5*.
+All original SVG geometry, gradients, stops, clipping, opacity and filters are
+preserved. One enclosing translate(100 100) scale(824/1024) places the design's
+1024-unit, radius-229 tile on an 824 pt square in a transparent 1024 pt canvas.
+The surrounding board wallpaper and presentation drop shadows are not artwork.
+
+Menu icon
+MenuIcon.dc.html marks proposal 1, Tocco, as Scelto. Its three cap paths already
+match MenuPanelIcon.makeCap, including the 1.8-unit menu-bar stroke. The existing
+13.3 pt owner size exception (#335), template alpha, fill animation and badges
+are preserved. No menu code or AppKit callback changes were necessary.
+
+In-app use
+ComponentBrandTile (onboarding, menu panel) is unchanged: it draws the prototype's `.logo`
+tile in code, which the 15 Dec design did not change. The Dock/Finder/About icon comes from
+AppIcon.appiconset. The dark and tinted appearances are not shipped: a classic .appiconset leaves mac dark entries
+unassigned (actool warning), so they need an Icon Composer .icon file, a follow-up. The tinted one also: the board's warm tint is only an
+example of what macOS does to the icon, and a tinted asset is a monochrome source, not a
+pre-tinted one. Regenerate the PNGs with scripts/render-app-icon.sh after editing an SVG.

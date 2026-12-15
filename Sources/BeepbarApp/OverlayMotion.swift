@@ -305,7 +305,7 @@ extension View {
 /// `--i` stagger): `fadeUp` (`fade-up` .26-.3 s ease, 6 pt), `fadeIn` (.26 s ease-out), `flyIn`
 /// (`fly-in` .42 s ease from -56 pt, full opacity at 60 %), `slide` (`obin`/`step-in`, from `dx`).
 struct AppearMotion: ViewModifier {
-    enum Style { case fadeUp, rise, fadeIn, flyIn, slide(CGFloat), zoomIn }
+    enum Style { case fadeUp, rise, fadeIn, fadeCSS, flyIn, slide(CGFloat), zoomIn }
     let style: Style
     var delay: Double = 0
     var duration: Double = 0.26
@@ -334,7 +334,7 @@ struct AppearMotion: ViewModifier {
         switch style {
         case .fadeUp: (0, 0, 6)
         case .rise: (0, 0, 8)
-        case .fadeIn: (0, 0, 0)
+        case .fadeIn, .fadeCSS: (0, 0, 0)
         case .flyIn: (0, -56, 0)
         case .slide(let dx): (0, dx, 0)
         case .zoomIn: (0, 0, 0)
@@ -342,12 +342,15 @@ struct AppearMotion: ViewModifier {
     }
 
     private var opacityCurve: BeepbarStyle.Motion.Curve {
-        if case .fadeIn = style { return .easeOut }; return .ease
+        if case .fadeIn = style { return .easeOut }
+        if case .fadeCSS = style { return .css }
+        return .ease
     }
 
     private var animation: Animation {
         switch style {
         case .fadeIn: BeepbarStyle.Motion.Curve.easeOut.animation(duration)
+        case .fadeCSS: BeepbarStyle.Motion.Curve.css.animation(duration)
         default: BeepbarStyle.Motion.ease(duration)
         }
     }
@@ -682,31 +685,31 @@ extension View {
 
 // MARK: - News: a resolved card leaves
 
-/// The pose of `rcout` / `rcfade`: opacity and scale both reach their end (0 and .97) at 30% of the
-/// .34 s, easing between the keyframes. The grid cell is not collapsed here: `rcout` only collapses
-/// from 30% to 100% (flex-grow 0, side padding, -12 margin), when the card is already invisible, and
-/// `.rcards` is a grid where those properties change nothing the eye can see.
+/// `rcout` reaches opacity 0 / scale .97 at 30%; the final card's `rcfade` takes the
+/// entire 340 ms. Geometry stays with the current adaptive grid; the prototype's flex
+/// collapse is not implemented here.
 private struct ResolveCardExitPose: AnimatableModifier {
     nonisolated var progress: Double
+    let last: Bool
     nonisolated var animatableData: Double { get { progress } set { progress = newValue } }
     func body(content: Content) -> some View {
         content
-            .opacity(BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.resolveOutOpacity))
-            .scaleEffect(BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.resolveOutScale))
+            .opacity(last ? 1 - BeepbarStyle.Motion.Curve.ease.value(progress) : BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.resolveOutOpacity))
+            .scaleEffect(last ? 1 - 0.03 * BeepbarStyle.Motion.Curve.ease.value(progress) : BeepbarStyle.Motion.keyframes(progress, BeepbarStyle.Motion.Frames.resolveOutScale))
     }
 }
 
 /// `.rc.out`: `rcout .34s .1s var(--ease) forwards` (a pause of .1 s, then the fade and shrink), with
 /// `pointer-events: none`. The caller keeps the card mounted for `ResolveCardExit.lifetime` after it
-/// leaves the data (the mockup's `leaveR`), and drops it then: the cards after it jump up, as in the
-/// mockup's grid. Reduce Motion (`animation: none`) is handled by the caller not holding the card.
+/// leaves the data (the mockup's `leaveR`), then drops its grid cell. Reduce Motion (`animation: none`) is handled by the caller not holding the card.
 struct ResolveCardExit: ViewModifier {
     let leaving: Bool
+    var last = false
     /// `.1 s` delay + `.34 s` run: when the held card may be removed.
     static let lifetime = BeepbarStyle.Motion.resolveOutDelay + BeepbarStyle.Motion.resolveOutDuration
     func body(content: Content) -> some View {
         content
-            .modifier(ResolveCardExitPose(progress: leaving ? 1 : 0))
+            .modifier(ResolveCardExitPose(progress: leaving ? 1 : 0, last: last))
             .animation(leaving ? .linear(duration: BeepbarStyle.Motion.resolveOutDuration).delay(BeepbarStyle.Motion.resolveOutDelay) : nil, value: leaving)
             .allowsHitTesting(!leaving)
     }

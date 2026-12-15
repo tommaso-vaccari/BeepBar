@@ -186,6 +186,9 @@ private struct HomeContent: View {
     let source: HomeSource
     let usesLiveSource: Bool
     @StateObject private var marks: HomeMarkCoordinator
+    /// The chosen disposition of the course pane (Vista › «Disposizione dei corsi»). Empty until
+    /// the user chooses: everyone keeps today's Home (`HomeLayout.standard`).
+    @AppStorage(HomeLayout.storageKey) private var storedLayout = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ShellSearchQuery private var query
     @StateObject private var lessonPresentation = LessonCompletionPresentation<HomeLessonRow>()
@@ -215,21 +218,49 @@ private struct HomeContent: View {
         let pending: Int
         let language: String
         let query: String
+        let layout: HomeLayout
         /// The saved counts shown while a list is not loaded; a change redraws the cards.
         let summaries: [RecmanCourseKey: CourseWatchSummary]
     }
     @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
     @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
+    private var layout: HomeLayout {
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--home-layout=") }) { return HomeLayout.current }
+#endif
+        return HomeLayout.resolve(storedLayout)
+    }
+
+    private var layoutContext: HomeLayoutContext {
+#if DEBUG
+        if HomeSample.active != nil { return HomeLayoutContext(now: PreviewClock.now, calendar: PreviewClock.calendar, recordingsOff: HomeSample.active?.recordingsOff == true) }
+#endif
+        return HomeLayoutContext(now: PreviewClock.now, calendar: PreviewClock.calendar, recordingsOff: !recordings.isEnabled)
+    }
+
+    /// The courses as the new layouts read them: the cards of `model` with their lessons.
+    private func layoutCourses(_ model: HomeModel, _ inputs: [HomeCourseInput]) -> [HomeLayoutCourse] {
+        let byID = Dictionary(inputs.map { ($0.link.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return model.cards.map { HomeLayoutCourse(card: $0, lessons: byID[$0.id]?.lessons ?? [], calendar: layoutContext.calendar) }
+    }
+
+    private func makeModel() -> HomeModel {
+        let inputs = source.courses()
+        let base = HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query)
+        // Settimana shows some lessons in its grid: «Da recuperare» leaves them out.
+        guard layout == .settimana else { return base }
+        let featured = HomeWeekPlan.make(courses: layoutCourses(base, inputs), context: layoutContext).featured
+        return featured.isEmpty ? base : HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query, excluding: featured)
+    }
+
     private var model: HomeModel {
 #if DEBUG
-        if HomeSample.active != nil { return HomeModel.make(courses: source.courses(), toResolve: source.toResolve(), query: query) }
+        if HomeSample.active != nil { return makeModel() }
 #endif
         return presentation.value(for: .init(groups: ShellLiveState.groupInputs(authentication), revision: revision,
             progress: watchProgress.stateRevision, live: watchProgress.live, canEdit: recordings.canEditProgress,
-            pending: source.toResolve(), language: BeepbarStyle.locale.identifier, query: query,
-            summaries: authentication.watchSummaries)) { _ in
-            HomeModel.make(courses: source.courses(), toResolve: source.toResolve(), query: query)
-        }
+            pending: source.toResolve(), language: BeepbarStyle.locale.identifier, query: query, layout: layout,
+            summaries: authentication.watchSummaries)) { _ in makeModel() }
     }
 
     init(authentication: WeBeepAuthenticationController, recordings: RecordingsController, watchProgress: RecordingsWatchProgressModel,
@@ -248,10 +279,10 @@ private struct HomeContent: View {
         let model = model
         GeometryReader { proxy in
             let gap = ComponentMetrics.homeGap
-            let columns = ComponentMetrics.homeColumns
+            let columns = layout.columns
             let left = (proxy.size.width - gap) * columns.left / (columns.left + columns.right)
             HStack(alignment: .top, spacing: gap) {
-                coursesPane(model).frame(width: left)
+                (layout == .colonna ? AnyView(coursesPane(model)) : AnyView(layoutPane(model))).frame(width: left)
                 // `.hright`: two rows, 1.2fr over 1fr.
                 let rows = ComponentMetrics.homeRows
                 let top = (proxy.size.height - gap) * rows.top / (rows.top + rows.bottom)
@@ -419,11 +450,26 @@ private struct HomeContent: View {
         return rows
     }
 
+    /// The new dispositions of the course pane: the same header, the layout inside.
+    private func layoutPane(_ model: HomeModel) -> some View {
+        pane {
+            // The mockup titles each disposition itself: «Questa settimana», «Arretrato», «Semestre».
+            ComponentPaneHeader(title: layout.paneTitle, note: layout.paneNote(model)) {
+                IconButton(systemImage: "arrow.clockwise", label: tr("Aggiorna corsi", "Refresh courses")) { authentication.loadCourses() }
+                    .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
+            }
+            HomeLayoutBody(layout: layout, courses: layoutCourses(model, source.courses()), context: layoutContext,
+                           actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, open: { open($0.route) }))
+                .id(layout)
+        }
+    }
+
     // MARK: Da guardare
 
     private func lessonsPane(_ model: HomeModel) -> some View {
         pane {
-            ComponentPaneHeader(title: tr("Da guardare", "To watch"), note: tr("dalla più recente", "newest first")) {
+            ComponentPaneHeader(title: layout == .settimana ? tr("Da recuperare", "To catch up") : tr("Da guardare", "To watch"),
+                                note: layout == .settimana ? tr("prima della settimana scorsa", "before last week") : tr("dalla più recente", "newest first")) {
                 if let addLesson, source.canAddLesson() {
                     ComponentButton(title: tr("Da link Webex", "From Webex link"), systemImage: "plus", action: addLesson)
                 }
@@ -431,7 +477,8 @@ private struct HomeContent: View {
             ScrollView {
                 VStack(spacing: 0) {
                     if model.lessonRows.isEmpty {
-                        emptyNote(model.isSearching ? tr("Nessun risultato.", "No results.") : recordings.isEnabled
+                        emptyNote(layout == .settimana && !model.isSearching && recordings.isEnabled ? tr("Il resto è già nella settimana a sinistra.", "The rest is already in the week on the left.")
+                                  : model.isSearching ? tr("Nessun risultato.", "No results.") : recordings.isEnabled
                                   ? tr("Nessuna lezione da guardare.", "Nothing left to watch.")
                                   : tr("Le registrazioni sono disattivate nelle Impostazioni.", "Recordings are off in Settings."))
                     }

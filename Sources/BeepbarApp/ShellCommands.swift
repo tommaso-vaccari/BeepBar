@@ -106,6 +106,8 @@ enum ShellCommand: Hashable, Sendable {
     case openCourse(Int64)
     case lessonsToWatch, lessonsAll, materialsAll, materialsNew, materialsMine, toggleExcluded
     case appearanceAutomatic, appearanceLight, appearanceDark
+    /// Vista › «Disposizione dei corsi» (Home's course pane); the checked one is `HomeLayout.current`.
+    case homeLayout(HomeLayout)
     // Lezione
     case playPause, back10, forward10, faster, slower
     case audioOff, audioLeveled, audioIsolated
@@ -190,6 +192,7 @@ enum ShellCommand: Hashable, Sendable {
         .openFolder, .organizeFolders, .closeWindow, .undo, .selectAllToWatch, .deselect, .search,
         .toggleSidebar, .toggleNextLessons, .home, .watchlist, .news, .lessonsToWatch, .lessonsAll, .materialsAll, .materialsNew, .materialsMine, .toggleExcluded,
         .appearanceAutomatic, .appearanceLight, .appearanceDark,
+        .homeLayout(.colonna), .homeLayout(.settimana), .homeLayout(.mosaico), .homeLayout(.semestre),
         .playPause, .back10, .forward10, .faster, .slower, .audioOff, .audioLeveled, .audioIsolated,
         .markDone, .addToWatchlist, .nextLesson, .fullScreen, .zoomIn, .zoomOut, .openOnWebex, .copyLessonLink,
         .showPanel, .showMainWindow, .showSettings, .shortcuts, .whatBeepBarCanDo, .releaseNotes, .privacyNotice, .reportProblem, .back,
@@ -380,7 +383,7 @@ enum MenuCommandPolicy {
     nonisolated static func isWired(_ command: ShellCommand, in context: MenuCommandContext) -> Bool {
         if command.owner == nil { return true }
         switch command {
-        case .appearanceAutomatic, .appearanceLight, .appearanceDark: return true
+        case .appearanceAutomatic, .appearanceLight, .appearanceDark, .homeLayout: return true
         default: break
         }
         // The materials filters work with Recordings off too (the materials take the whole page).
@@ -423,6 +426,7 @@ enum MenuCommandPolicy {
         case .lessonsToWatch, .lessonsAll: return context.hasWindow && onCourse && context.showsRecordings
         case .materialsAll, .materialsNew, .materialsMine, .toggleExcluded: return context.hasWindow && onCourse
         case .appearanceAutomatic, .appearanceLight, .appearanceDark: return true
+        case .homeLayout: return context.hasWindow && context.page == .home
         case .playPause, .back10, .forward10, .faster, .slower, .fullScreen, .zoomIn, .zoomOut,
              .audioOff, .audioLeveled, .audioIsolated, .nextLesson, .openOnWebex, .copyLessonLink:
             return playerKey
@@ -538,6 +542,11 @@ enum ShellMenuCatalog {
                             .header(tr("Materiali", "Materials")),
                             item(.materialsAll, tr("Tutti", "All"), checked: context.materialsFilter == "all"), item(.materialsNew, tr("Nuovi", "New"), checked: context.materialsFilter == "new"), item(.materialsMine, tr("Tuoi", "Yours"), checked: context.materialsFilter == "mine"),
                             item(.toggleExcluded, tr("Mostra i file esclusi", "Show Excluded Files"))]
+            }
+            // The disposition of Home's course pane: only while Home is the page, where it applies.
+            if page == .home {
+                entries += [sep(), .header(tr("Disposizione dei corsi", "Course Layout"))]
+                    + HomeLayout.allCases.map { item(.homeLayout($0), $0.title, checked: HomeLayout.current == $0) }
             }
             entries += [sep(), .header(tr("Aspetto", "Appearance")),
                         item(.appearanceAutomatic, tr("Automatico", "Automatic"), checked: SettingsAppearance.current == "auto"),
@@ -680,6 +689,7 @@ enum ShellMenuCatalog {
         case .appearanceAutomatic: SettingsAppearance.select("auto")
         case .appearanceLight: SettingsAppearance.select("light")
         case .appearanceDark: SettingsAppearance.select("dark")
+        case .homeLayout(let layout): UserDefaults.standard.set(layout.rawValue, forKey: HomeLayout.storageKey)
         // The menu bar's own quit routine, never a plain `terminate` (hard rule on quitting).
         case .quit: Task { @MainActor in await authentication.performMenuQuit() }
         case .syncNow: authentication.synchronizeNow()

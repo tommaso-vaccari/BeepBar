@@ -84,6 +84,22 @@ import BeepbarCore
 }
 
 @MainActor enum ShellPreview {
+    /// `--home-courses=N` (harness only): how many courses the sample syncs, 4 by default and 7 for
+    /// the prototype's `courses: 7` boards.
+    static var homeCourseCount: Int {
+        ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--home-courses=") }).flatMap { Int($0.dropFirst("--home-courses=".count)) }.map { min(max($0, 4), 7) } ?? 4
+    }
+
+    /// The two further courses the seven-course state adds (ACA, ML), after the prototype's data.
+    static let extraCourses: [RemoteCourseSummary] = [("Advanced Computer Architectures", 108), ("Machine Learning", 109)]
+        .map { RemoteCourseSummary(id: $0.1, shortName: String($0.1), displayName: $0.0, isVisible: true, startDate: nil, endDate: nil) }
+
+    /// The synced courses of the sample, in the prototype's order: NAML, AMSC, PC, NMPDE, then QP, ACA, ML.
+    static func sampleCourses(count: Int) -> [RemoteCourseSummary] {
+        let order = courses.prefix(5) + extraCourses
+        return Array(order.prefix(max(4, min(count, 7))))
+    }
+
     /// The prototype's courses: five synced, two not.
     static let courses: [RemoteCourseSummary] = [
         ("Numerical Analysis for Machine Learning", 101),
@@ -167,7 +183,8 @@ import BeepbarCore
         let dark = PreviewFlags.isDark
         // Home's prototype sample (no Polimi session here); `--home-marked` marks NAML's lesson in
         // progress once, for the AppMarked board.
-        HomeSample.start(marked: arguments.contains("--home-marked"), noNewFiles: arguments.contains("--home-no-new"))
+        HomeSample.start(marked: arguments.contains("--home-marked"), noNewFiles: arguments.contains("--home-no-new"),
+                         allDone: arguments.contains("--home-pari"), recordingsOff: arguments.contains("--home-norec"), courseCount: homeCourseCount)
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         if arguments.contains("--menus") {
             showMenus(authentication)

@@ -287,14 +287,15 @@ private struct HomeContent: View {
             let left = (proxy.size.width - gap) * columns.left / (columns.left + columns.right)
             HStack(alignment: .top, spacing: gap) {
                 (layout == .colonna ? AnyView(coursesPane(model)) : AnyView(layoutPane(model))).frame(width: left)
+                    .modifier(EntranceModifier(delay: 0))
                 // `.hright`: two rows, 1.2fr over 1fr.
                 let rows = ComponentMetrics.homeRows
                 let top = (proxy.size.height - gap) * rows.top / (rows.top + rows.bottom)
                 VStack(spacing: gap) {
                     // Recordings off (switch off, or a university without them): no «Da guardare»
                     // pane and no message about it; the files pane takes the whole column (#403).
-                    if HomeScreen.showsLessonsPane(recordingsEnabled: recordings.isEnabled) { lessonsPane(model).frame(height: top) }
-                    filesPane(model).frame(maxHeight: .infinity)
+                    if HomeScreen.showsLessonsPane(recordingsEnabled: recordings.isEnabled) { lessonsPane(model).frame(height: top).modifier(EntranceModifier(delay: 0.07)) }
+                    filesPane(model).frame(maxHeight: .infinity).modifier(EntranceModifier(delay: 0.14))
                 }
             }
         }

@@ -83,9 +83,9 @@ struct ComponentPressStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        // `.btn:active { scale: .96; transition-duration: .06s }`, released with `scale .22s var(--spring)`.
-        configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: scale == 0.86 ? 0.86 : 0.97))
-            // `:active { transition: scale .08s ease-out }`, released with `scale .32s var(--spring)`.
+        // Final CSS control rule: .97; checkbox .86 and compact quick play .92 are scoped exceptions.
+        configuration.label.scaleEffect(ComponentInteraction.scale(pressed: configuration.isPressed, enabled: enabled, reduceMotion: reduceMotion, amount: (scale == 0.86 || scale == 0.92) ? scale : 0.97))
+            // 80 ms soft Bézier press / 300 ms release; checkbox uses its 60/200 ms spring curve.
             .motionAnimation(reduceMotion ? nil : (configuration.isPressed ? (scale == 0.86 ? BeepbarStyle.Motion.checkboxPress : BeepbarStyle.Motion.press) : (scale == 0.86 ? BeepbarStyle.Motion.spring(0.2) : BeepbarStyle.Motion.release)), value: configuration.isPressed)
     }
 }

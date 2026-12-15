@@ -174,6 +174,7 @@ struct BeepbarShellView: View {
                 router.unsyncingCourseID = nil
             }
             .modifier(DropdownHost())
+            .tourOverlay(authentication: authentication, router: router)
             .opacity(lectureFullscreen ? 0 : 1)
             .allowsHitTesting(!lectureFullscreen)
             .accessibilityHidden(lectureFullscreen)

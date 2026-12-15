@@ -1,7 +1,7 @@
 import SwiftUI
 import BeepbarCore
 
-// The menu bar panel's compact body (7 Dec revision of the mockup, `Prototipo.dc.html` `.pnext`,
+// The menu bar panel's compact body (15 Dec revision of the mockup, `Prototipo.dc.html` `.pnext`,
 // `.prow`, `.ptw`, `.pex`; measures from `app.css`, section «Pannello compatto»): the «Riprendi»
 // block, one 44 pt row per course (or a two-column grid of tiles) and the in-place expansion with the
 // course's actions. Drawn only from `MenuPanelCard` / `MenuPanelHero` values; every click goes
@@ -15,7 +15,7 @@ extension View {
     /// hairline ring. CSS paints the wash (`background-image`) over the colour, and SwiftUI stacks a
     /// later `.background` behind an earlier one, so the wash is added first.
     func panelSurface(hueIndex: Int, radius: CGFloat, hovering: Bool = false, selectionRing: Color? = nil, scheme: ColorScheme) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .circular)
         let wash = CoursePalette.hues[hueIndex].tileWash(for: scheme)
         return self
             .background(LinearGradient(colors: [wash.0.color, wash.1.color], startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
@@ -49,13 +49,13 @@ struct PanelHeroView: View {
 
         var body: some View {
             let hue = CoursePalette.hues[resume.hueIndex]
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: 18, style: .circular)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 11) {
                     Button { dispatch(.openCourse(resume.courseID)) } label: {
-                        CourseTileIcon(abbreviation: resume.abbreviation, hueIndex: resume.hueIndex, courseID: resume.courseID, size: 46, cornerRadius: 12, showsLabel: false)
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5))
-                            .shadow(color: .black.opacity(0.35), radius: 4, y: 3)
+                        CourseTileIcon(abbreviation: resume.abbreviation, hueIndex: resume.hueIndex, courseID: resume.courseID, size: 46, cornerRadius: 12, cornerStyle: .circular, showsLabel: false)
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .circular).strokeBorder(.black.opacity(0.16), lineWidth: 0.5))
+                            .background { RoundedRectangle(cornerRadius: 12, style: .circular).inset(by: 3).fill(.black.opacity(0.35)).blur(radius: 4).offset(y: 3) }
                     }.buttonStyle(ComponentPressStyle(scale: 0.97)).componentFocus(12)
                         .help(tr("Apri il corso in BeepBar", "Open the course in BeepBar")).accessibilityLabel(resume.openLabel)
                     VStack(alignment: .leading, spacing: 3) {
@@ -63,17 +63,17 @@ struct PanelHeroView: View {
                             Text(resume.eyebrow).font(.system(size: 11, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1)
                             Text(resume.abbreviation).font(.system(size: 10, weight: .bold)).tracking(0.2)
                                 .foregroundStyle(hue.badgeInk(for: scheme).color).padding(.horizontal, 6).frame(height: 16)
-                                .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .background(hue.badgeFill(for: scheme).color, in: RoundedRectangle(cornerRadius: 8, style: .circular))
                         }.frame(height: 16)
                         Text(resume.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
-                            .lineLimit(2).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(2).cssLineHeight(17 / 13, size: 13).fixedSize(horizontal: false, vertical: true)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Button { dispatch(resume.playAction) } label: {
                         Group { if resume.needsSignIn { PanelSVGGlyph.person(size: 17) } else { PanelSVGGlyph.play(size: 17).offset(x: 1) } }
                             .foregroundStyle(.white).frame(width: 44, height: 44)
                             .background(hue.light.color, in: Circle())
                             .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .center), lineWidth: 1))
-                            .shadow(color: hue.light.color.opacity(0.6), radius: 6, y: 5)
+                            .background { Circle().inset(by: 4).fill(hue.light.color).blur(radius: 6).offset(y: 5) }
                     }.buttonStyle(ComponentPressStyle(scale: 0.97)).componentFocus(22).help(resume.playLabel).accessibilityLabel(resume.playLabel)
                 }
                 if let fraction = resume.fraction {
@@ -109,7 +109,7 @@ struct PanelHeroView: View {
         @Environment(\.colorScheme) private var scheme
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: 18, style: .circular)
             let calm = summary.icon == .calm
             let tint = calm ? RGBA(48, 164, 108, 1) : RGBA(10, 122, 255, 1)
             HStack(spacing: 11) {
@@ -118,8 +118,8 @@ struct PanelHeroView: View {
                     .frame(width: 34, height: 34)
                     .background((calm ? BeepbarStyle.Tokens.okBackground : BeepbarStyle.Tokens.newBackground).color, in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(summary.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(2).lineSpacing(1)
-                    Text(summary.subtitle).font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail)
+                    Text(summary.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(2).cssLineHeight(17 / 13, size: 13)
+                    Text(summary.subtitle).font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail).cssLineHeight(15 / 11.5, size: 11.5)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let button = summary.button {
                     PanelExpandButton(title: button, tinted: false, horizontal: 14, fillsRow: false) { dispatch(.openNews) }
@@ -255,7 +255,7 @@ struct PanelCourseRow: View {
                     .transition(.opacity.combined(with: .offset(y: -4)))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .circular))
         .modifier(OpenSurface(open: open, hueIndex: card.hueIndex, scheme: scheme))
         .motionAnimation(BeepbarStyle.Motion.selection, value: open)
     }
@@ -264,7 +264,7 @@ struct PanelCourseRow: View {
         let hasViz = card.progress != nil
         return Button(action: toggle) {
             HStack(spacing: 10) {
-                CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, courseID: card.id, size: 28, cornerRadius: 8, showsLabel: false)
+                CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, courseID: card.id, size: 28, cornerRadius: 8, cornerStyle: .circular, showsLabel: false)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(card.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color)
@@ -288,8 +288,8 @@ struct PanelCourseRow: View {
                     .motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
             }
             .padding(.leading, 8).padding(.trailing, 10).frame(height: 44)
-            .background(hovering && !open ? BeepbarStyle.Tokens.fill.color : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(hovering && !open ? BeepbarStyle.Tokens.fill.color : .clear, in: RoundedRectangle(cornerRadius: 14, style: .circular))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .circular))
         }
         .buttonStyle(ComponentPressStyle(scale: 0.97)).componentFocus(14)
         .accessibilityLabel(open ? tr("Chiudi \(card.abbreviation) · \(card.meta)", "Close \(card.abbreviation) · \(card.meta)")
@@ -329,7 +329,7 @@ struct PanelNewChip: View {
             Text(ComponentMaterialChips.newLessonsText(count)).font(.system(size: 10, weight: .bold)).lineLimit(1)
         }
         .foregroundStyle(BeepbarStyle.Tokens.newInk.color).padding(.leading, 5).padding(.trailing, 6).frame(height: 16)
-        .background(BeepbarStyle.Tokens.newBackground.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous)).fixedSize()
+        .background(BeepbarStyle.Tokens.newBackground.color, in: RoundedRectangle(cornerRadius: 8, style: .circular)).fixedSize()
     }
 }
 
@@ -380,7 +380,7 @@ struct PanelCourseTile: View {
         Button(action: toggle) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
-                    CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, courseID: card.id, size: 28, cornerRadius: 8, cornerCount: card.cornerCount, showsLabel: false)
+                    CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, courseID: card.id, size: 28, cornerRadius: 8, cornerStyle: .circular, cornerCount: card.cornerCount, showsLabel: false)
                     Text(card.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(1)
                 }
                 HStack(spacing: 5) {
@@ -401,7 +401,7 @@ struct PanelCourseTile: View {
             .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .panelSurface(hueIndex: card.hueIndex, radius: 14, hovering: hovering,
                           selectionRing: selected ? CoursePalette.hues[card.hueIndex].light.color.opacity(0.6) : nil, scheme: scheme)
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .circular))
         }
         .buttonStyle(ComponentPressStyle(scale: 0.97)).componentFocus(14)
         .onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
@@ -434,7 +434,7 @@ struct PanelCoursesView: View {
     let snapshot: MenuPanelSnapshot
     @Binding var openID: Int64?
     let dispatch: @Sendable (MenuPanelAction) -> Void
-    @Environment(\.panelEntranceActive) private var entranceActive
+    var maxHeight: CGFloat = 560
 
     var body: some View {
         let grid = snapshot.layout == .grid
@@ -445,11 +445,14 @@ struct PanelCoursesView: View {
         if scrolls {
             ScrollView(.vertical) { content.padding(.bottom, 6) }
                 .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
-                .frame(height: grid ? 252 : 254)
+                .frame(height: min(maxHeight, grid ? 252 : 254))
                 // `.prows.scr`: the bottom 22 pt fade to nothing, and the box takes 6 pt less room.
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 1 - 22 / (grid ? 252 : 254)), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: max(0, 1 - 22 / min(maxHeight, grid ? 252 : 254))), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                 .padding(.bottom, -6)
         } else {
+            // A short display can also run out of room with one expanded course. The
+            // controller's screen budget applies here, without stretching a short panel.
+            // (A ViewThatFits here looped AppKit's update-constraints pass in the hosting view.)
             content
         }
     }

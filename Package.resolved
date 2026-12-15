@@ -2,21 +2,12 @@
   "originHash" : "a8c9bd4df5eef266268828ebefe7b8b8ff5cfa946d392ad6cc019b5414833d5e",
   "pins" : [
     {
-      "identity" : "swift-asn1",
+      "identity" : "sparkle",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-asn1.git",
+      "location" : "https://github.com/sparkle-project/Sparkle",
       "state" : {
-        "revision" : "811e7af3a1829600a9bc34e03ff70d2e849c28c7",
-        "version" : "1.7.6"
-      }
-    },
-    {
-      "identity" : "swift-crypto",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-crypto",
-      "state" : {
-        "revision" : "95ba0316a9b733e92bb6b071255ff46263bbe7dc",
-        "version" : "3.15.1"
+        "revision" : "bef2743ccad93e1c04e70c44cd80252d90d2637f",
+        "version" : "2.11.0"
       }
     }
   ],

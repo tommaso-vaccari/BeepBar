@@ -372,8 +372,17 @@ struct LectureModelTests {
         window.makeKeyAndOrderFront(nil)
         defer { window.close(); AssistiveClient.release() }
         host.layoutSubtreeIfNeeded()
+        // The bars fade in before the chip takes clicks; 500 ms covers that entrance.
         try await Task.sleep(for: .milliseconds(500))
-        let button = try #require(elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" })
+        // Under the parallel suite's main-thread load the first render can come later than that
+        // (verify.sh, 15 Dec), so keep looking for the chip instead of failing on the first read.
+        var exitChip = elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" }
+        for _ in 0..<250 where exitChip == nil {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            exitChip = elements(window).first { $0.accessibilityIdentifier?() == "lecture-exit" }
+        }
+        let button = try #require(exitChip)
         let frame = window.convertFromScreen(try #require(button.accessibilityFrame?()))
         // #385: the focus mode lives in its own full-screen Space, which has no traffic lights, so the
         // chip sits at the mockup's 20 pt inset instead of clearing the window controls. Mutation:

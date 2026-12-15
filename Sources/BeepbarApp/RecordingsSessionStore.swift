@@ -1,4 +1,5 @@
 import Foundation
+import BeepbarCore
 
 /// The file that keeps the Polimi session of the Recordings feature between launches:
 /// `recordings-session.plist` in BeepBar's Application Support folder, next to the WeBeep token.
@@ -78,9 +79,8 @@ struct RecordingsSessionStore: Sendable {
         // Created with 0600 rather than chmod'ed afterwards, then moved into place in one step:
         // the cookies are never on disk under the default permissions, nor half written.
         var temporary = folder.appendingPathComponent("\(Self.tempPrefix)\(UUID().uuidString)\(Self.tempSuffix)")
-        guard FileManager.default.createFile(atPath: temporary.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
+        // `PrivateFile` creates it exclusively, never through a link, with 0600 (#255).
+        try PrivateFile.createEmpty(at: temporary)
         do {
             var values = URLResourceValues()
             values.isExcludedFromBackup = true

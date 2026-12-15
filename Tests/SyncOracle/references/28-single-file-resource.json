@@ -1,0 +1,47 @@
+{
+  "behavior": "Paths: a single-file resource is named after its module",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 1,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "syllabus",
+            "path": "Analisi/Generale/Programma del corso.pdf",
+            "remoteID": "1:120:/:x7f3.pdf",
+            "revision": "hash(syllabus)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Generale/": "",
+          "Analisi/Generale/Programma del corso.pdf": "syllabus"
+        }
+      },
+      "step": 1
+    }
+  ]
+}

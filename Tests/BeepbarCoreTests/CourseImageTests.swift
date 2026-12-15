@@ -78,7 +78,7 @@ import Testing
         let session = stubSession { _ in
             Self.json(#"[{"id":9,"shortname":"HPC","fullname":"High Performance Computing","overviewfiles":[{"filename":"card.jpg","fileurl":"\#(Self.image)","mimetype":"image/jpeg"}]},{"id":10,"shortname":"ML","fullname":"Machine Learning","courseimage":"data:image/svg+xml;base64,AAAA"}]"#)
         }
-        let courses = try await WeBeepAPIClient(session: session).fetchCourses(userID: 7, token: "token")
+        let courses = try await WeBeepAPIClient(transport: session).fetchCourses(userID: 7, token: "token")
         #expect(courses.map(\.imageURL) == [URL(string: Self.image), nil])
     }
 
@@ -89,7 +89,7 @@ import Testing
         let session = stubSession { _ in
             Self.json(#"[{"id":9,"shortname":"HPC","fullname":"HPC","overviewfiles":"nope","courseimage":42},{"id":10,"shortname":"ML","fullname":"ML","overviewfiles":[{"fileurl":7},{"fileurl":"\#(Self.image)","mimetype":"image/png"}]}]"#)
         }
-        let courses = try await WeBeepAPIClient(session: session).fetchCourses(userID: 7, token: "token")
+        let courses = try await WeBeepAPIClient(transport: session).fetchCourses(userID: 7, token: "token")
         #expect(courses.map(\.id) == [9, 10])
         #expect(courses.map(\.imageURL) == [nil, URL(string: Self.image)])
     }
@@ -104,7 +104,7 @@ import Testing
             seen.request = request
             return Self.reply(request.url!, status: 200, contentType: "image/png", body: Data([1, 2, 3]))
         }
-        let data = try await WeBeepAPIClient(session: session).fetchCourseImage(URL(string: Self.image)!, token: "s3cret")
+        let data = try await WeBeepAPIClient(transport: session).fetchCourseImage(URL(string: Self.image)!, token: "s3cret")
         #expect(data == Data([1, 2, 3]))
         let request = try #require(seen.request)
         #expect(request.httpMethod == "GET")
@@ -128,7 +128,7 @@ import Testing
             return Self.reply(request.url!, status: 200, contentType: "image/png", body: Data([1]))
         }
         await #expect(throws: WeBeepAPIError.unexpectedSite) {
-            try await WeBeepAPIClient(session: session).fetchCourseImage(URL(string: address)!, token: "s3cret")
+            try await WeBeepAPIClient(transport: session).fetchCourseImage(URL(string: address)!, token: "s3cret")
         }
         #expect(seen.request == nil)
     }
@@ -139,13 +139,13 @@ import Testing
     @Test func badAnswersAreErrors() async {
         let url = URL(string: Self.image)!
         let html = stubSession { request in Self.reply(request.url!, status: 200, contentType: "text/html", body: Data("<html>".utf8)) }
-        await #expect(throws: WeBeepAPIError.invalidResponse) { try await WeBeepAPIClient(session: html).fetchCourseImage(url, token: "t") }
+        await #expect(throws: WeBeepAPIError.invalidResponse) { try await WeBeepAPIClient(transport: html).fetchCourseImage(url, token: "t") }
         let missing = stubSession { request in Self.reply(request.url!, status: 404, contentType: "image/png", body: Data()) }
-        await #expect(throws: WeBeepAPIError.transport(404)) { try await WeBeepAPIClient(session: missing).fetchCourseImage(url, token: "t") }
+        await #expect(throws: WeBeepAPIError.transport(404)) { try await WeBeepAPIClient(transport: missing).fetchCourseImage(url, token: "t") }
         let redirect = stubSession { request in Self.reply(request.url!, status: 302, contentType: "image/png", body: Data(), location: "https://evil.example/a.png") }
-        await #expect(throws: WeBeepAPIError.transport(302)) { try await WeBeepAPIClient(session: redirect).fetchCourseImage(url, token: "t") }
+        await #expect(throws: WeBeepAPIError.transport(302)) { try await WeBeepAPIClient(transport: redirect).fetchCourseImage(url, token: "t") }
         let huge = stubSession { request in Self.reply(request.url!, status: 200, contentType: "image/png", body: Data(count: WeBeepAPIClient.courseImageByteLimit + 1)) }
-        await #expect(throws: WeBeepAPIError.responseTooLarge) { try await WeBeepAPIClient(session: huge).fetchCourseImage(url, token: "t") }
+        await #expect(throws: WeBeepAPIError.responseTooLarge) { try await WeBeepAPIClient(transport: huge).fetchCourseImage(url, token: "t") }
     }
 
     // MARK: The saved course list
@@ -188,11 +188,8 @@ import Testing
         }
     }
 
-    private func stubSession(_ handler: @escaping @Sendable (URLRequest) -> (HTTPURLResponse, Data)) -> URLSession {
-        CourseImageStubProtocol.handler = handler
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [CourseImageStubProtocol.self]
-        return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
+    private func stubSession(_ handler: @escaping @Sendable (URLRequest) -> (HTTPURLResponse, Data)) -> FixtureHTTPTransport {
+        FixtureHTTPTransport(response: handler)
     }
 
     private static func json(_ body: String) -> (HTTPURLResponse, Data) {
@@ -204,27 +201,4 @@ import Testing
         if let location { headers["Location"] = location }
         return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!, body)
     }
-}
-
-/// The session delegate `WeBeepAPIClient` uses, so a redirect reaches the client as the 3xx.
-private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
-
-private final class CourseImageStubProtocol: URLProtocol, @unchecked Sendable {
-    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (HTTPURLResponse, Data))!
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        let (response, data) = Self.handler(request)
-        if (300...399).contains(response.statusCode), let location = response.value(forHTTPHeaderField: "Location"), let target = URL(string: location) {
-            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
-        }
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
-    }
-    override func stopLoading() {}
 }

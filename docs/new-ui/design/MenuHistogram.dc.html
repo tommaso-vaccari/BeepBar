@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>BeepBar — istogramma delle lezioni</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#0a64d8}a:hover{color:#084fa8}
+.hg{box-sizing:border-box;width:520px;height:800px;padding:32px;display:flex;flex-direction:column;gap:26px;background:#f4f4f6;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Inter,system-ui,sans-serif;font-size:13px;-webkit-font-smoothing:antialiased}
+.hg *{box-sizing:border-box}
+.hg h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em}
+.hg .lead{margin:6px 0 0;font-size:13px;line-height:18px;color:#5b5b60}
+.sec{display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:18px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.08),0 1px 3px rgba(0,0,0,.05)}
+.sh{display:flex;flex-direction:column;gap:3px}
+.sh b{font-size:14px;font-weight:650}
+.sh span{font-size:12px;line-height:16px;color:#5b5b60}
+.ex{display:flex;flex-direction:column;gap:6px}
+.exh{display:flex;justify-content:space-between;align-items:baseline;font-size:12px}
+.exh b{font-weight:600}
+.exh span{font-weight:600}
+.big{height:34px;display:flex;align-items:flex-end;gap:3px}
+.bt{flex:1;height:100%;border-radius:3px;background:rgba(0,0,0,.08);display:flex;align-items:flex-end;overflow:hidden}
+.bt.nw{box-shadow:inset 0 0 0 2px #0071e3}
+.bf{display:block;width:100%;border-radius:3px}
+.one{display:flex;align-items:center;gap:10px}
+.pb{flex:1;height:10px;border-radius:5px;background:rgba(0,0,0,.08);overflow:hidden}
+.pf{display:block;height:100%;border-radius:5px}
+.cnt{font-size:12px;color:#5b5b60;font-variant-numeric:tabular-nums;width:40px;text-align:right}
+.pies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.pi{display:flex;align-items:center;gap:10px}
+.bigpie{width:40px;height:40px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.1)}
+.pit{display:flex;flex-direction:column;gap:1px;font-size:11.5px;color:#5b5b60;min-width:0}
+.pit b{font-size:12px;color:#1d1d1f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.leg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px}
+.li{display:flex;align-items:center;gap:8px;font-size:12px;color:#3a3a3f}
+.sq{width:14px;height:14px;border-radius:4px;flex:none}
+.sq.nw{background:rgba(0,0,0,.08);box-shadow:inset 0 0 0 2px #0071e3}
+.sq.half{background:linear-gradient(to top,#8756C7 0,#8756C7 50%,rgba(0,0,0,.08) 50%)}
+</style>
+</helmet>
+<div class="hg">
+  <div>
+    <h1>Avanzamento: istogramma o torta</h1>
+    <p class="lead">Un colore, un significato: barre e torta hanno il colore del corso; quanto sei indietro lo dicono il pallino e la parola. Stessi tre corsi di esempio.</p>
+  </div>
+
+  <section class="sec">
+    <div class="sh"><b>A · Istogramma, una barra per lezione</b><span>L'altezza è quanto hai visto di ogni lezione. Si vede quali mancano, non solo quante; contorno blu = lezione nuova.</span></div>
+    <sc-for list="{{ex}}" as="e" hint-placeholder-count="3">
+    <div class="ex">
+      <div class="exh"><b>{{e.name}}</b><span style="color: {{e.text}}">{{e.word}} · {{e.rem}} da guardare</span></div>
+      <div class="big" role="img" aria-label="{{e.aria}}">
+        <sc-for list="{{e.bars}}" as="b" hint-placeholder-count="20"><span class="{{b.cls}}"><span class="bf" style="height: {{b.h}}; background: {{b.fill}}"></span></span></sc-for>
+      </div>
+    </div>
+    </sc-for>
+  </section>
+
+  <section class="sec">
+    <div class="sh"><b>B · Torta</b><span>Più calma da guardare: dice quante lezioni hai visto, non quali mancano né quali sono nuove. La terza opzione, «Nascosto», toglie la riga.</span></div>
+    <div class="pies">
+      <sc-for list="{{ex}}" as="e" hint-placeholder-count="3">
+      <div class="pi">
+        <span class="bigpie" role="img" aria-label="{{e.aria}}" style="background: conic-gradient({{e.fill}} 0 {{e.pct}}, rgba(0,0,0,.08) 0)"></span>
+        <span class="pit"><b>{{e.name}}</b><span>{{e.count}} viste</span><span style="color: {{e.text}}; font-weight: 600">{{e.word}}</span></span>
+      </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sh"><b>Legenda</b><span>Il pallino di stato segue la quota di lezioni ancora da guardare, sempre con la parola accanto. Le barre restano nel colore del corso.</span></div>
+    <div class="leg">
+      <span class="li"><i class="sq" style="background: #30A46C; border-radius: 50%"></i>Fino al 20% da guardare: Quasi in pari</span>
+      <span class="li"><i class="sq" style="background: #F2A10D; border-radius: 50%"></i>Dal 21 al 50%: Un po' indietro</span>
+      <span class="li"><i class="sq" style="background: #E5484D; border-radius: 50%"></i>Oltre il 50%: Indietro</span>
+      <span class="li"><i class="sq half"></i>Mezza barra: lezione iniziata</span>
+      <span class="li"><i class="sq nw"></i>Contorno blu: lezione nuova</span>
+      <span class="li"><i class="sq" style="background: rgba(0,0,0,.08)"></i>Vuota: da guardare</span>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":520,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const rep = (v, k) => Array.from({ length: k }, () => v);
+    const raw = [
+      { name: 'Parallel Computing', marks: rep(100, 20).concat([0, 0]), fresh: 0, fill: '#0B8584', text: '#1A7F45', word: 'Quasi in pari' },
+      { name: 'NAML', marks: rep(100, 14).concat([62], rep(0, 9)), fresh: 2, fill: '#8756C7', text: '#9A5700', word: "Un po' indietro" },
+      { name: 'NMPDE', marks: [100, 100, 100, 100, 0, 100, 100].concat(rep(0, 9)), fresh: 1, fill: '#AF4498', text: '#C42B31', word: 'Indietro' }
+    ];
+    const ex = raw.map((e) => {
+      const total = e.marks.length;
+      const done = e.marks.filter((m) => m >= 100).length;
+      const partial = e.marks.find((m) => m > 0 && m < 100) || 0;
+      return {
+        name: e.name, fill: e.fill, text: e.text, word: e.word,
+        rem: total - done,
+        count: done + '/' + total,
+        pct: Math.round(((done + partial / 100) / total) * 100) + '%',
+        aria: done + ' di ' + total + ' lezioni viste',
+        bars: e.marks.map((m, i) => ({ cls: i >= total - e.fresh ? 'bt nw' : 'bt', h: (m === 0 ? 0 : Math.max(m, 14)) + '%', fill: e.fill }))
+      };
+    });
+    return { ex };
+  }
+}
+</script>
+</body>
+</html>

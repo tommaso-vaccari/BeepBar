@@ -72,7 +72,7 @@ struct RecoveryCoordinatorTests {
         #expect(try String(contentsOf: root.appending(path: "Course/file.txt"), encoding: .utf8) == "pending")
     }
 
-    @Test func cleansRollbackAfterCommittedReplacementInterruption() async throws {
+    @Test(arguments: [false, true]) func cleansRollbackAfterCommittedReplacementInterruption(replacedWithDirectory: Bool) async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let rootID = UUID()
@@ -91,10 +91,20 @@ struct RecoveryCoordinatorTests {
         try await database.beginOperation(operation)
         guard case .installedReplacing = try await store.install(artifact, at: path, expectedLocal: operation.expectedLocal) else { Issue.record("expected replacement"); return }
         try await database.markCommitted(id: operation.id, baseline: Baseline(remoteID: "file", relativePath: path, sha256: artifact.sha256, remoteRevision: "2"))
+        if replacedWithDirectory {
+            try FileManager.default.removeItem(at: destination)
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        }
 
         let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: store).recover()
         #expect(report.recovered == [operation.id])
-        #expect(try String(contentsOf: destination, encoding: .utf8) == "remote")
+        if replacedWithDirectory {
+            var isDirectory: ObjCBool = false
+            #expect(FileManager.default.fileExists(atPath: destination.path, isDirectory: &isDirectory))
+            #expect(isDirectory.boolValue)
+        } else {
+            #expect(try String(contentsOf: destination, encoding: .utf8) == "remote")
+        }
         #expect(try await database.pendingOperations().isEmpty)
     }
 

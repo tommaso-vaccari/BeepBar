@@ -1,0 +1,48 @@
+{
+  "AppHomeNoNew": {
+    "demo": "nonew"
+  },
+  "AppCourseDrag": {
+    "screen": "course",
+    "demo": "drag"
+  },
+  "AppLoading": {
+    "screen": "course",
+    "demo": "loading"
+  },
+  "MenuPanel7": {
+    "frame": "panel",
+    "courses": 7
+  },
+  "MenuPanel7Grid": {
+    "frame": "panel",
+    "courses": 7,
+    "layout": "griglia"
+  },
+  "AppHomeStriscia": {
+    "homeLayout": "striscia"
+  },
+  "AppHomeStrisciaDark": {
+    "homeLayout": "striscia",
+    "dark": true
+  },
+  "AppHomeRighe": {
+    "homeLayout": "righe"
+  },
+  "AppHomeGriglia": {
+    "homeLayout": "griglia"
+  },
+  "AppHomeColonne": {
+    "homeLayout": "colonne"
+  },
+  "AppHomeColonneDark": {
+    "homeLayout": "colonne",
+    "dark": true
+  },
+  "AppHomeUltime": {
+    "homeLayout": "ultime"
+  },
+  "AppHomeDettaglio": {
+    "homeLayout": "dettaglio"
+  }
+}

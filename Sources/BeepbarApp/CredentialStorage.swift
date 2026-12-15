@@ -24,9 +24,8 @@ enum FileTokenStore {
         // where the token sits on disk under the default, more permissive umask.
         var tempURL = url.deletingLastPathComponent().appendingPathComponent("\(tempFilePrefix)\(UUID().uuidString)\(tempFileSuffix)")
         do {
-            guard FileManager.default.createFile(atPath: tempURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-                throw CredentialStorageError.write
-            }
+            // `PrivateFile` creates it exclusively, never through a link, with 0600 (#255).
+            try PrivateFile.createEmpty(at: tempURL)
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             try tempURL.setResourceValues(values)

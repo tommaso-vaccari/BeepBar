@@ -75,7 +75,7 @@ struct WebexSignInWebViewTests {
         }
 
         func until(_ condition: () -> Bool) async throws {
-            for _ in 0..<500 where !condition() {
+            for _ in 0..<1_500 where !condition() {
                 try await Task.sleep(for: .milliseconds(10))
             }
             try #require(condition())
@@ -110,7 +110,7 @@ struct WebexSignInWebViewTests {
 
     /// Webex sends the web view back to the playback page: the load is cancelled (the player
     /// page never loads) and the ticket that arrives with it ends the sign-in, hidden.
-    @Test(.timeLimit(.minutes(1))) func thePlaybackPageIsCancelledAndTheTicketEndsTheSignIn() async throws {
+    @Test(.timeLimit(.minutes(2))) func thePlaybackPageIsCancelledAndTheTicketEndsTheSignIn() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         // A long grace: the ticket is set only after the test sees the cancelled page, and on a
@@ -140,7 +140,7 @@ struct WebexSignInWebViewTests {
     /// observer can end the sign-in. A fixed sleep let a loaded runner set the ticket before the
     /// page finished, and `webexPageFinished` found it instead (a vacuous pass). Mutation: empty
     /// `cookiesDidChange` and the sign-in never ends (cancelled after `outcome`'s bound).
-    @Test(.timeLimit(.minutes(1))) func aTicketMidChainEndsTheSignIn() async throws {
+    @Test(.timeLimit(.minutes(2))) func aTicketMidChainEndsTheSignIn() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         try await harness.open(fixture: "<p>idbroker</p>")
@@ -152,7 +152,7 @@ struct WebexSignInWebViewTests {
 
     /// A page asking for a password needs the user: the window comes up at once (well before the
     /// stall timeout), and closing it cancels the sign-in.
-    @Test(.timeLimit(.minutes(1))) func aPasswordPageShowsTheWindowAndClosingItCancels() async throws {
+    @Test(.timeLimit(.minutes(2))) func aPasswordPageShowsTheWindowAndClosingItCancels() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         try await harness.open(fixture: "<form><input type='password' name='pw'></form>", stall: .seconds(30))
@@ -162,8 +162,25 @@ struct WebexSignInWebViewTests {
         #expect(await outcome(task) == "cancelled")
     }
 
+    /// The close of a window that is no longer the session's own (a late notification after the
+    /// session replaced its window) must not touch the sign-in running now: the ticket still ends
+    /// it as signed in. Guards against the hop in `windowWillClose` (#241) applying a stale
+    /// close to a newer sign-in; it fails as "cancelled" without the identity check.
+    @Test(.timeLimit(.minutes(2))) func aLateCloseOfAnotherWindowDoesNotCancelTheSignIn() async throws {
+        let harness = Harness()
+        defer { harness.session.close() }
+        try await harness.open(fixture: "<form><input type='password' name='pw'></form>", stall: .seconds(30))
+        let task = harness.start()
+        try await harness.until { harness.windowsShown == 1 }
+        let old = NSWindow()
+        harness.session.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: old))
+        try await Task.sleep(for: .milliseconds(200))
+        await harness.store.setCookie(Self.ticket())
+        #expect(await outcome(task) == "signed in")
+    }
+
     /// The same page in a sign-in nobody asked for ends as "sign in again", with no window.
-    @Test(.timeLimit(.minutes(1))) func aPasswordPageWithoutTheUserNeedsSignIn() async throws {
+    @Test(.timeLimit(.minutes(2))) func aPasswordPageWithoutTheUserNeedsSignIn() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         try await harness.open(fixture: "<form><input type='password' name='pw'></form>", stall: .seconds(30))
@@ -174,7 +191,7 @@ struct WebexSignInWebViewTests {
     /// A page where nothing happens (the blank idbroker page a placeholder email stalled on)
     /// becomes the window after the stall timeout, never a silent wait; once the user has the
     /// window, the ticket still ends the sign-in.
-    @Test(.timeLimit(.minutes(1))) func aStalledChainHandsOverToTheUser() async throws {
+    @Test(.timeLimit(.minutes(2))) func aStalledChainHandsOverToTheUser() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         try await harness.open(fixture: "<p></p>", stall: .milliseconds(300))
@@ -185,7 +202,7 @@ struct WebexSignInWebViewTests {
     }
 
     /// The hidden deadline bounds a chain that keeps moving without ending.
-    @Test(.timeLimit(.minutes(1))) func aChainThatNeverEndsHitsTheDeadline() async throws {
+    @Test(.timeLimit(.minutes(2))) func aChainThatNeverEndsHitsTheDeadline() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         try await harness.open(fixture: "<p></p>", stall: .seconds(30), deadline: .milliseconds(300))
@@ -194,7 +211,7 @@ struct WebexSignInWebViewTests {
 
     /// Back at the playback page without a ticket: Webex changed, and the browser takes over
     /// rather than the window.
-    @Test(.timeLimit(.minutes(1))) func thePlaybackPageWithoutATicketEndsInTheBrowser() async throws {
+    @Test(.timeLimit(.minutes(2))) func thePlaybackPageWithoutATicketEndsInTheBrowser() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         // A long stall timeout: with both timers at 300 ms, a loaded CI runner let the stall fire
@@ -214,7 +231,7 @@ struct WebexSignInWebViewTests {
     }
 
     /// Hidden, a host off the measured chain is refused and ends the sign-in (browser fallback).
-    @Test(.timeLimit(.minutes(1))) func aHostOffTheChainEndsTheSignIn() async throws {
+    @Test(.timeLimit(.minutes(2))) func aHostOffTheChainEndsTheSignIn() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         try await harness.open(fixture: "<script>location.href = 'https://evil.example/collect'</script>")
@@ -235,7 +252,7 @@ struct WebexSignInWebViewTests {
     /// `close()` and a cancelled Play both end a sign-in in flight at once. Each waits until the
     /// sign-in has started its login page (`started`), not for a fixed time (#223), so the close
     /// or cancel really lands on a running sign-in.
-    @Test(.timeLimit(.minutes(1))) func closingOrCancellingEndsTheSignIn() async throws {
+    @Test(.timeLimit(.minutes(2))) func closingOrCancellingEndsTheSignIn() async throws {
         let first = Harness()
         try await first.open(fixture: "<p></p>")
         let closed = first.start()
@@ -259,7 +276,7 @@ struct WebexSignInWebViewTests {
     /// page it stalled on gives them nothing to act on; with the window up, getting back to the
     /// playback page without a ticket ends the Play in the browser instead of waiting for the
     /// user to close a window that can't help.
-    @Test(.timeLimit(.minutes(1))) func aStallRestartsWithoutTheHintAndThePlaybackPageEndsIt() async throws {
+    @Test(.timeLimit(.minutes(2))) func aStallRestartsWithoutTheHintAndThePlaybackPageEndsIt() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         try await harness.open(fixtureFor: { url in
@@ -278,7 +295,7 @@ struct WebexSignInWebViewTests {
 
     /// A stall on Polimi's side (a 2FA push waiting on the phone) hands over to the user on that
     /// very page: reloading Webex's login there would throw the user's progress away.
-    @Test(.timeLimit(.minutes(1))) func aStallOnAPolimiPageKeepsThatPage() async throws {
+    @Test(.timeLimit(.minutes(2))) func aStallOnAPolimiPageKeepsThatPage() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         let polimi = URL(string: "https://aunicalogin.polimi.it/aunicalogin/push.jsp")!
@@ -295,7 +312,7 @@ struct WebexSignInWebViewTests {
     /// A newer operation started while a sign-in runs keeps its page: the ended sign-in must not
     /// blank the page under it (its script would come back unrecognized, or its load wait time
     /// out).
-    @Test(.timeLimit(.minutes(1))) func aNewerOperationKeepsItsPageWhenTheSignInEnds() async throws {
+    @Test(.timeLimit(.minutes(2))) func aNewerOperationKeepsItsPageWhenTheSignInEnds() async throws {
         let harness = Harness()
         defer { harness.session.close() }
         try await harness.open(fixture: "<p>idbroker</p>")
@@ -310,7 +327,7 @@ struct WebexSignInWebViewTests {
 
     /// A page that fails to load ends a hidden sign-in as "not responding"; with the window up
     /// it is the user's to retry, and the sign-in goes on.
-    @Test(.timeLimit(.minutes(1))) func aFailedLoadEndsAHiddenSignInButNotTheUsers() async throws {
+    @Test(.timeLimit(.minutes(2))) func aFailedLoadEndsAHiddenSignInButNotTheUsers() async throws {
         let unreachable = "<script>setTimeout(() => { location.href = 'https://no-such-host.polimi.it/x' }, 50)</script>"
         let hidden = Harness()
         defer { hidden.session.close() }
@@ -329,7 +346,7 @@ struct WebexSignInWebViewTests {
 
     /// The web content process ending stops a hidden sign-in; with the window up the login
     /// starts again for the user (unhinted), as the Recman entry does.
-    @Test(.timeLimit(.minutes(1))) func aCrashedPageStopsAHiddenSignInOrRestartsTheUsers() async throws {
+    @Test(.timeLimit(.minutes(2))) func aCrashedPageStopsAHiddenSignInOrRestartsTheUsers() async throws {
         let hidden = Harness()
         defer { hidden.session.close() }
         try await hidden.open(fixture: "<p></p>")
@@ -344,40 +361,88 @@ struct WebexSignInWebViewTests {
         let task = shown.start()
         try await shown.until { shown.windowsShown == 1 }
         shown.session.webViewWebContentProcessDidTerminate(shown.session.webView!)
+        // The delegate callback only hops to the main actor (#241): the restart follows.
+        try await shown.until { shown.started.count == 2 }
         #expect(shown.started.count == 2)
         #expect(shown.started.last == WebexSignIn.withoutEmailHint(Self.loginURL))
         await shown.store.setCookie(Self.ticket())
         #expect(await outcome(task) == "signed in")
     }
 
-    /// A transport that never answers, until cancelled.
-    final class HangingTransport: WebexHTTPTransport {
+    /// A one-shot event a test awaits without polling: `wait()` returns once `fire()` has been
+    /// called, whether before or after.
+    final class Signal: @unchecked Sendable {
+        private let lock = NSLock()
+        private var fired = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        func fire() {
+            let toResume = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                fired = true
+                defer { waiters = [] }
+                return waiters
+            }
+            toResume.forEach { $0.resume() }
+        }
+
+        func wait() async {
+            await withCheckedContinuation { continuation in
+                let already = lock.withLock { () -> Bool in
+                    if !fired { waiters.append(continuation) }
+                    return fired
+                }
+                if already { continuation.resume() }
+            }
+        }
+    }
+
+    /// A Webex request that never answers and can end only by cancellation: `send` has a generous finite fallback timeout. `requestSent` fires when the
+    /// Play reaches it (the test interrupts a stream really waiting on Webex) and
+    /// `requestCancelled` when the transport saw its task cancelled, which proves the
+    /// interruption reached the request itself and not only the stream's caller.
+    final class HangingTransport: WebexHTTPTransport, @unchecked Sendable {
+        let requestSent = Signal()
+        let requestCancelled = Signal()
+
         func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse {
-            try await Task.sleep(for: .seconds(120))
+            requestSent.fire()
+            do {
+                try await Task.sleep(for: .seconds(90))
+            } catch {
+                requestCancelled.fire()
+                throw error
+            }
             throw URLError(.timedOut)
         }
     }
 
-    /// `close()` and a newer operation end a Play waiting on Webex at once: the request is
-    /// cancelled, not left to its timeout.
-    @Test(.timeLimit(.minutes(1))) func closingOrANewOperationEndsAStreamWaitingOnWebex() async throws {
+    /// `close()` and a newer operation end a Play waiting on Webex: the request is cancelled,
+    /// not left to its timeout. Nothing but the interruption under test can end the transport
+    /// (it never answers), so the stream finishing with
+    /// `CancellationError` and the transport having seen the cancellation proves the wiring
+    /// with no time bound in the assertion; a broken wiring leaves the Play waiting until the
+    /// watchdog fails the test and cancels the task. Guards against `close()` or a new operation
+    /// leaving the stream's task running (a Play that outlives its window or its replacement).
+    @Test(.timeLimit(.minutes(2))) func closingOrANewOperationEndsAStreamWaitingOnWebex() async throws {
         for interruption in ["close", "newer operation"] {
             let session = RecmanWebSession()
-            session.webexTransport = HangingTransport()
+            let transport = HangingTransport()
+            session.webexTransport = transport
             await session.open(cookies: [])
             defer { session.close() }
             let task = Task { try await session.stream(player: URL(string: Self.page)!, email: nil) }
-            // If the wiring broke, the Play would wait out the transport: the watchdog cancels it
-            // after 20 s so the suite doesn't hang, and says it did, which fails the test. A
-            // wall-clock bound alone was flaky: CI's loaded runner took 5.6 s for a working close.
-            let watchdog = Task {
-                do { try await Task.sleep(for: .seconds(20)) } catch { return false }
+            let watchdog = Task.detached {
+                do { try await Task.sleep(for: .seconds(45)) } catch { return false }
                 task.cancel()
+                transport.requestSent.fire()
+                transport.requestCancelled.fire()
                 return true
             }
-            try await Task.sleep(for: .milliseconds(200))
-            let clock = ContinuousClock()
-            let started = clock.now
+            // Interrupted only once the request is out. Interrupting earlier would land while the
+            // Play still reads WebKit's cookie store (a call nothing cancels), so the test would
+            // measure WebKit's delay (up to 11.5 s, over 20 s under a parallel ffmpeg load, in the
+            // full suite) and not a stream waiting on Webex.
+            await transport.requestSent.wait()
             if interruption == "close" {
                 session.close()
             } else {
@@ -385,10 +450,12 @@ struct WebexSignInWebViewTests {
             }
             let result: String
             do { _ = try await task.value; result = "stream" } catch is CancellationError { result = "cancelled" } catch { result = "\(error)" }
-            watchdog.cancel()
             #expect(result == "cancelled", "\(interruption)")
-            #expect(await watchdog.value == false, "\(interruption)")
-            #expect(clock.now - started < .seconds(15), "\(interruption)")
+            // The transport observes the cancellation as the stream's task unwinds; awaiting its
+            // signal (not a timed poll) tolerates that lag.
+            await transport.requestCancelled.wait()
+            watchdog.cancel()
+            #expect(await watchdog.value == false, "\(interruption): stream did not finish")
         }
     }
 

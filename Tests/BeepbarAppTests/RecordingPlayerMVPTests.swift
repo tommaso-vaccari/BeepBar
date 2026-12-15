@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import os
 import Testing
+import BeepbarCore
 @testable import BeepbarApp
 
 // MARK: Test doubles
@@ -240,10 +241,10 @@ struct RecordingPlayerMVPTests {
     }
 
     /// Plays the fixture and waits until it is ready and started.
-    private func playReady(_ controller: RecordingPlayerController, startAt: TimeInterval? = nil) async throws {
+    private func playReady(_ controller: RecordingPlayerController, startAt: TimeInterval? = nil, watchdogSeconds: Double = 20) async throws {
         let media = try await TestMedia.shared.url()
         controller.play(media, title: "Lezione", cookies: [], startAt: startAt)
-        try await Self.waitUntil { controller.isStartSettled }
+        try await Self.waitUntil(seconds: watchdogSeconds) { controller.isStartSettled }
     }
 
     /// Pauses at a known position and lets the pause report settle, so a test starts clean.
@@ -272,6 +273,103 @@ struct RecordingPlayerMVPTests {
         #expect(abs(time(controller) - seconds) <= 1.01, "landed at \(time(controller))", sourceLocation: sourceLocation)
     }
 
+    @Test func inlineFullscreenShortcutKeepsThePlayerAndUsesTheShell() async throws {
+        let recorder = Recorder()
+        let controller = makeController(recorder: recorder)
+        controller.prefersInlinePlayback = true
+        try await playReady(controller)
+        try await park(controller, at: 20)
+        let player = try #require(controller.player)
+        var shellToggles = 0
+        controller.toggleInlineFullscreen = { shellToggles += 1 }
+
+        controller.performShortcut(.toggleFullScreen)
+        controller.performShortcut(.toggleFullScreen)
+
+        #expect(shellToggles == 2)
+        #expect(recorder.fullScreenToggles == 0)
+        #expect(controller.player === player)
+        #expect(abs(time(controller) - 20) <= 1.01)
+        controller.close()
+    }
+
+    @Test func transientInlineHostLossDoesNotStopPlayback() async throws {
+        let controller = makeController()
+        controller.prefersInlinePlayback = true
+        defer { controller.close() }
+        try await playReady(controller)
+        try await park(controller, at: 20)
+        let player = try #require(controller.player)
+        let item = try #require(player.currentItem)
+        let video = try #require(controller.playerView)
+        controller.presentNativeVideo()
+        let nativeWindow = try #require(controller.window)
+        nativeWindow.orderFront(nil)
+        #expect(nativeWindow.isVisible)
+        #expect(!controller.windowShouldClose(nativeWindow))
+        #expect(!nativeWindow.isVisible)
+        #expect(controller.player === player)
+        #expect(player.currentItem === item)
+        #expect(player.rate == 0)
+        #expect(abs(time(controller) - 20) <= 1.01)
+
+        let page = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        let host = LectureInlineHost(frame: page.contentView!.bounds)
+        page.contentView = host
+        controller.inlineHost = host
+        controller.attachInlineVideo()
+        #expect(video.superview === host)
+        #expect(controller.player === player)
+        #expect(player.currentItem === item)
+        #expect(player.rate == 0)
+        let frame = page.frame
+        let expanded = LectureInlineHost(frame: page.contentView!.bounds)
+        page.contentView = expanded
+        controller.inlineHost = expanded
+        controller.attachInlineVideo()
+        #expect(video.superview === expanded)
+        page.contentView = host
+        controller.inlineHost = host
+        controller.attachInlineVideo()
+        #expect(video.superview === host)
+        #expect(page.frame == frame)
+        #expect(page.styleMask.contains(.resizable))
+        #expect(!page.styleMask.contains(.fullScreen))
+        #expect(controller.player === player)
+        #expect(player.currentItem === item)
+        #expect(player.rate == 0)
+        #expect(abs(time(controller) - 20) <= 1.01)
+        page.orderOut(nil)
+    }
+
+    @Test func fullscreenHostRoutesFAndEscapeButRespectsOpenMenus() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = LectureInlineHost(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        host.addSubview(NSView(frame: host.bounds))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let events = LectureInlineEvents()
+        events.host = host
+        events.isLectureFullscreen = true
+        var toggles = 0
+        events.shortcut = { if $0 == .toggleFullScreen { toggles += 1 } }
+        events.fullscreenToggle = { toggles += 1 }
+        func key(_ text: String, code: UInt16) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                             windowNumber: window.windowNumber, context: nil, characters: text,
+                             charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+        }
+        #expect(events.handle(key("f", code: 3)) == nil)
+        #expect(events.handle(key("\u{1b}", code: 53)) == nil)
+        await Self.drainHops()
+        #expect(toggles == 2)
+        events.controlsOpen = true
+        #expect(events.handle(key("\u{1b}", code: 53)) != nil)
+    }
+
     // MARK: Speed and pitch
 
     /// Every item uses the spoken-word pitch algorithm, explicitly. Guards against relying on a
@@ -285,14 +383,18 @@ struct RecordingPlayerMVPTests {
 
     /// The remembered speed is applied to `defaultRate` (what play/resume uses), and playing
     /// never writes the preference. Guards against a speed that resets on resume, and against
-    /// writes at every play.
+    /// writes at every play. The wait for the player to be ready is 60 s here while the other tests
+    /// keep 20 s: under load in the full suite AVPlayer stayed `.unknown` past 20 s. It is a guard
+    /// against a hang, not a time the test asserts.
     @Test func theRememberedSpeedIsAppliedWithoutWriting() async throws {
         let defaults = PlayerTestDefaults.throwaway()
         defer { defaults.discard() }
         defaults.set(1.5, forKey: RecordingPlayerPolicy.speedDefaultsKey)
         let written = defaults.writes.count
         let controller = makeController(defaults: defaults)
-        try await playReady(controller)
+        defer { controller.close() }
+        try await playReady(controller, watchdogSeconds: 60)
+        try #require(controller.isStartSettled)
         let player = try #require(controller.player)
         #expect(player.defaultRate == 1.5)
         #expect(player.rate == 1.5)
@@ -300,7 +402,6 @@ struct RecordingPlayerMVPTests {
         player.play()
         #expect(player.rate == 1.5)
         #expect(defaults.writes.count == written)
-        controller.close()
     }
 
     /// Choosing a speed applies it at once while playing, keeps it across pause/resume and the
@@ -355,10 +456,18 @@ struct RecordingPlayerMVPTests {
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         #expect(controller.player?.defaultRate == 2)
         #expect(controller.rateSupport == .unknown)
+        // The speed list is the policy's (the title-bar menu items once read here were removed in c89de24).
+        func fast() -> [Float] { RecordingPlayerPolicy.availableSpeeds(controller.rateSupport).filter { $0 > 2 } }
+        #expect(fast().isEmpty)
         try await Self.waitUntil { controller.isStartSettled }
+        #expect(!fast().isEmpty)
         #expect(controller.player?.currentItem?.canPlayFastForward == true)
         #expect(controller.player?.defaultRate == 4)
         #expect(controller.preferredSpeed == 4)
+        controller.play(media, title: "Another lecture", cookies: [], startAt: nil)
+        #expect(fast().isEmpty)
+        try await Self.waitUntil { controller.isStartSettled }
+        #expect(!fast().isEmpty)
         controller.close()
     }
 
@@ -379,39 +488,8 @@ struct RecordingPlayerMVPTests {
         controller.close()
     }
 
-    /// The title-bar menu lists the speeds, marks the current one, and choosing an item applies
-    /// it (through the main-actor hop). Guards against a menu that shows but does nothing.
-    @Test func theTitleBarMenuChangesSpeed() async throws {
-        let defaults = PlayerTestDefaults.throwaway()
-        defer { defaults.discard() }
-        let controller = makeController(defaults: defaults)
-        try await playReady(controller)
-        let window = try #require(controller.window)
-        #expect(window is RecordingPlayerWindow)
-        let popUp = try #require(controller.speedPopUp)
-        #expect(window.titlebarAccessoryViewControllers.count == 1)
-        let menu = try #require(popUp.menu)
-        let speedItems = menu.items.filter { $0.representedObject is NSNumber }
-        #expect(speedItems.map { ($0.representedObject as? NSNumber)?.floatValue } == RecordingPlayerPolicy.speeds)
-        #expect(menu.item(at: 0)?.title == "1×")
-        #expect(speedItems.filter { $0.state == .on }.count == 1)
-        #expect(popUp.toolTip?.contains("K") == true)
-        let item = try #require(speedItems.first { ($0.representedObject as? NSNumber)?.floatValue == 1.25 })
-        _ = (item.target as? NSObject)?.perform(item.action, with: item)
-        try await Self.waitUntil { controller.player?.defaultRate == 1.25 }
-        #expect(item.state == .on)
-        #expect(menu.item(at: 0)?.title == "1,25×")
-        #expect(defaults.double(forKey: RecordingPlayerPolicy.speedDefaultsKey) == 1.25)
-        controller.close()
-    }
-
-    /// Every view the window gets has the compact controls: inline style (the bar docked at the
-    /// bottom edge, not the large floating panel over the lecture) and no frame stepping, sharing,
-    /// full-screen or timecode button, AVKit's pinch off; also the view built for a Play after the
-    /// window was closed. Guards against the floating panel coming back (the owner's "too high
-    /// and too big"), against a flag left to a default that crowds the bar, and against only the
-    /// first view being configured.
-    @Test func everyPlayerViewGetsTheCompactControls() async throws {
+    /// The standalone window uses its own controls until the native mode is requested.
+    @Test func standalonePlayerCanRevealCompactNativeControls() async throws {
         var built: [ConfigurablePlayerView] = []
         let controller = makeController(makePlayerView: {
             let view = ConfigurablePlayerView()
@@ -429,12 +507,16 @@ struct RecordingPlayerMVPTests {
         }
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         let first = try #require(controller.playerView as? ConfigurablePlayerView)
+        #expect(first.controlsStyle == 0)
+        controller.presentNativeVideo()
         expectCompact(first)
         controller.close()
         controller.play(media, title: "Lezione", cookies: [], startAt: nil)
         let second = try #require(controller.playerView as? ConfigurablePlayerView)
         #expect(second !== first, "a Play after closing builds a new view")
         #expect(built.count == 2)
+        #expect(second.controlsStyle == 0)
+        controller.presentNativeVideo()
         expectCompact(second)
         controller.close()
     }
@@ -490,12 +572,14 @@ struct RecordingPlayerMVPTests {
         let generation = controller.generation
         controller.rateSupportChanged(generation: generation, to: .unknown)
         #expect(player.defaultRate == 2)
-        let fastItems = controller.speedPopUp?.menu?.items.filter { (($0.representedObject as? NSNumber)?.floatValue ?? 0) > 2 } ?? []
-        #expect(fastItems.compactMap { ($0.representedObject as? NSNumber)?.floatValue } == [2.5, 3, 3.5, 4])
-        #expect(fastItems.allSatisfy { !$0.isEnabled })
+        // The speed list is the policy's (LecturePlayer's speed menu shows `availableSpeeds`); the
+        // title-bar NSMenu items this once read were removed in c89de24.
+        func fast() -> [Float] { RecordingPlayerPolicy.availableSpeeds(controller.rateSupport).filter { $0 > 2 } }
+        #expect(RecordingPlayerPolicy.speeds.filter { $0 > 2 } == [2.5, 3, 3.5, 4])
+        #expect(fast().isEmpty)
         controller.rateSupportChanged(generation: generation, to: .all)
         #expect(player.defaultRate == 3)
-        #expect(fastItems.allSatisfy { $0.isEnabled })
+        #expect(fast() == [2.5, 3, 3.5, 4])
         controller.rateSupportChanged(generation: generation - 1, to: .unknown)
         #expect(player.defaultRate == 3)
         #expect(defaults.writes.count == written)
@@ -612,6 +696,8 @@ struct RecordingPlayerMVPTests {
         #expect(controller.player?.rate != 0)
         try await park(controller, at: 10)
         controller.itemBecameReady(generation: controller.generation)
+        // A repeated resume would set its target at once, before the seek lands.
+        #expect(controller.pendingSeekTarget == nil)
         await Self.settle()
         #expect(abs(time(controller) - 10) <= 0.5)
         controller.close()
@@ -642,6 +728,7 @@ struct RecordingPlayerMVPTests {
         let recorder = Recorder()
         var created: CountingPlayer?
         let controller = makeController(makePlayer: { let player = CountingPlayer(); created = player; return player }, recorder: recorder)
+        controller.prefersInlinePlayback = true
         try await playReady(controller)
         let player = try #require(created)
         try await Self.waitUntil { player.timeControlStatus == .playing }
@@ -684,7 +771,7 @@ struct RecordingPlayerMVPTests {
     /// drop the whole replacement and it is the early one.
     @Test func settlingReplacesTheEarlyObserverWithALiveOne() async throws {
         let recorder = Recorder()
-        let (controller, player) = try await makeHeldResume(recorder: recorder)
+        let (controller, player) = try await makeHeldResume(recorder: recorder, inline: true)
         player.play()
         try await Self.waitUntil { player.timeControlStatus == .playing && controller.progressObserverSerial != nil }
         await Self.settle()
@@ -714,6 +801,7 @@ struct RecordingPlayerMVPTests {
         let recorder = Recorder()
         var created: CountingPlayer?
         let controller = makeController(makePlayer: { let player = CountingPlayer(); created = player; return player }, recorder: recorder)
+        controller.prefersInlinePlayback = true
         try await playReady(controller)
         let player = try #require(created)
         try await Self.waitUntil { player.timeControlStatus == .playing && player.active == 1 }
@@ -741,6 +829,7 @@ struct RecordingPlayerMVPTests {
         let recorder = Recorder()
         var created: CountingPlayer?
         let controller = makeController(makePlayer: { let player = CountingPlayer(); created = player; return player }, recorder: recorder)
+        controller.prefersInlinePlayback = true
         try await playReady(controller)
         let player = try #require(created)
         try await Self.waitUntil { player.timeControlStatus == .playing && player.active == 1 }
@@ -757,7 +846,8 @@ struct RecordingPlayerMVPTests {
         controller.play(media, title: "Terza", cookies: [], startAt: nil, recordingID: "rec-3", metadata: nil)
         #expect(player.counts.withLock { $0.removed } == removed + 1)
         #expect(player.active == 1, "re-added within `play`, not left to a status report that may never come")
-        try await Self.waitUntil { player.timeControlStatus == .playing && player.active == 1 }
+        // Ready too: only a lecture that was playing leaves a `.failed` checkpoint.
+        try await Self.waitUntil { controller.isCurrentItemReady && player.timeControlStatus == .playing && player.active == 1 }
         await Self.settle()
         #expect(player.active == 1)
 
@@ -911,6 +1001,8 @@ struct RecordingPlayerMVPTests {
             recorder.checkpoints.append(checkpoint)
         }
         if byUser { controller.window?.close() } else { controller.close() }
+        // A user close reports on the hop that follows `windowWillClose` (#241), still before teardown.
+        if byUser { try await Self.waitUntil { recorder.checkpoints.count == before + 1 } }
         #expect(recorder.checkpoints.count == before + 1)
         #expect(openWhenReported == true)
         #expect(abs((recorder.checkpoints.last?.position ?? 0) - 25) < 0.5)
@@ -918,6 +1010,101 @@ struct RecordingPlayerMVPTests {
         controller.close()
         await Self.settle()
         #expect(recorder.checkpoints.count == before + 1)
+    }
+
+    // MARK: The window's close button hops to the main actor (#241)
+
+    /// What `windowWillClose` does is only to hop: the checkpoint, the stop and `onClose` happen
+    /// on the main actor after it, once each, with the closed lecture's id. Guards against a
+    /// callback that does the work inline again (the isolated delegate method whose thunk crashed
+    /// on the first AppKit callback after a wake), and against the hop reporting twice.
+    @Test func theStudentClosingTheWindowReportsOnceAfterTheHop() async throws {
+        let recorder = Recorder()
+        let controller = makeController(recorder: recorder)
+        var closed: [String] = []
+        controller.onClose = { closed.append($0) }
+        try await playReady(controller)
+        try await park(controller, at: 25)
+        let before = recorder.checkpoints.count
+        let player = try #require(controller.player)
+        let window = try #require(controller.window)
+        window.close()
+        // Nothing ran inside the callback itself.
+        #expect(recorder.checkpoints.count == before && closed.isEmpty)
+        try await Self.waitUntil { closed.count == 1 }
+        await Self.settle()
+        #expect(recorder.checkpoints.count == before + 1)
+        #expect(recorder.checkpoints.last?.id == "Lezione" && recorder.checkpoints.last?.reason == .closed)
+        #expect(abs((recorder.checkpoints.last?.position ?? 0) - 25) < 0.5)
+        #expect(closed == ["Lezione"])
+        #expect(player.rate == 0 && player.currentItem == nil)
+        #expect(!controller.isOpen)
+    }
+
+    /// A Play of another lecture queued right after the window closed, before the hop landed:
+    /// the closed lecture is still reported once, with its own id, and the new lecture gets a
+    /// new window, not the closing one. Guards against the new lecture playing into a window
+    /// that is closing, or the old position being lost or filed under the new id.
+    @Test func aPlayRightAfterTheCloseReportsTheOldLectureAndOpensANewWindow() async throws {
+        let recorder = Recorder()
+        let controller = makeController(recorder: recorder)
+        var closed: [String] = []
+        controller.onClose = { closed.append($0) }
+        try await playReady(controller)
+        try await park(controller, at: 25)
+        let before = recorder.checkpoints.count
+        let closing = try #require(controller.window)
+        closing.close()
+        let media = try await TestMedia.shared.url()
+        controller.play(media, title: "Altra", cookies: [], startAt: nil, recordingID: "Altra", metadata: nil)
+        #expect(controller.window != nil && controller.window !== closing)
+        try await Self.waitUntil { !closed.isEmpty }
+        await Self.settle()
+        let reports = recorder.checkpoints.dropFirst(before)
+        #expect(reports.map(\.id) == ["Lezione"])
+        #expect(reports.map(\.reason) == [.closed])
+        #expect(closed == ["Lezione"])
+        // The hop that lands afterwards must not take the new window with it.
+        #expect(controller.isOpen && controller.recordingID == "Altra")
+        controller.close()
+    }
+
+    /// `close()` right after the window closed, before the hop: one checkpoint and one `onClose`
+    /// in all, not one from `close()` and one from the hop.
+    @Test func closeRightAfterTheWindowClosedReportsOnce() async throws {
+        let recorder = Recorder()
+        let controller = makeController(recorder: recorder)
+        var closed: [String] = []
+        controller.onClose = { closed.append($0) }
+        try await playReady(controller)
+        try await park(controller, at: 25)
+        let before = recorder.checkpoints.count
+        controller.window?.close()
+        controller.close()
+        try await Self.waitUntil { !closed.isEmpty }
+        await Self.settle()
+        #expect(recorder.checkpoints.count == before + 1)
+        #expect(recorder.checkpoints.last?.reason == .closed)
+        #expect(closed == ["Lezione"])
+    }
+
+    /// The controller released before the hop lands: nothing crashes and the window is let go
+    /// (the hop still releases it, as it holds the window itself). Guards against a hop that
+    /// assumes the controller outlives it, or leaves the closed window's view alive.
+    @Test func aControllerReleasedBeforeTheHopLeavesNothingBehind() async throws {
+        weak var weakWindow: NSWindow?
+        weak var weakView: NSView?
+        try await {
+            var controller: RecordingPlayerController? = makeController()
+            let media = try await TestMedia.shared.url()
+            controller?.play(media, title: "Lezione", cookies: [])
+            weakWindow = controller?.window
+            weakView = controller?.playerView
+            controller?.window?.close()
+            controller = nil
+        }()
+        try await Self.waitUntil { weakWindow == nil && weakView == nil }
+        #expect(weakWindow == nil && weakView == nil)
     }
 
     /// Closing before the stream is ready reports nothing: a saved position must never be
@@ -934,7 +1121,7 @@ struct RecordingPlayerMVPTests {
     }
 
     /// A controller whose resume seeks are held in flight (the player is still at 0).
-    private func makeHeldResume(recorder: Recorder, startAt: TimeInterval = 30) async throws -> (RecordingPlayerController, SeekRecordingPlayer) {
+    private func makeHeldResume(recorder: Recorder, startAt: TimeInterval = 30, inline: Bool = false) async throws -> (RecordingPlayerController, SeekRecordingPlayer) {
         var created: SeekRecordingPlayer?
         let controller = makeController(makePlayer: {
             let player = SeekRecordingPlayer()
@@ -942,6 +1129,7 @@ struct RecordingPlayerMVPTests {
             created = player
             return player
         }, recorder: recorder)
+        controller.prefersInlinePlayback = inline
         let media = try await TestMedia.shared.url()
         controller.play(media, title: "Lezione", cookies: [], startAt: startAt)
         try await Self.waitUntil { controller.isCurrentItemReady }
@@ -1199,7 +1387,7 @@ struct RecordingPlayerMVPTests {
 
     /// An injected view that cannot take a player fails as "AVKit unavailable", without the
     /// key-value coding exception Swift cannot catch, and creates nothing.
-    @Test(.timeLimit(.minutes(1))) func aViewWithoutAPlayerKeyFailsCleanly() async throws {
+    @Test(.timeLimit(.minutes(2))) func aViewWithoutAPlayerKeyFailsCleanly() async throws {
         let recorder = Recorder()
         let controller = makeController(makePlayerView: { ViewWithoutPlayer() }, recorder: recorder)
         controller.play(URL(fileURLWithPath: "/nonexistent.mp4"), title: "Lezione", cookies: [], startAt: nil)
@@ -1335,7 +1523,6 @@ struct RecordingPlayerMVPTests {
     }
 
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(300))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 }

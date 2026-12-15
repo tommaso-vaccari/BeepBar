@@ -1,0 +1,103 @@
+{
+  "behavior": "Paths: two Moodle files whose names differ only in case",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 2,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "upper",
+            "path": "Analisi/Dispense/Notes.pdf",
+            "remoteID": "1:100:/:Notes.pdf",
+            "revision": "hash(upper)"
+          },
+          {
+            "contents": "lower",
+            "path": "Analisi/Dispense/notes (1).pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(lower)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/Notes.pdf": "upper",
+          "Analisi/Dispense/notes (1).pdf": "lower"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "upper",
+            "path": "Analisi/Dispense/Notes.pdf",
+            "remoteID": "1:100:/:Notes.pdf",
+            "revision": "hash(upper)"
+          },
+          {
+            "contents": "lower",
+            "path": "Analisi/Dispense/notes (1).pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(lower)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/Notes.pdf": "upper",
+          "Analisi/Dispense/notes (1).pdf": "lower"
+        }
+      },
+      "step": 2
+    }
+  ]
+}

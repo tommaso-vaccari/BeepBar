@@ -28,9 +28,8 @@ struct RecordingsSeenStoreTests {
         #expect(try store.seen(owner: 42, key: other, ids: ["id0"], establishBaseline: true, legacy: empty) == [])
         try store.acknowledge(owner: 42, key: other, ids: ["id0", "id0"], legacy: empty)
         #expect(try store.seen(owner: 42, key: other, ids: ["id0"], establishBaseline: false, legacy: empty) == ["id0"])
-        let attributes = try FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(RecordingsSeenStore.fileName).path)
-        #expect(attributes[.posixPermissions] as? Int == 0o600)
-        #expect((try FileManager.default.attributesOfItem(atPath: folder.path))[.posixPermissions] as? Int == 0o700)
+        try expectOnlyUserCanAccess(folder.appendingPathComponent(RecordingsSeenStore.fileName))
+        try expectOnlyUserCanAccess(folder)
         try store.delete()
         #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(RecordingsSeenStore.fileName).path))
         #expect(try store.seen(owner: 42, key: key, ids: ["id0"], establishBaseline: false, legacy: empty) == nil)
@@ -42,7 +41,7 @@ struct RecordingsSeenStoreTests {
         defer { cleanUp() }
         #expect(try store.seen(owner: 42, key: key, ids: [], establishBaseline: false, legacy: empty) == nil)
         var db: OpaquePointer?
-        #expect(sqlite3_open(folder.appendingPathComponent(RecordingsSeenStore.fileName).path, &db) == SQLITE_OK)
+        #expect(sqlite3_open(folder.appendingPathComponent(RecordingsSeenStore.fileName).nativePath, &db) == SQLITE_OK)
         defer { sqlite3_close(db) }
         #expect(sqlite3_exec(db, "CREATE TRIGGER fail_seen BEFORE INSERT ON seen WHEN NEW.id='fail' BEGIN SELECT RAISE(ABORT, 'fixture'); END", nil, nil, nil) == SQLITE_OK)
         #expect(throws: (any Error).self) { try store.seen(owner: 42, key: key, ids: ["a", "fail"], establishBaseline: true, legacy: empty) }

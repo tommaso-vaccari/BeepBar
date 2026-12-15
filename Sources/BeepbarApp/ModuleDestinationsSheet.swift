@@ -4,7 +4,7 @@ import BeepbarCore
 struct ModuleDestinationsSheet: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     let course: RemoteCourseSummary
-    @Environment(\.dismiss) private var dismiss
+    private let dismiss = SheetDismiss()
     @State private var rows: [ModulePathRuleRow] = []
     @State private var isLoading = true
     @State private var isWorking = false
@@ -22,53 +22,27 @@ struct ModuleDestinationsSheet: View {
     private var actionsDisabled: Bool { isWorking || authentication.recoveryBlocked }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        SheetBase(title: tr("Organizza le cartelle", "Organize folders"), message: course.displayName, width: 640) {
             Group {
                 if isLoading {
-                    ProgressView(tr("Caricamento moduli Moodle…", "Loading Moodle modules…"))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    content
-                }
+                    HStack(spacing: 6) { ComponentSpinner(); Text(tr("Caricamento moduli Moodle…", "Loading Moodle modules…")) }
+                } else { content }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            footer
+            .frame(height: 400)
+        } actions: {
+            ComponentButton(title: tr("Chiudi", "Close")) { dismiss() }.keyboardShortcut(.cancelAction)
         }
-        .frame(minWidth: 640, minHeight: 540)
-        .background(Color(nsColor: .windowBackgroundColor))
         .task { await reload() }
-        .animation(BeepbarStyle.snappy, value: preview?.moduleID)
-        .animation(BeepbarStyle.snappy, value: editingModuleID)
-        .confirmationDialog(tr("Spostare i file del modulo?", "Move the module's files?"), isPresented: $showApplyConfirmation, titleVisibility: .visible) {
-            Button(tr("Conferma spostamento", "Confirm move")) { applyPreview() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("I file modificati localmente vengono spostati senza essere sovrascritti. Le destinazioni occupate bloccano l’operazione.", "Locally modified files are moved without being overwritten. Occupied destinations block the operation."))
-        }
-        .confirmationDialog(tr("Eliminare questa regola?", "Remove this rule?"), isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
-            Button(tr("Elimina regola", "Remove rule"), role: .destructive) { deleteRule() }
-            Button(tr("Annulla", "Cancel"), role: .cancel) { ruleToDelete = nil }
-        } message: {
-            Text(tr("I file locali non verranno spostati né eliminati.", "Local files won't be moved or deleted."))
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            SymbolTile(systemImage: "folder.badge.gearshape", size: 38)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tr("Organizza cartelle", "Organize folders")).font(.title3.weight(.semibold))
-                Text(course.displayName)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-        }
-        .padding(20)
+        .motionAnimation(BeepbarStyle.snappy, value: preview?.moduleID)
+        .motionAnimation(BeepbarStyle.snappy, value: editingModuleID)
+        .overlayAlert(isPresented: $showApplyConfirmation,
+                      title: tr("Spostare i file del modulo?", "Move the module's files?"),
+                      message: tr("I file modificati localmente vengono spostati senza essere sovrascritti. Le destinazioni occupate bloccano l’operazione.", "Locally modified files are moved without being overwritten. Occupied destinations block the operation."),
+                      confirmTitle: tr("Conferma spostamento", "Confirm move")) { applyPreview() }
+        .overlayAlert(isPresented: $showDeleteConfirmation,
+                      title: tr("Eliminare questa regola?", "Remove this rule?"),
+                      message: tr("I file locali non verranno spostati né eliminati.", "Local files won't be moved or deleted."),
+                      symbol: "trash", confirmTitle: tr("Elimina regola", "Remove rule"), destructive: true) { deleteRule() } cancel: { ruleToDelete = nil }
     }
 
     private var content: some View {
@@ -90,7 +64,7 @@ struct ModuleDestinationsSheet: View {
                         Text(tr("Nessun modulo disponibile.", "No modules available."))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .card()
+                            .padding(12).background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius))
                     } else {
                         rowGroup(availableRows) { moduleRow($0) }
                     }
@@ -118,7 +92,7 @@ struct ModuleDestinationsSheet: View {
                 }
             }
         }
-        .card(padding: 0)
+        .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius))
     }
 
     @ViewBuilder private func moduleRow(_ row: ModulePathRuleRow) -> some View {
@@ -142,30 +116,29 @@ struct ModuleDestinationsSheet: View {
                 }
                 Spacer(minLength: 8)
                 if let localFolder = row.localFolder {
-                    Menu(tr("Modifica", "Edit")) {
-                        Button(tr("Cambia destinazione…", "Change destination…"), systemImage: "pencil") { beginEditing(row, folder: localFolder) }
-                        Button(tr("Ripristina layout Moodle", "Restore Moodle layout"), systemImage: "arrow.uturn.backward") {
+                    ComponentMenuButton.pill(title: tr("Modifica", "Edit"), items: {
+                        [ComponentMenu.Item(id: "change", title: tr("Cambia destinazione…", "Change destination…"), symbol: "pencil", action: { beginEditing(row, folder: localFolder) }),
+                         ComponentMenu.Item(id: "restore", title: tr("Ripristina layout Moodle", "Restore Moodle layout"), symbol: "arrow.uturn.backward", action: {
                             requestPreview(for: row, action: .remove, folder: nil)
-                        }
-                    }
-                    .menuStyle(.button)
+                        })]
+                    })
                     .fixedSize()
                     .disabled(actionsDisabled)
                 } else if editingModuleID != row.moduleID {
-                    Button(tr("Personalizza", "Customize")) { beginEditing(row, folder: "") }
+                    Button(tr("Personalizza", "Customize")) { beginEditing(row, folder: "") }.buttonStyle(BeepbarButtonStyle())
                         .disabled(actionsDisabled)
                 }
             }
             if editingModuleID == row.moduleID {
                 HStack(spacing: 8) {
                     TextField(tr("Cartella, ad esempio materiali/slide", "Folder, for example materials/slides"), text: $folder)
-                        .textFieldStyle(.roundedBorder)
+                        .componentFieldStyle()
                         .focused($fieldFocused)
                         .onSubmit { submitPreview(for: row) }
-                    Button(tr("Annulla", "Cancel")) { editingModuleID = nil; preview = nil }
+                    Button(tr("Annulla", "Cancel")) { editingModuleID = nil; preview = nil }.buttonStyle(BeepbarButtonStyle())
                         .disabled(isWorking)
                     Button(tr("Anteprima", "Preview")) { submitPreview(for: row) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(BeepbarButtonStyle(kind: .primary))
                         .disabled(isWorking || folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.leading, 40)
@@ -213,33 +186,22 @@ struct ModuleDestinationsSheet: View {
             .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button(tr("Scarta", "Discard")) { self.preview = nil }
+                Button(tr("Scarta", "Discard")) { self.preview = nil }.buttonStyle(BeepbarButtonStyle())
                     .disabled(isWorking)
                 Button(isWorking ? tr("Applicazione…", "Applying…") : tr("Conferma anteprima", "Confirm preview")) { showApplyConfirmation = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(BeepbarButtonStyle(kind: .primary))
                     .disabled(actionsDisabled)
             }
         }
         .padding(14)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: BeepbarStyle.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: BeepbarStyle.cardRadius, style: .continuous).strokeBorder(Color.accentColor.opacity(0.3), lineWidth: 0.5))
+        .background(BeepbarStyle.Tokens.fill.color, in: RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: ComponentMetrics.calm.radius, style: .continuous).strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
     // The name is stored as Moodle gave it, possibly empty, so the placeholder follows the language.
     private func previewName(_ preview: ModuleMovePreview) -> String {
         preview.lastKnownName.isEmpty ? tr("Modulo senza nome · ID \(preview.moduleID)", "Untitled module · ID \(preview.moduleID)") : preview.lastKnownName
-    }
-
-    private var footer: some View {
-        HStack {
-            if isWorking { ProgressView().controlSize(.small) }
-            Spacer()
-            Button(tr("Chiudi", "Close")) { dismiss() }
-                .keyboardShortcut(.cancelAction)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
     }
 
     private static func symbol(for moduleType: String) -> String {

@@ -54,7 +54,7 @@ public enum LocalPathPolicy {
                 needsSeparator = true
             }
         }
-        return limited(slug.isEmpty ? "_" : slug)
+        return limitedGeneratedComponent(slug.isEmpty ? "_" : slug)
     }
 
     private static func legacyCourseFolder(_ courseName: String) -> String {
@@ -89,8 +89,23 @@ public enum LocalPathPolicy {
         return currentDefault
     }
 
-    public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil) throws -> RelativePath {
-        let course = component(courseFolder)
+    /// `weekFolder`: the course is organized «Per settimana» and the file belongs to this week's
+    /// folder (sync rules §3.1). Its folder then depends on nothing Moodle can move: a single-file
+    /// resource goes directly in the week, the files of a Moodle folder in a subfolder with the
+    /// module's name. Module folders of «Organizza cartelle» are ignored (D13).
+    public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> RelativePath {
+        let course = try courseDirectoryComponent(courseFolder)
+        if let weekFolder {
+            let week = component(weekFolder)
+            let remotePath = try file.remoteFilePath.split(separator: "/", omittingEmptySubsequences: true).map { try validRemoteComponent(String($0)) }
+            if file.moduleType == "resource", file.isSingleFileResource {
+                let ext = URL(fileURLWithPath: file.filename).pathExtension
+                let module = component(file.moduleName)
+                return try RelativePath(([course, week] + remotePath + [ext.isEmpty ? module : "\(module).\(component(ext))"]).joined(separator: "/"))
+            }
+            let modulePrefix = file.moduleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [component(file.moduleName)]
+            return try RelativePath(([course, week] + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
+        }
         let module = component(file.moduleName)
         let remotePath = try file.remoteFilePath.split(separator: "/", omittingEmptySubsequences: true)
             .map { try validRemoteComponent(String($0)) }
@@ -112,9 +127,25 @@ public enum LocalPathPolicy {
         return try RelativePath((prefix + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
     }
 
+    /// A persisted course directory is an explicit selection on Windows.
+    static func courseDirectoryComponent(_ input: String) throws -> String {
+        #if os(Windows)
+        let path = try RelativePath(input)
+        guard path.components.count == 1, path.value.utf16.elementsEqual(input.utf16) else {
+            throw RelativePathError.invalid
+        }
+        return path.value
+        #else
+        return component(input)
+        #endif
+    }
+
     public static func moduleFolder(_ input: String) throws -> RelativePath {
         guard input.utf8.count <= 512 else { throw RelativePathError.invalid }
         let path = try RelativePath(input)
+        #if os(Windows)
+        guard path.value.utf16.elementsEqual(input.utf16) else { throw RelativePathError.invalid }
+        #endif
         guard path.components.allSatisfy({
             $0.utf8.count <= 255 && !ReservedNamespace.isReservedComponent($0)
         }) else { throw RelativePathError.invalid }
@@ -145,7 +176,7 @@ public enum LocalPathPolicy {
         let collapsed = String(replaced).trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "..", with: "-")
         let safe = collapsed.isEmpty || collapsed == "." || collapsed == ".." || ReservedNamespace.isReservedComponent(collapsed) ? "_" : collapsed
-        return limited(safe)
+        return limitedGeneratedComponent(safe)
     }
 
     private static func validRemoteComponent(_ input: String) throws -> String {
@@ -173,6 +204,21 @@ public enum LocalPathPolicy {
         let stem = filename.deletingPathExtension
         let renamed = ext.isEmpty ? "\(stem) (\(suffix))" : "\(stem) (\(suffix)).\(ext)"
         return try RelativePath(directory.isEmpty ? renamed : "\(directory)/\(renamed)")
+    }
+
+    /// Generated names are adapted before relative-path validation. Stored course and module
+    /// selections use their own validation before being used as destinations.
+    private static func limitedGeneratedComponent(_ value: String) -> String {
+        #if os(Windows)
+        var safe = value.replacingOccurrences(of: "\\", with: "_")
+        if safe.unicodeScalars.last?.value == 0x2E || safe.unicodeScalars.last?.value == 0x20 {
+            safe.append("_")
+        }
+        let bounded = limited(safe)
+        return RelativePath.isWindowsFilename(bounded[...]) ? bounded : limited("_" + safe)
+        #else
+        return limited(value)
+        #endif
     }
 
     private static func limited(_ value: String) -> String {

@@ -1,0 +1,77 @@
+{
+  "behavior": "1.1 Name taken, and a file with an open conflict",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "a.pdf",
+          "contents": "a"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "b.pdf",
+          "contents": "b"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "fileAction": {
+        "path": "Analisi/Lab 1/Esercizi/a.pdf",
+        "to": "B.pdf"
+      }
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Lab 1/Esercizi/a.pdf": "my a"
+        }
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "a.pdf",
+          "contents": "a v2"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "b.pdf",
+          "contents": "b"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "fileAction": {
+        "path": "Analisi/Lab 1/Esercizi/a.pdf",
+        "to": "c.pdf"
+      }
+    }
+  ]
+}

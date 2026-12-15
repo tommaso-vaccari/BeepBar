@@ -1,0 +1,34 @@
+{
+  "behavior": "1. You edited a file and it did not change on Moodle",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Dispense/notes.pdf": "my annotations"
+        }
+      }
+    },
+    {
+      "sync": true
+    }
+  ]
+}

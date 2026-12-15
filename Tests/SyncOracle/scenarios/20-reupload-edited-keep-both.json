@@ -1,0 +1,56 @@
+{
+  "behavior": "4.2 Uploaded again elsewhere, edited: keep both",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Dispense/notes.pdf": "my annotations"
+        }
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Archivio",
+          "module": 170,
+          "moduleName": "Vecchio",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "resolveRemoteChange": {
+        "path": "Analisi/Dispense/notes.pdf",
+        "action": "keepBoth"
+      }
+    },
+    {
+      "sync": true
+    }
+  ]
+}

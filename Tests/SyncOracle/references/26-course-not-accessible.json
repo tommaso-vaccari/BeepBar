@@ -1,0 +1,109 @@
+{
+  "behavior": "6. A course Moodle refuses does not block the others and changes nothing",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 2,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "mech v1",
+            "path": "Fisica/Dispense/mech.pdf",
+            "remoteID": "2:100:/:mech.pdf",
+            "revision": "hash(mech v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi",
+          "2": "Fisica"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes.pdf": "notes v1",
+          "Fisica/": "",
+          "Fisica/Dispense/": "",
+          "Fisica/Dispense/mech.pdf": "mech v1"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 1,
+        "failures": 1,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 1
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          },
+          {
+            "contents": "mech v2",
+            "path": "Fisica/Dispense/mech.pdf",
+            "remoteID": "2:100:/:mech.pdf",
+            "revision": "hash(mech v2)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi",
+          "2": "Fisica"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes.pdf": "notes v1",
+          "Fisica/": "",
+          "Fisica/Dispense/": "",
+          "Fisica/Dispense/mech.pdf": "mech v2"
+        }
+      },
+      "step": 3
+    }
+  ]
+}

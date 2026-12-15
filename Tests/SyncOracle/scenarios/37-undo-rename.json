@@ -1,0 +1,52 @@
+{
+  "behavior": "1.3 Undo of a rename, after a sync",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "fileAction": {
+        "path": "Analisi/Lab 1/Esercizi/notes.pdf",
+        "to": "Appunti.pdf"
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v2"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "undo": true
+    },
+    {
+      "sync": true
+    }
+  ]
+}

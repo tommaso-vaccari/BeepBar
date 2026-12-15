@@ -1,7 +1,10 @@
 import AppKit
+import Combine
+import SwiftUI
 @preconcurrency import AVFoundation
 import BeepbarCore
 import OSLog
+import os
 // No `import AVKit`, on purpose: see `AVKitLoader`.
 
 /// What Recordings needs from a native player: play a lecture stream in BeepBar, pause it, close
@@ -44,10 +47,40 @@ import OSLog
     /// ends without a new stream or the browser (issue #197): with no Recordings page open, the
     /// paused window is the only place that can explain it. Does nothing when no lecture is open.
     func showProblem(_ message: String)
+    /// Puts the course name back under the title, but only while the window still shows
+    /// `message` (a transient notice such as "Reopening the lecture…" that its owner ends without
+    /// a lecture to show): a later, truer message is never overwritten. Does nothing when no
+    /// lecture is open.
+    func clearProblem(_ message: String)
     /// Makes the player restore `policy` when it closes, for code that raised BeepBar to a
     /// regular app and finds a lecture open when it is done; see
     /// `RecordingPlayerController.adoptPolicyToRestore`.
     func adoptPolicyToRestore(_ policy: NSApplication.ActivationPolicy)
+    /// What the student chose in the window's enhanced-audio selector (`PlayerAudioAction`), with the
+    /// `recordingID` of the lecture on screen when they chose it. Delivered on the main actor.
+    var onAudioAction: ((String, PlayerAudioAction) -> Void)? { get set }
+    /// Called once when the window closes (`close()` or its close button), with the
+    /// `recordingID` it showed, whether or not its lecture was ever ready: unlike the `.closed`
+    /// checkpoint, which needs a position worth reporting. What lives only as long as the
+    /// window (the enhanced-audio filter) ends here.
+    var onClose: ((String) -> Void)? { get set }
+    /// Shows `state` in the audio selector while `recordingID` is the lecture on screen; nil hides
+    /// the section (no account to keep a copy under). Ignored for any other lecture, so a late
+    /// update of a replaced lecture never shows on the next one.
+    func showAudioEnhancement(_ state: AudioEnhancementState?, recordingID: String)
+    /// Where the lecture on screen is, in seconds (a seek in flight counts as landed), or nil
+    /// when nothing is open: where a switch between the stream and the enhanced copy resumes.
+    var playbackPosition: TimeInterval? { get }
+    /// Whether the lecture on screen is playing (or about to, once its resume lands) rather
+    /// than paused: a switch keeps it that way.
+    var isPlaying: Bool { get }
+}
+
+/// One choice in the player's enhanced-audio selector (`RecordingPlaying.onAudioAction`).
+enum PlayerAudioAction: Equatable, Sendable {
+    /// Play through the local filter of that kind, or (nil) Webex's own stream, from the same
+    /// position.
+    case use(AudioEnhancementKind?)
 }
 
 /// One report of where the student stopped in a lecture (`RecordingPlaying.onPositionCheckpoint`).
@@ -91,6 +124,143 @@ enum RecordingPlaybackFailure {
     case duringPlayback(Error?, position: TimeInterval)
 }
 
+/// Why a stream that was playing can no longer be trusted, as the player reports it through
+/// `RecordingPlaybackFailure.duringPlayback` (#241). Webex's stream addresses are short-lived: a
+/// lecture paused for a while, or left across a sleep, resumes into an address that no longer
+/// answers, and the old behaviour was an error banner for a lecture that a fresh address would
+/// play. The controller treats every case as recoverable (`RecordingStreamPolicy.classify`).
+enum RecordingStreamError: Error, Equatable {
+    /// The student started playback after a long pause or a wake from sleep
+    /// (`RecordingStreamPolicy.isStale`), so the player did not even try the old address.
+    case stale
+    /// The player sat in `waitingToPlayAtSpecifiedRate` for `RecordingStreamPolicy.stallThreshold`.
+    case stalled
+    /// The server answered the item's request with this HTTP status (from the item's error log,
+    /// where AVFoundation's own error only says "-11800" with the status buried underneath).
+    case http(Int)
+}
+
+/// The pure decisions about a stream that stopped or may have expired (#241), apart from the
+/// player and the controller so tests read them as a table. Every number here has a reason and
+/// is a named constant, not a literal at the point of use.
+enum RecordingStreamPolicy {
+    /// A lecture paused this long is assumed to hold an expired address. Webex's HLS addresses
+    /// are short-lived (minutes to tens of minutes, not documented), so a long pause is the
+    /// common way to meet one; a shorter pause keeps playing the same address.
+    nonisolated static let staleAfterPause: TimeInterval = 10 * 60
+    /// How long the player may sit waiting for data, once playing had started, before the stream
+    /// is treated as gone. A dead address often stalls rather than failing (AVFoundation retries
+    /// quietly); 15 s is longer than a normal rebuffer on a slow connection and short enough that
+    /// the student is not left staring at a frozen picture.
+    nonisolated static let stallThreshold: TimeInterval = 15
+    /// How many fresh streams one failure episode may ask for before the banner and the browser.
+    /// The first is immediate (as before #241); the others wait (`delays`).
+    nonisolated static let maximumAttempts = 4
+    /// Seconds to wait before attempt n (index n-1). The first attempt is immediate, so a plain
+    /// mid-lecture expiry is not slowed down; the later ones, 1 + 3 + 8 s in all, cover a network
+    /// that is still coming back after a wake and give a slow Webex or Polimi time to answer.
+    nonisolated static let delays: [TimeInterval] = [0, 1, 3, 8]
+    /// The longest one failure episode (first failure to the last attempt) may last, measured
+    /// from its first failure. It bounds the chain even when plays between failures are short.
+    nonisolated static let episodeTimeout: TimeInterval = 90
+    /// Seconds of lecture played after a recovery for the episode to count as over: its attempts
+    /// are forgotten, so the next sleep in the same session gets a full budget again. Measured
+    /// in media time, not by a clock. Known limitation: it is the difference of two positions, so
+    /// a seek forward of 30 s or more also counts as played time.
+    nonisolated static let stablePlayback: TimeInterval = 30
+    /// HTTP statuses a fresh stream fixes or that pass: an expired or refused address (401, 403,
+    /// 404, 410: the same four `LiveAudioFailure.streamRefused` treats as an expired address) and
+    /// a gateway or server hiccup (any 5xx, consistent with `LiveAudioFailure.network`).
+    nonisolated static func isRecoverableStatus(_ status: Int) -> Bool {
+        [401, 403, 404, 410].contains(status) || (500...599).contains(status)
+    }
+    /// URLSession errors that mean "the network is not there right now".
+    nonisolated static let transientURLErrors: Set<Int> = [
+        NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost,
+        NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed,
+    ]
+    /// The only causes known not to be fixed by asking for another stream: the address itself is
+    /// not a URL this player can open (the resolver builds it the same way each time). Kept
+    /// minimal on purpose: everything else not recognised is `unclassified`, which still gets
+    /// the one fresh stream the app always gave.
+    nonisolated static let permanentURLErrors: Set<Int> = [NSURLErrorBadURL, NSURLErrorUnsupportedURL]
+
+    /// How much a failure's cause says about whether a fresh stream helps (#241).
+    enum Cause: Equatable {
+        /// Known to be fixed, or passed, by a fresh stream: the full budget (`maximumAttempts`).
+        case recoverable
+        /// Not recognised (no error, an unknown domain or code, an HTTP status in neither list, a
+        /// missing status; real Webex expiry can arrive like this, wrapped by AVFoundation): exactly
+        /// one fresh stream, then the browser.
+        case unclassified
+        /// Positively not fixable by a fresh stream: the browser at once.
+        case permanent
+
+        /// How many attempts one episode may spend on a failure of this class.
+        var attemptLimit: Int {
+            switch self {
+            case .recoverable: return RecordingStreamPolicy.maximumAttempts
+            case .unclassified: return 1
+            case .permanent: return 0
+            }
+        }
+    }
+
+    /// Whether playback started now would use an address that has probably expired: the lecture
+    /// has been paused for `staleAfterPause` or more, or the Mac woke up after it was paused.
+    /// `pausedSince` is nil while playing (never stale). Timestamps only: nothing runs while
+    /// the lecture is paused.
+    nonisolated static func isStale(pausedSince: Date?, lastWake: Date?, now: Date) -> Bool {
+        guard let pausedSince else { return false }
+        if now.timeIntervalSince(pausedSince) >= staleAfterPause { return true }
+        if let lastWake, lastWake >= pausedSince { return true }
+        return false
+    }
+
+    /// Classifies `error` (see `Cause`). AVFoundation wraps the real cause (an `NSURLError`) under
+    /// `NSUnderlyingErrorKey`, so the chain is followed; the first level that says something
+    /// decides, and a chain that says nothing is `unclassified`.
+    nonisolated static func classify(_ error: Error?) -> Cause {
+        var current = error
+        var depth = 0
+        while let error = current, depth < 5 {
+            if let stream = error as? RecordingStreamError {
+                switch stream {
+                case .stale, .stalled: return .recoverable
+                case .http(let status): return isRecoverableStatus(status) ? .recoverable : .unclassified
+                }
+            }
+            let ns = error as NSError
+            if ns.domain == NSURLErrorDomain {
+                if transientURLErrors.contains(ns.code) { return .recoverable }
+                if permanentURLErrors.contains(ns.code) { return .permanent }
+            }
+            current = ns.userInfo[NSUnderlyingErrorKey] as? Error
+            depth += 1
+        }
+        return .unclassified
+    }
+
+    /// The wait before attempt `attempt` (1-based), nil once the budget is spent.
+    nonisolated static func delay(beforeAttempt attempt: Int) -> TimeInterval? {
+        guard attempt >= 1, attempt <= maximumAttempts, attempt <= delays.count else { return nil }
+        return delays[attempt - 1]
+    }
+
+    /// Whether another attempt may start: some budget is left and the episode is not too old.
+    nonisolated static func mayRetry(attemptsUsed: Int, episodeAge: TimeInterval) -> Bool {
+        attemptsUsed < maximumAttempts && episodeAge < episodeTimeout
+    }
+
+    /// The failure to report for an item that failed: the HTTP status from its error log when it
+    /// has one, else AVFoundation's own error. Known limitation: the status is the last event of the
+    /// item's error log, which may belong to an earlier request than the one that failed it.
+    nonisolated static func cause(error: Error?, httpStatus: Int?) -> Error? {
+        if let httpStatus, httpStatus >= 400 { return RecordingStreamError.http(httpStatus) }
+        return error
+    }
+}
+
 /// Errors the player raises itself, as opposed to those AVFoundation reports for the stream.
 enum RecordingPlayerError: Error {
     /// AVKit or its `AVPlayerView` could not be loaded at runtime.
@@ -103,8 +273,24 @@ enum RecordingPlayerError: Error {
     var current: @MainActor () -> NSApplication.ActivationPolicy
     var set: @MainActor (NSApplication.ActivationPolicy) -> Void
 
+    /// The player's control: a demotion is refused while the main window or Settings is open
+    /// (`AppWindowActivation`, #337), so closing a lecture never takes the menu bar and the Dock
+    /// icon from under them; the last of those windows to close demotes instead.
     static var application: ActivationPolicyControl {
+        guarded(.raw, allowsDemotion: { AppWindowActivation.shared.allowsDemotion })
+    }
+
+    /// The application's policy, unfiltered. Only `AppWindowActivation` uses it directly.
+    static var raw: ActivationPolicyControl {
         ActivationPolicyControl(current: { NSApp.activationPolicy() }, set: { NSApp.setActivationPolicy($0) })
+    }
+
+    /// `base`, except that leaving `.regular` is skipped while `allowsDemotion` says no.
+    static func guarded(_ base: ActivationPolicyControl, allowsDemotion: @escaping @MainActor () -> Bool) -> ActivationPolicyControl {
+        ActivationPolicyControl(current: base.current, set: { policy in
+            if policy != .regular, base.current() == .regular, !allowsDemotion() { return }
+            base.set(policy)
+        })
     }
 }
 
@@ -184,9 +370,89 @@ enum RecordingPlayerError: Error {
     private(set) var window: NSWindow?
     /// The `AVPlayerView`, typed as `NSView` because AVKit is loaded at runtime.
     private(set) var playerView: NSView?
+    /// Shell playback keeps the same engine and AVKit surface, with no second player/window
+    /// presentation. The native window is retained only for explicit PiP/native controls and fullscreen.
+    var prefersInlinePlayback = false
+    weak var inlineHost: LectureInlineHost?
+    var toggleInlineFullscreen: (@MainActor () -> Void)?
+    /// Which surface shows the video, and what a host transition may do to the player (#13).
+    /// Hosts attach and detach the view; only `PlayerSession`'s `.stopPlayback` ends playback.
+    private(set) var session = PlayerSession()
+
+    /// Feeds one host event to the session and executes what it asks, except the veto, which the
+    /// caller (`windowShouldClose`) answers itself. Returns the effects so callers can inspect them.
+    @discardableResult
+    func sessionEvent(_ event: PlayerSession.Event) -> [PlayerSession.Effect] {
+        session.prefersInline = prefersInlinePlayback
+        let effects = session.apply(event)
+        Self.log.notice("player session \(String(describing: event), privacy: .public) -> host \(String(describing: self.session.host), privacy: .public), effects \(effects.count)")
+        for effect in effects {
+            switch effect {
+            case .attachInline: attachInlineVideo()
+            case .exitFullscreen:
+                if let window, window.styleMask.contains(.fullScreen) { toggleFullScreen(window) }
+                // Not in a Space (the harness's windowed simulation, or the Space already left): no
+                // `windowDidExitFullScreen` is coming, so finish the transition now or the video
+                // would stay on the native window forever (#13).
+                else { showNativeFullscreenControls(); sessionEvent(.fullscreenExited) }
+            case .vetoClose, .stopPlayback: break
+            }
+        }
+        return effects
+    }
+
+    func attachInlineVideo() {
+        guard prefersInlinePlayback, session.host == .inline else { return }
+        window?.orderOut(nil)
+        guard let host = inlineHost, let view = playerView else { return }
+        if view.superview !== host {
+            // Whatever way the video comes home (exit, close, PiP restore), the fullscreen chrome
+            // stays behind: it is a subview of this very view and would otherwise be drawn, scaled,
+            // inside the page's box (#13).
+            showNativeFullscreenControls()
+            window?.contentView = nil
+            view.removeFromSuperview()
+            // Pinned with constraints, not a frame: the host is still 0 x 0 on the first SwiftUI
+            // pass, and a zero frame plus autoresizing never recovers (AVKit's content view stayed
+            // 0 x 0 and the video was invisible under the controls). Removing the view from the
+            // host drops these constraints; `presentNativeVideo` restores the frame-based layout.
+            view.translatesAutoresizingMaskIntoConstraints = false
+            host.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: host.leadingAnchor), view.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                view.topAnchor.constraint(equalTo: host.topAnchor), view.bottomAnchor.constraint(equalTo: host.bottomAnchor)])
+        }
+        if view.responds(to: NSSelectorFromString("setControlsStyle:")) { view.setValue(0, forKey: "controlsStyle") }
+        // Inline, controlsStyle is already none; what AVKit can still draw is the keyboard focus ring
+        // of the player view under our bar (#383). Public NSView API; `presentNativeVideo` restores it.
+        view.focusRingType = .none
+        host.connect(to: self)
+        // A view coming back from a fullscreen window keeps its old, scaled layer geometry until
+        // it is laid out in its new parent; without this the surface stayed black (#13).
+        view.needsLayout = true
+        zoomGeometryChanged()
+    }
+
+    /// The mockup's fullscreen uses the existing board overlay on this very same video view.
+    /// Native controls remain an explicit escape hatch for AVKit's public PiP button.
+    func presentNativeVideo(keepingNativeControls: Bool = true) {
+        sessionEvent(keepingNativeControls ? .showNativeControls : .enterFullscreen)
+        guard let view = playerView, let window else { return }
+        view.removeFromSuperview()
+        view.focusRingType = .default
+        view.translatesAutoresizingMaskIntoConstraints = true
+        view.frame = NSRect(origin: .zero, size: window.contentLayoutRect.size)
+        view.autoresizingMask = [.width, .height]
+        window.contentView = view
+        AVKitLoader.configureControls(of: view)
+        present(window)
+    }
+    /// Presentation-only fullscreen chrome, over the same AVKit surface while hosted fullscreen.
+    var makeLectureFullscreenOverlay: (@MainActor () -> NSView)?
+    weak var lectureFullscreenOverlay: NSView?
+    /// Saved only while Lecture chrome hides AVKit's bar; nil means the system owns controls.
+    var lectureNativeControlsStyle: Int?
     private(set) var player: AVPlayer?
-    /// The speed menu in the title bar; internal so tests can drive it.
-    private(set) var speedPopUp: NSPopUpButton?
     /// Whether the current item reached `.readyToPlay`: decides which failure phase is reported.
     private(set) var isCurrentItemReady = false
     /// Whether the start of playback is settled: the item is ready and the `startAt` seek, if
@@ -237,6 +503,23 @@ enum RecordingPlayerError: Error {
     private var rateSupportObservations: [NSKeyValueObservation] = []
     private var defaultRateObservation: NSKeyValueObservation?
     private var failedToEndObserver: NSObjectProtocol?
+    /// `NSWorkspace.didWakeNotification` is posted on the workspace's own center, not the default
+    /// one, hence a second injected center.
+    private let workspaceNotificationCenter: NotificationCenter
+    private let now: () -> Date
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
+    /// The wake observer: exists only while a lecture is open (added by `play`, removed by
+    /// `stopPlayback`), so a closed player has no observer at all. Its block is `@Sendable` and
+    /// only hops to the main actor, like every callback of the player (#241, #30).
+    private var wakeObserver: NSObjectProtocol?
+    /// When the lecture last paused, nil while it plays: `RecordingStreamPolicy.isStale` needs
+    /// only this and `lastWake`, so a paused lecture costs no timer (#241).
+    private var pausedSince: Date?
+    /// When the Mac last woke up while a lecture was open.
+    private var lastWake: Date?
+    /// The one wait for a stalled stream, alive only while the player waits for data
+    /// (`updateStallWatch`); cancelled on resume, pause, replacement and close.
+    private var stallTask: Task<Void, Never>?
     /// The one periodic time observer (`onProgress`), with the player it was added to:
     /// AVFoundation requires removing a token from that same player. Non-nil only while the
     /// player is not paused. Invariant: every path that pauses, replaces, fails or closes ends in
@@ -270,8 +553,11 @@ enum RecordingPlayerError: Error {
     private(set) var zoom = PlayerZoomState.fit
     /// The view showing the video, cached for the pan (`PlayerVideoViews.videoHost`).
     private weak var videoHost: NSView?
-    /// The menu items' targets: an item holds its target weakly.
-    private var menuActions: [PlayerMenuAction] = []
+    /// The audio selector's state for the lecture on screen (`showAudioEnhancement`); nil hides it.
+    @Published private(set) var audioState: AudioEnhancementState?
+    var onAudioAction: ((String, PlayerAudioAction) -> Void)?
+    /// See `RecordingPlaying.onClose`.
+    var onClose: ((String) -> Void)?
     /// The policy BeepBar had before the player promoted it to `.regular`; nil when the player
     /// did not change it.
     private var policyToRestore: NSApplication.ActivationPolicy?
@@ -299,6 +585,11 @@ enum RecordingPlayerError: Error {
     private(set) var artworkFetches = 0
     /// The record last published, so an identical one is not published again.
     private var lastNowPlaying: NowPlayingState?
+
+    /// Windows whose `windowWillClose` arrived and whose close has not finished on the main actor
+    /// (`finishClosing`). A lock around plain identifiers rather than main-actor state, so the
+    /// nonisolated AppKit callback can write it without any isolation check (#241).
+    private nonisolated let closingWindows = OSAllocatedUnfairLock(initialState: Set<ObjectIdentifier>())
 
     private let present: @MainActor (NSWindow) -> Void
     private let makePlayerView: @MainActor () -> NSView?
@@ -364,6 +655,9 @@ enum RecordingPlayerError: Error {
          frameAutosaveName: String? = RecordingPlayerController.defaultFrameAutosaveName,
          defaults: UserDefaults = .standard,
          notificationCenter: NotificationCenter = .default,
+         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         now: @escaping () -> Date = Date.init,
+         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
          toggleFullScreen: @escaping @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) },
          progressInterval: TimeInterval = RecordingPlayerController.progressInterval,
          nowPlaying: NowPlayingPublishing = SystemNowPlaying(),
@@ -378,6 +672,9 @@ enum RecordingPlayerError: Error {
         self.frameAutosaveName = frameAutosaveName
         self.defaults = defaults
         self.notificationCenter = notificationCenter
+        self.workspaceNotificationCenter = workspaceNotificationCenter
+        self.now = now
+        self.sleep = sleep
         self.toggleFullScreen = toggleFullScreen
         super.init()
     }
@@ -389,6 +686,9 @@ enum RecordingPlayerError: Error {
     /// as is, and a concrete type keeps the protocol usable as an existential with fakes.
     func play(_ url: URL, title: String, cookies: [HTTPCookie], startAt: TimeInterval?, recordingID: String, metadata: RecordingPlaybackMetadata?) {
         Self.log.notice("Playing a recording from \(url.host ?? "-", privacy: .public)")
+        // A window the student just closed whose hop has not landed: finish that close first, so
+        // this lecture gets a new window instead of playing into a closed one.
+        completePendingClose()
         // A newer lecture closes the one on screen: report where the student left it, with its
         // own id, while the old item is still in place.
         checkpointIfMeaningful(.replaced)
@@ -396,9 +696,19 @@ enum RecordingPlayerError: Error {
         generation += 1
         // A different lecture starts at fit; the same one (a recovery, Play again) keeps the
         // student's zoom, like its position.
-        if recordingID != self.recordingID { applyZoom(.fit) }
+        // The audio selector belongs to one lecture: the caller sets it again right after `play`.
+        let recordingChanged = recordingID != self.recordingID
+        sessionEvent(.opened(newLesson: recordingChanged))
+        if recordingChanged {
+            applyZoom(.fit)
+            audioState = nil
+        }
         self.recordingID = recordingID
         failureReported = false
+        // A new item is a fresh address: nothing about the old one's pause or sleep applies.
+        pausedSince = nil
+        lastWake = nil
+        installWakeObserver()
         isCurrentItemReady = false
         isStartSettled = false
         rateSupport = .unknown
@@ -424,10 +734,9 @@ enum RecordingPlayerError: Error {
         if isResuming { player.pause() }
         let shown = RecordingNowPlayingPolicy.resolved(metadata, fallbackTitle: title)
         nowPlayingMetadata = shown
-        // The title bar names the lecture and, under it, the course. The app itself stays
-        // "BeepBar" in the Dock and the app switcher: that is the app's name, not the lecture's.
-        window?.title = metadata == nil ? title : shown.title
-        window?.subtitle = shown.courseName
+        // The Dock menu lists `NSWindow.title`, so it stays "BeepBar"; the lecture's name is the
+        // window's `pageTitle`, with the course under it as the subtitle.
+        window?.setPageTitle(metadata == nil ? title : shown.title)
         // Never awaited: the picture is fetched while the stream loads and shows when it lands.
         updateArtwork(shown.artworkURL)
         preferredSpeed = RecordingPlayerPolicy.storedSpeed(defaults.object(forKey: RecordingPlayerPolicy.speedDefaultsKey))
@@ -446,7 +755,8 @@ enum RecordingPlayerError: Error {
         // results.
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let status = item.status
-            let error = item.error
+            // The HTTP status, read here with the error: AVFoundation's error hides it.
+            let error = RecordingStreamPolicy.cause(error: item.error, httpStatus: item.errorLog()?.events.last?.errorStatusCode)
             Task { @MainActor [weak self] in
                 switch status {
                 case .readyToPlay: self?.itemBecameReady(generation: observedGeneration)
@@ -478,13 +788,13 @@ enum RecordingPlayerError: Error {
         // A stream that dies after it started (network lost, token expired) does not always move
         // the item to `.failed`; AVFoundation reports it with this notification instead.
         failedToEndObserver = notificationCenter.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: nil) { [weak self] notification in
-            let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            let error = RecordingStreamPolicy.cause(error: notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error,
+                                                    httpStatus: (notification.object as? AVPlayerItem)?.errorLog()?.events.last?.errorStatusCode)
             Task { @MainActor [weak self] in
                 self?.fail(generation: observedGeneration, error: error)
             }
         }
         player.replaceCurrentItem(with: item)
-        rebuildSpeedMenu()
         applySpeed()
         // With a resume position, playback starts only once the seek has landed
         // (`itemBecameReady`): starting now would play the first seconds of the lecture and then
@@ -496,7 +806,22 @@ enum RecordingPlayerError: Error {
         updateProgressObserver(generation: observedGeneration)
         // Title and course now, before the stream has loaded a byte.
         publishNowPlaying()
-        if let window { present(window) }
+        if prefersInlinePlayback {
+            attachInlineVideo()
+        } else if let window, let playerView {
+            if recordingChanged || !(window.contentView is NSHostingView<LecturePlayerWindowContent>) {
+                playerView.removeFromSuperview()
+                AVKitLoader.configureControls(of: playerView, style: 0)
+                window.contentView = NSHostingView(rootView: LecturePlayerWindowContent(controller: self, video: playerView, recordingID: recordingID))
+                window.layoutIfNeeded()
+            }
+            present(window)
+        }
+        window?.subtitle = shown.courseName
+    }
+
+    func returnToInlineVideo() {
+        sessionEvent(.showInline)
     }
 
     func pause() {
@@ -511,25 +836,59 @@ enum RecordingPlayerError: Error {
     }
 
     func close() {
+        completePendingClose()
         checkpointIfMeaningful(.closed)
         let window = self.window
+        inlineHost?.disconnect()
         stopPlayback()
         guard let window else { return }
+        playerView?.removeFromSuperview()
+        // Before `window.close()`: `windowWillClose` then no longer sees its window (nil
+        // below), so this is the one report.
+        onClose?(recordingID)
         Self.release(window)
         if self.window === window {
             self.window = nil
             playerView = nil
-            speedPopUp = nil
         }
         window.close()
     }
 
     func bringToFront() {
         guard isOpen, let window else { return }
+        if prefersInlinePlayback, let hostWindow = inlineHost?.window, playerView?.superview === inlineHost {
+            Self.bringToFront(hostWindow)
+            return
+        }
         // `NSApp.activate()` never restores a minimized window (probed in #193); the window
         // itself must leave the Dock before it is ordered front.
         if window.isMiniaturized { window.deminiaturize(nil) }
         present(window)
+    }
+
+    func showAudioEnhancement(_ state: AudioEnhancementState?, recordingID: String) {
+        guard isOpen, recordingID == self.recordingID else { return }
+        audioState = state
+    }
+
+    var playbackPosition: TimeInterval? {
+        guard let player else { return nil }
+        // During a resume the player still sits at 0: the position it is going to is the one.
+        if isResuming, let pendingStartAt { return pendingStartAt }
+        return reportedPosition(of: player)
+    }
+
+    var isPlaying: Bool {
+        guard let player else { return false }
+        if isResuming { return playWhenSettled }
+        return player.timeControlStatus != .paused
+    }
+
+    /// The native subtitle's transient recovery/failure notice is also visible inline.
+    var inlineProblemMessage: String? {
+        guard let subtitle = window?.subtitle, !subtitle.isEmpty,
+              subtitle != nowPlayingMetadata?.courseName else { return nil }
+        return subtitle
     }
 
     func showProblem(_ message: String) {
@@ -540,30 +899,87 @@ enum RecordingPlayerError: Error {
         window.subtitle = message
     }
 
-    func windowWillClose(_ notification: Notification) {
-        guard let closing = notification.object as? NSWindow, closing === window else { return }
-        // The student closed the window: report where they stopped before anything is released.
+    func clearProblem(_ message: String) {
+        guard isOpen, let window, window.subtitle == message else { return }
+        window.subtitle = nowPlayingMetadata?.courseName ?? ""
+    }
+
+    /// The window is about to close (its close button, or `close()`). `nonisolated` on purpose,
+    /// like every AppKit callback of the player (#241, #30): this class is `@MainActor`, and an
+    /// isolated witness of an Objective-C delegate method gets a thunk that verifies the main
+    /// executor before the body runs, which is the check that crashed with SIGBUS on the first
+    /// callback after the Mac woke from sleep (`StatusItemController`). So nothing isolated is
+    /// read here: the window is only noted in `closingWindows` (a lock, not main-actor state) and
+    /// the work hops to the main actor (`finishClosing`), where it checkpoints before releasing.
+    ///
+    /// The hop is one main-actor turn, so a Play or a `close()` queued in front of it could meet
+    /// a window that already closed: both call `completePendingClose()` first, which runs the
+    /// same `finishClosing` now. The window is retained by the hop, so its identity cannot be
+    /// reused by a new window before it runs.
+    /// In the shell, the native window only hosts the video for PiP/native controls/fullscreen.
+    /// Closing it (the red button, or AVKit's PiP restore) hands the video back to the lecture
+    /// page instead of closing the lecture: `windowWillClose` would stop playback and release the
+    /// player, leaving a black surface and the "Playback is stopped" banner.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window else { return true }
+        // The session decides: with a lecture page to return to, the close is refused and the
+        // video goes home (leaving fullscreen first); otherwise the window is the only surface.
+        return !sessionEvent(.windowCloseRequested).contains(.vetoClose)
+    }
+
+    /// Entering fullscreen from the native window's own button also moves the session.
+    nonisolated func windowWillEnterFullScreen(_ notification: Notification) {
+        guard let entering = notification.object as? NSWindow else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.window === entering else { return }
+            self.sessionEvent(.enterFullscreen)
+        }
+    }
+
+    nonisolated func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow else { return }
+        let id = ObjectIdentifier(closing)
+        closingWindows.withLock { _ = $0.insert(id) }
+        Task { @MainActor [weak self] in
+            if let self { self.finishClosing(closing) } else { Self.release(closing) }
+        }
+    }
+
+    /// Finishes a close that `windowWillClose` announced, once, on the main actor: reports where
+    /// the student stopped before anything is released, stops playback (no sound may outlive the
+    /// window) and lets go of the window. Idempotent: the hop and `completePendingClose()` may
+    /// both arrive, and `close()` (which closes the window itself, after releasing it) never
+    /// leaves a pending entry for a window the player still owns.
+    private func finishClosing(_ closing: NSWindow) {
+        let announced = closingWindows.withLock { $0.remove(ObjectIdentifier(closing)) != nil }
+        // Not the current window: `close()` already released it, or a Play replaced it.
+        guard announced, closing === window else { return }
+        // A window that closes without being asked to (AppKit closed it anyway) is a host going
+        // away, not the lesson ending: with a page to return to, the video goes home and the
+        // player keeps playing (#13).
+        guard sessionEvent(.windowClosed).contains(.stopPlayback) else { return }
         checkpointIfMeaningful(.closed)
-        // Playback stops now: no sound may outlive the window.
         stopPlayback()
+        onClose?(recordingID)
         // Synchronously, so a Play in the meantime can give the name to its new window: AppKit
         // refuses a name another live window still holds. The frame was saved on the last move
         // or resize, so nothing is lost.
         closing.setFrameAutosaveName("")
+        window = nil
+        playerView = nil
         // The view and the window are released on the next main-actor turn, as
         // `ConfigurationWindowController.windowWillClose` does: AppKit (and `AVPlayerView`, which
         // watches its window to leave full screen or picture in picture) is still closing this
-        // window when the notification arrives, and pulling its content view out from under it
+        // window around the notification, and pulling its content view out from under it
         // mid-close is not something AppKit promises to survive. A Play in between builds a new
         // window, so only this one is released.
-        Task { @MainActor [weak self] in
-            Self.release(closing)
-            if let self, self.window === closing {
-                self.window = nil
-                self.playerView = nil
-                self.speedPopUp = nil
-            }
-        }
+        Task { @MainActor in Self.release(closing) }
+    }
+
+    /// Runs the close of the current window if its `windowWillClose` hop has not landed yet.
+    private func completePendingClose() {
+        guard let window, closingWindows.withLock({ $0.contains(ObjectIdentifier(window)) }) else { return }
+        finishClosing(window)
     }
 
     /// Activates the app and orders the window front. A menu-bar app has to activate itself first,
@@ -683,7 +1099,8 @@ enum RecordingPlayerError: Error {
                 // play that would double up.
                 if player.rate != 0 { pause() } else { playWhenSettled.toggle() }
             } else if player.rate == 0 {
-                player.play()
+                // Checked before starting: no sound from an expired address.
+                if isStreamStale { failStale() } else { player.play() }
             } else {
                 player.pause()
             }
@@ -697,7 +1114,12 @@ enum RecordingPlayerError: Error {
                 selectSpeed(speed)
             }
         case .toggleFullScreen:
-            if let window { toggleFullScreen(window) }
+            if prefersInlinePlayback, session.host == .inline, let toggleInlineFullscreen {
+                toggleInlineFullscreen()
+            } else if let window {
+                if prefersInlinePlayback, !window.styleMask.contains(.fullScreen) { presentNativeVideo(keepingNativeControls: false) }
+                toggleFullScreen(window)
+            }
         case .toggleMute:
             player.isMuted.toggle()
         case .jump(let fraction):
@@ -730,7 +1152,11 @@ enum RecordingPlayerError: Error {
     /// The window was resized (also into or out of full screen). Through a hop, like every other
     /// AppKit callback here: nothing is read from the notification. At fit there is nothing to
     /// redo, so a resize costs nothing unless the video is zoomed.
-    func windowDidResize(_ notification: Notification) {
+    ///
+    /// `nonisolated` (#241, #30): macOS sends this to the open player window when the displays
+    /// are reconfigured on wake, and an isolated witness's thunk would run the main-executor check
+    /// first (see `windowWillClose`).
+    nonisolated func windowDidResize(_ notification: Notification) {
         Task { @MainActor [weak self] in self?.zoomGeometryChanged() }
     }
 
@@ -762,6 +1188,7 @@ enum RecordingPlayerError: Error {
         let previous = zoom
         zoom = state
         (window as? RecordingPlayerWindow)?.isVideoZoomed = state.isZoomed
+        inlineHost?.isVideoZoomed = state.isZoomed
         guard let playerView else { return }
         if state.scale != previous.scale {
             let viewport = playerView.bounds.size
@@ -837,7 +1264,23 @@ enum RecordingPlayerError: Error {
         // current state counts.
         if player.timeControlStatus == .paused {
             if !checkpointedSincePlaying { checkpointIfMeaningful(.paused) }
+            // The first pause of a stretch only: a second report of the same pause must not
+            // make a long pause look short.
+            if pausedSince == nil, isCurrentItemReady { pausedSince = now() }
         } else {
+            // Playback starting after a long pause or a sleep, whichever control started it
+            // (the view's own play button reaches only this observation): the address has
+            // probably expired. Pause at once and report it as a failure, so the usual
+            // recovery fetches a fresh stream and continues here. A moment of the old item may
+            // have played before this hop ran; that is the price of not owning that button.
+            if isStreamStale {
+                // `AVPlayer` keeps announcing the start for a moment after `pause()`: those echoes
+                // arrive with the rate already 0 and are not the student starting again (each
+                // would report the stale stream once more, `failStale` clearing `failureReported`).
+                if player.rate != 0 { failStale() }
+                return
+            }
+            pausedSince = nil
             checkpointedSincePlaying = false
             // Moving again after a reported mid-lecture failure: `fail` paused the player and
             // cancelled any pending start, so only the student can have restarted it. A new
@@ -851,7 +1294,71 @@ enum RecordingPlayerError: Error {
             }
         }
         updateProgressObserver(generation: observed)
+        updateStallWatch(generation: observed)
         publishNowPlaying()
+    }
+
+    /// Whether starting playback now would use an expired address (`RecordingStreamPolicy.isStale`),
+    /// for a lecture that is ready and past its start.
+    private var isStreamStale: Bool {
+        isCurrentItemReady && isStartSettled && !isResuming
+            && RecordingStreamPolicy.isStale(pausedSince: pausedSince, lastWake: lastWake, now: now())
+    }
+
+    /// Stops what the student just started and reports the stale address through the usual
+    /// failure path (`RecordingStreamError.stale`), so the controller recovers it. The position
+    /// is where the lecture was paused: the stale item has not moved.
+    private func failStale() {
+        player?.pause()
+        // A start the student made is a new chance to report: after an earlier reported failure
+        // whose recovery left the window open and paused, `fail` would swallow this report
+        // (`failureReported`) and the lecture would stay stuck with the old reason (#197 reset,
+        // which the stale paths run before reaching). The subtitle shows the old reason no more.
+        if failureReported, isCurrentItemReady {
+            failureReported = false
+            window?.subtitle = nowPlayingMetadata?.courseName ?? ""
+        }
+        fail(generation: generation, error: RecordingStreamError.stale)
+    }
+
+    /// Arms the one wait for a stalled stream while the player waits for data, and only then:
+    /// the item is ready and past its start (a slow first load is the before-ready path, a slow
+    /// seek is not a dead stream) and nothing is seeking. Idempotent; cancels the wait as soon
+    /// as the player moves, pauses or any of those stops holding. After the threshold the
+    /// stream is reported as failed (`RecordingStreamError.stalled`).
+    private func updateStallWatch(generation observed: Int) {
+        let waiting = observed == generation && isCurrentItemReady && isStartSettled && !isResuming
+            && pendingSeekTarget == nil && player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        guard waiting else {
+            stallTask?.cancel()
+            stallTask = nil
+            return
+        }
+        guard stallTask == nil else { return }
+        let sleep = self.sleep
+        stallTask = Task { @MainActor [weak self] in
+            do { try await sleep(RecordingStreamPolicy.stallThreshold) } catch { return }
+            // The arming conditions are checked again: a seek that began during the wait (the
+            // student scrubbing) makes the waiting a slow seek, not a dead stream.
+            guard let self, !Task.isCancelled, observed == self.generation, self.stallTask != nil,
+                  self.isCurrentItemReady, self.isStartSettled, !self.isResuming, self.pendingSeekTarget == nil,
+                  self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+            self.stallTask = nil
+            self.fail(generation: observed, error: RecordingStreamError.stalled)
+        }
+    }
+
+    private func installWakeObserver() {
+        guard wakeObserver == nil else { return }
+        // `@Sendable` and only a hop (#241, #30): the block runs on the poster's queue.
+        wakeObserver = workspaceNotificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { @Sendable [weak self] _ in
+            Task { @MainActor [weak self] in self?.systemDidWake() }
+        }
+    }
+
+    /// The Mac woke from sleep. Internal so tests can deliver it.
+    func systemDidWake() {
+        lastWake = now()
     }
 
     /// Keeps the one periodic time observer in step with the player: present while it is not
@@ -936,6 +1443,7 @@ enum RecordingPlayerError: Error {
                 guard let self, observed == self.generation else { return }
                 if self.pendingSeekTarget == seconds { self.pendingSeekTarget = nil }
                 if settlesStart { self.settleStart() }
+                self.updateStallWatch(generation: observed)
                 self.publishNowPlaying()
             }
         }
@@ -968,6 +1476,7 @@ enum RecordingPlayerError: Error {
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.contentView = view
+        window.playbackView = view
         window.delegate = self
         window.shortcutHandler = { [weak self, weak window] shortcut in
             guard let self, let window, self.window === window else { return }
@@ -977,7 +1486,6 @@ enum RecordingPlayerError: Error {
             guard let self, let window, self.window === window else { return }
             self.handleZoomInput(input)
         }
-        window.addTitlebarAccessoryViewController(makeSpeedAccessory())
         if let frameAutosaveName {
             if !window.setFrameUsingName(frameAutosaveName) { window.center() }
             window.setFrameAutosaveName(frameAutosaveName)
@@ -1002,6 +1510,11 @@ enum RecordingPlayerError: Error {
     /// AVKit keeps publishing, and handling the media keys, as before.
     private func takeOverNowPlaying(of view: NSView, window: NSWindow) {
         let setter = NSSelectorFromString("setUpdatesNowPlayingInfoCenter:")
+        // Turning publication off must also suppress AVKit's fallback record.
+        guard defaults.object(forKey: RecordingsController.controlCenterKey) as? Bool != false else {
+            if view.responds(to: setter) { view.setValue(false, forKey: "updatesNowPlayingInfoCenter") }
+            return
+        }
         let isAVKitView = NSStringFromClass(type(of: view)) == "AVPlayerView"
         guard !isAVKitView || view.responds(to: setter),
               nowPlaying.activate(onCommand: { [weak self, weak window] command in
@@ -1013,6 +1526,26 @@ enum RecordingPlayerError: Error {
         lastNowPlaying = nil
     }
 
+    /// Settings changes publication immediately, keeping the lecture and playback intact.
+    func setControlCenterEnabled(_ enabled: Bool) {
+        guard let view = playerView, let window else { return }
+        let setter = NSSelectorFromString("setUpdatesNowPlayingInfoCenter:")
+        if enabled {
+            // Restore AVKit's fallback if MediaPlayer cannot take over on this system.
+            if view.responds(to: setter) { view.setValue(true, forKey: "updatesNowPlayingInfoCenter") }
+            takeOverNowPlaying(of: view, window: window)
+            updateArtwork(nowPlayingMetadata?.artworkURL)
+            publishNowPlaying()
+        } else {
+            if view.responds(to: setter) { view.setValue(false, forKey: "updatesNowPlayingInfoCenter") }
+            if isPublishingNowPlaying { nowPlaying.deactivate() }
+            isPublishingNowPlaying = false
+            lastNowPlaying = nil
+            cancelArtwork()
+            artworkURL = nil
+        }
+    }
+
     /// A command from Control Center, the media keys or headphones, on the main actor. Each one
     /// does what the same control in the window does, so the resume and checkpoint rules hold.
     /// Internal so tests can deliver commands MediaPlayer never sends to a test process.
@@ -1020,7 +1553,7 @@ enum RecordingPlayerError: Error {
         guard let player else { return }
         switch command {
         case .play:
-            if isResuming { playWhenSettled = true } else { player.play() }
+            if isResuming { playWhenSettled = true } else if isStreamStale { failStale() } else { player.play() }
         case .pause:
             pause()
         case .togglePlayPause:
@@ -1112,78 +1645,22 @@ enum RecordingPlayerError: Error {
         artwork = nil
     }
 
-    /// The speed menu at the trailing end of the title bar: always visible, it shows the current
-    /// speed and lists the keyboard shortcuts, whether or not `AVPlayerView`'s own controls offer
-    /// a speed menu in this macOS version.
-    private func makeSpeedAccessory() -> NSTitlebarAccessoryViewController {
-        let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 72, height: 22), pullsDown: true)
-        popUp.bezelStyle = .accessoryBarAction
-        popUp.controlSize = .small
-        popUp.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        // Clicking it must not steal the keyboard from the player (Space would press it).
-        popUp.refusesFirstResponder = true
-        popUp.autoenablesItems = false
-        speedPopUp = popUp
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 80, height: 22))
-        popUp.frame.origin = NSPoint(x: 0, y: 0)
-        container.addSubview(popUp)
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .trailing
-        accessory.view = container
-        return accessory
-    }
-
-    /// Rebuilds the speed menu's items in the current language (so a language switch shows at the
-    /// next play), then `updateSpeedControls` sets their state. `AVPlayerView`'s speed objects
-    /// carry labels too, so they are rebuilt at the next update as well.
-    private func rebuildSpeedMenu() {
-        installedViewSpeeds = nil
-        guard let popUp = speedPopUp, let menu = popUp.menu else { return }
-        menu.removeAllItems()
-        menuActions = []
-        // A pull-down button shows its first item as its title.
-        menu.addItem(NSMenuItem())
-        let header = NSMenuItem(title: tr("Velocità", "Speed"), action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        for speed in RecordingPlayerPolicy.speeds {
-            let window = self.window
-            let action = PlayerMenuAction { [weak self, weak window] in
-                guard let self, let window, self.window === window else { return }
-                self.selectSpeed(speed)
-            }
-            menuActions.append(action)
-            let item = NSMenuItem(title: RecordingPlayerPolicy.speedLabel(speed), action: #selector(PlayerMenuAction.invoke(_:)), keyEquivalent: "")
-            item.target = action
-            item.representedObject = NSNumber(value: speed)
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        let shortcutsHeader = NSMenuItem(title: tr("Scorciatoie da tastiera", "Keyboard shortcuts"), action: nil, keyEquivalent: "")
-        shortcutsHeader.isEnabled = false
-        menu.addItem(shortcutsHeader)
-        let help = RecordingPlayerPolicy.shortcutHelp()
-        for entry in help {
-            let item = NSMenuItem(title: "\(entry.keys)\t\(entry.action)", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-        }
-        popUp.toolTip = ([tr("Velocità di riproduzione", "Playback speed")] + help.map { "\($0.keys): \($0.action)" }).joined(separator: "\n")
-        popUp.setAccessibilityLabel(tr("Velocità di riproduzione", "Playback speed"))
+    /// A segment was clicked: what it does is decided from `audioState` now, not from how the
+    /// control looked. AppKit already moved the selection to `index`; it is set back from the
+    /// state at once, and again when the controller reports the new state, so it never shows a
+    /// choice that wasn't applied. The selected segment, a disabled one and an index that is no
+    /// segment do nothing.
+    func audioSegmentClicked(_ index: Int) {
+        let presentation = RecordingPlayerPolicy.audioSelector(audioState)
+        guard isOpen, let presentation, presentation.segments.indices.contains(index), index != presentation.selected,
+              let action = presentation.segments[index].action else { return }
+        onAudioAction?(recordingID, action)
     }
 
     /// Shows the applied speed in the title-bar menu and gives `AVPlayerView` the speeds the item
     /// can play, so its own speed menu (where macOS shows one) offers the same list.
     private func updateSpeedControls() {
         let available = RecordingPlayerPolicy.availableSpeeds(rateSupport)
-        if let menu = speedPopUp?.menu {
-            menu.item(at: 0)?.title = RecordingPlayerPolicy.speedLabel(appliedSpeed)
-            for item in menu.items {
-                guard let speed = (item.representedObject as? NSNumber)?.floatValue else { continue }
-                item.state = abs(speed - appliedSpeed) < 0.001 ? .on : .off
-                item.isEnabled = available.contains(speed)
-            }
-        }
         if let playerView, installedViewSpeeds != available,
            playerView.responds(to: NSSelectorFromString("setSpeeds:")),
            let speeds = AVKitLoader.makePlaybackSpeeds(available) {
@@ -1234,6 +1711,8 @@ enum RecordingPlayerError: Error {
     /// every replacement and, through `stopPlayback`, on close.
     private func removeItemObservers() {
         removeProgressObserver()
+        stallTask?.cancel()
+        stallTask = nil
         statusObservation?.invalidate()
         statusObservation = nil
         timeControlObservation?.invalidate()
@@ -1251,6 +1730,8 @@ enum RecordingPlayerError: Error {
     /// The periodic time observer goes with the item observers, before `player` is dropped:
     /// its token can only be removed from the player that holds it.
     private func stopPlayback() {
+        Self.log.notice("player stopped, host \(String(describing: self.session.host), privacy: .public)")
+        _ = session.apply(.closeLesson)
         generation += 1
         isCurrentItemReady = false
         isStartSettled = false
@@ -1258,11 +1739,14 @@ enum RecordingPlayerError: Error {
         pendingStartAt = nil
         pendingSeekTarget = nil
         removeItemObservers()
+        if let wakeObserver { workspaceNotificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+        pausedSince = nil
+        lastWake = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         playerView?.setValue(nil, forKey: "player")
         player = nil
-        menuActions = []
         // Nothing of the lecture survives the window: no fetch, no picture, no record, no
         // remote commands.
         cancelArtwork()
@@ -1335,7 +1819,6 @@ enum RecordingPlayerError: Error {
     ///   one pinch; the player window handles every pinch itself, see
     ///   `RecordingPlayerController.zoom`.
     static let controlsConfiguration: [(key: String, value: Any)] = [
-        ("controlsStyle", inlineControlsStyle),
         ("showsFrameSteppingButtons", false),
         ("showsSharingServiceButton", false),
         ("showsFullScreenToggleButton", false),
@@ -1364,7 +1847,10 @@ enum RecordingPlayerError: Error {
     /// Applies `controlsConfiguration` to `view`, skipping each key whose setter the view lacks
     /// (a test view, or a future AVKit without it): key-value coding on a missing key raises an
     /// Objective-C exception Swift cannot catch.
-    static func configureControls(of view: NSView) {
+    static func configureControls(of view: NSView, style: Int = inlineControlsStyle) {
+        if view.responds(to: NSSelectorFromString("setControlsStyle:")) {
+            view.setValue(style, forKey: "controlsStyle")
+        }
         for (key, value) in controlsConfiguration {
             let setter = "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
             if view.responds(to: NSSelectorFromString(setter)) { view.setValue(value, forKey: key) }

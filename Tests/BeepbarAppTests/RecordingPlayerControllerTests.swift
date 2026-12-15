@@ -1,6 +1,7 @@
 import AppKit
 @preconcurrency import AVFoundation
 import Foundation
+import SwiftUI
 import Testing
 @testable import BeepbarApp
 
@@ -69,8 +70,8 @@ struct RecordingPlayerControllerTests {
         let player = try #require(controller.player)
         let firstItem = try #require(player.currentItem)
         #expect(controller.isOpen)
-        #expect(window.title == "Lezione 1")
-        #expect(window.contentView === controller.playerView)
+        #expect(window.pageTitle == "Lezione 1")
+        #expect(window.contentView is NSHostingView<LecturePlayerWindowContent>)
         #expect(Self.player(of: controller.playerView) === player)
         #expect(firstItem.preferredForwardBufferDuration == RecordingPlayerController.forwardBufferDuration)
 
@@ -79,7 +80,7 @@ struct RecordingPlayerControllerTests {
         #expect(controller.player === player)
         #expect(player.currentItem !== firstItem)
         #expect(player.currentItem != nil)
-        #expect(window.title == "Lezione 2")
+        #expect(window.pageTitle == "Lezione 2")
         controller.close()
     }
 
@@ -101,12 +102,12 @@ struct RecordingPlayerControllerTests {
         // On screen without activating the test process, then into the Dock.
         window.orderFront(nil)
         window.miniaturize(nil)
-        for _ in 0..<500 where !window.isMiniaturized { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<3_000 where !window.isMiniaturized { try await Task.sleep(for: .milliseconds(5)) }
         try #require(window.isMiniaturized, "the window server must minimize the window for this test to mean anything")
 
         controller.bringToFront()
         // AppKit restores the window asynchronously (the Dock animation).
-        for _ in 0..<500 where window.isMiniaturized { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<3_000 where window.isMiniaturized { try await Task.sleep(for: .milliseconds(5)) }
         #expect(window.isMiniaturized == false)
         #expect(presented.count == 1 && presented.first === window)
 
@@ -179,6 +180,9 @@ struct RecordingPlayerControllerTests {
             weakWindow = controller.window
             controller.window?.close()
         }
+        // The close finishes one main-actor turn after `windowWillClose` (#241).
+        try await Self.waitUntil { !controller.isOpen }
+        await Self.settle()
         #expect(controller.isOpen == false)
         #expect(controller.player == nil)
         controller.close()
@@ -195,6 +199,11 @@ struct RecordingPlayerControllerTests {
         let player = try #require(controller.player)
         #expect(player.rate != 0)
         if byUser { controller.window?.close() } else { controller.close() }
+        // A user close stops playback on the hop that follows `windowWillClose` (#241).
+        if byUser {
+            try await Self.waitUntil { player.currentItem == nil }
+            await Self.settle()
+        }
         #expect(player.rate == 0)
         #expect(player.currentItem == nil)
     }
@@ -223,9 +232,10 @@ struct RecordingPlayerControllerTests {
         withExtendedLifetime((heldWindow, heldView)) {}
     }
 
-    /// When the user closes the window, playback stops at once but the view leaves the window only
-    /// on the next main-actor turn, after AppKit has finished closing it (as the configuration
-    /// window does). Guards against tearing the content view out mid-close.
+    /// When the user closes the window, `windowWillClose` only hops to the main actor (#241): the
+    /// hop stops playback, and the view leaves the window on the turn after that, once AppKit has
+    /// finished closing it (as the configuration window does). Guards against tearing the
+    /// content view out mid-close, or releasing it inside the callback itself.
     @Test func aUserCloseDetachesTheViewOnTheNextTurn() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
@@ -233,8 +243,13 @@ struct RecordingPlayerControllerTests {
         let window = try #require(controller.window)
         let view = try #require(controller.playerView)
         window.close()
+        // Nothing has happened inside the callback: the hop has not run yet.
+        #expect(controller.isOpen)
+        // One yield runs the hop queued by `windowWillClose` (playback stops) and returns here
+        // before the release it queues.
+        await Task.yield()
         #expect(Self.player(of: view) == nil)
-        #expect(window.contentView === view)
+        #expect(window.contentView is NSHostingView<LecturePlayerWindowContent>)
         try await Self.expectReleased { window.contentView == nil && window.delegate == nil && controller.window == nil }
     }
 
@@ -253,9 +268,11 @@ struct RecordingPlayerControllerTests {
         #expect(Self.player(of: controller.playerView) === controller.player)
         // The previous window's deferred release must not take the new one with it.
         let second = controller.window
+        // The release has run once the old window has lost its content.
+        try await Self.waitUntil { first?.contentView is NSHostingView<LecturePlayerWindowContent> == false }
         await Self.settle()
         #expect(controller.window != nil && controller.window === second)
-        #expect(controller.playerView != nil && controller.window?.contentView === controller.playerView)
+        #expect(controller.playerView != nil && controller.window?.contentView is NSHostingView<LecturePlayerWindowContent>)
         #expect(controller.isOpen)
         controller.close()
     }
@@ -293,6 +310,10 @@ struct RecordingPlayerControllerTests {
         controller.play(media, title: "Due", cookies: [])
         #expect(policy.changes == [.regular])
         if byUser { controller.window?.close() } else { controller.close() }
+        if byUser {
+            try await Self.waitUntil { policy.policy == .accessory }
+            await Self.settle()
+        }
         #expect(policy.policy == .accessory)
         #expect(policy.changes == [.regular, .accessory])
         controller.close()
@@ -323,18 +344,23 @@ struct RecordingPlayerControllerTests {
     /// A stream that never becomes playable reports `.beforeReady` exactly once, on the main
     /// actor, after the player has closed its window and returned to the menu bar. Guards against
     /// the browser fallback never happening, happening twice, or leaving an empty player behind.
-    @Test(.timeLimit(.minutes(1))) func aStreamThatNeverPlaysReportsBeforeReadyAndCloses() async throws {
+    @Test(.timeLimit(.minutes(2))) func aStreamThatNeverPlaysReportsBeforeReadyAndCloses() async throws {
         let policy = FakePolicy(.accessory)
         let controller = makeController(policy: policy)
         var failures: [RecordingPlaybackFailure] = []
         var openWhenReported: Bool?
+        // AVFoundation's own report is what is under test: await it, with no deadline of ours, as
+        // a busy machine can take arbitrarily long to fail the file (#401). A stream rather than a
+        // continuation, so the time limit can still cancel the wait if no report ever comes.
+        let (reports, reported) = AsyncStream.makeStream(of: Void.self)
         controller.onFailure = { _, failure in
             MainActor.preconditionIsolated()
             openWhenReported = controller.isOpen
             failures.append(failure)
+            reported.yield()
         }
         controller.play(TestMedia.missing, title: "Mancante", cookies: [])
-        try await Self.waitUntil { !failures.isEmpty }
+        for await _ in reports { break }
         await Self.settle()
         #expect(failures.count == 1)
         guard case .beforeReady(let error)? = failures.first else {
@@ -350,7 +376,7 @@ struct RecordingPlayerControllerTests {
 
     /// AVKit failing to load is a before-ready failure: nothing is created and the browser
     /// fallback runs, once. Guards against a missing framework crashing or leaving Play silent.
-    @Test(.timeLimit(.minutes(1))) func aPlayerViewThatCannotLoadReportsBeforeReady() async throws {
+    @Test(.timeLimit(.minutes(2))) func aPlayerViewThatCannotLoadReportsBeforeReady() async throws {
         let policy = FakePolicy(.accessory)
         let controller = makeController(policy: policy, makePlayerView: { nil })
         var failures: [RecordingPlaybackFailure] = []
@@ -372,7 +398,7 @@ struct RecordingPlayerControllerTests {
 
     /// A playable file becomes ready and never reports a failure: the fallback opens only when
     /// needed.
-    @Test(.timeLimit(.minutes(1))) func aPlayableFileBecomesReadyWithoutFailure() async throws {
+    @Test(.timeLimit(.minutes(2))) func aPlayableFileBecomesReadyWithoutFailure() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
         var failures = 0
@@ -389,7 +415,7 @@ struct RecordingPlayerControllerTests {
     /// reports `.duringPlayback` once, with the position, and leaves the window open and paused so
     /// the caller can resume with a fresh stream URL. Guards against closing the lecture on a
     /// network blip, or missing mid-playback failures altogether.
-    @Test(.timeLimit(.minutes(1))) func aFailureDuringPlaybackKeepsTheWindowPaused() async throws {
+    @Test(.timeLimit(.minutes(2))) func aFailureDuringPlaybackKeepsTheWindowPaused() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
         var failures: [RecordingPlaybackFailure] = []
@@ -422,7 +448,7 @@ struct RecordingPlayerControllerTests {
     /// Mutations: drop the `failureReported = false` reset in `timeControlStatusChanged` (one
     /// failure only); drop the subtitle restore there (the problem stays); make `showProblem` a
     /// no-op (subtitle never changes).
-    @Test(.timeLimit(.minutes(1))) func resumingAfterAFailureReportsTheNextOneAgain() async throws {
+    @Test(.timeLimit(.minutes(2))) func resumingAfterAFailureReportsTheNextOneAgain() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
         var failures = 0
@@ -449,7 +475,7 @@ struct RecordingPlayerControllerTests {
 
     /// The failed-to-play-to-end notification of an item a newer Play replaced, or of the item
     /// playing when the player was closed, is ignored: the observer belongs to the current item.
-    @Test(.timeLimit(.minutes(1))) func notificationsForOldItemsAreIgnored() async throws {
+    @Test(.timeLimit(.minutes(2))) func notificationsForOldItemsAreIgnored() async throws {
         let media = try await TestMedia.shared.url()
         let controller = makeController()
         var failures = 0
@@ -462,10 +488,13 @@ struct RecordingPlayerControllerTests {
         NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: replaced)
         await Self.settle()
         #expect(failures == 0)
+        // The same notification for the current item does arrive, so the silence above is real.
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: current)
+        try await Self.waitUntil { failures == 1 }
         controller.close()
         NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: current)
         await Self.settle()
-        #expect(failures == 0)
+        #expect(failures == 1)
     }
 
     /// A failure report that lands after the player was closed is dropped: closing must not open
@@ -571,15 +600,14 @@ struct RecordingPlayerControllerTests {
     /// Lets queued main-actor hops and observer deliveries run, so a stray extra report would
     /// show.
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(300))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 
     /// Releases can complete on a later main-actor or run-loop turn (the deferred window release,
     /// AVFoundation and AppKit autorelease), so let the main queue drain before deciding
     /// something leaked.
     private static func expectReleased(_ released: @MainActor () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(15)
         while !released() {
             if Date() > deadline { break }
             autoreleasepool { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }

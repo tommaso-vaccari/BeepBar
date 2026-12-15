@@ -50,9 +50,37 @@ I wanted something built specifically for macOS: a small app that stays in the m
 
 In a preliminary local measurement of the Release build, with automatic sync disabled, BeepBar stayed around 14–15 MiB of memory for 30 minutes with effectively idle CPU use. This is a development reference, not a universal guarantee — but it's the kind of footprint you'd expect from a native Swift app with no bundled runtime, as opposed to Electron/TypeScript-based alternatives, which ship a full Chromium and Node.js runtime and typically carry a much heavier baseline memory and CPU cost.
 
+## Agent ready
+
+**Unreleased** — available on `dev`, coming in the next release.
+
+BeepBar ships with a terminal API built into the app, so an AI agent or any script can drive it on your behalf: start a sync, wait for its outcome, see which files arrived, list courses, pending conflicts and lecture recordings. No extra install, no server, no API key — the CLI is the app itself.
+
+```sh
+# Optional: a short `beepbar` command (Settings > Terminal shows this command for where
+# BeepBar is installed; it asks you to move the app to Applications first if it runs from a
+# disk image or Downloads)
+mkdir -p ~/.local/bin && ln -sf /Applications/Beepbar.app/Contents/MacOS/Beepbar ~/.local/bin/beepbar
+
+beepbar doctor                 # Is BeepBar ready? If not, what is the next step?
+beepbar sync --wait            # Sync now and return that run's outcome
+beepbar changes --run RUN_ID   # Which files were added, updated or moved
+beepbar recordings             # Recordings already known to the app, with watch progress
+```
+
+Built for agents, not just humans:
+
+- **Machine-readable by design**: every response is a single JSON object with a `schemaVersion`, string IDs, UTC dates, error codes under `error.code`, and paginated lists.
+- **Self-describing**: `beepbar capabilities` reports the app version, the command syntax and the limits, and `beepbar doctor` names the first missing prerequisite, so an agent can find its way without reading the docs.
+- **Meaningful exit codes**: success, blocked, invalid arguments, finished with conflicts or failures, and cancelled are each distinguishable without parsing the output.
+- **Safe to hand over**: the CLI talks to the running BeepBar (launching it into the menu bar if needed) and syncs with exactly the same rules as **"Sincronizza ora"**. Conflict choices always stay with you — an agent can see your conflicts, never resolve them — so your local work stays protected.
+
+See the [terminal API reference](docs/cli.md) for every command, field and exit code.
+
 ## Features
 
 - Menu-bar app with clear sync status and contextual actions
+- [Agent ready](#agent-ready): a built-in terminal API with JSON output, so scripts and AI agents can run and check syncs for you
 - Browser-based login for supported university platforms, with the token stored locally in a permissions-locked file (not the macOS Keychain, so it isn't tied to build-to-build signature changes)
 - Manual or configurable automatic sync
 - Opens at login by default, so scheduled syncs resume after a restart (switch it off in Impostazioni)
@@ -78,10 +106,6 @@ Open conflicts show up as a badge in the menu bar and in the app's **Conflitti**
 
 BeepBar checks for new builds via [Sparkle](https://sparkle-project.org), against an appcast published alongside every push to `main`. Automatic checks are enabled by default and run every eight hours; you can disable **"Controlla automaticamente gli aggiornamenti"** in Impostazioni or trigger a one-off check with **"Cerca aggiornamenti…"**. Every update is signed with an EdDSA key that never leaves this repo's secrets, and Sparkle verifies that signature before installing anything.
 
-## Telemetry
-
-The upcoming version on `dev` uses [TelemetryDeck](https://telemetrydeck.com) for aggregate app and major macOS version statistics to plan maintenance and compatibility. Telemetry is optional and enabled by default, with a notice before the first report. It makes at most one reporting attempt per UTC day; the first monthly attempt is counted separately using a local marker. Every installation sends the same shared identifier, with no individual installation ID, language, settings, account, course or file data. TelemetryDeck receives the connection IP; it states that it does not retain IPs, but guarantees no deletion deadline for archived events. Turn off **"Telemetria"** in Impostazioni to stop future reports and cancel pending work without losing features; this does not delete events already sent. These are best-effort reporting-installation counts, not counts of people. See the [protocol and limits](docs/telemetry.md) and [privacy notice](docs/privacy-notice.md). This describes unreleased `dev` behavior; published releases can differ.
-
 ## Requirements
 
 - macOS 14 or later
@@ -92,19 +116,24 @@ The upcoming version on `dev` uses [TelemetryDeck](https://telemetrydeck.com) fo
 ```sh
 swift test
 xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build CODE_SIGNING_ALLOWED=NO
+bash scripts/build-ffmpeg.sh --output build/FFmpeg
+bash scripts/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
 scripts/create-dmg.sh build/Release/Beepbar.app build/Beepbar.dmg
 ```
 
-CI runs the tests and the Release build on every PR and push; a push to `main` that changes the app also builds the ad-hoc-signed arm64 DMG and publishes it as a release.
-
 ## Contributing
 
-Development PRs target `dev`. Before taking a task, read the [shared Performance Plan](docs/performance-plan.md) and [team workflow](docs/team-workflow.md), claim its linked issue, and follow the independent review and regression verification gates.
+Development PRs target `dev`. See [development and verification](AGENTS.md).
 
 Found a bug or have a feature request? [Open an issue](https://github.com/tommaso-vaccari/BeepBar/issues). Pull requests are welcome too.
 
 ## License
 
 [MIT](LICENSE)
+
+Builds with enhanced audio include [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1
+or later. The corresponding source and build script are available in
+`ffmpeg-source.tar.gz` on each [release page](https://github.com/tommaso-vaccari/BeepBar/releases)
+that includes the helper.
 
 BeepBar is not affiliated with Politecnico di Milano or WeBeep.

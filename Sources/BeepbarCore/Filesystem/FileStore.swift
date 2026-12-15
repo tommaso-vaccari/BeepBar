@@ -5,14 +5,16 @@ import Crypto
 #endif
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 import Foundation
 
-public enum FileStoreError: Error, Sendable, Equatable { case invalidRoot, symbolicLink, invalidStage, localChanged, destinationExists, sizeMismatch, tooLarge, ioFailure, mutationNotDurable, unsupported }
+/// `fileInUse`: another program holds the file open without sharing what BeepBar needs (on
+/// Windows: Office, an antivirus scan, a sync client). Nothing was changed; the next sync retries.
+public enum FileStoreError: Error, Sendable, Equatable { case invalidRoot, symbolicLink, invalidStage, localChanged, destinationExists, sizeMismatch, tooLarge, ioFailure, mutationNotDurable, unsupported, fileInUse }
 
-private struct FileIdentity: Sendable, Equatable {
+struct FileIdentity: Sendable, Equatable {
     let device: Int64
     let inode: UInt64
 }
@@ -27,22 +29,22 @@ private struct ContentStamp: Hashable {
 }
 
 public struct StageHandle: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let relativePath: RelativePath
 }
 
 public struct StagedArtifact: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let stagePath: RelativePath
     public let sha256: String
     public let size: Int64
 }
 
 public struct RecoveryArtifact: Sendable, Equatable {
-    fileprivate let name: String
-    fileprivate let identity: FileIdentity
+    let name: String
+    let identity: FileIdentity
     public let relativePath: RelativePath
     public let sha256: String
 }
@@ -74,10 +76,12 @@ package struct FileStoreCounters: Sendable, Equatable, Codable {
     }
 }
 
+#if !os(Windows)
 public actor FileStore {
     private let rootFD: Int32
     private let rootURL: URL
-    private let trash: @Sendable (URL) throws -> Void
+    /// Moves a file to the Trash and answers where it went, `nil` when that is unknown.
+    private let trash: @Sendable (URL) throws -> URL?
     private let beforeMove: (@Sendable (RelativePath, RelativePath) throws -> Void)?
     /// Tests change the destination after `install`'s pre-swap check and before the swap, the
     /// window only the post-swap check of the displaced copy guards.
@@ -122,19 +126,24 @@ public actor FileStore {
     }
 
     /// `trash` moves a file to the Trash; tests replace it so they never touch the user's Trash.
-    public init(root: URL, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash) throws {
+    /// Without it, the system Trash is used and the place it put the file is known (Undo of
+    /// «Sposta nel Cestino», sync rules §2.3); a replaced one leaves that place unknown.
+    public init(root: URL, trash: (@Sendable (URL) throws -> Void)? = nil) throws {
         try self.init(root: root, beforeMove: nil, trash: trash)
     }
 
     /// Tests inject a filesystem change after destination selection, before move validation.
     /// `beforeSwap` comes last so that existing trailing closures keep binding to `trash`.
-    init(root: URL, beforeMove: (@Sendable (RelativePath, RelativePath) throws -> Void)?, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash, beforeSwap: (@Sendable (RelativePath) throws -> Void)? = nil, beforeReadChunk: (@Sendable (Bool, Int64) -> Void)? = nil, syncDirectory: @escaping @Sendable (Int32) throws -> Void = { guard fsync($0) == 0 else { throw FileStoreError.ioFailure } }, hardLink: @escaping @Sendable (Int32, String, Int32, String) -> Int32 = { linkat($0, $1, $2, $3, 0) == 0 ? 0 : errno }) throws {
+    /// `locatingTrash`, a Trash that answers where it put the file, wins over `trash`.
+    init(root: URL, beforeMove: (@Sendable (RelativePath, RelativePath) throws -> Void)?, trash: (@Sendable (URL) throws -> Void)? = nil, locatingTrash: (@Sendable (URL) throws -> URL?)? = nil, beforeSwap: (@Sendable (RelativePath) throws -> Void)? = nil, beforeReadChunk: (@Sendable (Bool, Int64) -> Void)? = nil, syncDirectory: @escaping @Sendable (Int32) throws -> Void = { guard fsync($0) == 0 else { throw FileStoreError.ioFailure } }, hardLink: @escaping @Sendable (Int32, String, Int32, String) -> Int32 = { linkat($0, $1, $2, $3, 0) == 0 ? 0 : errno }) throws {
         let fd = open(root.standardizedFileURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard fd >= 0 else { throw FileStoreError.invalidRoot }
         guard (try? Self.identity(of: fd)) != nil else { close(fd); throw FileStoreError.invalidRoot }
         rootFD = fd
         rootURL = root.standardizedFileURL
-        self.trash = trash
+        if let locatingTrash { self.trash = locatingTrash }
+        else if let trash { self.trash = { try trash($0); return nil } }
+        else { self.trash = FileStore.defaultLocatingTrash }
         self.beforeMove = beforeMove
         self.beforeSwap = beforeSwap
         self.beforeReadChunk = beforeReadChunk
@@ -327,6 +336,9 @@ public actor FileStore {
         return matches[0].utf8.elementsEqual(component.utf8) ? .exact : .differentSpelling
     }
 
+    /// POSIX has no Windows shell limit; the anchored move still enforces filesystem limits.
+    func validateLayoutDestination(_ destination: RelativePath) throws {}
+
     public func moveRegularFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {
         try moveRegularFile(from: source, to: destination, expected: expected, preservingCurrentContents: false)
     }
@@ -355,9 +367,18 @@ public actor FileStore {
         var current = stat()
         guard fstatat(sourceParent, sourceName, &current, AT_SYMLINK_NOFOLLOW) == 0,
               Int64(current.st_dev) == expected.device, UInt64(current.st_ino) == expected.inode else { throw FileStoreError.localChanged }
-        guard renameatx_np(sourceParent, sourceName, destinationParent, destinationName, UInt32(RENAME_EXCL)) == 0 else {
-            if errno == EEXIST { throw FileStoreError.destinationExists }
-            throw fileStoreError()
+        if renameatx_np(sourceParent, sourceName, destinationParent, destinationName, UInt32(RENAME_EXCL)) != 0 {
+            guard errno == EEXIST else { throw fileStoreError() }
+            // Only the letter case changes (`slide.pdf` → `Slide.pdf`, sync rules §1.1): on a
+            // case-insensitive volume the destination name already resolves to this very file,
+            // so the exclusive rename refuses it. Renaming over it then replaces nothing: it is
+            // the file being renamed, checked by identity right here. Any other file at the
+            // destination still refuses the rename.
+            var there = stat()
+            guard source.comparisonKey == destination.comparisonKey,
+                  fstatat(destinationParent, destinationName, &there, AT_SYMLINK_NOFOLLOW) == 0,
+                  Int64(there.st_dev) == expected.device, UInt64(there.st_ino) == expected.inode else { throw FileStoreError.destinationExists }
+            guard renameat(sourceParent, sourceName, destinationParent, destinationName) == 0 else { throw fileStoreError() }
         }
         do { try syncDirectory(sourceParent); try syncDirectory(destinationParent) }
         catch { throw FileStoreError.mutationNotDurable }
@@ -407,7 +428,12 @@ public actor FileStore {
     /// read without protecting the final unlink (#185). Check its identity and cancellation
     /// before Trash, then hash the still-open source before unlinking the user's path: an edit
     /// meanwhile leaves that path in place. This final read cannot be cancelled once Trash acts.
-    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot) throws {
+    /// Answers where the Trash put the file, `nil` when that is unknown. With `restorable`, the
+    /// user's own path goes to the Trash (after the same checks, as `trashWithoutHardLink`), so
+    /// Finder's «Put Back» returns the file to its place (sync rules §2.2): pinning it with a
+    /// hard link would trash the link from a temporary folder instead.
+    @discardableResult
+    public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot, restorable: Bool = false) throws -> URL? {
         try requireMovablePath(path)
         let namedRoot = open(rootURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard namedRoot >= 0 else { throw FileStoreError.localChanged }
@@ -424,6 +450,9 @@ public actor FileStore {
         let verifiedStamp = try Self.contentStamp(of: source)
         guard try Self.identity(of: source) == identity,
               try sha256(of: source, checksCancellation: true) == expected.sha256 else { throw FileStoreError.localChanged }
+        if restorable {
+            return try trashWithoutHardLink(path, parent: parent, name: name, source: source, identity: identity, verifiedStamp: verifiedStamp)
+        }
         #if canImport(Darwin)
         let stagingURL = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: rootURL, create: true)
         #else
@@ -458,7 +487,9 @@ public actor FileStore {
         guard namedStaging >= 0 else { throw FileStoreError.localChanged }
         defer { close(namedStaging) }
         guard try Self.identity(of: namedStaging) == Self.identity(of: staging) else { throw FileStoreError.localChanged }
-        do { try trash(stagingURL.appending(path: name, directoryHint: .notDirectory)) }
+        let location: URL?
+        do { location = try trash(stagingURL.appending(path: name, directoryHint: .notDirectory)) }
+        catch FileStoreError.unsupported { throw FileStoreError.unsupported }
         catch { throw FileStoreError.ioFailure }
         var current = stat()
         guard try sha256(of: source, checksCancellation: false) == expected.sha256,
@@ -466,6 +497,33 @@ public actor FileStore {
               (current.st_mode & S_IFMT) == S_IFREG,
               Int64(current.st_dev) == identity.device, UInt64(current.st_ino) == identity.inode else { throw FileStoreError.localChanged }
         guard unlinkat(parent, name, 0) == 0 else { throw fileStoreError() }
+        return location
+    }
+
+    /// Puts a file this store moved to the Trash back at `destination` (Undo of «Sposta nel
+    /// Cestino», sync rules §2.3), creating missing parent folders. Only the item still at
+    /// `location` with `identity` moves, with an exclusive rename: something else there, or
+    /// nothing, throws `localChanged`; a file at `destination` throws `destinationExists`; a
+    /// Trash on another volume (a rename cannot cross it) throws `unsupported`. Nothing changes
+    /// in those cases.
+    public func restoreFromTrash(_ location: URL, identity: DirectoryIdentity, to destination: RelativePath) throws {
+        try requireMovablePath(destination)
+        // By path, without opening the Trash folder: macOS protects `~/.Trash` from listing, not
+        // from a rename of an item whose path the app was given.
+        var current = stat()
+        guard lstat(location.path, &current) == 0,
+              (current.st_mode & S_IFMT) == S_IFREG,
+              Int64(current.st_dev) == identity.device, UInt64(current.st_ino) == identity.inode else { throw FileStoreError.localChanged }
+        guard try Self.identity(of: rootFD).device == identity.device else { throw FileStoreError.unsupported }
+        let (destinationParent, destinationName) = try parentDirectory(for: destination, create: true)
+        defer { close(destinationParent) }
+        guard renameatx_np(AT_FDCWD, location.path, destinationParent, destinationName, UInt32(RENAME_EXCL)) == 0 else {
+            if errno == EXDEV { throw FileStoreError.unsupported }
+            if errno == ENOENT { throw FileStoreError.localChanged }
+            throw fileStoreError()
+        }
+        do { try syncDirectory(destinationParent) }
+        catch { throw FileStoreError.mutationNotDurable }
     }
 
     /// `linkat` errors that mean "this volume (or this pair of folders) cannot hard-link", as
@@ -503,7 +561,7 @@ public actor FileStore {
     /// same-size in-place write during the verified read can also go unnoticed there. No hash is
     /// repeated after the Trash call: unlike the hard-link path there is nothing left to guard,
     /// since the file is already in the Trash whatever the result.
-    private func trashWithoutHardLink(_ path: RelativePath, parent: Int32, name: String, source: Int32, identity: FileIdentity, verifiedStamp: ContentStamp) throws {
+    private func trashWithoutHardLink(_ path: RelativePath, parent: Int32, name: String, source: Int32, identity: FileIdentity, verifiedStamp: ContentStamp) throws -> URL? {
         try Task.checkCancellation()
         guard try Self.contentStamp(of: source) == verifiedStamp else { throw FileStoreError.localChanged }
         let url = rootURL.appending(path: path.value, directoryHint: .notDirectory)
@@ -515,11 +573,27 @@ public actor FileStore {
               fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
               (current.st_mode & S_IFMT) == S_IFREG,
               Int64(current.st_dev) == identity.device, UInt64(current.st_ino) == identity.inode else { throw FileStoreError.localChanged }
-        do { try trash(url) }
+        let location: URL?
+        do { location = try trash(url) }
+        catch FileStoreError.unsupported { throw FileStoreError.unsupported }
         catch { throw FileStoreError.ioFailure }
         var after = stat()
         if fstatat(parent, name, &after, AT_SYMLINK_NOFOLLOW) == 0,
            Int64(after.st_dev) == identity.device, UInt64(after.st_ino) == identity.inode { throw FileStoreError.localChanged }
+        // The Trash took whatever the path named at that instant: an editor saving by rename
+        // between the check above and the call puts its new file there. Success means the item
+        // now in the Trash IS the verified one (same device and inode); otherwise the other file
+        // goes back to the path when it is free, and the caller commits nothing.
+        if let location {
+            var trashed = stat()
+            if lstat(location.path, &trashed) == 0,
+               (trashed.st_mode & S_IFMT) == S_IFREG,
+               Int64(trashed.st_dev) == identity.device, UInt64(trashed.st_ino) == identity.inode { return location }
+            // Exclusive rename: never over something that appeared at the path meanwhile.
+            _ = renameatx_np(AT_FDCWD, location.path, parent, name, UInt32(RENAME_EXCL))
+            throw FileStoreError.localChanged
+        }
+        return location
     }
 
     /// Removes the directories that held `path` while they are empty, deepest first, stopping at the
@@ -581,6 +655,89 @@ public actor FileStore {
     /// Local data safety is therefore unchanged: no answer of this call can make sync overwrite or
     /// delete a file. Descriptors live only for this call, never in a cache, so a later call never
     /// trusts a directory it did not open itself.
+    /// The file identity of each of `paths` that is a regular file, read with one `fstatat` per
+    /// path and never the contents, with the same traversal rules as `existingRegularFiles`
+    /// (one resolution per parent directory, no symbolic link followed). Absent paths are left out.
+    ///
+    /// A sync reads this instead of `existingRegularFiles` for tracked files, so recognizing a
+    /// file the user renames later (sync rules §1.2) costs no extra system call.
+    public func regularFileIdentities(_ paths: [RelativePath]) throws -> [RelativePath: DirectoryIdentity] {
+        var identities: [RelativePath: DirectoryIdentity] = [:]
+        var namesByParent: [[String]: [(path: RelativePath, name: String)]] = [:]
+        var parents: [[String]] = []
+        for path in paths {
+            let components = path.components
+            let parent = Array(components.dropLast())
+            if namesByParent[parent] == nil { parents.append(parent) }
+            namesByParent[parent, default: []].append((path, components.last!))
+        }
+        for parent in parents {
+            try Task.checkCancellation()
+            let directory: Int32
+            do {
+                directory = try directoryFD(for: parent, create: false)
+            } catch FileStoreError.symbolicLink {
+                continue
+            } catch where errno == ENOENT || errno == ENOTDIR {
+                continue
+            }
+            defer { close(directory) }
+            for (path, name) in namesByParent[parent]! {
+                try Task.checkCancellation()
+                var metadata = stat()
+                guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 else {
+                    if errno == ENOENT || errno == ENOTDIR { continue }
+                    throw fileStoreError()
+                }
+                if (metadata.st_mode & S_IFMT) == S_IFREG {
+                    identities[path] = DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino))
+                }
+            }
+        }
+        return identities
+    }
+
+    /// Every regular file under `folder`, with its identity and size, for recognizing tracked
+    /// files the user renamed or moved in Finder (sync rules §1.2). Reads no contents.
+    ///
+    /// Directories are opened from the pinned root with `O_NOFOLLOW` and entries are looked at
+    /// with `AT_SYMLINK_NOFOLLOW`, so a symbolic link is never followed out of the folder. The
+    /// private `.beepbar` folder is skipped. A subfolder that cannot be opened is skipped rather
+    /// than failing the whole walk: a file in it is simply not recognized, and recognition only
+    /// ever avoids a download. At most `limit` files are returned; past it the walk stops, so a
+    /// course folder holding someone's whole photo library cannot make a sync unbounded.
+    public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
+        try requireMovablePath(folder)
+        var found: [LocalFileEntry] = []
+        var pending: [[String]] = [folder.components]
+        while let components = pending.popLast() {
+            try Task.checkCancellation()
+            let directory: Int32
+            do { directory = try directoryFD(for: components, create: false) }
+            catch { if components == folder.components { if errno == ENOENT || errno == ENOTDIR { return [] }; throw error }; continue }
+            defer { close(directory) }
+            for name in try directoryEntryNames(at: directory) where name != "." && name != ".." {
+                guard !ReservedNamespace.isReservedComponent(name) else { continue }
+                var metadata = stat()
+                guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+                switch metadata.st_mode & S_IFMT {
+                case S_IFDIR:
+                    if components.count < 64 { pending.append(components + [name]) }
+                case S_IFREG:
+                    guard let path = try? RelativePath((components + [name]).joined(separator: "/")) else { continue }
+                    found.append(LocalFileEntry(
+                        path: path, identity: DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino)), size: Int64(metadata.st_size),
+                        modified: Int64(metadata.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_mtimespec.tv_nsec),
+                        changed: Int64(metadata.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_ctimespec.tv_nsec)))
+                    if found.count >= limit { return found }
+                default:
+                    continue
+                }
+            }
+        }
+        return found
+    }
+
     public func existingRegularFiles(_ paths: [RelativePath]) throws -> Set<RelativePath> {
         var existing: Set<RelativePath> = []
         var namesByParent: [[String]: [(path: RelativePath, name: String)]] = [:]
@@ -672,6 +829,43 @@ public actor FileStore {
         return StageHandle(name: name, identity: try Self.identity(of: stage), relativePath: try RelativePath(internal: ".beepbar/staging/\(name)"))
     }
 
+    /// Creates a stage exactly as `createStage()` does (same name, flags and 0600 mode, so the
+    /// installed file gets the same permissions as before) but returns the open read-write
+    /// descriptor too, so `RemoteDownloader` can write the response body straight into it (#250).
+    /// The caller owns the descriptor and must close it. On any error here the descriptor is
+    /// closed and the stage is removed.
+    func openDownloadStage() throws -> (StageHandle, Int32) {
+        let staging = try directoryFD(for: [".beepbar", "staging"], create: true)
+        defer { close(staging) }
+        let name = UUID().uuidString + ".partial"
+        let fd = openat(staging, name, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+        guard fd >= 0 else { throw fileStoreError() }
+        do {
+            let handle = StageHandle(name: name, identity: try Self.identity(of: fd), relativePath: try RelativePath(internal: ".beepbar/staging/\(name)"))
+            return (handle, fd)
+        } catch {
+            close(fd)
+            unlinkat(staging, name, 0)
+            throw error
+        }
+    }
+
+    /// Hands a completed download over as a `StagedArtifact` (#250).
+    ///
+    /// `sha256` was computed by the downloader from the received bytes in the same pass that wrote
+    /// them, as the previous import computed it from the temporary file it copied; this function
+    /// does not read the contents again. A same-user process writing into the live stage is outside
+    /// the model, exactly as it was on the copy-based path. Before the hand-off it rechecks that the
+    /// path still names the same file (identity) and that its size is the one reported.
+    func downloadedArtifact(_ stage: StageHandle, sha256: String, size: Int64) throws -> StagedArtifact {
+        let staging = try directoryFD(for: [".beepbar", "staging"], create: false)
+        defer { close(staging) }
+        let fd = try openStage(stage, in: staging, flags: O_RDONLY)
+        defer { close(fd) }
+        guard try fileSize(of: fd) == size else { throw FileStoreError.sizeMismatch }
+        return StagedArtifact(name: stage.name, identity: stage.identity, stagePath: stage.relativePath, sha256: sha256, size: size)
+    }
+
     public func write(_ data: Data, to stage: StageHandle) throws {
         let staging = try directoryFD(for: [".beepbar", "staging"], create: false)
         defer { close(staging) }
@@ -683,45 +877,6 @@ public actor FileStore {
                 let count = posixWrite(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
                 if count < 0, errno == EINTR { continue }
                 guard count > 0 else { throw fileStoreError() }
-                offset += count
-            }
-        }
-    }
-
-    public func importDownloadedFile(at source: URL, expectedSize: Int64, maximumSize: Int64) throws -> StagedArtifact {
-        let trace = PerformanceTrace.shared.begin("filesystem.import", category: .filesystem)
-        defer { PerformanceTrace.shared.end("filesystem.import", category: .filesystem, state: trace) }
-        try Task.checkCancellation()
-        guard expectedSize >= 0, expectedSize <= maximumSize else { throw FileStoreError.tooLarge }
-        let sourceFD = open(source.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
-        guard sourceFD >= 0 else { throw fileStoreError() }
-        defer { close(sourceFD) }
-        try requireRegularFile(sourceFD)
-        guard try fileSize(of: sourceFD) == expectedSize else { throw FileStoreError.sizeMismatch }
-
-        let stage = try createStage()
-        do {
-            let staging = try directoryFD(for: [".beepbar", "staging"], create: false)
-            defer { close(staging) }
-            let stageFD = try openStage(stage, in: staging, flags: O_WRONLY | O_TRUNC)
-            defer { close(stageFD) }
-            let copied = try hashContents(of: sourceFD, copyingTo: stageFD, maximumSize: maximumSize, checksCancellation: true)
-            guard copied.size == expectedSize else { throw FileStoreError.sizeMismatch }
-            guard fsync(stageFD) == 0 else { throw fileStoreError() }
-            return StagedArtifact(name: stage.name, identity: stage.identity, stagePath: stage.relativePath, sha256: copied.sha256, size: copied.size)
-        } catch {
-            try? discard(stage)
-            throw error
-        }
-    }
-
-    private static func write(_ data: Data, to fd: Int32) throws {
-        try data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let count = posixWrite(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-                if count < 0, errno == EINTR { continue }
-                guard count > 0 else { throw FileStoreError.ioFailure }
                 offset += count
             }
         }
@@ -799,6 +954,11 @@ public actor FileStore {
         return result
     }
 
+    /// `RENAME_SWAP` leaves no intermediate state to undo: see the Windows `FileStore`, whose
+    /// replacement takes two renames, for what this hook is for.
+    func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath,
+                                       expectedSHA256: String, completedSHA256: String?) throws {}
+
     public func discard(_ recovery: RecoveryArtifact) throws {
         let staging = try directoryFD(for: [".beepbar", "staging"], create: false)
         defer { close(staging) }
@@ -852,15 +1012,15 @@ public actor FileStore {
         try requireRegularFile(source)
         let stage = try createStage()
         do {
-            let duplicate = dup(source)
-            guard duplicate >= 0 else { throw FileStoreError.ioFailure }
-            let handle = FileHandle(fileDescriptor: duplicate, closeOnDealloc: true)
-            defer { try? handle.close() }
+            let staging = try directoryFD(for: [".beepbar", "staging"], create: false)
+            defer { close(staging) }
+            let destination = try openStage(stage, in: staging, flags: O_WRONLY | O_APPEND)
+            defer { close(destination) }
             var copiedBytes: Int64 = 0
-            try Self.forEachChunk(of: handle) { chunk in
+            try Self.forEachChunk(of: source) { chunk in
                 beforeReadChunk?(true, copiedBytes)
                 try Task.checkCancellation()
-                try write(chunk, to: stage)
+                try Self.write(chunk, to: destination)
                 copiedBytes += Int64(chunk.count)
             }
             let copied = try finalize(stage)
@@ -1084,67 +1244,96 @@ public actor FileStore {
         )
     }
 
-    private func hashContents(of fd: Int32, copyingTo destinationFD: Int32? = nil, maximumSize: Int64? = nil, checksCancellation: Bool) throws -> (sha256: String, size: Int64) {
+    private func hashContents(of fd: Int32, checksCancellation: Bool) throws -> (sha256: String, size: Int64) {
         if checksCancellation { try Task.checkCancellation() }
         hashCount += 1
-        let duplicate = dup(fd)
-        guard duplicate >= 0 else { throw FileStoreError.ioFailure }
-        let handle = FileHandle(fileDescriptor: duplicate, closeOnDealloc: true)
-        defer { try? handle.close() }
-        try handle.seek(toOffset: 0)
+        guard lseek(fd, 0, SEEK_SET) >= 0 else { throw FileStoreError.ioFailure }
         var total: Int64 = 0
         var hash = SHA256()
-        try Self.forEachChunk(of: handle) { chunk in
+        try Self.forEachChunk(of: fd) { chunk in
             beforeReadChunk?(checksCancellation, total)
             if checksCancellation { try Task.checkCancellation() }
             total += Int64(chunk.count)
             bytesHashed += Int64(chunk.count)
-            if let maximumSize, total > maximumSize { throw FileStoreError.tooLarge }
-            hash.update(data: chunk)
-            if let destinationFD { try Self.write(chunk, to: destinationFD) }
+            hash.update(bufferPointer: chunk)
         }
         if checksCancellation { try Task.checkCancellation() }
-        return (hash.finalize().map { String(format: "%02x", $0) }.joined(), total)
+        return (hexSHA256(hash.finalize()), total)
     }
 
-    /// Reads `handle` from its current offset to the end in 1 MiB chunks, each read and handled
-    /// inside its own autorelease pool. Every file read and copy in this store goes through here.
-    ///
-    /// `FileHandle.read(upToCount:)` returns its buffer autoreleased, and a sync runs on a
-    /// cooperative thread whose pool only drains once the whole call returns. Without a pool per
-    /// chunk, every chunk of the file stayed alive until then: updating a 256 MiB file, which then
-    /// read it five times, peaked at about 1 GiB (`large-update` in docs/benchmarks.md). With it, the
-    /// peak stays at a few MiB whatever the size, as the "peak memory independent of file size"
-    /// budget in AGENTS.md requires. The read must stay inside the pool, not in a `while let`
-    /// condition outside it, or its buffer escapes the drain.
-    private static func forEachChunk(of handle: FileHandle, _ body: (Data) throws -> Void) throws {
-        while try autoreleasepool(invoking: {
-            guard let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
-            try body(chunk)
-            return true
-        }) {}
+    /// Reads `fd` from its current offset to the end into one reused 1 MiB buffer and hands each
+    /// chunk to `body` as a raw pointer, valid only during the call (#251). The previous version
+    /// kept memory bounded with a per-chunk autorelease pool, which worked; this removes the
+    /// per-chunk `Data` allocation, the `dup`/`FileHandle` and the pool altogether, so peak memory
+    /// stays a few MiB whatever the file size (the "peak memory independent of file size" budget).
+    private static func forEachChunk(of fd: Int32, _ body: (UnsafeRawBufferPointer) throws -> Void) throws {
+        let capacity = 1 << 20
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: capacity, alignment: 1)
+        defer { buffer.deallocate() }
+        while true {
+            let count = read(fd, buffer, capacity)
+            if count < 0, errno == EINTR { continue }
+            guard count >= 0 else { throw FileStoreError.ioFailure }
+            guard count > 0 else { return }
+            try body(UnsafeRawBufferPointer(start: buffer, count: count))
+        }
+    }
+
+    private static func write(_ bytes: UnsafeRawBufferPointer, to fd: Int32) throws {
+        var offset = 0
+        while offset < bytes.count {
+            let count = posixWrite(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { throw FileStoreError.ioFailure }
+            offset += count
+        }
     }
 }
+#endif
 
+/// Formats the SHA-256 bytes without allocating a formatted string for each byte (#251).
+func hexSHA256(_ digest: SHA256.Digest) -> String {
+    let digits = Array("0123456789abcdef".utf8)
+    var result = [UInt8]()
+    result.reserveCapacity(64)
+    for byte in digest {
+        result.append(digits[Int(byte >> 4)])
+        result.append(digits[Int(byte & 0x0f)])
+    }
+    return String(decoding: result, as: UTF8.self)
+}
+
+#if !os(Windows)
 extension FileStore {
     /// Where a file goes when the user chooses to trash it and no caller supplied its own policy:
     /// the Finder trash. On Linux, where only the Core tests run and there is no trash, it is
     /// moved under a per-process folder in the temporary directory, so a test can still prove
     /// that nothing was deleted outright.
-    public static let defaultTrash: @Sendable (URL) throws -> Void = {
+    public static let defaultTrash: @Sendable (URL) throws -> Void = { _ = try defaultLocatingTrash($0) }
+
+    /// The system Trash, answering where it put the item.
+    public static let defaultLocatingTrash: @Sendable (URL) throws -> URL? = {
 #if canImport(Darwin)
-        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        var resulting: NSURL?
+        do { try FileManager.default.trashItem(at: $0, resultingItemURL: &resulting) }
+        // A volume without Trash: the item is left where it is (sync rules §2.1).
+        catch CocoaError.featureUnsupported { throw FileStoreError.unsupported }
+        return resulting as URL?
 #else
         let trash = FileManager.default.temporaryDirectory.appending(path: "beepbar-trash-\(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-        try FileManager.default.moveItem(at: $0, to: trash.appending(path: "\(UUID().uuidString)-\($0.lastPathComponent)", directoryHint: .notDirectory))
+        let destination = trash.appending(path: "\(UUID().uuidString)-\($0.lastPathComponent)", directoryHint: .notDirectory)
+        try FileManager.default.moveItem(at: $0, to: destination)
+        return destination
 #endif
     }
 }
 
-/// `write(2)`, named so it is not shadowed by `FileStore`'s own `write` methods.
+/// `write(2)`, named so it is not shadowed by `FileStore`'s own `write` methods. Shared with
+/// `RemoteDownloader`, which writes the response body to its stage with the same call.
 #if canImport(Darwin)
-private let posixWrite = Darwin.write
+let posixWrite = Darwin.write
 #else
-private let posixWrite = Glibc.write
+let posixWrite = Glibc.write
+#endif
 #endif

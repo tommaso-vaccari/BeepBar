@@ -1,0 +1,11 @@
+#!/bin/bash
+# Fidelity compare tool (Swift, CoreGraphics/AppKit only). Compiled on first use into .build/fidelity/.
+# Usage: scripts/fidelity/compare --run FidelityReports/<run> [--boards A,B] [--motions M1,M2] [--threshold 0.10]
+set -e
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+BIN="$ROOT/.build/fidelity/compare"
+mkdir -p "$ROOT/.build/fidelity"
+if [ ! -x "$BIN" ] || [ "$ROOT/scripts/fidelity/compare.swift" -nt "$BIN" ]; then
+  swiftc -O "$ROOT/scripts/fidelity/compare.swift" -o "$BIN"
+fi
+exec "$BIN" --root "$ROOT" "$@"

@@ -1,0 +1,109 @@
+{
+  "behavior": "4.1 Two sections swap names: files exchanged in one step",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 2,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "one",
+            "path": "Analisi/Lab 1/Esercizi/testo.txt",
+            "remoteID": "1:150:/:testo.txt",
+            "revision": "hash(one)"
+          },
+          {
+            "contents": "two",
+            "path": "Analisi/Lab 2/Esercizi/testo.txt",
+            "remoteID": "1:160:/:testo.txt",
+            "revision": "hash(two)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/testo.txt": "one",
+          "Analisi/Lab 2/": "",
+          "Analisi/Lab 2/Esercizi/": "",
+          "Analisi/Lab 2/Esercizi/testo.txt": "two"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 2,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "one",
+            "path": "Analisi/Lab 2/Esercizi/testo.txt",
+            "remoteID": "1:150:/:testo.txt",
+            "revision": "hash(one)"
+          },
+          {
+            "contents": "two",
+            "path": "Analisi/Lab 1/Esercizi/testo.txt",
+            "remoteID": "1:160:/:testo.txt",
+            "revision": "hash(two)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/testo.txt": "two",
+          "Analisi/Lab 2/": "",
+          "Analisi/Lab 2/Esercizi/": "",
+          "Analisi/Lab 2/Esercizi/testo.txt": "one"
+        }
+      },
+      "step": 3
+    }
+  ]
+}

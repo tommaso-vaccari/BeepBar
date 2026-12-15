@@ -2,6 +2,107 @@
 
 ## Unreleased
 
+## 2026-12-15
+
+### Release highlights
+
+- BeepBar 4.0 has a completely new design: a new Home, course pages with lessons and materials, a redesigned Watchlist, What’s New and menu bar panel, Settings in their own window, and a new app icon.
+- A short tour shows you around the first time you open BeepBar 4.0. Reopen it any time from Help › BeepBar Tour.
+- Choose the app's colours in Settings › Appearance from six palettes, or make your own.
+- Lay out the Home from View › Course Layout: one card per course, by week, as a mosaic, or the whole semester.
+
+**After updating:** the first time BeepBar 4.0 starts, it opens its main window and shows the tour once. Skip it with Esc. Your courses, files, lessons and progress are unchanged.
+
+### New
+
+- BeepBar 4.0 has a completely new design. There's a new Home, course pages with lessons and materials, and a redesigned Watchlist and What’s New. Use ⌘F to search courses, lessons and files. Settings opens in a separate window with General, Appearance, Sync, Lessons, Account and Advanced tabs. BeepBar also has a new app icon.
+
+- A short tour shows the main features. It opens once, the first time you launch BeepBar 4.0, whether you are new or updating. Skip it at any time, and reopen it from Help › BeepBar Tour.
+
+- Choose the app's colours in Settings › Appearance. There are six palettes, Politecnico (the default), Classic, Carta, Nebbia, Nitido and Aurora, or you can make your own. BeepBar warns you if your accent colour is hard to read or too close to the blue used for “New”, and suggests a fix.
+
+- Lay out the Home your way from View › Course Layout. Choose One card per course (the default), Week, Mosaic or The semester.
+
+- The menu bar panel is redesigned. Lessons left to watch show as a histogram or a pie for each course, and you can resume the last lesson from the top. Open a course for its next lesson and newest files. Switch between list and grid.
+
+- Organize course materials by week, by module or as on WeBeep. Preview the changes before applying them. BeepBar keeps files in their assigned weeks when Moodle changes its course structure.
+
+- Start a materials sync from Terminal and get its result as JSON. Scripts can also check sync history, courses, pending conflicts, and available recordings.
+
+- When your Polimi sign-in expires, BeepBar now sends one notification, “Accesso al Politecnico scaduto” (“Polimi sign-in expired”), so you can sign in again in Recordings and keep getting new lectures. It arrives once per expiry, only if your Polimi sign-in had been working, and follows the Notifications switch; clicking it opens Recordings.
+- Add a Webex lesson directly from a course using “+”; it appears in that course and the Watchlist.
+
+- Add a lesson to the Watchlist by pasting its Webex link with the “+” button, for recordings the archive doesn't list. Choose a course to find the lesson in both that course and the Watchlist. The link copied from the Webex web app's address bar works too. Leave the title empty and the first Play fills in Webex's title and the length; the lesson then shows its progress bar and the “Fatta” (“Done”) checkbox like the others. In its course the lesson sits in the same list as the course's other recordings, in the week it was recorded: the date and length are taken from Webex when you add the link (if Webex isn't signed in, the first Play fills them in). The course's counts (recordings, lectures left, time left) and “Segna tutte come completate” (“Mark all as completed”) include it. When the course is visible in Recordings, use the bookmark to add or remove the lecture from the Watchlist while keeping it and its progress in the course. “Elimina lezione…” (“Delete lesson…”) in the lecture's right-click menu deletes it after asking.
+- “Audio migliorato” (“Enhanced audio”) in the player's title bar makes the teacher's voice easier to follow while the lecture plays: quiet recordings and a teacher who moves away from the microphone are brought to the same volume. A selector offers three modes: “Spento” (“Off”), “Voce isolata” (“Isolated voice”, the default), which plays only the voice without the classroom noise, and “Voce livellata” (“Levelled voice”), which keeps the lecture's original sound at an even volume, for recordings where isolating the voice cuts words. BeepBar includes everything needed for enhanced audio. With it on, a lecture takes a little over a second to start and after each jump to a part not heard yet; if it stops working, the lecture carries on with its original audio.
+
+### Improved
+
+- The menu bar counts Webex lessons added by hand, including courses made up entirely of linked lessons.
+- The menu bar icon now shows that you need to choose when files moved or removed on Moodle are waiting, not only for conflicts.
+- Playback removes a bookmarked lesson from Watchlist at 98%. The course keeps the lesson and its progress. Unassigned Webex links stay in Watchlist.
+
+- Collapse Not synced in the sidebar to hide courses you don’t use. Saved lessons keep their bookmark visible.
+- Minimizing the main window releases its views and idle recordings browser and stops watching for network recovery. Reopening from the Dock restores your page.
+
+- The actions of a synced course's right-click menu in the sidebar work, including Stop Syncing, which now asks for confirmation. The whole More Actions button of the course toolbar responds to clicks, and Stop Syncing is dropped if the account or materials folder changes meanwhile.
+
+- Clicking the BeepBar icon in the Dock always brings the main window back, even if it was minimized or another window was in front. The close button and ⌘W now minimize the main window to the Dock; quit from the menu bar or the Dock's Quit.
+
+- Home shows the lessons and time left for each synced course, progress by lesson and what to play next. Use In Class to mark a lesson you attended as done, then Undo or ⌘Z to take it back. The sidebar lists synced courses and lets you start syncing a course you haven’t added yet.
+
+- What’s New shows recent materials and lessons. Open To Resolve to review conflicts and files moved or removed online. Use ⌘1 for Home, ⌘2 for Watchlist and ⌘3 for What’s New.
+
+- Click the BeepBar icon for the sync status, files to resolve and the next lesson you can play. The icon shows when BeepBar is offline or needs your attention.
+- BeepBar keeps tracking materials you rename or move inside the app. Moving a tracked file to the Trash from BeepBar excludes it from sync until you restore it or choose Download again.
+- The Watchlist groups lessons by course, with unassigned linked lessons in their own section. Click a course's name in the Watchlist to hide or show its lessons; while you search, matching lessons always show.
+
+- During synchronization, Courses shows how much of the current downloads has arrived. The menu shows the latest progress when you open it.
+- Lessons open on their own page and play there with video controls. Course and Watchlist rows have a Play button. Right-click a lesson to play it in a separate window, open it on Webex, copy its link or change its Watchlist status. Course pages group lessons by week and let you switch between To Do and All.
+- Signing in to WeBeep with Polimi now also opens the Recordings archive: there is no second Polimi sign-in, and the first sync after signing in already loads your recordings, even if you never open the Recordings page. Turn Recordings off in Settings if you don't want that.
+- The blue dots stay on the new lectures while you are in the course, and once you leave it they count as read, so the “Segna novità come lette” (“Mark new recordings as read”) button is gone.
+- The orange dot in the Recordings sidebar is gone. Each course has a badge with how many lectures are left to watch, and the number beside “Watchlist” now includes bookmarked lessons added by link.
+- BeepBar no longer sends anonymous usage statistics, and the “Telemetria” (“Telemetry”) option in Settings is gone. There is nothing to do after updating.
+
+- Keyboard and VoiceOver audit of the new window: every page, sheet and the menu-bar panel can be used from the keyboard, with labels for VoiceOver.
+- English copy reviewed across the new screens: wrong or missing English text fixed.
+- Performance budgets for launch, page changes and sync, measured on the new UI (figures to be filled in before release).
+
+### Fixed
+
+- Lecture controls stay within the window when the sidebar collapses. The inline bar keeps Expand and removes the duplicate player button.
+- Home refreshes the affected course after file actions and Undo. Opening a course no longer replays old Trash notifications, and Recent materials no longer links to an empty updates list.
+- Home reflects bookmarks for linked Webex lessons. The menu bar rounds sync percentages correctly.
+
+- Lectures retry a temporary connection failure once and stay queued if a course refresh times out. Returning from expanded mode keeps the video attached.
+- Expanded lectures show sign-in and Retry when playback fails. Back to lecture stays clear of the window controls, and copying a lecture link gives visible confirmation.
+
+- Opening or copying a lecture link continues when entering its page.
+- Expanding a lecture keeps it in the main window. Returning to the lesson preserves playback, and pausing no longer closes the player when its video view is temporarily unavailable.
+- Lecture player: the audio menu opens in the right place, a loading indicator shows while a lecture starts, and the controls work in full screen.
+- A file badge you have seen disappears when you open its course or What’s New, and comes back only after a new sync.
+
+- Home automatically loads recordings for synced courses when you open it.
+- Course pages remember the last selected lesson filter, “To do” or “All”, after navigation and restart.
+- The standalone lecture player shows playback and enhanced audio controls, with a button to reveal the native AVKit controls.
+- The course toolbar opens the displayed course's folder and lets you reopen Organize while its previous sheet closes. The course menu offers Stop Syncing, and unsynced courses show where to start syncing them.
+- Clicking the BeepBar menu bar icon again closes its panel even if the click has already moved focus away from it.
+
+- Activity and the menu show the latest completed sync after restarting with unresolved conflicts or after resolving the last file. Refreshing pending choices preserves the status of an incomplete or failed sync.
+
+- Enhanced audio no longer raises the microphone's background hiss during a long pause in a lecture.
+
+- After setup, Courses shows when the list is loading and tells you if you need to sign in or turn on a course before syncing. “Accedi” (“Sign in”) starts sign-in right away.
+- The lecture player's speed menu hides speeds above 2× when the current stream cannot play them.
+- Cancelling a sync or trying to sync with no courses selected keeps the previous result visible, including conflicts and incomplete syncs.
+
+- When an automatic sync fails because of a connection problem, BeepBar asks macOS to retry; macOS decides when.
+- Recordings keeps a valid Polimi sign-in across restarts when your Watchlist includes lessons added by Webex link.
+- Paste, copy and select all (⌘V, ⌘C, ⌘A) now work in the WeBeep sign-in window, so a password can be pasted.
+- BeepBar no longer quits unexpectedly when the Mac wakes from sleep with a lecture or the BeepBar window open.
+- A lecture left paused for a long time, or across your Mac's sleep, now resumes where you stopped, even when the Polimi archive is temporarily unavailable. BeepBar retries a few times if it loses the connection or the Polimi archive returns a temporary server error, and a lecture left open while the Mac sleeps now picks up by itself on wake instead of stopping with “Polimi isn't responding”.
+- A lecture you had un-ticked as done no longer completes itself again just because you resumed it past its last minutes and closed the player.
+- In Recordings, a course BeepBar has not listed yet no longer shows an empty pane when you aren't signed in with Polimi: it asks you to sign in, with the button right there.
+
 ## 2026-10-19
 
 ### Release highlights

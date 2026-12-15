@@ -1,0 +1,56 @@
+{
+  "behavior": "3. Conflict: use the remote version",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Dispense/notes.pdf": "my annotations"
+        }
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v2"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "resolveConflict": {
+        "path": "Analisi/Dispense/notes.pdf",
+        "action": "useRemote"
+      }
+    },
+    {
+      "sync": true
+    }
+  ]
+}

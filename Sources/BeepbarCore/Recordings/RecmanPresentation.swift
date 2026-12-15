@@ -85,10 +85,26 @@ public enum RecmanPresentation {
         recording.title.isEmpty ? recording.kind : recording.title
     }
 
+    /// The Italian and English names of a lesson kind as the table's Type column writes them, so a
+    /// search finds "Lecture" in an Italian listing and "Lezione" in an English one. A kind that is
+    /// not recognised is shown as Recman wrote it: its only name is itself.
+    public static func kindNames(_ kind: String) -> (italian: String, english: String) {
+        let trimmed = kind.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "lezione", "lecture": return ("Lezione", "Lecture")
+        case "laboratorio", "lab", "laboratory": return ("Laboratorio", "Lab")
+        case "esercitazione", "esercitazioni", "exercise", "exercises", "tutorial": return ("Esercitazione", "Exercise")
+        case "webex": return ("Webex", "Webex")
+        default: return (trimmed, trimmed)
+        }
+    }
+
     public static func matches(_ recording: RecmanRecording, query: String) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return true }
         return recording.title.localizedStandardContains(needle) || recording.kind.localizedStandardContains(needle)
+            || kindNames(recording.kind).italian.localizedStandardContains(needle)
+            || kindNames(recording.kind).english.localizedStandardContains(needle)
     }
 }
 

@@ -1,0 +1,56 @@
+{
+  "behavior": "2.1 An edited file to the Trash; 2.3 Undo after a Moodle update",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Lab 1/Esercizi/notes.pdf": "my notes"
+        }
+      }
+    },
+    {
+      "trash": "Analisi/Lab 1/Esercizi/notes.pdf"
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "notes.pdf",
+          "contents": "notes v2"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "undoTrash": true
+    },
+    {
+      "sync": true
+    }
+  ]
+}

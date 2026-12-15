@@ -6,6 +6,25 @@ import Testing
 @testable import BeepbarCore
 
 @Suite(.serialized) struct WeBeepAPIClientTests {
+    /// Optional name fields are trimmed without affecting the validated identity.
+    @Test(arguments: [
+        (#", "fullname":"  Ada Lovelace  ""#, "Ada Lovelace", nil, nil),
+        (#", "firstname":" Ada ", "lastname":" Lovelace ""#, nil, "Ada", "Lovelace"),
+        (#", "fullname":"  ", "firstname":"", "lastname":"  ""#, nil, nil, nil),
+        ("", nil, nil, nil)
+    ] as [(String, String?, String?, String?)])
+    func decodesOptionalAccountNames(_ fields: String, _ full: String?, _ first: String?, _ last: String?) async throws {
+        let body = #"{"userid":7,"siteurl":"https://webeep.polimi.it""# + fields + "}"
+        let session = testSession { _ in response(status: 200, body: body) }
+        let info = try await WeBeepAPIClient(transport: session).validateToken("token")
+        #expect(info.userID == 7)
+        #expect(info.siteURL.absoluteString == "https://webeep.polimi.it")
+        #expect(info.availableFunctions.isEmpty)
+        #expect(info.fullName == full)
+        #expect(info.firstName == first)
+        #expect(info.lastName == last)
+    }
+
     @Test func validatesSiteInfoAndKeepsTokenOutOfURL() async throws {
         let built = WeBeepAPIClient.validationRequest(token: "secret+token")
         #expect(built.url == WeBeepAPIClient.endpoint)
@@ -21,7 +40,7 @@ import Testing
             #expect(request.url?.query == nil)
             return response(status: 200, body: #"{"userid":7,"siteurl":"https://webeep.polimi.it","functions":[{"name":"core_enrol_get_users_courses"},{"name":"core_course_get_contents"}]}"#)
         }
-        let info = try await WeBeepAPIClient(session: session).validateToken("secret+token")
+        let info = try await WeBeepAPIClient(transport: session).validateToken("secret+token")
         #expect(info.userID == 7)
     }
 
@@ -33,14 +52,14 @@ import Testing
     ])
     func rejectsInvalidSiteInfo(_ body: String) async {
         let session = testSession { _ in response(status: 200, body: body) }
-        await #expect(throws: WeBeepAPIError.self) { try await WeBeepAPIClient(session: session).validateToken("token") }
+        await #expect(throws: WeBeepAPIError.self) { try await WeBeepAPIClient(transport: session).validateToken("token") }
     }
 
     @Test func rejectsNonJSONAndHTTPFailures() async {
         let html = testSession { _ in response(status: 200, body: "{}", contentType: "text/html") }
-        await #expect(throws: WeBeepAPIError.invalidResponse) { try await WeBeepAPIClient(session: html).validateToken("token") }
+        await #expect(throws: WeBeepAPIError.invalidResponse) { try await WeBeepAPIClient(transport: html).validateToken("token") }
         let unavailable = testSession { _ in response(status: 503, body: "{}") }
-        await #expect(throws: WeBeepAPIError.transport(503)) { try await WeBeepAPIClient(session: unavailable).validateToken("token") }
+        await #expect(throws: WeBeepAPIError.transport(503)) { try await WeBeepAPIClient(transport: unavailable).validateToken("token") }
     }
 
     @Test func classifiesFailuresForUserFacingRecovery() {
@@ -62,7 +81,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":9,"shortname":"HPC","fullname":"High Performance Computing","visible":1,"startdate":0,"ignored":"field"}]"#)
         }
-        let courses = try await WeBeepAPIClient(session: session).fetchCourses(userID: 7, token: "token")
+        let courses = try await WeBeepAPIClient(transport: session).fetchCourses(userID: 7, token: "token")
         #expect(courses == [RemoteCourseSummary(id: 9, shortName: "HPC", displayName: "High Performance Computing", isVisible: true, startDate: Date(timeIntervalSince1970: 0), endDate: nil)])
     }
 
@@ -70,7 +89,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":9,"shortname":"GPUS &amp; HETEROGENEOUS SYSTEMS","fullname":"GPUS &amp; HETEROGENEOUS SYSTEMS","visible":1}]"#)
         }
-        let courses = try await WeBeepAPIClient(session: session).fetchCourses(userID: 7, token: "token")
+        let courses = try await WeBeepAPIClient(transport: session).fetchCourses(userID: 7, token: "token")
         #expect(courses.first?.shortName == "GPUS & HETEROGENEOUS SYSTEMS")
         #expect(courses.first?.displayName == "GPUS & HETEROGENEOUS SYSTEMS")
     }
@@ -79,7 +98,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":9,"shortname":"GPUS &amp;amp; HETEROGENEOUS SYSTEMS","fullname":"GPUS &amp;amp; HETEROGENEOUS SYSTEMS","visible":1}]"#)
         }
-        let courses = try await WeBeepAPIClient(session: session).fetchCourses(userID: 1, token: "token")
+        let courses = try await WeBeepAPIClient(transport: session).fetchCourses(userID: 1, token: "token")
 
         #expect(courses.first?.displayName == "GPUS & HETEROGENEOUS SYSTEMS")
         #expect(courses.first?.shortName == "GPUS & HETEROGENEOUS SYSTEMS")
@@ -93,18 +112,18 @@ import Testing
     ])
     func rejectsInvalidCourses(_ body: String) async {
         let session = testSession { _ in response(status: 200, body: body) }
-        await #expect(throws: WeBeepAPIError.self) { try await WeBeepAPIClient(session: session).fetchCourses(userID: 7, token: "token") }
+        await #expect(throws: WeBeepAPIError.self) { try await WeBeepAPIClient(transport: session).fetchCourses(userID: 7, token: "token") }
     }
 
     @Test func distinguishesExpiredTokenFromOtherMoodleErrors() async {
         let expired = testSession { _ in response(status: 200, body: #"{"exception":"invalidtoken","errorcode":"invalidtoken"}"#) }
         await #expect(throws: WeBeepAPIError.invalidToken) {
-            try await WeBeepAPIClient(session: expired).fetchCourses(userID: 7, token: "token")
+            try await WeBeepAPIClient(transport: expired).fetchCourses(userID: 7, token: "token")
         }
 
         let invalidParameter = testSession { _ in response(status: 200, body: #"{"exception":"invalidparameter","errorcode":"invalidparameter"}"#) }
         await #expect(throws: WeBeepAPIError.malformedPayload) {
-            try await WeBeepAPIClient(session: invalidParameter).fetchCourses(userID: 7, token: "token")
+            try await WeBeepAPIClient(transport: invalidParameter).fetchCourses(userID: 7, token: "token")
         }
     }
 
@@ -118,7 +137,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"Week 1","modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
         #expect(contents.issueCount == 0)
         #expect(contents.sections[0].modules[0].files[0].isSupported)
     }
@@ -130,7 +149,7 @@ import Testing
                 [{"id":1,"modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/notes/","filesize":42,"timemodified":1,"fileurl":"\(url)"}]}]}]
                 """)
             }
-            return try #require(try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token").sections.first?.modules.first?.files.first)
+            return try #require(try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token").sections.first?.modules.first?.files.first)
         }
 
         let first = try await file(from: "https://webeep.polimi.it/webservice/pluginfile.php/9/mod_folder/content/2/notes/intro.pdf")
@@ -146,7 +165,7 @@ import Testing
             response(status: 200, body: #"[{"id":1,"modules":[{"id":"bad"},{"id":4,"name":"Slides","contents":[{"type":"file","filename":7},{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
         }
 
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.issueCount == 2)
         #expect(!contents.isComplete)
@@ -159,7 +178,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"modules":[{"id":4,"name":"Slides","modname":"folder"}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.sections[0].modules[0].files.isEmpty)
         #expect(contents.modulesWithDroppedEntries == [4])
@@ -169,7 +188,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"Week 1"}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.sections[0].modules.isEmpty)
         #expect(!contents.isComplete)
@@ -179,7 +198,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"modules":[{"id":4,"name":"Slides","contents":[{"filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.sections[0].modules[0].files.isEmpty)
         #expect(contents.modulesWithDroppedEntries == [4])
@@ -189,7 +208,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"","modules":[{"id":4,"name":"{mlang en}LECTURES{mlang}","modname":"folder","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.sections[0].name.isEmpty)
         #expect(contents.sections[0].modules[0].name == "LECTURES")
@@ -201,7 +220,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"Materiali","modules":[{"id":4,"name":"","modname":"folder","contents":[{"type":"file","filename":"p0.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.issueCount == 0)
         #expect(contents.sections[0].modules.count == 1)
@@ -212,7 +231,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"Esami","modules":[{"id":4,"name":"Regole","modname":"resource","contents":[{"type":"file","filename":"rules.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"},{"type":"description","filename":"note"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.sections[0].modules[0].files[0].isSingleFileResource == false)
     }
@@ -221,7 +240,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"Esami","modules":[{"id":4,"name":"Regole","modname":"resource","contents":[{"type":"file","filename":"rules.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.sections[0].modules[0].files[0].isSingleFileResource)
     }
@@ -230,7 +249,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://webeep.polimi.it/pluginfile.php/a.pdf?token=secret"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
         #expect(contents.issueCount == 1)
         #expect(!contents.sections[0].modules[0].files[0].isSupported)
     }
@@ -239,7 +258,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"Week 1","modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1e30,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
 
         #expect(contents.issueCount == 1)
         #expect(contents.sections[0].modules[0].files.isEmpty)
@@ -249,7 +268,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"Week 1","modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1700000000.75,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
         }
-        let contents = try await WeBeepAPIClient(session: session).fetchContents(courseID: 9, token: "token")
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
         let file = try #require(contents.sections[0].modules[0].files.first)
 
         #expect(file.observedRevision == "1700000000:42")
@@ -278,11 +297,11 @@ import Testing
         // The request actually sent by fetchOwnEmail carries the same fields.
         let sent = SentBody()
         let session = testSession { request in
-            sent.value = formFields(bodyData(of: request))
+            sent.value = formFields(request.httpBody ?? Data())
             #expect(request.url?.query == nil)
             return response(status: 200, body: #"[{"id":42,"email":"a@mail.polimi.it"}]"#)
         }
-        _ = try await WeBeepAPIClient(session: session).fetchOwnEmail(userID: 42, token: "tok")
+        _ = try await WeBeepAPIClient(transport: session).fetchOwnEmail(userID: 42, token: "tok")
         #expect(sent.value["wsfunction"] == WeBeepAPIClient.ownEmailFunction)
         #expect(sent.value["field"] == "id")
         #expect(sent.value["values[0]"] == "42")
@@ -295,7 +314,7 @@ import Testing
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":7,"username":"10712345","email":" Mario.Rossi@Mail.Polimi.it ","customfields":[]}]"#)
         }
-        let email = try await WeBeepAPIClient(session: session).fetchOwnEmail(userID: 7, token: "token")
+        let email = try await WeBeepAPIClient(transport: session).fetchOwnEmail(userID: 7, token: "token")
         #expect(email == " Mario.Rossi@Mail.Polimi.it ")
     }
 
@@ -305,10 +324,10 @@ import Testing
         let both = testSession { _ in
             response(status: 200, body: #"[{"id":8,"email":"other@mail.polimi.it"},{"id":7,"email":"me@mail.polimi.it"}]"#)
         }
-        #expect(try await WeBeepAPIClient(session: both).fetchOwnEmail(userID: 7, token: "token") == "me@mail.polimi.it")
+        #expect(try await WeBeepAPIClient(transport: both).fetchOwnEmail(userID: 7, token: "token") == "me@mail.polimi.it")
 
         let onlyOther = testSession { _ in response(status: 200, body: #"[{"id":8,"email":"other@mail.polimi.it"}]"#) }
-        #expect(try await WeBeepAPIClient(session: onlyOther).fetchOwnEmail(userID: 7, token: "token") == nil)
+        #expect(try await WeBeepAPIClient(transport: onlyOther).fetchOwnEmail(userID: 7, token: "token") == nil)
     }
 
     /// Proves "the account has no address" is nil, not an error: an empty array, a missing,
@@ -322,7 +341,7 @@ import Testing
     ])
     func ownEmailIsNilWhenTheAccountHasNoAddress(_ body: String) async throws {
         let session = testSession { _ in response(status: 200, body: body) }
-        #expect(try await WeBeepAPIClient(session: session).fetchOwnEmail(userID: 7, token: "token") == nil)
+        #expect(try await WeBeepAPIClient(transport: session).fetchOwnEmail(userID: 7, token: "token") == nil)
     }
 
     /// Proves Moodle exceptions follow the existing mapping: an expired token is `.invalidToken`
@@ -330,19 +349,19 @@ import Testing
     @Test func ownEmailMapsMoodleErrors() async {
         let expired = testSession { _ in response(status: 200, body: #"{"exception":"moodle_exception","errorcode":"invalidtoken"}"#) }
         await #expect(throws: WeBeepAPIError.invalidToken) {
-            try await WeBeepAPIClient(session: expired).fetchOwnEmail(userID: 7, token: "token")
+            try await WeBeepAPIClient(transport: expired).fetchOwnEmail(userID: 7, token: "token")
         }
         let denied = testSession { _ in response(status: 200, body: #"{"exception":"webservice_access_exception","errorcode":"accessexception"}"#) }
         await #expect(throws: WeBeepAPIError.malformedPayload) {
-            try await WeBeepAPIClient(session: denied).fetchOwnEmail(userID: 7, token: "token")
+            try await WeBeepAPIClient(transport: denied).fetchOwnEmail(userID: 7, token: "token")
         }
         let garbage = testSession { _ in response(status: 200, body: #"{"users":[]}"#) }
         await #expect(throws: WeBeepAPIError.malformedPayload) {
-            try await WeBeepAPIClient(session: garbage).fetchOwnEmail(userID: 7, token: "token")
+            try await WeBeepAPIClient(transport: garbage).fetchOwnEmail(userID: 7, token: "token")
         }
         let unavailable = testSession { _ in response(status: 503, body: "{}") }
         await #expect(throws: WeBeepAPIError.transport(503)) {
-            try await WeBeepAPIClient(session: unavailable).fetchOwnEmail(userID: 7, token: "token")
+            try await WeBeepAPIClient(transport: unavailable).fetchOwnEmail(userID: 7, token: "token")
         }
     }
 
@@ -351,7 +370,7 @@ import Testing
         let requested = SentBody()
         let session = testSession { _ in requested.value = ["called": "yes"]; return response(status: 200, body: "[]") }
         await #expect(throws: WeBeepAPIError.malformedPayload) {
-            try await WeBeepAPIClient(session: session).fetchOwnEmail(userID: 0, token: "token")
+            try await WeBeepAPIClient(transport: session).fetchOwnEmail(userID: 0, token: "token")
         }
         #expect(requested.value.isEmpty)
     }
@@ -362,11 +381,11 @@ import Testing
         let padding = String(repeating: "x", count: WeBeepAPIClient.ownEmailResponseLimit)
         let oversized = testSession { _ in response(status: 200, body: #"[{"id":7,"email":"a@polimi.it","description":"\#(padding)"}]"#) }
         await #expect(throws: WeBeepAPIError.responseTooLarge) {
-            try await WeBeepAPIClient(session: oversized).fetchOwnEmail(userID: 7, token: "token")
+            try await WeBeepAPIClient(transport: oversized).fetchOwnEmail(userID: 7, token: "token")
         }
         let small = String(repeating: "x", count: WeBeepAPIClient.ownEmailResponseLimit / 2)
         let fits = testSession { _ in response(status: 200, body: #"[{"id":7,"email":"a@polimi.it","description":"\#(small)"}]"#) }
-        #expect(try await WeBeepAPIClient(session: fits).fetchOwnEmail(userID: 7, token: "token") == "a@polimi.it")
+        #expect(try await WeBeepAPIClient(transport: fits).fetchOwnEmail(userID: 7, token: "token") == "a@polimi.it")
     }
 
     private func formFields(_ body: Data) -> [String: String] {
@@ -379,40 +398,13 @@ import Testing
         return fields
     }
 
-    /// URLSession moves a POST body into `httpBodyStream` before a URLProtocol sees it.
-    private func bodyData(of request: URLRequest) -> Data {
-        if let body = request.httpBody { return body }
-        guard let stream = request.httpBodyStream else { return Data() }
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
-            let read = stream.read(&buffer, maxLength: buffer.count)
-            guard read > 0 else { break }
-            data.append(buffer, count: read)
-        }
-        return data
-    }
-
-    private func testSession(handler: @escaping @Sendable (URLRequest) -> (HTTPURLResponse, Data)) -> URLSession {
-        StubURLProtocol.handler = handler
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [StubURLProtocol.self]
-        return URLSession(configuration: configuration)
+    private func testSession(handler: @escaping @Sendable (URLRequest) -> (HTTPURLResponse, Data)) -> FixtureHTTPTransport {
+        FixtureHTTPTransport(response: handler)
     }
 
     private func response(status: Int, body: String, contentType: String = "application/json") -> (HTTPURLResponse, Data) {
         (HTTPURLResponse(url: WeBeepAPIClient.endpoint, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": contentType])!, Data(body.utf8))
     }
-}
-
-private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
-    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (HTTPURLResponse, Data))!
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() { let (response, data) = Self.handler(request); client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed); client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self) }
-    override func stopLoading() {}
 }
 
 /// Captures what a stub handler saw, for assertions after the call returns.

@@ -141,8 +141,7 @@ struct RecordingNowPlayingTests {
     }
 
     private static func settle() async {
-        try? await Task.sleep(for: .milliseconds(200))
-        for _ in 0..<5 { await Task.yield() }
+        await drainMainQueue()
     }
 
     // MARK: What the record says
@@ -254,12 +253,12 @@ struct RecordingNowPlayingTests {
     }
 
     /// A loader that never answers stops at the timeout, an answer over the cap is refused, and
-    /// an answer that is not a picture fails: each is an error, never a hang or a crash.
-    @Test func slowOversizedOrBrokenAnswersFail() async {
-        let slow: RecordingArtwork.Loader = { _ in try await Task.sleep(for: .seconds(30)); return Data() }
-        let started = Date()
+    /// an answer that is not a picture fails: each is an error, never a hang or a crash. The slow
+    /// loader returns empty data after 90 seconds, so `timedOut` identifies the timeout firing;
+    /// no elapsed-time bound decides it (the old 5 s one measured machine load, #243).
+    @Test(.timeLimit(.minutes(2))) func slowOversizedOrBrokenAnswersFail() async {
+        let slow: RecordingArtwork.Loader = { _ in try await Task.sleep(for: .seconds(90)); return Data() }
         await #expect(throws: RecordingArtwork.Failure.timedOut) { try await RecordingArtwork.load(Self.courseA, loader: slow, timeout: .milliseconds(100)) }
-        #expect(Date().timeIntervalSince(started) < 5)
         let huge: RecordingArtwork.Loader = { _ in Data(count: 101) }
         await #expect(throws: RecordingArtwork.Failure.tooLarge) { try await RecordingArtwork.load(Self.courseA, loader: huge, maximumBytes: 100) }
         let html: RecordingArtwork.Loader = { _ in Data("<html>".utf8) }
@@ -289,7 +288,7 @@ struct RecordingNowPlayingTests {
     /// Play publishes the title and course at once and plays, while the picture is still being
     /// fetched; the picture joins the record when it lands. Guards against playback (or the
     /// title) waiting on WeBeep.
-    @Test(.timeLimit(.minutes(1))) func playbackAndTitleNeverWaitForThePicture() async throws {
+    @Test(.timeLimit(.minutes(2))) func playbackAndTitleNeverWaitForThePicture() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let gate = GatedLoader()
@@ -301,7 +300,7 @@ struct RecordingNowPlayingTests {
         #expect(first.artist == "Analisi matematica 1")
         #expect(first.artwork == nil)
         #expect(controller.player?.rate != 0)
-        #expect(controller.window?.title == "Lezione 3 - Integrali")
+        #expect(controller.window?.pageTitle == "Lezione 3 - Integrali")
         #expect(controller.window?.subtitle == "Analisi matematica 1")
         await Self.waitUntil { gate.isWaiting(Self.courseA) }
         #expect(publisher.published.allSatisfy { $0.artwork == nil })
@@ -318,7 +317,7 @@ struct RecordingNowPlayingTests {
     /// new lecture shows its own picture (or the app icon), never the old one, and the old fetch
     /// was cancelled. Also a result delivered by hand with an old serial. Guards against the
     /// previous course's picture appearing on the next lecture.
-    @Test(.timeLimit(.minutes(1))) func aLatePictureOfAReplacedLectureIsDropped() async throws {
+    @Test(.timeLimit(.minutes(2))) func aLatePictureOfAReplacedLectureIsDropped() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let gate = GatedLoader()
@@ -347,7 +346,7 @@ struct RecordingNowPlayingTests {
 
     /// Another lecture of the same course reuses the picture: one fetch only, and the picture
     /// shows at once. Guards against a request (and a flash of the app icon) for every lecture.
-    @Test(.timeLimit(.minutes(1))) func theSameCoursesPictureIsFetchedOnce() async throws {
+    @Test(.timeLimit(.minutes(2))) func theSameCoursesPictureIsFetchedOnce() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let gate = GatedLoader()
@@ -369,7 +368,7 @@ struct RecordingNowPlayingTests {
     /// Closing cancels the fetch, releases the picture, clears the record and the commands, and
     /// a result landing afterwards changes nothing. Guards against memory (or a remote command
     /// target) outliving the window, and a picture appearing after close.
-    @Test(.timeLimit(.minutes(1))) func closingReleasesThePictureAndTheRecord() async throws {
+    @Test(.timeLimit(.minutes(2))) func closingReleasesThePictureAndTheRecord() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let gate = GatedLoader()
@@ -401,7 +400,7 @@ struct RecordingNowPlayingTests {
 
     /// A fetch that fails leaves the title and course in place, with the app icon, and playback
     /// goes on. Guards against an error dialog, a crash, or a record wiped by a failed picture.
-    @Test(.timeLimit(.minutes(1))) func aFailedPictureKeepsTheTitleAndCourse() async throws {
+    @Test(.timeLimit(.minutes(2))) func aFailedPictureKeepsTheTitleAndCourse() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let gate = GatedLoader()
@@ -420,13 +419,13 @@ struct RecordingNowPlayingTests {
 
     /// Without metadata (today's call site) or without a loader, nothing is fetched, the window
     /// title is the caller's, and Now Playing still shows that title instead of "BeepBar".
-    @Test(.timeLimit(.minutes(1))) func withoutMetadataTheTitleStillShows() async throws {
+    @Test(.timeLimit(.minutes(2))) func withoutMetadataTheTitleStillShows() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let gate = GatedLoader()
         let controller = makeController(publisher: publisher, loader: gate.loader)
         controller.play(media, title: "Lezione 7", cookies: [], startAt: nil, recordingID: "7", metadata: nil)
-        #expect(controller.window?.title == "Lezione 7")
+        #expect(controller.window?.pageTitle == "Lezione 7")
         #expect(publisher.published.last?.title == "Lezione 7")
         #expect(publisher.published.last?.artist == "")
         let noLoader = makeController(publisher: FakePublisher())
@@ -442,7 +441,7 @@ struct RecordingNowPlayingTests {
     /// when its publisher could start; otherwise AVKit keeps publishing, as before. Nothing is
     /// activated before the first Play. Guards against two publishers overwriting each other,
     /// and against losing Now Playing and the media keys when MediaPlayer is missing.
-    @Test(.timeLimit(.minutes(1))) func thePlayerTakesOverFromAVKitOnlyWhenItCan() async throws {
+    @Test(.timeLimit(.minutes(2))) func thePlayerTakesOverFromAVKitOnlyWhenItCan() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let controller = makeController(publisher: publisher)
@@ -467,7 +466,7 @@ struct RecordingNowPlayingTests {
 
     /// The record follows the player: paused after a pause, with the duration once known.
     /// Guards against Control Center showing "playing" for a paused lecture, or no timeline.
-    @Test(.timeLimit(.minutes(1))) func theRecordFollowsPauseAndDuration() async throws {
+    @Test(.timeLimit(.minutes(2))) func theRecordFollowsPauseAndDuration() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let controller = makeController(publisher: publisher)
@@ -482,7 +481,7 @@ struct RecordingNowPlayingTests {
 
     /// Remote commands do what the window's controls do: pause, play, skip and scrub. Guards
     /// against media keys and Control Center doing nothing once AVKit no longer handles them.
-    @Test(.timeLimit(.minutes(1))) func remoteCommandsDriveThePlayer() async throws {
+    @Test(.timeLimit(.minutes(2))) func remoteCommandsDriveThePlayer() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let controller = makeController(publisher: publisher)
@@ -506,7 +505,7 @@ struct RecordingNowPlayingTests {
         #expect(publisher.onCommand == nil)
     }
 
-    @Test(.timeLimit(.minutes(1))) func anOldRemoteCommandCannotControlAReopenedWindow() async throws {
+    @Test(.timeLimit(.minutes(2))) func anOldRemoteCommandCannotControlAReopenedWindow() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let controller = makeController(publisher: publisher)
@@ -615,7 +614,7 @@ struct RecordingNowPlayingTests {
     /// While the player buffers, the record says rate 0, so Control Center does not run the
     /// clock ahead of a lecture that is not moving. Guards against publishing `player.rate`
     /// (the requested rate) during `waitingToPlay…`.
-    @Test(.timeLimit(.minutes(1))) func bufferingPublishesNoMovingClock() async throws {
+    @Test(.timeLimit(.minutes(2))) func bufferingPublishesNoMovingClock() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         var made: StatusPlayer?
@@ -633,7 +632,7 @@ struct RecordingNowPlayingTests {
 
     /// Without a record (MediaPlayer missing, AVKit publishing) no picture is fetched: nothing
     /// would show it. Guards against network use for nothing.
-    @Test(.timeLimit(.minutes(1))) func noPictureIsFetchedWithoutARecord() async throws {
+    @Test(.timeLimit(.minutes(2))) func noPictureIsFetchedWithoutARecord() async throws {
         let media = try await TestMedia.shared.url()
         let missing = FakePublisher()
         missing.available = false
@@ -648,7 +647,7 @@ struct RecordingNowPlayingTests {
 
     /// A failed fetch is tried again by the next lecture of the same course (once per play).
     /// Guards against a network blip leaving the course without its picture until relaunch.
-    @Test(.timeLimit(.minutes(1))) func aFailedPictureIsRetriedByTheNextPlay() async throws {
+    @Test(.timeLimit(.minutes(2))) func aFailedPictureIsRetriedByTheNextPlay() async throws {
         let media = try await TestMedia.shared.url()
         let gate = GatedLoader()
         gate.answer(Self.courseA, with: .failure(URLError(.timedOut)))
@@ -665,7 +664,7 @@ struct RecordingNowPlayingTests {
     /// An identical record is not published twice; a seek that lands and a speed change are.
     /// Guards against redundant work on every event (R4), a Control Center timeline left at the
     /// old position after scrubbing (R6), and a stale speed (R7).
-    @Test(.timeLimit(.minutes(1))) func theRecordIsRepublishedOnlyWhenItChanges() async throws {
+    @Test(.timeLimit(.minutes(2))) func theRecordIsRepublishedOnlyWhenItChanges() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let controller = makeController(publisher: publisher)
@@ -691,7 +690,7 @@ struct RecordingNowPlayingTests {
     /// A remote Play while the resume seek is under way does not start the lecture at 0: it
     /// only asks for playback once the resume lands. Guards against Control Center's play
     /// button bypassing the resume (R5).
-    @Test(.timeLimit(.minutes(1))) func aRemotePlayDuringTheResumeWaitsForIt() async throws {
+    @Test(.timeLimit(.minutes(2))) func aRemotePlayDuringTheResumeWaitsForIt() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
         let controller = makeController(publisher: publisher)

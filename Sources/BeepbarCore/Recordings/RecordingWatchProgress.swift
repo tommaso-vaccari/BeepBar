@@ -177,6 +177,16 @@ public struct CourseWatchSummary: Codable, Equatable, Sendable {
                            unknownDurationCount: unknownDurationCount, next: next, newCount: newCount)
     }
 
+    /// This summary with the counts of a course's linked lessons (`ManualWebexLessons.summaries`)
+    /// added, for the course header and the sidebar only. `next` and `newCount` stay the
+    /// archive's: they feed the menu bar and the notifications, which linked lessons never reach,
+    /// so the result must never be saved.
+    public func including(_ linked: CourseWatchSummary) -> CourseWatchSummary {
+        CourseWatchSummary(done: done + linked.done, total: total + linked.total,
+                           remainingMinutes: remainingMinutes + linked.remainingMinutes,
+                           unknownDurationCount: unknownDurationCount + linked.unknownDurationCount, next: next, newCount: newCount)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case done, total, remainingMinutes, unknownDurationCount, next, newCount
     }
@@ -342,6 +352,17 @@ public enum RecordingWatchProgress {
             new = RecordingWatchEntry(furthest: old.furthest, completed: nil, autoCompletionBlocked: true)
         }
         return new
+    }
+
+    /// The entry after taking back a tick, or nil when nothing should change. `prior` is the entry
+    /// before the tick (nil: the lecture had no row). Applies only while the stored entry is still
+    /// what a tick leaves (done by hand, not blocked): a lecture completed by playback meanwhile,
+    /// or already un-ticked by the student, is never touched. The furthest point only grows, as
+    /// everywhere, and the completion and the block come back exactly as they were.
+    public static func restoreManual(_ entry: RecordingWatchEntry?, prior: RecordingWatchEntry?) -> RecordingWatchEntry? {
+        guard let entry, entry.completed == .manual, !entry.autoCompletionBlocked else { return nil }
+        let before = prior ?? .untouched
+        return RecordingWatchEntry(furthest: max(entry.furthest, before.furthest), completed: before.completed, autoCompletionBlocked: before.autoCompletionBlocked)
     }
 
     /// Whether a checkpoint closes the session, which is the only moment a lecture can be completed

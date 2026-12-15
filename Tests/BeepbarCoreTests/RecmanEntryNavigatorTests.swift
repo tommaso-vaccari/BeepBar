@@ -41,6 +41,76 @@ struct RecmanEntryNavigatorTests {
         #expect(replay.windowShows == 1)
     }
 
+    // MARK: Stalled loads (launch / wake before the network is usable)
+
+    private static func stallGeneration(_ commands: [RecmanEntryNavigator.Command]) -> Int? {
+        for case .scheduleStall(let generation, _) in commands { return generation }
+        return nil
+    }
+
+    @Test func beginArmsTheStallTimer() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        let commands = navigator.begin()
+        #expect(commands == [.scheduleStall(generation: 1, delay: RecmanEntryNavigator.stallPatience)])
+    }
+
+    @Test func hungLoadIsRestartedAndAnswersCountAfterTheRestart() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        let first = Self.stallGeneration(navigator.begin())!
+        _ = navigator.handle(.loadStarted(id: 1))  // hangs: never finishes
+        let stale = navigator.handle(.stallElapsed(generation: first))
+        #expect(stale.isEmpty)  // superseded by loadStarted's own timer
+        let current = first + 1
+        let commands = navigator.handle(.stallElapsed(generation: current))
+        #expect(commands.first == .restartLoad(attempt: 1))
+        // The retried load goes through and the entry ends normally.
+        _ = navigator.handle(.loadStarted(id: 2))
+        let done = navigator.handle(.loadFinished(id: 2, url: Self.archive, facts: Self.archiveForm))
+        #expect(done == [.finish(.archive)])
+    }
+
+    @Test func finishedLoadDisarmsTheStallTimer() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        _ = navigator.begin()
+        let armed = Self.stallGeneration(navigator.handle(.loadStarted(id: 1)))!
+        _ = navigator.handle(.loadFinished(id: 1, url: Self.loginJSP, facts: Self.autoSubmit))
+        #expect(navigator.handle(.stallElapsed(generation: armed)).isEmpty)
+    }
+
+    /// The web view's "finished" comes before the page probe answers: a slow probe must not
+    /// restart a page that already loaded. An older load finishing changes nothing.
+    @Test func anArrivedLoadIsNotRestartedWhileItsProbeRuns() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        _ = navigator.begin()
+        let armed = Self.stallGeneration(navigator.handle(.loadStarted(id: 1)))!
+        #expect(navigator.handle(.loadArrived(id: 0)).isEmpty)
+        #expect(navigator.handle(.stallElapsed(generation: armed)).first == .restartLoad(attempt: 1))
+
+        let rearmed = Self.stallGeneration(navigator.handle(.loadStarted(id: 2)))!
+        #expect(navigator.handle(.loadArrived(id: 2)).isEmpty)
+        #expect(navigator.handle(.stallElapsed(generation: rearmed)).isEmpty)
+        #expect(navigator.handle(.loadFinished(id: 2, url: Self.archive, facts: Self.archiveForm)) == [.finish(.archive)])
+    }
+
+    @Test func restartsAreCappedAndTheDeadlineStillEndsTheEntry() {
+        var navigator = RecmanEntryNavigator(mode: .background)
+        var generation = Self.stallGeneration(navigator.begin())!
+        var restarts = 0
+        while true {
+            let commands = navigator.handle(.stallElapsed(generation: generation))
+            guard commands.contains(.restartLoad(attempt: restarts + 1)) else { break }
+            restarts += 1
+            generation = Self.stallGeneration(commands)!
+        }
+        #expect(restarts == RecmanEntryNavigator.maxRestarts)
+        #expect(navigator.handle(.deadlineElapsed) == [.finish(.timedOut)])
+    }
+
+    @Test func attemptsFitInsideTheDeadline() {
+        let attempts = RecmanEntryNavigator.maxRestarts + 1
+        #expect(RecmanEntryNavigator.stallPatience * attempts <= RecmanEntryNavigator.deadline)
+    }
+
     /// Replays loads as the web view reports them: each starts, may redirect, then finishes.
     struct Replay {
         var navigator: RecmanEntryNavigator
@@ -70,6 +140,11 @@ struct RecmanEntryNavigatorTests {
         }
 
         var windowShows: Int { commands.filter { $0 == .showWindow }.count }
+
+        /// The commands without the stall timers every new load arms.
+        var patienceCommands: [RecmanEntryNavigator.Command] {
+            commands.filter { if case .scheduleStall = $0 { false } else { true } }
+        }
     }
 
     /// The fix itself: a live session reaches the archive in the background, through the
@@ -92,7 +167,7 @@ struct RecmanEntryNavigatorTests {
     @Test func aTimerForAPageThatMovedOnIsIgnored() {
         var replay = Replay(.background)
         let first = replay.load(Self.checkCookie, Self.plain)
-        #expect(replay.commands == [.schedulePatience(id: first, delay: PolimiPage.stillPatience)])
+        #expect(replay.patienceCommands == [.schedulePatience(id: first, delay: PolimiPage.stillPatience)])
         replay.start()
         replay.send(.patienceElapsed(id: first))
         #expect(replay.finished == nil)
@@ -109,7 +184,7 @@ struct RecmanEntryNavigatorTests {
     @Test func aSelfSubmittingLoginPageGetsTimeBeforeCountingAsSignIn() {
         var replay = Replay(.background)
         let id = replay.load(Self.loginJSP, PolimiPageFacts(hasAutomaticRedirectForm: true, asksForCredentials: true))
-        #expect(replay.commands == [.schedulePatience(id: id, delay: PolimiPage.autoSubmitPatience)])
+        #expect(replay.patienceCommands == [.schedulePatience(id: id, delay: PolimiPage.autoSubmitPatience)])
         replay.send(.patienceElapsed(id: id))
         #expect(replay.finished == .needsUser)
     }

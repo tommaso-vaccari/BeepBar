@@ -1,0 +1,59 @@
+{
+  "behavior": "5. Organizza cartelle and Ripristina layout Moodle",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Lezioni",
+          "module": 101,
+          "moduleName": "Slide",
+          "filename": "slides.pdf",
+          "contents": "slides v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Dispense/notes.pdf": "my annotations"
+        }
+      }
+    },
+    {
+      "organizeModule": {
+        "course": 1,
+        "module": 100,
+        "folder": "Teoria"
+      }
+    },
+    {
+      "sync": true
+    },
+    {
+      "organizeModule": {
+        "course": 1,
+        "module": 100
+      }
+    },
+    {
+      "sync": true
+    }
+  ]
+}

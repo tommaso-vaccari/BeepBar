@@ -1,0 +1,58 @@
+{
+  "behavior": "4.3 The file is removed from Moodle: keep",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "other.pdf",
+          "contents": "other v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "other.pdf",
+          "contents": "other v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "resolveRemoteChange": {
+        "path": "Analisi/Dispense/notes.pdf",
+        "action": "keep"
+      }
+    },
+    {
+      "sync": true
+    }
+  ]
+}

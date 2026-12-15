@@ -1,0 +1,65 @@
+{
+  "behavior": "4.3 The file is removed from Moodle: move to the Trash",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "notes.pdf",
+          "contents": "notes v1"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "other.pdf",
+          "contents": "other v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "local": {
+        "write": {
+          "Analisi/Dispense/notes.pdf": "my annotations"
+        }
+      }
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Materiali",
+          "module": 100,
+          "moduleName": "Dispense",
+          "filename": "other.pdf",
+          "contents": "other v1"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "resolveRemoteChange": {
+        "path": "Analisi/Dispense/notes.pdf",
+        "action": "trash"
+      }
+    },
+    {
+      "sync": true
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>BeepBar — mappa delle funzioni</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2f56b8}a:hover{color:#1f3f94}
+.mp{flex-direction:column;gap:20px;padding:40px 44px}
+.mp h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.015em}
+.mp .lead{margin:6px 0 0;max-width:1100px;font-size:13.5px;line-height:19px;color:var(--sec)}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--sec);margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.area{padding:14px 16px 10px;overflow:visible}
+.ah{display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:.5px solid var(--hair)}
+.ah i{width:10px;height:10px;border-radius:3px}
+.ah b{font-size:14px;font-weight:700}
+.ah span{font-size:11.5px;color:var(--sec)}
+.mr{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.25fr) 58px;gap:12px;align-items:baseline;padding:6px 0;border-bottom:.5px solid var(--hair);font-size:12.5px}
+.mr:last-child{border-bottom:0}
+.mr b{font-weight:600}
+.mr .w{color:var(--sec);line-height:17px}
+.mr .w kbd{font:inherit;font-size:11px;padding:0 5px;border-radius:4px;background:var(--track);color:var(--label)}
+.st{justify-self:end}
+</style>
+</helmet>
+<div class="mac mp" style="width: 1600px; height: 1180px; display: flex">
+  <div>
+    <h1>Mappa delle funzioni: cosa puoi fare e dove</h1>
+    <p class="lead">Tutte le funzioni di BeepBar di oggi (branch dev), più quelle nuove di questo redesign. Regola: ogni azione frequente è a un clic o un tasto, dal pannello o dalla finestra; ogni azione rara sta in un posto solo. Metà del valore sono le videolezioni, metà i file: le due colonne della Home e della pagina corso pesano uguale.</p>
+    <div class="legend"><span><span class="pill ex">Oggi</span>già nell'app, cambia solo dove si trova</span><span><span class="pill new">Nuovo</span>funzione nuova del redesign</span><span><span class="pill warn">Sync</span>serve una regola nuova nel motore di sincronizzazione</span></div>
+  </div>
+  <div class="cols">
+    <sc-for list="{{cols}}" as="col" hint-placeholder-count="2">
+    <div style="display: flex; flex-direction: column; gap: 18px">
+      <sc-for list="{{col.areas}}" as="a" hint-placeholder-count="3">
+      <section class="pane area">
+        <div class="ah"><i style="background: {{a.c}}"></i><b>{{a.name}}</b><span>{{a.sub}}</span></div>
+        <sc-for list="{{a.rows}}" as="r" hint-placeholder-count="5">
+        <div class="mr"><b>{{r.f}}</b><span class="w">{{r.w}}</span><span class="st"><span class="{{r.cls}}">{{r.tag}}</span></span></div>
+        </sc-for>
+      </section>
+      </sc-for>
+    </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const T = { o: ['pill ex', 'Oggi'], n: ['pill new', 'Nuovo'], s: ['pill warn', 'Sync'] };
+    const A = (name, sub, c, rows) => ({ name, sub, c, rows: rows.map(([f, w, t]) => ({ f, w, cls: T[t][0], tag: T[t][1] })) });
+    const left = [
+      A('Lezioni', 'metà dell\'uso', '#8756C7', [
+        ['Riprendere o iniziare', 'Play nel riquadro del pannello · Riprendi in Home e nella copertina del corso · doppio clic sulla lezione', 'o'],
+        ['Segnare fatta (seguita in aula)', '«In aula» nel pannello, in Home e nel corso · casella sulla riga · ⇧F · «Segna come fatta» nel player', 'o'],
+        ['Segnarne tante insieme', '⌘-clic sulle righe (⌘A: tutte da fare) → barra «Segna come fatte · Watchlist»', 'n'],
+        ['Watchlist', 'Barra laterale · segnalibro su ogni riga · ⌘D', 'o'],
+        ['Aggiungere da link Webex', '«Da link Webex» in Home e Watchlist · «+» nel corso · ⌘N', 'o'],
+        ['Player', 'Spazio · ← → 10 s · < > velocità · F schermo intero · ⌘+ ⌘− zoom · audio migliorato · Picture in Picture', 'o'],
+        ['Lezione successiva', 'Riquadro «Prossima» a schermo intero · elenco «Prossime lezioni»', 'n'],
+        ['Apri nel browser · copia link', 'Toolbar della lezione · menu Lezione', 'o']
+      ]),
+      A('Materiali', 'l\'altra metà', '#426DD7', [
+        ['Sfogliare i file del corso', 'Corso › Materiali: cartelle apribili, colonne Nome, Modificato, Dimensione', 'n'],
+        ['Anteprima', 'Spazio, doppio clic o l\'occhio: Quick Look, ← → per scorrere', 'n'],
+        ['Aprire · mostrare nel Finder', '⌘↓ · ⌥⌘R · tasto destro', 'o'],
+        ['Rinominare', 'Matita sulla riga o in Quick Look · ⏎ · il file resta sincronizzato', 's'],
+        ['Spostare in un\'altra cartella', 'Tasto destro › Sposta in · resta sincronizzato', 's'],
+        ['Sposta nel Cestino', 'Cestino sulla riga · ⌘⌫ · Annulla (⌘Z); non viene più scaricato', 's'],
+        ['Riscaricare un file escluso', 'Piede della lista «2 esclusi» › Scarica di nuovo · Impostazioni › Sincronizzazione', 's'],
+        ['Vedere i file nuovi', '«3 file» nel pannello · Home › Materiali › Nuovi · Novità', 'o'],
+        ['Organizzare per modulo', 'Toolbar del corso › Organizza (anteprima, poi conferma) · ripristino del layout di WeBeep', 'o']
+      ]),
+      A('Da risolvere', 'quando serve una scelta', '#B75301', [
+        ['Accorgersene', 'Pallino sull\'icona · striscia nel pannello · numero arancione su Novità · notifica', 'o'],
+        ['Scegliere', 'Novità › Da risolvere: una scheda per file, la scelta consigliata in evidenza', 'o']
+      ])
+    ];
+    const right = [
+      A('Corsi', 'cosa sincronizzare e come', '#0B8584', [
+        ['Vederli a colpo d\'occhio', 'Riquadri nel pannello · striscia in Home · barra laterale', 'n'],
+        ['Aprire un corso', 'Clic sul riquadro nel pannello · barra laterale · Home', 'n'],
+        ['Non sincronizzare più · riattivare', 'Tasto destro sul corso · «…» nella toolbar del corso · con conferma', 'o'],
+        ['Rinominare la cartella', 'Tasto destro sul corso · «…» nella toolbar del corso', 'o'],
+        ['Cambiare colore', 'Tasto destro sul corso › Colore (10 colori)', 'n'],
+        ['Aggiornare l\'elenco dei corsi', 'Impostazioni › Sincronizzazione › Aggiorna i corsi', 'o'],
+        ['Cercare', '⌘F: corsi, lezioni e file', 'o']
+      ]),
+      A('Sincronizzazione', 'senza pensarci', '#058B54', [
+        ['Sincronizza ora · ferma', '↻ nel pannello e nella toolbar · ⌘R · ⌘.', 'o'],
+        ['Capire lo stato', 'Segno sull\'icona della barra · una riga in cima al pannello · in fondo alla barra laterale', 'o'],
+        ['Frequenza · Risparmio dati · notifiche', 'Impostazioni › Sincronizzazione', 'o']
+      ]),
+      A('Account e primo avvio', 'una volta sola', '#C33D57', [
+        ['Università, cartella, accesso', 'Primo avvio in tre passi', 'o'],
+        ['Accedi con Polimi', 'Primo avvio · Impostazioni › Account · striscia nel pannello quando scade', 'o'],
+        ['Disconnetti · dimentica i dati di studio', 'Impostazioni › Account, con conferma', 'o']
+      ]),
+      A('App', 'il resto', '#8e8e93', [
+        ['Impostazioni', 'Finestra separata: ⌘, · ingranaggio nel pannello e nella barra laterale', 'o'],
+        ['Aspetto chiaro o scuro', 'Impostazioni › Generali · menu Vista · segue il Mac', 'n'],
+        ['Vista del pannello', 'Elenco o griglia nel pannello · Impostazioni › Generali', 'n'],
+        ['Scorciatoie da tastiera', '⌘/ · pulsante con la tastiera nella toolbar', 'n'],
+        ['Aggiornamenti · Terminale · privacy', 'Impostazioni › Avanzate', 'o'],
+        ['Esci', 'Icona nel pannello · ⌘Q', 'o']
+      ])
+    ];
+    return { cols: [{ areas: left }, { areas: right }] };
+  }
+}
+</script>
+</body>
+</html>

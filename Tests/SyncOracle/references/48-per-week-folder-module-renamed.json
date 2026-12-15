@@ -1,0 +1,171 @@
+{
+  "behavior": "5.1 Under per week: a renamed Moodle folder module moves its files into its renamed subfolder within each stored week",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 2,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/Lab 1/Esercizi/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/Lab 1/Esercizi/b.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Lab 1/": "",
+          "Analisi/Lab 1/Esercizi/": "",
+          "Analisi/Lab 1/Esercizi/a.pdf": "a",
+          "Analisi/Lab 1/Esercizi/b.pdf": "b"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "organizeLayout 1 week",
+      "outcome": {
+        "datesDoNotSeparateWeeks": false,
+        "files": 2,
+        "keptEdited": 0,
+        "result": "applied",
+        "tracked": 2,
+        "waiting": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/2025-10-06 · week/Esercizi/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/2025-10-13 · week/Esercizi/b.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "layouts": {
+          "1": "week"
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/2025-10-06 · week/": "",
+          "Analisi/2025-10-06 · week/Esercizi/": "",
+          "Analisi/2025-10-06 · week/Esercizi/a.pdf": "a",
+          "Analisi/2025-10-13 · week/": "",
+          "Analisi/2025-10-13 · week/Esercizi/": "",
+          "Analisi/2025-10-13 · week/Esercizi/b.pdf": "b"
+        },
+        "weeks": {
+          "1:150:/:a.pdf": "2025-10-06",
+          "1:150:/:b.pdf": "2025-10-13"
+        }
+      },
+      "step": 2
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 2,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "a",
+            "path": "Analisi/2025-10-06 · week/Esercizi rinominati/a.pdf",
+            "remoteID": "1:150:/:a.pdf",
+            "revision": "hash(a)"
+          },
+          {
+            "contents": "b",
+            "path": "Analisi/2025-10-13 · week/Esercizi rinominati/b.pdf",
+            "remoteID": "1:150:/:b.pdf",
+            "revision": "hash(b)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "layouts": {
+          "1": "week"
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/2025-10-06 · week/": "",
+          "Analisi/2025-10-06 · week/Esercizi rinominati/": "",
+          "Analisi/2025-10-06 · week/Esercizi rinominati/a.pdf": "a",
+          "Analisi/2025-10-13 · week/": "",
+          "Analisi/2025-10-13 · week/Esercizi rinominati/": "",
+          "Analisi/2025-10-13 · week/Esercizi rinominati/b.pdf": "b"
+        },
+        "weeks": {
+          "1:150:/:a.pdf": "2025-10-06",
+          "1:150:/:b.pdf": "2025-10-13"
+        }
+      },
+      "step": 4
+    }
+  ]
+}

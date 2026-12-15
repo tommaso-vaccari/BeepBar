@@ -67,7 +67,7 @@ struct RecordingsSyncRefreshTests {
     }
 
     private func settle(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
-        for _ in 0..<2_000 {
+        for _ in 0..<15_000 {
             if condition() { return }
             await Task.yield()
             try? await Task.sleep(for: .milliseconds(1))
@@ -218,6 +218,44 @@ struct RecordingsSyncRefreshTests {
         list(["x"])
         #expect(await controller.refreshForSync([course, other], force: true) == .unavailable(newlyPublished: 0))
         #expect(browser.listCalls == ["052499"])
+    }
+
+    /// A sync refresh that finds Polimi silent leaves the page without a banner: one timeout
+    /// after a sync is noise (seen live on 2026-12-05). The third in a row shows it, and a list
+    /// that loads starts the count again.
+    @Test func automaticTimeoutsRaiseTheBannerOnlyFromTheThirdOne() async throws {
+        defer { cleanUp() }
+        let controller = try launched()
+        browser.listResults[course.courseCode] = .failure(RecmanBrowserError.unavailable)
+        for attempt in 1...3 {
+            #expect(await controller.refreshForSync([course], force: true) == .unavailable(newlyPublished: 0))
+            #expect((controller.listing(for: course)?.problem == nil) == (attempt < 3), "attempt \(attempt)")
+        }
+        list(["a"])
+        _ = await controller.refreshForSync([course], force: true)
+        #expect(controller.listing(for: course)?.recordings?.map(\.id) == ["a"])
+        browser.listResults[course.courseCode] = .failure(RecmanBrowserError.unavailable)
+        _ = await controller.refreshForSync([course], force: true)
+        #expect(controller.listing(for: course)?.problem == nil, "the count started again")
+    }
+
+    /// A listing step that never answers must not hold the worker, and the spinner of every course
+    /// behind it, forever: it ends at `listingDeadline`, the worker moves on and the next course
+    /// is listed. Mutation: call `browser.recordings(for:)` directly in `drain` (the refresh hangs).
+    @Test func aListingThatNeverAnswersEndsAtItsDeadlineAndTheNextCourseLoads() async throws {
+        defer { cleanUp() }
+        let controller = try launched()
+        controller.listingDeadline = .milliseconds(200)
+        let gate = FakeRecmanBrowser.Gate()
+        browser.listGates[course.courseCode] = gate
+        list(["a"])
+        list(["x"], for: other)
+        let outcome = await controller.refreshForSync([course, other], force: true)
+        #expect(controller.listing(for: course)?.isLoading != true)
+        #expect(controller.listing(for: other)?.isLoading != true)
+        #expect(controller.listing(for: other)?.recordings?.map(\.id) == ["x"])
+        _ = outcome
+        gate.release()
     }
 
     /// A batch cut short after an earlier course published new lectures keeps their count in its

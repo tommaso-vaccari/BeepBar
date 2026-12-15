@@ -1,0 +1,124 @@
+{
+  "behavior": "5. You rename a course folder",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 1,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/notes.pdf": "notes v1"
+        }
+      },
+      "step": 1
+    },
+    {
+      "action": "renameCourse 1 Analisi 1",
+      "outcome": {
+        "result": "renamed"
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v1",
+            "path": "Analisi 1/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v1)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi 1"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi 1/": "",
+          "Analisi 1/Dispense/": "",
+          "Analisi 1/Dispense/notes.pdf": "notes v1"
+        }
+      },
+      "step": 2
+    },
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 0,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 1
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "notes v2",
+            "path": "Analisi 1/Dispense/notes.pdf",
+            "remoteID": "1:100:/:notes.pdf",
+            "revision": "hash(notes v2)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi 1"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi 1/": "",
+          "Analisi 1/Dispense/": "",
+          "Analisi 1/Dispense/notes.pdf": "notes v2"
+        }
+      },
+      "step": 4
+    }
+  ]
+}

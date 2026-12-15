@@ -1,0 +1,70 @@
+{
+  "behavior": "Paths: names Windows forbids are adapted only on Windows",
+  "steps": [
+    {
+      "action": "sync",
+      "outcome": {
+        "added": 4,
+        "conflicts": 0,
+        "failedCourses": 0,
+        "failures": 0,
+        "moved": 0,
+        "preservedLocal": 0,
+        "unchanged": 0,
+        "updated": 0
+      },
+      "state": {
+        "baselines": [
+          {
+            "contents": "aux",
+            "path": "Analisi/Dispense/aux.pdf",
+            "remoteID": "1:100:/:aux.pdf",
+            "revision": "hash(aux)"
+          },
+          {
+            "contents": "trailing dot",
+            "path": "Analisi/Dispense/draft.",
+            "remoteID": "1:100:/:draft.",
+            "revision": "hash(trailing dot)"
+          },
+          {
+            "contents": "backslash",
+            "path": "Analisi/Dispense/notes_v2.pdf",
+            "remoteID": "1:100:/:notes\\v2.pdf",
+            "revision": "hash(backslash)"
+          },
+          {
+            "contents": "slides",
+            "path": "Analisi/Lab./Parte 1./slides.pdf",
+            "remoteID": "1:101:/:slides.pdf",
+            "revision": "hash(slides)"
+          }
+        ],
+        "conflicts": [],
+        "courseFolders": {
+          "1": "Analisi"
+        },
+        "journals": {
+          "pendingModuleMoves": 0,
+          "pendingOperations": 0,
+          "pendingRemoteMoves": 0,
+          "pendingScopeMoves": 0
+        },
+        "moduleFolders": [],
+        "remoteChanges": [],
+        "trash": [],
+        "tree": {
+          "Analisi/": "",
+          "Analisi/Dispense/": "",
+          "Analisi/Dispense/aux.pdf": "aux",
+          "Analisi/Dispense/draft.": "trailing dot",
+          "Analisi/Dispense/notes_v2.pdf": "backslash",
+          "Analisi/Lab./": "",
+          "Analisi/Lab./Parte 1./": "",
+          "Analisi/Lab./Parte 1./slides.pdf": "slides"
+        }
+      },
+      "step": 1
+    }
+  ]
+}

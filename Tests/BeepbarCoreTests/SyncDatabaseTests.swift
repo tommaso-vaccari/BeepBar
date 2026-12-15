@@ -8,6 +8,92 @@ import Testing
 @testable import BeepbarCore
 
 struct SyncDatabaseTests {
+    /// Account retirement forgets exclusions for all roots (including a pending Trash), while
+    /// retaining registered roots, scopes, unrelated baselines and bytes for later adoption.
+    @Test func forgetAllExclusionsRetiresEveryRootOnly() async throws {
+        let folder = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = try SyncDatabase(url: folder.appendingPathComponent("state.sqlite"))
+        let roots = [UUID(), UUID()]
+        let path = try RelativePath("Course/file.pdf")
+        let baseline = Baseline(remoteID: "kept", relativePath: path, sha256: "hash", remoteRevision: "v1")
+        let bytes = folder.appendingPathComponent("personal.txt")
+        try Data("personal edits".utf8).write(to: bytes)
+        for (index, root) in roots.enumerated() {
+            try await database.registerRoot(id: root, canonicalPath: folder.path + "/root-\(index)")
+            try await database.upsertScope(SyncScope(rootID: root, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+            try await database.upsertBaseline(rootID: root, baseline: baseline)
+            let item = ExcludedItem(remoteID: "excluded", courseID: 1, moduleID: 10, relativePath: path,
+                baseSHA256: "base", remoteRevision: "v1", placement: nil, userPlacement: nil,
+                localSHA256: "edited", isLocallyModified: true, identity: DirectoryIdentity(device: 1, inode: 2),
+                trashLocation: nil, latestRemoteRevision: "v1", remoteUpdatedAt: nil,
+                notifiedRevision: nil, excludedAt: Date(), phase: .trashing)
+            try await database.beginExclusion(rootID: root, item)
+            if index == 0 {
+                try await database.completeExclusion(rootID: root, remoteID: "excluded", at: nil, trashLocation: nil)
+            }
+            #expect(try await database.excludedItems(rootID: root).count == 1)
+        }
+        try await database.forgetAllExclusions()
+        try await database.forgetAllExclusions() // Retirement is safe to retry after an owner-write failure.
+        for (index, root) in roots.enumerated() {
+            #expect(try await database.excludedItems(rootID: root).isEmpty)
+            #expect(try await database.baseline(rootID: root, remoteID: "kept") == baseline)
+            #expect(try await database.scopes(rootID: root).count == 1)
+            #expect(try await database.rootID(canonicalPath: folder.path + "/root-\(index)") == root)
+        }
+        #expect(try String(contentsOf: bytes, encoding: .utf8) == "personal edits")
+    }
+
+    /// Repeated queries reuse a cursor, while migration and explicit account cleanup finalize it.
+    @Test func preparedStatementsAreReusedAndClearedAtLifecycleBoundaries() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        let rootID = UUID()
+        var database: SyncDatabase? = try SyncDatabase(url: url)
+        try await database!.registerRoot(id: rootID, canonicalPath: root.path)
+        await database!.clearStatementCache()
+        let before = await database!.statementCacheCounters().prepares
+        for _ in 0..<5 { _ = try await database!.baseline(rootID: rootID, remoteID: "missing") }
+        #expect(await database!.statementCacheCounters().prepares - before == 1)
+        #expect(await database!.statementCacheCounters().cached == 1)
+        try await database!.upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: "present", relativePath: try RelativePath("present"), sha256: "hash", remoteRevision: "1"))
+        _ = try await database!.baseline(rootID: rootID, remoteID: "present")
+        #expect(await database!.statementCacheCounters().busy == 0)
+        #expect(await !database!.statementCacheContains("present"))
+        try await database!.migrate()
+        #expect(await database!.statementCacheCounters().cached == 0)
+        _ = try await database!.baseline(rootID: rootID, remoteID: "missing")
+        await database!.clearStatementCache()
+        #expect(await database!.statementCacheCounters().cached == 0)
+        _ = try await database!.baseline(rootID: rootID, remoteID: "present")
+        let closeResult = SQLiteCloseProbe()
+        await database!.observeCloseForTesting { closeResult.record($0) }
+        database = nil
+        #expect(closeResult.result == SQLITE_OK)
+    }
+
+    /// Failure on the second row rolls back the first and the cached cursor is reusable unlocked.
+    @Test func failedBulkStatementResetsAndRollsBackBeforeRetry() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        let rootID = UUID()
+        let database = try SyncDatabase(url: url)
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let file = PendingModuleMoveFile(remoteID: "same", oldPath: try RelativePath("a"), newPath: try RelativePath("b"), source: .missing)
+        let broken = PendingModuleMove(rootID: rootID, courseID: 1, moduleID: 1, action: .set, oldFolder: nil, newFolder: "b", lastKnownName: "b", files: [file, file])
+        await #expect(throws: SyncDatabaseError.execution) { try await database.beginModuleMove(broken) }
+        #expect(await database.statementCacheCounters().busy == 0)
+        #expect(try await database.pendingModuleMoves(rootID: rootID).isEmpty)
+        try RawSQLite(url: url).execute("BEGIN IMMEDIATE; ROLLBACK")
+        let second = PendingModuleMoveFile(remoteID: "second", oldPath: try RelativePath("c"), newPath: try RelativePath("d"), source: .missing)
+        let fixed = PendingModuleMove(rootID: rootID, courseID: 1, moduleID: 1, action: .set, oldFolder: nil, newFolder: "b", lastKnownName: "b", files: [file, second])
+        try await database.beginModuleMove(fixed)
+        #expect(try await database.pendingModuleMoves(rootID: rootID) == [fixed])
+    }
+
     @Test func keptPathsSurviveReopeningAndStayWithinTheirRoot() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -35,6 +121,35 @@ struct SyncDatabaseTests {
         #expect(try await afterRename.detachedPaths(rootID: rootID) == ["file": RelativePath("Renamed/file.txt")])
         try await reopened.upsertBaseline(rootID: rootID, baseline: baseline)
         #expect(try await reopened.detachedPaths(rootID: rootID).isEmpty)
+    }
+
+    /// Sync rules §3.1: a file's week, once stored, never changes. Both writers of `week_start`
+    /// fill it only when it is empty: `recordWeekStarts` (weeks given by a sync) and
+    /// `commitLayoutMove` (weeks given by Organize, here with a different week for a file that has
+    /// one, and a week for a file that has none). The callers already pass only new weeks, so
+    /// the end-to-end tests cannot see the database guard; this test keeps it from being dropped,
+    /// which would let a later caller move a file to another week.
+    @Test func aStoredWeekIsNeverOverwritten() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rootID = UUID()
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+        let weekly = Baseline(remoteID: "weekly", relativePath: try RelativePath("Course/2025-10-06/a.pdf"), sha256: "a", remoteRevision: "1", courseID: 1, moduleID: 100)
+        let fresh = Baseline(remoteID: "fresh", relativePath: try RelativePath("Course/b.pdf"), sha256: "b", remoteRevision: "1", courseID: 1, moduleID: 100)
+        try await database.upsertBaseline(rootID: rootID, baseline: weekly)
+        try await database.upsertBaseline(rootID: rootID, baseline: fresh)
+        try await database.recordWeekStarts(rootID: rootID, ["weekly": "2025-10-06"])
+
+        try await database.recordWeekStarts(rootID: rootID, ["weekly": "2025-10-13"])
+        #expect(try await database.weekStarts(rootID: rootID) == ["weekly": "2025-10-06"])
+
+        try await database.commitLayoutMove(PendingLayoutMove(rootID: rootID, courseID: 1, layout: .week, files: [
+            PendingLayoutMoveFile(remoteID: "weekly", oldPath: weekly.relativePath, newPath: weekly.relativePath, source: .missing, weekStart: "2025-10-20"),
+            PendingLayoutMoveFile(remoteID: "fresh", oldPath: fresh.relativePath, newPath: fresh.relativePath, source: .missing, weekStart: "2025-10-13"),
+        ]))
+        #expect(try await database.weekStarts(rootID: rootID) == ["weekly": "2025-10-06", "fresh": "2025-10-13"])
     }
 
     @Test func aFailedDetachedMigrationRollsBackAndRetries() async throws {
@@ -116,6 +231,13 @@ struct SyncDatabaseTests {
         #expect(try await database.scope(rootID: otherRootID, courseID: 1)?.enabled == true)
     }
 
+    /// A write that meets another connection's write lock waits for it (the 5 s busy timeout)
+    /// instead of failing at once with SQLITE_BUSY. Without the timeout this fails with `.execution`.
+    ///
+    /// The lock is taken, held and committed on a dedicated OS thread, never on the Swift
+    /// cooperative pool: under a parallel suite the pool can stall for longer than the busy
+    /// timeout, and a COMMIT scheduled after `Task.sleep` arrived too late (#304). SQLite counts
+    /// its timeout in requested sleeps, not wall time, so a starved process alone cannot expire it.
     @Test func writeWaitsForABusyDatabaseInsteadOfFailingImmediately() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -125,13 +247,37 @@ struct SyncDatabaseTests {
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         let baseline = Baseline(remoteID: "file", relativePath: try RelativePath("Course/notes.txt"), sha256: "abc", remoteRevision: "1")
 
-        let writer = try RawSQLite(url: url)
-        try writer.execute("BEGIN IMMEDIATE")
-        let write = Task { try await database.upsertBaseline(rootID: rootID, baseline: baseline) }
-        try await Task.sleep(for: .milliseconds(300))
-        try writer.execute("COMMIT")
+        // One element when the lock is held, then the stream ends after COMMIT and close.
+        let (lockEvents, lockContinuation) = AsyncThrowingStream<Void, any Error>.makeStream()
+        let writeStarted = DispatchSemaphore(value: 0)
+        Thread {
+            do {
+                // Created here: `RawSQLite` is not Sendable, and it closes when this scope ends.
+                let writer = try RawSQLite(url: url)
+                try writer.execute("BEGIN IMMEDIATE")
+                lockContinuation.yield()
+                writeStarted.wait()
+                // Lets the write reach SQLite and start waiting; a late write still passes, just
+                // without proving the wait, so this hold never makes the test flaky.
+                Thread.sleep(forTimeInterval: 0.3)
+                try writer.execute("COMMIT")
+                lockContinuation.finish()
+            } catch {
+                lockContinuation.finish(throwing: error)
+            }
+        }.start()
+        var lock = lockEvents.makeAsyncIterator()
+        // The lock must be held before the write starts: `RawSQLite` has no busy timeout, so a
+        // write that got there first would make BEGIN IMMEDIATE fail instead of testing the wait.
+        _ = try #require(try await lock.next())
 
+        let write = Task {
+            writeStarted.signal()
+            try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        }
         try await write.value
+        // The raw connection must be committed and closed before `defer` removes the folder.
+        #expect(try await lock.next() == nil)
         #expect(try await database.baselines(rootID: rootID) == ["file": baseline])
     }
 
@@ -420,5 +566,74 @@ final class RawSQLite {
             default: throw Failure(message: String(cString: sqlite3_errmsg(handle)))
             }
         }
+    }
+}
+
+/// Captures the SQLite close result across actor destruction.
+private final class SQLiteCloseProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Int32?
+    var result: Int32? { lock.withLock { value } }
+    func record(_ result: Int32) { lock.withLock { value = result } }
+}
+
+extension SyncDatabaseTests {
+    /// #364: schema 10 predates the new journal columns. Reopen upgrades its existing rows,
+    /// conservatively recovers old toggle-less journals, and preserves both kinds of new value.
+    /// The second case skips the entire weekly-layout release, with none of its tables present.
+    @Test(arguments: [false, true])
+    func weekJournalColumnsMigrateSchema10AndSkippedReleases(_ skippedWeekRelease: Bool) async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        let rootID = UUID()
+        let database = try SyncDatabase(url: url)
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+        let path = try RelativePath("Course/a.pdf")
+        let baseline = Baseline(remoteID: "a", relativePath: path, sha256: "hash", remoteRevision: "1", courseID: 1, moduleID: 100)
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let operation = PendingOperation(rootID: rootID, remoteID: "download", destination: try RelativePath("Course/b.pdf"), stagePath: try RelativePath(internal: ".beepbar-staging/test"), expectedLocal: .missing, remoteSHA256: "hash", remoteRevision: "1")
+        try await database.beginOperation(operation)
+        let move = PendingLayoutMove(rootID: rootID, courseID: 1, layout: .week, files: [PendingLayoutMoveFile(remoteID: "a", oldPath: path, newPath: try RelativePath("Course/Week/a.pdf"), source: .present(FileSnapshot(device: 1, inode: 2, sha256: "hash")), weekStart: "2025-10-06", requiresUnchangedContents: false)])
+        try await database.beginLayoutMove(move)
+        await database.clearStatementCache()
+        let raw = try RawSQLite(url: url)
+        try raw.execute("ALTER TABLE pending_operations DROP COLUMN week_start")
+        try raw.execute("ALTER TABLE pending_layout_move_files DROP COLUMN requires_unchanged_contents")
+        if skippedWeekRelease {
+            try raw.execute("DROP TABLE pending_layout_move_files; DROP TABLE pending_layout_moves; DROP TABLE week_folders; ALTER TABLE items DROP COLUMN week_start; ALTER TABLE sync_scopes DROP COLUMN layout")
+        }
+        let reopened = try SyncDatabase(url: url)
+        #expect(try await reopened.baseline(rootID: rootID, remoteID: "a") == baseline)
+        #expect(try await reopened.pendingOperations(rootID: rootID).first?.weekStart == nil)
+        if !skippedWeekRelease {
+            #expect(try await reopened.pendingLayoutMoves(rootID: rootID).first?.files.first?.requiresUnchangedContents == true)
+        }
+        try await reopened.markCommitted(id: operation.id, baseline: Baseline(remoteID: "download", relativePath: operation.destination, sha256: "hash", remoteRevision: "1"))
+        try await reopened.recordWeekStarts(rootID: rootID, ["a": "2025-10-06"])
+        try await reopened.migrate() // idempotent and preserves the stored week
+        #expect(try await reopened.weekStarts(rootID: rootID)["a"] == "2025-10-06")
+    }
+
+    /// #364: adoption stores its first week in the same SQL statement as its baseline. Later
+    /// upserts preserve it, and re-uploads transfer the old week rather than the new Moodle date.
+    @Test func adoptionAndReuploadCommitWeeksWithBaselines() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        let rootID = UUID()
+        let database = try SyncDatabase(url: url)
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let path = try RelativePath("Course/a.pdf")
+        let baseline = Baseline(remoteID: "a", relativePath: path, sha256: "hash", remoteRevision: "1", courseID: 1, moduleID: 100)
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline, weekStart: "2025-10-06")
+        let reopened = try SyncDatabase(url: url)
+        #expect(try await reopened.weekStarts(rootID: rootID) == ["a": "2025-10-06"])
+        try await reopened.upsertBaseline(rootID: rootID, baseline: baseline, weekStart: "2025-10-13")
+        let replacement = Baseline(remoteID: "b", relativePath: path, sha256: "hash", remoteRevision: "2", courseID: 1, moduleID: 100)
+        let placement = RemotePlacement(sectionName: "", moduleName: "", isSingleFileResource: false)
+        #expect(try await reopened.transferBaseline(rootID: rootID, from: "a", at: path, to: replacement, placement: placement, weekStart: "2025-10-20"))
+        #expect(try await reopened.weekStarts(rootID: rootID) == ["b": "2025-10-06"])
     }
 }

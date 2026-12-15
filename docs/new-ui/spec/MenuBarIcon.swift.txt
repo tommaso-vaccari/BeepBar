@@ -1,0 +1,232 @@
+// MenuBarIcon.swift — REFERENCE IMPLEMENTATION for docs/new-ui/spec/08-menu-bar-icon.md.
+// Not compiled against the project (written outside Xcode): read it, then adapt it into
+// Sources/BeepbarApp. Geometry, alphas and timings are the spec; the structure is a suggestion.
+
+import AppKit
+
+// MARK: - State
+
+/// What the menu bar icon shows. Three problem levels, as in #271:
+/// dimmed = no connection / paused, ring = BeepBar retries by itself, dot = only the user can fix it.
+enum MenuBarIconState: Equatable {
+    case idle
+    /// `progress` 0...1, or nil while the total isn't known yet (checking).
+    case syncing(progress: Double?)
+    /// Stop pressed: the fill drains back to empty, no pop.
+    case cancelling
+    case needsYou
+    case retrying
+    case dimmed
+}
+
+extension MenuBarIconState {
+    /// Exhaustive on purpose, no `default`: a new state or failure must be placed on a level here
+    /// (same rule as today's `menuBarSymbol(for:pause:)`, which this replaces).
+    static func from(_ syncState: AppSyncState, pause: DataSaverPause?, progress: SyncProgress?,
+                     recordingsSignInExpired: Bool) -> MenuBarIconState {
+        if pause != nil { return .dimmed }
+        let base: MenuBarIconState = switch syncState {
+        case .checking: .syncing(progress: nil)
+        case .syncing:
+            .syncing(progress: progress.flatMap { $0.total > 0 ? Double($0.completed) / Double($0.total) : nil })
+        case .cancelling: .cancelling
+        case .partial: .retrying
+        case .failed(let failure): switch failure {
+            case .connectivity: .dimmed
+            case .serviceUnavailable, .partialSync: .retrying
+            case .authenticationExpired, .incompatibleResponse, .credentialUnavailable, .local: .needsYou
+            }
+        case .conflicts, .recoveryBlocked, .loginRequired, .needsFolder: .needsYou
+        case .starting, .readyUnchecked, .synced: .idle
+        }
+        // An expired Polimi sign-in (recordings) also needs the user, but never hides a sync in progress.
+        if base == .idle && recordingsSignInExpired { return .needsYou }
+        return base
+    }
+
+    /// Accessibility label and tooltip. Bilingual like every string in the app.
+    var accessibilityText: String {
+        switch self {
+        case .idle: tr("BeepBar · tutto aggiornato", "BeepBar · up to date")
+        case .syncing(let p):
+            if let p { tr("BeepBar · sincronizzazione in corso, \(Int(p * 100))%", "BeepBar · syncing, \(Int(p * 100))%") }
+            else { tr("BeepBar · controllo le novità", "BeepBar · checking for updates") }
+        case .cancelling: tr("BeepBar · interrompo la sincronizzazione", "BeepBar · stopping the sync")
+        case .needsYou: tr("BeepBar · serve una tua scelta", "BeepBar · needs your attention")
+        case .retrying: tr("BeepBar · sincronizzazione incompleta, riprovo da solo", "BeepBar · sync incomplete, retrying on its own")
+        case .dimmed: tr("BeepBar · in pausa o senza connessione", "BeepBar · paused or offline")
+        }
+    }
+}
+
+// MARK: - Drawing
+
+/// Draws the icon as a vector template image. Every number comes from
+/// docs/new-ui/design/assets/menubar-icon/*.svg (24×18 pt canvas, y grows downwards).
+enum MenuBarGlyph {
+    static let size = NSSize(width: 24, height: 18)
+
+    /// The cap, drawn in its 24-unit design grid and placed with translate(3, 0.4) · scale(0.75).
+    private static let cap: NSBezierPath = {
+        let p = NSBezierPath()
+        // Board (diamond)
+        p.move(to: NSPoint(x: 12, y: 5)); p.line(to: NSPoint(x: 21.5, y: 9.5))
+        p.line(to: NSPoint(x: 12, y: 14)); p.line(to: NSPoint(x: 2.5, y: 9.5)); p.close()
+        // Skull cap
+        p.move(to: NSPoint(x: 6.5, y: 11.6)); p.line(to: NSPoint(x: 6.5, y: 15.8))
+        p.curve(to: NSPoint(x: 12, y: 18), controlPoint1: NSPoint(x: 8, y: 17.3), controlPoint2: NSPoint(x: 9.9, y: 18))
+        p.curve(to: NSPoint(x: 17.5, y: 15.8), controlPoint1: NSPoint(x: 14.1, y: 18), controlPoint2: NSPoint(x: 16, y: 17.3))
+        p.line(to: NSPoint(x: 17.5, y: 11.6))
+        // Tassel
+        p.move(to: NSPoint(x: 21.5, y: 9.5)); p.line(to: NSPoint(x: 21.5, y: 14.5))
+        // x' = 0.75·x + 3, y' = 0.75·y + 0.4 (written out to avoid any doubt about concatenation order)
+        p.transform(using: AffineTransform(m11: 0.75, m12: 0, m21: 0, m22: 0.75, tX: 3, tY: 0.4))
+        p.lineWidth = 1.35              // 1.8 in the grid × 0.75
+        p.lineCapStyle = .round
+        p.lineJoinStyle = .round
+        return p
+    }()
+
+    /// Vertical extent of the cap including the stroke, used by the fill.
+    static let fillTop: CGFloat = 3.475, fillBottom: CGFloat = 14.575
+
+    /// - fill: 0...1, only for `.syncing` (pass the animated value, not the raw progress).
+    /// - pop: scale of the cap around the image center; 1 except during the end-of-sync pop.
+    static func image(for state: MenuBarIconState, fill: CGFloat, pop: CGFloat = 1) -> NSImage {
+        let image = NSImage(size: size, flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let ink = NSColor.black                      // template: only alpha matters
+
+            ctx.saveGState()
+            if pop != 1 {
+                ctx.translateBy(x: 12, y: 9); ctx.scaleBy(x: pop, y: pop); ctx.translateBy(x: -12, y: -9)
+            }
+            switch state {
+            case .syncing, .cancelling:
+                ink.withAlphaComponent(0.3).setStroke(); cap.stroke()
+                let top = fillBottom - (fillBottom - fillTop) * max(0, min(1, fill))
+                ctx.saveGState()
+                ctx.clip(to: CGRect(x: 0, y: top, width: size.width, height: size.height - top))
+                ink.setStroke(); cap.stroke()
+                ctx.restoreGState()
+            case .dimmed:
+                ink.withAlphaComponent(0.4).setStroke(); cap.stroke()
+            case .idle, .needsYou, .retrying:
+                ink.setStroke(); cap.stroke()
+            }
+            ctx.restoreGState()
+
+            // Badge: outside the cap, never on it (1.5 pt clear gap from the board's corner).
+            switch state {
+            case .needsYou:
+                ink.setFill(); NSBezierPath(ovalIn: NSRect(x: 19, y: 1, width: 5, height: 5)).fill()
+            case .retrying:
+                let ring = NSBezierPath(ovalIn: NSRect(x: 19.5, y: 1.5, width: 4, height: 4))
+                ring.lineWidth = 1; ink.setStroke(); ring.stroke()
+            default: break
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = state.accessibilityText
+        return image
+    }
+}
+
+// MARK: - Animation
+
+/// Owns the status item's image. Main actor only; fed from the main actor
+/// (like today's `onMenuBarSymbolChange`), never from an AppKit callback.
+@MainActor final class MenuBarIconAnimator {
+    private weak var button: NSStatusBarButton?
+    private var state: MenuBarIconState = .idle
+    private var shownFill: CGFloat = 0
+    /// While the last bit of fill completes after the sync ended, keep drawing the fill.
+    private var drawAs: MenuBarIconState?
+    private var timer: Timer?
+
+    init(button: NSStatusBarButton?) {
+        self.button = button
+        button?.imagePosition = .imageOnly
+        render(fill: 0)
+    }
+
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    func update(_ new: MenuBarIconState) {
+        let old = state
+        state = new
+        drawAs = nil
+        button?.toolTip = new.accessibilityText
+        button?.setAccessibilityLabel(new.accessibilityText)
+
+        switch (old, new) {
+        case (.syncing, .syncing(let p)):
+            animateFill(to: target(p))                        // 0.32 s per progress step
+        case (_, .syncing(let p)):
+            shownFill = 0; animateFill(to: target(p))         // a new run starts empty
+        case (_, .cancelling):
+            animateFill(to: 0)                                // drains back, no pop
+        case (.syncing, .idle):
+            drawAs = .syncing(progress: 1)                     // finish the fill (≤ 0.32 s), then pop
+            animateFill(to: 1) { [weak self] in self?.drawAs = nil; self?.pop() }
+        default:
+            stop(); drawAs = nil; shownFill = 0; render(fill: 0) // failures, problems, after a cancel: no pop
+        }
+    }
+
+    /// Before the total is known show a 4% sliver, so the user sees that something started.
+    private func target(_ p: Double?) -> CGFloat { max(0.04, CGFloat(p ?? 0)) }
+
+    private func render(fill: CGFloat, pop: CGFloat = 1) {
+        button?.image = MenuBarGlyph.image(for: drawAs ?? state, fill: fill, pop: pop)
+    }
+
+    private func animateFill(to goal: CGFloat, then done: (() -> Void)? = nil) {
+        stop()
+        guard !reduceMotion else { shownFill = goal; render(fill: goal); done?(); return }
+        let from = shownFill, start = Date(), duration = 0.32
+        timer = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self else { t.invalidate(); return }
+                let k = min(1, Date().timeIntervalSince(start) / duration)
+                self.shownFill = from + (goal - from) * CGFloat(Self.easeOut(k))
+                self.render(fill: self.shownFill)
+                if k >= 1 { self.stop(); done?() }
+            }
+        }
+    }
+
+    /// End of sync: the full cap pops to 1.18× at 40% of 0.5 s, then settles (spring-like).
+    private func pop() {
+        stop()
+        shownFill = 0
+        guard !reduceMotion else { render(fill: 0); return }
+        let start = Date(), duration = 0.5
+        timer = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self else { t.invalidate(); return }
+                let k = min(1, Date().timeIntervalSince(start) / duration)
+                let s = k < 0.4 ? 1 + 0.18 * Self.easeOut(k / 0.4) : 1 + 0.18 * (1 - Self.easeOut((k - 0.4) / 0.6))
+                self.render(fill: 0, pop: CGFloat(s))
+                if k >= 1 { self.stop(); self.render(fill: 0) }
+            }
+        }
+    }
+
+    private func stop() { timer?.invalidate(); timer = nil }
+
+    /// Close to cubic-bezier(.2,.8,.2,1) (the design's `ease`).
+    private static func easeOut(_ t: Double) -> Double { 1 - pow(1 - t, 3) }
+}
+
+// MARK: - Wiring (in StatusItemController.init)
+//
+//   statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)  // was squareLength
+//   iconAnimator = MenuBarIconAnimator(button: statusItem.button)
+//   authentication.onMenuBarIconChange = { [iconAnimator] state in iconAnimator.update(state) }
+//
+// and in WeBeepAuthenticationController replace `menuBarSymbol` / `onMenuBarSymbolChange` with
+// `menuBarIconState` / `onMenuBarIconChange`, recomputed when syncState, the Data Saver pause,
+// the recordings sign-in or progressStore.progress change (progress already arrives throttled:
+// 200 ms manual, 1 s automatic).

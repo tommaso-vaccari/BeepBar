@@ -1,0 +1,55 @@
+{
+  "behavior": "2.2 Re-upload with the same contents keeps the exclusion; removal forgets it",
+  "courses": {
+    "1": "Analisi"
+  },
+  "steps": [
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 1,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "a.pdf",
+          "contents": "a"
+        },
+        {
+          "course": 1,
+          "file": 2,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "b.pdf",
+          "contents": "b"
+        }
+      ]
+    },
+    {
+      "sync": true
+    },
+    {
+      "trash": "Analisi/Lab 1/Esercizi/a.pdf"
+    },
+    {
+      "trash": "Analisi/Lab 1/Esercizi/b.pdf"
+    },
+    {
+      "remote": [
+        {
+          "course": 1,
+          "file": 3,
+          "section": "Lab 1",
+          "module": 150,
+          "moduleName": "Esercizi",
+          "filename": "a v2.pdf",
+          "contents": "a"
+        }
+      ]
+    },
+    {
+      "sync": true
+    }
+  ]
+}

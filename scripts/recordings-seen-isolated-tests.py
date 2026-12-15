@@ -35,15 +35,24 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
         "RecmanWebSession.swift", "RecmanScripts.swift", "WebexStreamResolver.swift",
         "RecordingPlayerController.swift", "RecordingPlayerControls.swift", "RecordingNowPlaying.swift",
         "PlayerZoom.swift", "RecordingsWatchProgressModel.swift",
+        # The player and the controller drive enhanced audio.
+        "AudioEnhancer.swift", "LiveAudioSession.swift", "VoiceIsolator.swift",
+        # The new lecture UI's pure value types the controllers route through (no SwiftUI).
+        "LectureModel.swift", "PlayerSession.swift", "AppWindowActivation.swift",
     ):
         shutil.copy(root / "Sources/BeepbarApp" / name, app / name)
     # Watchlist reconciliation now depends on the unchanged pure presentation rules.
     # Extract their source before the SwiftUI page rather than substitute the matcher.
-    presentation = (root / "Sources/BeepbarApp/RecordingsPage.swift").read_text()
-    marker = "/// Registrazioni: the synced courses"
+    presentation = (root / "Sources/BeepbarApp/LessonPresentation.swift").read_text()
+    marker = "struct RecordingsSignInPage: View {"
     if presentation.count(marker) != 1:
         raise SystemExit("Presentation extraction anchor changed; update the isolated fixture")
-    (app / "RecordingsPresentation.swift").write_text(presentation.split(marker, 1)[0])
+    probe = "    static var bulkScan: ((Int) -> Void)?"
+    if presentation.count(probe) != 1:
+        raise SystemExit("Debug probe extraction anchor changed; update the isolated fixture")
+    (app / "RecordingsPresentation.swift").write_text(
+        presentation.split(marker, 1)[0] + "\n#if DEBUG\n@MainActor enum RecordingsPageProbes {\n" + probe + "\n}\n#endif\n"
+    )
     def section(text, start, end):
         if text.count(start) != 1 or text.count(end) != 1:
             raise SystemExit("Source extraction anchor changed; update the isolated fixture")
@@ -54,20 +63,69 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
     defaults = section(account, "    /// in that folder. Tests that need a second handle on the same suite open it by this name.\n", "    var apiHostForTesting:")
     cleanup = section((root / "Tests/BeepbarAppTests/SyncNotificationTests.swift").read_text(), "func removeTestDefaults(_ suitePath: String) {", "/// Test defaults must not pile up")
     (app / "FixtureSupport.swift").write_text('''import AppKit
+import BeepbarCore
 // App settings providers only: fixtures never use installed data or UI.
 enum PreviewMode { static let isActive = true }
 enum FileTokenStore { static let directoryName = "isolated-never-production" }
 enum WeBeepAuthenticationController {
 ''' + defaults + policy + "}\n")
+    # Window roles and the title setter are small exact sections of otherwise SwiftUI-heavy files.
+    roles = section((root / "Sources/BeepbarApp/ShellCommands.swift").read_text(),
+        "/// BeepBar's windows, for the menus' context (`MenuCommandContext.keyWindow`) and the\n", "/// Whether a command can run now. Pure, so every rule is covered by a test.")
+    titles = section((root / "Sources/BeepbarApp/ShellTitleBar.swift").read_text(),
+        "extension NSWindow {\n", "/// Replaces `.navigationTitle` for the main shell window")
+    abbreviation = section((root / "Sources/BeepbarApp/ShellNavigation.swift").read_text(),
+        "enum CourseAbbreviation {\n", "extension RecordingsPresentation {\n    /// Which Recordings destination is open")
+    audioChoice = section((root / "Sources/BeepbarApp/SettingsTabs.swift").read_text(),
+        "    /// The audio popup's choices in the player's own order.\n", "    /// The line under «Audio migliorato».")
+    with (app / "FixtureSupport.swift").open("a") as support:
+        support.write("\nnonisolated enum LessonsSettingsModel {\n" + audioChoice + "}\n")
+        support.write("\nenum CourseAbbreviation {\n" + abbreviation)
+        support.write("\n/// BeepBar's windows, for the menus' context (`MenuCommandContext.keyWindow`) and the\n" + roles)
+        support.write("extension NSWindow {\n" + titles)
+        # UI-only types the player and controller reference but the seen/history tests never exercise.
+        support.write('''
+import SwiftUI
+enum ShellCommand: Hashable, Sendable { case markDone, addToWatchlist }
+nonisolated enum CoursePalette {
+    struct Assignment { var indices: [Int64: Int] }
+    static func resolve(courseIDs: [Int64]) -> Assignment { Assignment(indices: [:]) }
+}
+enum BeepbarStyle { static var locale: Locale { Locale(identifier: "en_US") } }
+final class LectureInlineHost: NSView {
+    var isVideoZoomed = false
+    func connect(to controller: RecordingPlayerController) {}
+    func disconnect() {}
+}
+struct LecturePlayerWindowContent: View {
+    init(controller: RecordingPlayerController, video: NSView, recordingID: String) {}
+    var body: some View { EmptyView() }
+}
+extension RecordingPlayerController {
+    func configureLectureFullscreen(recordings: RecordingsController, model: LectureModel?) {}
+    func showNativeFullscreenControls() {}
+}
+''')
     tests = fixture / "Tests/BeepbarAppTests"
     tests.mkdir(parents=True)
     (tests / "FixtureCleanup.swift").write_text("import Foundation\nfunc removeTestDefaults(_ suitePath: String) {" + cleanup)
     text = (root / "Tests/BeepbarAppTests/RecordingsControllerTests.swift").read_text()
     text = text.split("/// Recordings through the real account controller:", 1)[0]
+    # Three tests render the real SwiftUI lecture screens, which this fixture does not build.
+    # Each is removed whole by its unique signature and fails loudly if that changes.
+    for signature in ("    @Test func courseLessonLookupTracksBookmarkChanges() async {\n",
+                      "    @Test func retryingFailedNextOpensTheSelectedLecture() async throws {\n",
+                      "    @Test(arguments: [false, true]) func lecturePageKeepsLinkActionDuringTransition(copy: Bool) async throws {\n"):
+        if text.count(signature) != 1:
+            raise SystemExit("UI test anchor changed; update the isolated fixture")
+        head, rest = text.split(signature, 1)
+        text = head + rest.split("\n    }\n", 1)[1]
     (tests / "RecordingsControllerTests.swift").write_text(text)
     core = fixture / "Tests/BeepbarCoreTests"
     core.mkdir(parents=True)
-    shutil.copy(root / "Tests/BeepbarCoreTests/RecordingsSeenStoreTests.swift", core)
+    # The seen-store tests share the private-access assertions with the other Core stores (#356).
+    for name in ("RecordingsSeenStoreTests.swift", "PrivateAccessAssertions.swift"):
+        shutil.copy(root / "Tests/BeepbarCoreTests" / name, core)
     (fixture / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "SeenValidation", platforms: [.macOS(.v14)], targets: [

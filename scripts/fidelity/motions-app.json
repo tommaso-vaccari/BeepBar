@@ -1,0 +1,284 @@
+{
+ "_doc": "Motion name (same keys as motions.json) -> how the app reproduces it. flags: harness flags (initial state); trigger: --trigger=action@seconds fired after the window is up (delay should exceed the READY cue, ~2.5 s, so the recorder is running); crop: board rect [x,y,w,h] in points the window covers (the reference motion frames are whole boards). 'missing' explains the rest. Pointer triggers pointer-move-X-Y, pointer-down-X-Y and pointer-up-X-Y use content-local points from the top left. resize-W-H resizes only the harness window. New coordinate captures are unverified until orchestrator playback; missing entries are not executable.",
+ "sheet-organize-open": {
+  "flags": [
+   "--page=course",
+   "--course=101",
+   "--appearance=dark"
+  ],
+  "trigger": "organize-open@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-add-open": {
+  "flags": [
+   "--page=watchlist"
+  ],
+  "trigger": "add-sheet-open@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-add-close": {
+  "flags": [
+   "--page=watchlist",
+   "--add-sheet"
+  ],
+  "trigger": "add-sheet-close@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-shortcuts-open": {
+  "flags": [
+   "--page=home"
+  ],
+  "trigger": "shortcuts-open@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-shortcuts-close": {
+  "flags": [
+   "--page=home",
+   "--shortcuts"
+  ],
+  "trigger": "shortcuts-close@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "alert-drop": {
+  "flags": [
+   "--page=home"
+  ],
+  "trigger": "unsync-open@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sidebar-selection": {
+  "flags": [
+   "--page=home"
+  ],
+  "trigger": "go-watchlist@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "page-entrance-cascade": {
+  "flags": [
+   "--page=watchlist"
+  ],
+  "trigger": "go-home@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "sheet-organize-close": {
+  "missing": "needs a trigger that closes the Organize sheet (flow.closed is set by the sheet's own button)"
+ },
+ "toast-in": {
+  "missing": "needs a trigger that marks a lesson done (toast with Annulla)"
+ },
+ "toast-out": {
+  "missing": "needs the toast dismiss trigger"
+ },
+ "context-menu-open": {
+  "missing": "native NSMenu cannot be window-captured"
+ },
+ "dropdown-open": {
+  "missing": "native menu"
+ },
+ "button-press": {
+  "missing": "needs a pressed-state trigger (synthetic mouse down held)"
+ },
+ "segmented-slide": {
+  "missing": "needs a click trigger (click-at exists but not as --trigger action)"
+ },
+ "selection-indicator": {
+  "missing": "needs a files filter trigger"
+ },
+ "row-hover": {
+  "missing": "needs a hover trigger (mouseMoved event at a point)"
+ },
+ "watchlist-done-check-removal": {
+  "missing": "needs a trigger that checks a watchlist row"
+ },
+ "in-aula-mark": {
+  "missing": "panel row expansion not implemented"
+ },
+ "menubar-panel-open-rows": {
+  "missing": "needs the real popover opening from the status item"
+ },
+ "menubar-icon-fill": {
+  "missing": "menu bar icon is outside the window capture"
+ },
+ "menubar-icon-pop": {
+  "missing": "menu bar icon is outside the window capture"
+ },
+ "onboarding-step-1-2": {
+  "missing": "needs a trigger that advances the onboarding step"
+ },
+ "onboarding-step-2-3": {
+  "missing": "needs a trigger that advances the onboarding step"
+ },
+ "skeleton-loading-shimmer": {
+  "missing": "needs a loading state flag for the course page"
+ },
+ "rolling-digits": {
+  "missing": "needs a trigger that changes the sidebar badge counts"
+ },
+ "home-mosaic-hover": {
+  "flags": [
+   "--page=home",
+   "--home-layout=mosaico"
+  ],
+  "trigger": "pointer-move-350-250@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "Window-local pointer; initial coordinate assumes the default 1280 \u00d7 820 shell. Playback and hit target need orchestrator verification."
+ },
+ "home-mosaic-press": {
+  "flags": [
+   "--page=home",
+   "--home-layout=mosaico"
+  ],
+  "trigger": "pointer-down-350-250@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "Window-local pointer; initial coordinate assumes the default 1280 \u00d7 820 shell. Playback and hit target need orchestrator verification."
+ },
+ "home-week-press": {
+  "flags": [
+   "--page=home",
+   "--home-layout=settimana"
+  ],
+  "trigger": "pointer-down-350-250@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "Window-local pointer; initial coordinate assumes the default 1280 \u00d7 820 shell. Playback and hit target need orchestrator verification."
+ },
+ "home-go-hover": {
+  "flags": [
+   "--page=home",
+   "--home-layout=settimana"
+  ],
+  "trigger": "pointer-move-450-750@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "Window-local pointer; initial coordinate assumes the default 1280 \u00d7 820 shell. Playback and hit target need orchestrator verification."
+ },
+ "home-week-entrance": {
+  "flags": [
+   "--page=watchlist",
+   "--home-layout=settimana"
+  ],
+  "trigger": "go-home@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "home-mosaic-entrance": {
+  "flags": [
+   "--page=watchlist",
+   "--home-layout=mosaico"
+  ],
+  "trigger": "go-home@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "home-semester-entrance": {
+  "flags": [
+   "--page=watchlist",
+   "--home-layout=semestre"
+  ],
+  "trigger": "go-home@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ]
+ },
+ "home-mosaic-resize": {
+  "flags": [
+   "--page=home",
+   "--home-layout=mosaico"
+  ],
+  "trigger": "resize-1100-820@4",
+  "crop": [
+   80,
+   50,
+   1280,
+   820
+  ],
+  "note": "App-only geometry probe: compare the 500 ms E tile track; the reference board has fixed dimensions."
+ },
+ "menubar-resume-bar": {
+  "missing": "700 ms E after 310 ms, left origin. Requires the real panel open recorder; shell pointer triggers do not open the status item."
+ },
+ "menubar-accordion": {
+  "missing": "Height 350 ms selection; content opacity 200 ms CSS ease, translate 350 ms selection with 50 ms open delay. Requires real panel recorder."
+ },
+ "quicklook-row-origin": {
+  "missing": "Source-row origin is wired for the synthetic Quick Look overlay, but a double-click/Space trigger and verified row coordinate are still required."
+ },
+ "excluded-row-entrance": {
+  "missing": "Code updated; needs a dedicated presentation trigger. See motion-study.md for exact timing and source."
+ },
+ "fullscreen-top-fade": {
+  "missing": "Code updated; needs a dedicated presentation trigger. See motion-study.md for exact timing and source."
+ },
+ "news-last-card-exit": {
+  "missing": "Continuous340 ms E rcfade after100 ms now differs from multi-card rcout; needs an isolated last-card resolution trigger."
+ }
+}

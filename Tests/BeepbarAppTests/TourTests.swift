@@ -17,11 +17,20 @@ struct TourTests {
     }
 
     @Test func theFlagIsPersistedUnderItsKey() {
-        let defaults = UserDefaults(suiteName: "tour-tests-\(UUID().uuidString)")!
+        let suite = "tour-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
         #expect(TourFlag.key == "io.github.tvaccari.beepbar.tourSeen.v1")
         #expect(!TourFlag.hasSeen(defaults))
         TourFlag.markSeen(defaults)
         #expect(TourFlag.hasSeen(defaults) && defaults.bool(forKey: TourFlag.key))
+    }
+
+    /// The shell hosted by tests and the harness must never start the Tour by itself: only the
+    /// real launch turns this on. Mutation: default it to true and the UI suites hosting the
+    /// shell find the overlay over their elements.
+    @MainActor @Test func autoStartIsOffUnlessTheAppLaunchTurnsItOn() {
+        #expect(!TourController.autoStartAllowed)
     }
 
     @Test func stepsRunZeroToEightAndEndAfterTheFinale() {

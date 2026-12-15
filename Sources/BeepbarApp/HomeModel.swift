@@ -229,7 +229,9 @@ nonisolated struct HomeModel: Equatable {
         minutes <= 0 ? 0 : max(1, Int((Double(minutes) / 60).rounded()))
     }
 
-    static func make(courses: [HomeCourseInput], toResolve: Int, query: String = "") -> HomeModel {
+    /// `excluding` leaves the given lessons out of «Da guardare»/«Da recuperare» (Settimana shows
+    /// some of them in its grid and the right column must not repeat them).
+    static func make(courses: [HomeCourseInput], toResolve: Int, query: String = "", excluding: Set<String> = []) -> HomeModel {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         func matches(_ text: String) -> Bool { needle.isEmpty || text.localizedStandardContains(needle) }
         var cards: [HomeCard] = []
@@ -261,7 +263,7 @@ nonisolated struct HomeModel: Equatable {
                 hasLessons: total > 0, needsPlaySignIn: course.needsPlaySignIn, lastFileName: latestFile?.name,
                 lessonsState: course.lessonsState))
         }
-        allLeft = allLeft.filter { matches($0.lesson.rowTitle + " " + $0.link.abbreviation + " " + $0.link.name) }
+        allLeft = allLeft.filter { !excluding.contains($0.lesson.id) && matches($0.lesson.rowTitle + " " + $0.link.abbreviation + " " + $0.link.name) }
         let newFilesTotal = newFiles.count
         newFiles = newFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
         recentFiles = recentFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }

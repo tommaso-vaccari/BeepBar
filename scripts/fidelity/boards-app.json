@@ -1408,6 +1408,219 @@
   },
   "WinAppIcon": {
    "skip": "Windows boards, out of scope for the macOS app"
+  },
+  "AppHomeSettimana": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-layout=settimana",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeSettimanaDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--appearance=dark",
+    "--home-layout=settimana",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeSettimana7": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-courses=7",
+    "--home-layout=settimana",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeSettimanaPari": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-pari",
+    "--home-layout=settimana",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeMosaico": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-layout=mosaico",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeMosaicoDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--appearance=dark",
+    "--home-layout=mosaico",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeMosaico7": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-courses=7",
+    "--home-layout=mosaico",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeMosaicoPari": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-pari",
+    "--home-layout=mosaico",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeSemestre": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-layout=semestre",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeSemestreDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--appearance=dark",
+    "--home-layout=semestre",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeSemestre7": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-courses=7",
+    "--home-layout=semestre",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppHomeSemestrePari": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--home-pari",
+    "--home-layout=semestre",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
   }
  }
 }

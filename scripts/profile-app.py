@@ -2,7 +2,7 @@
 """Profile the app's UI phases under Instruments on the isolated fixture and rank where time goes.
 
 Builds a committed ref (or takes --app, a fixture bundle built by this script before), runs the
-`profile-session` scenario of the isolated UI fixture under `xctrace` (SwiftUI template + signposts
+`profile-session` scenario of the isolated UI fixture under `xctrace` (Time Profiler + signposts
 + Hangs + Network Connections), runs scripts/profile-trace.py on each trace and writes one combined
 ranking. Everything uses the synthetic fixture identity: no installed BeepBar, no real account,
 no real data. Output goes under the ignored PerformanceReports/.
@@ -40,7 +40,10 @@ SCENARIOS = {
     "navigate": {"BEEPBAR_UI_PROFILE_NAV_CYCLES": "40", "BEEPBAR_UI_PROFILE_IDLE_SECONDS": "2"},
     "idle": {"BEEPBAR_UI_PROFILE_NAV_CYCLES": "0", "BEEPBAR_UI_PROFILE_IDLE_SECONDS": "60"},
 }
-INSTRUMENTS = ["--instrument", "os_signpost", "--instrument", "Hangs", "--instrument", "Network Connections"]
+INSTRUMENTS = ["--instrument", "os_signpost", "--instrument", "Hangs", "--instrument", "Hitches", "--instrument", "Network Connections"]
+# The SwiftUI template also records swiftui-updates, which made a 2 minute run exceed 6 GB and minutes
+# of saving. Time Profiler plus the instruments above answer the cost questions at a fraction of that.
+DEFAULT_TEMPLATE = "Time Profiler"
 # Harness and entry-point frames sit under every sample; they say nothing about the app.
 HARNESS_SYMBOL = r"UIFixture|UIPerformanceMain|^main$|applicationDidFinishLaunching|^start$|ProfileSession"
 
@@ -97,13 +100,13 @@ def fixture_executable(app):
     return executable
 
 
-def record(executable, scenario, destination, fixture_parent, time_limit):
+def record(executable, scenario, destination, fixture_parent, time_limit, template=DEFAULT_TEMPLATE):
     """One xctrace run of the fixture; returns (trace path, harness report dict or None, notes)."""
     destination.mkdir(parents=True, exist_ok=False)
     trace = destination / "run.trace"
     report = destination / "harness-report.json"
     environment = dict(SCENARIOS[scenario], BEEPBAR_UI_FIXTURE_TEMP_ROOT=str(fixture_parent))
-    command = ["xcrun", "xctrace", "record", "--template", "SwiftUI"] + INSTRUMENTS + [
+    command = ["xcrun", "xctrace", "record", "--template", template] + INSTRUMENTS + [
         "--output", str(trace), "--time-limit", "%ds" % time_limit, "--target-stdout", str(destination / "stdout.log")]
     for key, value in environment.items():
         command += ["--env", "%s=%s" % (key, value)]
@@ -258,7 +261,7 @@ def run(args):
             for index in range(1, args.runs + 1):
                 print("profiling %s run %d ..." % (scenario, index), flush=True)
                 destination = args.out / scenario / ("run-%d" % index)
-                trace, harness, notes = record(executable, scenario, destination, Path(parent), args.time_limit)
+                trace, harness, notes = record(executable, scenario, destination, Path(parent), args.time_limit, args.template)
                 report = analyse(trace, destination / "report")
                 meta["runsDetail"].append(dict(notes, scenario=scenario, run=index))
                 if notes.get("harnessError"):
@@ -278,6 +281,7 @@ def main(argv=None):
     parser.add_argument("--scenarios", nargs="+", choices=sorted(SCENARIOS), default=["session"])
     parser.add_argument("--runs", type=int, default=1, help="traces per scenario (default 1)")
     parser.add_argument("--time-limit", type=int, default=300, help="seconds before xctrace stops a run (default 300)")
+    parser.add_argument("--template", default=DEFAULT_TEMPLATE, help="Instruments template (default %(default)s; SwiftUI adds huge swiftui-updates data)")
     parser.add_argument("--keep-traces", action="store_true", help="keep the .trace bundles (large); reports are always kept")
     parser.add_argument("--dependency-cache", type=Path)
     parser.add_argument("--rank-only", type=Path, help="only rebuild ranking.md/json from the reports in this directory")

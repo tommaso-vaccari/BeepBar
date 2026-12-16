@@ -193,8 +193,66 @@ struct WebexStreamResolverTests {
         let request = URLRequest(url: Self.player)
         let first = try await transport.send(request, limit: 1024)
         transport.finish()
+        transport.start()
         let second = try await transport.send(request, limit: 1024)
         #expect(first.status == 302 && second.status == 302)
+    }
+
+    /// A request that reaches the transport after the browser closed is cancelled instead of
+    /// building a session that then lives on; `start()` (the next `open`) allows requests again.
+    @Test func aLateRequestAfterFinishIsCancelledUntilTheNextStart() async throws {
+        liveWebex()
+        let transport = WebexStubProtocol.makeTransport()
+        let request = URLRequest(url: Self.player)
+        transport.finish()
+        await #expect(throws: CancellationError.self) { try await transport.send(request, limit: 1024) }
+        #expect(WebexStubProtocol.requests.isEmpty)
+        transport.start()
+        let answer = try await transport.send(request, limit: 1024)
+        #expect(answer.status == 302)
+    }
+
+    /// A remembered page that the API refuses after a sign-in (signed out, sign-in, then
+    /// unavailable) is forgotten at once.
+    @Test func aRememberedPageRefusedAfterSignInIsDiscarded() async throws {
+        let signedOut = Self.signedOutBody
+        let memory = WebexPlaybackPageMemory()
+        let page = try #require(WebexPlayerLink.playbackPage(fromRedirectLocation: Self.page, relativeTo: Self.player))
+        memory.store(page, for: Self.player)
+        let answers = OSAllocatedUnfairLock(initialState: 0)
+        WebexStubProtocol.reset { request in
+            guard request.url!.absoluteString == Self.api else { return .answer(status: 404) }
+            let n = answers.withLock { value -> Int in value += 1; return value }
+            return n == 1 ? .answer(status: 403, headers: ["Content-Type": "application/json"], body: signedOut) : .answer(status: 404)
+        }
+        let browser = FakeBrowser(cookies: [Self.cookie("ticket", value: "stale", domain: ".webex.com")])
+        browser.cookiesAfterSignIn = [Self.cookie("ticket", value: "fresh", domain: ".webex.com")]
+        let result = await outcome { try await rememberingResolver(memory).stream(player: Self.player, email: email, driver: browser.driver) }
+        #expect(result.contains("playbackUnavailable"))
+        #expect(memory.page(for: Self.player) == nil)
+    }
+
+    /// Closing the Recman browser (a page left, a different account) empties the remembered
+    /// playback pages and finishes the Webex transport: neither outlives the browser.
+    @Test func closingTheBrowserForgetsPagesAndFinishesTheTransport() async throws {
+        final class SpyTransport: WebexHTTPTransport, @unchecked Sendable {
+            let finished = OSAllocatedUnfairLock(initialState: 0)
+            let started = OSAllocatedUnfairLock(initialState: 0)
+            func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse { throw CancellationError() }
+            func finish() { finished.withLock { $0 += 1 } }
+            func start() { started.withLock { $0 += 1 } }
+        }
+        let spy = SpyTransport()
+        let session = RecmanWebSession()
+        session.webexTransport = spy
+        await session.open(cookies: [])
+        #expect(spy.started.withLock { $0 } == 1)
+        let page = try #require(WebexPlayerLink.playbackPage(fromRedirectLocation: Self.page, relativeTo: Self.player))
+        session.webexPages.store(page, for: Self.player)
+        let finishedBeforeClose = spy.finished.withLock { $0 }
+        session.close()
+        #expect(session.webexPages.count == 0)
+        #expect(spy.finished.withLock { $0 } == finishedBeforeClose + 1)
     }
 
     // MARK: Happy paths

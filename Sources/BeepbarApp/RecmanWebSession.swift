@@ -190,6 +190,7 @@ extension RecmanBrowsing {
 
     func open(cookies: [HTTPCookie]) async {
         close()
+        webexTransport.start()
         let store = WKWebsiteDataStore.nonPersistent()
         self.store = store
         // The web view exists before the cookies go in: cookies set on a non-persistent store

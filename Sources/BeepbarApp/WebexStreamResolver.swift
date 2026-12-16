@@ -35,12 +35,16 @@ protocol WebexHTTPTransport: Sendable {
     /// cancelled.
     func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse
     /// Releases whatever the transport keeps between requests (idle connections). Called when the
-    /// Recman browser closes; the transport stays usable and starts over on the next request.
+    /// Recman browser closes. A request that reaches `send` after it throws `CancellationError`
+    /// (a late request must not build a session that then lives on) until `start()`.
     func finish()
+    /// The Recman browser opened: requests are allowed again.
+    func start()
 }
 
 extension WebexHTTPTransport {
     func finish() {}
+    func start() {}
 }
 
 enum WebexTransportError: Error, Equatable {
@@ -86,10 +90,13 @@ final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
 
     private let lock = NSLock()
     private var shared: URLSession?
+    /// Set by `finish()`, cleared by `start()`: after the browser closed, no new session is made.
+    private var closed = false
 
-    private func session() -> URLSession {
+    private func session() throws -> URLSession {
         lock.lock()
         defer { lock.unlock() }
+        if closed { throw CancellationError() }
         if let shared { return shared }
         let made = URLSession(configuration: configuration)
         shared = made
@@ -98,10 +105,17 @@ final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
 
     func finish() {
         lock.lock()
+        closed = true
         let old = shared
         shared = nil
         lock.unlock()
         old?.invalidateAndCancel()
+    }
+
+    func start() {
+        lock.lock()
+        closed = false
+        lock.unlock()
     }
 
     func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse {
@@ -229,7 +243,11 @@ final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
             // Signed in, yet refused again: retrying would loop, and the browser may still work.
             trace("still signed out after signing in")
             throw RecmanBrowserError.playbackUnavailable
-        case .unavailable: throw RecmanBrowserError.playbackUnavailable
+        case .unavailable:
+            // A remembered page the API refuses even after signing in is stale: forget it now, not
+            // only on the first ask, so the next Play asks the loader again.
+            if remembered { pageMemory?.discard(player) }
+            throw RecmanBrowserError.playbackUnavailable
         }
     }
 

@@ -251,7 +251,8 @@ struct RecordingsListingCacheControllerTests {
         await seedCache(["a"], for: course)
         let first = try launched()
         first.turnOff()
-        await settle("turn-off deleted the cache") { !FileManager.default.fileExists(atPath: cacheFile.path) }
+        await first.settleListingCache()
+        #expect(!FileManager.default.fileExists(atPath: cacheFile.path))
         #expect(first.listing(for: course) == nil)
 
         // The WeBeep account changes under a saved session of another account (known once the
@@ -262,11 +263,15 @@ struct RecordingsListingCacheControllerTests {
         let second = try launched()
         second.pageAppeared()
         second.refresh([course], selected: course)
-        await settle("session owner known") { browser.calls.contains("open") }
+        // Awaited, not polled: the open follows a file read off the main actor, which a bounded
+        // `Task.yield` loop cannot wait for on a starved runner (CI run 49767883240).
+        await browser.waitForCall("open")
+        await second.settleListingCache()
         await settle("cache shown or replaced") { second.listing(for: course)?.recordings != nil }
         world.owner = 43
         second.webBeepAccountChanged(to: 43)
-        await settle("account change deleted the cache") { !FileManager.default.fileExists(atPath: cacheFile.path) }
+        await second.settleListingCache()
+        #expect(!FileManager.default.fileExists(atPath: cacheFile.path))
         #expect(second.listing(for: course) == nil)
         second.windowClosed()
 
@@ -275,7 +280,8 @@ struct RecordingsListingCacheControllerTests {
         await seedCache(["a"], for: course)
         let third = try launched()
         third.forgetStudyData()
-        await settle("forgetting deleted the cache") { !FileManager.default.fileExists(atPath: cacheFile.path) }
+        await third.settleListingCache()
+        #expect(!FileManager.default.fileExists(atPath: cacheFile.path))
     }
 
     /// A damaged or unknown file is ignored, removed, and the listing proceeds from the archive.

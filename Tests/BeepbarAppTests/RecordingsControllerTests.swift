@@ -68,7 +68,21 @@ import SwiftUI
     }
 
     private(set) var isOpen = false
-    private(set) var calls: [String] = []
+    private(set) var calls: [String] = [] {
+        didSet {
+            // A test awaiting a call is resumed by the call itself, with no polling.
+            let ready = callWaiters.filter { calls.contains($0.call) }
+            callWaiters.removeAll { waiter in ready.contains { $0.id == waiter.id } }
+            ready.forEach { $0.continuation.resume() }
+        }
+    }
+    private var callWaiters: [(id: UUID, call: String, continuation: CheckedContinuation<Void, Never>)] = []
+
+    /// Returns once `calls` holds `call`, immediately when it already does.
+    func waitForCall(_ call: String) async {
+        if calls.contains(call) { return }
+        await withCheckedContinuation { callWaiters.append((UUID(), call, $0)) }
+    }
     /// The cookie names each `open(cookies:)` received.
     private(set) var openedWith: [[String]] = []
     private var jar: [HTTPCookie] = []

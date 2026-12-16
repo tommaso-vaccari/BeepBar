@@ -114,12 +114,32 @@ public struct RemoteCourseContents: Sendable, Equatable {
     /// False when a whole section or module was unreadable: then no file of the course can be
     /// reported as removed, since any of them could have been in it.
     public let isComplete: Bool
+    /// The targets of the course's `url` modules. Never files: they take no part in file sync
+    /// (their modules are still counted as dropped above); `WeBeepLinkedRecordings` reads them.
+    public let links: [RemoteContentLink]
 
-    public init(sections: [RemoteContentSection], issueCount: Int, modulesWithDroppedEntries: Set<Int64> = [], isComplete: Bool = true) {
+    public init(sections: [RemoteContentSection], issueCount: Int, modulesWithDroppedEntries: Set<Int64> = [], isComplete: Bool = true, links: [RemoteContentLink] = []) {
+        self.links = links
         self.sections = sections
         self.issueCount = issueCount
         self.modulesWithDroppedEntries = modulesWithDroppedEntries
         self.isComplete = isComplete
+    }
+}
+
+/// The address a Moodle `url` module points to, as `core_course_get_contents` returns it
+/// (`contents[].fileurl` of type "url").
+public struct RemoteContentLink: Sendable, Equatable {
+    public let moduleID: Int64
+    public let moduleName: String
+    public let sectionName: String
+    public let url: URL
+
+    public init(moduleID: Int64, moduleName: String, sectionName: String, url: URL) {
+        self.moduleID = moduleID
+        self.moduleName = moduleName
+        self.sectionName = sectionName
+        self.url = url
     }
 }
 
@@ -407,6 +427,7 @@ public final class WeBeepAPIClient: @unchecked Sendable {
         var identityCounts: [String: Int] = [:]
         var modulesWithDroppedEntries: Set<Int64> = []
         var isComplete = true
+        var links: [RemoteContentLink] = []
         let mapped = sections.compactMap { section -> RemoteContentSection? in
             guard section.id > 0 else { issueCount += 1; isComplete = false; return nil }
             let sectionName = MoodleText.normalized(section.name) ?? ""
@@ -422,6 +443,13 @@ public final class WeBeepAPIClient: @unchecked Sendable {
                 if let modname = module.modname?.lowercased(), ["forum", "url", "page", "label", "choice", "feedback", "lesson", "wooclap"].contains(modname) {
                     issueCount += module.contents?.elements.count ?? 0
                     modulesWithDroppedEntries.insert(module.id)
+                    if modname == "url", links.count < Self.maxLinksPerCourse {
+                        for content in module.contents?.elements ?? [] where content.type == "url" {
+                            if let text = content.fileurl, text.utf8.count <= 2_048, let url = URL(string: text) {
+                                links.append(RemoteContentLink(moduleID: module.id, moduleName: name, sectionName: sectionName, url: url))
+                            }
+                        }
+                    }
                     return nil
                 }
                 let moduleContents = module.contents?.elements ?? []
@@ -478,8 +506,10 @@ public final class WeBeepAPIClient: @unchecked Sendable {
                 })
             })
         }
-        return RemoteCourseContents(sections: resolved, issueCount: issueCount, modulesWithDroppedEntries: modulesWithDroppedEntries, isComplete: isComplete)
+        return RemoteCourseContents(sections: resolved, issueCount: issueCount, modulesWithDroppedEntries: modulesWithDroppedEntries, isComplete: isComplete, links: links)
     }
+
+    static let maxLinksPerCourse = 500
 
     /// Moodle web service that `fetchOwnEmail` calls. Callers check
     /// `WeBeepSiteInfo.availableFunctions.contains(ownEmailFunction)` first: a WeBeep token may not

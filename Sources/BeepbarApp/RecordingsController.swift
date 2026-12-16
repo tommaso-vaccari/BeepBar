@@ -968,6 +968,17 @@ struct RecordingsListing: Equatable {
         return .success(lesson)
     }
 
+    /// Adds the recordings a sync found linked on a course's WeBeep page (`WeBeepLinkedRecordings`)
+    /// to that course's lessons, as lessons added by link. Same account checks as `addManualLesson`.
+    func adoptLinkedLessons(_ found: [ManualWebexLesson]) {
+        guard !found.isEmpty, isEnabled else { return }
+        loadStudy()
+        guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID() else { return }
+        var updated = manualLessons
+        guard updated.adopt(found) else { return }
+        if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save the recordings linked on a course page") }
+    }
+
     /// The lesson is already saved with its added-date; this only tries to improve it, so the
     /// add never waits for Webex. Skipped unless the archive session is ready: the lookup runs on
     /// the worker with the saved cookies, and with none of Webex's the Play fills it in later.

@@ -142,6 +142,16 @@ import Testing
         #expect(contents.sections[0].modules[0].files[0].isSupported)
     }
 
+    @Test func urlModulesCarryTheirTargetWithoutBecomingFiles() async throws {
+        let body = #"[{"id":1,"name":"Recordings","modules":[{"id":7,"name":"Lecture 01 - October 25, 2026","modname":"url","contents":[{"type":"url","fileurl":"https://example.test/recording/abc","filename":"x"}]},{"id":8,"name":"Slides","modname":"resource","contents":[{"type":"file","filename":"a.pdf","filepath":"/","filesize":1,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#
+        let session = testSession { _ in response(status: 200, body: body) }
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
+        #expect(contents.links == [RemoteContentLink(moduleID: 7, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings", url: URL(string: "https://example.test/recording/abc")!)])
+        // Sync behavior is unchanged: the url module is still a module with dropped entries, never a file.
+        #expect(contents.modulesWithDroppedEntries.contains(7))
+        #expect(contents.sections[0].modules.flatMap(\.files).map(\.filename) == ["a.pdf"])
+    }
+
     @Test func keepsFileIdentityWhenMoodleReissuesItsPluginURL() async throws {
         func file(from url: String) async throws -> RemoteFileCandidate {
             let session = testSession { _ in

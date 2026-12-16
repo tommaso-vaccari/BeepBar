@@ -3566,7 +3566,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 guard self.currentOperation(operationID) else { return }
                 try await self.awaitMaterialsCleanup()
                 guard self.currentOperation(operationID) else { return }
-                let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: self.operationGate, apiClient: self.apiClient, downloader: self.downloader, platformName: self.selectedSite.platformName)
+                let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: self.operationGate, apiClient: self.apiClient, downloader: self.downloader, platformName: self.selectedSite.platformName, linkedContent: self.linkedContentSink(operationID))
                 let run = self.beginTransfer(operationID, automatic: false)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .manual, networkAccess: .unrestricted, progress: self.progressSink(operationID, run: run))
                 await self.completeSync(operationID, rootID: rootID, summary: summary, automatic: false, onlyCourseID: onlyCourseID)
@@ -5061,7 +5061,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let targets = Self.automaticTargets(scopes: automaticScopes, enrolledCourseIDs: enrolled)
                 try await self.awaitMaterialsCleanup()
                 guard self.currentOperation(operationID) else { return }
-                let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName)
+                let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, linkedContent: self.linkedContentSink(operationID))
                 let run = self.beginTransfer(operationID, automatic: true)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .automatic, networkAccess: networkAccess, progress: self.progressSink(operationID, run: run))
                 await self.completeSync(operationID, rootID: rootID, summary: summary, automatic: true)
@@ -5347,6 +5347,20 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// throttle decides there, and the main actor is entered only for the updates it keeps and
     /// for the final totals (D08, #96). Moving the hop before `accept` brings back one main-queue
     /// turn per file; `SyncProgressStoreTests` counts them.
+    /// Recordings a course publishes as links on its WeBeep page (`WeBeepLinkedRecordings`): the
+    /// run's contents request already returned them, so this costs no request. Dropped when the
+    /// run was superseded, so a run of another account never writes into this one's lessons.
+    nonisolated private func linkedContentSink(_ operationID: UUID) -> @Sendable (Int64, [RemoteContentLink]) async -> Void {
+        return { [weak self] courseID, links in
+            await self?.adoptLinkedRecordings(courseID: courseID, links: links, operationID: operationID)
+        }
+    }
+
+    private func adoptLinkedRecordings(courseID: Int64, links: [RemoteContentLink], operationID: UUID) {
+        guard currentOperation(operationID), let recordings = recordingsIfCreated else { return }
+        recordings.adoptLinkedLessons(WeBeepLinkedRecordings.lessons(courseID: courseID, links: links))
+    }
+
     nonisolated private func progressSink(_ operationID: UUID, run: SyncProgressRun) -> @Sendable (SyncProgress) async -> Void {
         let store = progressStore
         return { [weak self] progress in

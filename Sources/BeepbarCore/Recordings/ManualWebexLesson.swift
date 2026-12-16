@@ -193,8 +193,36 @@ public struct ManualWebexLesson: Codable, Equatable, Sendable, Identifiable {
 /// Every manual lesson of one account, in the order they were added.
 public struct ManualWebexLessons: Codable, Equatable, Sendable {
     public var lessons: [ManualWebexLesson] = []
+    /// Ids of lessons taken from the course page (`WeBeepLinkedRecordings`) that the student
+    /// deleted, so the next sync doesn't bring them back. Absent in lists saved before it existed;
+    /// an older build drops it at its next save, which only lets a deleted lesson reappear.
+    public var dismissedLinkedIDs: Set<String> = []
 
     public init(lessons: [ManualWebexLesson] = []) { self.lessons = lessons }
+
+    private enum CodingKeys: String, CodingKey { case lessons, dismissedLinkedIDs }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        lessons = try container.decode([ManualWebexLesson].self, forKey: .lessons)
+        dismissedLinkedIDs = (try? container.decodeIfPresent(Set<String>.self, forKey: .dismissedLinkedIDs)).flatMap { $0 } ?? []
+    }
+
+    /// Adds the lessons of `found` that are new: not already in the list (by id or canonical
+    /// link) and not deleted before. Existing lessons are left as they are, so progress and the
+    /// student's edits survive. Returns whether the list changed.
+    @discardableResult
+    public mutating func adopt(_ found: [ManualWebexLesson]) -> Bool {
+        var known = Set(lessons.compactMap { ManualWebexLesson.canonical($0.link) })
+        let ids = Set(lessons.map(\.id))
+        var changed = false
+        for lesson in found where !ids.contains(lesson.id) && !dismissedLinkedIDs.contains(lesson.id) {
+            guard let canonical = ManualWebexLesson.canonical(lesson.link), known.insert(canonical).inserted else { continue }
+            lessons.append(lesson)
+            changed = true
+        }
+        return changed
+    }
 
     public enum AddError: Error, Equatable {
         /// Not a Polimi Webex recording link (`ManualWebexLesson.normalizedLink`).
@@ -239,6 +267,7 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
     }
 
     public mutating func remove(id: String) {
+        if WeBeepLinkedRecordings.isLinked(id: id), lessons.contains(where: { $0.id == id }) { dismissedLinkedIDs.insert(id) }
         lessons.removeAll { $0.id == id }
     }
 
@@ -255,7 +284,9 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
     /// forgetting the account's history does to lessons added by link (the Watchlist itself
     /// survives it, its progress does not).
     public func forgettingProgress() -> ManualWebexLessons {
-        ManualWebexLessons(lessons: lessons.map { var lesson = $0; lesson.progress = nil; return lesson })
+        var copy = self
+        copy.lessons = lessons.map { var lesson = $0; lesson.progress = nil; return lesson }
+        return copy
     }
 
     /// Replaces the lesson with the same id; false when it isn't in the list (removed meanwhile).

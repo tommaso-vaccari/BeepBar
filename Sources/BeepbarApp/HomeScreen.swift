@@ -391,6 +391,8 @@ private struct HomeContent: View {
     }
 
     private func makeModel() -> HomeModel {
+        let signpost = PerformanceTrace.shared.begin("home.makeModel", category: .ui)
+        defer { PerformanceTrace.shared.end("home.makeModel", category: .ui, state: signpost) }
         let inputs = source.courses()
         let base = HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query)
         // Settimana shows some lessons in its grid: «Da recuperare» leaves them out.

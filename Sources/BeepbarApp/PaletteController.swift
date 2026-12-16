@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import BeepbarCore
 
 /// The live state of the app palette: which palette is chosen, the saved custom one, and the
 /// generation that views use as their identity.
@@ -39,6 +40,8 @@ import SwiftUI
         let target: AppPaletteID = id == .custom && custom == nil ? AppPalette.defaultID : id
         guard target != selection else { return }
         let palette = target == .custom ? PaletteMath.customPalette(custom!) : AppPalette.builtIn(target)
+        let signpost = PerformanceTrace.shared.begin("appearance.apply", category: .ui)
+        defer { PerformanceTrace.shared.end("appearance.apply", category: .ui, state: signpost) }
         PaletteTransition.run(animated: animated) {
             preferences.save(selection: target)
             selection = target

@@ -246,6 +246,8 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 
     /// Opens `target`. The page left behind goes on the back stack.
     func go(_ target: ShellPage) {
+        let signpost = PerformanceTrace.shared.begin("shell.navigate", category: .ui)
+        defer { PerformanceTrace.shared.end("shell.navigate", category: .ui, state: signpost) }
         openedToResolve = false
         activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil
         navigate(to: target)

@@ -1150,6 +1150,54 @@ struct RecordingPlayerMVPTests {
         #expect(recorder.checkpoints.map(\.reason) == [.closed])
     }
 
+    /// The resume seek is requested with the item, before it is ready, so the stream loads at the
+    /// resume point; it is the only seek (nothing repeats it at readiness), and playback starts only
+    /// when it has landed. Fails with the old order (seek once ready), where `seeks` is empty here.
+    @Test func theResumeSeekIsRequestedBeforeTheItemIsReady() async throws {
+        var created: SeekRecordingPlayer?
+        let controller = makeController(makePlayer: {
+            let player = SeekRecordingPlayer()
+            player.holdSeeks()
+            created = player
+            return player
+        })
+        let media = try await TestMedia.shared.url()
+        controller.play(media, title: "Lezione", cookies: [], startAt: 30)
+        let player = try #require(created)
+        #expect(!controller.isCurrentItemReady, "the seek must not wait for readiness")
+        #expect(player.seeks.map(\.target) == [30])
+        try await Self.waitUntil { controller.isCurrentItemReady }
+        #expect(player.seeks.map(\.target) == [30], "readiness repeated the seek")
+        #expect(controller.isResuming && !controller.isStartSettled, "started before the seek landed")
+        player.releaseSeeks()
+        try await Self.waitUntil { controller.isStartSettled }
+        #expect(!controller.isResuming)
+        controller.close()
+    }
+
+    /// A seek that lands before the item is ready settles the start as soon as it is.
+    @Test func anEarlySeekThatLandedSettlesAtReadiness() async throws {
+        var created: SeekRecordingPlayer?
+        let controller = makeController(makePlayer: { let player = SeekRecordingPlayer(); created = player; return player })
+        let media = try await TestMedia.shared.url()
+        controller.play(media, title: "Lezione", cookies: [], startAt: 30)
+        try await Self.waitUntil { controller.isStartSettled }
+        #expect(try #require(created).seeks.map(\.target) == [30])
+        controller.close()
+    }
+
+    /// A position inside the last seconds is only known to be too late once the duration is: the
+    /// early jump is undone and the lecture starts from the beginning, as before.
+    @Test func anEarlySeekPastTheEndMarginIsUndone() async throws {
+        var created: SeekRecordingPlayer?
+        let controller = makeController(makePlayer: { let player = SeekRecordingPlayer(); created = player; return player })
+        let media = try await TestMedia.shared.url()
+        controller.play(media, title: "Lezione", cookies: [], startAt: TestMedia.duration - 1)
+        try await Self.waitUntil { controller.isStartSettled }
+        #expect(try #require(created).seeks.map(\.target) == [TestMedia.duration - 1, 0])
+        controller.close()
+    }
+
     /// A failure while the resume seek is in flight reports the resume position, in the
     /// checkpoint and in the failure alike, and the resume landing afterwards does not restart
     /// playback. Guards against telling the caller to resume a failed lecture from 0.

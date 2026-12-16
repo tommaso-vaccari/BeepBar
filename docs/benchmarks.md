@@ -32,6 +32,14 @@ Use the actual PR base SHA if it differs from `origin/dev`. The driver freezes e
 
 Incompatible native harnesses fail the comparison. If the scenario can be reproduced with a common harness, choose a committed `--harness-ref` and inspect the recorded patches, effective identities and scenario coverage. Older harnesses may leave counters unmeasured. Use `--saved-folder-overrides` only for the historical fixture that needs matched folder overrides. Report any adjustment with the result.
 
+## Play to first frame
+
+```sh
+scripts/playback-synthetic.sh --runs 9 --delays 0,80,200     # Webex lookup and AVPlayer start against a loopback stand-in
+```
+
+Needs ffmpeg for the clip and no account. It uses the app's own Webex resolver and transport, and AVPlayer with the clip served over loopback, adding `--delays` milliseconds to every answer to model a round trip. It reports the median and p95 of the Webex lookup (player link plus stream API, and the stream API alone) and of AVPlayer from item creation to a moving picture at a resume point (`fromStart`, `current` seek once ready, `preSeek` seek with the item). The Recman archive phase needs the real Polimi site and is only visible in the `play: timing` log line. Record the power source: on battery the numbers are not comparable.
+
 ## Isolated UI and launch measurements
 
 See [UI fixture](ui-benchmarks.md) for running window, list, Activity, recordings and idle scenarios. Use Instruments to evaluate main-thread cost and scrolling separately from first-content timing.

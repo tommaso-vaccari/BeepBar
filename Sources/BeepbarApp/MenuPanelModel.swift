@@ -311,7 +311,6 @@ struct MenuPanelSnapshot: Equatable, Sendable {
     var quitLabel: String
     /// The footer's folder tile works only with a courses folder.
     var canOpenFolder: Bool
-    var polimiCountdown: String? = nil
 
     /// The value before the first refresh; never shown (the init refreshes at once).
     static let empty = MenuPanelSnapshot(
@@ -345,18 +344,8 @@ enum MenuPanelModel {
             folderLabel: tr("Apri la cartella dei corsi (⇧⌘O)", "Open the courses folder (⇧⌘O)"),
             settingsLabel: tr("Impostazioni (⌘,)", "Settings (⌘,)"),
             quitLabel: tr("Esci da BeepBar (⌘Q)", "Quit BeepBar (⌘Q)"),
-            canOpenFolder: inputs.hasRoot,
-            polimiCountdown: inputs.state == .polimi || inputs.state == .norec ? nil : polimiCountdown(expiration: inputs.polimiExpiration, now: inputs.now)
+            canOpenFolder: inputs.hasRoot
         )
-    }
-
-    /// Estimated days left in the ten-day session; the server can expire it sooner (#347).
-    /// Round up so a live session with less than a day left never claims to be expired.
-    nonisolated static func polimiCountdown(expiration: Date?, now: Date) -> String? {
-        guard let expiration, expiration > now else { return nil }
-        let days = Int(ceil(min(RecordingsSessionStore.maximumAge, expiration.timeIntervalSince(now)) / 86_400))
-        return tr("Accesso Polimi scade tra \(italianCount(days, "giorno", "giorni"))",
-                  "Polimi sign-in expires in \(englishCount(days, "day", "days"))")
     }
 
     /// The header: the icon by the presentation's tone, and the button.

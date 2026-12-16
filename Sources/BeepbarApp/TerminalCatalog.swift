@@ -75,7 +75,7 @@ extension WeBeepAuthenticationController {
                     unavailable.append(String(course.id))
                     continue
                 }
-                let fresh = listing.problem == nil && listing.updatedAt.map { Date().timeIntervalSince($0) < RecordingsController.freshness } == true
+                let fresh = listing.problem == nil && !listing.isCached && listing.updatedAt.map { Date().timeIntervalSince($0) < RecordingsController.freshness } == true
                 var coverage: [String: Any] = ["courseId": String(course.id), "freshness": fresh ? "current" : "cached"]
                 if let date = listing.updatedAt { coverage["updatedAt"] = TerminalOutput.date(date) }
                 catalog.append(coverage)

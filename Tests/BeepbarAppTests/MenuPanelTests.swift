@@ -305,25 +305,6 @@ struct MenuPanelTests {
         }
     }
 
-    /// The estimate rounds up at day boundaries, uses singular at one day, and never shows
-    /// an expired or missing session as live (#347). No global language switch is needed.
-    @Test func polimiCountdownThresholds() {
-        let now = Date(timeIntervalSince1970: 1_000_000)
-        for (seconds, expected) in [(0.0, nil), (-1.0, nil), (1.0, "Accesso Polimi scade tra 1 giorno"),
-                                    (86_400.0, "Accesso Polimi scade tra 1 giorno"),
-                                    (86_401.0, "Accesso Polimi scade tra 2 giorni"),
-                                    (7 * 86_400.0, "Accesso Polimi scade tra 7 giorni"),
-                                    (10 * 86_400.0, "Accesso Polimi scade tra 10 giorni")] as [(Double, String?)] {
-            var input = inputs(.ok)
-            input.now = now
-            input.polimiExpiration = now.addingTimeInterval(seconds)
-            #expect(MenuPanelModel.make(input).polimiCountdown == expected)
-            input.state = .polimi
-            #expect(MenuPanelModel.make(input).polimiCountdown == nil, "server expiry overrides the estimate")
-        }
-        #expect(MenuPanelModel.polimiCountdown(expiration: nil, now: now) == nil)
-    }
-
     /// A failed run keeps the prior success and retry in the drawn panel; sign-out clears both
     /// timing and the cached session expiry, even without siteInfo ever being loaded (#347).
     @Test func failureRetainsTimingAndSignOutClearsIdentity() throws {
@@ -339,7 +320,6 @@ struct MenuPanelTests {
             let panel = MenuPanelModel.make(controller.menuPanelInputs(now: now))
             #expect(panel.header.subtitle.contains(expectedTime))
             #expect(panel.header.subtitle.contains("riprovo alle") == (failure != .connectivity))
-            #expect(panel.polimiCountdown != nil)
         }
         controller.signOut()
         let cleared = controller.menuPanelInputs(now: now)

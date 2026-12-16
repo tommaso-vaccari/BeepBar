@@ -1625,11 +1625,13 @@ struct RecordingsControllerTests {
         controller.setWindowMinimized(false)
         controller.refresh([course], selected: course, force: true)
         await settle("browser reopened") { browser.isOpen }
-        controller.pageDisappeared()
-        await settle("browser released again") { !browser.isOpen }
+        // Leaving a page keeps the browser for the grace period (`RecordingsListingCacheControllerTests`);
+        // closing the window drops it at once.
+        controller.windowClosed()
+        #expect(!browser.isOpen)
     }
 
-    @Test func aRebuiltPageKeepsTheBrowserButLeavingDropsIt() async {
+    @Test func aRebuiltPageKeepsTheBrowserButClosingTheWindowDropsIt() async {
         defer { cleanUp() }
         browser.listResults[course.courseCode] = .success([recording("a")])
         let controller = await readyController()
@@ -1641,8 +1643,8 @@ struct RecordingsControllerTests {
         controller.pageAppeared()
         await drainTasks()
         #expect(browser.isOpen)
-        controller.pageDisappeared()
-        await settle("browser dropped") { !browser.isOpen }
+        controller.windowClosed()
+        #expect(!browser.isOpen)
         // The lists stay, so the page shows them at once next time.
         #expect(controller.listing(for: course)?.recordings != nil)
     }

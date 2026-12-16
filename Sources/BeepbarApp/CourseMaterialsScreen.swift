@@ -627,6 +627,18 @@ struct CourseMaterialsContent: View {
         format.dateFormat = "d MMM"
         return format.string(from: date)
     }
+    /// One formatter per language instead of one per row (a course holds hundreds of rows).
+    @MainActor private static var cachedFormatter: (language: String, formatter: NumberFormatter)?
+    @MainActor private static func megabyteFormatter() -> NumberFormatter {
+        let language = String(describing: AppLanguage.current)
+        if let cached = cachedFormatter, cached.language == language { return cached.formatter }
+        let number = NumberFormatter()
+        number.locale = AppLanguage.current.locale
+        number.minimumFractionDigits = 1
+        number.maximumFractionDigits = 1
+        cachedFormatter = (language, number)
+        return number
+    }
     fileprivate static func size(_ bytes: Int64) -> String {
         // Megabytes and above always show one decimal («4,0 MB»), as the board does; ByteCountFormatter
         // drops it for whole numbers. Smaller sizes keep the system's wording.
@@ -635,10 +647,7 @@ struct CourseMaterialsContent: View {
         var value = Double(bytes) / 1_000_000
         var unit = 0
         while value >= 1000, unit < units.count - 1 { value /= 1000; unit += 1 }
-        let number = NumberFormatter()
-        number.locale = AppLanguage.current.locale
-        number.minimumFractionDigits = 1
-        number.maximumFractionDigits = 1
+        let number = megabyteFormatter()
         return "\(number.string(from: NSNumber(value: value)) ?? "") \(units[unit])"
     }
 }

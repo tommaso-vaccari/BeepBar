@@ -31,16 +31,19 @@ struct ComponentMaterialsNameLayout: Layout {
         return max(min(max(0, available), 96), available - badge - gap)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    /// The subviews' ideal sizes, measured once per layout update: `sizeThatFits` and
+    /// `placeSubviews` both asked for them, so every file row measured its badge twice.
+    func makeCache(subviews: Subviews) -> [CGSize] { subviews.map { $0.sizeThatFits(.unspecified) } }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache sizes: inout [CGSize]) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? sizes.reduce(0) { $0 + $1.width }
         return CGSize(width: width,
                       height: sizes.map(\.height).max() ?? 0)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache sizes: inout [CGSize]) {
         guard let name = subviews.first else { return }
-        let badge = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified) : .zero
+        let badge = sizes.count > 1 ? sizes[1] : .zero
         let width = Self.nameWidth(available: bounds.width, badge: badge.width, gap: ComponentMetrics.row.gap)
         name.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
                    proposal: ProposedViewSize(width: width, height: bounds.height))

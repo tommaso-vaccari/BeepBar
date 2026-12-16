@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recordings: lessons of your courses now appear right away when you open Home or a course, from the last time they were loaded, while BeepBar checks Polimi for updates in the background. Going to another page and back no longer restarts the Polimi browser.
+
 ## 2026-12-15
 
 ### Release highlights

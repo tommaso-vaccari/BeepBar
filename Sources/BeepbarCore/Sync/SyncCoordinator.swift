@@ -30,14 +30,21 @@ public actor SyncCoordinator {
     /// See `RejectedContentCandidates`. The app creates a coordinator per run, so the memory is
     /// shared by default (keyed by root) and outlives this instance.
     private let rejectedContentCandidates: RejectedContentCandidates
+    /// Told once per run, after every contents request, the `url` modules each course returned
+    /// (`RemoteCourseContents.links`), so recordings linked on the course page need no request of
+    /// their own. Every course whose contents were read is in it; `isComplete` says whether its list
+    /// is whole, so a partial read never looks like a course that dropped its links. A failed or
+    /// cancelled run reports nothing. Nil for runs that don't care.
+    private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
 
     /// `platformName` is how the user knows the site ("WeBeep", "Moodle"); it only appears in the
     /// reason shown for a course whose contents could not be read.
-    public init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil) throws {
-        try self.init(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, fileStore: fileStore, rejectedContentCandidates: .shared)
+    public init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil) throws {
+        try self.init(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, fileStore: fileStore, rejectedContentCandidates: .shared, linkedContent: linkedContent)
     }
 
-    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, rejectedContentCandidates: RejectedContentCandidates) throws {
+    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, rejectedContentCandidates: RejectedContentCandidates, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil) throws {
+        self.linkedContent = linkedContent
         self.rejectedContentCandidates = rejectedContentCandidates
         self.rootID = rootID
         self.rootURL = rootURL
@@ -322,6 +329,7 @@ public actor SyncCoordinator {
             var fetched: [(Int, [RemoteFileCandidate])] = []
             var listings: [Int64: CourseListing] = [:]
             var failedIndices: [(Int, WeBeepAPIError)] = []
+            var linkedByCourse: [Int64: RemoteCourseLinks] = [:]
             func enqueue(_ index: Int) {
                 let target = targets[index]
                 group.addTask { [apiClient] in
@@ -340,6 +348,7 @@ public actor SyncCoordinator {
             while let (index, result) = try await group.next() {
                 switch result {
                 case .success(let contents):
+                    linkedByCourse[targets[index].courseID] = RemoteCourseLinks(links: contents.links, isComplete: contents.linksAreComplete)
                     let files = contents.sections.flatMap(\.modules).flatMap(\.files)
                     try await database.recordFirstObservations(rootID: rootID, files: files)
                     fetched.append((index, files.filter(\.isSupported)))
@@ -350,6 +359,7 @@ public actor SyncCoordinator {
                 }
                 if next < targets.count { enqueue(next); next += 1 }
             }
+            if !linkedByCourse.isEmpty, let linkedContent { await linkedContent(linkedByCourse) }
             failedIndices.sort { $0.0 < $1.0 }
             // One course the site refuses (no longer enrolled, hidden, restricted) is that course's
             // problem. When every course fails with an error about the site or the connection (a

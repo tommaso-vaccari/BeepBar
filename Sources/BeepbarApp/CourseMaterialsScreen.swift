@@ -204,7 +204,7 @@ struct CourseMaterialsContent: View {
     @State private var modelCache = DerivedValueCache<ModelInputs, CourseMaterialsModel>()
     private var model: CourseMaterialsModel {
         modelCache.value(for: ModelInputs(files: source.files, syncedAt: source.syncedAt, filter: filter,
-            sort: sort, ascending: ascending, collapsed: collapsed, language: AppLanguage.current.locale.identifier)) { input in
+            sort: sort, ascending: ascending, collapsed: collapsed, language: AppLanguage.current.rawValue)) { input in
             CourseMaterialsModel(files: input.files, syncedAt: input.syncedAt,
                 filter: .init(rawValue: input.filter) ?? .all, sort: input.sort,
                 ascending: input.ascending, collapsed: input.collapsed)
@@ -217,17 +217,31 @@ struct CourseMaterialsContent: View {
         let language: String
     }
     private struct FileText { let date: String; let size: String }
-    @State private var formatCache = DerivedValueCache<FormatInputs, [String: FileText]>()
-    private var fileText: [String: FileText] {
-        formatCache.value(for: .init(files: source.files, reference: source.referenceDate,
-            language: AppLanguage.current.locale.identifier)) { input in
-            let formatter = DateFormatter()
+    /// Date and size strings are formatted for the rows that are drawn, once each, instead of for
+    /// every file when a course opens: at thousands of files that meant thousands of formatters and
+    /// a long main-thread stretch. A class so filling it during `body` mutates no view state; the
+    /// cache below replaces it when the files, reference day or language change.
+    @MainActor private final class FileTexts {
+        private let reference: Date?
+        private let formatter = DateFormatter()
+        private var texts: [String: FileText] = [:]
+        init(reference: Date?) {
+            self.reference = reference
             formatter.locale = AppLanguage.current.locale
-            return Dictionary(input.files.map { file in
-                (file.id, FileText(date: file.modified == .distantPast ? "—" : Self.date(file.modified, relativeTo: input.reference, formatter: formatter),
-                    size: Self.size(file.bytes)))
-            }, uniquingKeysWith: { first, _ in first })
         }
+        subscript(file: CourseMaterialsFile) -> FileText {
+            if let cached = texts[file.id] { return cached }
+            let text = FileText(
+                date: file.modified == .distantPast ? "—" : CourseMaterialsContent.date(file.modified, relativeTo: reference, formatter: formatter),
+                size: CourseMaterialsContent.size(file.bytes))
+            texts[file.id] = text
+            return text
+        }
+    }
+    @State private var formatCache = DerivedValueCache<FormatInputs, FileTexts>()
+    private var fileText: FileTexts {
+        formatCache.value(for: .init(files: source.files, reference: source.referenceDate,
+            language: AppLanguage.current.rawValue)) { input in FileTexts(reference: input.reference) }
     }
 
     /// The pane scrolls itself; embedded in the Lecture page it takes only its rows' height, so the
@@ -395,7 +409,7 @@ struct CourseMaterialsContent: View {
     private func previewSubtitle(_ file: CourseMaterialsFile) -> String {
         let visible = model.rows.compactMap(\.file)
         let position = (visible.firstIndex { $0.id == file.id } ?? 0) + 1
-        let folder = (file.path as NSString).deletingLastPathComponent
+        let folder = file.folder
         return tr("NAML · \(folder) · \(Self.size(file.bytes)) · \(position) di \(visible.count)",
                   "NAML · \(folder) · \(Self.size(file.bytes)) · \(position) of \(visible.count)")
     }
@@ -415,9 +429,10 @@ struct CourseMaterialsContent: View {
 
     @ViewBuilder private func materialsRow(_ row: CourseMaterialsRow) -> some View {
         if let file = row.file {
+            let texts = fileText  // one cache read per row, not one per column
             ComponentMaterialsRow(title: file.name, fileExtension: file.fileExtension, depth: row.depth,
                                   selected: actions.selection == file.id, fresh: file.state == .new, badge: file.badge,
-                                  modified: fileText[file.id]?.date ?? "—", size: fileText[file.id]?.size ?? "", hueIndex: source.hueIndex,
+                                  modified: texts[file].date, size: texts[file].size, hueIndex: source.hueIndex,
                                   select: { actions.select(file.id); focused = true },
                                   preview: { focused = true; perform(.preview, file) }, lazyMenuItems: { exampleMenu(file) }, mutationHelp: CourseMaterialsAction.wave5Help,
                                   live: liveActions(for: file)) {
@@ -483,8 +498,7 @@ struct CourseMaterialsContent: View {
     }
 
     private func destinationFolders(_ file: CourseMaterialsFile) -> [String] {
-        let current = (file.path as NSString).deletingLastPathComponent
-        return model.destinationFolders.filter { $0 != current }
+        model.destinations(for: file)
     }
 
     private func exampleMenu(_ file: CourseMaterialsFile) -> [ComponentMenu.Item] {
@@ -597,7 +611,7 @@ struct CourseMaterialsContent: View {
         if model.previewTarget(selection: actions.selection) == nil { actions.select(nil) }
     }
 
-    private static func date(_ date: Date, relativeTo reference: Date?, formatter: DateFormatter? = nil) -> String {
+    fileprivate static func date(_ date: Date, relativeTo reference: Date?, formatter: DateFormatter? = nil) -> String {
         let format = formatter ?? DateFormatter(); format.locale = AppLanguage.current.locale
         if let reference {
             let calendar = Calendar.current
@@ -613,7 +627,19 @@ struct CourseMaterialsContent: View {
         format.dateFormat = "d MMM"
         return format.string(from: date)
     }
-    private static func size(_ bytes: Int64) -> String {
+    /// One formatter per language instead of one per row (a course holds hundreds of rows).
+    @MainActor private static var cachedFormatter: (language: String, formatter: NumberFormatter)?
+    @MainActor private static func megabyteFormatter() -> NumberFormatter {
+        let language = String(describing: AppLanguage.current)
+        if let cached = cachedFormatter, cached.language == language { return cached.formatter }
+        let number = NumberFormatter()
+        number.locale = AppLanguage.current.locale
+        number.minimumFractionDigits = 1
+        number.maximumFractionDigits = 1
+        cachedFormatter = (language, number)
+        return number
+    }
+    fileprivate static func size(_ bytes: Int64) -> String {
         // Megabytes and above always show one decimal («4,0 MB»), as the board does; ByteCountFormatter
         // drops it for whole numbers. Smaller sizes keep the system's wording.
         guard bytes >= 1_000_000 else { return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
@@ -621,10 +647,7 @@ struct CourseMaterialsContent: View {
         var value = Double(bytes) / 1_000_000
         var unit = 0
         while value >= 1000, unit < units.count - 1 { value /= 1000; unit += 1 }
-        let number = NumberFormatter()
-        number.locale = AppLanguage.current.locale
-        number.minimumFractionDigits = 1
-        number.maximumFractionDigits = 1
+        let number = megabyteFormatter()
         return "\(number.string(from: NSNumber(value: value)) ?? "") \(units[unit])"
     }
 }

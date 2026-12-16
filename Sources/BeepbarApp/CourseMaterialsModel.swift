@@ -21,6 +21,8 @@ nonisolated struct CourseMaterialsFile: Identifiable, Equatable, Sendable {
     }
     var name: String { (path as NSString).lastPathComponent }
     var fileExtension: String { (name as NSString).pathExtension }
+    /// Folder part of `path` ("" for a file at the course root).
+    var folder: String { (path as NSString).deletingLastPathComponent }
     var isExcluded: Bool { state == .excluded || state == .trashed }
     var badge: String? {
         switch state {
@@ -146,6 +148,14 @@ nonisolated struct CourseMaterialsModel {
     var excluded: [CourseMaterialsFile] { listing.excluded }
     /// Shared by all rows; filtering out the current folder happens only when a menu opens.
     var destinationFolders: [String] { listing.folders }
+    /// Move targets for `file`: every folder of this listing except its own. Built from the cached
+    /// listing, so opening a menu never scans the files.
+    func destinations(for file: CourseMaterialsFile) -> [String] {
+        let current = file.folder
+        return listing.folders.filter { $0 != current }
+    }
+    /// How many times the listing and the row tree were derived, for tests (equal inputs cost nothing).
+    var derivationCounts: (listing: Int, rows: Int) { (listingCache.computations, rowsCache.computations) }
     var total: Int { active.count }
     var excludedLink: String? {
         guard !excluded.isEmpty else { return nil }

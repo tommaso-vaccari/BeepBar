@@ -11,12 +11,15 @@ import os
 /// Strict, finite workloads: a typo must not silently turn a large-corpus measurement into a
 /// smaller one. This constructor is available to tests; the alternate entry point is opt-in.
 struct UIFixtureScenario: Equatable {
-    static let names = ["launch-cold", "launch-warm", "launch-offline", "courses-100", "courses-500", "reopen-sync", "activity-1000", "activity-15000", "recordings-1000", "recordings-5000", "progress-burst", "memory-cycles", "idle"]
+    static let names = ["launch-cold", "launch-warm", "launch-offline", "courses-100", "courses-500", "reopen-sync", "activity-1000", "activity-15000", "recordings-1000", "recordings-5000", "progress-burst", "memory-cycles", "idle", "profile-session"]
     let name: String
     let report: URL
     var courseCount: Int { name == "courses-500" ? 500 : 100 }
     var activityCount: Int { name == "activity-15000" ? 15_000 : name == "activity-1000" ? 1_000 : 0 }
-    var recordingsCount: Int { name == "recordings-5000" ? 5_000 : name == "recordings-1000" ? 1_000 : 0 }
+    var recordingsCount: Int { name == "recordings-5000" ? 5_000 : name == "recordings-1000" ? 1_000 : name == "profile-session" ? 300 : 0 }
+    /// `profile-session` (scripts/profile-app.py) enables several courses so Home, the sidebar
+    /// and course pages have real synced content to build; every other scenario enables one.
+    var enabledScopeCount: Int { name == "profile-session" ? 8 : 1 }
     var cycles: Int { name == "memory-cycles" ? 10 : ["launch-warm", "reopen-sync"].contains(name) ? 2 : 1 }
     var idleSeconds: Int { name == "idle" ? 1_800 : 0 }
     var page: ShellPage { activityCount > 0 ? .news : recordingsCount > 0 ? .watchlist : .home }
@@ -210,7 +213,9 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
             let rootID = UUID()
             try await database.registerRoot(id: rootID, canonicalPath: root.path)
-            try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: courses[0].displayName, localFolder: "Synthetic course", enabled: true))
+            for course in courses.prefix(scenario.enabledScopeCount) {
+                try await database.upsertScope(SyncScope(rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: course.id == 1 ? "Synthetic course" : "Synthetic course \(course.id)", enabled: true))
+            }
             guard let defaults = UserDefaults(suiteName: root.appending(path: "defaults").path) else { throw UIFixtureError.unexpectedResponse }
             let session = UIFixtureProtocol.session()
             let browser = UIFixtureBrowser(count: scenario.recordingsCount, showcase: showcase)
@@ -488,7 +493,9 @@ struct UIFixtureReport: Encodable {
     private func elapsed(since: UInt64, until: UInt64 = DispatchTime.now().uptimeNanoseconds) -> Double { Double(until - since) / 1_000_000 }
 
     private func signalReady() {
-        guard keyMilliseconds != nil, contentMilliseconds[scenario.requiredContent.rawValue] != nil else { return }
+        // profile-session waits for the key window only: the v4 shell no longer reports the
+        // `.courses` content marker, and a missing marker must not abort a profile.
+        guard keyMilliseconds != nil, scenario.name == "profile-session" || contentMilliseconds[scenario.requiredContent.rawValue] != nil else { return }
         ready?.resume(); ready = nil
     }
 
@@ -532,6 +539,206 @@ struct UIFixtureReport: Encodable {
         try await Task.sleep(for: .milliseconds(300))
     }
 
+    /// The scripted `profile-session` phases. Every phase is a `ui.profile.*` signpost interval
+    /// so scripts/profile-trace.py can attribute CPU samples, hangs and hitches to it. Real
+    /// sleeps are fine here: this is the DEBUG harness, not a test.
+    private func runProfileSession() async throws {
+        guard let router else { throw UIFixtureError.missingContent }
+        let env = ProcessInfo.processInfo.environment
+        let navCycles = env["BEEPBAR_UI_PROFILE_NAV_CYCLES"].flatMap(Int.init) ?? 10
+        let idleSeconds = env["BEEPBAR_UI_PROFILE_IDLE_SECONDS"].flatMap(Int.init) ?? 10
+        let trace = PerformanceTrace.shared
+        func pause(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
+
+        var state = trace.begin("ui.profile.homeSettle", category: .ui)
+        try await pause(2_000)
+        trace.end("ui.profile.homeSettle", category: .ui, state: state)
+
+        for _ in 0..<navCycles {
+            state = trace.begin("ui.profile.navigateCourse", category: .ui)
+            router.go(.course(1)); try await pause(500)
+            trace.end("ui.profile.navigateCourse", category: .ui, state: state)
+            state = trace.begin("ui.profile.navigateHome", category: .ui)
+            router.go(.home); try await pause(500)
+            trace.end("ui.profile.navigateHome", category: .ui, state: state)
+        }
+
+        state = trace.begin("ui.profile.openWatchlist", category: .ui)
+        router.go(.watchlist); try await pause(3_000)  // recordings listings arrive here
+        trace.end("ui.profile.openWatchlist", category: .ui, state: state)
+        state = trace.begin("ui.profile.scrollWatchlist", category: .ui)
+        try await scrollLargestList()
+        trace.end("ui.profile.scrollWatchlist", category: .ui, state: state)
+
+        state = trace.begin("ui.profile.openNews", category: .ui)
+        router.go(.news); try await pause(1_000)
+        trace.end("ui.profile.openNews", category: .ui, state: state)
+        state = trace.begin("ui.profile.scrollNews", category: .ui)
+        try await scrollLargestList()
+        trace.end("ui.profile.scrollNews", category: .ui, state: state)
+
+        router.go(.home); try await pause(500)
+        state = trace.begin("ui.profile.scrollHome", category: .ui)
+        try await scrollLargestList()
+        trace.end("ui.profile.scrollHome", category: .ui, state: state)
+
+        if env["BEEPBAR_UI_PROFILE_INTERACTIONS"] == "1" { try await runInteractionPhases(pause: pause) }
+
+        state = trace.begin("ui.profile.idle", category: .ui)
+        try await Task.sleep(for: .seconds(idleSeconds))
+        trace.end("ui.profile.idle", category: .ui, state: state)
+    }
+
+    /// Appearance, Settings, menu-bar panel, search, resize and course-file scrolling phases.
+    /// Everything restores the fixture's defaults at the end so the idle phase stays comparable.
+    private func runInteractionPhases(pause: (Int) async throws -> Void) async throws {
+        guard let router, let fixture, let window else { throw UIFixtureError.missingContent }
+        let trace = PerformanceTrace.shared
+        func phase(_ name: StaticString, _ body: () async throws -> Void) async throws {
+            let state = trace.begin(name, category: .ui)
+            try await body()
+            trace.end(name, category: .ui, state: state)
+        }
+        func type(_ text: String) async throws {
+            var typed = ""
+            for character in text { typed.append(character); router.searchQuery = typed; try await pause(60) }
+            try await pause(300)
+            router.searchQuery = ""
+            try await pause(300)
+        }
+
+        router.go(.home); try await pause(500)
+        try await phase("ui.profile.searchHome") { try await type("synthetic course 3") }
+        router.go(.course(1)); try await pause(500)
+        try await phase("ui.profile.searchCourse") { try await type("synthetic course 3") }
+        router.go(.home); try await pause(500)
+
+        try await phase("ui.profile.homeLayouts") {
+            for layout in [HomeLayout.settimana, .mosaico, .semestre, .colonna] {
+                UserDefaults.standard.set(layout.rawValue, forKey: HomeLayout.storageKey); try await pause(700)
+            }
+        }
+        // Optional visual check of the colour transition (never part of a profile): with
+        // BEEPBAR_UI_PROFILE_SHOT_DIR set, the window is captured just after, 120 ms after and 800 ms after the change.
+        let shotDirectory = ProcessInfo.processInfo.environment["BEEPBAR_UI_PROFILE_SHOT_DIR"]
+        func shoot(_ name: String) {
+            guard let shotDirectory else { return }
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(shotDirectory)/\(name).png"]
+            try? capture.run(); capture.waitUntilExit()
+        }
+        try await phase("ui.profile.changePalette") {
+            for (index, id) in [AppPaletteID.classica, .carta, .nebbia, .nitido, .aurora, .polimi].enumerated() {
+                PaletteController.shared.select(id)
+                if index == 0 { shoot("palette-0-immediately"); try await pause(120); shoot("palette-1-mid"); try await pause(700); shoot("palette-2-end") }
+                else { try await pause(700) }
+            }
+        }
+        try await phase("ui.profile.toggleTheme") {
+            for value in ["dark", "light", "dark", "auto"] { SettingsAppearance.select(value); try await pause(700) }
+        }
+
+        try await phase("ui.profile.openSettings") {
+            SettingsWindowController.shared.show(fixture.controller); try await pause(800)
+        }
+        try await phase("ui.profile.settingsLookTab") {
+            SettingsWindowController.shared.selectTabForPreview(.look); try await pause(800)
+        }
+        try await phase("ui.profile.settingsPaletteChange") {
+            for id in [AppPaletteID.nebbia, .polimi] { PaletteController.shared.select(id); try await pause(700) }
+        }
+        try await phase("ui.profile.settingsThemeChange") {
+            for value in ["dark", "auto"] { SettingsAppearance.select(value); try await pause(700) }
+        }
+        try await phase("ui.profile.closeSettings") {
+            SettingsWindowController.shared.close(); try await pause(500)
+        }
+
+        try await phase("ui.profile.menuPanel") {
+            let panel = MenuPanelController(authentication: fixture.controller)
+            panel.show(); try await pause(1_300)
+            panel.close(); try await pause(500)
+        }
+
+        try await phase("ui.profile.resizeWindow") {
+            let original = window.frame
+            for step in 0...40 {
+                let delta = CGFloat(step <= 20 ? step : 40 - step) * 12
+                window.setFrame(NSRect(x: original.minX, y: original.minY, width: original.width + delta, height: original.height), display: true)
+                try await pause(16)
+            }
+            window.setFrame(original, display: true); try await pause(300)
+        }
+
+        try await phase("ui.profile.switchCourse") {
+            for _ in 0..<8 {
+                router.go(.course(1)); try await pause(400)
+                router.go(.course(2)); try await pause(400)
+            }
+        }
+        try await phase("ui.profile.revisitPages") {
+            for _ in 0..<4 {
+                router.go(.watchlist); try await pause(400)
+                router.go(.news); try await pause(400)
+                router.go(.home); try await pause(400)
+            }
+        }
+
+        // A course with 400 real files in nested folders (sparse, so they cost no disk): the listing
+        // is read from disk exactly as in the app.
+        try seedCourseFiles(fixture)
+        router.go(.course(1)); try await pause(2_500)
+        try await phase("ui.profile.scrollCourseFiles") { try await scrollLargestList(rightmost: true) }
+        router.go(.home); try await pause(500)
+    }
+
+    private func seedCourseFiles(_ fixture: UIFixture) throws {
+        let manager = FileManager.default
+        let base = fixture.root.appending(path: "Synthetic course", directoryHint: .isDirectory)
+        let folders = ["Slide/Lezione 1", "Slide/Lezione 2", "Esercitazioni/Settimana 1", "Esercitazioni/Settimana 2", "Problem set", "Laboratorio/Dataset", "Esami/2024", ""]
+        let extensions = ["pdf", "pptx", "docx", "zip", "png", "mp4", "txt", "xlsx"]
+        for index in 0..<400 {
+            let folder = folders[index % folders.count]
+            let directory = folder.isEmpty ? base : base.appending(path: folder, directoryHint: .isDirectory)
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let name = "L\(index) - Synthetic material with a rather long descriptive file name number \(index).\(extensions[index % extensions.count])"
+            let url = directory.appending(path: name)
+            manager.createFile(atPath: url.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: UInt64(1_000 + (index * 7_919) % 90_000_000))
+            try handle.close()
+            try manager.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -Double(index) * 53_000)], ofItemAtPath: url.path)
+        }
+    }
+
+    /// Scrolls the tallest scroll view of the window down and back, 240 steps one frame apart
+    /// (the `UIFixtureScroll` pattern without its Activity-only probes). A page with nothing
+    /// to scroll is a valid no-op: the phase interval then shows its idle cost.
+    private func scrollLargestList(rightmost: Bool = false) async throws {
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            let own = (view as? NSScrollView).map { [$0] } ?? []
+            return own + view.subviews.flatMap(scrollViews)
+        }
+        guard let content = window?.contentView else { throw UIFixtureError.missingContent }
+        // `rightmost` picks the pane at the right edge (the materials pane of a course page) among
+        // the views that actually scroll, instead of the tallest one (the lessons list).
+        let candidates = scrollViews(content)
+        let pick: NSScrollView? = rightmost
+            ? candidates.filter { ($0.documentView?.bounds.height ?? 0) > $0.contentView.bounds.height }
+                .max(by: { $0.convert($0.bounds, to: nil).midX < $1.convert($1.bounds, to: nil).midX })
+            : candidates.max(by: { ($0.documentView?.bounds.height ?? 0) < ($1.documentView?.bounds.height ?? 0) })
+        guard let scroll = pick,
+              let document = scroll.documentView else { return }
+        let maximum = max(0, document.bounds.height - scroll.contentView.bounds.height)
+        for step in 0..<240 {
+            let y: CGFloat = step < 120 ? min(maximum, scroll.contentView.bounds.origin.y + 48) : max(0, scroll.contentView.bounds.origin.y - 48)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
     private func close() async throws {
         window?.delegate = nil
         window?.close(); window = nil; router = nil
@@ -555,7 +762,10 @@ struct UIFixtureReport: Encodable {
                     fixture.controller.synchronizeNow()
                     guard fixture.controller.isSyncActive else { throw UIFixtureError.unexpectedResponse }
                 }
+                let launchTrace = PerformanceTrace.shared.begin("ui.profile.launchHome", category: .ui)
                 try await open(fixture)
+                PerformanceTrace.shared.end("ui.profile.launchHome", category: .ui, state: launchTrace)
+                if scenario.name == "profile-session" { try await runProfileSession() }
                 if scenario.activityCount > 0, ProcessInfo.processInfo.environment["BEEPBAR_UI_SCROLL_ALL"] == "1", let view = window?.contentView {
                     let measurement = UIFixtureScroll()
                     scrollMeasurement = measurement

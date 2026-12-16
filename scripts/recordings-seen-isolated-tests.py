@@ -76,9 +76,12 @@ enum WeBeepAuthenticationController {
         "extension NSWindow {\n", "/// Replaces `.navigationTitle` for the main shell window")
     abbreviation = section((root / "Sources/BeepbarApp/ShellNavigation.swift").read_text(),
         "enum CourseAbbreviation {\n", "extension RecordingsPresentation {\n    /// Which Recordings destination is open")
+    # The warm-up reads Low Power Mode and the network through the same injected environment as sync.
+    environment = section(account, "struct AutomaticSyncEnvironment: Sendable {\n", "enum AppSyncState: Equatable {")
     audioChoice = section((root / "Sources/BeepbarApp/SettingsTabs.swift").read_text(),
         "    /// The audio popup's choices in the player's own order.\n", "    /// The line under «Audio migliorato».")
     with (app / "FixtureSupport.swift").open("a") as support:
+        support.write("\nstruct AutomaticSyncEnvironment: Sendable {\n" + environment)
         support.write("\nnonisolated enum LessonsSettingsModel {\n" + audioChoice + "}\n")
         support.write("\nenum CourseAbbreviation {\n" + abbreviation)
         support.write("\n/// BeepBar's windows, for the menus' context (`MenuCommandContext.keyWindow`) and the\n" + roles)
@@ -114,7 +117,7 @@ extension RecordingPlayerController {
     # Three tests render the real SwiftUI lecture screens, which this fixture does not build.
     # Each is removed whole by its unique signature and fails loudly if that changes.
     for signature in ("    @Test func courseLessonLookupTracksBookmarkChanges() async {\n",
-                      "    @Test func retryingFailedNextOpensTheSelectedLecture() async throws {\n",
+                      "    @Test(.disabled(\"Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2\")) func retryingFailedNextOpensTheSelectedLecture() async throws {\n",
                       "    @Test(arguments: [false, true]) func lecturePageKeepsLinkActionDuringTransition(copy: Bool) async throws {\n"):
         if text.count(signature) != 1:
             raise SystemExit("UI test anchor changed; update the isolated fixture")

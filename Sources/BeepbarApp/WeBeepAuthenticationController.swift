@@ -941,7 +941,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet { resetCourseMaterials(forgetExclusions: false) }
     }
     /// A snapshot only; views never query the filesystem or database while drawing (#348).
-    @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:]
+    @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:] {
+        didSet { courseMaterialsRevision &+= 1 }
+    }
+    /// Counts every publication of `courseMaterialsFiles` (and, when a mutation starts, the moment
+    /// listings may be about to change). It is the "listing revision" for caches derived from the
+    /// listings (Home's move destinations) and lets Home's batched read detect that a newer
+    /// publication landed while it was reading. Not published: it moves with the listings.
+    private(set) var courseMaterialsRevision = 0
     /// The active read, distinct from a missing cache entry or a completed empty listing.
     @Published private(set) var courseMaterialsLoadingCourseID: Int64?
     @Published private(set) var courseMaterialsIdentity = UUID()
@@ -1824,7 +1831,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             copy: copy,
             makePlayer: makePlayer,
             courses: { [weak self] in self?.courses ?? [] },
-            fetchProfileEmail: { [weak self] in await self?.profileEmail() }
+            fetchProfileEmail: { [weak self] in await self?.profileEmail() },
+            // Scopes the on-disk listing cache (`RecordingsListingCache`) to the site as well as the account.
+            siteID: { [weak self] in self?.selectedSite.id },
+            warmEnvironment: .system
         )
         // Pushed from the main actor (never read from the menu's AppKit callback). Each push is
         // the controller's whole picture, `[:]` included: that one is a reset.
@@ -1833,7 +1843,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // emits before the property changes, so the emitted value is stored, never re-read.
         // Combine delivers on the setter's thread: the controller is `@MainActor`.
         recordingsPanelSubscriptions = [
-            controller.$manualLessons.dropFirst().sink { [weak self] value in
+            controller.$storedManualLessons.dropFirst().sink { [weak self] value in
                 self?.updatePanelManualLessons(value)
             },
             controller.$isEnabled.sink { [weak self] value in self?.panelRecordingsEnabled = value },
@@ -2201,7 +2211,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// Enrollment parsing, summaries and latest-file lookups run once when those inputs change.
     private func makePanelCourses(source: [RemoteCourseSummary], summary: SyncCompletionSummary?, recordingsOn: Bool, includeManual: Bool) -> PanelCourses {
-        let manual = recordingsOn && includeManual ? panelManualLessons.summaries() : [:]
+        // Lessons linked on a course page (`WeBeepLinkedRecordings`) count only for a course
+        // whose archive summary (the saved one at launch, with no page opened) has no recordings.
+        let manual = recordingsOn && includeManual ? panelManualLessons.applyingVisibility { courseID in
+            let key = source.first { $0.id == courseID }.flatMap(RecmanCourseKey.init(course:))
+            return .init(hasKey: key != nil, recordings: nil, isLoading: false, hasProblem: false, storedTotal: key.flatMap { watchSummaries[$0]?.total })
+        }.summaries() : [:]
         let enabled = source.filter { enabledCourseIDs.contains($0.id) }
         // Lessons left to watch, only when every synced course's summary is known: a partial
         // count would let the state claim «tutto visto» too early (`caughtup`).
@@ -3031,11 +3046,67 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseMaterialsCourseID = nil
         courseMaterialsLoadingCourseID = nil
         courseMaterialsFiles = [:]; materialsHistory = []; courseMaterialsUpdates = []
+        homeMaterialsReadMarker = nil
         courseMaterialsProblem = nil; courseMaterialsBusy = false; courseMaterialsReadFailed = false
         if forgetExclusions, let database {
             courseMaterialsCleanup = CourseMaterialsRepository.forget(database: database,
                 gate: operationGate, after: courseMaterialsCleanup)
         }
+    }
+
+    /// What Home's batched read last completed for, so the next appearance can skip when nothing
+    /// it depends on changed. Cleared with the identity (a different identity never matches).
+    struct HomeMaterialsReadMarker: Equatable {
+        let identity: UUID
+        let syncedAt: Date?
+        let courses: Set<Int64>
+    }
+    private(set) var homeMaterialsReadMarker: HomeMaterialsReadMarker?
+    #if DEBUG
+    /// Course listings Home's batched read actually performed (a skipped read adds none).
+    private(set) var homeMaterialsCourseReadsForTesting = 0
+    var beforeHomeMaterialsPublicationForTesting: (@MainActor () async -> Void)?
+    #endif
+
+    /// Home's read of every enabled course's materials: sequential, cancellable local reads whose
+    /// result is published once (one `courseMaterialsFiles` change, not one per course), and
+    /// skipped when the identity, the last sync, the enabled courses and the loaded listings are
+    /// all what the previous complete read saw.
+    ///
+    /// Guarantees, as for `refreshCourseMaterials`: a result from another identity is dropped; a
+    /// cancelled read publishes nothing; and the batch never overwrites a newer listing. If any
+    /// other path published (a course page read, a mutation's refresh) or began a mutation while
+    /// the batch was reading, it only fills courses that have no listing yet and does not record
+    /// itself as complete, so the next appearance reads again. It does not touch
+    /// `courseMaterialsCourseID`, the loading placeholder or the course page's single read slot.
+    func refreshHomeCourseMaterials() async {
+        guard let repository = materialsRepository(), !Task.isCancelled else { return }
+        let identity = courseMaterialsIdentity
+        let courses = enabledCourseIDs
+        let marker = HomeMaterialsReadMarker(identity: identity, syncedAt: lastSyncSummary?.completedAt, courses: courses)
+        if marker == homeMaterialsReadMarker, courses.allSatisfy({ courseMaterialsFiles[$0] != nil }) { return }
+        let startRevision = courseMaterialsRevision
+        var read: [Int64: [CourseMaterialsFile]] = [:]
+        for id in courses.sorted() {
+            guard !Task.isCancelled, courseMaterialsIdentity == identity else { return }
+            do {
+                #if DEBUG
+                homeMaterialsCourseReadsForTesting += 1
+                #endif
+                let listing = try await repository.listing(courseID: id)
+                // A course without a stored scope is a successful, genuinely empty read.
+                read[id] = listing[id] ?? []
+            } catch { return }  // cancelled or failed: publish nothing, the next appearance retries
+        }
+        #if DEBUG
+        await beforeHomeMaterialsPublicationForTesting?()
+        #endif
+        guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
+        let current = courseMaterialsRevision == startRevision && !courseMaterialsBusy
+        var merged = courseMaterialsFiles
+        for (id, files) in read where current || merged[id] == nil { merged[id] = files }
+        if merged != courseMaterialsFiles { courseMaterialsFiles = merged }
+        if current { homeMaterialsReadMarker = marker }
     }
 
     /// Memory-only eligibility also lets the page show placeholders before its entry task starts.
@@ -3207,6 +3278,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             affectedCourse = last.course ?? affectedCourse
         }
         courseMaterialsBusy = true; courseMaterialsProblem = nil; courseMaterialsReadFailed = false
+        // Listings are about to change: a Home batch read that started before this must not
+        // overwrite what the mutation's refresh publishes (see `refreshHomeCourseMaterials`).
+        courseMaterialsRevision &+= 1
         if courseMaterialsLoadingCourseID == affectedCourse {
             courseMaterialsRead?.cancel()
             courseMaterialsReadID = UUID()
@@ -3498,7 +3572,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 guard self.currentOperation(operationID) else { return }
                 try await self.awaitMaterialsCleanup()
                 guard self.currentOperation(operationID) else { return }
-                let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: self.operationGate, apiClient: self.apiClient, downloader: self.downloader, platformName: self.selectedSite.platformName)
+                let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: self.operationGate, apiClient: self.apiClient, downloader: self.downloader, platformName: self.selectedSite.platformName, linkedContent: self.linkedContentSink(operationID, owner: self.recordingsOwnerUserID))
                 let run = self.beginTransfer(operationID, automatic: false)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .manual, networkAccess: .unrestricted, progress: self.progressSink(operationID, run: run))
                 await self.completeSync(operationID, rootID: rootID, summary: summary, automatic: false, onlyCourseID: onlyCourseID)
@@ -4993,7 +5067,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let targets = Self.automaticTargets(scopes: automaticScopes, enrolledCourseIDs: enrolled)
                 try await self.awaitMaterialsCleanup()
                 guard self.currentOperation(operationID) else { return }
-                let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName)
+                let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, linkedContent: self.linkedContentSink(operationID, owner: self.recordingsOwnerUserID))
                 let run = self.beginTransfer(operationID, automatic: true)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .automatic, networkAccess: networkAccess, progress: self.progressSink(operationID, run: run))
                 await self.completeSync(operationID, rootID: rootID, summary: summary, automatic: true)
@@ -5279,6 +5353,36 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// throttle decides there, and the main actor is entered only for the updates it keeps and
     /// for the final totals (D08, #96). Moving the hop before `accept` brings back one main-queue
     /// turn per file; `SyncProgressStoreTests` counts them.
+    /// Recordings a course publishes as links on its WeBeep page (`WeBeepLinkedRecordings`): the
+    /// run's contents requests already returned them, so this costs no request. The lessons are
+    /// worked out here, off the main actor, and handed over once per run. Dropped when the run
+    /// was superseded, so a run of another account never writes into this one's lessons.
+    /// `owner` is the account the run started for, read when the sink is made: a batch that
+    /// arrives after the account changed is dropped, never written into the new account.
+    nonisolated private func linkedContentSink(_ operationID: UUID, owner: Int?) -> @Sendable ([Int64: RemoteCourseLinks]) async -> Void {
+        return { [weak self] links in
+            let lessons = WeBeepLinkedRecordings.lessons(byCourse: links)
+            let complete = Set(links.filter { $0.value.isComplete }.keys)
+            await self?.adoptLinkedRecordings(lessons, completeCourses: complete, owner: owner, operationID: operationID)
+        }
+    }
+
+    /// `completeCourses` are those whose link list is whole: only for them are deleted lessons
+    /// that the page no longer links forgotten (`ManualWebexLessons.adopt`).
+    func adoptLinkedRecordings(_ lessons: [ManualWebexLesson], completeCourses: Set<Int64>, owner: Int?, operationID: UUID) {
+        guard Self.mayAdoptLinkedRecordings(operationIsCurrent: currentOperation(operationID), university: selectedSite.university,
+                                            startOwner: owner, currentOwner: recordingsOwnerUserID),
+              let recordings = recordingsIfCreated else { return }
+        // A switched-off Recordings feature drops the batch itself (`adoptLinkedLessons`).
+        recordings.adoptLinkedLessons(lessons, coursesRead: completeCourses)
+    }
+
+    /// Whether a sync run's linked-recordings batch may be written: the run is still the active
+    /// one, the site is Polimi's, and the account is the one the run started for.
+    nonisolated static func mayAdoptLinkedRecordings(operationIsCurrent: Bool, university: MoodleUniversity, startOwner: Int?, currentOwner: Int?) -> Bool {
+        operationIsCurrent && university == .polimi && startOwner != nil && startOwner == currentOwner
+    }
+
     nonisolated private func progressSink(_ operationID: UUID, run: SyncProgressRun) -> @Sendable (SyncProgress) async -> Void {
         let store = progressStore
         return { [weak self] progress in

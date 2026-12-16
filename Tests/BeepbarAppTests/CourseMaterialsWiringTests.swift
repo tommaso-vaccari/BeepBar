@@ -219,6 +219,55 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
+    /// Home's batched read publishes every enabled course once and a second appearance with the
+    /// same identity, last sync and courses reads nothing; a changed course set reads again.
+    /// Red if the read goes back to one publication per course or re-reads on every appearance.
+    @Test func homeBatchReadPublishesOnceAndSkipsWhenUnchanged() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        let controller = controller(fixture)
+        controller.setEnabledCourseIDsForTesting([1, 2])
+        var publications = 0
+        let subscription = controller.$courseMaterialsFiles.dropFirst().sink { _ in publications += 1 }
+        defer { subscription.cancel() }
+        await controller.refreshHomeCourseMaterials()
+        #expect(publications == 1)
+        #expect(controller.homeMaterialsCourseReadsForTesting == 2)
+        #expect(controller.courseMaterialsFiles[1]?.count == 1 && controller.courseMaterialsFiles[2]?.isEmpty == true)
+        await controller.refreshHomeCourseMaterials()
+        #expect(controller.homeMaterialsCourseReadsForTesting == 2 && publications == 1)
+        controller.setEnabledCourseIDsForTesting([1])
+        await controller.refreshHomeCourseMaterials()
+        #expect(controller.homeMaterialsCourseReadsForTesting == 3)
+        await fixture.remove()
+    }
+
+    /// A batch read overtaken by another publication neither records itself complete nor replaces
+    /// the newer listing.
+    @Test func homeBatchReadNeverOverwritesNewerOrForeignListings() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        let controller = controller(fixture)
+        controller.setEnabledCourseIDsForTesting([1])
+        var resume: CheckedContinuation<Void, Never>?
+        var task: Task<Void, Never>?
+        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+            controller.beforeHomeMaterialsPublicationForTesting = {
+                await withCheckedContinuation { resume = $0; started.resume() }
+            }
+            task = Task { await controller.refreshHomeCourseMaterials() }
+        }
+        // The batch has read the original bytes; the file then changes and a page read publishes it.
+        try await fixture.write("a much longer edit made while Home was reading")
+        await controller.refreshCourseMaterials(courseID: 1)
+        let newer = controller.courseMaterialsFiles[1]
+        #expect(newer?.first?.bytes != 8)
+        resume?.resume()
+        await task?.value
+        #expect(controller.courseMaterialsFiles[1] == newer)
+        #expect(controller.homeMaterialsReadMarker == nil)
+
+        await fixture.remove()
+    }
+
     /// The lease comes from the same controller path sync uses. If actions create a private
     /// gate, the rename finishes during the hold and these disk/busy assertions fail.
     @Test func actionWaitsForSyncGate() async throws {

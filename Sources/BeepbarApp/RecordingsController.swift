@@ -62,6 +62,11 @@ struct RecordingsListing: Equatable {
     var seenIDs: Set<String>?
     /// A successful acknowledgement cannot turn a failed list refresh into a fresh one.
     var historyReadFailed = false
+    /// Read from the on-disk cache (`RecordingsListingCache`), not yet confirmed by the archive in
+    /// this launch: shown at once, never fresh (`needsLoad` always refreshes it, whatever its
+    /// `updatedAt`), and without seen state or watch progress, which only a real listing reads
+    /// (`record`, the only place that clears this).
+    var isCached = false
 }
 
 /// The Recordings feature: the switch in Settings, the Polimi session, and the recordings of the
@@ -76,8 +81,18 @@ struct RecordingsListing: Equatable {
 /// - **Quiet at rest.** A metadata check and timer expire saved sessions after ten days. Other work starts when the
 ///   Recordings page is shown, a sign-in starts, a lecture is played, or a sync run asks for its
 ///   listings follow-up (`refreshForSync`, see below). The browser is closed as soon as none of
-///   these needs it any more, unless a sign-in is on screen. Nothing here takes part in quitting
+///   these needs it any more, unless a sign-in is on screen, except that a page that merely
+///   disappears (`pageDisappeared`: another page of the shell, a language switch) leaves it open
+///   for `browserGracePeriod` (60 s) in case the student comes straight back; requests stop at
+///   once, only WebKit stays, and closing the window (`windowClosed`), turn-off, sign-out and any
+///   account change close it immediately. Nothing here takes part in quitting
 ///   or in `expireCredential()`.
+/// - **Listings survive a relaunch, as a hint (`RecordingsListingCache`).** The last complete
+///   listing of each course is kept on disk for one WeBeep account and site and shown at once
+///   when a page opens (`isCached`), while the archive is asked again as always: a cached list is
+///   never fresh, carries no seen state or progress, and is replaced by the real one or kept if
+///   that fails. It is written off the main actor and only when a listing changed, and deleted by
+///   turn-off, sign-out, university change, an account change and "forget study data".
 /// - **Nothing new writes nothing.** The session file is rewritten only when its cookies changed,
 ///   and the seen-recordings lists only when a recording is first seen or opened.
 /// - **The session file never touches the main actor (#97).** It is read, written and deleted by
@@ -162,6 +177,8 @@ struct RecordingsListing: Equatable {
     /// Session-only Watchlist disclosure state, retained when the window closes.
     @Published var collapsedWatchlistSections: Set<String> = []
     nonisolated static let enabledKey = "io.github.tvaccari.beepbar.recordings-enabled.v1"
+    /// Set while a listing-cache deletion has not been confirmed; `init` retries it.
+    nonisolated static let listingCacheDeletionPendingKey = "io.github.tvaccari.beepbar.recordings-listing-cache-deletion-pending.v1"
     nonisolated static let sessionDeletionPendingKey = "io.github.tvaccari.beepbar.recordings-session-deletion-pending.v1"
     /// The session file is obsolete (turn-off, logout, account change, damage): never read it.
     /// Cleared when its deletion is confirmed (`trackSessionDeletion`) or a new session is saved.
@@ -234,7 +251,7 @@ struct RecordingsListing: Equatable {
     /// Webex players remembered for an instant second opening; a few hundred bytes each.
     nonisolated static let playbackURLCapacity = 512
 
-    @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing>
+    @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing> { didSet { manualInputsRevision &+= 1 } }
     /// The recording whose player is being looked up, for its row's spinner.
     @Published private var opening: (recording: RecmanRecording, action: OpenAction)?
     var openingRecordingID: String? { opening?.recording.id }
@@ -398,6 +415,46 @@ struct RecordingsListing: Equatable {
     private var resumePoints: RecordingResumePoints?
     /// A recovery ran with no Recordings page on screen: the browser it opened closes after it.
     private var closesBrowserWhenIdle = false
+
+    // MARK: Listing cache and browser grace
+
+    /// The listings of the last launches, on disk (`RecordingsListingCache`). Used only when the
+    /// owner knows the site (`siteID`), so a controller with none (tests that don't opt in) never
+    /// touches the disk.
+    private let listingCache: RecordingsListingCache
+    private let siteID: @MainActor () -> String?
+    /// Whether the cache was read for the current identity. Reset by every identity change
+    /// (`discardListingCache`) together with `cacheCycle`, which tells a late read it is stale.
+    private var cachedListingsLoaded = false
+    private var cacheCycle = 0
+    /// The identity the cached lists in `listings` were read for; nil when none were. The one
+    /// record `dropCachedListingsOfAnotherIdentity` compares with, whatever path changed it.
+    private var cacheLoadedFor: (owner: Int, site: String)?
+    private var cacheDiscards = 0
+    /// How long the browser stays open after the last page leaves (see `suspend`), and the wait
+    /// itself, injected so tests release it by hand (AGENTS.md: no real waits in tests).
+    private let browserGracePeriod: TimeInterval
+    private let browserGraceSleep: @Sendable (TimeInterval) async throws -> Void
+    private var browserGraceTask: Task<Void, Never>?
+    private var browserGraceSerial = 0
+    /// Warm-up (`warmUp`): the browser opened ahead of a Play by a signal that predicts use, kept for
+    /// `warmIdleWindow` after the last one. Memory only; every reset point clears it.
+    private let warmIdleWindow: TimeInterval
+    /// Nil: warm-up is off (the default, so no test reaches Low Power Mode or the network monitor).
+    private let warmEnvironment: AutomaticSyncEnvironment?
+    private let isAppActive: @MainActor () -> Bool
+    private var lastWarmSignal: Date?
+    private var warmFailedAt: Date?
+    private var warmObservers: [NSObjectProtocol] = []
+    private var warmStopped = false
+    private let notificationCenter: NotificationCenter
+    private let workspaceNotificationCenter: NotificationCenter
+    private(set) var warmUpsStarted = 0
+    /// Whether the latest Play found the browser already open (warm) or had to open it (cold).
+    private(set) var lastPlayFoundWarmSession: Bool?
+    /// Home and the course pages come and go in the shell: leaving one for another, or for a
+    /// minute's other work, must not pay WebKit's start and the archive's entry again.
+    nonisolated static let browserGraceDefault: TimeInterval = 60
     /// Cancels the running `.learn` lookup when something else is queued (see `queue`).
     private func cancelLearnIfBlocking() {
         if runningLearn != nil, queue.contains(where: { if case .learn = $0 { false } else { true } }) { runningLearn?.cancel() }
@@ -495,7 +552,15 @@ struct RecordingsListing: Equatable {
     /// `storedWatchSummaries(in:owner:)` and take pushes as updates; only the `[:]` pushed by a
     /// reset (`forgetSeen`) means the account's summaries are gone.
     private(set) var watchSummaries: [RecmanCourseKey: CourseWatchSummary] = [:] {
-        didSet { if watchSummaries != oldValue { onWatchSummaryChange?(watchSummaries) } }
+        didSet {
+            guard watchSummaries != oldValue else { return }
+            // The stored totals decide which linked lessons show (`manualLessons`).
+            if storedManualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) {
+                manualInputsRevision &+= 1
+                objectWillChange.send()
+            }
+            onWatchSummaryChange?(watchSummaries)
+        }
     }
     /// Pushed from the main actor whenever `watchSummaries` changes (the pattern of
     /// `WeBeepAuthenticationController.onMenuBarIconChange`): the menu never asks this
@@ -598,6 +663,10 @@ struct RecordingsListing: Equatable {
     /// Webex players already found, so opening a recording again is instant. Bounded (#100): it
     /// used to grow with every recording opened until the feature was turned off.
     private var playbackURLs: BoundedCache<String, URL>
+    /// Player links of lectures Played in this session (account-scoped, expiring): a repeat Play
+    /// goes straight to the Webex stream API and skips the Recman archive (`PlayerLinkMemory`).
+    /// Cleared with `playbackURLs` wherever the account or the feature resets.
+    private var playerLinks = PlayerLinkMemory(capacity: RecordingsController.playbackURLCapacity)
 
     private enum Job: Equatable {
         case list(RecmanCourseKey)
@@ -608,6 +677,9 @@ struct RecordingsListing: Equatable {
         /// What Webex says about a lesson just added by link (its date and length), for the
         /// account `owner` (#289). Quiet and best effort: see `learnAddedLesson`.
         case learn(String, owner: Int)
+        /// Open the browser and enter the archive ahead of a Play (`warmUp`). Quiet: whatever goes
+        /// wrong is dropped, never shown, and no window can open.
+        case warm
     }
 
     /// What to do about a lecture that failed in the player.
@@ -698,8 +770,25 @@ struct RecordingsListing: Equatable {
         courses: @escaping @MainActor () -> [RemoteCourseSummary] = { [] },
         fetchProfileEmail: @escaping @MainActor () async -> String? = { nil },
         listingCapacity: Int = RecordingsController.listingCapacity,
-        playbackURLCapacity: Int = RecordingsController.playbackURLCapacity
+        playbackURLCapacity: Int = RecordingsController.playbackURLCapacity,
+        siteID: @escaping @MainActor () -> String? = { nil },
+        browserGracePeriod: TimeInterval = RecordingsController.browserGraceDefault,
+        browserGraceSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+        warmIdleWindow: TimeInterval = BrowserWarmPolicy.defaultIdleWindow,
+        warmEnvironment: AutomaticSyncEnvironment? = nil,
+        isAppActive: @escaping @MainActor () -> Bool = { NSApp?.isActive ?? false },
+        notificationCenter: NotificationCenter = .default,
+        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
     ) {
+        self.warmIdleWindow = warmIdleWindow
+        self.warmEnvironment = warmEnvironment
+        self.notificationCenter = notificationCenter
+        self.workspaceNotificationCenter = workspaceNotificationCenter
+        self.isAppActive = isAppActive
+        self.siteID = siteID
+        self.browserGracePeriod = browserGracePeriod
+        self.browserGraceSleep = browserGraceSleep
+        listingCache = RecordingsListingCache(storage: RecordingsListingCache.fileStorage(directory: store.directory))
         self.makePlayer = makePlayer
         self.recoverySleep = recoverySleep
         self.makeAudioEnhancer = makeAudioEnhancer
@@ -740,6 +829,7 @@ struct RecordingsListing: Equatable {
             sessionDeletionFailed = true
             discardSessionFile()
         }
+        if defaults.bool(forKey: Self.listingCacheDeletionPendingKey) { discardListingCache() }
         studyDeletionFailed = defaults.bool(forKey: Self.studyDeletionPendingKey)
         if studyDeletionFailed { retryStudyDeletion() }
         scheduleSessionExpiration()
@@ -747,6 +837,7 @@ struct RecordingsListing: Equatable {
         // the old account's Polimi and Webex cookies and email on disk for good (#200). Off the
         // main actor, and only while the flag says there is something to delete.
         retryObsoleteSessionDeletion()
+        if isEnabled { installWarmObservers() }
     }
 
     /// The saved switch, on unless turned off; Polimi still decides (`isAvailable`). Shared with
@@ -768,7 +859,7 @@ struct RecordingsListing: Equatable {
     /// by the same account as `study` and loaded, isolated and forgotten with it. A key of their
     /// own, not a field of `study`: a rollback to an older BeepBar re-encodes `study` without the
     /// fields it doesn't know, but never touches a key it doesn't know.
-    @Published private(set) var manualLessons = ManualWebexLessons()
+    @Published private(set) var storedManualLessons = ManualWebexLessons() { didSet { manualInputsRevision &+= 1 } }
     /// The saved manual lessons couldn't be decoded: they are shown as none and never
     /// overwritten, like an unreadable `study`.
     private var manualLessonsUnreadable = false
@@ -806,7 +897,7 @@ struct RecordingsListing: Equatable {
     /// Cached on its inputs, so sidebar redraws don't rescan the lessons.
     func watchlistCount(visibleCourseIDs: Set<Int64> = []) -> Int {
         watchlistCountCache.value(for: .init(study: study, manual: manualLessons, visible: visibleCourseIDs)) { _ in
-            study.bookmarks.count + manualLessons.lessons.count { RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs) }
+            study.bookmarks.count + manualLessons.lessons.count { RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs, hiddenIDs: manualLessons.hiddenIDs) }
         }
     }
 
@@ -822,14 +913,21 @@ struct RecordingsListing: Equatable {
         study = RecordingsStudyState()
         studyProblem = nil
         studyUnreadable = false
-        manualLessons = ManualWebexLessons()
+        storedManualLessons = ManualWebexLessons()
         manualLessonsUnreadable = false
         if let owner, let data = defaults.data(forKey: Self.manualLessonsKey(owner: owner)) {
-            do { manualLessons = try PropertyListDecoder().decode(ManualWebexLessons.self, from: data) }
+            do { storedManualLessons = try PropertyListDecoder().decode(ManualWebexLessons.self, from: data) }
             catch {
                 manualLessonsUnreadable = true
                 studyProblem = BilingualText("Le lezioni aggiunte con un link Webex non sono leggibili. I dati originali sono stati conservati.", "The lessons added with a Webex link couldn't be read. The original data has been preserved.")
             }
+        }
+        // Linked lessons hide once Recman is known to have recordings, and at launch the only
+        // evidence is the saved summaries (`manualLessons`): read them with the lessons, for this
+        // owner only, so the linked lessons don't show before the first listing. Skipped when
+        // there are none (nothing depends on them) and cheap otherwise (one defaults read).
+        if let owner, storedManualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) {
+            loadWatchSummaries(owner: owner)
         }
         publishManualProgress()
         guard let owner, let data = defaults.data(forKey: Self.studyKey(owner: owner)) else { return }
@@ -864,6 +962,7 @@ struct RecordingsListing: Equatable {
         closePlayerForIdentityChange()
         invalidate()
         closeBrowser()
+        forgetWarmState()
         forgetSeen()
         forgetResumePoints()
         defaults.removeObject(forKey: Self.studyKey(owner: owner))
@@ -874,7 +973,10 @@ struct RecordingsListing: Equatable {
         studyLoaded = false
         loadStudy()
         listings.removeAll()
+        discardListingCache()
         playbackURLs.removeAll()
+        playerLinks.removeAll()
+        forgetWarmState()
         if !isEnabled { access = .off }
         else if access == .signingIn { access = .needsSignIn(nil) }
     }
@@ -907,7 +1009,7 @@ struct RecordingsListing: Equatable {
     func addManualLesson(link: String, title: String, courseName: String, courseID: Int64? = nil) -> Result<ManualWebexLesson, ManualLessonFailure> {
         loadStudy()
         guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID() else { return .failure(.notEditable) }
-        var updated = manualLessons
+        var updated = storedManualLessons
         let lesson: ManualWebexLesson
         do { lesson = try updated.add(link: link, title: title, courseName: courseName, courseID: courseID) }
         catch ManualWebexLessons.AddError.duplicate { return .failure(.duplicate) }
@@ -915,6 +1017,64 @@ struct RecordingsListing: Equatable {
         guard saveManualLessons(updated, owner: owner) else { return .failure(.saveFailed) }
         requestAddedLessonDetails(lesson, owner: owner)
         return .success(lesson)
+    }
+
+    /// The lessons as every consumer reads them: the stored ones with the linked lessons of
+    /// courses Recman has recordings for marked hidden (`LinkedLessonVisibility`). Derived from
+    /// the listings (the archive's, or the disk cache's) and the stored watch summaries, never
+    /// stored, so a late course list, a deselected course or a listing arriving can't leave it
+    /// stale. Memoised on `manualInputsRevision` (bumped by every input's `didSet`) and the course
+    /// list, so a read costs one comparison; `manualLessonsComputations` counts the real work.
+    /// Writers must start from `storedManualLessons`, never from this value (`hiddenIDs` is
+    /// transient and must not reach disk).
+    var manualLessons: ManualWebexLessons {
+        if let memo = manualLessonsMemo, memo.revision == manualInputsRevision {
+            let current = courses()
+            if memo.courses == current { return memo.value }
+        }
+        manualLessonsComputations += 1
+        let value: ManualWebexLessons
+        if storedManualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) {
+            let keys = linkedCourseKeys()
+            value = storedManualLessons.applyingVisibility { courseID in
+                let key = keys[courseID] ?? nil
+                let listing = key.flatMap { listings[$0] }
+                return .init(hasKey: key != nil, recordings: listing?.recordings, isLoading: listing?.isLoading == true,
+                             hasProblem: listing?.problem != nil, storedTotal: key.flatMap { watchSummaries[$0]?.total })
+            }
+        } else {
+            value = storedManualLessons
+        }
+        manualLessonsMemo = (manualInputsRevision, courses(), value)
+        return value
+    }
+    private var manualLessonsMemo: (revision: Int, courses: [RemoteCourseSummary], value: ManualWebexLessons)?
+    private(set) var manualLessonsComputations = 0
+    /// Bumped when the stored lessons, the listings or the stored summaries change: the inputs of
+    /// `manualLessons`. A summary change also sends `objectWillChange`, so views that read `manualLessons` redraw
+    /// (summaries are not otherwise published); only while linked lessons exist.
+    private(set) var manualInputsRevision = 0
+
+    /// Each course's Recman key, kept while the course list is the same: working one out takes
+    /// regular expressions, and `manualLessons` is read often.
+    private func linkedCourseKeys() -> [Int64: RecmanCourseKey?] {
+        let current = courses()
+        if let memo = courseKeyMemo, memo.courses == current { return memo.keys }
+        let keys = Dictionary(current.map { ($0.id, RecmanCourseKey(course: $0)) }, uniquingKeysWith: { first, _ in first })
+        courseKeyMemo = (current, keys)
+        return keys
+    }
+    private var courseKeyMemo: (courses: [RemoteCourseSummary], keys: [Int64: RecmanCourseKey?])?
+
+    /// Adds the recordings a sync found linked on a course's WeBeep page (`WeBeepLinkedRecordings`)
+    /// to that course's lessons, as lessons added by link. Same account checks as `addManualLesson`.
+    func adoptLinkedLessons(_ found: [ManualWebexLesson], coursesRead: Set<Int64> = []) {
+        guard !found.isEmpty || !coursesRead.isEmpty, isEnabled else { return }
+        loadStudy()
+        guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID() else { return }
+        var updated = storedManualLessons
+        guard updated.adopt(found, coursesRead: coursesRead) else { return }
+        if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save the recordings linked on a course page") }
     }
 
     /// The lesson is already saved with its added-date; this only tries to improve it, so the
@@ -934,18 +1094,21 @@ struct RecordingsListing: Equatable {
     private func applyAddedLessonDetails(id: String, owner: Int, stream: RecordingStream) {
         guard manualLessonsWriter == owner, var lesson = manualLessons.lesson(id: id),
               lesson.learn(title: nil, duration: stream.duration, recordedAt: stream.recordedAt) else { return }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.replace(lesson)
         if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save what Webex said of an added lesson") }
     }
 
     /// Writes `updated` under `owner`'s key and publishes it; false (nothing published) when it
-    /// couldn't be encoded.
+    /// couldn't be encoded. `updated` comes from `storedManualLessons`; the stored copy never
+    /// carries `hiddenIDs` (transient, derived in `manualLessons`).
     private func saveManualLessons(_ updated: ManualWebexLessons, owner: Int) -> Bool {
         do {
             let data = try PropertyListEncoder().encode(updated)
             defaults.set(data, forKey: Self.manualLessonsKey(owner: owner))
-            manualLessons = updated
+            var stored = updated
+            stored.hiddenIDs = []
+            storedManualLessons = stored
             publishManualProgress()
             return true
         } catch {
@@ -964,7 +1127,7 @@ struct RecordingsListing: Equatable {
     private func removeManualLesson(id: String) {
         loadStudy()
         guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(), manualLessons.contains(id: id) else { return }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.remove(id: id)
         if !saveManualLessons(updated, owner: owner) {
             studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
@@ -1024,7 +1187,7 @@ struct RecordingsListing: Equatable {
         guard new != nil || remove else { return }
         if let new { lesson.progress = new }
         if remove { lesson.isWatchlisted = false }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.replace(lesson)
         guard saveManualLessons(updated, owner: owner) else {
             if isTick { studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.") }
@@ -1040,7 +1203,7 @@ struct RecordingsListing: Equatable {
     private func learnManualDetails(of recording: RecmanRecording, from stream: RecordingStream) {
         guard ManualWebexLesson.isManual(recording), let owner = manualLessonsWriter,
               var lesson = manualLessons.lesson(id: recording.id), lesson.learn(title: stream.title, duration: stream.duration, recordedAt: stream.recordedAt) else { return }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.replace(lesson)
         if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save what a Play learned of a manual lesson") }
     }
@@ -1052,7 +1215,7 @@ struct RecordingsListing: Equatable {
         guard let seconds, ManualWebexLesson.isManual(recording), let owner = manualLessonsWriter,
               var lesson = manualLessons.lesson(id: recording.id), lesson.durationSeconds == nil,
               lesson.learn(title: nil, duration: seconds) else { return }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.replace(lesson)
         if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save a manual lesson's length") }
     }
@@ -1065,7 +1228,7 @@ struct RecordingsListing: Equatable {
             guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(),
                   var lesson = manualLessons.lesson(id: recording.id), lesson.courseID != nil else { return }
             lesson.isWatchlisted.toggle()
-            var updated = manualLessons
+            var updated = storedManualLessons
             updated.replace(lesson)
             if !saveManualLessons(updated, owner: owner) {
                 studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
@@ -1095,7 +1258,7 @@ struct RecordingsListing: Equatable {
                   var lesson = manualLessons.lesson(id: recording.id), lesson.courseID != nil else { return false }
             guard lesson.isWatchlisted != on else { return true }
             lesson.isWatchlisted = on
-            var updated = manualLessons
+            var updated = storedManualLessons
             updated.replace(lesson)
             if !saveManualLessons(updated, owner: owner) {
                 studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
@@ -1128,6 +1291,7 @@ struct RecordingsListing: Equatable {
         if enabled {
             guard !isEnabled, canTurnOn else { return }
             isEnabled = true
+            installWarmObservers()
             access = .ready
             defaults.set(true, forKey: Self.enabledKey)
             log.notice("Recordings turned on")
@@ -1149,11 +1313,15 @@ struct RecordingsListing: Equatable {
         invalidate()
         closeBrowser()
         isEnabled = false
+        removeWarmObservers()
         access = .off
         listings.removeAll()
         listings.pin([])
+        discardListingCache()
         openingFailure = nil
         playbackURLs.removeAll()
+        playerLinks.removeAll()
+        forgetWarmState()
         pageKeys = []
         selectedKey = nil
         forgetSeen()
@@ -1181,6 +1349,7 @@ struct RecordingsListing: Equatable {
     /// first: when it is still alive, Polimi lets the browser through without a window.
     func signIn() {
         guard isEnabled, access != .signingIn else { return }
+        warmStopped = false
         hasCheckedInitialSession = true
         supersedeInitialSessionCheck()
         invalidate()
@@ -1258,7 +1427,11 @@ struct RecordingsListing: Equatable {
         // session while its saved owner is still being read (#263).
         let foreignSession = sessionOwner.map { $0 != userID } ?? false
         let unattributedMemory = sessionOwner == nil && (browser != nil || !playbackURLs.isEmpty
-            || !watchProgress.known.isEmpty || listings.values.contains { $0.recordings != nil })
+            || !watchProgress.known.isEmpty || listings.values.contains { $0.recordings != nil && !$0.isCached })
+        // A cached list is read only for a known owner, so it never makes memory unattributed;
+        // read for the account that just became known when the page is already open.
+        defer { if visiblePages > 0 { loadCachedListings() } }
+        dropCachedListingsOfAnotherIdentity(incomingOwner: userID)
         loadStudy()
         // Before the session check: an address learned with no Polimi session yet belongs to the
         // account that was signed in then, not to this one.
@@ -1279,8 +1452,14 @@ struct RecordingsListing: Equatable {
         invalidate()
         closeBrowser()
         listings.removeAll()
+        // The memory held no owner (or a foreign one): what was read from disk is stale too.
+        cacheCycle += 1
+        cachedListingsLoaded = false
         playbackURLs.removeAll()
+        playerLinks.removeAll()
+        forgetWarmState()
         if foreignSession {
+            discardListingCache()
             forgetSeen()
             forgetResumePoints()
             forgetEmailOptOut()
@@ -1292,11 +1471,209 @@ struct RecordingsListing: Equatable {
         if isEnabled { access = .needsSignIn(nil) }
     }
 
+    // MARK: Listing cache
+
+    /// Changes one listing and publishes only when it changed: `listings` is `@Published`, and a
+    /// write of an identical value would redraw every page that reads it. `creating` makes the
+    /// listing when there is none.
+    private func updateListing(_ key: RecmanCourseKey, creating: Bool = false, _ change: (inout RecordingsListing) -> Void) {
+        let existing = listings[key]
+        guard var listing = existing ?? (creating ? RecordingsListing() : nil) else { return }
+        change(&listing)
+        if listing != existing { listings[key] = listing }
+    }
+
+    /// Who the cache belongs to: the WeBeep account and the site, or nil when either is unknown
+    /// (the account is validated per launch; a saved session's owner stands in offline, as
+    /// `record` does) or the feature isn't on for this site. No identity, no disk access.
+    private func cacheIdentity() -> (owner: Int, site: String)? {
+        guard isEnabled, isAvailable(), let site = siteID(), let owner = sessionOwner ?? ownerUserID(),
+              ownerUserID() == nil || ownerUserID() == owner else { return nil }
+        return (owner, site)
+    }
+
+    /// Reads the cache once per identity, off the main actor, and shows what it holds for the
+    /// courses that have nothing yet. Called when a page opens and when the account becomes
+    /// known. Whatever the archive or an earlier read already gave a course wins, and an answer
+    /// that arrives after an identity change (`cacheCycle`) is dropped.
+    private func loadCachedListings() {
+        dropCachedListingsOfAnotherIdentity()
+        guard !cachedListingsLoaded, access == .ready, let identity = cacheIdentity() else { return }
+        cachedListingsLoaded = true
+        let cycle = cacheCycle
+        let cache = listingCache
+        Task { [weak self] in
+            let entries = await cache.load(owner: identity.owner, site: identity.site)
+            guard let self, cycle == self.cacheCycle, !entries.isEmpty,
+                  let current = self.cacheIdentity(), current.owner == identity.owner, current.site == identity.site else { return }
+            // One publication for all courses.
+            var updated = self.listings
+            var changed = false
+            for entry in entries {
+                var listing = updated[entry.key] ?? RecordingsListing()
+                guard listing.recordings == nil else { continue }
+                listing.recordings = entry.recordings
+                listing.updatedAt = min(entry.updatedAt, self.now())
+                listing.isCached = true
+                self.cacheLoadedFor = (identity.owner, identity.site)
+                updated[entry.key] = listing
+                changed = true
+            }
+            if changed { self.listings = updated }
+        }
+    }
+
+    /// The single place that ties cached lists in memory to the identity they were read for: when
+    /// the current identity (account or site, `cacheIdentity`, or `incomingOwner` for an account
+    /// just learned) is no longer that one, or there is none, they go with the file and the read
+    /// flags. Called from every entry that can show or load them (a page opening, the account
+    /// becoming known), so no caller has to remember to; a list the archive gave is never touched.
+    private func dropCachedListingsOfAnotherIdentity(incomingOwner: Int? = nil) {
+        guard let loadedFor = cacheLoadedFor else { return }
+        let current = cacheIdentity()
+        let owner = incomingOwner ?? current?.owner
+        guard owner != loadedFor.owner || current?.site != loadedFor.site else { return }
+        let cached = listings.keys.filter { listings[$0]?.isCached == true }
+        if !cached.isEmpty {
+            var updated = listings
+            for key in cached { updated[key] = nil }
+            listings = updated
+        }
+        discardListingCache()
+    }
+
+    /// An identity change: what was read for the old one is stale, and the file goes (the next
+    /// owner reading another's file would remove it anyway: its first line names the owner).
+    ///
+    /// The deletion can fail (a locked or read-only folder). The in-memory retry would be lost at
+    /// quit and the file's lists would come back at the next launch, so the failure is kept as a
+    /// flag, retried by `init` (`listingCacheDeletionPendingKey`). Only the newest discard clears
+    /// it: an older one finishing after a newer one started must not hide the newer failure.
+    private func discardListingCache() {
+        cacheCycle += 1
+        cachedListingsLoaded = false
+        cacheLoadedFor = nil
+        defaults.set(true, forKey: Self.listingCacheDeletionPendingKey)
+        cacheDiscards += 1
+        let id = cacheDiscards
+        listingCache.discard { [weak self] deleted in
+            guard deleted else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.cacheDiscards == id else { return }
+                self.defaults.removeObject(forKey: Self.listingCacheDeletionPendingKey)
+            }
+        }
+    }
+
+    /// Returns once the cache's queued reads, writes and deletions have run. For tests only.
+    func settleListingCache() async { await listingCache.settle() }
+
+    // MARK: Warm-up
+
+    /// Opens the hidden browser and enters the archive ahead of a Play, so the Play skips WebKit's
+    /// start and Polimi's single sign-on and finds the session warm.
+    ///
+    /// Triggered only by a signal that predicts use (`BrowserWarmSignal`: the app coming to the
+    /// front, the menu panel opening, a Recordings page appearing, a wake while the app is being
+    /// used), never by a timer or at launch. The work is a queued `.warm` job on the same worker:
+    /// it runs after a listing or a Play already in flight and never interrupts one (the browser
+    /// serves one operation at a time, `RecmanWebSession.beginOperation`). It takes the listing's
+    /// own background entry, which can never open a window: a Polimi session that needs the user
+    /// (expired, a consent page) ends the warm-up silently, pauses warming for
+    /// `BrowserWarmPolicy.failureCooldown` and leaves the sign-in to the student's next Play.
+    ///
+    /// The browser then stays open for `warmIdleWindow` after the last signal (`warmWindowRemaining`
+    /// extends the ordinary browser grace: the same timer, `scheduleBrowserGraceClose`). A closed
+    /// window, a turn-off, an account change and quit close it at once as before (`windowClosed`
+    /// and the reset points, `forgetWarmState`). Skipped in Low Power Mode and on a hotspot or Low
+    /// Data Mode network (`BrowserWarmPolicy`). Never logs an address or a cookie.
+    func warmUp(_ signal: BrowserWarmSignal) {
+        guard let environment = warmEnvironment else { return }
+        let owner = ownerUserID()
+        // A saved session is what there is to warm: without one the browser would open only to
+        // be refused, and a student who never signed in must see no WebKit at all. A session
+        // candidate waiting for its first opening is left to that opening (its file fallback).
+        let context = BrowserWarmPolicy.Context(
+            isEnabled: isEnabled && isAvailable(),
+            isReady: access == .ready && owner != nil && (sessionOwner ?? owner) == owner && sessionCandidate == nil && (sessionExpiration != nil || browser?.isOpen == true),
+            appIsActive: isAppActive(), pageIsVisible: visiblePages > 0, lowPowerMode: false, network: nil,
+            secondsSinceFailure: warmFailedAt.map { now().timeIntervalSince($0) },
+            stoppedUntilSignIn: warmStopped)
+        let early = BrowserWarmPolicy.earlyDecision(signal: signal, context: context)
+        guard early == .warm else {
+            if case .skip(let reason) = early { PlaybackDiagnostics.log.notice("warm: skipped reason=\(reason.rawValue, privacy: .public)") }
+            return
+        }
+        // Already open or busy (a listing, a Play, a warm job): the signal only moves the close
+        // out. No task and no network read on every app switch.
+        if browser?.isOpen == true || worker != nil || !queue.isEmpty {
+            lastWarmSignal = now()
+            if worker == nil, queue.isEmpty, !pagesHoldBrowser { scheduleBrowserGraceClose() }
+            return
+        }
+        let generation = self.generation
+        Task { @MainActor [weak self] in
+            var context = context
+            context.lowPowerMode = environment.isLowPowerModeEnabled()
+            if !context.lowPowerMode { context.network = await environment.currentNetwork() }
+            // Read again after the network was asked: the switch, the account or a Play may have moved.
+            guard let self, generation == self.generation, self.isEnabled, self.access == .ready,
+                  self.ownerUserID() == owner, self.browser?.isOpen != true, self.worker == nil, self.queue.isEmpty else { return }
+            let decision = BrowserWarmPolicy.decision(signal: signal, context: context)
+            if case .skip(let reason) = decision {
+                PlaybackDiagnostics.log.notice("warm: skipped reason=\(reason.rawValue, privacy: .public)")
+                return
+            }
+            self.lastWarmSignal = self.now()
+            self.warmUpsStarted += 1
+            self.queue.append(.warm)
+            self.startWorker()
+        }
+    }
+
+    /// Whether a visible page keeps the browser: a minimized window shows none.
+    private var pagesHoldBrowser: Bool { visiblePages > 0 && !windowMinimized }
+
+    private func installWarmObservers() {
+        guard warmEnvironment != nil, warmObservers.isEmpty else { return }
+        // Activation and wake are user-driven moments, observed while Recordings is on (two
+        // observers, no timer). Hopped to the main actor: the blocks run on the poster's queue.
+        warmObservers = [
+            notificationCenter.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: nil) { @Sendable [weak self] _ in
+                Task { @MainActor [weak self] in self?.warmUp(.appActivated) }
+            },
+            workspaceNotificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { @Sendable [weak self] _ in
+                Task { @MainActor [weak self] in self?.warmUp(.wake) }
+            },
+        ]
+    }
+
+    private func removeWarmObservers() {
+        for token in warmObservers { notificationCenter.removeObserver(token); workspaceNotificationCenter.removeObserver(token) }
+        warmObservers = []
+    }
+
+    /// What is left of the warm window after the last signal; 0 when none was recorded.
+    private func warmWindowRemaining() -> TimeInterval {
+        guard let last = lastWarmSignal else { return 0 }
+        return BrowserWarmPolicy.remaining(idleWindow: warmIdleWindow, elapsed: now().timeIntervalSince(last))
+    }
+
+    /// An account change, a turn-off or a reset: nothing warm outlives the identity it was for.
+    private func forgetWarmState() {
+        lastWarmSignal = nil
+        warmFailedAt = nil
+        warmStopped = false
+        queue.removeAll { if case .warm = $0 { true } else { false } }
+    }
+
     // MARK: Page
 
     func pageAppeared() {
         loadStudy()
         visiblePages += 1
+        loadCachedListings()
+        warmUp(.pageAppeared)
         // Keep launch and disabled recordings quiet; check only the first visit, before refresh
         // can open WebKit. Later visits must preserve a session established by explicit sign-in.
         startInitialSessionCheckIfDue()
@@ -1358,7 +1735,7 @@ struct RecordingsListing: Equatable {
             guard let self, self.visiblePages == 0 else { return }
             // After the deferral: a language switch's disappear/appear is not leaving the course.
             self.leaveOpenCourse()
-            self.suspend()
+            self.suspend(keepingBrowserForGrace: true)
         }
     }
 
@@ -1370,6 +1747,7 @@ struct RecordingsListing: Equatable {
         windowMinimized = false
         visiblePages = 0
         leaveOpenCourse()
+        // No grace: with the window closed nobody is coming straight back.
         suspend()
     }
 
@@ -1390,7 +1768,13 @@ struct RecordingsListing: Equatable {
     /// the page's, so closing the window doesn't cancel it either.
     /// Only the listings the page alone wanted and the other clicks (Open in browser, Copy link)
     /// are dropped then; the browser closes when the queue has drained (`closesBrowserWhenIdle`).
-    private func suspend() {
+    ///
+    /// `keepingBrowserForGrace` (a page left, the window still open): the requests stop as above,
+    /// but a browser that is ready stays open for `browserGracePeriod`, so going to another page
+    /// and back doesn't start WebKit and enter the archive again (seconds, measured). Not when
+    /// access isn't `.ready` (a candidate session waits for the browser to be closed), and never
+    /// for `windowClosed`, which closes it now as before.
+    private func suspend(keepingBrowserForGrace grace: Bool = false) {
         guard access != .signingIn else { return }
         if hasPlayOrRecovery || hasBackgroundRequest {
             dropQueuedListings()
@@ -1399,8 +1783,33 @@ struct RecordingsListing: Equatable {
             return
         }
         invalidate()
-        closeBrowser()
+        if grace, browser != nil, access == .ready, browserGracePeriod > 0 { scheduleBrowserGraceClose() }
+        else { closeBrowser() }
         returnToReadyForCandidate()
+    }
+
+    /// Closes the browser `browserGracePeriod` from now unless something took it back. Replaces an
+    /// earlier timer; `closeBrowser` cancels it, so every other way of closing wins at once.
+    private func scheduleBrowserGraceClose() {
+        browserGraceTask?.cancel()
+        browserGraceSerial += 1
+        let serial = browserGraceSerial
+        let sleep = browserGraceSleep
+        // The longer of the ordinary grace and what is left of the warm window, so leaving a page
+        // does not cut a warm browser short (`warmUp`).
+        // A minimized window shows no page: the warm window alone decides (`releaseMinimizedBrowserIfIdle`).
+        let period = windowMinimized && visiblePages > 0 ? warmWindowRemaining() : max(browserGracePeriod, warmWindowRemaining())
+        browserGraceTask = Task { [weak self] in
+            do { try await sleep(period) } catch { return }
+            guard let self, self.browserGraceSerial == serial else { return }
+            self.browserGraceTask = nil
+            // A page that came back, a worker, a sign-in, a Play or a recovery is using the
+            // browser (or has its own way to close it: `closesBrowserWhenIdle`, the next
+            // `suspend`): nothing to do here.
+            guard !self.pagesHoldBrowser, self.visiblePages == 0 || self.browserSessionSaved, self.worker == nil, self.queue.isEmpty, self.signInTask == nil,
+                  self.access == .ready, !self.hasPlayOrRecovery else { return }
+            self.closeBrowser()
+        }
     }
 
     /// Whether a sync refresh is still waiting for its courses (`refreshForSync`).
@@ -1413,7 +1822,7 @@ struct RecordingsListing: Equatable {
         scheduledRecovery != nil || runningRecoveryGeneration == generation || runningPlayGeneration == generation || queue.contains { job in
             switch job {
             case .recover, .open(_, .play, _): true
-            case .list, .open, .learn: false
+            case .list, .open, .learn, .warm: false
             }
         }
     }
@@ -1426,7 +1835,7 @@ struct RecordingsListing: Equatable {
             if case .list(let key) = job { !kept.contains(key) } else { false }
         }
         for job in queue where dropped(job) {
-            if case .list(let key) = job, key != runningKey { listings[key]?.isLoading = false }
+            if case .list(let key) = job, key != runningKey { updateListing(key) { $0.isLoading = false } }
         }
         queue.removeAll(where: dropped)
     }
@@ -1468,6 +1877,7 @@ struct RecordingsListing: Equatable {
         let onPage = Set(keys + [selected].compactMap { $0 })
         if listings.pinnedKeys != onPage { listings.pin(onPage) }
         guard access == .ready else { return }
+        loadCachedListings()
         startInitialSessionCheckIfDue()
         // The initial check enqueues these keys itself once it knows a session exists.
         guard initialSessionCheck == nil else { return }
@@ -1674,6 +2084,7 @@ struct RecordingsListing: Equatable {
         }
         // A newer click replaces a menu Play: its failure is no longer the menu's.
         menuPlay = nil
+        if action == .play { PlaybackTimeline.shared.begin() }
         openingRequest += 1
         runningLink?.cancel()
         runningPlay?.task.cancel()
@@ -1734,7 +2145,7 @@ struct RecordingsListing: Equatable {
     private static func isOpening(_ job: Job) -> Bool {
         switch job {
         case .open, .recover: true
-        case .list, .learn: false
+        case .list, .learn, .warm: false
         }
     }
 
@@ -1780,6 +2191,9 @@ struct RecordingsListing: Equatable {
 
     /// Dots clear after the serialized worker commits their durable acknowledgement.
     func markSeen(_ key: RecmanCourseKey) {
+        // A cached list has no seen snapshot: acknowledging it would mark every lecture read
+        // before the archive's baseline (#106) had a say.
+        guard listings[key]?.isCached != true else { return }
         scheduleAcknowledge(listings[key]?.recordings?.map(\.id) ?? [], for: key)
     }
 
@@ -1867,8 +2281,8 @@ struct RecordingsListing: Equatable {
         for key in listings.keys { listings[key]?.seenIDs = nil }
         // Before the reset below, which publishes the lessons' (now empty) progress.
         Self.forgetManualProgress(in: defaults)
-        let forgotten = manualLessons.forgettingProgress()
-        if forgotten != manualLessons { manualLessons = forgotten }
+        let forgotten = storedManualLessons.forgettingProgress()
+        if forgotten != storedManualLessons { storedManualLessons = forgotten }
         resetWatchProgress()
         sessions = [:]
         unsavedCheckpoints = [:]
@@ -1931,6 +2345,8 @@ struct RecordingsListing: Equatable {
     private func needsLoad(_ key: RecmanCourseKey, force: Bool) -> Bool {
         if key == runningKey { return false }
         if force || queue.contains(.list(key)) { return true }
+        // From disk: whatever its age says, it is a hint until the archive answers.
+        if listings[key]?.isCached == true { return true }
         if listings[key]?.problem == .historyUnavailable { return true }
         // Polimi not answering is a verdict on one moment, not on the list: with a fresh list
         // behind it the course would otherwise skip every refresh until `freshness` lapsed, and
@@ -1943,7 +2359,11 @@ struct RecordingsListing: Equatable {
     private func enqueue(_ keys: [RecmanCourseKey], selected: RecmanCourseKey?, force: Bool) {
         var ordered: [RecmanCourseKey] = []
         for key in [selected].compactMap({ $0 }).filter({ keys.contains($0) }) + keys where !ordered.contains(key) { ordered.append(key) }
-        let wanted = ordered.filter { needsLoad($0, force: force) }
+        // The selected course first, then the courses with nothing to show yet (an empty
+        // «Caricamento…» is worse than a list being refreshed), then the rest, each in page order.
+        let rank: (RecmanCourseKey) -> Int = { key in key == selected ? 0 : (self.listings[key]?.recordings == nil ? 1 : 2) }
+        let wanted = ordered.filter { needsLoad($0, force: force) }.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
         let opens = queue.filter(Self.isOpening)
         // A sync refresh's queued courses stay, after the page's, in their order: the page
         // replaces only what it asked for itself (`backgroundKeys`).
@@ -1955,15 +2375,14 @@ struct RecordingsListing: Equatable {
         // in-flight listing, but stop showing spinners for work that will no longer run.
         for job in queue {
             if case .list(let key) = job, !wanted.contains(key), !background.contains(key), key != runningKey {
-                listings[key]?.isLoading = false
+                updateListing(key) { $0.isLoading = false }
             }
         }
         queue = opens + wanted.map(Job.list) + kept
         for key in wanted {
             // A new attempt replaces the last one's failure: its banner next to the spinner read
             // as the new attempt having failed already.
-            listings[key, default: RecordingsListing()].isLoading = true
-            listings[key]?.problem = nil
+            updateListing(key, creating: true) { $0.isLoading = true; $0.problem = nil }
         }
         startWorker()
     }
@@ -2040,8 +2459,7 @@ struct RecordingsListing: Equatable {
     private func enqueueBackground(_ keys: [RecmanCourseKey]) {
         for key in keys where key != runningKey && !queue.contains(.list(key)) {
             queue.append(.list(key))
-            listings[key, default: RecordingsListing()].isLoading = true
-            listings[key]?.problem = nil
+            updateListing(key, creating: true) { $0.isLoading = true; $0.problem = nil }
         }
         startWorker()
     }
@@ -2108,7 +2526,7 @@ struct RecordingsListing: Equatable {
         let wantedByOthers = backgroundWaiters.filter { $0.key != id }.reduce(into: Set<RecmanCourseKey>()) { $0.formUnion($1.value.pending) }
         let wantedByPage = visiblePages > 0 ? Set(pageKeys) : []
         let drop = waiter.added.subtracting(wantedByOthers).subtracting(wantedByPage)
-        for key in drop where key != runningKey { listings[key]?.isLoading = false }
+        for key in drop where key != runningKey { updateListing(key) { $0.isLoading = false } }
         queue.removeAll { if case .list(let key) = $0 { drop.contains(key) } else { false } }
         resolveBackground(id, .cancelled)
     }
@@ -2157,6 +2575,9 @@ struct RecordingsListing: Equatable {
 
     private func drain(_ generation: Int) async {
         let browser = currentBrowser()
+        // Whether a Play finds the session warm: the browser was already open when the worker
+        // reached it (a warm-up, a listing or an earlier Play opened it).
+        var browserWasOpen = browser.isOpen
         // The same account's saved cookies, tried once if the entry with a fresh candidate is
         // refused: a login that Polimi does not honour must not cost a file that still works.
         var fileFallback: [HTTPCookie] = []
@@ -2169,7 +2590,7 @@ struct RecordingsListing: Equatable {
             // Taken by this opening, whatever the entry's outcome (#234), unless only quiet
             // lookups (`.learn`) opened it: they never save the session, so the candidate stays
             // for the next real opening.
-            if !queue.allSatisfy({ if case .learn = $0 { true } else { false } }) { consumeCandidate(saved.candidateSerial) }
+            if !queue.allSatisfy({ if case .learn = $0 { true } else if case .warm = $0 { true } else { false } }) { consumeCandidate(saved.candidateSerial) }
             if saved.candidateSerial != nil { fileFallback = saved.fileCookies }
         }
         guard generation == self.generation else { return }
@@ -2207,6 +2628,9 @@ struct RecordingsListing: Equatable {
                     playbackURLs[RecordingsStudyState.identity(recording)] = url
                     finishOpening(recording, url: url, action: .browser)
                 case .open(let recording, .play, let request):
+                    PlaybackTimeline.shared.mark(.browserOpen)
+                    PlaybackDiagnostics.log.notice("play: session \(browserWasOpen ? "warm" : "cold", privacy: .public)")
+                    lastPlayFoundWarmSession = browserWasOpen
                     runningPlayGeneration = generation
                     defer { if runningPlayGeneration == generation { runningPlayGeneration = nil } }
                     // Its own task, so `open` can cancel just this lookup (#194); the worker's
@@ -2235,6 +2659,32 @@ struct RecordingsListing: Equatable {
                     defer { if runningRecoveryGeneration == generation { runningRecoveryGeneration = nil; runningRecovery = nil } }
                     try await recoverPlayback(recording, recovery, start: start, browser: browser, generation: generation)
                     guard generation == self.generation else { return }
+                case .warm:
+                    // Silent by design: a failure is dropped, never shown, and costs only the
+                    // saving. `warmArchive` takes the listing's own path, which has no window.
+                    do {
+                        try await browser.warmArchive()
+                        guard generation == self.generation else { return }
+                        warmFailedAt = nil
+                        browserWasOpen = true
+                        PlaybackDiagnostics.log.notice("warm: archive entered")
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        guard generation == self.generation else { return }
+                        // A session that needs the user (or a page that looks different) stays
+                        // stopped until a sign-in, a new session or a reset: each retry is another
+                        // single sign-on walk against Polimi. A slow or absent Polimi only pauses.
+                        switch error {
+                        case RecmanBrowserError.needsSignIn, RecmanBrowserError.unrecognized: warmStopped = true
+                        default: warmFailedAt = now()
+                        }
+                        PlaybackDiagnostics.log.notice("warm: stopped reason=\(PlaybackDiagnostics.errorName(error), privacy: .public)")
+                        // Nothing else wants the browser: free it. The access state stays as it
+                        // was; the sign-in is the student's next Play.
+                        if queue.isEmpty, !pagesHoldBrowser { lastWarmSignal = nil; closeBrowser() }
+                    }
+                    continue
                 case .learn(let id, let owner):
                     // Best effort and silent: whatever goes wrong (no Webex session, offline, a
                     // Play cancelling it) leaves the lesson as it was and tells nobody. Only the
@@ -2295,6 +2745,9 @@ struct RecordingsListing: Equatable {
         if succeeded, saves { await saveSession(generation) }
         guard generation == self.generation else { return }
         worker = nil
+        // A warm browser is kept for the rest of its window when nothing else holds it (the
+        // timer is the browser grace, extended).
+        if warmWindowRemaining() > 0, browser.isOpen, !pagesHoldBrowser, queue.isEmpty, access == .ready { scheduleBrowserGraceClose() }
         releaseMinimizedBrowserIfIdle()
         // A recovery, a Play (from the menu bar, or from a window closed meanwhile) or a sync
         // refresh ran while no Recordings page was on screen: the browser it needed has no
@@ -2470,11 +2923,28 @@ struct RecordingsListing: Equatable {
         try Task.checkCancellation()
         PlaybackDiagnostics.log.notice("play: start email=\(emailState, privacy: .public)")
         let stream: RecordingStream
+        // A player link remembered from an earlier Play of this lecture skips the Recman archive
+        // (`PlayerLinkMemory`); the stream itself is always asked fresh. `recoverStream` falls back
+        // to the full lookup when Webex no longer knows the link, and a failure forgets it.
+        let linkOwner = resumeOwner()
+        let linkIdentity = RecordingsStudyState.identity(recording)
+        let remembered = linkOwner.flatMap { playerLinks.link(owner: $0, identity: linkIdentity, now: now()) }
         do {
-            stream = try await browser.stream(for: recording, email: confirmedEmail)
+            if let remembered {
+                PlaybackDiagnostics.log.notice("play: remembered player link")
+                stream = try await browser.recoverStream(for: recording, player: remembered, email: confirmedEmail)
+            } else {
+                stream = try await browser.stream(for: recording, email: confirmedEmail)
+            }
         } catch {
             guard generation == self.generation else { return }
             let (cause, found) = Self.streamFailureCause(error)
+            // Forget the link only when it (or the fallback after it) was refused: not for a
+            // cancellation, a network blip (`unavailable`) or a sign-in / email the student must
+            // still give, none of which says anything about the link (`streamFailureOutcome`).
+            if let linkOwner, Self.streamFailureOutcome(cause) == .browser {
+                playerLinks.discard(owner: linkOwner, identity: linkIdentity)
+            }
             let diagnosis = Self.playDiagnosis(cause)
             PlaybackDiagnostics.log.notice("\(diagnosis, privacy: .public)")
             guard Self.streamFailureOutcome(cause) == .browser else { throw cause }
@@ -2491,6 +2961,9 @@ struct RecordingsListing: Equatable {
         recoveredLectures.remove(recording.id)
         recoveryEpisode = nil
         PlaybackDiagnostics.log.notice("play: stream found, handing it to the player")
+        PlaybackTimeline.shared.mark(.streamLookup)
+        // Only a link the archive or Webex just confirmed is remembered, under the account that asked.
+        if let linkOwner, let link = stream.player { playerLinks.store(link, owner: linkOwner, identity: linkIdentity, now: now()) }
         startPlayer(stream, for: recording, startAt: RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording)))
         markOpened(recording)
     }
@@ -2870,6 +3343,8 @@ struct RecordingsListing: Equatable {
     /// never had). Always `.armed`, from a spent or absent record alike
     /// (`RecordingsSessionExpiryNotice.afterSignIn`).
     private func armExpiryNotice() {
+        // The archive answered a real request: the session works, warming may resume.
+        warmStopped = false
         guard let owner = sessionOwner ?? ownerUserID() else { return }
         Self.setExpiryNotice(RecordingsSessionExpiryNotice.afterSignIn(owner: owner), in: defaults)
     }
@@ -3152,7 +3627,8 @@ struct RecordingsListing: Equatable {
     /// that fails stops before the archive is touched. Both show the history banner. The linked
     /// lessons' rows are pending with the archive's for the whole operation.
     func toggleAllDone(_ key: RecmanCourseKey, courseID: Int64? = nil) {
-        let archive = listings[key]?.recordings
+        // Not on a cached list: it may be out of date, and a bulk write must cover the real one.
+        let archive = listings[key]?.isCached == true ? nil : listings[key]?.recordings
         let linked = courseID.map { manualLessons.recordings(courseID: $0) } ?? []
         let action = RecordingsPresentation.WatchValues(watchProgress, canEdit: canEditProgress)
             .bulkAction(for: key, recordings: archive.map { $0 + linked })
@@ -3174,7 +3650,7 @@ struct RecordingsListing: Equatable {
         // back if the archive's part doesn't commit.
         var previousMarks: [String: LinkedMark] = [:]
         if !linked.isEmpty {
-            var updated = manualLessons
+            var updated = storedManualLessons
             for row in linked {
                 guard var lesson = updated.lesson(id: row.id), let marked = RecordingWatchProgress.setManual(lesson.progress, done: done) else { continue }
                 previousMarks[lesson.id] = LinkedMark(before: lesson.progress, marked: marked)
@@ -3266,7 +3742,7 @@ struct RecordingsListing: Equatable {
         let isCurrent = manualLessonsWriter == owner
         var lessons: ManualWebexLessons
         if isCurrent {
-            lessons = manualLessons
+            lessons = storedManualLessons
         } else {
             guard let data = defaults.data(forKey: Self.manualLessonsKey(owner: owner)),
                   let stored = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { return }
@@ -3414,7 +3890,9 @@ struct RecordingsListing: Equatable {
     /// progress write (`commitProgress`); the saved summary is rewritten only when the value
     /// differs (`storeWatchSummary`), so a refresh that finds nothing new writes nothing.
     private func refreshWatchSummary(for key: RecmanCourseKey, persist: Bool) {
-        guard let listing = listings[key], let recordings = listing.recordings else { return }
+        // A cached list has no seen IDs and no progress: a summary computed from it would save
+        // wrong counts and drop "N nuove". The refresh that follows records the real one.
+        guard let listing = listings[key], !listing.isCached, let recordings = listing.recordings else { return }
         let owner = resumeOwner()
         if let owner { loadWatchSummaries(owner: owner) }
         var entries: [String: RecordingWatchEntry] = [:]
@@ -3441,7 +3919,8 @@ struct RecordingsListing: Equatable {
     /// until the next listing works out the new one); the counts stay as they were, since they
     /// can't be recomputed without the listing either.
     private func clearSavedNextIfCompleted(_ recording: RecmanRecording, in key: RecmanCourseKey) {
-        guard listings[key]?.recordings == nil, let owner = resumeOwner() else { return }
+        // A cached list counts as no listing: `refreshWatchSummary` skips it too.
+        guard listings[key]?.recordings == nil || listings[key]?.isCached == true, let owner = resumeOwner() else { return }
         loadWatchSummaries(owner: owner)
         guard let saved = watchSummaries[key], saved.next?.id == recording.id else { return }
         storeWatchSummary(CourseWatchSummary(done: saved.done, total: saved.total, remainingMinutes: saved.remainingMinutes,
@@ -3703,6 +4182,9 @@ struct RecordingsListing: Equatable {
     }
 
     private func recoverPlayback(_ recording: RecmanRecording, _ recovery: Recovery, start: Int, browser: RecmanBrowsing, generation: Int) async throws {
+        // A recovery is not a Play from the click: its stream and first frame would otherwise
+        // be counted into a Play's total.
+        PlaybackTimeline.shared.cancel()
         // A direct browser fallback can use the active lecture's link without Recman.
         var found: URL?
         if case .browser = recovery { found = activePlayerLink }
@@ -3827,9 +4309,11 @@ struct RecordingsListing: Equatable {
     /// #106 baseline is created only here; every failure keeps the previous list and seen state.
     @discardableResult
     private func record(_ recordings: [RecmanRecording], for key: RecmanCourseKey, generation: Int) async -> RecordResult {
+        // Read before the awaits below: a cache discard (turn-off, sign-out, account change) that
+        // lands while the history is read makes this cycle's cache write refuse itself.
+        let cacheEpoch = listingCache.epoch
         guard let owner = sessionOwner ?? ownerUserID() else {
-            listings[key]?.isLoading = false
-            listings[key]?.problem = .historyUnavailable
+            updateListing(key) { $0.isLoading = false; $0.problem = .historyUnavailable }
             return .failed
         }
         let history = seenHistory
@@ -3872,13 +4356,21 @@ struct RecordingsListing: Equatable {
             listing.historyReadFailed = false
             listing.isLoading = queue.contains(.list(key))
             listing.problem = nil
+            listing.isCached = false
             automaticUnavailableStreak = 0
             listing.updatedAt = now()
             // Publish the list and its history (seen IDs and watch progress) together, in one
             // main-actor turn. A failed refresh retains the previous triple, so a newly returned
             // list cannot use an incomplete/stale membership cache or show 0 % for a lecture
-            // whose progress wasn't read.
-            listings[key] = listing
+            // whose progress wasn't read. `updatedAt` is renewed every time (it is the
+            // list's freshness), so this comparison suppresses only a repeated identical value, such
+            // as the same listing recorded twice at one instant; a real refresh does publish.
+            if listings[key] != listing { listings[key] = listing }
+            // The cache keeps the list for the next launch; it writes nothing when it already
+            // holds exactly these recordings. Only for the identity this list was read for.
+            if let identity = cacheIdentity(), identity.owner == owner {
+                listingCache.store(recordings, for: key, updatedAt: listing.updatedAt ?? now(), owner: owner, site: identity.site, epoch: cacheEpoch)
+            }
             var identities: [String] = []
             var entries: [String: RecordingWatchEntry] = [:]
             identities.reserveCapacity(recordings.count)
@@ -3896,9 +4388,8 @@ struct RecordingsListing: Equatable {
             return .published(newlyPublished: newlyPublished)
         } catch {
             guard isCurrentHistory(history, owner: owner, generation: generation) else { return .stale }
-            listings[key, default: RecordingsListing()].isLoading = queue.contains(.list(key))
-            listings[key]?.problem = .historyUnavailable
-            listings[key]?.historyReadFailed = true
+            let queued = queue.contains(.list(key))
+            updateListing(key, creating: true) { $0.isLoading = queued; $0.problem = .historyUnavailable; $0.historyReadFailed = true }
             log.error("Couldn't load recording history")
             return .failed
         }
@@ -3953,7 +4444,7 @@ struct RecordingsListing: Equatable {
             openingFailure = (RecordingsStudyState.identity(recording), action, problem)
             // `openingProblem` is shown by the page; with none on screen a menu Play asks for it.
             needsPage = takeMenuPlayNeedingPage(failing: job, queued: false)
-        case .recover, .learn:
+        case .recover, .learn, .warm:
             // Not a click: `recoverPlayback` already told the lecture's window (#197) and only
             // rethrows a cancellation or a lapsed session. `.learn` never throws out of `drain`.
             break
@@ -3979,7 +4470,7 @@ struct RecordingsListing: Equatable {
             // A Play or Copy still waiting is dropped with the rest: it says why instead of the
             // click doing nothing.
             case .open(let recording, let action, _): openingFailure = (RecordingsStudyState.identity(recording), action, problem)
-            case .recover, .learn: break
+            case .recover, .learn, .warm: break
             }
         }
         clearQueue(background: .unavailable)
@@ -4222,10 +4713,19 @@ struct RecordingsListing: Equatable {
     private func releaseMinimizedBrowserIfIdle() {
         guard windowMinimized, browserSessionSaved, worker == nil, queue.isEmpty,
               signInTask == nil, access == .ready, !hasPlayOrRecovery else { return }
+        // Inside a warm window the browser stays, and the close is armed for its end: nothing else
+        // would run again (the minimized page still counts as visible).
+        if warmWindowRemaining() > 0 {
+            if browser?.isOpen == true { scheduleBrowserGraceClose() }
+            return
+        }
         closeBrowser()
     }
 
     private func closeBrowser() {
+        browserGraceTask?.cancel()
+        browserGraceTask = nil
+        browserGraceSerial += 1
         browserSessionSaved = false
         browser?.close()
         browser = nil
@@ -4317,6 +4817,7 @@ struct RecordingsListing: Equatable {
         guard !isEnabled, isAvailable(), ownerUserID() != nil,
               Self.storedEnabled(in: defaults, isAvailable: true) else { return }
         isEnabled = true
+        installWarmObservers()
         access = .ready
         hasCheckedInitialSession = false
         // `siteInfo`'s account change ran with the feature off: the study state is read now.
@@ -4401,6 +4902,8 @@ struct RecordingsListing: Equatable {
             closePlayerForIdentityChange()
             listings.removeAll()
             playbackURLs.removeAll()
+            playerLinks.removeAll()
+            forgetWarmState()
             forgetSeen()
             forgetResumePoints()
             forgetEmailOptOut()

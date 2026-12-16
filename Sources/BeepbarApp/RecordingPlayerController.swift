@@ -489,6 +489,13 @@ enum RecordingPlayerError: Error {
     private var failureReported = false
     /// The resume position waiting for the item to become ready.
     private var pendingStartAt: TimeInterval?
+    /// The resume seek issued before the item was ready (`play`), so the item loads at the resume
+    /// point instead of at 0 and then loading it again after a seek: about half a second saved on a
+    /// local fixture, a round trip or two on a real stream (scripts/playback-synthetic.sh). Cleared
+    /// with the generation; `target` is the position asked for, `landed` whether AVFoundation
+    /// reported the seek done. Playback still starts only once the item is ready AND this has
+    /// landed, so the progress observer never reads a time from before the jump.
+    private var earlySeek: (target: TimeInterval, landed: Bool)?
     /// Where an in-flight seek is going. `currentTime()` still reports the old position until the
     /// seek lands, so repeated skips (a held L) accumulate from here, and a checkpoint taken
     /// meanwhile reports where the student is going.
@@ -715,6 +722,7 @@ enum RecordingPlayerError: Error {
         pendingSeekTarget = nil
         checkpointedSincePlaying = false
         pendingStartAt = RecordingPlayerPolicy.acceptsStartAt(startAt) ? startAt : nil
+        earlySeek = nil
         isResuming = pendingStartAt != nil
         playWhenSettled = true
         let observedGeneration = generation
@@ -795,6 +803,7 @@ enum RecordingPlayerError: Error {
             }
         }
         player.replaceCurrentItem(with: item)
+        if let startAt = pendingStartAt { startEarlySeek(on: player, to: startAt, generation: observedGeneration) }
         applySpeed()
         // With a resume position, playback starts only once the seek has landed
         // (`itemBecameReady`): starting now would play the first seconds of the lecture and then
@@ -1002,6 +1011,7 @@ enum RecordingPlayerError: Error {
     func fail(generation observed: Int, error: Error?) {
         guard observed == generation, !failureReported else { return }
         failureReported = true
+        PlaybackTimeline.shared.cancel()
         let id = recordingID
         if isCurrentItemReady, let player {
             // The lecture was playing: keep the window and the position, and let the caller
@@ -1033,6 +1043,7 @@ enum RecordingPlayerError: Error {
     func itemBecameReady(generation observed: Int) {
         guard observed == generation, !isCurrentItemReady, let player, let item = player.currentItem else { return }
         isCurrentItemReady = true
+        PlaybackTimeline.shared.mark(.playerReady)
         rateSupport = RateSupport(fastForward: item.canPlayFastForward, slowForward: item.canPlaySlowForward)
         applySpeed()
         // A zoom kept across a recovery was limited by the whole view while the new item had no
@@ -1045,10 +1056,51 @@ enum RecordingPlayerError: Error {
             return
         }
         pendingStartAt = nil
-        if let target = RecordingPlayerPolicy.resumePosition(startAt: startAt, duration: Self.seconds(item.duration)) {
+        let target = RecordingPlayerPolicy.resumePosition(startAt: startAt, duration: Self.seconds(item.duration))
+        if let early = earlySeek, early.target == startAt {
+            guard target != nil else {
+                // The duration says the position was too close to the end to resume: undo the early
+                // jump and start from the beginning, as a seek made only now would have.
+                earlySeek = nil
+                pendingSeekTarget = nil
+                seek(to: 0, settlesStart: true)
+                return
+            }
+            // The early seek settles the start: now if it already landed, otherwise when it does.
+            if early.landed {
+                earlySeek = nil
+                settleStart()
+                updateStallWatch(generation: observed)
+                publishNowPlaying()
+            }
+        } else if let target {
             seek(to: target, settlesStart: true)
         } else {
             settleStart()
+        }
+    }
+
+    /// Asks AVFoundation for the resume position before the item is ready, which it applies as
+    /// the item loads. A failed or interrupted seek still counts as landed, like `seek(to:)`.
+    private func startEarlySeek(on player: AVPlayer, to seconds: TimeInterval, generation observed: Int) {
+        earlySeek = (seconds, false)
+        pendingSeekTarget = seconds
+        let time = CMTime(seconds: seconds, preferredTimescale: 600)
+        player.seek(to: time, toleranceBefore: Self.seekTolerance, toleranceAfter: Self.seekTolerance) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.earlySeekEnded(generation: observed, target: seconds) }
+        }
+    }
+
+    private func earlySeekEnded(generation observed: Int, target: TimeInterval) {
+        guard observed == generation, earlySeek?.target == target else { return }
+        earlySeek?.landed = true
+        if pendingSeekTarget == target { pendingSeekTarget = nil }
+        // Ready already (and `pendingStartAt` consumed): this landing settles the start.
+        if isCurrentItemReady, pendingStartAt == nil {
+            earlySeek = nil
+            settleStart()
+            updateStallWatch(generation: observed)
+            publishNowPlaying()
         }
     }
 
@@ -1282,6 +1334,12 @@ enum RecordingPlayerError: Error {
             }
             pausedSince = nil
             checkpointedSincePlaying = false
+            // The Play's first moving moment (after the resume seek, when there is one).
+            if player.timeControlStatus == .playing, isCurrentItemReady, !isResuming,
+               let timeline = PlaybackTimeline.shared.mark(.firstFrame) {
+                let line = PlaybackTimeline.summary(timeline)
+                Self.log.notice("\(line, privacy: .public)")
+            }
             // Moving again after a reported mid-lecture failure: `fail` paused the player and
             // cancelled any pending start, so only the student can have restarted it. A new
             // failure of this item must reach `onFailure` again, and the problem shown in the
@@ -1730,6 +1788,7 @@ enum RecordingPlayerError: Error {
     /// The periodic time observer goes with the item observers, before `player` is dropped:
     /// its token can only be removed from the player that holds it.
     private func stopPlayback() {
+        PlaybackTimeline.shared.cancel()
         Self.log.notice("player stopped, host \(String(describing: self.session.host), privacy: .public)")
         _ = session.apply(.closeLesson)
         generation += 1
@@ -1737,6 +1796,7 @@ enum RecordingPlayerError: Error {
         isStartSettled = false
         isResuming = false
         pendingStartAt = nil
+        earlySeek = nil
         pendingSeekTarget = nil
         removeItemObservers()
         if let wakeObserver { workspaceNotificationCenter.removeObserver(wakeObserver) }

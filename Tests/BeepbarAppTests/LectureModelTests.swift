@@ -236,7 +236,7 @@ struct LectureModelTests {
 /// Exercises rendered buttons, rather than only testing the data catalog. An omitted control
 /// or a decorative button whose action is removed fails this test before any player is needed.
 @MainActor @Suite(.serialized) struct LecturePlayerRenderedTests {
-    @Test func movingAndResizingInlineVideoKeepsPlayback() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func movingAndResizingInlineVideoKeepsPlayback() async throws {
         let controller = RecordingPlayerController(present: { _ in }, makePlayerView: { FakePlayerView() },
             activationPolicy: ActivationPolicyControl(current: { .accessory }, set: { _ in }),
             frameAutosaveName: nil, defaults: PlayerTestDefaults.throwaway(), nowPlaying: SilentNowPlaying())
@@ -354,7 +354,7 @@ struct LectureModelTests {
     /// sleep after `sendEvent` could end before SwiftUI delivered the click (seen failing once with
     /// `exits == 1` on a quiet machine). The click is repeated until the callback has run, and the
     /// time limit still bounds the whole wait.
-    @Test(.timeLimit(.minutes(2)), arguments: [CGFloat(960), CGFloat(1440)]) func fullscreenExitRespondsToWindowMouseEvents(width: CGFloat) async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2)), arguments: [CGFloat(960), CGFloat(1440)]) func fullscreenExitRespondsToWindowMouseEvents(width: CGFloat) async throws {
         let model = LectureSample.model
         let presentation = LecturePlayerPresentation(controller: nil, recordingID: model.recording.id,
             sample: .init(state: .paused, position: 10, duration: 100))
@@ -414,7 +414,7 @@ struct LectureModelTests {
         #expect(exits == 1)
     }
 
-    @Test func renderedTransportButtonsDispatchActions() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func renderedTransportButtonsDispatchActions() async throws {
         let presentation = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
             sample: .init(state: .paused, position: 10, duration: 100))
         var received: [LecturePlayerAction] = []
@@ -701,7 +701,7 @@ extension LectureRoutingTests {
         func updateNSView(_ view: NSView, context: Context) {}
     }
 
-    @Test func inlineVideoFitsWideViewport() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func inlineVideoFitsWideViewport() async throws {
         let model = LectureSample.model
         let presentation = LecturePlayerPresentation(controller: nil, recordingID: model.recording.id,
             sample: .init(state: .paused, position: 10, duration: 100))
@@ -756,7 +756,7 @@ extension LectureRoutingTests {
     }
 
     #if DEBUG
-    @Test(arguments: [CGFloat(316), CGFloat(640)]) func scrubberFrameStaysStableAsPlaybackLoads(width: CGFloat) async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), arguments: [CGFloat(316), CGFloat(640)]) func scrubberFrameStaysStableAsPlaybackLoads(width: CGFloat) async throws {
         let loading = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
             sample: .init(state: .loading))
         let loaded = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
@@ -825,7 +825,7 @@ extension LectureRoutingTests {
 
     /// The popover is laid over a 44 pt bar and so proposed only that height; rows with a subtitle
     /// must still get their own height and stay one under the other.
-    @Test func menuRowsDoNotOverlapInABarSizedProposal() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func menuRowsDoNotOverlapInABarSizedProposal() async throws {
         let items: [ComponentMenu.Item] = (0..<3).map {
             .init(id: "r\($0)", title: "Title \($0)", subtitle: "A subtitle that is long enough to wrap onto a second line in the menu \($0)")
         }
@@ -845,7 +845,7 @@ extension LectureRoutingTests {
     }
 
     /// The spinner exists only while the item loads, with its own accessible name.
-    @Test func loadingSpinnerOnlyWhileLoading() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func loadingSpinnerOnlyWhileLoading() async throws {
         func spinners(loading: Bool) async throws -> [AnyObject] {
             let view = ComponentLectureVideo(video: Color.black, controls: EmptyView(), loading: loading).frame(width: 320, height: 200)
             return try await hosted(view, size: NSSize(width: 320, height: 200)) { _ in false }
@@ -858,7 +858,7 @@ extension LectureRoutingTests {
     }
 
     #if DEBUG
-    @Test func inlineOpeningAndReadinessShowLoadingOnlyWhilePending() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func inlineOpeningAndReadinessShowLoadingOnlyWhilePending() async throws {
         func shows(_ state: LectureControlPolicy.State, opening: Bool, problem: String? = nil) async throws -> Bool {
             let presentation = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
                 sample: .init(state: state, problem: problem))

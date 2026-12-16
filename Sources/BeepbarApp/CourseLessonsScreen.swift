@@ -46,7 +46,6 @@ struct CourseLessonsScreen<Materials: View>: View {
     /// The harness's sample (DEBUG), else the live controllers.
     var sampleSource: CourseLessonsSource?
 
-    @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     @State private var bulkCache = RecordingsPresentation.BulkActionCache()
     @State private var lookupCache = CourseLessonsLive.LookupCache()
     @AppStorage("courseLessonsFilter") private var filter: CourseLessonFilter = .all
@@ -93,7 +92,7 @@ struct CourseLessonsScreen<Materials: View>: View {
     @State private var modelCache = DerivedValueCache<ModelInputs, CourseLessonsModel>()
 
     private var sidebar: RecmanCourseSidebar {
-        sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders), compute: RecmanCourseSidebar.init)
+        RecmanSidebarMemo.shared.sidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders))
     }
 
     private var entry: RecmanCourseSidebar.Entry? { sidebar.searchable.first { $0.course.id == courseID } }
@@ -119,7 +118,7 @@ struct CourseLessonsScreen<Materials: View>: View {
             .onReceive(recordings.objectWillChange) { _ in contentRevision &+= 1 }
             .environment(\.courseArtworkCache, authentication.courseArtwork)
             .onAppear {
-                router?.lessonsShowAll = filter == .all
+                router?.setLessonsShowAll(filter == .all)
                 authentication.seedWatchSummariesIfNeeded()
                 recordings.pageAppeared()
                 refresh()
@@ -129,19 +128,19 @@ struct CourseLessonsScreen<Materials: View>: View {
                     // The prototype opens a course on «Da fare» (`lessonFilter: 'todo'`); the persisted
                     // choice of a real run would otherwise leak into the boards.
                     filter = sample.initialFilter
-                    router?.lessonsShowAll = filter == .all
+                    router?.setLessonsShowAll(filter == .all)
                 }
                 #endif
             }
             .onDisappear {
                 recordings.pageDisappeared()
                 router?.lessonSelectionCount = 0
-                router?.lessonsShowAll = false
+                router?.setLessonsShowAll(false)
             }
             .onChange(of: sidebar.keys) { refresh() }
             .onChange(of: showsBrowser) { refresh() }
             .onChange(of: selection.count) { router?.lessonSelectionCount = selection.count }
-            .onChange(of: filter) { router?.lessonsShowAll = filter == .all }
+            .onChange(of: filter) { router?.setLessonsShowAll(filter == .all) }
             .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni", "Search lessons"), isShown: !_query.isShared))
             .overlaySheet(isPresented: $addingLesson, glass: true) {
                 AddWebexSheet(courses: [], fixedCourse: AddWebexCourse(id: courseID, label: name, abbreviation: CourseAbbreviation.make(name))) { link, title, _ in
@@ -510,7 +509,7 @@ struct CourseToolbarActions: View {
             ComponentMenuButton.icon(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), items: {
                 var items = [ComponentMenu.Item(id: "refresh", title: tr("Aggiorna le registrazioni", "Refresh the recordings"),
                                                 disabled: key == nil || loading || recordings.access != .ready, action: {
-                    recordings.refresh(RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs,
+                    recordings.refresh(RecmanSidebarMemo.shared.sidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs,
                                                                   folders: authentication.courseFolders)).keys,
                                        selected: key, force: true, showing: true)
                 })]
@@ -537,5 +536,30 @@ private struct SelectionBarPhase: ViewModifier {
     let shown: Bool
     func body(content: Content) -> some View {
         content.opacity(shown ? 1 : 0).offset(y: shown ? 0 : 72)
+    }
+}
+
+/// The course sidebar derived from the account's courses (`RecmanCourseKey` per course), shared by
+/// Home, the course page and the Watchlist. Each page used to keep its own cache in `@State`, which
+/// a page identity change (`.id(courseID)`) threw away, so every course switch derived it again.
+/// The inputs are the whole value (courses, enabled IDs, folders), so a change of account, site or
+/// listing is a different key and a stale sidebar can never be returned. Keeps the few most recent.
+@MainActor final class RecmanSidebarMemo {
+    static let shared = RecmanSidebarMemo()
+    private(set) var computations = 0
+    private var entries: [(inputs: RecmanCourseSidebar.Inputs, sidebar: RecmanCourseSidebar)] = []
+    private let limit = 3
+
+    func sidebar(_ inputs: RecmanCourseSidebar.Inputs) -> RecmanCourseSidebar {
+        if let index = entries.firstIndex(where: { $0.inputs == inputs }) {
+            let hit = entries.remove(at: index)
+            entries.insert((inputs, hit.sidebar), at: 0)  // the caller's value replaces the equal one (shared storage next time)
+            return hit.sidebar
+        }
+        computations += 1
+        let sidebar = RecmanCourseSidebar(inputs)
+        entries.insert((inputs, sidebar), at: 0)
+        if entries.count > limit { entries.removeLast() }
+        return sidebar
     }
 }

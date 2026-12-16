@@ -1,9 +1,37 @@
 import AppKit
 import SwiftUI
+import os
 
 // The semantic tokens of the new visual system (docs/new-ui/spec.md section 2). Values are copied
 // from `.mac` / `.mac.dark` in docs/new-ui/design/app.css; views use these names and never write a
 // literal colour, size or radius of their own (issue #336).
+
+/// Increase Contrast and Reduce Transparency, read once and refreshed when System Settings changes
+/// them. Every dynamic colour asked `NSWorkspace` for both on each resolution (hundreds per window
+/// build). A colour already resolved keeps its value until AppKit asks again, as before; AppKit
+/// re-resolves dynamic colours when the display options change, and the notification below updates
+/// the cache first (the observer is registered at the first read, before any resolution uses it).
+nonisolated enum AccessibilityDisplayOptions {
+    struct Values: Sendable { var increasedContrast: Bool; var reduceTransparency: Bool }
+    private static let box = OSAllocatedUnfairLock<Values?>(initialState: nil)
+    /// Registered once, for the life of the process (the token is deliberately dropped).
+    private static let registered: Bool = {
+        _ = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: nil) { _ in
+            box.withLock { $0 = nil }
+        }
+        return true
+    }()
+
+    static var current: Values {
+        if let cached = box.withLock({ $0 }) { return cached }
+        _ = registered
+        let fresh = Values(increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
+                           reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        box.withLock { $0 = fresh }
+        return fresh
+    }
+}
 
 /// One sRGB colour with alpha, kept as plain numbers so tests can read the value a token resolves
 /// to without going through AppKit, and so light and dark are explicit side by side.
@@ -118,8 +146,8 @@ nonisolated struct ColorToken: Equatable, Sendable {
 
     private func resolved(_ appearance: NSAppearance) -> NSColor {
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        return value(dark: isDark, increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
-                     reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency).nsColor
+        let options = AccessibilityDisplayOptions.current
+        return value(dark: isDark, increasedContrast: options.increasedContrast, reduceTransparency: options.reduceTransparency).nsColor
     }
 
     /// The same dynamic colour for AppKit (`NSTextField.textColor`, placeholders).

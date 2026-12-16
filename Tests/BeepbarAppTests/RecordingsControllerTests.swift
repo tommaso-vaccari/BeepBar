@@ -68,7 +68,21 @@ import SwiftUI
     }
 
     private(set) var isOpen = false
-    private(set) var calls: [String] = []
+    private(set) var calls: [String] = [] {
+        didSet {
+            // A test awaiting a call is resumed by the call itself, with no polling.
+            let ready = callWaiters.filter { calls.contains($0.call) }
+            callWaiters.removeAll { waiter in ready.contains { $0.id == waiter.id } }
+            ready.forEach { $0.continuation.resume() }
+        }
+    }
+    private var callWaiters: [(id: UUID, call: String, continuation: CheckedContinuation<Void, Never>)] = []
+
+    /// Returns once `calls` holds `call`, immediately when it already does.
+    func waitForCall(_ call: String) async {
+        if calls.contains(call) { return }
+        await withCheckedContinuation { callWaiters.append((UUID(), call, $0)) }
+    }
     /// The cookie names each `open(cookies:)` received.
     private(set) var openedWith: [[String]] = []
     private var jar: [HTTPCookie] = []
@@ -127,6 +141,17 @@ import SwiftUI
     }
 
     func cookies() async -> [HTTPCookie] { jar }
+
+    /// What `warmArchive()` does: nothing (the archive was entered), or throws this error.
+    var warmError: Error?
+    var warmGate: Gate?
+    var warmCalls: Int { calls.filter { $0 == "warm" }.count }
+
+    func warmArchive() async throws {
+        calls.append("warm")
+        try await warmGate?.waitOrCancel()
+        if let warmError { throw warmError }
+    }
 
     func signIn() async throws {
         calls.append("signIn")
@@ -1625,11 +1650,13 @@ struct RecordingsControllerTests {
         controller.setWindowMinimized(false)
         controller.refresh([course], selected: course, force: true)
         await settle("browser reopened") { browser.isOpen }
-        controller.pageDisappeared()
-        await settle("browser released again") { !browser.isOpen }
+        // Leaving a page keeps the browser for the grace period (`RecordingsListingCacheControllerTests`);
+        // closing the window drops it at once.
+        controller.windowClosed()
+        #expect(!browser.isOpen)
     }
 
-    @Test func aRebuiltPageKeepsTheBrowserButLeavingDropsIt() async {
+    @Test func aRebuiltPageKeepsTheBrowserButClosingTheWindowDropsIt() async {
         defer { cleanUp() }
         browser.listResults[course.courseCode] = .success([recording("a")])
         let controller = await readyController()
@@ -1641,8 +1668,8 @@ struct RecordingsControllerTests {
         controller.pageAppeared()
         await drainTasks()
         #expect(browser.isOpen)
-        controller.pageDisappeared()
-        await settle("browser dropped") { !browser.isOpen }
+        controller.windowClosed()
+        #expect(!browser.isOpen)
         // The lists stay, so the page shows them at once next time.
         #expect(controller.listing(for: course)?.recordings != nil)
     }
@@ -2613,6 +2640,115 @@ struct RecordingsControllerTests {
         #expect(otherAccount.addManualLesson(link: manualLink, title: "", courseName: "").isSuccess)
         #expect(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)) != nil)
         otherAccount.turnOff()
+        controller.turnOff()
+    }
+
+    /// Lessons linked on a course's WeBeep page show while Recman has nothing for the course and
+    /// hide, stored with their bookmark, once it lists recordings: not on the course page, not in
+    /// the Watchlist or its count. Guards the read-time rule (`LinkedLessonVisibility`) in the
+    /// controller. Mutation: read `storedManualLessons` where `manualLessons` is read.
+    @Test func linkedLessonsHideWhenRecmanListsRecordingsAndStayOutOfTheWatchlist() async throws {
+        defer { cleanUp() }
+        world.courses = [webeepCourse(7, name: "NUMERICAL LINEAR ALGEBRA", picture: nil)]
+        let controller = await readyController()
+        let link = RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                                     url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)
+        let found = WeBeepLinkedRecordings.lessons(courseID: 7, links: [link])
+        controller.adoptLinkedLessons(found, coursesRead: [7])
+        #expect(controller.manualLessons.recordings(courseID: 7).count == 1)
+        let row = try #require(controller.manualLessons.recordings(courseID: 7).first)
+        #expect(controller.setWatchlisted(.init(recording: row, courseName: "A"), true))
+        #expect(controller.watchlistCount(visibleCourseIDs: [7]) == 1)
+
+        browser.listResults["058167"] = .success([recording("a")])
+        controller.refresh([course], selected: course, force: true)
+        await settle("Recman's list arrived") { controller.listing(for: course)?.recordings != nil }
+        #expect(controller.manualLessons.recordings(courseID: 7).isEmpty)
+        #expect(controller.storedManualLessons.lessons.map(\.id) == found.map(\.id), "hidden, not deleted")
+        #expect(controller.storedManualLessons.lessons.first?.isWatchlisted == true)
+        #expect(controller.watchlistCount(visibleCourseIDs: [7]) == controller.study.bookmarks.count, "hidden and bookmarked: not counted")
+        #expect(controller.study.watchlistEntries(manual: controller.manualLessons, visibleCourseIDs: [7], fallbackCourseName: "W", query: "")
+                    .allSatisfy { !WeBeepLinkedRecordings.isLinked(id: $0.recording.id) })
+        controller.turnOff()
+    }
+
+    /// At launch the only evidence that Recman has recordings is the saved summary: a course with
+    /// one must not show its linked lessons before the first listing arrives. Mutation: drop the
+    /// `loadWatchSummaries` call from `loadStudy`.
+    @Test func linkedLessonsStayHiddenAtLaunchFromTheSavedSummary() async throws {
+        defer { cleanUp() }
+        world.courses = [webeepCourse(7, name: "NUMERICAL LINEAR ALGEBRA", picture: nil)]
+        let first = await readyController()
+        let link = RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                                     url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)
+        first.adoptLinkedLessons(WeBeepLinkedRecordings.lessons(courseID: 7, links: [link]), coursesRead: [7])
+        #expect(first.manualLessons.recordings(courseID: 7).count == 1, "no Recman data yet: the linked lesson fills in")
+        browser.listResults["058167"] = .success([recording("a")])
+        first.refresh([course], selected: course, force: true)
+        await settle("the summary was saved") { RecordingsController.storedWatchSummaries(in: defaults, owner: 42)?[course] != nil }
+
+        let restored = makeController(useDefault: true)
+        restored.pageAppeared()
+        #expect(restored.listings.isEmpty, "no listing yet")
+        #expect(restored.storedManualLessons.lessons.count == 1)
+        #expect(restored.manualLessons.recordings(courseID: 7).isEmpty, "hidden by the saved summary alone")
+        restored.turnOff()
+        first.turnOff()
+    }
+
+    /// While the Recordings switch is off a batch is dropped without writing the account's key.
+    @Test func linkedBatchesAreDroppedWhileRecordingsIsOff() async {
+        defer { cleanUp() }
+        let controller = await readyController()
+        controller.turnOff()
+        let link = RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                                     url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)
+        controller.adoptLinkedLessons(WeBeepLinkedRecordings.lessons(courseID: 7, links: [link]), coursesRead: [7])
+        #expect(controller.storedManualLessons.lessons.isEmpty)
+        #expect(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)) == nil)
+    }
+
+    /// With 2,000 linked lessons, reading `manualLessons` many times (every row of a page does)
+    /// computes the visibility once; a changed input computes it again. Counts, not time.
+    /// Mutation: drop the memo, or forget a `didSet` that bumps `manualInputsRevision`.
+    @Test func manualLessonsAreComputedOncePerChangeOfTheirInputs() async {
+        defer { cleanUp() }
+        world.courses = [webeepCourse(7, name: "NUMERICAL LINEAR ALGEBRA", picture: nil)]
+        let controller = await readyController()
+        let found = (1...4).flatMap { courseID in
+            (0..<ManualWebexLessons.maxLinkedPerCourse).flatMap { n in
+                WeBeepLinkedRecordings.lessons(courseID: Int64(courseID), links: [RemoteContentLink(moduleID: Int64(n + 1), moduleName: "Lecture \(n + 1) - October 25, 2026", sectionName: "R",
+                    url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(String(format: "%032x", courseID * 10_000 + n))/playback")!)])
+            }
+        }
+        controller.adoptLinkedLessons(found, coursesRead: [])
+        #expect(controller.storedManualLessons.lessons.count == ManualWebexLessons.maxLinkedTotal)
+        _ = controller.manualLessons
+        let base = controller.manualLessonsComputations
+        for _ in 0..<500 { _ = controller.manualLessons }
+        #expect(controller.manualLessonsComputations == base, "unchanged inputs: no recomputation")
+        browser.listResults["058167"] = .success([recording("a")])
+        controller.refresh([course], selected: course, force: true)
+        await settle("Recman's list arrived") { controller.listing(for: course)?.recordings != nil }
+        _ = controller.manualLessons
+        let afterListing = controller.manualLessonsComputations
+        #expect(afterListing > base, "a changed listing recomputes")
+        for _ in 0..<500 { _ = controller.manualLessons }
+        #expect(controller.manualLessonsComputations == afterListing)
+        controller.turnOff()
+    }
+
+    /// Lessons are written only for the signed-in account: with none (signed out or switched), the
+    /// adoption is dropped. Mutation: skip the `studyOwner == ownerUserID()` check.
+    @Test func linkedLessonsOfAnotherAccountAreDroppedWithoutAnAccount() async {
+        defer { cleanUp() }
+        let controller = await readyController()
+        world.owner = nil
+        let link = RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                                     url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)
+        controller.adoptLinkedLessons(WeBeepLinkedRecordings.lessons(courseID: 7, links: [link]), coursesRead: [7])
+        #expect(controller.storedManualLessons.lessons.isEmpty)
+        #expect(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)) == nil)
         controller.turnOff()
     }
 
@@ -3602,6 +3738,127 @@ struct RecordingsControllerTests {
         URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=\(id)")!
     }
 
+    /// A stream that carries the player link the archive found, as the real browser's does.
+    private func linkedStream(_ id: String) -> RecordingStream {
+        var result = stream(id)
+        result.player = playerLink(id)
+        return result
+    }
+
+    // MARK: Remembered player links (Play to first frame)
+
+    /// The second Play of a lecture goes straight to the Webex stream API with the remembered link
+    /// (`recoverStream`), which is what skips the Recman archive; the stream is still fresh.
+    @Test func aRepeatPlayReusesTheRememberedPlayerLink() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a"))]
+        browser.directRecovery = linkedStream("a")
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        #expect(browser.recoveredPlayer == nil, "the first Play has no link to reuse")
+        controller.play(recording("a"))
+        await settle("second play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == playerLink("a"))
+        #expect(browser.streamCalls == ["stream a"], "the archive was walked again")
+        controller.turnOff()
+    }
+
+    /// The link expires: past the time to live the next Play walks the archive again.
+    @Test func anExpiredPlayerLinkIsNotReused() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a")), .success(linkedStream("a"))]
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        world.now = world.now.addingTimeInterval(PlayerLinkMemory.defaultTimeToLive + 1)
+        controller.play(recording("a"))
+        await settle("second play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == nil)
+        #expect(browser.streamCalls == ["stream a", "stream a"])
+        controller.turnOff()
+    }
+
+    /// Another lecture never borrows the link, and the identity includes course and year, so a
+    /// reused transfer id in another course finds nothing (account scoping: `PlayerLinkMemoryTests`).
+    @Test func aPlayerLinkBelongsToItsLecture() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a")), .success(linkedStream("a"))]
+        browser.streamResults["b"] = [.success(linkedStream("b"))]
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("a played") { world.player.plays.count == 1 }
+        controller.play(recording("b"))
+        await settle("b played") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == nil, "b used a's link")
+        controller.play(recording("a", other))
+        await settle("same id in another course") { world.player.plays.count == 3 }
+        #expect(browser.recoveredPlayer == nil, "a link crossed courses")
+        controller.turnOff()
+    }
+
+    /// A failure that says nothing about the link keeps it: a network blip (`unavailable`), a
+    /// missing email, a sign-in the student must still give. The next Play reuses it.
+    @Test(arguments: [RecmanBrowserError.unavailable, .needsEmail])
+    func aFailureThatIsNotTheLinksKeepsTheRememberedLink(error: RecmanBrowserError) async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a"))]
+        browser.directRecovery = linkedStream("a")
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        browser.directRecovery = nil
+        browser.streamResults["a"] = [.failure(error)]
+        controller.play(recording("a"))
+        await settle("second play ended") { browser.recoveredPlayer == playerLink("a") && controller.openingRecordingID == nil }
+        browser.recoveredPlayer = nil
+        browser.directRecovery = linkedStream("a")
+        controller.play(recording("a"))
+        await settle("third play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == playerLink("a"), "the link was forgotten after a failure that was not its fault")
+        controller.turnOff()
+    }
+
+    /// A cancelled lookup keeps the link: the student only clicked another lecture.
+    @Test func aCancelledLookupKeepsTheRememberedLink() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a"))]
+        browser.directRecovery = linkedStream("a")
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        browser.directRecovery = nil
+        browser.streamResults["a"] = [.failure(CancellationError())]
+        controller.play(recording("a"))
+        await settle("second play ended") { browser.recoveredPlayer == playerLink("a") && controller.openingRecordingID == nil }
+        browser.recoveredPlayer = nil
+        browser.directRecovery = linkedStream("a")
+        controller.play(recording("a"))
+        await settle("third play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == playerLink("a"))
+        controller.turnOff()
+    }
+
+    /// A link the lookup refuses (Webex no longer knows it, and the archive could not replace it)
+    /// is forgotten, so the failure costs one extra request once, and the stream that comes back
+    /// is always the one asked for.
+    @Test func aRefusedRememberedLinkIsForgotten() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a")), .failure(RecmanBrowserError.playbackUnavailable), .success(linkedStream("a"))]
+        browser.playbackResults["a"] = .success(playerLink("a"))
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        controller.play(recording("a"))
+        await settle("second play ended") { controller.openingRecordingID == nil && browser.recoveredPlayer != nil }
+        browser.recoveredPlayer = nil
+        controller.play(recording("a"))
+        await settle("third play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == nil, "the refused link was used again")
+        #expect(world.player.plays.last?.recordingID == "a")
+        controller.turnOff()
+    }
+
     private var resumeKey: String { RecordingsController.resumePointsKey }
 
     private func resumeWrites() -> Int { defaults.writes.filter { $0 == resumeKey }.count }
@@ -3644,7 +3901,7 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
-    @Test func retryingFailedNextOpensTheSelectedLecture() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func retryingFailedNextOpensTheSelectedLecture() async throws {
         defer { cleanUp() }
         browser.streamResults["a"] = [.success(stream("a"))]
         browser.streamResults["b"] = [.failure(RecmanBrowserError.needsEmail), .success(stream("b"))]

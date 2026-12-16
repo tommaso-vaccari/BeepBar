@@ -209,6 +209,8 @@ nonisolated enum DefaultSpeedModel {
     static func select(_ value: String, animated: Bool = true) {
         guard ["auto", "light", "dark"].contains(value) else { return }
         guard value != current else { return }
+        let signpost = PerformanceTrace.shared.begin("appearance.apply", category: .ui)
+        defer { PerformanceTrace.shared.end("appearance.apply", category: .ui, state: signpost) }
         PaletteTransition.run(animated: animated) {
             UserDefaults.standard.set(value, forKey: key)
             apply()

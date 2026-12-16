@@ -54,10 +54,6 @@ struct MenuPanelView: View {
                     .accessibilityIdentifier("menu-panel-banner")
                     .panelEntrance(delay: 0.07)
             }
-            if let countdown = snapshot.polimiCountdown {
-                Text(countdown).font(.caption).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
-                    .accessibilityIdentifier("menu-panel-polimi-countdown")
-            }
             // `.pnl > …{--b:n}` with `--bd: 70ms`: calm 1, pnext 2, lb 3, prows 4 (+ `--r0` 50 ms), pft 5.
             if let hero = snapshot.hero { PanelHeroView(hero: hero, dispatch: dispatch).panelEntrance(delay: 0.14, duration: 0.34) }
             labelRow.panelEntrance(delay: 0.21)

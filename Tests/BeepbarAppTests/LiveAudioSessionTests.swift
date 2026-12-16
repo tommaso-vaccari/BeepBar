@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import Testing
 import BeepbarCore
 @testable import BeepbarApp
@@ -156,28 +157,62 @@ struct LiveAudioSessionTests {
         let player = AVPlayer(playerItem: item)
         player.isMuted = true
         defer { player.pause() }
-        let readiness = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        // Every segment is made and served before the player asks, so playback never waits on
+        // ffmpeg and its speed under load is not what the test measures.
+        let base = session.playlistURL.deletingLastPathComponent()
+        for index in 0..<3 {
+            #expect(try await get(base.appendingPathComponent(AudioEnhancement.segmentName(index))).1 == 200)
+        }
+        // One stream of what the player does: its status, its clock, a stall.
+        enum Event: Sendable { case status, time(Double), stalled }
+        let events = AsyncStream<Event>.makeStream(bufferingPolicy: .unbounded)
         let observation = item.observe(\.status, options: [.initial, .new]) { item, _ in
-            if item.status != .unknown { readiness.continuation.yield(()) }
+            if item.status != .unknown { events.continuation.yield(.status) }
         }
-        defer { observation.invalidate(); readiness.continuation.finish() }
-        let ready = try await withThrowingTaskGroup(of: Bool.self) { group in
-            defer { group.cancelAll() }
-            group.addTask {
-                for await _ in readiness.stream { return true }
-                return false
-            }
-            group.addTask { try await Task.sleep(for: .seconds(45)); return false }
-            return try await group.next() ?? false
+        let stall = NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { _ in
+            events.continuation.yield(.stalled)
         }
+        var clock: Any?
+        defer {
+            observation.invalidate()
+            NotificationCenter.default.removeObserver(stall)
+            if let clock { player.removeTimeObserver(clock) }
+            events.continuation.finish()
+        }
+        // The deadlines below are safety nets for a hung player, not the budget of the test.
+        let ready = await Self.awaitEvent(events.stream, within: .seconds(120)) { if case .status = $0 { true } else { false } }
         try #require(ready, "item did not become ready or fail")
         try #require(item.status == .readyToPlay, "item: \(String(describing: item.error))")
         await player.seek(to: CMTime(seconds: 3, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        clock = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { time in
+            events.continuation.yield(.time(time.seconds))
+        }
         player.rate = 2
-        let end = Date().addingTimeInterval(15)
-        while player.currentTime().seconds < 9, Date() < end, item.status != .failed { try await Task.sleep(for: .milliseconds(100)) }
+        // Playing across both joins (4 s and 8 s) means reaching 9 s with no stall and no failure.
+        let stalls = OSAllocatedUnfairLock(initialState: 0)
+        let reached = await Self.awaitEvent(events.stream, within: .seconds(120)) { event in
+            switch event {
+            case .stalled: stalls.withLock { $0 += 1 }; return false
+            case .time(let seconds): return seconds >= 9
+            case .status: return item.status == .failed
+            }
+        }
         #expect(item.status != .failed, "\(String(describing: item.error))")
-        #expect(player.currentTime().seconds >= 9, "stalled at \(player.currentTime().seconds) s")
+        #expect(reached && player.currentTime().seconds >= 9, "stopped at \(player.currentTime().seconds) s")
+        #expect(stalls.withLock { $0 } == 0, "the player stalled \(stalls.withLock { $0 }) time(s) at a join")
+    }
+
+    /// The first event `matches` accepts, or false when the stream ends or `deadline` passes first.
+    private static func awaitEvent<E: Sendable>(_ stream: AsyncStream<E>, within deadline: Duration, _ matches: @escaping @Sendable (E) -> Bool) async -> Bool {
+        return await withTaskGroup(of: Bool.self) { group in
+            defer { group.cancelAll() }
+            group.addTask {
+                for await event in stream { if matches(event) { return true } }
+                return false
+            }
+            group.addTask { try? await Task.sleep(for: deadline); return false }
+            return await group.next() ?? false
+        }
     }
 
     /// An expired address: the player gets an error and the controller hears `.streamRefused`

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 2026-12-16
+
+### Release highlights
+
+- Lessons appear right away when you open Home or a course, and Play starts faster, especially for a lecture you have already played.
+- Courses whose recordings are published as Webex links on WeBeep, and not in Recman, now show those lectures among their lessons.
+- Changing colours, moving between pages and scrolling course files are smoother.
+
+### Improved
+
+- Recordings: when you bring BeepBar to the front, open its menu bar panel or open a Recordings page, BeepBar now prepares the Polimi archive in the background so the first Play starts sooner. It stays ready for about 12 minutes, never opens a window, and is skipped in Low Power Mode, on a hotspot or Low Data Mode network, and when Recordings is off or you are signed out of Polimi.
+- Recordings: for courses whose lectures are not in Recman but are published as Webex links on the course's WeBeep page (for example in a "Recordings" section), those lectures now appear among the course's lessons after a sync, with number and date, and play like any lesson added by link. They are hidden as soon as Recman has recordings for the course.
+- Recordings: pressing Play on a lecture you have already played starts faster, because BeepBar no longer walks Polimi's archive again for it, and a lecture you resume starts at your saved point without first loading from the beginning. The Webex connection and a lecture's Webex playback page are reused, and the hidden browser's cookies are set in parallel, which shortens a Play further.
+- Recordings: lessons of your courses now appear right away when you open Home or a course, from the last time they were loaded, while BeepBar checks Polimi for updates in the background. Going to another page and back no longer restarts the Polimi browser.
+- BeepBar is faster to use: changing palette or appearance cross-fades without freezing the window, Home, course pages and the sidebar reuse work they already did when you come back to them, and scrolling a course's files does less work per row.
+- The menu bar panel no longer shows how many days are left before your Polimi sign-in expires. Settings still shows it.
+
 ## 2026-12-15
 
 ### Release highlights

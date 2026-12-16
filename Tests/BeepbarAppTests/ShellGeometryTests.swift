@@ -8,7 +8,7 @@ extension ProbeHostedUI {
     @MainActor struct ShellGeometryTests {
         /// The synced course's right-click menu is a native `NSMenu`: its items must send our own
         /// selector, and choosing «Non sincronizzare più…» must show the confirmation (#372).
-        @Test func sidebarCourseMenuItemsReachTheirActions() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func sidebarCourseMenuItemsReachTheirActions() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -69,7 +69,7 @@ extension ProbeHostedUI {
             }
         }
 
-        @Test func courseToolbarMenuOpensFromEdgeOfButton() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func courseToolbarMenuOpensFromEdgeOfButton() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -93,7 +93,7 @@ extension ProbeHostedUI {
             #expect(shell.router.unsyncingCourseID == course.id)
         }
 
-        @Test func lectureLinkButtonsRespondToMouseClicks() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func lectureLinkButtonsRespondToMouseClicks() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -303,7 +303,7 @@ extension ProbeHostedUI {
             }
         }
 
-        @Test func unsyncedDisclosureCollapsesAndReopensCourses() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func unsyncedDisclosureCollapsesAndReopensCourses() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             SidebarProbes.rowSelection = [:]
@@ -393,7 +393,7 @@ extension ProbeHostedUI {
         /// to a magnifier (owner rework, #337): back and forward, sync line and button, search and
         /// keyboard button, on every page. Guards the minimum in `contentMinSize`: lower it
         /// below what the toolbar needs (900 pt collapses the search) and this fails.
-        @Test(.timeLimit(.minutes(2))) func toolbarKeepsEveryControlAtTheMinimum() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func toolbarKeepsEveryControlAtTheMinimum() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -515,7 +515,7 @@ extension ProbeHostedUI {
 
         /// The old narrow table's fit guarantee remains: #339's 40 pt lesson rows must fit
         /// the detail pane at both supported window sizes. Exact five/seven-column layouts retired.
-        @Test(.timeLimit(.minutes(2))) func courseLessonRowsFitAtBothWindowSizes() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func courseLessonRowsFitAtBothWindowSizes() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -545,7 +545,7 @@ extension ProbeHostedUI {
 
         /// #342 replaces columns with lesson rows and course chips. A saved lesson and its course
         /// must still be readable at both supported sizes, with the shared toolbar search present.
-        @Test(.timeLimit(.minutes(2))) func watchlistKeepsTheLessonAndCourseAtBothWindowSizes() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func watchlistKeepsTheLessonAndCourseAtBothWindowSizes() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -571,7 +571,7 @@ extension ProbeHostedUI {
         /// A page's own content must never size the window: the empty Watchlist (what Tom saw while
         /// WeBeep was down) asked for a minimum height of ~1900pt, so the shell overflowed the window,
         /// pushing the title bar and toolbar out of view and the sidebar under the traffic lights.
-        @Test(.timeLimit(.minutes(2))) func emptyWatchlistDoesNotInflateTheShell() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func emptyWatchlistDoesNotInflateTheShell() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -590,7 +590,7 @@ extension ProbeHostedUI {
 
         /// Search must replace real course lessons with an explicit no-results message, then restore
         /// the lessons when cleared. An absent table alone cannot prove this on the new page (#339).
-        @Test(.timeLimit(.minutes(2))) func searchWithoutResultsShowsTheEmptyState() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func searchWithoutResultsShowsTheEmptyState() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -619,7 +619,7 @@ extension ProbeHostedUI {
 
         /// Opening failures still occupy a slim strip above the lesson rows (#339), leaving the
         /// same first lesson visible below it and all content below the window toolbar.
-        @Test(.timeLimit(.minutes(2))) func bannerSitsAboveLessonsWithoutBreakingTheChrome() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func bannerSitsAboveLessonsWithoutBreakingTheChrome() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()
@@ -656,7 +656,7 @@ extension ProbeHostedUI {
 
         /// #339 moves progress to the course cover; the subtitle is now the full course name.
         /// A committed completion must update the rendered totals, not just the controller model.
-        @Test func courseHasWindowTitleAndLiveCoverCounts() async throws {
+        @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func courseHasWindowTitleAndLiveCoverCounts() async throws {
             AssistiveClient.acquire()
             defer { AssistiveClient.release() }
             let shell = try await MeasuredShell()

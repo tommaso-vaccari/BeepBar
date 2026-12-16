@@ -38,7 +38,9 @@ struct HomeScreen: View {
     /// false for a university without them); without it the files pane takes the column (#403).
     nonisolated static func showsLessonsPane(recordingsEnabled: Bool) -> Bool { recordingsEnabled }
 
-    @ObservedObject var authentication: WeBeepAuthenticationController
+    /// Not observed here: `HomeContent` follows only what Home draws (`HomeObserver`), so a
+    /// publication of any of the controller's properties does not redraw the page.
+    let authentication: WeBeepAuthenticationController
     let open: (ShellRoute) -> Void
     /// Opens the «Da link Webex» sheet (⌘N); `nil` where the shell offers none.
     var addLesson: (() -> Void)?
@@ -179,9 +181,148 @@ struct HomeScreen: View {
     }
 }
 
+/// Everything Home reads from the controllers while it draws, as values. `HomeObserver` publishes a
+/// new one only when it differs, so a publication that changes none of these (most of the
+/// controller's 57 properties, a playback tick, an unrelated listing) never redraws Home.
+/// Anything the page body or its modifiers read from a controller must be here: the page redraws
+/// only when this changes (or its own state does).
+struct HomeObservedState: Equatable {
+    let groups: ShellLiveState.GroupInputs
+    /// Bumped by the observer when a listing, the study state, the manual lessons, the recordings
+    /// switch, the access or the materials listings change: values too large to compare each time.
+    let revision: Int
+    let pending: Int
+    let pendingIDs: Set<String>
+    let summaries: [RecmanCourseKey: CourseWatchSummary]
+    let recordingsEnabled: Bool
+    let canEditProgress: Bool
+    let access: RecordingsAccess
+    let scope: HomeMarkCoordinator.Scope?
+    // The quiet rows above the cards and the refresh button.
+    let accountState: AccountState
+    let isLoadingCourses: Bool
+    let isSyncActive: Bool
+    let courseLoadError: BilingualText?
+    let authenticationFeedback: BilingualText?
+    let freshness: CourseListFreshness
+    let hasStoredCredential: Bool
+    let dataSaverPause: DataSaverPause?
+    let interruptedMove: Bool
+    // Files and their undo banner.
+    let materialsIdentity: UUID
+    let undoDepth: Int
+    let latestUndo: CourseMaterialsUndo?
+    let materialsBusy: Bool
+    let syncedAt: Date?
+    let enabledCourses: Set<Int64>
+}
+
+/// Publishes `HomeObservedState` only when it changes. It subscribes to the controllers' own
+/// change notifications, but reads after the change (never inside the `willSet`-time callback) and
+/// coalesces a burst of publications into one comparison, so Home redraws at most once per
+/// distinct state instead of once per published property.
+@MainActor final class HomeObserver: ObservableObject {
+    @Published private(set) var state: HomeObservedState
+    private let read: (Int) -> HomeObservedState
+    private let schedule: (@escaping @MainActor () -> Void) -> Void
+    private var revision = 0
+    private var refreshScheduled = false
+    private var subscriptions: [AnyCancellable] = []
+    /// How many times a refresh compared the state, for tests.
+    private(set) var comparisons = 0
+
+    /// `changes` fire on any publication that might alter the state; `bumps` additionally mean data
+    /// that is not part of the compared state changed, so `revision` moves. `schedule` defers the
+    /// read to after the change (a test runs it by hand).
+    init(changes: [AnyPublisher<Void, Never>], bumps: [AnyPublisher<Void, Never>],
+         read: @escaping (Int) -> HomeObservedState,
+         schedule: @escaping (@escaping @MainActor () -> Void) -> Void = { work in Task { @MainActor in work() } }) {
+        self.read = read
+        self.schedule = schedule
+        state = read(0)
+        for publisher in changes { subscriptions.append(publisher.sink { [weak self] in self?.request() }) }
+        for publisher in bumps {
+            subscriptions.append(publisher.sink { [weak self] in
+                guard let self else { return }
+                revision &+= 1
+                request()
+            })
+        }
+    }
+
+    private func request() {
+        guard !refreshScheduled else { return }
+        refreshScheduled = true
+        schedule { [weak self] in self?.refresh() }
+    }
+
+    func refresh() {
+        refreshScheduled = false
+        comparisons += 1
+        let next = read(revision)
+        if next != state { state = next }
+    }
+
+    static func live(authentication: WeBeepAuthenticationController, recordings: RecordingsController, source: HomeSource) -> HomeObserver {
+        func void<P: Publisher>(_ publisher: P, dropFirst: Bool = false) -> AnyPublisher<Void, Never> where P.Failure == Never {
+            // `@Published` projections emit their current value on subscription: not a change.
+            (dropFirst ? publisher.dropFirst().map { _ in () }.eraseToAnyPublisher() : publisher.map { _ in () }.eraseToAnyPublisher())
+        }
+        return HomeObserver(
+            changes: [void(authentication.objectWillChange), void(recordings.objectWillChange)],
+            bumps: [void(authentication.$courseMaterialsFiles, dropFirst: true), void(recordings.$listings, dropFirst: true),
+                    void(recordings.$study, dropFirst: true), void(recordings.$storedManualLessons, dropFirst: true),
+                    void(recordings.$isEnabled, dropFirst: true), void(recordings.$access, dropFirst: true)],
+            read: { revision in
+                HomeObservedState(
+                    groups: ShellLiveState.groupInputs(authentication), revision: revision,
+                    pending: source.toResolve(),
+                    pendingIDs: Set(authentication.conflicts.filter { $0.status == .open }.map(\.remoteID) + authentication.remoteChanges.map(\.remoteID)),
+                    summaries: authentication.watchSummaries, recordingsEnabled: recordings.isEnabled,
+                    canEditProgress: recordings.canEditProgress, access: recordings.access, scope: source.scope(),
+                    accountState: authentication.accountState, isLoadingCourses: authentication.isLoadingCourses,
+                    isSyncActive: authentication.isSyncActive, courseLoadError: authentication.courseLoadError,
+                    authenticationFeedback: authentication.authenticationFeedback, freshness: authentication.courseListFreshness,
+                    hasStoredCredential: authentication.hasStoredCredential, dataSaverPause: authentication.visibleDataSaverPause,
+                    interruptedMove: authentication.recoveryBlocked && authentication.hasPendingModuleMoves,
+                    materialsIdentity: authentication.courseMaterialsIdentity, undoDepth: authentication.materialsUndoDepth,
+                    latestUndo: authentication.latestMaterialsUndo, materialsBusy: authentication.courseMaterialsBusy,
+                    syncedAt: authentication.lastSyncSummary?.completedAt, enabledCourses: authentication.enabledCourseIDs)
+            })
+    }
+}
+
+/// The folders a file of a course can move to, derived from the course's whole listing, kept for
+/// one (identity, course, listing revision). Scoped to a single identity: a different one (account
+/// or root change) drops everything, so a destination never crosses accounts, and a newer listing
+/// revision replaces the course's entry. The derivation runs only when a menu opens.
+@MainActor final class HomeMoveDestinationCache {
+    private var identity: UUID?
+    private var entries: [Int64: (revision: Int, folders: [String])] = [:]
+    /// How many times the derivation ran, for tests.
+    private(set) var derivations = 0
+
+    /// Every folder holding a visible file, sorted; the file's own folder is removed by the caller.
+    func folders(identity: UUID, courseID: Int64, revision: Int, files: () -> [CourseMaterialsFile]) -> [String] {
+        if self.identity != identity { self.identity = identity; entries = [:] }
+        if let entry = entries[courseID], entry.revision == revision { return entry.folders }
+        derivations += 1
+        let folders = Set(files().filter { !$0.isExcluded }.map { ($0.path as NSString).deletingLastPathComponent }).sorted()
+        entries[courseID] = (revision, folders)
+        return folders
+    }
+}
+
 private struct HomeContent: View {
-    @ObservedObject var authentication: WeBeepAuthenticationController
-    @ObservedObject var recordings: RecordingsController
+    // Deliberately not `@ObservedObject`: the controllers publish dozens of properties and Home
+    // reads a handful. `observer` redraws the page only when what it draws changes.
+    let authentication: WeBeepAuthenticationController
+    let recordings: RecordingsController
+    @StateObject private var observer: HomeObserver
+    private var observed: HomeObservedState { observer.state }
+    /// Folders a file can move to, kept per (identity, course, listing revision) so opening a menu
+    /// does not walk the course's files again (`HomeMoveDestinationCache`).
+    @State private var destinations = HomeMoveDestinationCache()
     /// Observed on its own: a tick or a saved mark redraws Home through it, not through the
     /// controller (which would redraw on every playback publication).
     @ObservedObject var watchProgress: RecordingsWatchProgressModel
@@ -205,7 +346,6 @@ private struct HomeContent: View {
     @FocusState private var renameFocused: Bool
     @State private var renameProblem: CourseMaterialsFailure?
     @State private var confirmsFileExtension = false
-    @State private var revision = 0
     @State private var showAbandonConfirmation = false
     @State private var dismissedMarkID: UUID?
     private struct MaterialsReadKey: Hashable {
@@ -216,6 +356,8 @@ private struct HomeContent: View {
     private struct Inputs: Equatable {
         let groups: ShellLiveState.GroupInputs
         let revision: Int
+        /// Which files wait on a choice: the lists hide them, and a count alone would miss a swap.
+        let pendingIDs: Set<String>
         let progress: Int
         let live: [String: Double]
         let canEdit: Bool
@@ -227,7 +369,6 @@ private struct HomeContent: View {
         let summaries: [RecmanCourseKey: CourseWatchSummary]
     }
     @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
-    @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     private var layout: HomeLayout {
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--home-layout=") }) { return HomeLayout.current }
@@ -239,7 +380,7 @@ private struct HomeContent: View {
 #if DEBUG
         if HomeSample.active != nil { return HomeLayoutContext(now: PreviewClock.now, calendar: PreviewClock.calendar, recordingsOff: HomeSample.active?.recordingsOff == true) }
 #endif
-        return HomeLayoutContext(now: PreviewClock.now, calendar: PreviewClock.calendar, recordingsOff: !recordings.isEnabled)
+        return HomeLayoutContext(now: PreviewClock.now, calendar: PreviewClock.calendar, recordingsOff: !observed.recordingsEnabled)
     }
 
     /// The courses as the new layouts read them: the cards of `model` with their lessons.
@@ -249,6 +390,8 @@ private struct HomeContent: View {
     }
 
     private func makeModel() -> HomeModel {
+        let signpost = PerformanceTrace.shared.begin("home.makeModel", category: .ui)
+        defer { PerformanceTrace.shared.end("home.makeModel", category: .ui, state: signpost) }
         let inputs = source.courses()
         let base = HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query)
         // Settimana shows some lessons in its grid: «Da recuperare» leaves them out.
@@ -261,10 +404,11 @@ private struct HomeContent: View {
 #if DEBUG
         if HomeSample.active != nil { return makeModel() }
 #endif
-        return presentation.value(for: .init(groups: ShellLiveState.groupInputs(authentication), revision: revision,
-            progress: watchProgress.stateRevision, live: watchProgress.live, canEdit: recordings.canEditProgress,
-            pending: source.toResolve(), language: BeepbarStyle.locale.identifier, query: query, layout: layout,
-            summaries: authentication.watchSummaries)) { _ in makeModel() }
+        let state = observed
+        return presentation.value(for: .init(groups: state.groups, revision: state.revision, pendingIDs: state.pendingIDs,
+            progress: watchProgress.stateRevision, live: watchProgress.live, canEdit: state.canEditProgress,
+            pending: state.pending, language: BeepbarStyle.locale.identifier, query: query, layout: layout,
+            summaries: state.summaries)) { _ in makeModel() }
     }
 
     init(authentication: WeBeepAuthenticationController, recordings: RecordingsController, watchProgress: RecordingsWatchProgressModel,
@@ -276,6 +420,7 @@ private struct HomeContent: View {
         self.addLesson = addLesson
         self.source = source
         self.usesLiveSource = usesLiveSource
+        _observer = StateObject(wrappedValue: HomeObserver.live(authentication: authentication, recordings: recordings, source: source))
         _marks = StateObject(wrappedValue: HomeMarkCoordinator(setDone: source.setDone, entry: source.entry, restore: source.restore, scope: source.scope))
     }
 
@@ -294,7 +439,7 @@ private struct HomeContent: View {
                 VStack(spacing: gap) {
                     // Recordings off (switch off, or a university without them): no «Da guardare»
                     // pane and no message about it; the files pane takes the whole column (#403).
-                    if HomeScreen.showsLessonsPane(recordingsEnabled: recordings.isEnabled) { lessonsPane(model).frame(height: top).modifier(EntranceModifier(delay: 0.07)) }
+                    if HomeScreen.showsLessonsPane(recordingsEnabled: observed.recordingsEnabled) { lessonsPane(model).frame(height: top).modifier(EntranceModifier(delay: 0.07)) }
                     filesPane(model).frame(maxHeight: .infinity).modifier(EntranceModifier(delay: 0.14))
                 }
             }
@@ -309,8 +454,8 @@ private struct HomeContent: View {
             lessonPresentation.update(value.lessonRows, completed: value.completedLessonIDs, reduceMotion: reduceMotion, limit: HomeModel.lessonLimit)
         }
         .onDisappear { lessonPresentation.cancel(); fileActions.disappear() }
-        .onChange(of: authentication.courseMaterialsIdentity) { fileActions.invalidate(); renamingFile = nil; showsFileUndo = false; selectedFileID = nil }
-        .onChange(of: authentication.materialsUndoDepth) { old, new in
+        .onChange(of: observed.materialsIdentity) { fileActions.invalidate(); renamingFile = nil; showsFileUndo = false; selectedFileID = nil }
+        .onChange(of: observed.undoDepth) { old, new in
             showsFileUndo = new > old
             fileUndoID = UUID()
         }
@@ -319,22 +464,14 @@ private struct HomeContent: View {
                       title: tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"),
                       message: tr("Il file potrebbe aprirsi con un’app diversa o non aprirsi più.", "The file may open in a different app or stop opening."),
                       confirmTitle: tr("Cambia estensione", "Change extension")) { renameFile(confirmed: true) }
-        .onReceive(authentication.$courseMaterialsFiles) { _ in revision &+= 1 }
-        .task(id: MaterialsReadKey(identity: authentication.courseMaterialsIdentity, syncedAt: authentication.lastSyncSummary?.completedAt, courses: authentication.enabledCourseIDs)) {
+        .task(id: MaterialsReadKey(identity: observed.materialsIdentity, syncedAt: observed.syncedAt, courses: observed.enabledCourses)) {
 #if DEBUG
             guard HomeSample.active == nil else { return }
 #endif
-            // On-demand, cancellable local reads; known content is already visible. No timer.
-            for id in authentication.enabledCourseIDs.sorted() {
-                guard !Task.isCancelled else { return }
-                await authentication.refreshCourseMaterials(courseID: id)
-            }
+            // On-demand, cancellable local reads, published once and skipped when nothing changed
+            // since the last complete read; known content is already visible. No timer.
+            await authentication.refreshHomeCourseMaterials()
         }
-        .onReceive(recordings.$listings) { _ in revision &+= 1 }
-        .onReceive(recordings.$study) { _ in revision &+= 1 }
-        .onReceive(recordings.$manualLessons) { _ in revision &+= 1 }
-        .onReceive(recordings.$isEnabled) { _ in revision &+= 1 }
-        .onReceive(recordings.$access) { _ in revision &+= 1 }
         .onAppear {
             guard usesLiveSource else { return }
             // Saved counts for the cards while the lists load: one settings read, no network.
@@ -344,9 +481,9 @@ private struct HomeContent: View {
         }
         .onDisappear { if usesLiveSource { recordings.pageDisappeared() } }
         .onChange(of: lessonKeys) { refreshLessons() }
-        .onChange(of: recordings.isEnabled) { refreshLessons() }
-        .onChange(of: recordings.access) { refreshLessons() }
-        .onChange(of: source.scope()) { refreshLessons() }
+        .onChange(of: observed.recordingsEnabled) { refreshLessons() }
+        .onChange(of: observed.access) { refreshLessons() }
+        .onChange(of: observed.scope) { refreshLessons() }
         .padding(.leading, ComponentMetrics.contentPadding.leading).padding(.trailing, ComponentMetrics.contentPadding.trailing).padding(.bottom, ComponentMetrics.contentPadding.bottom)  // `.content { padding: 8px 16px 16px 8px }`
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
@@ -388,7 +525,7 @@ private struct HomeContent: View {
     }
 
     private var lessonKeys: [RecmanCourseKey] {
-        sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs), compute: RecmanCourseSidebar.init).keys
+        RecmanSidebarMemo.shared.sidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs)).keys
     }
 
     private func refreshLessons() {
@@ -573,7 +710,8 @@ private struct HomeContent: View {
         }
     }
 
-    /// Destination enumeration is lazy: opening a menu pays for it, never a row redraw.
+    /// Destination enumeration is lazy (opening a menu pays for it, never a row redraw) and cached
+    /// per listing revision, so repeated opens of a course's menus do not re-derive it.
     private func fileMenu(_ file: HomeFile) -> [ComponentMenu.Item] {
         let source = authentication.courseMaterialsSource(courseID: file.courseID)
         let live = file.materialScope == authentication.courseMaterialsIdentity && file.material != nil
@@ -585,7 +723,8 @@ private struct HomeContent: View {
                                action: { if action != .move { performFile(action, file) } }))
             if action == .move, let source, let material = file.material {
                 let current = (material.path as NSString).deletingLastPathComponent
-                let folders = Set(source.files.filter { !$0.isExcluded }.map { ($0.path as NSString).deletingLastPathComponent }).subtracting([current]).sorted()
+                let folders = destinations.folders(identity: authentication.courseMaterialsIdentity, courseID: file.courseID,
+                                                   revision: authentication.courseMaterialsRevision) { source.files }.filter { $0 != current }
                 items += folders.map { folder in
                     .init(id: "move:" + folder, title: folder.isEmpty ? tr("Cartella del corso", "Course folder") : folder,
                           disabled: !live || source.busy, action: { moveFile(file, folder: folder) })

@@ -75,7 +75,7 @@ extension WeBeepAuthenticationController {
                     unavailable.append(String(course.id))
                     continue
                 }
-                let fresh = listing.problem == nil && listing.updatedAt.map { Date().timeIntervalSince($0) < RecordingsController.freshness } == true
+                let fresh = listing.problem == nil && !listing.isCached && listing.updatedAt.map { Date().timeIntervalSince($0) < RecordingsController.freshness } == true
                 var coverage: [String: Any] = ["courseId": String(course.id), "freshness": fresh ? "current" : "cached"]
                 if let date = listing.updatedAt { coverage["updatedAt"] = TerminalOutput.date(date) }
                 catalog.append(coverage)
@@ -93,7 +93,8 @@ extension WeBeepAuthenticationController {
                     rows.append(row)
                 }
             }
-            let linked = controller.manualLessons.lessons.filter { command.courseID == nil || command.courseID == $0.courseID }
+            let hidden = controller.manualLessons.hiddenIDs
+            let linked = controller.manualLessons.lessons.filter { !hidden.contains($0.id) && (command.courseID == nil || command.courseID == $0.courseID) }
             for lesson in pageSlice(linked) {
                 let recording = lesson.recording
                 var row: [String: Any] = ["id": lesson.id, "title": recording.title, "source": "linked",

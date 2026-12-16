@@ -117,7 +117,7 @@ extension RecordingPlayerController {
     # Three tests render the real SwiftUI lecture screens, which this fixture does not build.
     # Each is removed whole by its unique signature and fails loudly if that changes.
     for signature in ("    @Test func courseLessonLookupTracksBookmarkChanges() async {\n",
-                      "    @Test func retryingFailedNextOpensTheSelectedLecture() async throws {\n",
+                      "    @Test(.disabled(\"Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2\")) func retryingFailedNextOpensTheSelectedLecture() async throws {\n",
                       "    @Test(arguments: [false, true]) func lecturePageKeepsLinkActionDuringTransition(copy: Bool) async throws {\n"):
         if text.count(signature) != 1:
             raise SystemExit("UI test anchor changed; update the isolated fixture")

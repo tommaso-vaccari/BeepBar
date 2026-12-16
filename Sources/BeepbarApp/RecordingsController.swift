@@ -251,7 +251,7 @@ struct RecordingsListing: Equatable {
     /// Webex players remembered for an instant second opening; a few hundred bytes each.
     nonisolated static let playbackURLCapacity = 512
 
-    @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing>
+    @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing> { didSet { manualInputsRevision &+= 1 } }
     /// The recording whose player is being looked up, for its row's spinner.
     @Published private var opening: (recording: RecmanRecording, action: OpenAction)?
     var openingRecordingID: String? { opening?.recording.id }
@@ -537,7 +537,15 @@ struct RecordingsListing: Equatable {
     /// `storedWatchSummaries(in:owner:)` and take pushes as updates; only the `[:]` pushed by a
     /// reset (`forgetSeen`) means the account's summaries are gone.
     private(set) var watchSummaries: [RecmanCourseKey: CourseWatchSummary] = [:] {
-        didSet { if watchSummaries != oldValue { onWatchSummaryChange?(watchSummaries) } }
+        didSet {
+            guard watchSummaries != oldValue else { return }
+            // The stored totals decide which linked lessons show (`manualLessons`).
+            if storedManualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) {
+                manualInputsRevision &+= 1
+                objectWillChange.send()
+            }
+            onWatchSummaryChange?(watchSummaries)
+        }
     }
     /// Pushed from the main actor whenever `watchSummaries` changes (the pattern of
     /// `WeBeepAuthenticationController.onMenuBarIconChange`): the menu never asks this
@@ -822,7 +830,7 @@ struct RecordingsListing: Equatable {
     /// by the same account as `study` and loaded, isolated and forgotten with it. A key of their
     /// own, not a field of `study`: a rollback to an older BeepBar re-encodes `study` without the
     /// fields it doesn't know, but never touches a key it doesn't know.
-    @Published private(set) var storedManualLessons = ManualWebexLessons()
+    @Published private(set) var storedManualLessons = ManualWebexLessons() { didSet { manualInputsRevision &+= 1 } }
     /// The saved manual lessons couldn't be decoded: they are shown as none and never
     /// overwritten, like an unreadable `study`.
     private var manualLessonsUnreadable = false
@@ -963,7 +971,7 @@ struct RecordingsListing: Equatable {
     func addManualLesson(link: String, title: String, courseName: String, courseID: Int64? = nil) -> Result<ManualWebexLesson, ManualLessonFailure> {
         loadStudy()
         guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID() else { return .failure(.notEditable) }
-        var updated = manualLessons
+        var updated = storedManualLessons
         let lesson: ManualWebexLesson
         do { lesson = try updated.add(link: link, title: title, courseName: courseName, courseID: courseID) }
         catch ManualWebexLessons.AddError.duplicate { return .failure(.duplicate) }
@@ -974,20 +982,40 @@ struct RecordingsListing: Equatable {
     }
 
     /// The lessons as every consumer reads them: the stored ones with the linked lessons of
-    /// courses Recman has recordings for marked hidden (`LinkedLessonVisibility`). Worked out at
-    /// each read from the listings (the archive's, or the disk cache's) and the stored watch
-    /// summaries, never stored, so a late course list, a deselected course or a listing arriving
-    /// can't leave it stale. Nothing is paid unless linked lessons exist.
+    /// courses Recman has recordings for marked hidden (`LinkedLessonVisibility`). Derived from
+    /// the listings (the archive's, or the disk cache's) and the stored watch summaries, never
+    /// stored, so a late course list, a deselected course or a listing arriving can't leave it
+    /// stale. Memoised on `manualInputsRevision` (bumped by every input's `didSet`) and the course
+    /// list, so a read costs one comparison; `manualLessonsComputations` counts the real work.
+    /// Writers must start from `storedManualLessons`, never from this value (`hiddenIDs` is
+    /// transient and must not reach disk).
     var manualLessons: ManualWebexLessons {
-        guard storedManualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) else { return storedManualLessons }
-        let keys = linkedCourseKeys()
-        return storedManualLessons.applyingVisibility { courseID in
-            let key = keys[courseID] ?? nil
-            let listing = key.flatMap { listings[$0] }
-            return .init(hasKey: key != nil, recordings: listing?.recordings, isLoading: listing?.isLoading == true,
-                         hasProblem: listing?.problem != nil, storedTotal: key.flatMap { watchSummaries[$0]?.total })
+        if let memo = manualLessonsMemo, memo.revision == manualInputsRevision {
+            let current = courses()
+            if memo.courses == current { return memo.value }
         }
+        manualLessonsComputations += 1
+        let value: ManualWebexLessons
+        if storedManualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) {
+            let keys = linkedCourseKeys()
+            value = storedManualLessons.applyingVisibility { courseID in
+                let key = keys[courseID] ?? nil
+                let listing = key.flatMap { listings[$0] }
+                return .init(hasKey: key != nil, recordings: listing?.recordings, isLoading: listing?.isLoading == true,
+                             hasProblem: listing?.problem != nil, storedTotal: key.flatMap { watchSummaries[$0]?.total })
+            }
+        } else {
+            value = storedManualLessons
+        }
+        manualLessonsMemo = (manualInputsRevision, courses(), value)
+        return value
     }
+    private var manualLessonsMemo: (revision: Int, courses: [RemoteCourseSummary], value: ManualWebexLessons)?
+    private(set) var manualLessonsComputations = 0
+    /// Bumped when the stored lessons, the listings or the stored summaries change: the inputs of
+    /// `manualLessons`. A summary change also sends `objectWillChange`, so views that read `manualLessons` redraw
+    /// (summaries are not otherwise published); only while linked lessons exist.
+    private(set) var manualInputsRevision = 0
 
     /// Each course's Recman key, kept while the course list is the same: working one out takes
     /// regular expressions, and `manualLessons` is read often.
@@ -1028,13 +1056,14 @@ struct RecordingsListing: Equatable {
     private func applyAddedLessonDetails(id: String, owner: Int, stream: RecordingStream) {
         guard manualLessonsWriter == owner, var lesson = manualLessons.lesson(id: id),
               lesson.learn(title: nil, duration: stream.duration, recordedAt: stream.recordedAt) else { return }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.replace(lesson)
         if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save what Webex said of an added lesson") }
     }
 
     /// Writes `updated` under `owner`'s key and publishes it; false (nothing published) when it
-    /// couldn't be encoded.
+    /// couldn't be encoded. `updated` comes from `storedManualLessons`; the stored copy never
+    /// carries `hiddenIDs` (transient, derived in `manualLessons`).
     private func saveManualLessons(_ updated: ManualWebexLessons, owner: Int) -> Bool {
         do {
             let data = try PropertyListEncoder().encode(updated)
@@ -1060,7 +1089,7 @@ struct RecordingsListing: Equatable {
     private func removeManualLesson(id: String) {
         loadStudy()
         guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(), manualLessons.contains(id: id) else { return }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.remove(id: id)
         if !saveManualLessons(updated, owner: owner) {
             studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
@@ -1120,7 +1149,7 @@ struct RecordingsListing: Equatable {
         guard new != nil || remove else { return }
         if let new { lesson.progress = new }
         if remove { lesson.isWatchlisted = false }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.replace(lesson)
         guard saveManualLessons(updated, owner: owner) else {
             if isTick { studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.") }
@@ -1136,7 +1165,7 @@ struct RecordingsListing: Equatable {
     private func learnManualDetails(of recording: RecmanRecording, from stream: RecordingStream) {
         guard ManualWebexLesson.isManual(recording), let owner = manualLessonsWriter,
               var lesson = manualLessons.lesson(id: recording.id), lesson.learn(title: stream.title, duration: stream.duration, recordedAt: stream.recordedAt) else { return }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.replace(lesson)
         if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save what a Play learned of a manual lesson") }
     }
@@ -1148,7 +1177,7 @@ struct RecordingsListing: Equatable {
         guard let seconds, ManualWebexLesson.isManual(recording), let owner = manualLessonsWriter,
               var lesson = manualLessons.lesson(id: recording.id), lesson.durationSeconds == nil,
               lesson.learn(title: nil, duration: seconds) else { return }
-        var updated = manualLessons
+        var updated = storedManualLessons
         updated.replace(lesson)
         if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save a manual lesson's length") }
     }
@@ -1161,7 +1190,7 @@ struct RecordingsListing: Equatable {
             guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(),
                   var lesson = manualLessons.lesson(id: recording.id), lesson.courseID != nil else { return }
             lesson.isWatchlisted.toggle()
-            var updated = manualLessons
+            var updated = storedManualLessons
             updated.replace(lesson)
             if !saveManualLessons(updated, owner: owner) {
                 studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
@@ -1191,7 +1220,7 @@ struct RecordingsListing: Equatable {
                   var lesson = manualLessons.lesson(id: recording.id), lesson.courseID != nil else { return false }
             guard lesson.isWatchlisted != on else { return true }
             lesson.isWatchlisted = on
-            var updated = manualLessons
+            var updated = storedManualLessons
             updated.replace(lesson)
             if !saveManualLessons(updated, owner: owner) {
                 studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
@@ -3439,7 +3468,7 @@ struct RecordingsListing: Equatable {
         // back if the archive's part doesn't commit.
         var previousMarks: [String: LinkedMark] = [:]
         if !linked.isEmpty {
-            var updated = manualLessons
+            var updated = storedManualLessons
             for row in linked {
                 guard var lesson = updated.lesson(id: row.id), let marked = RecordingWatchProgress.setManual(lesson.progress, done: done) else { continue }
                 previousMarks[lesson.id] = LinkedMark(before: lesson.progress, marked: marked)
@@ -3531,7 +3560,7 @@ struct RecordingsListing: Equatable {
         let isCurrent = manualLessonsWriter == owner
         var lessons: ManualWebexLessons
         if isCurrent {
-            lessons = manualLessons
+            lessons = storedManualLessons
         } else {
             guard let data = defaults.data(forKey: Self.manualLessonsKey(owner: owner)),
                   let stored = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { return }

@@ -2647,6 +2647,48 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
+    /// While the Recordings switch is off a batch is dropped without writing the account's key.
+    @Test func linkedBatchesAreDroppedWhileRecordingsIsOff() async {
+        defer { cleanUp() }
+        let controller = await readyController()
+        controller.turnOff()
+        let link = RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                                     url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)
+        controller.adoptLinkedLessons(WeBeepLinkedRecordings.lessons(courseID: 7, links: [link]), coursesRead: [7])
+        #expect(controller.storedManualLessons.lessons.isEmpty)
+        #expect(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)) == nil)
+    }
+
+    /// With 2,000 linked lessons, reading `manualLessons` many times (every row of a page does)
+    /// computes the visibility once; a changed input computes it again. Counts, not time.
+    /// Mutation: drop the memo, or forget a `didSet` that bumps `manualInputsRevision`.
+    @Test func manualLessonsAreComputedOncePerChangeOfTheirInputs() async {
+        defer { cleanUp() }
+        world.courses = [webeepCourse(7, name: "NUMERICAL LINEAR ALGEBRA", picture: nil)]
+        let controller = await readyController()
+        let found = (1...4).flatMap { courseID in
+            (0..<ManualWebexLessons.maxLinkedPerCourse).flatMap { n in
+                WeBeepLinkedRecordings.lessons(courseID: Int64(courseID), links: [RemoteContentLink(moduleID: Int64(n + 1), moduleName: "Lecture \(n + 1) - October 25, 2026", sectionName: "R",
+                    url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(String(format: "%032x", courseID * 10_000 + n))/playback")!)])
+            }
+        }
+        controller.adoptLinkedLessons(found, coursesRead: [])
+        #expect(controller.storedManualLessons.lessons.count == ManualWebexLessons.maxLinkedTotal)
+        _ = controller.manualLessons
+        let base = controller.manualLessonsComputations
+        for _ in 0..<500 { _ = controller.manualLessons }
+        #expect(controller.manualLessonsComputations == base, "unchanged inputs: no recomputation")
+        browser.listResults["058167"] = .success([recording("a")])
+        controller.refresh([course], selected: course, force: true)
+        await settle("Recman's list arrived") { controller.listing(for: course)?.recordings != nil }
+        _ = controller.manualLessons
+        let afterListing = controller.manualLessonsComputations
+        #expect(afterListing > base, "a changed listing recomputes")
+        for _ in 0..<500 { _ = controller.manualLessons }
+        #expect(controller.manualLessonsComputations == afterListing)
+        controller.turnOff()
+    }
+
     /// Lessons are written only for the signed-in account: with none (signed out or switched), the
     /// adoption is dropped. Mutation: skip the `studyOwner == ownerUserID()` check.
     @Test func linkedLessonsOfAnotherAccountAreDroppedWithoutAnAccount() async {

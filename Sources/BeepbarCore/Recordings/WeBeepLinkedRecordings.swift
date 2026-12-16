@@ -24,8 +24,8 @@ public enum WeBeepLinkedRecordings {
 
     /// The lessons of every course of one sync run: the pure, main-actor-free part of adopting
     /// them, so the sync hands the controller a finished list.
-    public static func lessons(byCourse links: [Int64: [RemoteContentLink]], now: Date = Date()) -> [ManualWebexLesson] {
-        links.keys.sorted().flatMap { lessons(courseID: $0, links: links[$0] ?? [], now: now) }
+    public static func lessons(byCourse links: [Int64: RemoteCourseLinks], now: Date = Date()) -> [ManualWebexLesson] {
+        links.keys.sorted().flatMap { lessons(courseID: $0, links: links[$0]?.links ?? [], now: now) }
     }
 
     /// The lessons `links` of course `courseID` stand for, in module order, one per canonical

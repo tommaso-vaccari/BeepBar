@@ -32,17 +32,18 @@ public actor SyncCoordinator {
     private let rejectedContentCandidates: RejectedContentCandidates
     /// Told once per run, after every contents request, the `url` modules each course returned
     /// (`RemoteCourseContents.links`), so recordings linked on the course page need no request of
-    /// their own. Only courses read in full are in it (an empty list means "no links"), so a
-    /// partial read never looks like a course that dropped its links. Nil for runs that don't care.
-    private let linkedContent: (@Sendable ([Int64: [RemoteContentLink]]) async -> Void)?
+    /// their own. Every course whose contents were read is in it; `isComplete` says whether its list
+    /// is whole, so a partial read never looks like a course that dropped its links. A failed or
+    /// cancelled run reports nothing. Nil for runs that don't care.
+    private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
 
     /// `platformName` is how the user knows the site ("WeBeep", "Moodle"); it only appears in the
     /// reason shown for a course whose contents could not be read.
-    public init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: [RemoteContentLink]]) async -> Void)? = nil) throws {
+    public init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil) throws {
         try self.init(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, fileStore: fileStore, rejectedContentCandidates: .shared, linkedContent: linkedContent)
     }
 
-    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, rejectedContentCandidates: RejectedContentCandidates, linkedContent: (@Sendable ([Int64: [RemoteContentLink]]) async -> Void)? = nil) throws {
+    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, rejectedContentCandidates: RejectedContentCandidates, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil) throws {
         self.linkedContent = linkedContent
         self.rejectedContentCandidates = rejectedContentCandidates
         self.rootID = rootID
@@ -328,7 +329,7 @@ public actor SyncCoordinator {
             var fetched: [(Int, [RemoteFileCandidate])] = []
             var listings: [Int64: CourseListing] = [:]
             var failedIndices: [(Int, WeBeepAPIError)] = []
-            var linkedByCourse: [Int64: [RemoteContentLink]] = [:]
+            var linkedByCourse: [Int64: RemoteCourseLinks] = [:]
             func enqueue(_ index: Int) {
                 let target = targets[index]
                 group.addTask { [apiClient] in
@@ -347,7 +348,7 @@ public actor SyncCoordinator {
             while let (index, result) = try await group.next() {
                 switch result {
                 case .success(let contents):
-                    if contents.isComplete { linkedByCourse[targets[index].courseID] = contents.links }
+                    linkedByCourse[targets[index].courseID] = RemoteCourseLinks(links: contents.links, isComplete: contents.linksAreComplete)
                     let files = contents.sections.flatMap(\.modules).flatMap(\.files)
                     try await database.recordFirstObservations(rootID: rootID, files: files)
                     fetched.append((index, files.filter(\.isSupported)))

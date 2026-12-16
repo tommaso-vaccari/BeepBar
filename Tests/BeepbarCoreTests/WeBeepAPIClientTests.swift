@@ -152,6 +152,32 @@ import Testing
         #expect(contents.sections[0].modules.flatMap(\.files).map(\.filename) == ["a.pdf"])
     }
 
+    /// `linksAreComplete` is what lets a deleted lesson be forgotten, so every way a url module's
+    /// link can go missing must clear it: an unreadable module or entry, an over-long or
+    /// unparsable target, the per-course cap. Mutation: drop any of the `linksAreComplete = false`.
+    @Test func linksAreCompleteOnlyWhenNoLinkCanBeMissing() async throws {
+        func contents(_ modules: String) async throws -> RemoteCourseContents {
+            let session = testSession { _ in response(status: 200, body: #"[{"id":1,"name":"R","modules":[\#(modules)]}]"#) }
+            return try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
+        }
+        let good = #"{"id":7,"name":"L","modname":"url","contents":[{"type":"url","fileurl":"https://example.test/a"}]}"#
+        let whole = try await contents(good)
+        #expect(whole.isComplete && whole.linksAreComplete && whole.links.count == 1)
+        let undecodableModule = try await contents(good + #",{"id":"bad"}"#)
+        #expect(!undecodableModule.linksAreComplete && undecodableModule.links.count == 1, "the link found is still reported")
+        let undecodableEntry = try await contents(#"{"id":8,"name":"L","modname":"url","contents":[{"type":"url","fileurl":7}]}"#)
+        #expect(!undecodableEntry.linksAreComplete)
+        let noContents = try await contents(#"{"id":8,"name":"L","modname":"url"}"#)
+        #expect(!noContents.linksAreComplete)
+        let tooLong = try await contents(#"{"id":8,"name":"L","modname":"url","contents":[{"type":"url","fileurl":"https://example.test/\#(String(repeating: "a", count: 2_100))"}]}"#)
+        #expect(!tooLong.linksAreComplete && tooLong.links.isEmpty)
+        let unparsable = try await contents(#"{"id":8,"name":"L","modname":"url","contents":[{"type":"url","fileurl":"not a url"}]}"#)
+        #expect(!unparsable.linksAreComplete)
+        let entries = (0...WeBeepAPIClient.maxLinksPerCourse).map { #"{"type":"url","fileurl":"https://example.test/\#($0)"}"# }.joined(separator: ",")
+        let overCap = try await contents(#"{"id":8,"name":"L","modname":"url","contents":[\#(entries)]}"#)
+        #expect(overCap.links.count == WeBeepAPIClient.maxLinksPerCourse && !overCap.linksAreComplete)
+    }
+
     @Test func keepsFileIdentityWhenMoodleReissuesItsPluginURL() async throws {
         func file(from url: String) async throws -> RemoteFileCandidate {
             let session = testSession { _ in

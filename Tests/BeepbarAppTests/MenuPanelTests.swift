@@ -610,6 +610,18 @@ struct MenuPanelTests {
         #expect(controller.menuPanelInputs().courses.first { $0.id == course.id }?.summary?.total == 1, "no Recman data: the linked lesson fills in")
     }
 
+    /// A run's linked-recordings batch is written only while its operation is the active one, on
+    /// Polimi's site, for the account the run started with. Mutation: drop any one condition.
+    @Test func linkedBatchesAreAdoptedOnlyForTheRunsOwnAccountAndSite() {
+        let adopt = WeBeepAuthenticationController.mayAdoptLinkedRecordings
+        #expect(adopt(true, .polimi, 42, 42))
+        #expect(!adopt(false, .polimi, 42, 42), "a superseded operation")
+        #expect(!adopt(true, .polimi, 42, 99), "owner A to B mid-run")
+        #expect(!adopt(true, .polimi, 42, nil), "signed out mid-run")
+        #expect(!adopt(true, .polimi, nil, nil), "no account at the start")
+        #expect(!adopt(true, .unipd, 42, 42), "not Polimi's site")
+    }
+
     /// The layout switch is saved and read back by the next launch. Mutation: skip the write.
     @Test func layoutIsSavedAcrossLaunches() throws {
         let defaults = try #require(UserDefaults(suiteName: "menu-panel-\(UUID().uuidString)"))

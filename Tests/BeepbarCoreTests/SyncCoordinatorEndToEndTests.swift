@@ -743,6 +743,47 @@ private let temporaryVolumeIgnoresCase: Bool = {
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: sharedPath.value).path))
     }
 
+    /// The linked-content callback: once per run with every course read (a course the site
+    /// refused is absent); never for a run that is cancelled or that throws. Mutation: call it per
+    /// course, or before the failed courses are known.
+    @Test func linkedContentIsReportedOncePerRunForTheCoursesRead() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let calls = OSAllocatedUnfairLock(initialState: [[Int64: RemoteCourseLinks]]())
+        func coordinator() throws -> SyncCoordinator {
+            try SyncCoordinator(rootID: fixture.rootID, rootURL: fixture.root, database: fixture.database, gate: fixture.gate, apiClient: fixture.client, downloader: fixture.downloader, fileStore: fixture.fileStore,
+                                linkedContent: { batch in calls.withLock { $0.append(batch) } })
+        }
+        let first = fixture.targets[0], second = fixture.targets[1]
+        fixture.upstream.failContents(course: second.courseID, status: 403)
+        _ = try await coordinator().synchronize(targets: [first, second], token: "test-token", mode: .manual, networkAccess: .unrestricted) { _ in }
+        let seen = calls.withLock { $0 }
+        #expect(seen.count == 1)
+        #expect(seen.first.map { Set($0.keys) } == [first.courseID], "the refused course is absent")
+        #expect(seen.first?[first.courseID]?.isComplete == true)
+
+        // Every course refused with a site-level error: the run throws and reports nothing.
+        calls.withLock { $0 = [] }
+        fixture.upstream.failContents(course: first.courseID, status: 503)
+        fixture.upstream.failContents(course: second.courseID, status: 502)
+        await #expect(throws: (any Error).self) {
+            try await coordinator().synchronize(targets: [first, second], token: "test-token", mode: .manual, networkAccess: .unrestricted) { _ in }
+        }
+        #expect(calls.withLock { $0 }.isEmpty)
+
+        // Cancelled before the contents are read: nothing is reported either.
+        fixture.upstream.failContents(course: first.courseID, status: 200)
+        fixture.upstream.failContents(course: second.courseID, status: 200)
+        let run = try coordinator()
+        let task = Task { () throws -> SyncProgress in
+            while !Task.isCancelled { await Task.yield() }
+            return try await run.synchronize(targets: [first, second], token: "test-token", mode: .manual, networkAccess: .unrestricted) { _ in }
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(calls.withLock { $0 }.isEmpty)
+    }
+
     @Test func cancellationLeavesNoBaselineOrStagingArtifacts() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }

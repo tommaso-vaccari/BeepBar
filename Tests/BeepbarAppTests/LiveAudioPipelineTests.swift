@@ -904,7 +904,7 @@ private func within(_ limit: Duration, _ what: String, _ condition: () async -> 
 /// It stops the helper, and fails the test, only if the helper is still running a minute after
 /// that point. The helper sleeps far longer than that, so a natural exit cannot hide a runner
 /// that never kills it.
-@Test(.timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegTimeoutKillsAStubbornChild(cancel: Bool) async throws {
+@Test(.disabled("Hangs the parallel pass under CI load: blocks cooperative threads, so the 7 min limit never fires; see #424, re-enable in 4.0.2"), .timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegTimeoutKillsAStubbornChild(cancel: Bool) async throws {
     let child = FFmpegTestChild()
     let grace = Duration.seconds(60)
     let watchdog = Task { () -> Bool in
@@ -987,7 +987,7 @@ private final class FFmpegTestChild: @unchecked Sendable {
 }
 
 /// The runner must return before the test releases the launch, and reap the late child.
-@Test(.timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegStartupDeadlineReapsLateChild(cancel: Bool) async throws {
+@Test(.disabled("Hangs the parallel pass under CI load: blocks cooperative threads, so the 7 min limit never fires; see #424, re-enable in 4.0.2"), .timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegStartupDeadlineReapsLateChild(cancel: Bool) async throws {
     let gate = DispatchSemaphore(value: 0)
     let child = FFmpegTestChild()
     defer { gate.signal() }

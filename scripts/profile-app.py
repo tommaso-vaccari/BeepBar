@@ -38,6 +38,7 @@ IDENTITY = "beepbar-isolated-ui-fixture-v1"
 SCENARIOS = {
     "session": {"BEEPBAR_UI_PROFILE_NAV_CYCLES": "10", "BEEPBAR_UI_PROFILE_IDLE_SECONDS": "10"},
     "navigate": {"BEEPBAR_UI_PROFILE_NAV_CYCLES": "40", "BEEPBAR_UI_PROFILE_IDLE_SECONDS": "2"},
+    "interact": {"BEEPBAR_UI_PROFILE_NAV_CYCLES": "0", "BEEPBAR_UI_PROFILE_IDLE_SECONDS": "2", "BEEPBAR_UI_PROFILE_INTERACTIONS": "1"},
     "idle": {"BEEPBAR_UI_PROFILE_NAV_CYCLES": "0", "BEEPBAR_UI_PROFILE_IDLE_SECONDS": "60"},
 }
 INSTRUMENTS = ["--instrument", "os_signpost", "--instrument", "Hangs", "--instrument", "Hitches", "--instrument", "Network Connections"]

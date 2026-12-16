@@ -48,4 +48,10 @@ struct BrowserWarmPolicyTests {
         #expect(BrowserWarmPolicy.remaining(idleWindow: 720, elapsed: 900) == 0)
         #expect(BrowserWarmPolicy.remaining(idleWindow: 720, elapsed: -5) == 0)
     }
+
+    @Test func aStoppedWarmUpStaysStoppedWhateverTheTime() {
+        var stopped = context(sinceFailure: 100_000)
+        stopped.stoppedUntilSignIn = true
+        #expect(BrowserWarmPolicy.decision(signal: .appActivated, context: stopped) == .skip(.needsUser))
+    }
 }

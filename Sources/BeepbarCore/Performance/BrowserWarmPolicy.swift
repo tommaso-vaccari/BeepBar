@@ -19,6 +19,7 @@ public enum BrowserWarmSkip: String, Sendable, Equatable {
     case notReady = "not-ready"
     case wakeWhileUnused = "wake-while-unused"
     case coolingDown = "cooling-down"
+    case needsUser = "needs-user"
     case lowPowerMode = "low-power-mode"
     case offline
     case expensiveNetwork = "expensive-network"
@@ -52,9 +53,13 @@ public enum BrowserWarmPolicy {
         /// `nil`: macOS gave no answer; not a reason to skip.
         public var network: NetworkPathConditions?
         public var secondsSinceFailure: TimeInterval?
+        /// A warm-up found the Polimi session needing the user: no more until a sign-in, a new
+        /// session or an account reset (each walk of the single sign-on is a request to Polimi).
+        public var stoppedUntilSignIn: Bool
 
         public init(isEnabled: Bool, isReady: Bool, appIsActive: Bool, pageIsVisible: Bool, lowPowerMode: Bool,
-                    network: NetworkPathConditions?, secondsSinceFailure: TimeInterval?) {
+                    network: NetworkPathConditions?, secondsSinceFailure: TimeInterval?, stoppedUntilSignIn: Bool = false) {
+            self.stoppedUntilSignIn = stoppedUntilSignIn
             self.isEnabled = isEnabled
             self.isReady = isReady
             self.appIsActive = appIsActive
@@ -71,6 +76,7 @@ public enum BrowserWarmPolicy {
         guard context.isReady else { return .skip(.notReady) }
         // A wake alone says nothing about use: the Mac woke in a bag. It counts while the app is
         // in front or a page is showing.
+        if context.stoppedUntilSignIn { return .skip(.needsUser) }
         if signal == .wake, !context.appIsActive, !context.pageIsVisible { return .skip(.wakeWhileUnused) }
         if let since = context.secondsSinceFailure, since >= 0, since < failureCooldown { return .skip(.coolingDown) }
         if context.lowPowerMode { return .skip(.lowPowerMode) }

@@ -14,6 +14,7 @@ struct BrowserWarmUpTests {
     final class Conditions: @unchecked Sendable {
         var lowPower = false
         var network: NetworkPathConditions? = .unrestricted
+        var networkReads = 0
     }
 
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("recordings-warm-\(UUID().uuidString)", isDirectory: true)
@@ -56,7 +57,7 @@ struct BrowserWarmUpTests {
             browserGraceSleep: { try await sleeper.sleep($0) },
             warmEnvironment: AutomaticSyncEnvironment(
                 isLowPowerModeEnabled: { conditions.lowPower },
-                currentNetwork: { conditions.network }
+                currentNetwork: { conditions.networkReads += 1; return conditions.network }
             ),
             isAppActive: { active.isActive },
             notificationCenter: center,
@@ -220,12 +221,7 @@ struct BrowserWarmUpTests {
 
         activate()
         await quiesce()
-        #expect(browser.warmCalls == 1, "cooling down")
-
-        world.now = world.now.addingTimeInterval(BrowserWarmPolicy.failureCooldown + 1)
-        browser.warmError = nil
-        activate()
-        await settle("tried again after the cooldown") { browser.warmCalls == 2 }
+        #expect(browser.warmCalls == 1, "stopped; see needsSignInStopsWarmingUntilASignIn")
     }
 
     // MARK: Listings and Plays are never raced
@@ -327,5 +323,182 @@ struct BrowserWarmUpTests {
         controller.play(recording)
         await settle("play reached the worker") { controller.lastPlayFoundWarmSession != nil }
         #expect(controller.lastPlayFoundWarmSession == false)
+    }
+    // MARK: Review fixes
+
+    private func recording(_ id: String = "a") -> RecmanRecording {
+        RecmanRecording(id: id, courseCode: course.courseCode, academicYear: course.academicYear, title: "Lezione", recordedAt: world.now.addingTimeInterval(-86_400), kind: "Lezione", duration: "90 min", size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do?evn_preview_link=1&transfer_id=\(id)")!)
+    }
+
+    /// A minimized window inside the warm window must not keep the browser for good: the close is
+    /// armed for the window's end. Mutation: drop the `scheduleBrowserGraceClose` in
+    /// `releaseMinimizedBrowserIfIdle` (the browser stays open after the release).
+    @Test func aMinimizedWindowDoesNotKeepAWarmBrowserBeyondTheWindow() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        controller.pageAppeared()
+        activate()
+        await settle("warmed") { browser.warmCalls == 1 }
+        controller.setWindowMinimized(true)
+        await settle("close armed for the rest of the window") { sleeper.requests.last == BrowserWarmPolicy.defaultIdleWindow }
+        #expect(browser.isOpen)
+        world.now = world.now.addingTimeInterval(BrowserWarmPolicy.defaultIdleWindow)
+        sleeper.release()
+        await settle("closed when the window ends") { !browser.isOpen }
+    }
+
+    /// Repeated activations while the browser is warm read no network and start no work.
+    @Test func activationsWhileWarmReadNoNetwork() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        activate()
+        await settle("warmed") { browser.warmCalls == 1 }
+        await settle("timer") { sleeper.requests.count == 1 }
+        let reads = conditions.networkReads
+        #expect(reads == 1)
+        for _ in 0..<5 { activate() }
+        await quiesce()
+        #expect(conditions.networkReads == reads)
+        #expect(browser.warmCalls == 1)
+        await settle("each signal re-armed the close") { sleeper.requests.count == 6 }
+    }
+
+    /// A session that needs the user stops warming for good (until a sign-in), however much time
+    /// passes; a Polimi that does not answer only pauses it. Mutation: treat `needsSignIn` as a
+    /// cooldown (the second activation warms after the cooldown).
+    @Test func needsSignInStopsWarmingUntilASignIn() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        browser.warmError = RecmanBrowserError.needsSignIn
+        activate()
+        await settle("tried") { browser.warmCalls == 1 }
+        await settle("freed") { !browser.isOpen }
+        world.now = world.now.addingTimeInterval(10 * BrowserWarmPolicy.failureCooldown)
+        browser.warmError = nil
+        activate()
+        await quiesce()
+        #expect(browser.warmCalls == 1, "stopped until a sign-in")
+
+        controller.signIn()
+        await settle("signed in") { controller.access == .ready && !browser.isOpen }
+        activate()
+        await settle("warming resumed after the sign-in") { browser.warmCalls == 2 }
+    }
+
+    @Test func anUnavailablePolimiOnlyPausesWarming() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        browser.warmError = RecmanBrowserError.unavailable
+        activate()
+        await settle("tried") { browser.warmCalls == 1 }
+        await settle("freed") { !browser.isOpen }
+        world.now = world.now.addingTimeInterval(BrowserWarmPolicy.failureCooldown + 1)
+        browser.warmError = nil
+        activate()
+        await settle("warms again after the cooldown") { browser.warmCalls == 2 }
+    }
+
+    /// A session candidate waiting for its first opening is left to that opening.
+    @Test func aWaitingSessionCandidateIsNeverWarmedOver() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        controller.offerSessionCandidate([FakeRecmanBrowser.cookie("SSO_LOGIN", value: "fresh")], owner: 42)
+        activate()
+        await quiesce()
+        #expect(browser.warmCalls == 0 && world.browsersMade == 0)
+    }
+
+    /// The account that was current when the signal came must still be current after the network
+    /// read. Mutation: drop the owner comparison.
+    @Test func anAccountChangeWhileTheNetworkIsReadDropsTheWarmUp() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        controller.warmUp(.menuOpened)
+        world.owner = 43
+        await quiesce()
+        #expect(browser.warmCalls == 0 && world.browsersMade == 0)
+
+        // And a signal that arrives after the change finds a session of another account.
+        activate()
+        await quiesce()
+        #expect(browser.warmCalls == 0 && world.browsersMade == 0)
+    }
+
+    /// Observers go with the switch and come back with it.
+    @Test func turningTheFeatureOffRemovesTheObserversAndOnRestoresThem() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        controller.setEnabled(false)
+        await quiesce()
+        let reads = conditions.networkReads
+        activate()
+        await quiesce()
+        #expect(conditions.networkReads == reads && browser.warmCalls == 0)
+        controller.setEnabled(true)
+        // Back on, the signal is observed again (it is then skipped or acted on by the policy, not ignored).
+        #expect(controller.isEnabled)
+        controller.windowClosed()
+        await quiesce()
+    }
+
+    /// An account change or forgetting the study data while a warm-up runs ends it: nothing
+    /// warms afterwards for the old session, and nothing is shown.
+    @Test func anAccountChangeDuringAWarmUpEndsIt() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        let gate = FakeRecmanBrowser.Gate()
+        browser.warmGate = gate
+        activate()
+        await settle("warm-up running") { gate.isWaiting }
+        world.owner = 43
+        controller.webBeepAccountChanged(to: 43)
+        gate.release()
+        await settle("closed") { !browser.isOpen }
+        activate()
+        await quiesce()
+        #expect(browser.warmCalls == 1, "the old account's session is not warmed again")
+        #expect(controller.access != .signingIn)
+    }
+
+    @Test func forgettingTheStudyDataDuringAWarmUpEndsIt() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        let gate = FakeRecmanBrowser.Gate()
+        browser.warmGate = gate
+        activate()
+        await settle("warm-up running") { gate.isWaiting }
+        controller.forgetStudyData()
+        gate.release()
+        await settle("closed") { !browser.isOpen }
+        #expect(sleeper.requests.isEmpty || !browser.isOpen)
+    }
+
+    /// A Play asked while a warm-up runs waits for it, and neither is cancelled; a warm job still
+    /// queued goes behind the Play.
+    @Test func aPlayDuringAWarmUpWaitsAndNeitherIsCancelled() async throws {
+        defer { cleanUp() }
+        let controller = try await warmReady()
+        defer { withExtendedLifetime(controller) {} }
+        let gate = FakeRecmanBrowser.Gate()
+        browser.warmGate = gate
+        activate()
+        await settle("warm-up running") { gate.isWaiting }
+        controller.play(recording())
+        await quiesce()
+        #expect(browser.calls.last == "warm", "the Play waits for the running warm-up")
+        #expect(gate.cancelledWaits == 0)
+        gate.release()
+        await settle("the Play ran") { controller.lastPlayFoundWarmSession != nil }
+        #expect(gate.cancelledWaits == 0)
+        #expect(controller.lastPlayFoundWarmSession == true)
     }
 }

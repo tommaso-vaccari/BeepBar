@@ -74,7 +74,7 @@ struct CourseLessonsSnapshot {
 
     /// The course as the sidebar lists it (its archive key and name), or nil.
     static func entry(_ authentication: WeBeepAuthenticationController, courseID: Int64) -> RecmanCourseSidebar.Entry? {
-        RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders))
+        RecmanSidebarMemo.shared.sidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders))
             .searchable.first { $0.course.id == courseID }
     }
 

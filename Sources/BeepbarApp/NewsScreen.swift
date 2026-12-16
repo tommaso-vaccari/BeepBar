@@ -265,7 +265,7 @@ private struct NewsContent: View {
         // Subscribe only to sources that change the already-loaded lesson list or newness.
         // Recordings playback/opening publications must not invalidate either projection.
         .onReceive(recordings.$listings) { _ in lessonRevision += 1 }
-        .onReceive(recordings.$manualLessons) { _ in lessonRevision += 1 }
+        .onReceive(recordings.$storedManualLessons) { _ in lessonRevision += 1 }
         .onReceive(recordings.$isEnabled) { _ in lessonRevision += 1 }
         .onChange(of: key, initial: true) { _, _ in
             let ids = projection.ids

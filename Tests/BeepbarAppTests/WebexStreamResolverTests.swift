@@ -120,6 +120,141 @@ struct WebexStreamResolverTests {
         catch { return "\(error)" }
     }
 
+    // MARK: Remembered playback page
+
+    private func rememberingResolver(_ memory: WebexPlaybackPageMemory) -> WebexStreamResolver {
+        WebexStreamResolver(transport: WebexStubProtocol.makeTransport(), pageMemory: memory)
+    }
+
+    /// The second Play of a player link skips the loader: one request instead of two.
+    @Test func aRepeatLookupSkipsTheLoader() async throws {
+        liveWebex()
+        let memory = WebexPlaybackPageMemory()
+        let browser = FakeBrowser(cookies: [Self.cookie("ticket", value: "fresh", domain: ".webex.com")])
+        _ = try await rememberingResolver(memory).stream(player: Self.player, email: email, driver: browser.driver)
+        _ = try await rememberingResolver(memory).stream(player: Self.player, email: email, driver: browser.driver)
+        #expect(requestedURLs == [Self.player.absoluteString, Self.api, Self.api])
+    }
+
+    /// A remembered page the API no longer answers for is forgotten and the loader asked once more.
+    @Test func aRefusedRememberedPageFallsBackToTheLoaderOnce() async throws {
+        let signedIn = signedInBody()
+        let staleAPI = "https://politecnicomilano.webex.com/webappng/api/v1/recordings/stale/stream?siteurl=politecnicomilano"
+        let memory = WebexPlaybackPageMemory()
+        let stalePage = try #require(WebexPlayerLink.playbackPage(fromRedirectLocation: "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/ffffffffffffffffffffffffffffffff", relativeTo: Self.player))
+        memory.store(stalePage, for: Self.player)
+        _ = staleAPI
+        WebexStubProtocol.reset { request in
+            let url = request.url!.absoluteString
+            if url.hasPrefix(Self.player.absoluteString) { return .redirect(status: 302, location: Self.page) }
+            if url == Self.api { return .answer(status: 200, headers: ["Content-Type": "application/json"], body: signedIn) }
+            return .answer(status: 404)
+        }
+        let browser = FakeBrowser(cookies: [Self.cookie("ticket", value: "fresh", domain: ".webex.com")])
+        let stream = try await rememberingResolver(memory).stream(player: Self.player, email: email, driver: browser.driver)
+        #expect(stream.url.absoluteString == Self.hls)
+        #expect(requestedURLs.count == 3)
+        #expect(requestedURLs[1] == Self.player.absoluteString)
+        #expect(memory.page(for: Self.player) != nil)
+    }
+
+    /// A refusal from the fresh page stands: no second loader trip, no loop.
+    @Test func aFreshPageThatIsRefusedIsNotRetried() async throws {
+        liveWebex(api: .answer(status: 404))
+        let memory = WebexPlaybackPageMemory()
+        let browser = FakeBrowser(cookies: [Self.cookie("ticket", value: "fresh", domain: ".webex.com")])
+        let result = await outcome { try await rememberingResolver(memory).stream(player: Self.player, email: email, driver: browser.driver) }
+        #expect(result.contains("playbackUnavailable"))
+        #expect(requestedURLs == [Self.player.absoluteString, Self.api])
+    }
+
+    @Test func pageMemoryExpiresAndIsBounded() {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let memory = WebexPlaybackPageMemory(timeToLive: 60, now: { clock })
+        let page = WebexPlayerLink.playbackPage(fromRedirectLocation: Self.page, relativeTo: Self.player)!
+        memory.store(page, for: Self.player)
+        #expect(memory.page(for: Self.player) == page)
+        clock = clock.addingTimeInterval(61)
+        #expect(memory.page(for: Self.player) == nil)
+        clock = Date(timeIntervalSince1970: 1_000)
+        memory.store(page, for: Self.player)
+        clock = Date(timeIntervalSince1970: 500)
+        #expect(memory.page(for: Self.player) == nil)
+        for index in 0..<(WebexPlaybackPageMemory.capacity + 5) {
+            memory.store(page, for: URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=\(index)")!)
+        }
+        #expect(memory.count <= WebexPlaybackPageMemory.capacity)
+    }
+
+    /// The transport shares one session until `finish()`, and works again after it.
+    @Test func theTransportStartsOverAfterFinish() async throws {
+        liveWebex()
+        let transport = WebexStubProtocol.makeTransport()
+        let request = URLRequest(url: Self.player)
+        let first = try await transport.send(request, limit: 1024)
+        transport.finish()
+        transport.start()
+        let second = try await transport.send(request, limit: 1024)
+        #expect(first.status == 302 && second.status == 302)
+    }
+
+    /// A request that reaches the transport after the browser closed is cancelled instead of
+    /// building a session that then lives on; `start()` (the next `open`) allows requests again.
+    @Test func aLateRequestAfterFinishIsCancelledUntilTheNextStart() async throws {
+        liveWebex()
+        let transport = WebexStubProtocol.makeTransport()
+        let request = URLRequest(url: Self.player)
+        transport.finish()
+        await #expect(throws: CancellationError.self) { try await transport.send(request, limit: 1024) }
+        #expect(WebexStubProtocol.requests.isEmpty)
+        transport.start()
+        let answer = try await transport.send(request, limit: 1024)
+        #expect(answer.status == 302)
+    }
+
+    /// A remembered page that the API refuses after a sign-in (signed out, sign-in, then
+    /// unavailable) is forgotten at once.
+    @Test func aRememberedPageRefusedAfterSignInIsDiscarded() async throws {
+        let signedOut = Self.signedOutBody
+        let memory = WebexPlaybackPageMemory()
+        let page = try #require(WebexPlayerLink.playbackPage(fromRedirectLocation: Self.page, relativeTo: Self.player))
+        memory.store(page, for: Self.player)
+        let answers = OSAllocatedUnfairLock(initialState: 0)
+        WebexStubProtocol.reset { request in
+            guard request.url!.absoluteString == Self.api else { return .answer(status: 404) }
+            let n = answers.withLock { value -> Int in value += 1; return value }
+            return n == 1 ? .answer(status: 403, headers: ["Content-Type": "application/json"], body: signedOut) : .answer(status: 404)
+        }
+        let browser = FakeBrowser(cookies: [Self.cookie("ticket", value: "stale", domain: ".webex.com")])
+        browser.cookiesAfterSignIn = [Self.cookie("ticket", value: "fresh", domain: ".webex.com")]
+        let result = await outcome { try await rememberingResolver(memory).stream(player: Self.player, email: email, driver: browser.driver) }
+        #expect(result.contains("playbackUnavailable"))
+        #expect(memory.page(for: Self.player) == nil)
+    }
+
+    /// Closing the Recman browser (a page left, a different account) empties the remembered
+    /// playback pages and finishes the Webex transport: neither outlives the browser.
+    @Test func closingTheBrowserForgetsPagesAndFinishesTheTransport() async throws {
+        final class SpyTransport: WebexHTTPTransport, @unchecked Sendable {
+            let finished = OSAllocatedUnfairLock(initialState: 0)
+            let started = OSAllocatedUnfairLock(initialState: 0)
+            func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse { throw CancellationError() }
+            func finish() { finished.withLock { $0 += 1 } }
+            func start() { started.withLock { $0 += 1 } }
+        }
+        let spy = SpyTransport()
+        let session = RecmanWebSession()
+        session.webexTransport = spy
+        await session.open(cookies: [])
+        #expect(spy.started.withLock { $0 } == 1)
+        let page = try #require(WebexPlayerLink.playbackPage(fromRedirectLocation: Self.page, relativeTo: Self.player))
+        session.webexPages.store(page, for: Self.player)
+        let finishedBeforeClose = spy.finished.withLock { $0 }
+        session.close()
+        #expect(session.webexPages.count == 0)
+        #expect(spy.finished.withLock { $0 } == finishedBeforeClose + 1)
+    }
+
     // MARK: Happy paths
 
     /// Two requests: the cookie-less hop with `Accept: */*`, then the API with only the Webex
@@ -186,6 +321,68 @@ struct WebexStreamResolverTests {
         #expect(stream.player?.absoluteString == Self.page)
         #expect(previews == 1)
         #expect(requestedURLs == [Self.player.absoluteString, Self.api])
+    }
+
+    /// Every way Webex can say "that link is stale" (a loader that answers 404, an HTML page or
+    /// a redirect somewhere else; an API that answers 404, 5xx, a redirect, garbage, "no stream"
+    /// or "can't play") sends a remembered link to the archive once, and the replacement plays:
+    /// a stale link never ends in the browser while the archive can find a new one.
+    enum StaleShape: CaseIterable {
+        case loader404, loaderHTML, loaderRedirectsToSignIn
+        case api404, api500, apiRedirect, apiMalformed, apiNoStream, apiPreventsPlayback
+    }
+
+    @Test(arguments: StaleShape.allCases)
+    func everyStaleShapeFallsBackToTheArchive(shape: StaleShape) async throws {
+        let signedIn = signedInBody()
+        let firstAPIAnswer = OSAllocatedUnfairLock(initialState: true)
+        let noStream = try JSONSerialization.data(withJSONObject: ["requireLogin": 1, "canPlayback": true, "preventPlayback": false, "needPassword": false])
+        let prevented = try JSONSerialization.data(withJSONObject: ["requireLogin": 1, "canPlayback": false, "preventPlayback": true])
+        WebexStubProtocol.reset { request in
+            let url = request.url!.absoluteString
+            if url.hasPrefix(Self.player.absoluteString) {
+                switch shape {
+                case .loader404: return .answer(status: 404)
+                case .loaderHTML: return .answer(status: 200, body: Data("<html>sign in</html>".utf8))
+                case .loaderRedirectsToSignIn: return .redirect(status: 302, location: "https://idbroker.webex.com/idb/login")
+                default: return .redirect(status: 302, location: Self.page)
+                }
+            }
+            if url == Self.api {
+                let first = firstAPIAnswer.withLock { value -> Bool in defer { value = false }; return value }
+                guard first else { return .answer(status: 200, headers: ["Content-Type": "application/json"], body: signedIn) }
+                switch shape {
+                case .api404: return .answer(status: 404)
+                case .api500: return .answer(status: 500)
+                case .apiRedirect: return .redirect(status: 302, location: "https://idbroker.webex.com/idb/login")
+                case .apiMalformed: return .answer(status: 200, body: Data("not json".utf8))
+                case .apiNoStream: return .answer(status: 200, headers: ["Content-Type": "application/json"], body: noStream)
+                case .apiPreventsPlayback: return .answer(status: 200, headers: ["Content-Type": "application/json"], body: prevented)
+                default: return .answer(status: 200, headers: ["Content-Type": "application/json"], body: signedIn)
+                }
+            }
+            return .answer(status: 200)
+        }
+        let session = RecmanWebSession()
+        session.webexTransport = WebexStubProtocol.makeTransport()
+        await session.open(cookies: [Self.cookie("ticket", value: "fresh", domain: ".webex.com")])
+        defer { session.close() }
+        let archive = URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do")!
+        session.startArchiveEntry = { webView, _ in
+            webView.loadHTMLString("<select name='aa'></select><input name='contesto'><button name='EVN_SEARCH'></button>", baseURL: archive)
+        }
+        var previews = 0
+        // The replacement is the playback page itself, which the (now answering) API accepts.
+        session.startPlaybackPreview = { webView, _ in
+            previews += 1
+            webView.loadHTMLString("<a href='\(Self.page)'>Play</a>", baseURL: archive)
+        }
+        let preview = URL(string: archive.absoluteString + "?evn_preview_link=&transfer_id=fixture")!
+        let recording = RecmanRecording(id: "fixture", courseCode: "123456", academicYear: 2026, title: "", recordedAt: Date(), kind: "", duration: "", size: nil, previewURL: preview)
+        let stream = try await session.recoverStream(for: recording, player: Self.player, email: email)
+        #expect(stream.url.absoluteString == Self.hls)
+        #expect(stream.player?.absoluteString == Self.page)
+        #expect(previews == 1, "\(shape): the archive was not asked exactly once")
     }
 
     /// If the archive cannot replace a rejected player, retain it for browser fallback.

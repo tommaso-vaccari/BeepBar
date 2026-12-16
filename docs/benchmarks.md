@@ -32,6 +32,16 @@ Use the actual PR base SHA if it differs from `origin/dev`. The driver freezes e
 
 Incompatible native harnesses fail the comparison. If the scenario can be reproduced with a common harness, choose a committed `--harness-ref` and inspect the recorded patches, effective identities and scenario coverage. Older harnesses may leave counters unmeasured. Use `--saved-folder-overrides` only for the historical fixture that needs matched folder overrides. Report any adjustment with the result.
 
+## Play to first frame
+
+```sh
+scripts/playback-synthetic.sh --runs 9 --delays 0,80,200     # Webex lookup and AVPlayer start against a loopback stand-in
+```
+
+Needs ffmpeg for the clip and no account. It uses the app's own Webex resolver and transport, and AVPlayer with the clip served over loopback, adding `--delays` milliseconds to every answer to model a round trip. It reports the median and p95 of the Webex lookup (player link plus stream API, and the stream API alone) and of AVPlayer from item creation to a moving picture at a resume point (`fromStart`, `current` seek once ready, `preSeek` seek with the item). The Recman archive phase needs the real Polimi site and is only visible in the `play: timing` log line. The "stream API alone" row is what a Play costs when `WebexPlaybackPageMemory` already knows the playback page; the first row is a first lookup. Loopback has no TLS, so the saving of the shared Webex connection is not visible there. Record the power source: on battery the numbers are not comparable.
+
+The warm browser (`BrowserWarmPolicy`) saves WebKit's start, the Polimi single sign-on and the archive entry, which only the real Polimi site has, so the loopback fixture cannot time it. Read it live from two Plays in the same build, one after a signal (BeepBar brought to the front, `play: session warm`) and one after the browser closed (`play: session cold`): the difference between their `play: timing` browser-open to player-link phases is the saving. Use a throwaway account, never the installed app's.
+
 ## Isolated UI and launch measurements
 
 See [UI fixture](ui-benchmarks.md) for running window, list, Activity, recordings and idle scenarios. Use Instruments to evaluate main-thread cost and scrolling separately from first-content timing.

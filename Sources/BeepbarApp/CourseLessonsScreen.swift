@@ -509,7 +509,7 @@ struct CourseToolbarActions: View {
             ComponentMenuButton.icon(systemImage: "ellipsis", label: tr("Altre azioni", "More actions"), items: {
                 var items = [ComponentMenu.Item(id: "refresh", title: tr("Aggiorna le registrazioni", "Refresh the recordings"),
                                                 disabled: key == nil || loading || recordings.access != .ready, action: {
-                    recordings.refresh(RecmanCourseSidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs,
+                    recordings.refresh(RecmanSidebarMemo.shared.sidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs,
                                                                   folders: authentication.courseFolders)).keys,
                                        selected: key, force: true, showing: true)
                 })]

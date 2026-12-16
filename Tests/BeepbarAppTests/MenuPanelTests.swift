@@ -589,6 +589,39 @@ struct MenuPanelTests {
         #expect(updated.progress == nil)
     }
 
+    /// At launch only the stored summaries exist (no Recman list yet): a course with stored
+    /// recordings must not count its linked lessons, or the card would flash a wrong total.
+    /// Mutation: build the panel from the stored lessons without `applyingVisibility`.
+    @Test func panelCountsNoHiddenLinkedLessonsAtLaunch() throws {
+        let controller = try makeController()
+        let course = MenuPanelPreview.courses[0]
+        controller.setCoursesForTesting([course])
+        controller.setEnabledCourseIDsForTesting([course.id])
+        controller.setMenuPanelRecordingsForTesting(enabled: true)
+        let key = try #require(RecmanCourseKey(course: course))
+        let found = WeBeepLinkedRecordings.lessons(courseID: course.id, links: [RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "R",
+            url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)])
+        var lessons = ManualWebexLessons()
+        _ = lessons.adopt(found)
+        controller.setPanelManualLessonsForTesting(lessons)
+        controller.setWatchSummariesForTesting([key: CourseWatchSummary(done: 1, total: 2, remainingMinutes: 10, unknownDurationCount: 0)])
+        #expect(controller.menuPanelInputs().courses.first { $0.id == course.id }?.summary?.total == 2, "Recman's stored total only")
+        controller.setWatchSummariesForTesting([:])
+        #expect(controller.menuPanelInputs().courses.first { $0.id == course.id }?.summary?.total == 1, "no Recman data: the linked lesson fills in")
+    }
+
+    /// A run's linked-recordings batch is written only while its operation is the active one, on
+    /// Polimi's site, for the account the run started with. Mutation: drop any one condition.
+    @Test func linkedBatchesAreAdoptedOnlyForTheRunsOwnAccountAndSite() {
+        let adopt = WeBeepAuthenticationController.mayAdoptLinkedRecordings
+        #expect(adopt(true, .polimi, 42, 42))
+        #expect(!adopt(false, .polimi, 42, 42), "a superseded operation")
+        #expect(!adopt(true, .polimi, 42, 99), "owner A to B mid-run")
+        #expect(!adopt(true, .polimi, 42, nil), "signed out mid-run")
+        #expect(!adopt(true, .polimi, nil, nil), "no account at the start")
+        #expect(!adopt(true, .unipd, 42, 42), "not Polimi's site")
+    }
+
     /// The layout switch is saved and read back by the next launch. Mutation: skip the write.
     @Test func layoutIsSavedAcrossLaunches() throws {
         let defaults = try #require(UserDefaults(suiteName: "menu-panel-\(UUID().uuidString)"))

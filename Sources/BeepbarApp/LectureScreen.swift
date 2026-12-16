@@ -107,11 +107,14 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
         VStack(spacing: LectureMetrics.gap) {
             LecturePlaybackStatus(recordings: recordings, presentation: presentation, recording: model.recording, open: open)
             WatchProgressReader(recordings: recordings) { values in
+                // Read once per body, not once per row the page asks.
+                let manual = recordings.manualLessons
+                let study = recordings.study
                 LecturePage(model: model, presentation: presentation, values: values,
                             isOpening: recordings.isOpeningLecture(model.recording),
                             hasOpeningProblem: recordings.lectureFailure(for: model.recording)?.action == .play || recordings.access != .ready,
-                            canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: recordings.manualLessons, canEditManual: recordings.canAddManualLesson),
-                            isWatchlisted: { LectureWatchlistPolicy.contains($0, study: recordings.study, manual: recordings.manualLessons) },
+                            canEditStudy: recordings.canEditStudy && LectureWatchlistPolicy.canToggle(model.recording, manual: manual, canEditManual: recordings.canAddManualLesson),
+                            isWatchlisted: { LectureWatchlistPolicy.contains($0, study: study, manual: manual) },
                             setDone: { recordings.setDone($0, $1) },
                             toggleWatchlist: { recordings.toggleWatchlist($0, courseName: model.courseName) },
                             open: open, video: video, materials: materials, isNew: { recordings.isNew($0) }, showsMaterials: showsMaterials, problem: recordings.studyProblem)

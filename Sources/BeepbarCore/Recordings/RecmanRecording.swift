@@ -12,7 +12,10 @@ public struct RecmanCourseKey: Sendable, Equatable, Hashable {
     public let academicYear: Int
 
     public init?(courseCode: String, academicYear: Int) {
-        guard courseCode.range(of: #"^[0-9]{6}$"#, options: .regularExpression) != nil, (2000...2099).contains(academicYear) else { return nil }
+        // Six ASCII digits, checked without a regular expression: the key is built for every course on
+        // every page derivation, and compiling the pattern each time was a measurable share of it.
+        let utf8 = courseCode.utf8
+        guard utf8.count == 6, utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }), (2000...2099).contains(academicYear) else { return nil }
         self.courseCode = courseCode
         self.academicYear = academicYear
     }

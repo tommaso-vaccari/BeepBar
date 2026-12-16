@@ -76,9 +76,12 @@ enum WeBeepAuthenticationController {
         "extension NSWindow {\n", "/// Replaces `.navigationTitle` for the main shell window")
     abbreviation = section((root / "Sources/BeepbarApp/ShellNavigation.swift").read_text(),
         "enum CourseAbbreviation {\n", "extension RecordingsPresentation {\n    /// Which Recordings destination is open")
+    # The warm-up reads Low Power Mode and the network through the same injected environment as sync.
+    environment = section(account, "struct AutomaticSyncEnvironment: Sendable {\n", "enum AppSyncState: Equatable {")
     audioChoice = section((root / "Sources/BeepbarApp/SettingsTabs.swift").read_text(),
         "    /// The audio popup's choices in the player's own order.\n", "    /// The line under «Audio migliorato».")
     with (app / "FixtureSupport.swift").open("a") as support:
+        support.write("\nstruct AutomaticSyncEnvironment: Sendable {\n" + environment)
         support.write("\nnonisolated enum LessonsSettingsModel {\n" + audioChoice + "}\n")
         support.write("\nenum CourseAbbreviation {\n" + abbreviation)
         support.write("\n/// BeepBar's windows, for the menus' context (`MenuCommandContext.keyWindow`) and the\n" + roles)

@@ -251,7 +251,7 @@ struct RecordingsListing: Equatable {
     /// Webex players remembered for an instant second opening; a few hundred bytes each.
     nonisolated static let playbackURLCapacity = 512
 
-    @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing> { didSet { applyLinkedVisibility() } }
+    @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing>
     /// The recording whose player is being looked up, for its row's spinner.
     @Published private var opening: (recording: RecmanRecording, action: OpenAction)?
     var openingRecordingID: String? { opening?.recording.id }
@@ -822,7 +822,7 @@ struct RecordingsListing: Equatable {
     /// by the same account as `study` and loaded, isolated and forgotten with it. A key of their
     /// own, not a field of `study`: a rollback to an older BeepBar re-encodes `study` without the
     /// fields it doesn't know, but never touches a key it doesn't know.
-    @Published private(set) var manualLessons = ManualWebexLessons() { didSet { applyLinkedVisibility() } }
+    @Published private(set) var storedManualLessons = ManualWebexLessons()
     /// The saved manual lessons couldn't be decoded: they are shown as none and never
     /// overwritten, like an unreadable `study`.
     private var manualLessonsUnreadable = false
@@ -860,7 +860,7 @@ struct RecordingsListing: Equatable {
     /// Cached on its inputs, so sidebar redraws don't rescan the lessons.
     func watchlistCount(visibleCourseIDs: Set<Int64> = []) -> Int {
         watchlistCountCache.value(for: .init(study: study, manual: manualLessons, visible: visibleCourseIDs)) { _ in
-            study.bookmarks.count + manualLessons.lessons.count { RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs) }
+            study.bookmarks.count + manualLessons.lessons.count { RecordingsStudyState.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs, hiddenIDs: manualLessons.hiddenIDs) }
         }
     }
 
@@ -876,10 +876,10 @@ struct RecordingsListing: Equatable {
         study = RecordingsStudyState()
         studyProblem = nil
         studyUnreadable = false
-        manualLessons = ManualWebexLessons()
+        storedManualLessons = ManualWebexLessons()
         manualLessonsUnreadable = false
         if let owner, let data = defaults.data(forKey: Self.manualLessonsKey(owner: owner)) {
-            do { manualLessons = try PropertyListDecoder().decode(ManualWebexLessons.self, from: data) }
+            do { storedManualLessons = try PropertyListDecoder().decode(ManualWebexLessons.self, from: data) }
             catch {
                 manualLessonsUnreadable = true
                 studyProblem = BilingualText("Le lezioni aggiunte con un link Webex non sono leggibili. I dati originali sono stati conservati.", "The lessons added with a Webex link couldn't be read. The original data has been preserved.")
@@ -973,30 +973,41 @@ struct RecordingsListing: Equatable {
         return .success(lesson)
     }
 
-    /// Hides the lessons taken from a course's WeBeep page while Recman has recordings for that
-    /// course (`LinkedLessonVisibility`); run whenever the listings or the lessons change.
-    private func applyLinkedVisibility() {
-        guard manualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) else {
-            if !manualLessons.hiddenIDs.isEmpty { manualLessons.hiddenIDs = [] }
-            return
-        }
-        let summaries = courses()
-        let hidden = LinkedLessonVisibility.hiddenIDs(manualLessons.lessons) { courseID in
-            let key = summaries.first { $0.id == courseID }.flatMap { RecmanCourseKey(course: $0) }
+    /// The lessons as every consumer reads them: the stored ones with the linked lessons of
+    /// courses Recman has recordings for marked hidden (`LinkedLessonVisibility`). Worked out at
+    /// each read from the listings (the archive's, or the disk cache's) and the stored watch
+    /// summaries, never stored, so a late course list, a deselected course or a listing arriving
+    /// can't leave it stale. Nothing is paid unless linked lessons exist.
+    var manualLessons: ManualWebexLessons {
+        guard storedManualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) else { return storedManualLessons }
+        let keys = linkedCourseKeys()
+        return storedManualLessons.applyingVisibility { courseID in
+            let key = keys[courseID] ?? nil
             let listing = key.flatMap { listings[$0] }
-            return .init(hasKey: key != nil, recordings: listing?.recordings, isLoading: listing?.isLoading == true, hasProblem: listing?.problem != nil)
+            return .init(hasKey: key != nil, recordings: listing?.recordings, isLoading: listing?.isLoading == true,
+                         hasProblem: listing?.problem != nil, storedTotal: key.flatMap { watchSummaries[$0]?.total })
         }
-        if hidden != manualLessons.hiddenIDs { manualLessons.hiddenIDs = hidden }
     }
+
+    /// Each course's Recman key, kept while the course list is the same: working one out takes
+    /// regular expressions, and `manualLessons` is read often.
+    private func linkedCourseKeys() -> [Int64: RecmanCourseKey?] {
+        let current = courses()
+        if let memo = courseKeyMemo, memo.courses == current { return memo.keys }
+        let keys = Dictionary(current.map { ($0.id, RecmanCourseKey(course: $0)) }, uniquingKeysWith: { first, _ in first })
+        courseKeyMemo = (current, keys)
+        return keys
+    }
+    private var courseKeyMemo: (courses: [RemoteCourseSummary], keys: [Int64: RecmanCourseKey?])?
 
     /// Adds the recordings a sync found linked on a course's WeBeep page (`WeBeepLinkedRecordings`)
     /// to that course's lessons, as lessons added by link. Same account checks as `addManualLesson`.
-    func adoptLinkedLessons(_ found: [ManualWebexLesson]) {
-        guard !found.isEmpty, isEnabled else { return }
+    func adoptLinkedLessons(_ found: [ManualWebexLesson], coursesRead: Set<Int64> = []) {
+        guard !found.isEmpty || !coursesRead.isEmpty, isEnabled else { return }
         loadStudy()
         guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID() else { return }
-        var updated = manualLessons
-        guard updated.adopt(found) else { return }
+        var updated = storedManualLessons
+        guard updated.adopt(found, coursesRead: coursesRead) else { return }
         if !saveManualLessons(updated, owner: owner) { log.error("Couldn't save the recordings linked on a course page") }
     }
 
@@ -1028,7 +1039,9 @@ struct RecordingsListing: Equatable {
         do {
             let data = try PropertyListEncoder().encode(updated)
             defaults.set(data, forKey: Self.manualLessonsKey(owner: owner))
-            manualLessons = updated
+            var stored = updated
+            stored.hiddenIDs = []
+            storedManualLessons = stored
             publishManualProgress()
             return true
         } catch {
@@ -2093,8 +2106,8 @@ struct RecordingsListing: Equatable {
         for key in listings.keys { listings[key]?.seenIDs = nil }
         // Before the reset below, which publishes the lessons' (now empty) progress.
         Self.forgetManualProgress(in: defaults)
-        let forgotten = manualLessons.forgettingProgress()
-        if forgotten != manualLessons { manualLessons = forgotten }
+        let forgotten = storedManualLessons.forgettingProgress()
+        if forgotten != storedManualLessons { storedManualLessons = forgotten }
         resetWatchProgress()
         sessions = [:]
         unsavedCheckpoints = [:]

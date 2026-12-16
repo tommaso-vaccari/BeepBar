@@ -20,9 +20,12 @@ public enum LinkedLessonVisibility {
         case hasRecordings
 
         /// `recordings` is the list as held (nil: none), `hasKey` whether the course has an entry.
-        public init(hasKey: Bool, recordings: [RecmanRecording]?, isLoading: Bool, hasProblem: Bool) {
+        /// `storedTotal` is the course's saved watch summary total (the menu bar's source), used
+        /// only when no list is held, e.g. at launch before any page loaded one.
+        public init(hasKey: Bool, recordings: [RecmanRecording]?, isLoading: Bool, hasProblem: Bool, storedTotal: Int? = nil) {
             if !hasKey { self = .noEntry }
             else if let recordings { self = recordings.isEmpty ? .empty : .hasRecordings }
+            else if let storedTotal, storedTotal > 0 { self = .hasRecordings }
             else if isLoading { self = .loading }
             else if hasProblem { self = .failed }
             else { self = .loading }
@@ -44,5 +47,16 @@ public enum LinkedLessonVisibility {
             if !courseShows { hidden.insert(lesson.id) }
         }
         return hidden
+    }
+}
+
+extension ManualWebexLessons {
+    /// These lessons with `hiddenIDs` worked out for `recman` (see `LinkedLessonVisibility`). A
+    /// pure read: every consumer (course pages, Home, Watchlist, terminal, menu bar) asks for the
+    /// state it knows and gets the same rule.
+    public func applyingVisibility(_ recman: (Int64) -> LinkedLessonVisibility.Recman) -> ManualWebexLessons {
+        var copy = self
+        copy.hiddenIDs = LinkedLessonVisibility.hiddenIDs(lessons, recman: recman)
+        return copy
     }
 }

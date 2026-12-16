@@ -46,7 +46,7 @@ struct RecordingsStudyState: Codable, Equatable {
     /// caller in the current language), which search matches too.
     nonisolated func watchlistEntries(manual: ManualWebexLessons, visibleCourseIDs: Set<Int64> = [], fallbackCourseName: String, query: String) -> [Bookmark] {
         var combined = self
-        combined.bookmarks += manual.lessons.filter { Self.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs) }.map {
+        combined.bookmarks += manual.lessons.filter { Self.showsInWatchlist($0, visibleCourseIDs: visibleCourseIDs, hiddenIDs: manual.hiddenIDs) }.map {
             Bookmark(recording: $0.recording, courseName: $0.courseName.isEmpty ? fallbackCourseName : $0.courseName)
         }
         return combined.visibleBookmarks(query: query)
@@ -97,7 +97,11 @@ struct RecordingsStudyState: Codable, Equatable {
     }
 
     /// A linked lesson without a visible course needs a row even if it was previously unbookmarked.
-    nonisolated static func showsInWatchlist(_ lesson: ManualWebexLesson, visibleCourseIDs: Set<Int64>) -> Bool {
+    /// A lesson taken from the course page (`WeBeepLinkedRecordings`) is only ever there when
+    /// bookmarked, and never while hidden (Recman has the course's recordings).
+    nonisolated static func showsInWatchlist(_ lesson: ManualWebexLesson, visibleCourseIDs: Set<Int64>, hiddenIDs: Set<String> = []) -> Bool {
+        if hiddenIDs.contains(lesson.id) { return false }
+        if WeBeepLinkedRecordings.isLinked(id: lesson.id) { return lesson.isWatchlisted }
         guard let courseID = lesson.courseID else { return true }
         return lesson.isWatchlisted || !visibleCourseIDs.contains(courseID)
     }

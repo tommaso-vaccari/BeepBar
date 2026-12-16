@@ -2618,6 +2618,49 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
+    /// Lessons linked on a course's WeBeep page show while Recman has nothing for the course and
+    /// hide, stored with their bookmark, once it lists recordings: not on the course page, not in
+    /// the Watchlist or its count. Guards the read-time rule (`LinkedLessonVisibility`) in the
+    /// controller. Mutation: read `storedManualLessons` where `manualLessons` is read.
+    @Test func linkedLessonsHideWhenRecmanListsRecordingsAndStayOutOfTheWatchlist() async throws {
+        defer { cleanUp() }
+        world.courses = [webeepCourse(7, name: "NUMERICAL LINEAR ALGEBRA", picture: nil)]
+        let controller = await readyController()
+        let link = RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                                     url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)
+        let found = WeBeepLinkedRecordings.lessons(courseID: 7, links: [link])
+        controller.adoptLinkedLessons(found, coursesRead: [7])
+        #expect(controller.manualLessons.recordings(courseID: 7).count == 1)
+        let row = try #require(controller.manualLessons.recordings(courseID: 7).first)
+        #expect(controller.setWatchlisted(.init(recording: row, courseName: "A"), true))
+        #expect(controller.watchlistCount(visibleCourseIDs: [7]) == 1)
+
+        browser.listResults["058167"] = .success([recording("a")])
+        controller.refresh([course], selected: course, force: true)
+        await settle("Recman's list arrived") { controller.listing(for: course)?.recordings != nil }
+        #expect(controller.manualLessons.recordings(courseID: 7).isEmpty)
+        #expect(controller.storedManualLessons.lessons.map(\.id) == found.map(\.id), "hidden, not deleted")
+        #expect(controller.storedManualLessons.lessons.first?.isWatchlisted == true)
+        #expect(controller.watchlistCount(visibleCourseIDs: [7]) == controller.study.bookmarks.count, "hidden and bookmarked: not counted")
+        #expect(controller.study.watchlistEntries(manual: controller.manualLessons, visibleCourseIDs: [7], fallbackCourseName: "W", query: "")
+                    .allSatisfy { !WeBeepLinkedRecordings.isLinked(id: $0.recording.id) })
+        controller.turnOff()
+    }
+
+    /// Lessons are written only for the signed-in account: with none (signed out or switched), the
+    /// adoption is dropped. Mutation: skip the `studyOwner == ownerUserID()` check.
+    @Test func linkedLessonsOfAnotherAccountAreDroppedWithoutAnAccount() async {
+        defer { cleanUp() }
+        let controller = await readyController()
+        world.owner = nil
+        let link = RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                                     url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)
+        controller.adoptLinkedLessons(WeBeepLinkedRecordings.lessons(courseID: 7, links: [link]), coursesRead: [7])
+        #expect(controller.storedManualLessons.lessons.isEmpty)
+        #expect(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)) == nil)
+        controller.turnOff()
+    }
+
     /// Refused links and duplicates write nothing, and say why; without a known account nothing
     /// is written at all.
     @Test func refusedManualLessonsWriteNothing() async {

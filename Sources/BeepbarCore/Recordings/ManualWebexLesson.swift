@@ -211,17 +211,44 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
         dismissedLinkedIDs = (try? container.decodeIfPresent(Set<String>.self, forKey: .dismissedLinkedIDs)).flatMap { $0 } ?? []
     }
 
+    /// Most linked lessons kept for one course, and in all (hand-added ones are not counted):
+    /// a course page can't grow the settings file without bound.
+    public static let maxLinkedPerCourse = 500
+    public static let maxLinkedTotal = 2_000
+
     /// Adds the lessons of `found` that are new: not already in the list (by id or canonical
-    /// link) and not deleted before. Existing lessons are left as they are, so progress and the
-    /// student's edits survive. Returns whether the list changed.
+    /// link), not deleted before and within the caps. Existing lessons are left as they are, so
+    /// progress and the student's edits survive. `coursesRead` are the courses whose links were
+    /// read in full this time: their deleted ids that no longer name a link are forgotten, so the
+    /// deleted set can't outgrow the page. Returns whether the list changed.
     @discardableResult
-    public mutating func adopt(_ found: [ManualWebexLesson]) -> Bool {
-        var known = Set(lessons.compactMap { ManualWebexLesson.canonical($0.link) })
-        let ids = Set(lessons.map(\.id))
+    public mutating func adopt(_ found: [ManualWebexLesson], coursesRead: Set<Int64> = []) -> Bool {
         var changed = false
-        for lesson in found where !ids.contains(lesson.id) && !dismissedLinkedIDs.contains(lesson.id) {
-            guard let canonical = ManualWebexLesson.canonical(lesson.link), known.insert(canonical).inserted else { continue }
+        if !coursesRead.isEmpty, !dismissedLinkedIDs.isEmpty {
+            let current = Set(found.map(\.id))
+            let stale = dismissedLinkedIDs.filter { id in
+                guard let course = WeBeepLinkedRecordings.courseID(ofLinkedID: id) else { return false }
+                return coursesRead.contains(course) && !current.contains(id)
+            }
+            if !stale.isEmpty { dismissedLinkedIDs.subtract(stale); changed = true }
+        }
+        // Cheap checks first; the canonical links are worked out only when something is new.
+        let ids = Set(lessons.map(\.id))
+        let candidates = found.filter { !ids.contains($0.id) && !dismissedLinkedIDs.contains($0.id) }
+        guard !candidates.isEmpty else { return changed }
+        var known = Set(lessons.compactMap { ManualWebexLesson.canonical($0.link) })
+        var perCourse: [Int64: Int] = [:]
+        var total = 0
+        for lesson in lessons where WeBeepLinkedRecordings.isLinked(id: lesson.id) {
+            total += 1
+            if let course = lesson.courseID { perCourse[course, default: 0] += 1 }
+        }
+        for lesson in candidates {
+            guard total < Self.maxLinkedTotal, perCourse[lesson.courseID ?? 0, default: 0] < Self.maxLinkedPerCourse,
+                  let canonical = ManualWebexLesson.canonical(lesson.link), known.insert(canonical).inserted else { continue }
             lessons.append(lesson)
+            total += 1
+            perCourse[lesson.courseID ?? 0, default: 0] += 1
             changed = true
         }
         return changed

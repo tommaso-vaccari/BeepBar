@@ -85,6 +85,65 @@ struct WeBeepLinkedRecordingsTests {
                         kind: "Webex", duration: "", size: nil, previewURL: URL(string: "https://example.test/")!)
     }
 
+    /// ISO dates parse, and two lectures of one day keep their part, so they stay distinct rows.
+    @Test func isoDatesAndPartsAreRead() {
+        let links = [
+            link("Lecture 3 - Part A - 2026-11-04", "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(uuidA)/playback"),
+            link("Lecture 3 - Part B - 2026-11-04", "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(uuidB)/playback"),
+        ]
+        let lessons = WeBeepLinkedRecordings.lessons(courseID: 1, links: links)
+        #expect(lessons.map(\.title) == ["Lecture 3 – Part A", "Lecture 3 – Part B"])
+        #expect(lessons.allSatisfy { $0.recordedAt == rome(2026, 11, 4) })
+    }
+
+    /// Per-course and total caps hold, and deleted ids of a course read in full that no longer
+    /// name a link are forgotten, while those of courses not read stay.
+    @Test func adoptIsBoundedAndPrunesDeletedIDs() {
+        func many(_ course: Int64, _ count: Int) -> [ManualWebexLesson] {
+            (0..<count).flatMap { n in
+                WeBeepLinkedRecordings.lessons(courseID: course, links: [link("Lecture \(n + 1) - October 25, 2026", "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(String(format: "%032x", Int(course) * 100_000 + n))/playback")])
+            }
+        }
+        var lessons = ManualWebexLessons()
+        _ = lessons.adopt(many(1, ManualWebexLessons.maxLinkedPerCourse + 20))
+        #expect(lessons.lessons.count == ManualWebexLessons.maxLinkedPerCourse)
+        var total = ManualWebexLessons()
+        for course in Int64(1)...5 { _ = total.adopt(many(course, ManualWebexLessons.maxLinkedPerCourse)) }
+        #expect(total.lessons.count == ManualWebexLessons.maxLinkedTotal)
+
+        var pruned = ManualWebexLessons()
+        let one = many(1, 1), two = many(2, 1)
+        _ = pruned.adopt(one + two)
+        pruned.remove(id: one[0].id)
+        pruned.remove(id: two[0].id)
+        #expect(pruned.dismissedLinkedIDs == [one[0].id, two[0].id])
+        _ = pruned.adopt([], coursesRead: [1])
+        #expect(pruned.dismissedLinkedIDs == [two[0].id], "course 1 was read and no longer links it; course 2 was not read")
+        let stillThere = pruned.adopt(two, coursesRead: [2])
+        #expect(!stillThere && pruned.dismissedLinkedIDs == [two[0].id], "a link still on the page stays deleted")
+    }
+
+    /// A stored total stands in for the list until it arrives, so the first paint after launch
+    /// already hides linked lessons; a held list wins over it.
+    @Test func storedTotalStandsInForTheListAtLaunch() {
+        typealias State = LinkedLessonVisibility.Recman
+        #expect(State(hasKey: true, recordings: nil, isLoading: false, hasProblem: false, storedTotal: 3) == .hasRecordings)
+        #expect(State(hasKey: true, recordings: nil, isLoading: false, hasProblem: false, storedTotal: 0) == .loading)
+        #expect(State(hasKey: true, recordings: [], isLoading: false, hasProblem: false, storedTotal: 3) == .empty)
+        #expect(State(hasKey: false, recordings: nil, isLoading: false, hasProblem: false, storedTotal: 3) == .noEntry)
+    }
+
+    @Test func applyingVisibilityHidesOnlyLinkedLessonsOfCoursesWithRecman() throws {
+        let found = WeBeepLinkedRecordings.lessons(courseID: 1, links: [link("Lecture 01", "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(uuidA)/playback")])
+        var stored = ManualWebexLessons()
+        _ = stored.adopt(found)
+        let byHand = try stored.add(link: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123", title: "Guest", courseName: "", courseID: 1)
+        let hidden = stored.applyingVisibility { _ in .hasRecordings }
+        #expect(hidden.hiddenIDs == [found[0].id] && hidden.recordings(courseID: 1).map(\.id) == [byHand.id])
+        #expect(stored.hiddenIDs.isEmpty, "the stored list is not changed")
+        #expect(stored.applyingVisibility { _ in .empty }.recordings(courseID: 1).count == 2)
+    }
+
     @Test func recmanIsPrimaryAndLinkedLessonsFillIn() throws {
         typealias State = LinkedLessonVisibility.Recman
         #expect(State(hasKey: false, recordings: nil, isLoading: false, hasProblem: false) == .noEntry)

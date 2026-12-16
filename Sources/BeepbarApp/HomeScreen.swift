@@ -271,7 +271,7 @@ struct HomeObservedState: Equatable {
         return HomeObserver(
             changes: [void(authentication.objectWillChange), void(recordings.objectWillChange)],
             bumps: [void(authentication.$courseMaterialsFiles, dropFirst: true), void(recordings.$listings, dropFirst: true),
-                    void(recordings.$study, dropFirst: true), void(recordings.$manualLessons, dropFirst: true),
+                    void(recordings.$study, dropFirst: true), void(recordings.$storedManualLessons, dropFirst: true),
                     void(recordings.$isEnabled, dropFirst: true), void(recordings.$access, dropFirst: true)],
             read: { revision in
                 HomeObservedState(

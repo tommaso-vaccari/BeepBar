@@ -1842,7 +1842,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // emits before the property changes, so the emitted value is stored, never re-read.
         // Combine delivers on the setter's thread: the controller is `@MainActor`.
         recordingsPanelSubscriptions = [
-            controller.$manualLessons.dropFirst().sink { [weak self] value in
+            controller.$storedManualLessons.dropFirst().sink { [weak self] value in
                 self?.updatePanelManualLessons(value)
             },
             controller.$isEnabled.sink { [weak self] value in self?.panelRecordingsEnabled = value },
@@ -2210,7 +2210,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// Enrollment parsing, summaries and latest-file lookups run once when those inputs change.
     private func makePanelCourses(source: [RemoteCourseSummary], summary: SyncCompletionSummary?, recordingsOn: Bool, includeManual: Bool) -> PanelCourses {
-        let manual = recordingsOn && includeManual ? panelManualLessons.summaries() : [:]
+        // Lessons linked on a course page (`WeBeepLinkedRecordings`) count only for a course
+        // whose archive summary (the saved one at launch, with no page opened) has no recordings.
+        let manual = recordingsOn && includeManual ? panelManualLessons.applyingVisibility { courseID in
+            let key = source.first { $0.id == courseID }.flatMap(RecmanCourseKey.init(course:))
+            return .init(hasKey: key != nil, recordings: nil, isLoading: false, hasProblem: false, storedTotal: key.flatMap { watchSummaries[$0]?.total })
+        }.summaries() : [:]
         let enabled = source.filter { enabledCourseIDs.contains($0.id) }
         // Lessons left to watch, only when every synced course's summary is known: a partial
         // count would let the state claim «tutto visto» too early (`caughtup`).
@@ -5348,17 +5353,19 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// for the final totals (D08, #96). Moving the hop before `accept` brings back one main-queue
     /// turn per file; `SyncProgressStoreTests` counts them.
     /// Recordings a course publishes as links on its WeBeep page (`WeBeepLinkedRecordings`): the
-    /// run's contents request already returned them, so this costs no request. Dropped when the
-    /// run was superseded, so a run of another account never writes into this one's lessons.
-    nonisolated private func linkedContentSink(_ operationID: UUID) -> @Sendable (Int64, [RemoteContentLink]) async -> Void {
-        return { [weak self] courseID, links in
-            await self?.adoptLinkedRecordings(courseID: courseID, links: links, operationID: operationID)
+    /// run's contents requests already returned them, so this costs no request. The lessons are
+    /// worked out here, off the main actor, and handed over once per run. Dropped when the run
+    /// was superseded, so a run of another account never writes into this one's lessons.
+    nonisolated private func linkedContentSink(_ operationID: UUID) -> @Sendable ([Int64: [RemoteContentLink]]) async -> Void {
+        return { [weak self] links in
+            let lessons = WeBeepLinkedRecordings.lessons(byCourse: links)
+            await self?.adoptLinkedRecordings(lessons, coursesRead: Set(links.keys), operationID: operationID)
         }
     }
 
-    private func adoptLinkedRecordings(courseID: Int64, links: [RemoteContentLink], operationID: UUID) {
-        guard currentOperation(operationID), let recordings = recordingsIfCreated else { return }
-        recordings.adoptLinkedLessons(WeBeepLinkedRecordings.lessons(courseID: courseID, links: links))
+    func adoptLinkedRecordings(_ lessons: [ManualWebexLesson], coursesRead: Set<Int64>, operationID: UUID) {
+        guard currentOperation(operationID), selectedSite.university == .polimi, let recordings = recordingsIfCreated else { return }
+        recordings.adoptLinkedLessons(lessons, coursesRead: coursesRead)
     }
 
     nonisolated private func progressSink(_ operationID: UUID, run: SyncProgressRun) -> @Sendable (SyncProgress) async -> Void {

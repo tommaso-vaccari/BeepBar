@@ -443,8 +443,8 @@ public final class WeBeepAPIClient: @unchecked Sendable {
                 if let modname = module.modname?.lowercased(), ["forum", "url", "page", "label", "choice", "feedback", "lesson", "wooclap"].contains(modname) {
                     issueCount += module.contents?.elements.count ?? 0
                     modulesWithDroppedEntries.insert(module.id)
-                    if modname == "url", links.count < Self.maxLinksPerCourse {
-                        for content in module.contents?.elements ?? [] where content.type == "url" {
+                    if modname == "url" {
+                        for content in module.contents?.elements ?? [] where content.type == "url" && links.count < Self.maxLinksPerCourse {
                             if let text = content.fileurl, text.utf8.count <= 2_048, let url = URL(string: text) {
                                 links.append(RemoteContentLink(moduleID: module.id, moduleName: name, sectionName: sectionName, url: url))
                             }

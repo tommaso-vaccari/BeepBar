@@ -93,7 +93,8 @@ extension WeBeepAuthenticationController {
                     rows.append(row)
                 }
             }
-            let linked = controller.manualLessons.lessons.filter { command.courseID == nil || command.courseID == $0.courseID }
+            let hidden = controller.manualLessons.hiddenIDs
+            let linked = controller.manualLessons.lessons.filter { !hidden.contains($0.id) && (command.courseID == nil || command.courseID == $0.courseID) }
             for lesson in pageSlice(linked) {
                 let recording = lesson.recording
                 var row: [String: Any] = ["id": lesson.id, "title": recording.title, "source": "linked",

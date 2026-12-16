@@ -893,6 +893,13 @@ struct RecordingsListing: Equatable {
                 studyProblem = BilingualText("Le lezioni aggiunte con un link Webex non sono leggibili. I dati originali sono stati conservati.", "The lessons added with a Webex link couldn't be read. The original data has been preserved.")
             }
         }
+        // Linked lessons hide once Recman is known to have recordings, and at launch the only
+        // evidence is the saved summaries (`manualLessons`): read them with the lessons, for this
+        // owner only, so the linked lessons don't show before the first listing. Skipped when
+        // there are none (nothing depends on them) and cheap otherwise (one defaults read).
+        if let owner, storedManualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) {
+            loadWatchSummaries(owner: owner)
+        }
         publishManualProgress()
         guard let owner, let data = defaults.data(forKey: Self.studyKey(owner: owner)) else { return }
         do { study = try PropertyListDecoder().decode(RecordingsStudyState.self, from: data) }

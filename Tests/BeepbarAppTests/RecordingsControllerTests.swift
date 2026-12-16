@@ -2647,6 +2647,30 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
+    /// At launch the only evidence that Recman has recordings is the saved summary: a course with
+    /// one must not show its linked lessons before the first listing arrives. Mutation: drop the
+    /// `loadWatchSummaries` call from `loadStudy`.
+    @Test func linkedLessonsStayHiddenAtLaunchFromTheSavedSummary() async throws {
+        defer { cleanUp() }
+        world.courses = [webeepCourse(7, name: "NUMERICAL LINEAR ALGEBRA", picture: nil)]
+        let first = await readyController()
+        let link = RemoteContentLink(moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                                     url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/0123456789abcdef0123456789abcdef/playback")!)
+        first.adoptLinkedLessons(WeBeepLinkedRecordings.lessons(courseID: 7, links: [link]), coursesRead: [7])
+        #expect(first.manualLessons.recordings(courseID: 7).count == 1, "no Recman data yet: the linked lesson fills in")
+        browser.listResults["058167"] = .success([recording("a")])
+        first.refresh([course], selected: course, force: true)
+        await settle("the summary was saved") { RecordingsController.storedWatchSummaries(in: defaults, owner: 42)?[course] != nil }
+
+        let restored = makeController(useDefault: true)
+        restored.pageAppeared()
+        #expect(restored.listings.isEmpty, "no listing yet")
+        #expect(restored.storedManualLessons.lessons.count == 1)
+        #expect(restored.manualLessons.recordings(courseID: 7).isEmpty, "hidden by the saved summary alone")
+        restored.turnOff()
+        first.turnOff()
+    }
+
     /// While the Recordings switch is off a batch is dropped without writing the account's key.
     @Test func linkedBatchesAreDroppedWhileRecordingsIsOff() async {
         defer { cleanUp() }

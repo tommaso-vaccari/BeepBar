@@ -34,6 +34,13 @@ protocol WebexHTTPTransport: Sendable {
     /// failures and `CancellationError` (or `URLError.cancelled`) when the awaiting task is
     /// cancelled.
     func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse
+    /// Releases whatever the transport keeps between requests (idle connections). Called when the
+    /// Recman browser closes; the transport stays usable and starts over on the next request.
+    func finish()
+}
+
+extension WebexHTTPTransport {
+    func finish() {}
 }
 
 enum WebexTransportError: Error, Equatable {
@@ -51,8 +58,12 @@ enum WebexTransportError: Error, Equatable {
 /// - Redirects: `ldr.php`'s 302 is the answer BeepBar reads (its `Location` names the playback
 ///   page). Following it would load the player page; following an API redirect would send the
 ///   ticket to wherever it points.
-/// - A session per request: nothing outlives a Play, and the session is invalidated before
-///   returning, so it holds no task, delegate or socket at rest.
+/// - One session while the Recman browser is open: the loader, the stream API and a repeat Play
+///   reuse one connection (TLS and HTTP/2 setup is the larger part of a 80-200 ms request).
+///   `finish()` (the browser closing, so the page left and the grace period ended) invalidates it,
+///   so nothing, no task, delegate or socket, outlives the browser. The session is ephemeral
+///   with no cookie storage and no cache, so sharing it shares no state other than sockets;
+///   each request still carries its own Cookie header and its own redirect refusal.
 final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
     /// Only set in `init`; `URLSessionConfiguration` is copied by every session made from it.
     /// Readable so tests can check the no-cookie, no-cache and time-cap settings.
@@ -73,11 +84,29 @@ final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
         self.configuration = configuration
     }
 
+    private let lock = NSLock()
+    private var shared: URLSession?
+
+    private func session() -> URLSession {
+        lock.lock()
+        defer { lock.unlock() }
+        if let shared { return shared }
+        let made = URLSession(configuration: configuration)
+        shared = made
+        return made
+    }
+
+    func finish() {
+        lock.lock()
+        let old = shared
+        shared = nil
+        lock.unlock()
+        old?.invalidateAndCancel()
+    }
+
     func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse {
         let refuse = RefuseRedirects()
-        let session = URLSession(configuration: configuration, delegate: refuse, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request, delegate: refuse)
+        let (bytes, response) = try await session().bytes(for: request, delegate: refuse)
         guard let http = response as? HTTPURLResponse else { throw WebexTransportError.notHTTP }
         if http.expectedContentLength > Int64(limit) { throw WebexTransportError.tooLarge }
         // Counted as received, after decompression: a missing or false Content-Length never lets
@@ -142,12 +171,34 @@ final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
 /// quiet lookup made when a lesson is added by link (`RecmanWebSession.quietStream`, #289).
 @MainActor struct WebexStreamResolver {
     let transport: WebexHTTPTransport
+    /// Where the loader's answer (the playback page) is remembered, so the next Play of the same
+    /// player link skips the `ldr.php` round trip. Nil: always ask the loader.
+    var pageMemory: WebexPlaybackPageMemory? = nil
     var trace: @MainActor (String) -> Void = { _ in }
     var diagnose: @MainActor (String) -> Void = { _ in }
 
     func stream(player: URL, email: PolimiEmail?, driver: WebexSignInDriver) async throws -> RecordingStream {
-        let page = try await playbackPage(for: player, driver: driver)
-        switch try await ask(page, attempt: "first", driver: driver) {
+        var page: WebexPlaybackPage
+        var remembered = false
+        if let known = pageMemory?.page(for: player) {
+            page = known
+            remembered = true
+            diagnose("stream: step=player-link form=remembered-page")
+        } else {
+            page = try await playbackPage(for: player, driver: driver)
+            pageMemory?.store(page, for: player)
+        }
+        var first = try await ask(page, attempt: "first", driver: driver)
+        if remembered, case .unavailable = first {
+            // A remembered page the API no longer answers for (the loader may point elsewhere
+            // now): forget it and ask the loader once. Not for a stream, or for signed out, which
+            // the page itself does not cause. Never a second time: the fresh page's answer stands.
+            pageMemory?.discard(player)
+            page = try await playbackPage(for: player, driver: driver)
+            pageMemory?.store(page, for: player)
+            first = try await ask(page, attempt: "first-refreshed", driver: driver)
+        }
+        switch first {
         case .stream(let stream): return stream
         case .unavailable: throw RecmanBrowserError.playbackUnavailable
         case .signedOut: break
@@ -259,6 +310,46 @@ final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
         try driver.ensureCurrent()
         return response
     }
+}
+
+/// The playback pages the loader (`ldr.php`) answered with, by player link, for the life of one
+/// Recman browser (`RecmanWebSession.close()` empties it, so nothing outlives the page, and a
+/// different account's browser starts empty). Memory only, bounded, expiring; a playback page is
+/// an identifier the stream API needs a ticket for, not a credential, and is never logged. The
+/// resolver forgets a page the API refuses and asks the loader once more (`stream(player:...)`).
+@MainActor final class WebexPlaybackPageMemory {
+    static let capacity = 16
+    static let defaultTimeToLive: TimeInterval = 30 * 60
+    private var entries: [URL: (page: WebexPlaybackPage, at: Date)] = [:]
+    private let timeToLive: TimeInterval
+    private let now: @MainActor () -> Date
+
+    init(timeToLive: TimeInterval = WebexPlaybackPageMemory.defaultTimeToLive, now: @escaping @MainActor () -> Date = { Date() }) {
+        self.timeToLive = timeToLive
+        self.now = now
+    }
+
+    var count: Int { entries.count }
+
+    func page(for player: URL) -> WebexPlaybackPage? {
+        guard let entry = entries[player] else { return nil }
+        let age = now().timeIntervalSince(entry.at)
+        // A clock that went backwards (age < 0) counts as expired.
+        guard age >= 0, age < timeToLive else { entries[player] = nil; return nil }
+        return entry.page
+    }
+
+    func store(_ page: WebexPlaybackPage, for player: URL) {
+        // Only what the loader said: a link that already is a playback page needs no memory.
+        guard WebexPlayerLink.isLoader(player) else { return }
+        if entries[player] == nil, entries.count >= Self.capacity {
+            if let oldest = entries.min(by: { $0.value.at < $1.value.at })?.key { entries[oldest] = nil }
+        }
+        entries[player] = (page, now())
+    }
+
+    func discard(_ player: URL) { entries[player] = nil }
+    func removeAll() { entries.removeAll() }
 }
 
 /// Privacy-safe names for the Play diagnostics (#148, package F fix), shared by the resolver,

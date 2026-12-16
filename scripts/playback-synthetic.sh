@@ -15,6 +15,7 @@ for file in "$root"/Sources/BeepbarCore/Recordings/*.swift; do
 done
 swiftc -swift-version 6 -module-cache-path "$work/module-cache" -parse-as-library -O \
   "$root/scripts/playback-synthetic/bench.swift" \
+  "$root/scripts/playback-synthetic/RemoteContentLinkStub.swift" \
   "${core[@]}" \
   "$root/Sources/BeepbarCore/Localization/AppLanguage.swift" \
   "$root/Sources/BeepbarApp/RecmanScripts.swift" \

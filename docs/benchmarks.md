@@ -38,7 +38,7 @@ Incompatible native harnesses fail the comparison. If the scenario can be reprod
 scripts/playback-synthetic.sh --runs 9 --delays 0,80,200     # Webex lookup and AVPlayer start against a loopback stand-in
 ```
 
-Needs ffmpeg for the clip and no account. It uses the app's own Webex resolver and transport, and AVPlayer with the clip served over loopback, adding `--delays` milliseconds to every answer to model a round trip. It reports the median and p95 of the Webex lookup (player link plus stream API, and the stream API alone) and of AVPlayer from item creation to a moving picture at a resume point (`fromStart`, `current` seek once ready, `preSeek` seek with the item). The Recman archive phase needs the real Polimi site and is only visible in the `play: timing` log line. Record the power source: on battery the numbers are not comparable.
+Needs ffmpeg for the clip and no account. It uses the app's own Webex resolver and transport, and AVPlayer with the clip served over loopback, adding `--delays` milliseconds to every answer to model a round trip. It reports the median and p95 of the Webex lookup (player link plus stream API, and the stream API alone) and of AVPlayer from item creation to a moving picture at a resume point (`fromStart`, `current` seek once ready, `preSeek` seek with the item). The Recman archive phase needs the real Polimi site and is only visible in the `play: timing` log line. The "stream API alone" row is what a Play costs when `WebexPlaybackPageMemory` already knows the playback page; the first row is a first lookup. Loopback has no TLS, so the saving of the shared Webex connection is not visible there. Record the power source: on battery the numbers are not comparable.
 
 ## Isolated UI and launch measurements
 

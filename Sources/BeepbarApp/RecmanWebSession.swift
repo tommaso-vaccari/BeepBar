@@ -143,6 +143,9 @@ extension RecmanBrowsing {
     /// Native playback's HTTP side (#148): the player link's hop and the stream API. Replaced by
     /// tests with a stub `URLProtocol` transport; never the network in a test.
     var webexTransport: WebexHTTPTransport = WebexURLSessionTransport()
+    /// Playback pages of the player links this browser resolved (`WebexPlaybackPageMemory`).
+    /// Emptied by `close()`, so it never outlives the browser or crosses accounts.
+    var webexPages = WebexPlaybackPageMemory()
     /// The Webex sign-in in progress, if any (see `signInToWebex`).
     private var webexLogin: WebexLogin?
     /// The stream operation's work, so a newer operation or `close()` stops its HTTP requests
@@ -192,8 +195,18 @@ extension RecmanBrowsing {
         // The web view exists before the cookies go in: cookies set on a non-persistent store
         // that no web view uses yet have been known not to reach its first requests.
         _ = browser()
-        for cookie in cookies {
-            await store.httpCookieStore.setCookie(cookie)
+        // All the cookies are handed to WebKit at once and awaited together (one await each cost a
+        // main-actor round trip apiece); the store still has them all before `open` returns.
+        let cookieStore = store.httpCookieStore
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            var pending = cookies.count
+            if pending == 0 { done.resume(); return }
+            for cookie in cookies {
+                cookieStore.setCookie(cookie) {
+                    pending -= 1
+                    if pending == 0 { done.resume() }
+                }
+            }
         }
         trace("opened with \(cookies.count) cookies")
     }
@@ -404,6 +417,7 @@ extension RecmanBrowsing {
         let operation = beginOperation()
         let resolver = WebexStreamResolver(
             transport: webexTransport,
+            pageMemory: webexPages,
             trace: { [weak self] in self?.trace($0) },
             diagnose: { [weak self] in self?.diagnose($0) })
         let driver = WebexSignInDriver(
@@ -669,6 +683,8 @@ extension RecmanBrowsing {
         webView = nil
         currentNavigation = nil
         store = nil
+        webexPages.removeAll()
+        webexTransport.finish()
     }
 
     // MARK: Entering the archive

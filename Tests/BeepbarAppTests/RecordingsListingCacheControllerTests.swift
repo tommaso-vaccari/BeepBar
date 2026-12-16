@@ -103,14 +103,9 @@ struct RecordingsListingCacheControllerTests {
     }
 
     private func settle(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
-        // Yields alone are not enough: the controller's saved-session read runs on a background
-        // executor, and on a loaded runner a pure yield loop is spent before the read returns
-        // (CI run 49767883240). The 1 ms sleep gives that work wall-clock time, as the sibling
-        // `RecordingsControllerTests.settle` does.
-        for _ in 0..<15_000 {
+        for _ in 0..<300_000 {
             if condition() { return }
             await Task.yield()
-            try? await Task.sleep(for: .milliseconds(1))
         }
         Issue.record("never happened: \(comment)", sourceLocation: sourceLocation)
     }
@@ -267,6 +262,7 @@ struct RecordingsListingCacheControllerTests {
         let second = try launched()
         second.pageAppeared()
         second.refresh([course], selected: course)
+        await second.settleInitialSessionCheck()
         await settle("session owner known") { browser.calls.contains("open") }
         await settle("cache shown or replaced") { second.listing(for: course)?.recordings != nil }
         world.owner = 43

@@ -1466,12 +1466,16 @@ struct RecordingsListing: Equatable {
         let check = beginInitialSessionCheck()
         // Not tied to `generation`: closing the page while the file is read must not lose the
         // answer, or the next visit would open the browser without a session to show.
-        Task { [weak self] in
+        initialSessionCheckTask = Task { [weak self] in
             guard let self else { return }
             let cookies = await self.savedCookies()
             _ = self.answerInitialSessionCheck(check, cookies: cookies)
         }
     }
+
+    /// Test seam: the in-flight first check of the saved session, awaitable without real time.
+    private var initialSessionCheckTask: Task<Void, Never>?
+    func settleInitialSessionCheck() async { await initialSessionCheckTask?.value }
 
     /// Starts the one check of the saved session per launch (the page's first visit, or a sync
     /// refresh that comes first). Until it answers, `startWorker` opens nothing.

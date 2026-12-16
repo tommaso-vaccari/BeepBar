@@ -1146,3 +1146,45 @@ private extension View {
             .shadow(color: .black.opacity(0.36), radius: 22, y: 18)
     }
 }
+
+/// The sidebar's course menus, built once per course and rebuilt only when something they read
+/// changes. `courseMenu` makes an `NSMenu` and a hosted colour palette for each course, and the
+/// sidebar asked for all of them on every body (~200 ms per run in the profile). The AppKit
+/// right-click still reads a prebuilt menu (#30): this only decides when to build it, on the main
+/// actor, from the same inputs `courseMenu` reads, so an enabled state or an action target can
+/// never be older than the state the sidebar draws.
+@MainActor final class CourseMenuMemo {
+    struct Fingerprint: Equatable {
+        let course: ShellCourseLink
+        let owner: ObjectIdentifier
+        let router: ObjectIdentifier
+        let language: String
+        let identity: UUID
+        let hasFolder: Bool
+        let hasRoot: Bool
+        let canSynchronize: Bool
+        let canChange: Bool
+        let canSetSync: Bool
+        let colorsEnabled: Bool
+        let chosenHue: Int?
+        let site: URL
+    }
+    private var menus: [Int64: (fingerprint: Fingerprint, menu: NSMenu)] = [:]
+    /// How many menus were built, for tests.
+    private(set) var builds = 0
+
+    func menu(course: ShellCourseLink, authentication: WeBeepAuthenticationController, router: ShellRouter) -> NSMenu {
+        let fingerprint = Fingerprint(course: course, owner: ObjectIdentifier(authentication), router: ObjectIdentifier(router),
+            language: String(describing: AppLanguage.current), identity: authentication.courseMaterialsIdentity,
+            hasFolder: authentication.courseFolders[course.id] != nil, hasRoot: authentication.rootURL != nil,
+            canSynchronize: authentication.canSynchronizeCourse(course.id), canChange: CourseMenuPolicy.canChangeCourse(authentication),
+            canSetSync: CourseMenuPolicy.canSetSync(authentication, courseID: course.id),
+            colorsEnabled: authentication.courseColorScope != nil,
+            chosenHue: authentication.chosenCourseHues(for: [course.id])[course.id], site: authentication.selectedSite.baseURL)
+        if let stored = menus[course.id], stored.fingerprint == fingerprint { return stored.menu }
+        builds += 1
+        let menu = CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router)
+        menus[course.id] = (fingerprint, menu)
+        return menu
+    }
+}

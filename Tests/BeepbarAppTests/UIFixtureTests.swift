@@ -135,7 +135,10 @@ import BeepbarCore
         recordings.refresh([key], selected: key)
         try await waitUntil { recordings.listings[key]?.recordings?.count == 5_000 }
         #expect(recordings.access == .ready)
+        // Leaving the page keeps a ready browser for the grace period; closing the window drops it.
         recordings.pageDisappeared()
+        #expect(fixture.browser.isOpen)
+        recordings.windowClosed()
         try await waitUntil { !fixture.browser.isOpen }
         #expect(!fixture.browser.isOpen)
     }

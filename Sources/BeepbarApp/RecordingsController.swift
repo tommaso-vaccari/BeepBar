@@ -437,6 +437,18 @@ struct RecordingsListing: Equatable {
     private let browserGraceSleep: @Sendable (TimeInterval) async throws -> Void
     private var browserGraceTask: Task<Void, Never>?
     private var browserGraceSerial = 0
+    /// Warm-up (`warmUp`): the browser opened ahead of a Play by a signal that predicts use, kept for
+    /// `warmIdleWindow` after the last one. Memory only; every reset point clears it.
+    private let warmIdleWindow: TimeInterval
+    /// Nil: warm-up is off (the default, so no test reaches Low Power Mode or the network monitor).
+    private let warmEnvironment: AutomaticSyncEnvironment?
+    private let isAppActive: @MainActor () -> Bool
+    private var lastWarmSignal: Date?
+    private var warmFailedAt: Date?
+    private var warmObservers: [NSObjectProtocol] = []
+    private(set) var warmUpsStarted = 0
+    /// Whether the latest Play found the browser already open (warm) or had to open it (cold).
+    private(set) var lastPlayFoundWarmSession: Bool?
     /// Home and the course pages come and go in the shell: leaving one for another, or for a
     /// minute's other work, must not pay WebKit's start and the archive's entry again.
     nonisolated static let browserGraceDefault: TimeInterval = 60
@@ -662,6 +674,9 @@ struct RecordingsListing: Equatable {
         /// What Webex says about a lesson just added by link (its date and length), for the
         /// account `owner` (#289). Quiet and best effort: see `learnAddedLesson`.
         case learn(String, owner: Int)
+        /// Open the browser and enter the archive ahead of a Play (`warmUp`). Quiet: whatever goes
+        /// wrong is dropped, never shown, and no window can open.
+        case warm
     }
 
     /// What to do about a lecture that failed in the player.
@@ -755,8 +770,16 @@ struct RecordingsListing: Equatable {
         playbackURLCapacity: Int = RecordingsController.playbackURLCapacity,
         siteID: @escaping @MainActor () -> String? = { nil },
         browserGracePeriod: TimeInterval = RecordingsController.browserGraceDefault,
-        browserGraceSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        browserGraceSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+        warmIdleWindow: TimeInterval = BrowserWarmPolicy.defaultIdleWindow,
+        warmEnvironment: AutomaticSyncEnvironment? = nil,
+        isAppActive: @escaping @MainActor () -> Bool = { NSApp?.isActive ?? false },
+        notificationCenter: NotificationCenter = .default,
+        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
     ) {
+        self.warmIdleWindow = warmIdleWindow
+        self.warmEnvironment = warmEnvironment
+        self.isAppActive = isAppActive
         self.siteID = siteID
         self.browserGracePeriod = browserGracePeriod
         self.browserGraceSleep = browserGraceSleep
@@ -809,6 +832,18 @@ struct RecordingsListing: Equatable {
         // the old account's Polimi and Webex cookies and email on disk for good (#200). Off the
         // main actor, and only while the flag says there is something to delete.
         retryObsoleteSessionDeletion()
+        if warmEnvironment != nil {
+            // Activation and wake are user-driven moments, observed for the life of the app (two
+            // observers, no timer). Hopped to the main actor: the blocks run on the poster's queue.
+            warmObservers = [
+                notificationCenter.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: nil) { @Sendable [weak self] _ in
+                    Task { @MainActor [weak self] in self?.warmUp(.appActivated) }
+                },
+                workspaceNotificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { @Sendable [weak self] _ in
+                    Task { @MainActor [weak self] in self?.warmUp(.wake) }
+                },
+            ]
+        }
     }
 
     /// The saved switch, on unless turned off; Polimi still decides (`isAvailable`). Shared with
@@ -946,6 +981,7 @@ struct RecordingsListing: Equatable {
         discardListingCache()
         playbackURLs.removeAll()
         playerLinks.removeAll()
+        forgetWarmState()
         if !isEnabled { access = .off }
         else if access == .signingIn { access = .needsSignIn(nil) }
     }
@@ -1288,6 +1324,7 @@ struct RecordingsListing: Equatable {
         openingFailure = nil
         playbackURLs.removeAll()
         playerLinks.removeAll()
+        forgetWarmState()
         pageKeys = []
         selectedKey = nil
         forgetSeen()
@@ -1422,6 +1459,7 @@ struct RecordingsListing: Equatable {
         cachedListingsLoaded = false
         playbackURLs.removeAll()
         playerLinks.removeAll()
+        forgetWarmState()
         if foreignSession {
             discardListingCache()
             forgetSeen()
@@ -1532,12 +1570,94 @@ struct RecordingsListing: Equatable {
     /// Returns once the cache's queued reads, writes and deletions have run. For tests only.
     func settleListingCache() async { await listingCache.settle() }
 
+    // MARK: Warm-up
+
+    /// Opens the hidden browser and enters the archive ahead of a Play, so the Play skips WebKit's
+    /// start and Polimi's single sign-on and finds the session warm.
+    ///
+    /// Triggered only by a signal that predicts use (`BrowserWarmSignal`: the app coming to the
+    /// front, the menu panel opening, a Recordings page appearing, a wake while the app is being
+    /// used), never by a timer or at launch. The work is a queued `.warm` job on the same worker:
+    /// it runs after a listing or a Play already in flight and never interrupts one (the browser
+    /// serves one operation at a time, `RecmanWebSession.beginOperation`). It takes the listing's
+    /// own background entry, which can never open a window: a Polimi session that needs the user
+    /// (expired, a consent page) ends the warm-up silently, pauses warming for
+    /// `BrowserWarmPolicy.failureCooldown` and leaves the sign-in to the student's next Play.
+    ///
+    /// The browser then stays open for `warmIdleWindow` after the last signal (`warmWindowRemaining`
+    /// extends the ordinary browser grace: the same timer, `scheduleBrowserGraceClose`). A closed
+    /// window, a turn-off, an account change and quit close it at once as before (`windowClosed`
+    /// and the reset points, `forgetWarmState`). Skipped in Low Power Mode and on a hotspot or Low
+    /// Data Mode network (`BrowserWarmPolicy`). Never logs an address or a cookie.
+    func warmUp(_ signal: BrowserWarmSignal) {
+        guard let environment = warmEnvironment else { return }
+        // A saved session is what there is to warm: without one the browser would open only to
+        // be refused, and a student who never signed in must see no WebKit at all.
+        let context = BrowserWarmPolicy.Context(
+            isEnabled: isEnabled && isAvailable(),
+            isReady: access == .ready && ownerUserID() != nil && (sessionExpiration != nil || browser?.isOpen == true),
+            appIsActive: isAppActive(), pageIsVisible: visiblePages > 0, lowPowerMode: false, network: nil,
+            secondsSinceFailure: warmFailedAt.map { now().timeIntervalSince($0) })
+        let early = BrowserWarmPolicy.earlyDecision(signal: signal, context: context)
+        guard early == .warm else {
+            if case .skip(let reason) = early { PlaybackDiagnostics.log.notice("warm: skipped reason=\(reason.rawValue, privacy: .public)") }
+            return
+        }
+        let generation = self.generation
+        Task { @MainActor [weak self] in
+            var context = context
+            context.lowPowerMode = environment.isLowPowerModeEnabled()
+            if !context.lowPowerMode { context.network = await environment.currentNetwork() }
+            // Read again after the network was asked: the switch or the account may have moved.
+            guard let self, generation == self.generation, self.isEnabled, self.access == .ready else { return }
+            let decision = BrowserWarmPolicy.decision(signal: signal, context: context)
+            if case .skip(let reason) = decision {
+                PlaybackDiagnostics.log.notice("warm: skipped reason=\(reason.rawValue, privacy: .public)")
+                return
+            }
+            self.lastWarmSignal = self.now()
+            self.startWarming()
+        }
+    }
+
+    private func startWarming() {
+        warmUpsStarted += 1
+        // Something already holds or will open the browser (a listing, a Play, a warm-up): the
+        // signal only extended the window.
+        if worker != nil || !queue.isEmpty {
+            if !queue.contains(where: { if case .warm = $0 { true } else { false } }), !hasPlayOrRecovery, worker == nil { queue.append(.warm) }
+            startWorker()
+            return
+        }
+        if browser?.isOpen == true, browserGraceTask != nil || visiblePages > 0 {
+            // Already warm: only the close moves out.
+            if visiblePages == 0 { scheduleBrowserGraceClose() }
+            return
+        }
+        queue.append(.warm)
+        startWorker()
+    }
+
+    /// What is left of the warm window after the last signal; 0 when none was recorded.
+    private func warmWindowRemaining() -> TimeInterval {
+        guard let last = lastWarmSignal else { return 0 }
+        return BrowserWarmPolicy.remaining(idleWindow: warmIdleWindow, elapsed: now().timeIntervalSince(last))
+    }
+
+    /// An account change, a turn-off or a reset: nothing warm outlives the identity it was for.
+    private func forgetWarmState() {
+        lastWarmSignal = nil
+        warmFailedAt = nil
+        queue.removeAll { if case .warm = $0 { true } else { false } }
+    }
+
     // MARK: Page
 
     func pageAppeared() {
         loadStudy()
         visiblePages += 1
         loadCachedListings()
+        warmUp(.pageAppeared)
         // Keep launch and disabled recordings quiet; check only the first visit, before refresh
         // can open WebKit. Later visits must preserve a session established by explicit sign-in.
         startInitialSessionCheckIfDue()
@@ -1659,7 +1779,9 @@ struct RecordingsListing: Equatable {
         browserGraceSerial += 1
         let serial = browserGraceSerial
         let sleep = browserGraceSleep
-        let period = browserGracePeriod
+        // The longer of the ordinary grace and what is left of the warm window, so leaving a page
+        // does not cut a warm browser short (`warmUp`).
+        let period = max(browserGracePeriod, warmWindowRemaining())
         browserGraceTask = Task { [weak self] in
             do { try await sleep(period) } catch { return }
             guard let self, self.browserGraceSerial == serial else { return }
@@ -1683,7 +1805,7 @@ struct RecordingsListing: Equatable {
         scheduledRecovery != nil || runningRecoveryGeneration == generation || runningPlayGeneration == generation || queue.contains { job in
             switch job {
             case .recover, .open(_, .play, _): true
-            case .list, .open, .learn: false
+            case .list, .open, .learn, .warm: false
             }
         }
     }
@@ -2006,7 +2128,7 @@ struct RecordingsListing: Equatable {
     private static func isOpening(_ job: Job) -> Bool {
         switch job {
         case .open, .recover: true
-        case .list, .learn: false
+        case .list, .learn, .warm: false
         }
     }
 
@@ -2436,6 +2558,9 @@ struct RecordingsListing: Equatable {
 
     private func drain(_ generation: Int) async {
         let browser = currentBrowser()
+        // Whether a Play finds the session warm: the browser was already open when the worker
+        // reached it (a warm-up, a listing or an earlier Play opened it).
+        let browserWasOpen = browser.isOpen
         // The same account's saved cookies, tried once if the entry with a fresh candidate is
         // refused: a login that Polimi does not honour must not cost a file that still works.
         var fileFallback: [HTTPCookie] = []
@@ -2448,7 +2573,7 @@ struct RecordingsListing: Equatable {
             // Taken by this opening, whatever the entry's outcome (#234), unless only quiet
             // lookups (`.learn`) opened it: they never save the session, so the candidate stays
             // for the next real opening.
-            if !queue.allSatisfy({ if case .learn = $0 { true } else { false } }) { consumeCandidate(saved.candidateSerial) }
+            if !queue.allSatisfy({ if case .learn = $0 { true } else if case .warm = $0 { true } else { false } }) { consumeCandidate(saved.candidateSerial) }
             if saved.candidateSerial != nil { fileFallback = saved.fileCookies }
         }
         guard generation == self.generation else { return }
@@ -2487,6 +2612,8 @@ struct RecordingsListing: Equatable {
                     finishOpening(recording, url: url, action: .browser)
                 case .open(let recording, .play, let request):
                     PlaybackTimeline.shared.mark(.browserOpen)
+                    PlaybackDiagnostics.log.notice("play: session \(browserWasOpen ? "warm" : "cold", privacy: .public)")
+                    lastPlayFoundWarmSession = browserWasOpen
                     runningPlayGeneration = generation
                     defer { if runningPlayGeneration == generation { runningPlayGeneration = nil } }
                     // Its own task, so `open` can cancel just this lookup (#194); the worker's
@@ -2515,6 +2642,25 @@ struct RecordingsListing: Equatable {
                     defer { if runningRecoveryGeneration == generation { runningRecoveryGeneration = nil; runningRecovery = nil } }
                     try await recoverPlayback(recording, recovery, start: start, browser: browser, generation: generation)
                     guard generation == self.generation else { return }
+                case .warm:
+                    // Silent by design: a failure is dropped, never shown, and costs only the
+                    // saving. `warmArchive` takes the listing's own path, which has no window.
+                    do {
+                        try await browser.warmArchive()
+                        guard generation == self.generation else { return }
+                        warmFailedAt = nil
+                        PlaybackDiagnostics.log.notice("warm: archive entered")
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        guard generation == self.generation else { return }
+                        warmFailedAt = now()
+                        PlaybackDiagnostics.log.notice("warm: stopped reason=\(PlaybackDiagnostics.errorName(error), privacy: .public)")
+                        // Nothing else wants the browser: free it. The access state stays as it
+                        // was; the sign-in is the student's next Play.
+                        if queue.isEmpty, visiblePages == 0 { lastWarmSignal = nil; closeBrowser() }
+                    }
+                    continue
                 case .learn(let id, let owner):
                     // Best effort and silent: whatever goes wrong (no Webex session, offline, a
                     // Play cancelling it) leaves the lesson as it was and tells nobody. Only the
@@ -2575,6 +2721,9 @@ struct RecordingsListing: Equatable {
         if succeeded, saves { await saveSession(generation) }
         guard generation == self.generation else { return }
         worker = nil
+        // A warm browser is kept for the rest of its window when nothing else holds it (the
+        // timer is the browser grace, extended).
+        if warmWindowRemaining() > 0, browser.isOpen, visiblePages == 0, queue.isEmpty, access == .ready { scheduleBrowserGraceClose() }
         releaseMinimizedBrowserIfIdle()
         // A recovery, a Play (from the menu bar, or from a window closed meanwhile) or a sync
         // refresh ran while no Recordings page was on screen: the browser it needed has no
@@ -4269,7 +4418,7 @@ struct RecordingsListing: Equatable {
             openingFailure = (RecordingsStudyState.identity(recording), action, problem)
             // `openingProblem` is shown by the page; with none on screen a menu Play asks for it.
             needsPage = takeMenuPlayNeedingPage(failing: job, queued: false)
-        case .recover, .learn:
+        case .recover, .learn, .warm:
             // Not a click: `recoverPlayback` already told the lecture's window (#197) and only
             // rethrows a cancellation or a lapsed session. `.learn` never throws out of `drain`.
             break
@@ -4295,7 +4444,7 @@ struct RecordingsListing: Equatable {
             // A Play or Copy still waiting is dropped with the rest: it says why instead of the
             // click doing nothing.
             case .open(let recording, let action, _): openingFailure = (RecordingsStudyState.identity(recording), action, problem)
-            case .recover, .learn: break
+            case .recover, .learn, .warm: break
             }
         }
         clearQueue(background: .unavailable)
@@ -4537,7 +4686,7 @@ struct RecordingsListing: Equatable {
 
     private func releaseMinimizedBrowserIfIdle() {
         guard windowMinimized, browserSessionSaved, worker == nil, queue.isEmpty,
-              signInTask == nil, access == .ready, !hasPlayOrRecovery else { return }
+              signInTask == nil, access == .ready, !hasPlayOrRecovery, warmWindowRemaining() <= 0 else { return }
         closeBrowser()
     }
 
@@ -4721,6 +4870,7 @@ struct RecordingsListing: Equatable {
             listings.removeAll()
             playbackURLs.removeAll()
             playerLinks.removeAll()
+            forgetWarmState()
             forgetSeen()
             forgetResumePoints()
             forgetEmailOptOut()

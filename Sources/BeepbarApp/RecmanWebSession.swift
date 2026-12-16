@@ -66,6 +66,10 @@ struct RecmanStreamFailure: Error {
     /// never signs in and never shows a window, so a missing or lapsed Webex session simply
     /// throws and the lesson keeps its added-date until its first Play. Default: unavailable.
     func quietStream(for recording: RecmanRecording) async throws -> RecordingStream
+    /// Gets the browser onto the archive ahead of a Play (`RecordingsController.warmUp`). Never
+    /// opens a window: a session that needs the user throws, and the caller drops it quietly.
+    /// Default: nothing to warm.
+    func warmArchive() async throws
     /// Stops whatever is running and discards the browser and its cookies.
     func close()
 }
@@ -75,6 +79,7 @@ extension RecmanBrowsing {
         try await stream(for: recording, email: email)
     }
     func quietStream(for recording: RecmanRecording) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
+    func warmArchive() async throws {}
 }
 
 /// The hidden browser that reaches Polimi's lecture-recordings archive (Recman) and reads it.
@@ -232,6 +237,17 @@ extension RecmanBrowsing {
     /// as `recordings(for:)` would. `scripts/recman-probe` uses it to time a warm entry alone.
     func reachArchive() async throws {
         let operation = beginOperation()
+        try await enterInBackground(operation: operation)
+    }
+
+    /// The warm-up (`RecordingsController.warmUp`): enters the archive in the background unless
+    /// the web view already shows it. The listing's own entry, so no window can open: a session
+    /// that needs the user throws `needsSignIn`, a page that looks different `unrecognized`.
+    /// One operation like any other (`beginOperation`); the controller's worker, which serves one
+    /// request at a time, never starts it while a listing or a Play is running.
+    func warmArchive() async throws {
+        let operation = beginOperation()
+        if try await isOnArchive(operation: operation) { return }
         try await enterInBackground(operation: operation)
     }
 

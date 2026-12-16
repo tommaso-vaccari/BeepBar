@@ -1833,7 +1833,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
             courses: { [weak self] in self?.courses ?? [] },
             fetchProfileEmail: { [weak self] in await self?.profileEmail() },
             // Scopes the on-disk listing cache (`RecordingsListingCache`) to the site as well as the account.
-            siteID: { [weak self] in self?.selectedSite.id }
+            siteID: { [weak self] in self?.selectedSite.id },
+            warmEnvironment: .system
         )
         // Pushed from the main actor (never read from the menu's AppKit callback). Each push is
         // the controller's whole picture, `[:]` included: that one is a reset.

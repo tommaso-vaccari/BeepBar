@@ -128,6 +128,17 @@ import SwiftUI
 
     func cookies() async -> [HTTPCookie] { jar }
 
+    /// What `warmArchive()` does: nothing (the archive was entered), or throws this error.
+    var warmError: Error?
+    var warmGate: Gate?
+    var warmCalls: Int { calls.filter { $0 == "warm" }.count }
+
+    func warmArchive() async throws {
+        calls.append("warm")
+        try await warmGate?.waitOrCancel()
+        if let warmError { throw warmError }
+    }
+
     func signIn() async throws {
         calls.append("signIn")
         await signInGate?.wait()

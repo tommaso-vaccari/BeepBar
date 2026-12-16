@@ -78,6 +78,9 @@ import BeepbarCore
     func show() {
         // Rebuilt from memory so «alle 10:42» and «riprovo alle» are current at every opening.
         authentication.refreshMenuPanel()
+        // Opening the panel predicts a Play from it: warm the Recordings browser (a no-op when the
+        // feature is off or there is no saved session; see `RecordingsController.warmUp`).
+        authentication.recordingsIfCreated?.warmUp(.menuOpened)
         let snapshot = authentication.menuBarSnapshot.panel
         let panel = panel ?? makePanel()
         let wasVisible = panel.isVisible && !presentation.closing

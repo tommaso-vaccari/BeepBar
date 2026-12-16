@@ -369,7 +369,6 @@ private struct HomeContent: View {
         let summaries: [RecmanCourseKey: CourseWatchSummary]
     }
     @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
-    @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     private var layout: HomeLayout {
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--home-layout=") }) { return HomeLayout.current }
@@ -526,7 +525,7 @@ private struct HomeContent: View {
     }
 
     private var lessonKeys: [RecmanCourseKey] {
-        sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs), compute: RecmanCourseSidebar.init).keys
+        RecmanSidebarMemo.shared.sidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs)).keys
     }
 
     private func refreshLessons() {

@@ -399,7 +399,6 @@ private struct WatchlistLiveScreen: View {
     @Environment(\.openLecture) private var openLecture
     /// Same cache as `RecordingsPage`: each archive key costs regular expressions per course, so the
     /// derivation is redone only when the course list, the synced set or the folders change (#100).
-    @State private var sidebarCache = DerivedValueCache<RecmanCourseSidebar.Inputs, RecmanCourseSidebar>()
     /// The linked lesson whose deletion waits for the student's confirmation (#286).
     @State private var deleting: RecmanRecording?
     /// The date order: newest first until chosen otherwise, per page, as today's Date column.
@@ -435,7 +434,7 @@ private struct WatchlistLiveScreen: View {
     @State private var modelCache = DerivedValueCache<ModelInputs, WatchlistModel>()
 
     private var sidebar: RecmanCourseSidebar {
-        sidebarCache.value(for: .init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders), compute: RecmanCourseSidebar.init)
+        RecmanSidebarMemo.shared.sidebar(.init(courses: authentication.courses, enabledIDs: authentication.enabledCourseIDs, folders: authentication.courseFolders))
     }
 
     private var showsBrowser: Bool {

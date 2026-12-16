@@ -241,6 +241,9 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 
     nonisolated static let historyLimit = 50
 
+    /// The Vista menu's «Tutte» / «Da fare»: written by the course page on every filter change, so an equal value is not published.
+    func setLessonsShowAll(_ value: Bool) { if lessonsShowAll != value { lessonsShowAll = value } }
+
     var canGoBack: Bool { !history.isEmpty }
     var canGoForward: Bool { !forwardHistory.isEmpty }
 
@@ -248,8 +251,10 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     func go(_ target: ShellPage) {
         let signpost = PerformanceTrace.shared.begin("shell.navigate", category: .ui)
         defer { PerformanceTrace.shared.end("shell.navigate", category: .ui, state: signpost) }
-        openedToResolve = false
-        activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil
+        // A `@Published` write notifies every observer even when the value is unchanged, so each
+        // setter below is skipped when it would not change anything.
+        if openedToResolve { openedToResolve = false }
+        if target == .news || activityScrollRequest != nil { activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil }
         navigate(to: target)
     }
 
@@ -303,10 +308,11 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
             syncingCourseID = id
             return
         }
-        history = Self.pushed(history, leaving: page, for: target)
-        if target != page { forwardHistory = [] }
-        searchQuery = ""
-        page = target
+        let pushed = Self.pushed(history, leaving: page, for: target)
+        if pushed != history { history = pushed }
+        if target != page, !forwardHistory.isEmpty { forwardHistory = [] }
+        if !searchQuery.isEmpty { searchQuery = "" }
+        if page != target { page = target }
         didNavigate?(target)
     }
 

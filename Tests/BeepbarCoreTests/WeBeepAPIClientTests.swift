@@ -171,7 +171,7 @@ import Testing
         #expect(!noContents.linksAreComplete)
         let tooLong = try await contents(#"{"id":8,"name":"L","modname":"url","contents":[{"type":"url","fileurl":"https://example.test/\#(String(repeating: "a", count: 2_100))"}]}"#)
         #expect(!tooLong.linksAreComplete && tooLong.links.isEmpty)
-        let unparsable = try await contents(#"{"id":8,"name":"L","modname":"url","contents":[{"type":"url","fileurl":"not a url"}]}"#)
+        let unparsable = try await contents(#"{"id":8,"name":"L","modname":"url","contents":[{"type":"url","fileurl":""}]}"#)
         #expect(!unparsable.linksAreComplete)
         let entries = (0...WeBeepAPIClient.maxLinksPerCourse).map { #"{"type":"url","fileurl":"https://example.test/\#($0)"}"# }.joined(separator: ",")
         let overCap = try await contents(#"{"id":8,"name":"L","modname":"url","contents":[\#(entries)]}"#)

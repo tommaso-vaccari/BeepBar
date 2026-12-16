@@ -103,9 +103,14 @@ struct RecordingsListingCacheControllerTests {
     }
 
     private func settle(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
-        for _ in 0..<300_000 {
+        // Yields alone are not enough: the controller's saved-session read runs on a background
+        // executor, and on a loaded runner a pure yield loop is spent before the read returns
+        // (CI run 49767883240). The 1 ms sleep gives that work wall-clock time, as the sibling
+        // `RecordingsControllerTests.settle` does.
+        for _ in 0..<15_000 {
             if condition() { return }
             await Task.yield()
+            try? await Task.sleep(for: .milliseconds(1))
         }
         Issue.record("never happened: \(comment)", sourceLocation: sourceLocation)
     }

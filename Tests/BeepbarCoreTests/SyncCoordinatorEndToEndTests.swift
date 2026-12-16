@@ -2191,7 +2191,7 @@ private final class Fixture: @unchecked Sendable {
         let client: WeBeepAPIClient
         let downloader: RemoteDownloader
 
-        init(beforeMove: (@Sendable (URL, RelativePath, RelativePath) throws -> Void)? = nil, syncDirectory: (@Sendable (Int32) throws -> Void)? = nil, hardLink: (@Sendable (Int32, String, Int32, String) -> Int32)? = nil) async throws {
+        init(beforeMove: (@Sendable (URL, RelativePath, RelativePath) throws -> Void)? = nil, beforeTrash: (@Sendable (URL) throws -> Void)? = nil, syncDirectory: (@Sendable (Int32) throws -> Void)? = nil, hardLink: (@Sendable (Int32, String, Int32, String) -> Int32)? = nil) async throws {
             let container = fixtureTemporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             root = container.appending(path: "Sync", directoryHint: .isDirectory)
             supportDirectory = container.appending(path: "Support", directoryHint: .isDirectory)
@@ -2212,6 +2212,7 @@ private final class Fixture: @unchecked Sendable {
                 try beforeMove?(syncRoot, source, destination)
             }, locatingTrash: { url in
                 if refuses.withLock({ $0 }) { throw FileStoreError.unsupported }
+                try beforeTrash?(url)
                 let destination = trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent)
                 try FileManager.default.moveItem(at: url, to: destination)
                 return destination
@@ -2756,6 +2757,30 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.contents(baseline.relativePath.value) == nil)
         #expect(try await excluded(fixture).map(\.phase) == [.excluded])
         #expect(try await fixture.changes().isEmpty)
+    }
+
+    /// An editor saving by rename between the check and the Trash call hands the Trash its new
+    /// file instead of the verified one. The save goes back to its place, the original Moodle
+    /// material is not excluded, and the call does not report success.
+    @Test func trashThatTookAnEditorsRenamedSaveExcludesNothing() async throws {
+        let swapped = OSAllocatedUnfairLock(initialState: false)
+        let fixture = try await Fixture(beforeTrash: { url in
+            guard swapped.withLock({ let was = $0; $0 = true; return !was }) else { return }
+            try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("bak"))
+            try Data("editor save".utf8).write(to: url)
+        })
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        let original = try #require(fixture.contents(baseline.relativePath.value))
+        await #expect(throws: LocalFileActionError.changed) {
+            try await actions(fixture).moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        }
+        #expect(try await excluded(fixture).isEmpty)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID) != nil)
+        #expect(fixture.contents(baseline.relativePath.value) == "editor save")
+        #expect(fixture.contents(baseline.relativePath.value + ".bak") == original)
     }
 
     /// D6: an excluded file updated on Moodle is not downloaded; each new revision is reported
@@ -3430,6 +3455,74 @@ extension SyncCoordinatorEndToEndTests {
             #expect(fixture.contents(blocked.newPath.value) == "untracked occupant")
             #expect(fixture.contents(blocked.oldPath.value) == "x")
         }
+    }
+}
+
+extension SyncCoordinatorEndToEndTests {
+    /// P1: a directory sitting at a remaining destination of an interrupted Organize is a blocker,
+    /// not a probe failure. The sync abandons the move, reconciles the files already moved, never
+    /// touches the directory, and goes on instead of failing with `ioFailure` on every run.
+    @Test func interruptedOrganizeWithDirectoryAtDestinationDoesNotBlockSync() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let dbURL = fixture.supportDirectory.appending(path: "state.sqlite")
+        let store = try FileStore(root: fixture.root, beforeMove: { _, _ in
+            try count.withLock { value in
+                if value == 1 { throw LayoutInterruption.stopped }
+                value += 1
+            }
+        })
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client)
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
+        let reopened = try SyncDatabase(url: dbURL)
+        let journal = try #require(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).first)
+        let movedFile = try #require(journal.files.first { fixture.contents($0.newPath.value) != nil })
+        let remaining = try #require(journal.files.first { fixture.contents($0.newPath.value) == nil })
+        let blocker = fixture.root.appending(path: remaining.newPath.value)
+        try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: blocker.appending(path: "mine.txt"))
+
+        let abandoned = try await LayoutMoveRecovery.recoverAll(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore)
+        #expect(abandoned == [journal.id])
+        #expect(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+        #expect(try await reopened.baseline(rootID: fixture.rootID, remoteID: movedFile.remoteID)?.relativePath == movedFile.newPath)
+        #expect(try await reopened.baseline(rootID: fixture.rootID, remoteID: remaining.remoteID)?.relativePath == remaining.oldPath)
+        #expect(fixture.contents(remaining.oldPath.value) == "x")
+        #expect(try String(contentsOf: blocker.appending(path: "mine.txt"), encoding: .utf8) == "keep")
+    }
+
+    /// Same state, through the sync entry point: the run must not fail on the journal.
+    @Test func syncProceedsPastOrganizeJournalBlockedByDirectory() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let store = try FileStore(root: fixture.root, beforeMove: { _, _ in
+            try count.withLock { value in
+                if value == 1 { throw LayoutInterruption.stopped }
+                value += 1
+            }
+        })
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
+        let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client)
+        let contents = try await client.fetchContents(courseID: 1, token: "test-token")
+        let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
+        await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
+        let journal = try #require(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).first)
+        let remaining = try #require(journal.files.first { fixture.contents($0.newPath.value) == nil })
+        let blocker = fixture.root.appending(path: remaining.newPath.value)
+        try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: true)
+        for _ in 0..<2 {
+            _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+            #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+        }
+        var isDirectory: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: blocker.path, isDirectory: &isDirectory) && isDirectory.boolValue)
     }
 }
 

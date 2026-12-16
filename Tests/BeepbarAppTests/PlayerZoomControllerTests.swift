@@ -367,6 +367,13 @@ struct PlayerZoomControllerTests {
 
         controller.handleZoomInput(.pan(CGVector(dx: -5000, dy: -5000)))
         window.setContentSize(NSSize(width: 640, height: 480))
+        // AppKit lays the player view out on the next display pass, which a loaded run can delay
+        // past the `windowDidResize` hop that re-clamps (the hop then reads the old bounds and no
+        // later event re-reads them). A real resize lays out before that hop; do the same here.
+        window.layoutIfNeeded()
+        // The resize is delivered on the main run loop, which a few task hops do not always reach
+        // under the parallel suite's load: wait for the controller to take the new size.
+        try await Self.waitUntil { controller.zoom.viewport == CGSize(width: 640, height: 480) }
         await Self.drainHops()
         #expect(controller.zoom.viewport == CGSize(width: 640, height: 480))
         #expect(controller.zoom.scale == 2)

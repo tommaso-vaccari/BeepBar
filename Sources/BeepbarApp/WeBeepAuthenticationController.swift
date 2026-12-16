@@ -941,7 +941,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet { resetCourseMaterials(forgetExclusions: false) }
     }
     /// A snapshot only; views never query the filesystem or database while drawing (#348).
-    @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:]
+    @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:] {
+        didSet { courseMaterialsRevision &+= 1 }
+    }
+    /// Counts every publication of `courseMaterialsFiles` (and, when a mutation starts, the moment
+    /// listings may be about to change). It is the "listing revision" for caches derived from the
+    /// listings (Home's move destinations) and lets Home's batched read detect that a newer
+    /// publication landed while it was reading. Not published: it moves with the listings.
+    private(set) var courseMaterialsRevision = 0
     /// The active read, distinct from a missing cache entry or a completed empty listing.
     @Published private(set) var courseMaterialsLoadingCourseID: Int64?
     @Published private(set) var courseMaterialsIdentity = UUID()
@@ -2245,7 +2252,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 latestFileName: counts?.items.last(where: { $0.kind == .added })?.name)
         }
         return PanelCourses(courses: courseInputs, lessonsToWatch: lessonsToWatch,
-            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(links.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { first, _ in first })))
+            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(links.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { first, _ in first }), enabledIDs: enabledCourseIDs))
     }
 
     /// The watched share of a course's next lecture from the entries the recordings model already
@@ -3031,11 +3038,67 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseMaterialsCourseID = nil
         courseMaterialsLoadingCourseID = nil
         courseMaterialsFiles = [:]; materialsHistory = []; courseMaterialsUpdates = []
+        homeMaterialsReadMarker = nil
         courseMaterialsProblem = nil; courseMaterialsBusy = false; courseMaterialsReadFailed = false
         if forgetExclusions, let database {
             courseMaterialsCleanup = CourseMaterialsRepository.forget(database: database,
                 gate: operationGate, after: courseMaterialsCleanup)
         }
+    }
+
+    /// What Home's batched read last completed for, so the next appearance can skip when nothing
+    /// it depends on changed. Cleared with the identity (a different identity never matches).
+    struct HomeMaterialsReadMarker: Equatable {
+        let identity: UUID
+        let syncedAt: Date?
+        let courses: Set<Int64>
+    }
+    private(set) var homeMaterialsReadMarker: HomeMaterialsReadMarker?
+    #if DEBUG
+    /// Course listings Home's batched read actually performed (a skipped read adds none).
+    private(set) var homeMaterialsCourseReadsForTesting = 0
+    var beforeHomeMaterialsPublicationForTesting: (@MainActor () async -> Void)?
+    #endif
+
+    /// Home's read of every enabled course's materials: sequential, cancellable local reads whose
+    /// result is published once (one `courseMaterialsFiles` change, not one per course), and
+    /// skipped when the identity, the last sync, the enabled courses and the loaded listings are
+    /// all what the previous complete read saw.
+    ///
+    /// Guarantees, as for `refreshCourseMaterials`: a result from another identity is dropped; a
+    /// cancelled read publishes nothing; and the batch never overwrites a newer listing. If any
+    /// other path published (a course page read, a mutation's refresh) or began a mutation while
+    /// the batch was reading, it only fills courses that have no listing yet and does not record
+    /// itself as complete, so the next appearance reads again. It does not touch
+    /// `courseMaterialsCourseID`, the loading placeholder or the course page's single read slot.
+    func refreshHomeCourseMaterials() async {
+        guard let repository = materialsRepository(), !Task.isCancelled else { return }
+        let identity = courseMaterialsIdentity
+        let courses = enabledCourseIDs
+        let marker = HomeMaterialsReadMarker(identity: identity, syncedAt: lastSyncSummary?.completedAt, courses: courses)
+        if marker == homeMaterialsReadMarker, courses.allSatisfy({ courseMaterialsFiles[$0] != nil }) { return }
+        let startRevision = courseMaterialsRevision
+        var read: [Int64: [CourseMaterialsFile]] = [:]
+        for id in courses.sorted() {
+            guard !Task.isCancelled, courseMaterialsIdentity == identity else { return }
+            do {
+                #if DEBUG
+                homeMaterialsCourseReadsForTesting += 1
+                #endif
+                let listing = try await repository.listing(courseID: id)
+                // A course without a stored scope is a successful, genuinely empty read.
+                read[id] = listing[id] ?? []
+            } catch { return }  // cancelled or failed: publish nothing, the next appearance retries
+        }
+        #if DEBUG
+        await beforeHomeMaterialsPublicationForTesting?()
+        #endif
+        guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
+        let current = courseMaterialsRevision == startRevision && !courseMaterialsBusy
+        var merged = courseMaterialsFiles
+        for (id, files) in read where current || merged[id] == nil { merged[id] = files }
+        if merged != courseMaterialsFiles { courseMaterialsFiles = merged }
+        if current { homeMaterialsReadMarker = marker }
     }
 
     /// Memory-only eligibility also lets the page show placeholders before its entry task starts.
@@ -3207,6 +3270,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             affectedCourse = last.course ?? affectedCourse
         }
         courseMaterialsBusy = true; courseMaterialsProblem = nil; courseMaterialsReadFailed = false
+        // Listings are about to change: a Home batch read that started before this must not
+        // overwrite what the mutation's refresh publishes (see `refreshHomeCourseMaterials`).
+        courseMaterialsRevision &+= 1
         if courseMaterialsLoadingCourseID == affectedCourse {
             courseMaterialsRead?.cancel()
             courseMaterialsReadID = UUID()
@@ -3454,6 +3520,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             do {
                 guard let self else { return }
                 await self.bootstrapTask?.value
+                // A course ticked a moment ago (Home's «Sync this course?») has its scope written
+                // by a task of its own: the run must see it, or the course's folder identity is
+                // never recorded and a just-disabled course could still be read as enabled.
+                await self.scopeWriteTask?.value
                 try Task.checkCancellation()
                 guard self.currentOperation(operationID) else { return }
                 // Launch recovery or credential failure is authoritative: do not start work over it.

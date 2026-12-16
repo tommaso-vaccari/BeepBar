@@ -2206,6 +2206,188 @@
     0
    ],
    "appInset": 24
+  },
+  "AppTour0": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--tour=0",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppTour1": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--tour=1",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ],
+   "note": "the 15 Dec board draws the menu panel over the window's top right; the app's panel is its own window, outside this capture."
+  },
+  "AppTour2": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--tour=2",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppTour3": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=course",
+    "--sync-state=ok",
+    "--course=101",
+    "--tour=3",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppTour4": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=course",
+    "--sync-state=ok",
+    "--course=101",
+    "--materials-state=context",
+    "--tour=4",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppTour5": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=lecture",
+    "--lecture-state=pause",
+    "--tour=5",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppTour6": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=news",
+    "--tour=6",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ]
+  },
+  "AppTour7": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--tour=7",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ],
+   "note": "the board draws Settings > Aspetto inside the window; Settings is its own window, outside this capture."
+  },
+  "AppTourFine": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--tour=8",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ],
+   "note": "the board draws the open Aiuto menu under the menu bar; the menu bar is outside this capture."
+  },
+  "AppTourDark": {
+   "kind": "window",
+   "flags": [
+    "--ui-preview",
+    "--sample-now=2026-12-02T10:43:00+01:00",
+    "--shell-preview",
+    "--page=home",
+    "--tour=7",
+    "--appearance=dark",
+    "--palette=aurora",
+    "--language=it"
+   ],
+   "refCrop": [
+    80,
+    50,
+    1280,
+    820
+   ],
+   "note": "the board draws Settings > Aspetto inside the window; Settings is its own window, outside this capture."
   }
  }
 }

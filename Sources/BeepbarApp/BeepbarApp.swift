@@ -113,7 +113,11 @@ struct BeepbarApp: App {
         }
 #endif
         // `--open-window` lets scripts/perf-baseline.sh time a cold launch up to the main window.
-        if authentication.needsOnboarding || CommandLine.arguments.contains("--open-window"),
+        // The first launch after the update that brought the Tour opens the window too, to start it (`TourFlag`).
+        // Scripted launches (perf baseline, Terminal) never start it, so their timings stay comparable.
+        TourController.autoStartAllowed = !CommandLine.arguments.contains("--open-window") && !CommandLine.arguments.contains("--terminal-launch")
+        let tourDue = TourController.autoStartAllowed && TourFlag.shouldAutoStart(seen: TourFlag.hasSeen(), needsOnboarding: authentication.needsOnboarding, isPreview: false, isActive: false)
+        if authentication.needsOnboarding || CommandLine.arguments.contains("--open-window") || tourDue,
            !CommandLine.arguments.contains("--terminal-launch") {
             ConfigurationWindowController.shared.show(authentication)
         }

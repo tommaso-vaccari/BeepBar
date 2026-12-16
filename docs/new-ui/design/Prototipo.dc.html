@@ -2782,7 +2782,7 @@ class Component extends DCLogic {
     else if (sync === 'nofolder') { Object.assign(P, { hdWarn: true, title: 'Sincronizzazione ferma', sub: 'manca la cartella' }); banner('Non trovo ~/Documents/Polimi', 'spostata nel Finder?', 'Scegli…', () => self.set({ settings: true, setTab: 'gen', panel: false })); }
     else if (sync === 'caughtup') Object.assign(P, { hdOk: true, sub: 'alle 10:42 · nessuna novità' });
     else P.hdOk = true;
-    
+
     const syncLine = { syncing: 'Sincronizzazione…', webeep: 'Accesso a WeBeep scaduto', offline: 'Offline · riprovo', saver: 'In pausa · Risparmio dati', incomplete: 'Incompleta · riprovo alle 11:42', nofolder: 'Manca la cartella' }[sync] || 'Aggiornato alle 10:42';
     const syncDotCls = sync === 'syncing' ? 'dot n' : ({ webeep: 1, incomplete: 1, nofolder: 1, pending: 1 }[sync] ? 'dot w' : (dimStates[sync] ? 'dot g' : 'dot'));
     const prows = this.prows(cvs, s, sync); const hero = this.phero(cvs, s, sync, newFilesAll);

@@ -11,12 +11,24 @@ fi
 xcodebuild -version
 bash scripts/check-test-waits.sh
 swift --version
-# The GitHub runner (`xcode-27`) has the 27.0 SDK; local machines updated to Xcode 27.2 must still
+# The GitHub runner (`xcode-27`) has the 27.0 SDK; local machines updated to Xcode 27.2 or 27.3 must still
 # pass the same gate. Any other SDK fails, so a toolchain change is a deliberate edit here.
 case "$(xcrun --sdk macosx --show-sdk-version)" in
-    27.0|27.2) ;;
+    27.0|27.2|27.3) ;;
     *) echo "Unsupported macOS SDK $(xcrun --sdk macosx --show-sdk-version)" >&2; exit 1 ;;
 esac
+# The root lockfile is the macOS resolution and must pin the Sparkle the Xcode project ships
+# (#360 review): a Linux or newer-Sparkle lockfile makes every macOS build rewrite it.
+python3 - <<'PY'
+import json, sys
+def sparkle(path):
+    pins = json.load(open(path))["pins"]
+    return {p["identity"]: p["state"].get("version") for p in pins}.get("sparkle")
+root = sparkle("Package.resolved")
+xcode = sparkle("Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
+if root is None or root != xcode:
+    sys.exit(f"Package.resolved pins Sparkle {root}, the Xcode project {xcode}: commit the macOS resolution")
+PY
 if [[ "$mode" == --release ]]; then
     python3 scripts/test_benchmark_compare.py
     python3 scripts/test_ui_benchmark.py

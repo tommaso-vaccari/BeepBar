@@ -2,9 +2,28 @@
 
 ## Unreleased
 
+## 2026-12-15
+
+### Release highlights
+
+- BeepBar 4.0 has a completely new design: a new Home, course pages with lessons and materials, a redesigned Watchlist, What’s New and menu bar panel, Settings in their own window, and a new app icon.
+- A short tour shows you around the first time you open BeepBar 4.0. Reopen it any time from Help › BeepBar Tour.
+- Choose the app's colours in Settings › Appearance from six palettes, or make your own.
+- Lay out the Home from View › Course Layout: one card per course, by week, as a mosaic, or the whole semester.
+
+**After updating:** the first time BeepBar 4.0 starts, it opens its main window and shows the tour once. Skip it with Esc. Your courses, files, lessons and progress are unchanged.
+
 ### New
 
-- BeepBar has a new Home, course pages with lessons and materials, and a redesigned Watchlist and What’s New. Use ⌘F to search courses, lessons and files. Settings opens in a separate window with General, Sync, Lessons, Account and Advanced tabs.
+- BeepBar 4.0 has a completely new design. There's a new Home, course pages with lessons and materials, and a redesigned Watchlist and What’s New. Use ⌘F to search courses, lessons and files. Settings opens in a separate window with General, Appearance, Sync, Lessons, Account and Advanced tabs. BeepBar also has a new app icon.
+
+- A short tour shows the main features. It opens once, the first time you launch BeepBar 4.0, whether you are new or updating. Skip it at any time, and reopen it from Help › BeepBar Tour.
+
+- Choose the app's colours in Settings › Appearance. There are six palettes, Politecnico (the default), Classic, Carta, Nebbia, Nitido and Aurora, or you can make your own. BeepBar warns you if your accent colour is hard to read or too close to the blue used for “New”, and suggests a fix.
+
+- Lay out the Home your way from View › Course Layout. Choose One card per course (the default), Week, Mosaic or The semester.
+
+- The menu bar panel is redesigned. Lessons left to watch show as a histogram or a pie for each course, and you can resume the last lesson from the top. Open a course for its next lesson and newest files. Switch between list and grid.
 
 - Organize course materials by week, by module or as on WeBeep. Preview the changes before applying them. BeepBar keeps files in their assigned weeks when Moodle changes its course structure.
 

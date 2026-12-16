@@ -1033,6 +1033,7 @@ enum RecordingPlayerError: Error {
     func itemBecameReady(generation observed: Int) {
         guard observed == generation, !isCurrentItemReady, let player, let item = player.currentItem else { return }
         isCurrentItemReady = true
+        PlaybackTimeline.shared.mark(.playerReady)
         rateSupport = RateSupport(fastForward: item.canPlayFastForward, slowForward: item.canPlaySlowForward)
         applySpeed()
         // A zoom kept across a recovery was limited by the whole view while the new item had no
@@ -1282,6 +1283,12 @@ enum RecordingPlayerError: Error {
             }
             pausedSince = nil
             checkpointedSincePlaying = false
+            // The Play's first moving moment (after the resume seek, when there is one).
+            if player.timeControlStatus == .playing, isCurrentItemReady, !isResuming,
+               let timeline = PlaybackTimeline.shared.mark(.firstFrame) {
+                let line = PlaybackTimeline.summary(timeline)
+                Self.log.notice("\(line, privacy: .public)")
+            }
             // Moving again after a reported mid-lecture failure: `fail` paused the player and
             // cancelled any pending start, so only the student can have restarted it. A new
             // failure of this item must reach `onFailure` again, and the problem shown in the

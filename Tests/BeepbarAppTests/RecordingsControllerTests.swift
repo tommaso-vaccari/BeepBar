@@ -3604,6 +3604,84 @@ struct RecordingsControllerTests {
         URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=\(id)")!
     }
 
+    /// A stream that carries the player link the archive found, as the real browser's does.
+    private func linkedStream(_ id: String) -> RecordingStream {
+        var result = stream(id)
+        result.player = playerLink(id)
+        return result
+    }
+
+    // MARK: Remembered player links (Play to first frame)
+
+    /// The second Play of a lecture goes straight to the Webex stream API with the remembered link
+    /// (`recoverStream`), which is what skips the Recman archive; the stream is still fresh.
+    @Test func aRepeatPlayReusesTheRememberedPlayerLink() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a"))]
+        browser.directRecovery = linkedStream("a")
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        #expect(browser.recoveredPlayer == nil, "the first Play has no link to reuse")
+        controller.play(recording("a"))
+        await settle("second play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == playerLink("a"))
+        #expect(browser.streamCalls == ["stream a"], "the archive was walked again")
+        controller.turnOff()
+    }
+
+    /// The link expires: past the time to live the next Play walks the archive again.
+    @Test func anExpiredPlayerLinkIsNotReused() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a")), .success(linkedStream("a"))]
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        world.now = world.now.addingTimeInterval(PlayerLinkMemory.defaultTimeToLive + 1)
+        controller.play(recording("a"))
+        await settle("second play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == nil)
+        #expect(browser.streamCalls == ["stream a", "stream a"])
+        controller.turnOff()
+    }
+
+    /// Another lecture never borrows the link, and the identity includes course and year, so a
+    /// reused transfer id in another course finds nothing (account scoping: `PlayerLinkMemoryTests`).
+    @Test func aPlayerLinkBelongsToItsLecture() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a")), .success(linkedStream("a"))]
+        browser.streamResults["b"] = [.success(linkedStream("b"))]
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("a played") { world.player.plays.count == 1 }
+        controller.play(recording("b"))
+        await settle("b played") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == nil, "b used a's link")
+        controller.play(recording("a", other))
+        await settle("same id in another course") { world.player.plays.count == 3 }
+        #expect(browser.recoveredPlayer == nil, "a link crossed courses")
+        controller.turnOff()
+    }
+
+    /// A link that fails is forgotten, so the failure costs one extra request once, and the stream
+    /// that comes back is always the one asked for.
+    @Test func aFailedRememberedLinkIsForgotten() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a")), .failure(RecmanBrowserError.unavailable), .success(linkedStream("a"))]
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        controller.play(recording("a"))
+        await settle("second play failed") { controller.openingProblem != nil }
+        #expect(world.player.plays.count == 1)
+        browser.recoveredPlayer = nil
+        controller.play(recording("a"))
+        await settle("third play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == nil, "the failed link was used again")
+        #expect(world.player.plays.last?.recordingID == "a")
+        controller.turnOff()
+    }
+
     private var resumeKey: String { RecordingsController.resumePointsKey }
 
     private func resumeWrites() -> Int { defaults.writes.filter { $0 == resumeKey }.count }

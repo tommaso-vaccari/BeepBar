@@ -640,6 +640,10 @@ struct RecordingsListing: Equatable {
     /// Webex players already found, so opening a recording again is instant. Bounded (#100): it
     /// used to grow with every recording opened until the feature was turned off.
     private var playbackURLs: BoundedCache<String, URL>
+    /// Player links of lectures Played in this session (account-scoped, expiring): a repeat Play
+    /// goes straight to the Webex stream API and skips the Recman archive (`PlayerLinkMemory`).
+    /// Cleared with `playbackURLs` wherever the account or the feature resets.
+    private var playerLinks = PlayerLinkMemory(capacity: RecordingsController.playbackURLCapacity)
 
     private enum Job: Equatable {
         case list(RecmanCourseKey)
@@ -926,6 +930,7 @@ struct RecordingsListing: Equatable {
         listings.removeAll()
         discardListingCache()
         playbackURLs.removeAll()
+        playerLinks.removeAll()
         if !isEnabled { access = .off }
         else if access == .signingIn { access = .needsSignIn(nil) }
     }
@@ -1233,6 +1238,7 @@ struct RecordingsListing: Equatable {
         discardListingCache()
         openingFailure = nil
         playbackURLs.removeAll()
+        playerLinks.removeAll()
         pageKeys = []
         selectedKey = nil
         forgetSeen()
@@ -1366,6 +1372,7 @@ struct RecordingsListing: Equatable {
         cacheCycle += 1
         cachedListingsLoaded = false
         playbackURLs.removeAll()
+        playerLinks.removeAll()
         if foreignSession {
             discardListingCache()
             forgetSeen()
@@ -1889,6 +1896,7 @@ struct RecordingsListing: Equatable {
         }
         // A newer click replaces a menu Play: its failure is no longer the menu's.
         menuPlay = nil
+        if action == .play { PlaybackTimeline.shared.begin() }
         openingRequest += 1
         runningLink?.cancel()
         runningPlay?.task.cancel()
@@ -2429,6 +2437,7 @@ struct RecordingsListing: Equatable {
                     playbackURLs[RecordingsStudyState.identity(recording)] = url
                     finishOpening(recording, url: url, action: .browser)
                 case .open(let recording, .play, let request):
+                    PlaybackTimeline.shared.mark(.browserOpen)
                     runningPlayGeneration = generation
                     defer { if runningPlayGeneration == generation { runningPlayGeneration = nil } }
                     // Its own task, so `open` can cancel just this lookup (#194); the worker's
@@ -2692,9 +2701,21 @@ struct RecordingsListing: Equatable {
         try Task.checkCancellation()
         PlaybackDiagnostics.log.notice("play: start email=\(emailState, privacy: .public)")
         let stream: RecordingStream
+        // A player link remembered from an earlier Play of this lecture skips the Recman archive
+        // (`PlayerLinkMemory`); the stream itself is always asked fresh. `recoverStream` falls back
+        // to the full lookup when Webex no longer knows the link, and a failure forgets it.
+        let linkOwner = resumeOwner()
+        let linkIdentity = RecordingsStudyState.identity(recording)
+        let remembered = linkOwner.flatMap { playerLinks.link(owner: $0, identity: linkIdentity, now: now()) }
         do {
-            stream = try await browser.stream(for: recording, email: confirmedEmail)
+            if let remembered {
+                PlaybackDiagnostics.log.notice("play: remembered player link")
+                stream = try await browser.recoverStream(for: recording, player: remembered, email: confirmedEmail)
+            } else {
+                stream = try await browser.stream(for: recording, email: confirmedEmail)
+            }
         } catch {
+            if let linkOwner { playerLinks.discard(owner: linkOwner, identity: linkIdentity) }
             guard generation == self.generation else { return }
             let (cause, found) = Self.streamFailureCause(error)
             let diagnosis = Self.playDiagnosis(cause)
@@ -2713,6 +2734,9 @@ struct RecordingsListing: Equatable {
         recoveredLectures.remove(recording.id)
         recoveryEpisode = nil
         PlaybackDiagnostics.log.notice("play: stream found, handing it to the player")
+        PlaybackTimeline.shared.mark(.streamLookup)
+        // Only a link the archive or Webex just confirmed is remembered, under the account that asked.
+        if let linkOwner, let link = stream.player { playerLinks.store(link, owner: linkOwner, identity: linkIdentity, now: now()) }
         startPlayer(stream, for: recording, startAt: RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording)))
         markOpened(recording)
     }
@@ -4639,6 +4663,7 @@ struct RecordingsListing: Equatable {
             closePlayerForIdentityChange()
             listings.removeAll()
             playbackURLs.removeAll()
+            playerLinks.removeAll()
             forgetSeen()
             forgetResumePoints()
             forgetEmailOptOut()

@@ -26,6 +26,9 @@ public enum WeBeepLinkedRecordings {
             let name = parseName(link.moduleName)
             var lesson = ManualWebexLesson(id: id(courseID: courseID, link: canonical), title: name.title, courseName: "", link: canonical, addedAt: now, courseID: courseID)
             lesson.recordedAt = name.date
+            // Not in the Watchlist until the student bookmarks it: adopting a whole course page
+            // must not fill it.
+            lesson.isWatchlisted = false
             result.append(lesson)
         }
         return result

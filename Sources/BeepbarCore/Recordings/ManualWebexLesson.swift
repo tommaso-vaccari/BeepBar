@@ -197,6 +197,9 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
     /// deleted, so the next sync doesn't bring them back. Absent in lists saved before it existed;
     /// an older build drops it at its next save, which only lets a deleted lesson reappear.
     public var dismissedLinkedIDs: Set<String> = []
+    /// Linked lessons not shown now (`LinkedLessonVisibility`). Never stored: the owner of the
+    /// list sets it from Recman's state; `recordings(courseID:)` and `summaries()` skip them.
+    public var hiddenIDs: Set<String> = []
 
     public init(lessons: [ManualWebexLesson] = []) { self.lessons = lessons }
 
@@ -246,7 +249,7 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
 
     /// Display-only course rows retain their manual recording identity.
     public func recordings(courseID: Int64) -> [RecmanRecording] {
-        lessons.filter { $0.courseID == courseID }.map(\.recording)
+        lessons.filter { $0.courseID == courseID && !hiddenIDs.contains($0.id) }.map(\.recording)
     }
 
     /// The progress counts of the lessons assigned to each course, for display beside the
@@ -259,7 +262,7 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
         var rows: [Int64: [(id: String, minutes: Int?)]] = [:]
         var entries: [String: RecordingWatchEntry] = [:]
         for lesson in lessons {
-            guard let courseID = lesson.courseID else { continue }
+            guard let courseID = lesson.courseID, !hiddenIDs.contains(lesson.id) else { continue }
             rows[courseID, default: []].append((lesson.id, lesson.recording.minutes))
             if let progress = lesson.progress { entries[lesson.id] = progress }
         }

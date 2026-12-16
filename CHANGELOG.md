@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Recordings: lectures that a course publishes as Webex links on its WeBeep page (for example in a "Recordings" section) now appear among that course's lessons after a sync, with number and date, and play like any lesson added by link.
+- Recordings: for courses whose lectures are not in Recman but are published as Webex links on the course's WeBeep page (for example in a "Recordings" section), those lectures now appear among the course's lessons after a sync, with number and date, and play like any lesson added by link. They are hidden as soon as Recman has recordings for the course.
 - Recordings: lessons of your courses now appear right away when you open Home or a course, from the last time they were loaded, while BeepBar checks Polimi for updates in the background. Going to another page and back no longer restarts the Polimi browser.
 
 ## 2026-12-15

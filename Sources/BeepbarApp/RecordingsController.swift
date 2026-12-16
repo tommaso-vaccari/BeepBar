@@ -251,7 +251,7 @@ struct RecordingsListing: Equatable {
     /// Webex players remembered for an instant second opening; a few hundred bytes each.
     nonisolated static let playbackURLCapacity = 512
 
-    @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing>
+    @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing> { didSet { applyLinkedVisibility() } }
     /// The recording whose player is being looked up, for its row's spinner.
     @Published private var opening: (recording: RecmanRecording, action: OpenAction)?
     var openingRecordingID: String? { opening?.recording.id }
@@ -818,7 +818,7 @@ struct RecordingsListing: Equatable {
     /// by the same account as `study` and loaded, isolated and forgotten with it. A key of their
     /// own, not a field of `study`: a rollback to an older BeepBar re-encodes `study` without the
     /// fields it doesn't know, but never touches a key it doesn't know.
-    @Published private(set) var manualLessons = ManualWebexLessons()
+    @Published private(set) var manualLessons = ManualWebexLessons() { didSet { applyLinkedVisibility() } }
     /// The saved manual lessons couldn't be decoded: they are shown as none and never
     /// overwritten, like an unreadable `study`.
     private var manualLessonsUnreadable = false
@@ -966,6 +966,22 @@ struct RecordingsListing: Equatable {
         guard saveManualLessons(updated, owner: owner) else { return .failure(.saveFailed) }
         requestAddedLessonDetails(lesson, owner: owner)
         return .success(lesson)
+    }
+
+    /// Hides the lessons taken from a course's WeBeep page while Recman has recordings for that
+    /// course (`LinkedLessonVisibility`); run whenever the listings or the lessons change.
+    private func applyLinkedVisibility() {
+        guard manualLessons.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) else {
+            if !manualLessons.hiddenIDs.isEmpty { manualLessons.hiddenIDs = [] }
+            return
+        }
+        let summaries = courses()
+        let hidden = LinkedLessonVisibility.hiddenIDs(manualLessons.lessons) { courseID in
+            let key = summaries.first { $0.id == courseID }.flatMap { RecmanCourseKey(course: $0) }
+            let listing = key.flatMap { listings[$0] }
+            return .init(hasKey: key != nil, recordings: listing?.recordings, isLoading: listing?.isLoading == true, hasProblem: listing?.problem != nil)
+        }
+        if hidden != manualLessons.hiddenIDs { manualLessons.hiddenIDs = hidden }
     }
 
     /// Adds the recordings a sync found linked on a course's WeBeep page (`WeBeepLinkedRecordings`)

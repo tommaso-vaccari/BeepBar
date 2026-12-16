@@ -80,6 +80,44 @@ struct WeBeepLinkedRecordingsTests {
         #expect(!afterRestore)
     }
 
+    private func recording(_ id: String) -> RecmanRecording {
+        RecmanRecording(id: id, courseCode: "058168", academicYear: 2026, title: "t", recordedAt: Date(timeIntervalSince1970: 0),
+                        kind: "Webex", duration: "", size: nil, previewURL: URL(string: "https://example.test/")!)
+    }
+
+    @Test func recmanIsPrimaryAndLinkedLessonsFillIn() throws {
+        typealias State = LinkedLessonVisibility.Recman
+        #expect(State(hasKey: false, recordings: nil, isLoading: false, hasProblem: false) == .noEntry)
+        #expect(State(hasKey: false, recordings: [recording("a")], isLoading: false, hasProblem: false) == .noEntry)
+        #expect(State(hasKey: true, recordings: nil, isLoading: true, hasProblem: false) == .loading)
+        #expect(State(hasKey: true, recordings: nil, isLoading: false, hasProblem: false) == .loading)
+        #expect(State(hasKey: true, recordings: nil, isLoading: false, hasProblem: true) == .failed)
+        #expect(State(hasKey: true, recordings: [], isLoading: true, hasProblem: false) == .empty)
+        // A list with recordings, loaded or from the cache, refreshing or after a failed refresh, hides them.
+        #expect(State(hasKey: true, recordings: [recording("a")], isLoading: true, hasProblem: true) == .hasRecordings)
+        let shows: [State: Bool] = [.noEntry: true, .loading: true, .failed: true, .empty: true, .hasRecordings: false]
+        for (state, expected) in shows { #expect(state.showsLinkedLessons == expected) }
+
+        let found = WeBeepLinkedRecordings.lessons(courseID: 1, links: [link("Lecture 01", "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(uuidA)/playback")])
+            + WeBeepLinkedRecordings.lessons(courseID: 2, links: [link("Lecture 01", "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(uuidB)/playback")])
+        var lessons = ManualWebexLessons()
+        _ = lessons.adopt(found)
+        let byHand = try lessons.add(link: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123", title: "Guest", courseName: "", courseID: 1)
+        #expect(found.allSatisfy { !$0.isWatchlisted } && byHand.isWatchlisted)
+        // Course 1 has Recman recordings, course 2 has none: only course 1's linked lesson is hidden.
+        lessons.hiddenIDs = LinkedLessonVisibility.hiddenIDs(lessons.lessons) { $0 == 1 ? .hasRecordings : .empty }
+        #expect(lessons.hiddenIDs == [found[0].id])
+        #expect(lessons.recordings(courseID: 1).map(\.id) == [byHand.id])
+        #expect(lessons.recordings(courseID: 2).map(\.id) == [found[1].id])
+        #expect(lessons.summaries()[2] != nil)
+        // Hidden lessons stay stored with their progress, and are not stored as hidden.
+        #expect(lessons.lessons.count == 3)
+        let restored = try PropertyListDecoder().decode(ManualWebexLessons.self, from: PropertyListEncoder().encode(lessons))
+        #expect(restored.hiddenIDs.isEmpty && restored.lessons.count == 3)
+        // Recman's list going away brings them back.
+        #expect(LinkedLessonVisibility.hiddenIDs(lessons.lessons) { _ in .failed }.isEmpty)
+    }
+
     @Test func listsSavedBeforeTheDismissedSetStillDecode() throws {
         struct Old: Codable { var lessons: [ManualWebexLesson] }
         let data = try PropertyListEncoder().encode(Old(lessons: []))

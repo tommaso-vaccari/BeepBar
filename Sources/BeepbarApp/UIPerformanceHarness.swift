@@ -618,9 +618,21 @@ struct UIFixtureReport: Encodable {
                 UserDefaults.standard.set(layout.rawValue, forKey: HomeLayout.storageKey); try await pause(700)
             }
         }
+        // Optional visual check of the colour transition (never part of a profile): with
+        // BEEPBAR_UI_PROFILE_SHOT_DIR set, the window is captured just after, 120 ms after and 800 ms after the change.
+        let shotDirectory = ProcessInfo.processInfo.environment["BEEPBAR_UI_PROFILE_SHOT_DIR"]
+        func shoot(_ name: String) {
+            guard let shotDirectory else { return }
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(shotDirectory)/\(name).png"]
+            try? capture.run(); capture.waitUntilExit()
+        }
         try await phase("ui.profile.changePalette") {
-            for id in [AppPaletteID.classica, .carta, .nebbia, .nitido, .aurora, .polimi] {
-                PaletteController.shared.select(id); try await pause(700)
+            for (index, id) in [AppPaletteID.classica, .carta, .nebbia, .nitido, .aurora, .polimi].enumerated() {
+                PaletteController.shared.select(id)
+                if index == 0 { shoot("palette-0-immediately"); try await pause(120); shoot("palette-1-mid"); try await pause(700); shoot("palette-2-end") }
+                else { try await pause(700) }
             }
         }
         try await phase("ui.profile.toggleTheme") {

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import QuartzCore
 import BeepbarCore
 
 /// The live state of the app palette: which palette is chosen, the saved custom one, and the
@@ -85,46 +86,41 @@ import BeepbarCore
 /// The mockup's `fade()`: a View Transition that cross-fades the whole window when the theme or the
 /// palette changes, and applies the change at once under Reduce Motion.
 ///
-/// A snapshot of each visible window's content is laid over it before the change and faded out after
-/// the new colours are in place, so the old and the new picture dissolve into each other instead of
-/// the colours jumping. The overlay never takes a click (`hitTest` is nil) and is removed when the
-/// fade ends; it adds nothing while no change is running.
+/// The cross-dissolve is a Core Animation `CATransition` (`.fade`) on each visible window's content
+/// layer, added just before the change: the render server keeps the old picture and dissolves it
+/// into the new one, so the app pays nothing for the old picture, and the animation never takes a
+/// click. The first version laid a bitmap of the old window over the new one (`cacheDisplay`), which
+/// rendered the whole window, blurred aura included, on the CPU on the main thread: 0.4-1 s per
+/// change in the profile (`appearance.apply`, `ui.profile.changePalette`). Same picture and the
+/// same 0.25 s ease-in-out, held 45 ms so the new colours are laid out first.
 @MainActor enum PaletteTransition {
     /// The default View Transition cross-fade.
     static let duration: TimeInterval = 0.25
     /// The mockup waits 45 ms between the change and the fade so the new colours are laid out first.
-    static let settle: Duration = .milliseconds(45)
+    static let settle: TimeInterval = 0.045
+    /// The animation key; adding it again replaces a running fade, as a second change would.
+    static let animationKey = "beepbar.paletteTransition"
 
-    private final class Veil: NSImageView {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    /// A fresh transition for one layer.
+    static func makeTransition() -> CATransition {
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = duration
+        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // Hold the old picture for `settle`, then dissolve; the animation removes itself when done.
+        transition.beginTime = CACurrentMediaTime() + settle
+        transition.fillMode = .backwards
+        transition.isRemovedOnCompletion = true
+        return transition
     }
 
     static func run(animated: Bool = true, _ change: () -> Void) {
         guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { change(); return }
-        var veils: [Veil] = []
         for window in NSApp.windows where window.isVisible && !window.isMiniaturized {
-            guard let view = window.contentView, view.bounds.width > 1, view.bounds.height > 1,
-                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            let image = NSImage(size: view.bounds.size)
-            image.addRepresentation(rep)
-            let veil = Veil(frame: view.bounds)
-            veil.image = image
-            veil.imageScaling = .scaleAxesIndependently
-            veil.autoresizingMask = [.width, .height]
-            view.addSubview(veil, positioned: .above, relativeTo: nil)
-            veils.append(veil)
+            guard let view = window.contentView, view.bounds.width > 1, view.bounds.height > 1 else { continue }
+            view.wantsLayer = true
+            view.layer?.add(makeTransition(), forKey: animationKey)
         }
         change()
-        guard !veils.isEmpty else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: settle)
-            await NSAnimationContext.runAnimationGroup { context in
-                context.duration = duration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                for veil in veils { veil.animator().alphaValue = 0 }
-            }
-            for veil in veils { veil.removeFromSuperview() }
-        }
     }
 }

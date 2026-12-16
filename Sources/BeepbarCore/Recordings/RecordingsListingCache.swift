@@ -153,11 +153,14 @@ public final class RecordingsListingCache: @unchecked Sendable {
     /// Forgets everything now and removes the file on the queue. A failed removal is retried
     /// before the next read or write; whatever survives it is still bound to its owner and
     /// site, and never read for another.
-    public func discard() {
+    /// `completion` runs on the queue once the removal has been tried, with whether the file is
+    /// gone; a caller that must survive a relaunch records the failure (a flag it retries from).
+    public func discard(completion: (@Sendable (Bool) -> Void)? = nil) {
         lock.withLock { currentEpoch += 1 }
         queue.async {
             self.held = nil
             self.deleteFile()
+            completion?(!self.deletionPending)
         }
     }
 

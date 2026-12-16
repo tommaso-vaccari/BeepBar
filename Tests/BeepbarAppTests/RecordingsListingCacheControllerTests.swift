@@ -404,4 +404,104 @@ struct RecordingsListingCacheControllerTests {
         controller.turnOff()
         #expect(!browser.isOpen)
     }
+
+    // MARK: Review fixes
+
+    private func savedSummary() -> CourseWatchSummary? {
+        RecordingsController.storedWatchSummaries(in: defaults, owner: 42)?[course]
+    }
+
+    /// Playing (here: ticking) a lecture of a cached list saves that lecture's progress but must
+    /// not derive a course summary from the list: it has no seen IDs and no progress, so the
+    /// counts would be wrong and "N nuove" would go. The archive's list, when it arrives,
+    /// computes the summary with the progress saved meanwhile.
+    /// Mutation: drop the `isCached` guard in `refreshWatchSummary` (the saved summary changes
+    /// to done 1 / total 2 with no new count before the archive answers).
+    @Test func progressOnACachedListKeepsTheSavedSummaryUntilTheArchiveAnswers() async throws {
+        defer { cleanUp() }
+        await seedCache(["a", "b"], for: course)
+        world.owner = 42
+        let stored = RecordingsController.StoredWatchSummaries(owner: 42, courses: ["058167-2026": CourseWatchSummary(done: 0, total: 5, remainingMinutes: 450, unknownDurationCount: 0, newCount: 3)])
+        defaults.set(try PropertyListEncoder().encode(stored), forKey: RecordingsController.watchSummaryKey)
+        let controller = try launched()
+        controller.pageAppeared()
+        await settle("cached list shown") { controller.listing(for: course)?.isCached == true }
+        let before = try #require(savedSummary())
+        #expect(controller.setDone(recording("a", course), true))
+        await controller.settleWatchProgress()
+        let identity = RecordingsStudyState.identity(recording("a", course))
+        #expect(controller.watchProgress.entries[identity]?.isCompleted == true, "the lecture's own progress is saved")
+        #expect(savedSummary() == before, "no summary from a list without seen state or progress")
+        controller.markSeen(course)
+        await controller.settleWatchProgress()
+        #expect(controller.listing(for: course)?.seenIDs == nil, "nothing is acknowledged from a cached list")
+        controller.toggleAllDone(course)
+        await controller.settleWatchProgress()
+        #expect(controller.watchProgress.entries[RecordingsStudyState.identity(recording("b", course))] == nil, "no bulk tick of a cached list")
+
+        list(["a", "b"], for: course)
+        controller.refresh([course], selected: course)
+        await settle("archive's list replaces the cached one") { controller.listing(for: course)?.isCached == false }
+        let after = try #require(savedSummary())
+        #expect(after.done == 1 && after.total == 2, "recomputed with the progress saved meanwhile")
+        controller.windowClosed()
+    }
+
+    /// With no saved session (the owner never known) account A's cached lists are tied to A: when
+    /// B becomes known they go from memory with the file, and B's own cache is read afresh.
+    /// Mutation: drop `dropCachedListingsOfAnotherIdentity` from `webBeepAccountChanged`.
+    @Test func anAccountChangeWithoutASessionDropsTheCachedLists() async throws {
+        defer { cleanUp() }
+        await seedCache(["a"], for: course, owner: 42)
+        world.owner = 42
+        defaults.set(true, forKey: RecordingsController.enabledKey)
+        let controller = makeController()
+        controller.pageAppeared()
+        await settle("A's cache shown") { controller.listing(for: course)?.isCached == true }
+        world.owner = 43
+        controller.webBeepAccountChanged(to: 43)
+        #expect(controller.listing(for: course)?.isCached != true, "A's list is not B's")
+        await controller.settleListingCache()
+        #expect(!FileManager.default.fileExists(atPath: cacheFile.path))
+        controller.windowClosed()
+    }
+
+    /// The same holds for a change of site, whatever the path: the identity is checked where the
+    /// cache is shown or read. Mutation: compare only the owner in the drop.
+    @Test func aSiteChangeDropsTheCachedListsOnTheNextRead() async throws {
+        defer { cleanUp() }
+        await seedCache(["a"], for: course)
+        world.owner = 42
+        defaults.set(true, forKey: RecordingsController.enabledKey)
+        let controller = makeController()
+        controller.pageAppeared()
+        await settle("cache shown") { controller.listing(for: course)?.isCached == true }
+        site.id = "other"
+        controller.pageAppeared()
+        #expect(controller.listing(for: course)?.isCached != true)
+        controller.windowClosed()
+        controller.windowClosed()
+    }
+
+    /// A failed removal outlives the process: the next launch deletes the file, so a forgotten
+    /// list can't come back. Fault injection: a read-only folder refuses the removal.
+    /// Mutation: leave the flag unset (the file survives the relaunch and shows again).
+    @Test func aFailedCacheDeletionIsRetriedAtTheNextLaunch() async throws {
+        defer { cleanUp() }
+        await seedCache(["a"], for: course)
+        let first = try launched()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        first.turnOff()
+        await first.settleListingCache()
+        await settle("the failure is recorded") { defaults.bool(forKey: RecordingsController.listingCacheDeletionPendingKey) }
+        for _ in 0..<2_000 { await Task.yield() }
+        #expect(defaults.bool(forKey: RecordingsController.listingCacheDeletionPendingKey), "still pending after a failed removal")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        #expect(FileManager.default.fileExists(atPath: cacheFile.path))
+
+        let second = makeController()
+        await second.settleListingCache()
+        await settle("the relaunch deleted the file") { !FileManager.default.fileExists(atPath: cacheFile.path) }
+        await settle("and cleared the flag") { !defaults.bool(forKey: RecordingsController.listingCacheDeletionPendingKey) }
+    }
 }

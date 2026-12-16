@@ -177,6 +177,8 @@ struct RecordingsListing: Equatable {
     /// Session-only Watchlist disclosure state, retained when the window closes.
     @Published var collapsedWatchlistSections: Set<String> = []
     nonisolated static let enabledKey = "io.github.tvaccari.beepbar.recordings-enabled.v1"
+    /// Set while a listing-cache deletion has not been confirmed; `init` retries it.
+    nonisolated static let listingCacheDeletionPendingKey = "io.github.tvaccari.beepbar.recordings-listing-cache-deletion-pending.v1"
     nonisolated static let sessionDeletionPendingKey = "io.github.tvaccari.beepbar.recordings-session-deletion-pending.v1"
     /// The session file is obsolete (turn-off, logout, account change, damage): never read it.
     /// Cleared when its deletion is confirmed (`trackSessionDeletion`) or a new session is saved.
@@ -425,6 +427,10 @@ struct RecordingsListing: Equatable {
     /// (`discardListingCache`) together with `cacheCycle`, which tells a late read it is stale.
     private var cachedListingsLoaded = false
     private var cacheCycle = 0
+    /// The identity the cached lists in `listings` were read for; nil when none were. The one
+    /// record `dropCachedListingsOfAnotherIdentity` compares with, whatever path changed it.
+    private var cacheLoadedFor: (owner: Int, site: String)?
+    private var cacheDiscards = 0
     /// How long the browser stays open after the last page leaves (see `suspend`), and the wait
     /// itself, injected so tests release it by hand (AGENTS.md: no real waits in tests).
     private let browserGracePeriod: TimeInterval
@@ -783,6 +789,7 @@ struct RecordingsListing: Equatable {
             sessionDeletionFailed = true
             discardSessionFile()
         }
+        if defaults.bool(forKey: Self.listingCacheDeletionPendingKey) { discardListingCache() }
         studyDeletionFailed = defaults.bool(forKey: Self.studyDeletionPendingKey)
         if studyDeletionFailed { retryStudyDeletion() }
         scheduleSessionExpiration()
@@ -1307,6 +1314,7 @@ struct RecordingsListing: Equatable {
         // A cached list is read only for a known owner, so it never makes memory unattributed;
         // read for the account that just became known when the page is already open.
         defer { if visiblePages > 0 { loadCachedListings() } }
+        dropCachedListingsOfAnotherIdentity(incomingOwner: userID)
         loadStudy()
         // Before the session check: an address learned with no Polimi session yet belongs to the
         // account that was signed in then, not to this one.
@@ -1370,6 +1378,7 @@ struct RecordingsListing: Equatable {
     /// known. Whatever the archive or an earlier read already gave a course wins, and an answer
     /// that arrives after an identity change (`cacheCycle`) is dropped.
     private func loadCachedListings() {
+        dropCachedListingsOfAnotherIdentity()
         guard !cachedListingsLoaded, access == .ready, let identity = cacheIdentity() else { return }
         cachedListingsLoaded = true
         let cycle = cacheCycle
@@ -1387,6 +1396,7 @@ struct RecordingsListing: Equatable {
                 listing.recordings = entry.recordings
                 listing.updatedAt = min(entry.updatedAt, self.now())
                 listing.isCached = true
+                self.cacheLoadedFor = (identity.owner, identity.site)
                 updated[entry.key] = listing
                 changed = true
             }
@@ -1394,12 +1404,46 @@ struct RecordingsListing: Equatable {
         }
     }
 
+    /// The single place that ties cached lists in memory to the identity they were read for: when
+    /// the current identity (account or site, `cacheIdentity`, or `incomingOwner` for an account
+    /// just learned) is no longer that one, or there is none, they go with the file and the read
+    /// flags. Called from every entry that can show or load them (a page opening, the account
+    /// becoming known), so no caller has to remember to; a list the archive gave is never touched.
+    private func dropCachedListingsOfAnotherIdentity(incomingOwner: Int? = nil) {
+        guard let loadedFor = cacheLoadedFor else { return }
+        let current = cacheIdentity()
+        let owner = incomingOwner ?? current?.owner
+        guard owner != loadedFor.owner || current?.site != loadedFor.site else { return }
+        let cached = listings.keys.filter { listings[$0]?.isCached == true }
+        if !cached.isEmpty {
+            var updated = listings
+            for key in cached { updated[key] = nil }
+            listings = updated
+        }
+        discardListingCache()
+    }
+
     /// An identity change: what was read for the old one is stale, and the file goes (the next
     /// owner reading another's file would remove it anyway: its first line names the owner).
+    ///
+    /// The deletion can fail (a locked or read-only folder). The in-memory retry would be lost at
+    /// quit and the file's lists would come back at the next launch, so the failure is kept as a
+    /// flag, retried by `init` (`listingCacheDeletionPendingKey`). Only the newest discard clears
+    /// it: an older one finishing after a newer one started must not hide the newer failure.
     private func discardListingCache() {
         cacheCycle += 1
         cachedListingsLoaded = false
-        listingCache.discard()
+        cacheLoadedFor = nil
+        defaults.set(true, forKey: Self.listingCacheDeletionPendingKey)
+        cacheDiscards += 1
+        let id = cacheDiscards
+        listingCache.discard { [weak self] deleted in
+            guard deleted else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.cacheDiscards == id else { return }
+                self.defaults.removeObject(forKey: Self.listingCacheDeletionPendingKey)
+            }
+        }
     }
 
     /// Returns once the cache's queued reads, writes and deletions have run. For tests only.
@@ -1924,6 +1968,9 @@ struct RecordingsListing: Equatable {
 
     /// Dots clear after the serialized worker commits their durable acknowledgement.
     func markSeen(_ key: RecmanCourseKey) {
+        // A cached list has no seen snapshot: acknowledging it would mark every lecture read
+        // before the archive's baseline (#106) had a say.
+        guard listings[key]?.isCached != true else { return }
         scheduleAcknowledge(listings[key]?.recordings?.map(\.id) ?? [], for: key)
     }
 
@@ -3300,7 +3347,8 @@ struct RecordingsListing: Equatable {
     /// that fails stops before the archive is touched. Both show the history banner. The linked
     /// lessons' rows are pending with the archive's for the whole operation.
     func toggleAllDone(_ key: RecmanCourseKey, courseID: Int64? = nil) {
-        let archive = listings[key]?.recordings
+        // Not on a cached list: it may be out of date, and a bulk write must cover the real one.
+        let archive = listings[key]?.isCached == true ? nil : listings[key]?.recordings
         let linked = courseID.map { manualLessons.recordings(courseID: $0) } ?? []
         let action = RecordingsPresentation.WatchValues(watchProgress, canEdit: canEditProgress)
             .bulkAction(for: key, recordings: archive.map { $0 + linked })
@@ -3562,7 +3610,9 @@ struct RecordingsListing: Equatable {
     /// progress write (`commitProgress`); the saved summary is rewritten only when the value
     /// differs (`storeWatchSummary`), so a refresh that finds nothing new writes nothing.
     private func refreshWatchSummary(for key: RecmanCourseKey, persist: Bool) {
-        guard let listing = listings[key], let recordings = listing.recordings else { return }
+        // A cached list has no seen IDs and no progress: a summary computed from it would save
+        // wrong counts and drop "N nuove". The refresh that follows records the real one.
+        guard let listing = listings[key], !listing.isCached, let recordings = listing.recordings else { return }
         let owner = resumeOwner()
         if let owner { loadWatchSummaries(owner: owner) }
         var entries: [String: RecordingWatchEntry] = [:]
@@ -3589,7 +3639,8 @@ struct RecordingsListing: Equatable {
     /// until the next listing works out the new one); the counts stay as they were, since they
     /// can't be recomputed without the listing either.
     private func clearSavedNextIfCompleted(_ recording: RecmanRecording, in key: RecmanCourseKey) {
-        guard listings[key]?.recordings == nil, let owner = resumeOwner() else { return }
+        // A cached list counts as no listing: `refreshWatchSummary` skips it too.
+        guard listings[key]?.recordings == nil || listings[key]?.isCached == true, let owner = resumeOwner() else { return }
         loadWatchSummaries(owner: owner)
         guard let saved = watchSummaries[key], saved.next?.id == recording.id else { return }
         storeWatchSummary(CourseWatchSummary(done: saved.done, total: saved.total, remainingMinutes: saved.remainingMinutes,
@@ -4028,7 +4079,9 @@ struct RecordingsListing: Equatable {
             // Publish the list and its history (seen IDs and watch progress) together, in one
             // main-actor turn. A failed refresh retains the previous triple, so a newly returned
             // list cannot use an incomplete/stale membership cache or show 0 % for a lecture
-            // whose progress wasn't read. Unchanged apart from the clock: not published again.
+            // whose progress wasn't read. `updatedAt` is renewed every time (it is the
+            // list's freshness), so this comparison suppresses only a repeated identical value, such
+            // as the same listing recorded twice at one instant; a real refresh does publish.
             if listings[key] != listing { listings[key] = listing }
             // The cache keeps the list for the next launch; it writes nothing when it already
             // holds exactly these recordings. Only for the identity this list was read for.

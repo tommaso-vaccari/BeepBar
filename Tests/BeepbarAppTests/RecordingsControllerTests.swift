@@ -1631,7 +1631,7 @@ struct RecordingsControllerTests {
         #expect(!browser.isOpen)
     }
 
-    @Test func aRebuiltPageKeepsTheBrowserButLeavingDropsIt() async {
+    @Test func aRebuiltPageKeepsTheBrowserButClosingTheWindowDropsIt() async {
         defer { cleanUp() }
         browser.listResults[course.courseCode] = .success([recording("a")])
         let controller = await readyController()

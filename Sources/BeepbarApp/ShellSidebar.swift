@@ -128,6 +128,7 @@ struct ShellSidebar: View {
     @FocusState private var rowsFocused: Bool
     @Namespace private var selectionCursor
     @State private var unsyncedExpanded = true
+    @State private var courseMenus = CourseMenuMemo()
     private struct NavigationInputs: Equatable {
         let expanded: Bool
         let groups: ShellLiveState.GroupInputs
@@ -189,7 +190,7 @@ struct ShellSidebar: View {
 #endif
                 ForEach(groups.synced) { course in
                     let page = ShellPage.course(course.id)
-                    CourseContextMenu(menu: CourseOrganizeScreen.courseMenu(course: course, authentication: authentication, router: router)) {
+                    CourseContextMenu(menu: courseMenus.menu(course: course, authentication: authentication, router: router)) {
                         SidebarItem(selected: shown == page, cursor: selectionCursor, action: { open(page) }) {
                             SidebarCourseRow(course: course, shortcut: shortcuts[course.id], selected: shown == page)
                                 .equatable()
@@ -665,16 +666,25 @@ struct ShellAuraView: View {
                 let blob = ShellAura.blobs[index]
                 let frame = blob.frame(in: window)
                 let drift = ShellAura.drift(blob, at: time)
-                Ellipse()
-                    .fill(colours[index].value(for: scheme).color)
-                    .frame(width: frame.width, height: frame.height)
-                    // Room for the blur's spread, so rasterising below does not clip it.
-                    .padding(pad)
-                    .blur(radius: ShellAura.blurRadius)
+                // The colour is a plain rectangle masked by the blurred ellipse, so only the mask is
+                // rasterised (once, `drawingGroup`) and it does not depend on the colour: a hue,
+                // theme or palette change recolours the rectangle without re-blurring four
+                // 600 pt ellipses on every frame of the 0.6 s colour transition. A uniform
+                // colour's blur is that colour with the blurred alpha, so the picture is the same.
+                colours[index].value(for: scheme).color
+                    .frame(width: frame.width + pad * 2, height: frame.height + pad * 2)
+                    .mask {
+                        Ellipse()
+                            .fill(Color.white)
+                            .frame(width: frame.width, height: frame.height)
+                            // Room for the blur's spread, so rasterising does not clip it.
+                            .padding(pad)
+                            .blur(radius: ShellAura.blurRadius)
+                            // Rasterised once: the drift below only moves and scales the finished layer,
+                            // so a frame no longer re-blurs (idle CPU on every page).
+                            .drawingGroup()
+                    }
                     .opacity(opacity)
-                    // Rasterised once: the drift below only moves and scales the finished bitmap,
-                    // so a frame no longer re-blurs four 600 pt ellipses (idle CPU on every page).
-                    .drawingGroup()
                     .scaleEffect(drift.scale)
                     .offset(x: frame.minX - pad - origin.x + drift.offset.width, y: frame.minY - pad - origin.y + drift.offset.height)
             }

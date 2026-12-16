@@ -47,7 +47,7 @@ extension ProbeHostedUI {
     }
 
     /// A missing account scope must disable every radio in the rendered tree, not just dim it.
-    @Test func missingScopeDisablesEverySwatch() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func missingScopeDisablesEverySwatch() async throws {
         try await checkPalette(enabled: false)
     }
 

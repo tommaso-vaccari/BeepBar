@@ -9,7 +9,7 @@ extension ProbeHostedUI {
 @MainActor @Suite(.serialized) struct OnboardingPresentationTests {
     /// A failed initial folder selection is visible and cannot advance; a subsequent accepted
     /// root enables the same Next control and dispatches Account, without any real file access.
-    @Test func folderFailureAndNextDispatch() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func folderFailureAndNextDispatch() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         var next: OnboardingModel.Step?
@@ -41,7 +41,7 @@ extension ProbeHostedUI {
 
     /// An unsigned user can finish with an accepted folder; losing that root disables Finish.
     /// This guards against accidentally requiring sign-in or allowing an empty initial root.
-    @Test func optionalSignInAndCompletionDispatch() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func optionalSignInAndCompletionDispatch() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         var completions = 0

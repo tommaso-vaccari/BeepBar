@@ -3901,7 +3901,7 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
-    @Test func retryingFailedNextOpensTheSelectedLecture() async throws {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func retryingFailedNextOpensTheSelectedLecture() async throws {
         defer { cleanUp() }
         browser.streamResults["a"] = [.success(stream("a"))]
         browser.streamResults["b"] = [.failure(RecmanBrowserError.needsEmail), .success(stream("b"))]

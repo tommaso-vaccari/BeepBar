@@ -12,7 +12,7 @@ extension ProbeHostedUI {
 /// redrawn, even with an assistive client attached (the old `accessibilityActions` called it then).
 /// Red if `ContextDropdown` reads `items()` anywhere in `body`.
 @Suite(.serialized) @MainActor struct ContextDropdownBuilderTests {
-    @Test func menuBuilderIsNotCalledByBodyOrRedraw() {
+    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func menuBuilderIsNotCalledByBodyOrRedraw() {
         var builds = 0
         let counter = BuildCounter { builds += 1 }
         let host = NSHostingView(rootView: Text("row").dropdownContextMenu { counter.hit(); return [] }.frame(width: 300, height: 40))

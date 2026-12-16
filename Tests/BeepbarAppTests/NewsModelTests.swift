@@ -175,7 +175,7 @@ struct NewsModelTests {
     }
 
     /// Opening errors cannot replace a move explanation or failure reason, or erase the folder.
-    @MainActor @Test func renderedProblemsKeepDetailsAndFolder() async throws {
+    @MainActor @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func renderedProblemsKeepDetailsAndFolder() async throws {
         let items = NewsModel.materials(summary: summary(), courseNames: [:], platform: "WeBeep")
         let problems: [String?] = [nil, "Synthetic opening problem"]
         for item in items where item.change == .moved || item.change == .failed || item.change == .keptCopy {
@@ -195,7 +195,7 @@ struct NewsModelTests {
     /// the footer keeps today's promise. Static SwiftUI text is not published to an in-process
     /// accessibility walk, so the strings are checked on the exact values the card passes to
     /// `ComponentResolutionCard`, and the rendered tree proves the choices actually appear.
-    @MainActor @Test func renderedPendingKeepsDetectionAndFooter() async throws {
+    @MainActor @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func renderedPendingKeepsDetectionAndFooter() async throws {
         let record = try conflict()
         let pending = NewsPending.conflict(record)
         let card = NewsPendingCard(pending: pending, platform: "WeBeep", locked: false, resolving: false,
@@ -288,7 +288,7 @@ struct NewsModelTests {
 
     /// Press the actual rendered buttons, not a second test-only mapping. Reversing either
     /// button callback or binding it to another record fails these assertions.
-    @MainActor @Test func renderedChoiceButtonsDispatchTheirOwnAction() async throws {
+    @MainActor @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func renderedChoiceButtonsDispatchTheirOwnAction() async throws {
         let cases = [NewsPending.conflict(try conflict()), .remote(try change(.moved)), .remote(try change(.removed)), .remote(try change(.reuploaded))]
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }

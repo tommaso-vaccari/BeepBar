@@ -91,4 +91,24 @@ struct PlaybackTimelineTests {
         let done = timeline.mark(.firstFrame)
         #expect(done?.first.map { Int($0.milliseconds.rounded()) } == 20, "the replaced Play's time leaked in")
     }
+
+    /// A Play that failed, or a window that closed, drops the timeline: nothing is reported, and
+    /// the recovery that follows (its own stream, ready item and first frame) cannot complete it.
+    @Test func aCancelledPlayReportsNothingEvenWhenARecoveryPlays() {
+        let clock = Clock()
+        let timeline = PlaybackTimeline(clock: { clock.nanos })
+        timeline.begin()
+        clock.advance(milliseconds: 10); timeline.mark(.browserOpen)
+        clock.advance(milliseconds: 10); timeline.mark(.streamLookup)
+        timeline.cancel()
+        clock.advance(milliseconds: 5_000)
+        #expect(timeline.mark(.playerReady) == nil)
+        #expect(timeline.mark(.firstFrame) == nil)
+        // The next Play starts clean: nothing of the cancelled one is in its total.
+        timeline.begin()
+        clock.advance(milliseconds: 7); timeline.mark(.browserOpen)
+        timeline.mark(.streamLookup); timeline.mark(.playerReady)
+        let done = timeline.mark(.firstFrame)
+        #expect(PlaybackTimeline.summary(done ?? []) == "play: timing browserOpen=7ms streamLookup=0ms playerReady=0ms firstFrame=0ms total=7ms")
+    }
 }

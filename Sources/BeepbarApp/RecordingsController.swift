@@ -2728,9 +2728,14 @@ struct RecordingsListing: Equatable {
                 stream = try await browser.stream(for: recording, email: confirmedEmail)
             }
         } catch {
-            if let linkOwner { playerLinks.discard(owner: linkOwner, identity: linkIdentity) }
             guard generation == self.generation else { return }
             let (cause, found) = Self.streamFailureCause(error)
+            // Forget the link only when it (or the fallback after it) was refused: not for a
+            // cancellation, a network blip (`unavailable`) or a sign-in / email the student must
+            // still give, none of which says anything about the link (`streamFailureOutcome`).
+            if let linkOwner, Self.streamFailureOutcome(cause) == .browser {
+                playerLinks.discard(owner: linkOwner, identity: linkIdentity)
+            }
             let diagnosis = Self.playDiagnosis(cause)
             PlaybackDiagnostics.log.notice("\(diagnosis, privacy: .public)")
             guard Self.streamFailureOutcome(cause) == .browser else { throw cause }
@@ -3966,6 +3971,9 @@ struct RecordingsListing: Equatable {
     }
 
     private func recoverPlayback(_ recording: RecmanRecording, _ recovery: Recovery, start: Int, browser: RecmanBrowsing, generation: Int) async throws {
+        // A recovery is not a Play from the click: its stream and first frame would otherwise
+        // be counted into a Play's total.
+        PlaybackTimeline.shared.cancel()
         // A direct browser fallback can use the active lecture's link without Recman.
         var found: URL?
         if case .browser = recovery { found = activePlayerLink }

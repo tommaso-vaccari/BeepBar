@@ -215,13 +215,24 @@ struct RecordingPlayerMVPTests {
                                 makePlayer: @escaping @MainActor () -> AVPlayer = { AVPlayer() },
                                 notificationCenter: NotificationCenter = .default,
                                 progressInterval: TimeInterval = RecordingPlayerController.progressInterval,
+                                sleep: (@Sendable (TimeInterval) async throws -> Void)? = nil,
                                 recorder: Recorder? = nil) -> RecordingPlayerController {
         let policy = ActivationPolicyControl(current: { .regular }, set: { _ in })
-        let controller = RecordingPlayerController(present: { _ in }, makePlayerView: makePlayerView, makePlayer: makePlayer,
+        // The production default (a real sleep) applies unless the test controls the clock.
+        let controller: RecordingPlayerController
+        if let sleep {
+            controller = RecordingPlayerController(present: { _ in }, makePlayerView: makePlayerView, makePlayer: makePlayer,
+                                                   activationPolicy: policy, frameAutosaveName: nil, defaults: defaults,
+                                                   notificationCenter: notificationCenter, sleep: sleep,
+                                                   toggleFullScreen: { _ in recorder?.fullScreenToggles += 1 },
+                                                   progressInterval: progressInterval, nowPlaying: SilentNowPlaying())
+        } else {
+            controller = RecordingPlayerController(present: { _ in }, makePlayerView: makePlayerView, makePlayer: makePlayer,
                                                    activationPolicy: policy, frameAutosaveName: nil, defaults: defaults,
                                                    notificationCenter: notificationCenter,
                                                    toggleFullScreen: { _ in recorder?.fullScreenToggles += 1 },
                                                    progressInterval: progressInterval, nowPlaying: SilentNowPlaying())
+        }
         if let recorder {
             controller.onPositionCheckpoint = { checkpoint in
                 recorder.checkpoints.append(checkpoint)
@@ -1183,6 +1194,53 @@ struct RecordingPlayerMVPTests {
         controller.play(media, title: "Lezione", cookies: [], startAt: 30)
         try await Self.waitUntil { controller.isStartSettled }
         #expect(try #require(created).seeks.map(\.target) == [30])
+        controller.close()
+    }
+
+    /// A seek that landed before the item was ready settles the start at readiness like a late
+    /// landing does, including the stall watch: a stream that is still waiting for data then is
+    /// watched from the start, not never. Pins the outcome (one stall watch armed). Other paths
+    /// arm it too (the progress observer's refresh), so removing the explicit call in
+    /// `itemBecameReady` alone is not caught; the call keeps the two landing orders alike.
+    @Test func aLandedEarlySeekArmsTheStallWatchAtReadiness() async throws {
+        let requests = OSAllocatedUnfairLock(initialState: 0)
+        let never = AsyncStream<Void>.makeStream()
+        var created: SeekRecordingPlayer?
+        let controller = makeController(makePlayer: {
+            let player = SeekRecordingPlayer()
+            player.holdSeeks()
+            created = player
+            return player
+        }, sleep: { _ in
+            requests.withLock { $0 += 1 }
+            for await _ in never.stream {}
+            throw CancellationError()
+        })
+        let media = try await TestMedia.shared.url()
+        controller.play(media, title: "Lezione", cookies: [], startAt: 30)
+        let player = try #require(created)
+        // Landed first, then ready: the order under test.
+        player.releaseSeeks()
+        player.report(.waitingToPlayAtSpecifiedRate)
+        // Two main-actor turns: enough for the landing's hop, far less than loading the item.
+        await Task.yield()
+        await Task.yield()
+        try #require(!controller.isCurrentItemReady, "the item was ready before the seek landed: the order under test did not happen")
+        try await Self.waitUntil { controller.isStartSettled }
+        await Self.settle()
+        #expect(requests.withLock { $0 } == 1, "the stall watch was not armed when the start settled")
+        controller.close()
+    }
+
+    /// A checkpoint taken while the resume seek is still in flight (the lecture is replaced by
+    /// another one) records the resume target, not the 0 the player still shows.
+    @Test func aReplacementDuringTheEarlySeekCheckpointsTheResumeTarget() async throws {
+        let recorder = Recorder()
+        let (controller, _) = try await makeHeldResume(recorder: recorder)
+        let media = try await TestMedia.shared.url()
+        controller.play(media, title: "Altra", cookies: [], startAt: nil)
+        #expect(recorder.checkpoints.map(\.position) == [30])
+        #expect(recorder.checkpoints.map(\.reason) == [.replaced])
         controller.close()
     }
 

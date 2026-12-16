@@ -3706,21 +3706,64 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
-    /// A link that fails is forgotten, so the failure costs one extra request once, and the stream
-    /// that comes back is always the one asked for.
-    @Test func aFailedRememberedLinkIsForgotten() async {
+    /// A failure that says nothing about the link keeps it: a network blip (`unavailable`), a
+    /// missing email, a sign-in the student must still give. The next Play reuses it.
+    @Test(arguments: [RecmanBrowserError.unavailable, .needsEmail])
+    func aFailureThatIsNotTheLinksKeepsTheRememberedLink(error: RecmanBrowserError) async {
         defer { cleanUp() }
-        browser.streamResults["a"] = [.success(linkedStream("a")), .failure(RecmanBrowserError.unavailable), .success(linkedStream("a"))]
+        browser.streamResults["a"] = [.success(linkedStream("a"))]
+        browser.directRecovery = linkedStream("a")
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        browser.directRecovery = nil
+        browser.streamResults["a"] = [.failure(error)]
+        controller.play(recording("a"))
+        await settle("second play ended") { browser.recoveredPlayer == playerLink("a") && controller.openingRecordingID == nil }
+        browser.recoveredPlayer = nil
+        browser.directRecovery = linkedStream("a")
+        controller.play(recording("a"))
+        await settle("third play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == playerLink("a"), "the link was forgotten after a failure that was not its fault")
+        controller.turnOff()
+    }
+
+    /// A cancelled lookup keeps the link: the student only clicked another lecture.
+    @Test func aCancelledLookupKeepsTheRememberedLink() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a"))]
+        browser.directRecovery = linkedStream("a")
+        let controller = await readyController()
+        controller.play(recording("a"))
+        await settle("first play") { world.player.plays.count == 1 }
+        browser.directRecovery = nil
+        browser.streamResults["a"] = [.failure(CancellationError())]
+        controller.play(recording("a"))
+        await settle("second play ended") { browser.recoveredPlayer == playerLink("a") && controller.openingRecordingID == nil }
+        browser.recoveredPlayer = nil
+        browser.directRecovery = linkedStream("a")
+        controller.play(recording("a"))
+        await settle("third play") { world.player.plays.count == 2 }
+        #expect(browser.recoveredPlayer == playerLink("a"))
+        controller.turnOff()
+    }
+
+    /// A link the lookup refuses (Webex no longer knows it, and the archive could not replace it)
+    /// is forgotten, so the failure costs one extra request once, and the stream that comes back
+    /// is always the one asked for.
+    @Test func aRefusedRememberedLinkIsForgotten() async {
+        defer { cleanUp() }
+        browser.streamResults["a"] = [.success(linkedStream("a")), .failure(RecmanBrowserError.playbackUnavailable), .success(linkedStream("a"))]
+        browser.playbackResults["a"] = .success(playerLink("a"))
         let controller = await readyController()
         controller.play(recording("a"))
         await settle("first play") { world.player.plays.count == 1 }
         controller.play(recording("a"))
-        await settle("second play failed") { controller.openingProblem != nil }
-        #expect(world.player.plays.count == 1)
+        await settle("second play ended") { controller.openingRecordingID == nil && browser.recoveredPlayer != nil }
         browser.recoveredPlayer = nil
         controller.play(recording("a"))
         await settle("third play") { world.player.plays.count == 2 }
-        #expect(browser.recoveredPlayer == nil, "the failed link was used again")
+        #expect(browser.recoveredPlayer == nil, "the refused link was used again")
         #expect(world.player.plays.last?.recordingID == "a")
         controller.turnOff()
     }

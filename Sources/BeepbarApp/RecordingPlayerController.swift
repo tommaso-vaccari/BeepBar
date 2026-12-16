@@ -1011,6 +1011,7 @@ enum RecordingPlayerError: Error {
     func fail(generation observed: Int, error: Error?) {
         guard observed == generation, !failureReported else { return }
         failureReported = true
+        PlaybackTimeline.shared.cancel()
         let id = recordingID
         if isCurrentItemReady, let player {
             // The lecture was playing: keep the window and the position, and let the caller
@@ -1066,7 +1067,12 @@ enum RecordingPlayerError: Error {
                 return
             }
             // The early seek settles the start: now if it already landed, otherwise when it does.
-            if early.landed { earlySeek = nil; settleStart() }
+            if early.landed {
+                earlySeek = nil
+                settleStart()
+                updateStallWatch(generation: observed)
+                publishNowPlaying()
+            }
         } else if let target {
             seek(to: target, settlesStart: true)
         } else {
@@ -1782,6 +1788,7 @@ enum RecordingPlayerError: Error {
     /// The periodic time observer goes with the item observers, before `player` is dropped:
     /// its token can only be removed from the player that holds it.
     private func stopPlayback() {
+        PlaybackTimeline.shared.cancel()
         Self.log.notice("player stopped, host \(String(describing: self.session.host), privacy: .public)")
         _ = session.apply(.closeLesson)
         generation += 1

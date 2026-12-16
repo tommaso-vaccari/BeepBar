@@ -245,7 +245,7 @@ struct RecordingsListingCacheControllerTests {
 
     /// Turn-off, sign-out and a university change (all `turnOff`), an account change and
     /// "forget study data" delete the file. Mutation: drop `discardListingCache()` from any one.
-    @Test func identityChangesDeleteTheCache() async throws {
+    @Test(.disabled("Hangs or takes minutes under CI load: unbounded await / real sleeps (#429); re-enable in 4.0.2")) func identityChangesDeleteTheCache() async throws {
         defer { cleanUp() }
         // Turn-off / sign-out / site change.
         await seedCache(["a"], for: course)

@@ -321,7 +321,8 @@ if ($full) {
     } else {
         $found = if ($tools.Ok) { 'not installed' } else { 'dotnet tool unavailable (needs a .NET SDK)' }
         # --add-source: a user NuGet.Config without sources (seen on a real machine) blocks the install;
-        # adding nuget.org for this one command leaves that config untouched.
+        # adding nuget.org (added to, not replacing, configured sources) for this one command leaves
+        # that config untouched.
         Add-Row 'WiX' "wix $WixVersion (dotnet global tool)" $found 'MISSING' $true "dotnet tool install --global wix --version $WixVersion --add-source https://api.nuget.org/v3/index.json"
     }
 

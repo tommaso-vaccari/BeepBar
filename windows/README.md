@@ -32,7 +32,7 @@ Core work (`swift test`) needs only Git, Python, Visual Studio, the Windows SDK,
 
 ## Quick start
 
-Use PowerShell 7 (`pwsh`) from the repository root. The scripts refuse Windows PowerShell 5.1.
+Use PowerShell 7.4 or later (`pwsh`) from the repository root. The scripts refuse older versions, including Windows PowerShell 5.1.
 
 0. Install PowerShell 7.4 or later if missing (the scripts refuse older versions), then use `pwsh`:
 

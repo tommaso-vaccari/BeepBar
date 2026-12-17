@@ -656,19 +656,31 @@ private struct Fixture {
         try #require(process.terminationStatus == 0)
     }
 
-    /// `$R` files in the Recycle Bin of the fixture's drive whose contents are `marker`.
+    /// `$R` files in the current user's Recycle Bin on the fixture's drive whose contents are `marker`.
+    /// Foundation's URL listing of `$Recycle.Bin` fails for a standard user because SYSTEM's `S-1-5-18`
+    /// folder inside it is unreadable, so list only the user's own SID folder. List by path: the URL
+    /// overload returns `[]` instead of throwing on an access-denied folder, which would read as "not recycled".
     func recycledItems(containing marker: String) throws -> [URL] {
         let native = try #require(root.withUnsafeFileSystemRepresentation { $0.flatMap { String(validatingCString: $0) } })
-        let bin = URL(fileURLWithPath: String(native.prefix(3)) + "$Recycle.Bin", isDirectory: true)
-        let fm = FileManager.default
-        var found: [URL] = []
-        for user in (try? fm.contentsOfDirectory(at: bin, includingPropertiesForKeys: nil)) ?? [] {
-            for item in (try? fm.contentsOfDirectory(at: user, includingPropertiesForKeys: nil)) ?? []
-            where item.lastPathComponent.hasPrefix("$R") {
-                if (try? String(contentsOf: item, encoding: .utf8)) == marker { found.append(item) }
-            }
-        }
-        return found
+        let bin = String(native.prefix(3)) + "$Recycle.Bin\\" + (try currentUserSID())
+        return try FileManager.default.contentsOfDirectory(atPath: bin).map { URL(fileURLWithPath: bin + "\\" + $0) }
+            .filter { $0.lastPathComponent.hasPrefix("$R") && (try? String(contentsOf: $0, encoding: .utf8)) == marker }
+    }
+
+    /// The SID string of this process's token, the name of the user's folder in the Recycle Bin.
+    private func currentUserSID() throws -> String {
+        var token: HANDLE?
+        try #require(OpenProcessToken(GetCurrentProcess(), DWORD(TOKEN_QUERY), &token))
+        defer { CloseHandle(token) }
+        var size: DWORD = 0
+        _ = GetTokenInformation(token, TokenUser, nil, 0, &size)
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<TOKEN_USER>.alignment)
+        defer { buffer.deallocate() }
+        try #require(GetTokenInformation(token, TokenUser, buffer, size, &size))
+        var string: LPWSTR?
+        try #require(ConvertSidToStringSidW(buffer.assumingMemoryBound(to: TOKEN_USER.self).pointee.User.Sid, &string))
+        defer { LocalFree(string) }
+        return String(decodingCString: string!, as: UTF16.self)
     }
 }
 #endif

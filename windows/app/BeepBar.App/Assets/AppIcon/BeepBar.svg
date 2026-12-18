@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><title>BeepBar app icon</title>
+<!-- Artwork from docs/new-ui/design/WinAppIcon.dc.html (.logo in win.css): linear 3a3b43 to 131317, teal glow bottom-left, pink glow top-right, 62% glyph box, stroke 1.6/24. -->
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3b43"/><stop offset="1" stop-color="#131317"/></linearGradient>
+<radialGradient id="teal" gradientUnits="userSpaceOnUse" cx="102.4" cy="1024" r="614.4" gradientTransform="translate(102.4 1024) scale(1 0.916667) translate(-102.4 -1024)"><stop offset="0" stop-color="#1dd1ce" stop-opacity=".35"/><stop offset=".7" stop-color="#1dd1ce" stop-opacity="0"/></radialGradient>
+<radialGradient id="pink" gradientUnits="userSpaceOnUse" cx="972.8" cy="0" r="512" gradientTransform="translate(972.8 0) scale(1 0.900000) translate(-972.8 0)"><stop offset="0" stop-color="#ec96d6" stop-opacity=".32"/><stop offset=".7" stop-color="#ec96d6" stop-opacity="0"/></radialGradient>
+<linearGradient id="hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="shape"><rect width="1024" height="1024" rx="224"/></clipPath>
+</defs>
+<g clip-path="url(#shape)"><rect width="1024" height="1024" fill="url(#bg)"/><rect width="1024" height="1024" fill="url(#teal)"/><rect width="1024" height="1024" fill="url(#pink)"/>
+<rect width="1024" height="85.3333" fill="url(#hi)"/></g>
+<rect data-px-stroke="1" data-edge="0" data-size="1024" data-rx="224" x=".5" y=".5" width="1023" height="1023" rx="223.5" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="1"/>
+<g data-glyph="1" transform="translate(194.56 194.56) scale(26.453333)" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5 21.5 9.5 12 14 2.5 9.5z"/><path d="M6.5 11.6v4.2c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2v-4.2"/><path d="M21.5 9.5v5"/></g>
+</svg>

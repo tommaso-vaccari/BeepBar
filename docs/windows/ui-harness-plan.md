@@ -4,6 +4,8 @@ Status: proposal for `lorenzovitale1`, to be confirmed on #441. Scope: phase #44
 open Core follow-ups (#506, #509–#512). Decisions in #440 are not reopened here (a WebView/Tauri UI was
 suggested in an outside discussion to reuse the HTML mockup; ADR-8 already chose WinUI 3).
 
+The day-to-day how-to (setup, the per-screen loop, commands) is [ui-workflow.md](ui-workflow.md).
+
 ## 1. What worked on macOS, and what carries over
 
 The Mac redesign reached mockup fidelity with one loop, run by agents without the owner in the middle:

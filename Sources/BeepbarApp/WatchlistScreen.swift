@@ -70,18 +70,18 @@ struct ShellAddWebexLessonSheet: View {
 
 /// What the pane reports back. Plain closures over a lesson's id, so the same pane runs on the live
 /// controllers and on the harness's sample.
-struct WatchlistActions {
+@MainActor struct WatchlistActions {
     var play: (String) -> Void = { _ in }
     /// Ticks (`true`) or un-ticks a lesson; true when the change was accepted (a box whose save is
     /// in flight, or a signed-out account, refuses it).
     var toggleDone: (String, Bool) -> Bool = { _, _ in true }
     /// Whether a tick may take the lesson off the Watchlist (`WatchlistTick`).
     var canTakeOff: (String) -> Bool = { _ in true }
-    /// Takes the lesson off the Watchlist for a tick (its bookmark removed, no confirmation); true
-    /// when it is off, so the pane keeps the row for its strike-and-close.
-    var takeOff: (String) -> Bool = { _ in false }
-    /// Capture the exact prior progress before the tick; the live owner rejects another account.
-    var captureDoneUndo: (String) -> (@MainActor () async -> Bool)? = { _ in nil }
+    /// Finish the tick and optionally remove its bookmark, reporting what was actually saved.
+    var complete: (String, Bool, @escaping @MainActor (Bool, Bool) -> Void) -> Bool = { _, _, onSave in onSave(true, false); return true }
+    /// Capture the exact prior progress before the tick; the argument tells Undo whether that
+    /// completion removed the bookmark, and the live owner rejects another account.
+    var captureDoneUndo: (String) -> (@MainActor (Bool) async -> Bool)? = { _ in nil }
     /// The bookmark button: take the lesson off the Watchlist (or, for a linked lesson, ask to delete it).
     var remove: (String) -> Void = { _ in }
     /// The right-click menu's content for a lesson.
@@ -267,16 +267,20 @@ struct WatchlistPane: View {
         // A done row (bookmarked after it was watched) un-ticks like any other list's: no banner.
         guard tick != .undo else { _ = actions.toggleDone(lesson.id, false); return }
         let captured = actions.captureDoneUndo(lesson.id)
-        guard actions.toggleDone(lesson.id, true) else { return }
-        undoDone = captured ?? { _ = actions.toggleDone(lesson.id, false); return true }
-        undoTitle = lesson.title
-        undoLessonID = lesson.id
-        undoFailed = false
-        showsUndo = true
-        undoID = UUID()
-        // The bookmark is removed synchronously, so the next model no longer lists the row: mark it
-        // leaving before that model arrives.
-        if tick == .doneAndRemove, actions.takeOff(lesson.id) { leaving.insert(lesson.id) }
+        _ = actions.complete(lesson.id, tick == .doneAndRemove) { saved, removed in
+            guard saved else { return }
+            undoDone = {
+                if let captured { return await captured(removed) }
+                return actions.toggleDone(lesson.id, false)
+            }
+            undoTitle = lesson.title
+            undoLessonID = lesson.id
+            undoFailed = false
+            showsUndo = true
+            undoID = UUID()
+            // Animate only a bookmark that the confirmed write actually removed.
+            if removed { leaving.insert(lesson.id) }
+        }
     }
 
     private func undoCompletion() {
@@ -557,21 +561,20 @@ private struct WatchlistLiveScreen: View {
             },
             toggleDone: { id, done in byID[id].map { recordings.setDone($0.recording, done) } ?? false },
             canTakeOff: { id in byID[id].map { Self.removable($0, toggleableLinkedIDs: toggleableLinkedIDs) } ?? false },
-            // A tick on this page takes the lesson off the Watchlist by removing its bookmark
-            // (`WatchlistTick`): it stays gone after a relaunch, and a lesson bookmarked again later,
-            // done or not, is listed again.
-            takeOff: { id in byID[id].map { recordings.setWatchlisted($0, false) } ?? false },
-            captureDoneUndo: { id in
-                guard let bookmark = byID[id], let owner = recordings.manualLessonOwner else { return nil }
-                let recording = bookmark.recording
-                let prior = recordings.committedEntry(of: recording)
+            complete: { id, takeOff, onSave in
+                guard let bookmark = byID[id] else { return false }
                 let site = authentication.selectedSite.id
-                return {
-                    guard recordings.manualLessonOwner == owner, authentication.selectedSite.id == site else { return false }
-                    // The bookmark first, exactly as it was (synchronous, so the row is back at
-                    // once), then the progress, which waits for the tick's own save.
-                    _ = recordings.setWatchlisted(bookmark, true)
-                    return await recordings.restoreDone(recording, to: prior)
+                return recordings.completeFromWatchlist(bookmark, takeOff: takeOff) { saved, removed in
+                    guard authentication.selectedSite.id == site else { return }
+                    onSave(saved, removed)
+                }
+            },
+            captureDoneUndo: { id in
+                guard let bookmark = byID[id], let undo = recordings.captureWatchlistUndo(bookmark) else { return nil }
+                let site = authentication.selectedSite.id
+                return { removed in
+                    guard authentication.selectedSite.id == site else { return false }
+                    return await undo(removed)
                 }
             },
             remove: { id in if let bookmark = byID[id] { perform(.removeFromWatchlist, on: bookmark, toggleableLinkedIDs: toggleableLinkedIDs, fromButton: true) } },

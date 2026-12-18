@@ -149,7 +149,7 @@ nonisolated enum WatchlistKeyboard {
 /// What a click on a Watchlist row's checkbox does, apart from the view.
 nonisolated enum WatchlistTick: Equatable {
     /// Not done and the lesson can be taken off the list: it is marked done and its bookmark is
-    /// removed in the same click, so it strikes through, closes and stays gone after a relaunch.
+    /// removed after the save, so it strikes through, closes and stays gone after a relaunch.
     /// Undo puts both back.
     case doneAndRemove
     /// Not done, but the lesson cannot leave (a lesson added by link with no course in the sidebar

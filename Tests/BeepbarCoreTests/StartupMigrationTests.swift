@@ -145,6 +145,8 @@ struct StartupMigrationTests {
     private var platformLabel: String {
 #if os(Linux)
         let platform = "Linux"
+#elseif os(Windows)
+        let platform = "Windows"
 #else
         let platform = "macOS"
 #endif

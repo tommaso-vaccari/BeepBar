@@ -343,7 +343,7 @@ struct AudioQualityMeasurements {
         /// quantized the same way when there is no isolation.
         func prepare(_ mix: [Float], front: Front, name: String) async throws -> URL {
             let raw = folder.appendingPathComponent("\(name)-\(front.name).raw")
-            guard let wet = front.wet else { try AudioTestSignals.writeRaw16(mix, to: raw); return raw }
+            guard front.wet != nil else { try AudioTestSignals.writeRaw16(mix, to: raw); return raw }
             let wav = folder.appendingPathComponent("\(name).wav")
             // Always rewritten: this file is shared by every scene of a test, and reusing a
             // previous scene's would isolate the wrong audio (the second `joins` scene did).

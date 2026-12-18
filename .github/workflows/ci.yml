@@ -6,7 +6,7 @@ on:
   push:
     # Pushes to main publish releases. A push to dev only builds (`build`): the PR into dev
     # already ran the macOS tests (`Test (dev)`) on the same tree. The full gate (`Test`) runs on
-    # dev → main PRs.
+    # dev → main PRs and production pushes to main.
     branches: [main, dev]
   workflow_dispatch:
 
@@ -48,12 +48,17 @@ jobs:
               - 'CHANGELOG.md'
               - '.github/workflows/ci.yml'
 
-  # The dev -> main release gate: always everything, never filtered.
+  # Always test dev -> main PRs. Verify the pushed commit before publishing.
   test:
     name: Test
     runs-on: xcode-27
     timeout-minutes: 40
-    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
+    needs: [changes]
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.production == 'true')
+      )
     concurrency:
       group: ${{ github.workflow }}-test-${{ github.head_ref || github.ref }}
       cancel-in-progress: true
@@ -159,7 +164,7 @@ jobs:
   release-artifact:
     name: Release DMG
     runs-on: xcode-27
-    needs: [changes]
+    needs: [changes, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.production == 'true'
     permissions:
       contents: write

@@ -36,6 +36,8 @@ if ($swiftVersion -notmatch 'Swift version 6\.2\.1\b') {
 # VS-bundled vcpkg (a VS developer shell sets it), which does not support classic-mode installs.
 $vcpkgRoot = @($VcpkgRoot, $env:VCPKG_INSTALLATION_ROOT, $env:VCPKG_ROOT, "$env:LOCALAPPDATA\vcpkg") |
     Where-Object { $_ -and $_ -notmatch '\\VC\\vcpkg\\?$' } | Select-Object -First 1
+# vcpkg.exe warns when VCPKG_ROOT (set by a VS developer shell) names another checkout than its own.
+$env:VCPKG_ROOT = $vcpkgRoot
 $vcpkg = Join-Path $vcpkgRoot 'vcpkg.exe'
 if (-not (Test-Path $vcpkg)) { Fail "vcpkg.exe not found in $vcpkgRoot." }
 

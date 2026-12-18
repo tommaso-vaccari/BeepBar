@@ -67,8 +67,3 @@ internal sealed class FakeDispatcher : IUiDispatcher
     public bool TryEnqueue(Action action) { if (Throw) throw new InvalidOperationException("dispatcher gone"); _queue.Enqueue(action); return true; }
     public void Pump() { while (_queue.Count > 0) _queue.Dequeue()(); }
 }
-
-
-
-
-

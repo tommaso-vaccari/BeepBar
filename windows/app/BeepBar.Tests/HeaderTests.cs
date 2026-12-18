@@ -19,4 +19,3 @@ public class HeaderTests
         Assert.Equal(AbiCheck.Expected, (uint.Parse(m.Groups[1].Value) << 16) | uint.Parse(m.Groups[2].Value));
     }
 }
-

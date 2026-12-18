@@ -30,5 +30,3 @@ public static class AbiCheck
         return major == 0 ? expected == actual : actual >= expected;
     }
 }
-
-

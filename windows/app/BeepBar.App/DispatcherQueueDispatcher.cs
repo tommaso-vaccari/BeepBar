@@ -8,4 +8,3 @@ internal sealed class DispatcherQueueDispatcher(DispatcherQueue queue) : IUiDisp
 {
     public bool TryEnqueue(Action action) => queue.TryEnqueue(action.Invoke);
 }
-

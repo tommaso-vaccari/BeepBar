@@ -63,14 +63,15 @@ internal sealed class StrictEnumConverterFactory : JsonConverterFactory
 /// <summary>Dates are ISO-8601 UTC strings ending in Z (encoding convention, docs/windows-c-api.md).</summary>
 internal sealed class UtcDateTimeOffsetConverter : JsonConverter<DateTimeOffset>
 {
+    private static readonly string[] Formats = ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"];
+
     public override DateTimeOffset Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {
         var s = r.TokenType == JsonTokenType.String ? r.GetString() : null;
-        if (s is null || !s.EndsWith('Z') || !DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AssumeUniversal, out var d))
+        if (s is null || !DateTimeOffset.TryParseExact(s, Formats, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var d))
             throw new JsonException("date must be ISO-8601 UTC with Z");
-        return d.ToUniversalTime();
-    }
+        return d;   }
 
     public override void Write(Utf8JsonWriter w, DateTimeOffset value, JsonSerializerOptions o) =>
         w.WriteStringValue(value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture));
@@ -97,5 +98,3 @@ public sealed record SyncProgress(int Done, int Total, long CurrentCourseId);
 public sealed record SyncStatusModel(
     int SchemaVersion, ulong Generation, SyncPhase Phase, SyncProgress? Progress, JsonElement? Summary,
     JsonElement? Failure, DateTimeOffset? NextAutomaticRun) : IVersioned;
-
-

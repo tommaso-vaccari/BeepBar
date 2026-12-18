@@ -158,4 +158,3 @@ public class InteropTests
         _native.Raise(EngineEventKind.Settings, 1); // would crash the process if it escaped the callback
     }
 }
-

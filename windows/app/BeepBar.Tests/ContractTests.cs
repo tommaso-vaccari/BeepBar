@@ -80,10 +80,11 @@ public class ContractTests
     [InlineData("2026-12-18T14:00:00")]         // no zone
     [InlineData("2026-12-18T14:00:00+00:00")]   // UTC but not written with Z
     [InlineData("1766066400")]                  // not an ISO string
+    [InlineData("2026-12-18Z")]                 // date only
+    [InlineData("18 Dec 2026 14:00Z")]          // not ISO-8601
     public void Non_utc_dates_are_rejected(string date)
     {
         var json = Fixture("sync-status.json").Replace("2026-12-18T14:00:00Z", date);
         Assert.ThrowsAny<JsonException>(() => ContractJson.Parse<SyncStatusModel>(json));
     }
 }
-

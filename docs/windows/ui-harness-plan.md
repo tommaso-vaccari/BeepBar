@@ -54,8 +54,23 @@ scripts/fidelity/render-reference.sh --boards <Win…> --scale 2 --out FidelityR
   screen-capture permission, no window focus, works on a locked CI session, ~1 s per board. Limitation:
   Mica and the system title bar are not in a `RenderTargetBitmap`; for those boards add `--snapshot-window`
   (Windows.Graphics.Capture of the HWND), used only for the shell/title-bar boards.
-- **Compare + report**: `scripts/windows/parity.py` (Python + Pillow, cross-platform): crop, scale to 200 %,
-  side-by-side, perceptual score, `report.html`. The score is a signal, the gate is human review (#477).
+- **Compare + report**: `scripts/windows/parity.py` (Python 3.12+, Pillow + numpy, Windows and macOS). The score
+  is a signal, the gate is human review (#477).
+
+```sh
+python -m venv .venv-parity && .venv-parity/bin/pip install -r scripts/windows/requirements-parity.txt  # Scripts\ on Windows
+python scripts/windows/parity.py --run <dir> [--boards WinHome,WinCourse] [--ref docs/windows/parity/reference] [--map scripts/windows/parity-boards.json]
+python -m unittest scripts/windows/test_parity.py
+```
+
+  `<dir>/app/<Board>.png` (window only, any DPI) and optional `<Board>.boxes.json` (DIP, window-relative, with
+  `"scale"`) go in; `<dir>/report/` comes out: `<Board>.png` (reference | app | diff heatmap), `<Board>.metrics.json`,
+  `metrics.json`, `report.html` (sortable by score, dark/light noted). The reference is cropped to the map's
+  `window` and the app capture is resampled to the reference scale. Metrics: % of pixels whose max channel
+  difference is > 24/255, SSIM (grayscale, 7×7 uniform window, K1 0.01, K2 0.03), and with both boxes files the
+  per-element offset (dx, dy, dw, dh in DIP, flagged above 2), elements missing in the app and extra ones. A board
+  without a capture is listed as "not captured". Exit 0 when the comparison ran, 1 for harness errors, 2 for
+  unknown boards. Output is deterministic.
 - **Where it is authoritative**: Lorenzo's real Windows 11 PC. CI (`windows-2022`, a Server 2022 / Windows 10
   base) has no Mica and probably no Segoe UI Variable, so CI parity is a smoke run that the harness works, not a
   visual reference. Check whether `windows-2025` ships Segoe UI Variable before relying on it.

@@ -11,6 +11,8 @@ final class FakeAccountValidator: AccountValidator, @unchecked Sendable {
     private var released: Set<String> = []
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
     let started: AsyncStream<String>
+    var calls: Int { lock.withLock { count } }
+    private var count = 0
     private let startedContinuation: AsyncStream<String>.Continuation
 
     init() { (started, startedContinuation) = AsyncStream.makeStream(of: String.self) }
@@ -35,6 +37,7 @@ final class FakeAccountValidator: AccountValidator, @unchecked Sendable {
     }
 
     func validateToken(_ token: String) async throws -> WeBeepSiteInfo {
+        lock.withLock { count += 1 }
         startedContinuation.yield(token)
         if lock.withLock({ held.contains(token) }) {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in

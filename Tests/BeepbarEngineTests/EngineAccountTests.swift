@@ -115,15 +115,25 @@ struct EngineAccountTests {
         await recorder.waitForGeneration(4)
     }
 
-    @Test func anInvalidCallbackIsRefusedAndChangesNothing() async {
+    @Test func anInvalidCallbackLeavesTheAccountAndOnlySetsFeedback() async {
         let fakes = FakePlatform(token: "OLD")
-        let engine = BeepbarEngine(config: EngineConfig(), platform: fakes.platform)
-        let before = engine.snapshot()
+        let recorder = EventRecorder()
+        let engine = makeEngine(fakes, recorder)
+        let before = engine.snapshot().account
+        var generation: UInt64 = 0
         for bad in ["moodlemobile://token=", "https://example.org/cb", "moodlemobile://token=!!!!", "moodlemobile://token=\(Data("only".utf8).base64EncodedString())"] {
-            #expect(engine.submit(.completeLogin(callbackURL: URL(string: bad)!, cookies: [])) == .invalidArgument)
+            #expect(engine.submit(.completeLogin(callbackURL: URL(string: bad)!, cookies: [])) == .ok)
+            generation += 1
+            await recorder.waitForGeneration(generation)
+            var expected = before
+            expected.feedback = BilingualText(
+                "Accesso a WeBeep annullato o callback non valido.",
+                "Sign-in to WeBeep cancelled or invalid callback.")
+            #expect(engine.snapshot().account == expected)
+            #expect(engine.snapshot().lastRejection == nil)
         }
-        #expect(engine.snapshot() == before)
-        #expect(fakes.credentials.saves == 0)
+        #expect(recorder.recorded.map(\.event) == Array(repeating: .account, count: 4))
+        #expect(fakes.credentials.saves == 0 && fakes.validator.calls == 0, "the validator is never called")
     }
 
     @Test func withoutAValidatorLoginIsUnsupported() {

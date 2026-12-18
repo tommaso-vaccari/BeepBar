@@ -283,9 +283,8 @@ public actor BeepbarEngine {
             guard AppLanguage(rawValue: code) != nil else { return .invalidArgument }
         case .updateSettings:
             break
-        case .completeLogin(let url, _):
+        case .completeLogin:
             guard platform.accountValidator != nil else { return .unsupported }
-            guard LoginCallback.parse(url) != nil else { return .invalidArgument }
         case .signOut, .expireCredential, .credentialStorageFailed:
             break
         case .wait(let deadline):
@@ -338,8 +337,15 @@ public actor BeepbarEngine {
             if let token = LoginCallback.parse(url), let validator = platform.accountValidator {
                 beginLogin(token: token, cookies: cookies, validator: validator)
                 event = .account
+            } else if platform.accountValidator != nil {
+                // A cancelled or invalid callback leaves the account as it is and only says so.
+                let name = MoodleSite.site(id: state.settings.moodleSite).platformName
+                state.account.feedback = BilingualText(
+                    "Accesso a \(name) annullato o callback non valido.",
+                    "Sign-in to \(name) cancelled or invalid callback.")
+                event = .account
             } else {
-                rejection = .invalidArgument
+                rejection = .unsupported
             }
         case .signOut:
             if let outcome = signOut() { (event, rejection) = outcome } else { rejection = .state }

@@ -93,6 +93,12 @@ recorded keyframes remain in the file.
 
 ## How the export is rendered
 
+Since the 18 Dec export, every board is also a standalone `.dc.html` (including the 95 Windows `Win*` boards,
+which link `win.css`), `canvas.json` lists boards under `artboards`, and the editor runtime ships in `_runtime/`.
+The renderer accepts both `canvas.json` formats, drops `_runtime/` (replaced by `reference/runtime.js`), inlines
+`app.css` or `win.css`, and takes a standalone board's state from its own `data-props` defaults; `boards.json` and
+`reference/states.json` still apply on top. The Windows reference set lives in `docs/windows/parity/reference/`.
+
 The current export has no query/hash board selector and no separate app-board
 HTML files. `Prototipo.dc.html` contains a `Component extends DCLogic`, a
 `renderVals()` method, and `x-dc` templates with `sc-if`, `sc-for`, `{{…}}`

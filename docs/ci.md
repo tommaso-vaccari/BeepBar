@@ -16,7 +16,7 @@ Three workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (W
 
 Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow skipped by `on.paths` reports no checks, so a required check would stay pending forever, while a job skipped by `if` counts as passed. Never rename a check that a ruleset requires (`Windows Core x64`, `Test`, `Test (dev)`).
 
-macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.swift Package.resolved .github/workflows/ci.yml`. Windows-relevant paths: Core, `CSQLite`, `CWin*`, `BeepbarHeadless*`, `Tests/BeepbarCoreTests`, `Tests/SyncOracle`, `windows/`, `scripts/windows/`, `scripts/ci-local.ps1`, `Package.*`, `windows-core.yml`. Docs-only changes run neither.
+macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.swift Package.resolved .github/workflows/ci.yml`. Windows-relevant paths: Core, `CSQLite`, `CWin*`, `BeepbarHeadless*`, `BeepbarEngine`, `Tests/BeepbarCoreTests`, `Tests/BeepbarEngineTests`, `scripts/check-engine-imports.sh`, `Tests/SyncOracle`, `windows/`, `scripts/windows/`, `scripts/ci-local.ps1`, `Package.*`, `windows-core.yml`. Docs-only changes run neither.
 
 ### How the macOS PR job is built
 

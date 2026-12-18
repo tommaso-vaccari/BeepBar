@@ -25,6 +25,11 @@ function Invoke-Step([string] $Name, [scriptblock] $Block) {
     Write-Host '::endgroup::'
 }
 
+# --- Text checks, before any toolchain work ---------------------------------------------------
+# Git's own bash (from `git --exec-path`), not whatever `bash` is first on PATH (WSL's in System32).
+$gitBash = Join-Path (git --exec-path) '..\..\..\bin\bash.exe'
+Invoke-Step 'Engine stays headless (scripts/check-engine-imports.sh)' { & $gitBash scripts/check-engine-imports.sh }
+
 # --- Visual Studio dev shell and SQLite (vcpkg) ---------------------------------------------
 $vsArch = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
 $component = if ($Arch -eq 'arm64') { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' } else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }

@@ -134,14 +134,20 @@ final class FailingSettingsFile: SettingsFile, @unchecked Sendable {
     private var remaining: Int
     private var attempts = 0
 
-    init(wrapping inner: any SettingsFile, failures: Int) {
+    private let failReads: Bool
+
+    init(wrapping inner: any SettingsFile, failures: Int, failReads: Bool = false) {
+        self.failReads = failReads
         self.inner = inner
         remaining = failures
     }
 
     var attemptCount: Int { lock.withLock { attempts } }
 
-    func read() throws -> Data? { try inner.read() }
+    func read() throws -> Data? {
+        if failReads { throw Injected() }
+        return try inner.read()
+    }
 
     func replace(with data: Data) throws {
         let fail = lock.withLock { () -> Bool in

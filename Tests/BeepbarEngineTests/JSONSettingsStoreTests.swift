@@ -112,6 +112,28 @@ struct JSONSettingsStoreTests {
         #expect(failing.attemptCount == 2)
     }
 
+    @Test func unreadableFileIsNeverOverwritten() {
+        let inner = CountingSettingsFile(Data(#"{"old":1}"#.utf8))
+        let log = FakeEngineLog()
+        let store = makeStore(FailingSettingsFile(wrapping: inner, failures: 0, failReads: true), log: log)
+        store.set(.int(2), for: "new")
+        store.flush()
+        store.flush()
+        #expect(inner.replaceCount == 0)
+        #expect(store.value("new") == .int(2), "still served from memory")
+        #expect(log.entries.filter { $0.0 == .error }.count == 1, "logged once")
+    }
+
+    @Test func wholeNumberDoubleSurvivesTheFile() {
+        let root = UUID()
+        let file = CountingSettingsFile()
+        let store = makeStore(file)
+        EngineSettings.setLastSuccessfulReconciliation(5.0, in: store, root: root)
+        store.flush()
+        let reopened = makeStore(CountingSettingsFile(file.contents))
+        #expect(EngineSettings.lastSuccessfulReconciliation(in: reopened, root: root) == 5.0)
+    }
+
     @Test func shutdownFlushesWithoutWaitingForTheTimer() async throws {
         let fakes = FakePlatform()
         let file = CountingSettingsFile()

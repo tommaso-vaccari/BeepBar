@@ -81,6 +81,9 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: JSONValue] = [:]
     private var dirty = false
+    /// Set when the file exists but could not be read: it may hold settings this session cannot see,
+    /// so nothing is ever written over it.
+    private var diskReadOnly = false
     private var timer: (id: Int, task: Task<Void, Never>)?
     private var timerCount = 0
     /// Serializes writes so a timer flush and a shutdown flush never interleave.
@@ -104,7 +107,8 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
                 do { try file.moveAsideCorrupt() } catch { log.log(.error, "could not move the corrupt settings file aside: \(error)") }
             }
         } catch {
-            log.log(.error, "settings file unreadable, using defaults: \(error)")
+            diskReadOnly = true
+            log.log(.error, "settings file unreadable, keeping it untouched and not saving this session: \(error)")
         }
     }
 
@@ -155,7 +159,7 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
         writeLock.lock()
         defer { writeLock.unlock() }
         let snapshot = lock.withLock { () -> [String: JSONValue]? in
-            guard dirty else { return nil }
+            guard dirty, !diskReadOnly else { return nil }
             dirty = false
             return values
         }

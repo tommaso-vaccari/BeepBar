@@ -48,7 +48,6 @@ struct RecordingsPresentationTests {
         }
         let archive = counts(done: 7, total: 10)
         let linked = counts(done: 1, total: 3)
-        let listing = RecordingsListing(recordings: [recording("a", "2026-10-01T10:00:00Z")])
         #expect(RecordingsPresentation.lecturesToWatchText(summary: archive, linked: linked) == BilingualText("5 da guardare", "5 to watch"))
         #expect(RecordingsPresentation.lecturesToWatchText(summary: counts(done: 10, total: 10), linked: counts(done: 3, total: 3)) == nil)
         #expect(RecordingsPresentation.lecturesToWatchText(summary: archive, linked: nil) == BilingualText("3 da guardare", "3 to watch"))
@@ -101,8 +100,6 @@ struct RecordingsPresentationTests {
         #expect(RecordingsPresentation.newCountLabel(0) == BilingualText("0 nuove", "0 new"))
         #expect(RecordingsPresentation.newCountLabel(1) == BilingualText("1 nuova", "1 new"))
         #expect(RecordingsPresentation.newCountLabel(2) == BilingualText("2 nuove", "2 new"))
-
-        let one = recording("a", "2026-10-01T10:00:00Z")
     }
 
     @Test func sidebarExcludesDisabledCoursesInBothSections() {

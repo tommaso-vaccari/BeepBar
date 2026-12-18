@@ -1,0 +1,111 @@
+name: Windows App
+
+# Job-level path filter (`changes`), not `on.paths`, for the same reason as windows-core.yml: a job skipped by
+# `if` counts as passed, a workflow skipped by `on.paths` leaves a required check pending.
+# Runs on PRs into dev and windows and on push to windows only (a win/** branch runs on its PR, never on push).
+# The Core DLL steps mirror windows-core.yml (check.ps1 + env.ps1 + swift build); tests and Core tests stay there.
+on:
+  pull_request:
+    branches: [dev, windows]
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect Windows app changes
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            app:
+              - 'windows/app/**'
+              - 'Sources/**'
+              - 'Sources/BeepbarHeadless/include/BeepbarHeadless.h'
+              - '.github/workflows/windows-app.yml'
+
+  windows-app:
+    name: Windows App x64
+    needs: [changes]
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.app == 'true'
+    timeout-minutes: 30
+    # Same image as Windows Core x64: Swift 6.2.1's Clang predates the VS 2026 STL.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+      - name: Build the Core DLL
+        shell: pwsh
+        run: |
+          ./scripts/windows/check.ps1 -Scope Core -Arch x64
+          ./scripts/windows/env.ps1 -Arch x64
+          swift build --product BeepbarCore
+          if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
+      - name: Build the app
+        shell: pwsh
+        run: dotnet build windows/app/BeepBar.sln -p:Platform=x64 -c Release
+      - name: Test
+        shell: pwsh
+        run: dotnet test windows/app/BeepBar.sln -p:Platform=x64 -c Release --no-build
+      - name: Publish and report the folder size (B7)
+        shell: pwsh
+        run: |
+          dotnet publish windows/app/BeepBar.App -p:Platform=x64 -c Release -r win-x64 -o publish/x64
+          $mb = [math]::Round((Get-ChildItem publish/x64 -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          "Published BeepBar.App win-x64 (without the Core DLL and Swift runtime): $mb MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+  # arm64 follows windows-core-arm64: not on ordinary PRs; on push to windows, on the dev -> main release PR
+  # (not a trigger of this workflow, so by hand) and by hand. Informational.
+  windows-app-arm64:
+    name: Windows App arm64
+    needs: [changes]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.changes.outputs.app == 'true')
+    timeout-minutes: 30
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+          build_arch: arm64
+      - name: Build the Core DLL
+        shell: pwsh
+        run: |
+          ./scripts/windows/check.ps1 -Scope Core -Arch arm64
+          ./scripts/windows/env.ps1 -Arch arm64
+          swift build --product BeepbarCore -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+          if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
+      - name: Build the app
+        shell: pwsh
+        run: dotnet build windows/app/BeepBar.sln -p:Platform=ARM64 -c Release
+      - name: Test
+        shell: pwsh
+        run: dotnet test windows/app/BeepBar.sln -p:Platform=ARM64 -c Release --no-build
+      - name: Publish and report the folder size (B7)
+        shell: pwsh
+        run: |
+          dotnet publish windows/app/BeepBar.App -p:Platform=ARM64 -c Release -r win-arm64 -o publish/arm64
+          $mb = [math]::Round((Get-ChildItem publish/arm64 -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          "Published BeepBar.App win-arm64 (without the Core DLL and Swift runtime): $mb MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY

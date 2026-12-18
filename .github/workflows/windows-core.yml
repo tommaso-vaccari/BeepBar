@@ -1,95 +1,90 @@
 name: Windows Core
 
+# Job-level path filter (`changes`), not `on.paths`: a workflow skipped by `on.paths` never reports
+# its checks, so the required `Windows Core x64` check of the `windows` ruleset would stay pending
+# on a PR that touches no Windows path; a job skipped by `if` counts as passed.
+# Push runs only on the integration branches; a branch with a PR runs on the PR.
+# The steps live in scripts/ci-local.ps1 (run it on a Windows machine to replicate this job).
 on:
   pull_request:
     branches: [dev, main, feature/new-ui, windows]
-    paths:
-      - 'Sources/BeepbarCore/**'
-      - 'Sources/CSQLite/**'
-      - 'Sources/CWinHTTP/**'
-      - 'Sources/CWinFilesystem/**'
-      - 'Sources/BeepbarHeadless/**'
-      - 'Sources/BeepbarHeadlessSwift/**'
-      - 'Tests/BeepbarCoreTests/**'
-      - 'Tests/SyncOracle/**'
-      - 'windows/**'
-      - 'scripts/windows/**'
-      - 'Package.swift'
-      - 'Package.resolved'
-      - '.github/workflows/windows-core.yml'
   push:
-    branches: [feature/new-ui, 'fix/**', 'feature/**', windows, 'win/**']
-    paths:
-      - 'Sources/BeepbarCore/**'
-      - 'Sources/CSQLite/**'
-      - 'Sources/CWinHTTP/**'
-      - 'Sources/CWinFilesystem/**'
-      - 'Sources/BeepbarHeadless/**'
-      - 'Sources/BeepbarHeadlessSwift/**'
-      - 'Tests/BeepbarCoreTests/**'
-      - 'Tests/SyncOracle/**'
-      - 'windows/**'
-      - 'scripts/windows/**'
-      - 'Package.swift'
-      - 'Package.resolved'
-      - '.github/workflows/windows-core.yml'
+    branches: [windows, feature/new-ui]
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect Windows changes
+    runs-on: ubuntu-latest
+    outputs:
+      windows: ${{ steps.filter.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            windows:
+              - 'Sources/BeepbarCore/**'
+              - 'Sources/CSQLite/**'
+              - 'Sources/CWinHTTP/**'
+              - 'Sources/CWinFilesystem/**'
+              - 'Sources/BeepbarHeadless/**'
+              - 'Sources/BeepbarHeadlessSwift/**'
+              - 'Sources/BeepbarEngine/**'
+              - 'Tests/BeepbarEngineTests/**'
+              - 'scripts/check-engine-imports.sh'
+              - 'Tests/BeepbarCoreTests/**'
+              - 'Tests/SyncOracle/**'
+              - 'windows/**'
+              - 'scripts/windows/**'
+              - 'scripts/ci-local.ps1'
+              - 'Package.swift'
+              - 'Package.resolved'
+              - '.github/workflows/windows-core.yml'
+
   windows-core:
     name: Windows Core x64
-    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows'
+    needs: [changes]
+    if: (github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
+    timeout-minutes: 20
     # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
-      - name: Configure MSVC x64 and SQLite
+      - name: Windows Core x64 (scripts/ci-local.ps1)
         shell: pwsh
-        run: ./scripts/windows/env.ps1 -Arch x64
-      - name: Check the toolchain
-        shell: pwsh
-        run: ./scripts/windows/check.ps1 -Scope Core -Arch x64
-      - name: Build and run supported Core tests
-        run: swift test
-      - name: Build the DLL
-        run: swift build --product BeepbarCore
-      - name: Verify C ABI cancellation
-        run: python windows/headless-smoke/run.py
-      - name: Verify the Win32 tray lifecycle and sample idle usage
-        run: python windows/tray-spike/run.py
+        run: ./scripts/ci-local.ps1 -Arch x64
 
+  # arm64 is informational and runs the tests one at a time (~10 min of the slower arm64 runner):
+  # not on every PR. It runs on push to windows / feature/new-ui (after the merge), on the
+  # dev -> main release PR, and by hand (workflow_dispatch). x64 is the PR gate.
   windows-core-arm64:
     name: Windows Core arm64
-    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows'
+    needs: [changes]
+    if: (github.event_name != 'pull_request' || github.head_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
+    timeout-minutes: 20
     # Same job as "Run the Core tests (arm64)" in windows-release.yml, minus packaging, signing
-    # and publishing. No arm64 image has VS 2022, so the STL version gate is lifted for the C++
-    # sources of swift-crypto (BoringSSL), which use almost no STL.
+    # and publishing.
     runs-on: windows-11-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
           build_arch: arm64
-      - name: Configure MSVC arm64 and SQLite
+      - name: Windows Core arm64 (scripts/ci-local.ps1)
         shell: pwsh
-        run: ./scripts/windows/env.ps1 -Arch arm64
-      - name: Check the toolchain
-        shell: pwsh
-        run: ./scripts/windows/check.ps1 -Scope Core -Arch arm64
-      # One test at a time: in parallel, the 4-core arm64 runner starved tests whose 10-second
-      # "never reached" timeout then fired first (BoundedScriptCallTests, every test ~41 s).
-      - name: Run the Core tests (arm64)
-        run: swift test --no-parallel -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+        run: ./scripts/ci-local.ps1 -Arch arm64

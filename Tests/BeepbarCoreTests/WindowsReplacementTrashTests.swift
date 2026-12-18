@@ -507,7 +507,7 @@ struct WindowsReplacementTrashTests {
         defer { fixture.remove() }
         let path = try RelativePath("Course/old.pdf")
         try fixture.write("old", at: path)
-        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.removeItem(at: $0); throw CocoaError(.fileWriteUnknown) })
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.removeItem(at: $0); throw FileStoreError.ioFailure })
         let rootID = Foundation.UUID()
         let database = try SyncDatabase(url: fixture.database)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
@@ -530,7 +530,7 @@ struct WindowsReplacementTrashTests {
         try fixture.write("old", at: path)
         try FileManager.default.createDirectory(at: fixture.url(try RelativePath("Other")), withIntermediateDirectories: true)
         let target = fixture.url(moved)
-        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.moveItem(at: $0, to: target); throw CocoaError(.fileWriteUnknown) })
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.moveItem(at: $0, to: target); throw FileStoreError.ioFailure })
         let rootID = Foundation.UUID()
         let database = try SyncDatabase(url: fixture.database)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
@@ -544,6 +544,29 @@ struct WindowsReplacementTrashTests {
         #expect(try fixture.read(moved) == "old")
     }
 
+    /// #506: a failed recycle after a rename within the same folder. The path is empty, so recovery would
+    /// commit a nil-location exclusion; only the full-path comparison catches it.
+    @Test func failedRecycleThatRenamedTheFileInPlaceCommitsNoExclusion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/old.pdf")
+        let renamed = try RelativePath("Course/renamed.pdf")
+        try fixture.write("old", at: path)
+        let target = fixture.url(renamed)
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.moveItem(at: $0, to: target); throw FileStoreError.ioFailure })
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let baseline = Baseline(remoteID: "file", relativePath: path, sha256: digest("old"), remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let actions = LocalFileActions(rootID: rootID, rootURL: fixture.root, database: database, fileStore: store, gate: RootOperationGate())
+
+        await #expect(throws: LocalFileActionError.changed) { try await actions.moveToTrash(path, expectedIdentity: nil) }
+        #expect(try await database.excludedItems(rootID: rootID).isEmpty)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
+        #expect(try fixture.read(renamed) == "old")
+    }
+
     /// #506: a failed recycle that left the file in place still surfaces as `ioFailure`; recovery finds the
     /// file and drops the pending exclusion.
     @Test func failedRecycleThatLeftTheFileRollsBack() async throws {
@@ -551,7 +574,7 @@ struct WindowsReplacementTrashTests {
         defer { fixture.remove() }
         let path = try RelativePath("Course/old.pdf")
         try fixture.write("old", at: path)
-        let store = try FileStore(root: fixture.root, trash: { _ in throw CocoaError(.fileWriteUnknown) })
+        let store = try FileStore(root: fixture.root, trash: { _ in throw FileStoreError.ioFailure })
         let rootID = Foundation.UUID()
         let database = try SyncDatabase(url: fixture.database)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)

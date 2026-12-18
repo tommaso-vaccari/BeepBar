@@ -1,0 +1,754 @@
+[
+  {
+    "board" : "WinAppIcon",
+    "dark" : false,
+    "height" : 640,
+    "scale" : 2,
+    "title" : "Icona dell'app per Windows 11: tessera arrotondata, cinque misure, taskbar e Start",
+    "width" : 1100
+  },
+  {
+    "board" : "WinAurora_Home",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Aurora — Home",
+    "width" : 1440
+  },
+  {
+    "board" : "WinAurora_HomeDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Aurora — Home, scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCarta_Home",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Carta — Home",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCarta_HomeDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Carta — Home, scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinClassica_Home",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Classica — Home",
+    "width" : 1440
+  },
+  {
+    "board" : "WinClassica_HomeDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Classica — Home, scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourse",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — lezioni ed Esplora file integrato (3 lezioni selezionate)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseCtx",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — tasto destro su un file (MenuFlyout)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseDrag",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — trascino un file in una cartella: bersagli evidenziati, le righe fanno spazio",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseExcluded",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — file esclusi, «Scarica di nuovo»",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseMenu",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Tasto destro su un corso: colore, non sincronizzare",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseOrganized",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso dopo: cartelle per modulo, sempre sincronizzate",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseOrganizedDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso dopo: cartelle per modulo — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseRename",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — rinomina in linea (F2), il file resta sincronizzato",
+    "width" : 1440
+  },
+  {
+    "board" : "WinCourseTrash",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — Cestino con InfoBar e Annulla (Ctrl+Z)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinHome",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — metà lezioni, metà materiali",
+    "width" : 1440
+  },
+  {
+    "board" : "WinHomeCustom",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home con la palette personalizzata «La mia palette»",
+    "width" : 1440
+  },
+  {
+    "board" : "WinHomeDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinHomeGriglia",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — corsi: griglia 2×2 di tessere",
+    "width" : 1440
+  },
+  {
+    "board" : "WinHomeNoNew",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — niente di nuovo: materiali recenti al posto dei nuovi",
+    "width" : 1440
+  },
+  {
+    "board" : "WinHomeRighe",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — corsi: colonna di righe compatte, con «Riprendi» in cima",
+    "width" : 1440
+  },
+  {
+    "board" : "WinHomeStriscia",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — corsi: striscia di copertine in alto",
+    "width" : 1440
+  },
+  {
+    "board" : "WinHomeStrisciaDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Home — corsi: striscia di copertine in alto, scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinLecture",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Lezione — video, materiali della lezione, prossime",
+    "width" : 1440
+  },
+  {
+    "board" : "WinLectureDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Lezione — scuro, menu Audio migliorato",
+    "width" : 1440
+  },
+  {
+    "board" : "WinLoading",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Corso — caricamento: sagome grigie che pulsano",
+    "width" : 1440
+  },
+  {
+    "board" : "WinMarked",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "«In aula»: segnata come fatta, con Annulla",
+    "width" : 1440
+  },
+  {
+    "board" : "WinMenuFile",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Comando «…»: altre azioni sul corso",
+    "width" : 1440
+  },
+  {
+    "board" : "WinMenuLesson",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Comando «Riproduzione»: agisce sulla lezione aperta",
+    "width" : 1440
+  },
+  {
+    "board" : "WinMenuView",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Comando «Visualizza»: filtri, tema, navigazione",
+    "width" : 1440
+  },
+  {
+    "board" : "WinNebbia_Home",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Nebbia — Home",
+    "width" : 1440
+  },
+  {
+    "board" : "WinNebbia_HomeDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Nebbia — Home, scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinNews",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Novità e Da risolvere",
+    "width" : 1440
+  },
+  {
+    "board" : "WinNewsDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Novità — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinNitido_Home",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Nitido — Home",
+    "width" : 1440
+  },
+  {
+    "board" : "WinNitido_HomeDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Nitido — Home, scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinNotifica",
+    "dark" : false,
+    "height" : 520,
+    "scale" : 2,
+    "title" : "Notifiche di Windows: materiali nuovi, scelta da fare, accesso in scadenza",
+    "width" : 520
+  },
+  {
+    "board" : "WinNotificaDark",
+    "dark" : false,
+    "height" : 520,
+    "scale" : 2,
+    "title" : "Notifiche di Windows — scuro",
+    "width" : 520
+  },
+  {
+    "board" : "WinOnboarding1",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Primo avvio · 1 di 3",
+    "width" : 1440
+  },
+  {
+    "board" : "WinOnboarding2",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Primo avvio · 2 di 3",
+    "width" : 1440
+  },
+  {
+    "board" : "WinOnboarding3",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Primo avvio · 3 di 3",
+    "width" : 1440
+  },
+  {
+    "board" : "WinOnboardingDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Primo avvio — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinOrganize2",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Organizza le cartelle · 2 Anteprima",
+    "width" : 1440
+  },
+  {
+    "board" : "WinOrganize3",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Organizza le cartelle · 3 Sposto i file",
+    "width" : 1440
+  },
+  {
+    "board" : "WinOrganize4",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Organizza le cartelle · 4 Fatto",
+    "width" : 1440
+  },
+  {
+    "board" : "WinPaletteColorPicker",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Palette personalizzata › «Visualizza colori» (ContentDialog)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinPaletteCustom",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Palette personalizzata › editor (sotto-pagina Aspetto › Personalizzata)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinPaletteCustomDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Palette personalizzata › editor — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinPaletteCustomWarn",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Palette personalizzata › accento da correggere: InfoBar «Correggi»",
+    "width" : 1440
+  },
+  {
+    "board" : "WinPanelOpen",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Flyout aperto dall'area di notifica (clic sull'icona)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinPlayer",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Player a schermo intero (F)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinPrototipo",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Prototipo Windows 11 — prova tutto in Play",
+    "width" : 1440
+  },
+  {
+    "board" : "WinQuickLook",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Anteprima del file (Spazio)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinQuickLookDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Anteprima del file — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettings",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Generali (pagina nell'app, Ctrl+,)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettingsAccount",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Account, con conferma «Dimentica»",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettingsAdvanced",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Avanzate",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettingsAspetto",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Aspetto: tema e palette (Politecnico predefinita)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettingsAspettoCarta",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Aspetto — palette Carta, colori dei corsi aperti",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettingsAspettoDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Aspetto — scuro, con una palette personalizzata salvata",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettingsDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Generali — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettingsLessons",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Lezioni",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSettingsSync",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Impostazioni › Sincronizzazione",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSheetAdd",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Aggiungi una lezione da link Webex (ContentDialog, Ctrl+N)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinSheetOrganize",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Organizza le cartelle · 1 Scegli come",
+    "width" : 1440
+  },
+  {
+    "board" : "WinShortcuts",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Scorciatoie da tastiera (Ctrl+\/)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinShortcutsDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Scorciatoie da tastiera — scuro",
+    "width" : 1440
+  },
+  {
+    "board" : "WinTray",
+    "dark" : false,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "Pannello — elenco",
+    "width" : 440
+  },
+  {
+    "board" : "WinTray3",
+    "dark" : true,
+    "height" : 602,
+    "scale" : 2,
+    "title" : "Tre corsi, scuro",
+    "width" : 440
+  },
+  {
+    "board" : "WinTray5",
+    "dark" : false,
+    "height" : 718,
+    "scale" : 2,
+    "title" : "Cinque corsi",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayCaughtUp",
+    "dark" : true,
+    "height" : 558,
+    "scale" : 2,
+    "title" : "Tutto fatto",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayDark",
+    "dark" : true,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "Pannello — elenco, scuro",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayExpanded",
+    "dark" : false,
+    "height" : 767,
+    "scale" : 2,
+    "title" : "Riga aperta: azioni del corso",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayExpandedDark",
+    "dark" : true,
+    "height" : 767,
+    "scale" : 2,
+    "title" : "Riga aperta, scuro",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayGrid",
+    "dark" : false,
+    "height" : 622,
+    "scale" : 2,
+    "title" : "Pannello — griglia",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayGridDark",
+    "dark" : true,
+    "height" : 622,
+    "scale" : 2,
+    "title" : "Pannello — griglia, scuro",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayGridOpen",
+    "dark" : false,
+    "height" : 749,
+    "scale" : 2,
+    "title" : "Griglia, riquadro aperto",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayHidden",
+    "dark" : false,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "Avanzamento nascosto",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayIcons",
+    "dark" : false,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "Icone dell'area di notifica: 5 stati, chiaro e scuro",
+    "width" : 1280
+  },
+  {
+    "board" : "WinTrayIncomplete",
+    "dark" : false,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "Sincronizzazione incompleta",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayNoFolder",
+    "dark" : false,
+    "height" : 708,
+    "scale" : 2,
+    "title" : "Manca la cartella",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayNoRec",
+    "dark" : false,
+    "height" : 558,
+    "scale" : 2,
+    "title" : "Senza registrazioni: solo materiali",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayOffline",
+    "dark" : false,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "Nessuna connessione",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayPending",
+    "dark" : false,
+    "height" : 708,
+    "scale" : 2,
+    "title" : "Serve una tua scelta",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayPie",
+    "dark" : false,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "Avanzamento a torta",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayPolimi",
+    "dark" : false,
+    "height" : 683,
+    "scale" : 2,
+    "title" : "Accesso Polimi scaduto",
+    "width" : 440
+  },
+  {
+    "board" : "WinTraySaver",
+    "dark" : true,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "In pausa per Risparmio dati",
+    "width" : 440
+  },
+  {
+    "board" : "WinTraySyncing",
+    "dark" : false,
+    "height" : 660,
+    "scale" : 2,
+    "title" : "Sincronizzazione in corso",
+    "width" : 440
+  },
+  {
+    "board" : "WinTrayWebeep",
+    "dark" : true,
+    "height" : 708,
+    "scale" : 2,
+    "title" : "Accesso a WeBeep scaduto",
+    "width" : 440
+  },
+  {
+    "board" : "WinUnsync",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Conferma «Non sincronizzare più» (ContentDialog)",
+    "width" : 1440
+  },
+  {
+    "board" : "WinWatchlist",
+    "dark" : false,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Watchlist",
+    "width" : 1440
+  },
+  {
+    "board" : "WinWatchlistDark",
+    "dark" : true,
+    "height" : 900,
+    "scale" : 2,
+    "title" : "Watchlist — scuro",
+    "width" : 1440
+  }
+]

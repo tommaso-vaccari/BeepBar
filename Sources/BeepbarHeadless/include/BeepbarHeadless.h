@@ -13,8 +13,8 @@ extern "C" {
 
    In short: opaque handle owned by the caller until destroy. Strings are UTF-8, copied
    at creation. Calls on a handle must be serialized by the caller; state may be polled
-   from any thread while no other call is using the handle. The only callback is the
-   observer below. An active operation retains its own resources until it has stopped;
+   from any thread while no other call is using the handle. The only callbacks are the
+   observers below (0.1 per sync handle, 0.2 per engine). An active operation retains its own resources until it has stopped;
    destruction does not wait for that work. Keep the DLL loaded for the life of the
    process. */
 
@@ -56,7 +56,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 /* ===== 0.2 engine contract (#462): DECLARED, NOT YET EXPORTED ==========================
    Nothing below is implemented or exported by this DLL yet. Do not call or link against
    these symbols until beepbar_abi_version() reports 0.2. Rules: docs/windows-c-api.md,
-   sections "0.2 engine". Names are proposals until owner approval on the PR. */
+   "0.2 engine contract". Names are proposals until owner approval on the PR. */
 
 /* Status codes (ARCHITECTURE §5.3, EngineStatus). Append-only; an unknown negative code is
    treated as BEEPBAR_E_INTERNAL. */
@@ -94,7 +94,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_EVENT_RUN_ENDED        8
 #define BEEPBAR_EVENT_SHUTDOWN_READY   9
 
-/* beepbar_sync_start scope values. */
+/* beepbar_engine_sync_start scope values. */
 #define BEEPBAR_SCOPE_ALL     0
 #define BEEPBAR_SCOPE_COURSE  1
 
@@ -103,38 +103,53 @@ typedef void *beepbar_engine_t;
 /* config_json (UTF-8, borrowed), schemaVersion 1:
    {"schemaVersion":1,"appDataDir":"C:\\...","logDir":"C:\\...",
     "language":"it|en","channel":"stable|beta"}
-   Directories absolute. Returns NULL and sets *status (if status is not NULL) on error;
-   opens nothing on the network. One engine per process. */
+   Directories absolute; unknown keys ignored. Returns NULL on error and sets *status
+   (if status is not NULL): malformed JSON, missing key or bad value E_INVALID_ARGUMENT;
+   schemaVersion other than 1 E_UNSUPPORTED; a directory that cannot be created E_IO.
+   *status = OK on success. Opens nothing on the network; loads the settings file. */
 beepbar_engine_t beepbar_engine_create(const char *config_json, int32_t *status);
 
 /* cb(context, event, generation). No payload: read the model again. Serial Core context,
    generation order, never inside a beepbar_* call; must not call beepbar_* or block.
-   NULL clears. When this returns, the previous observer is not running and will not start. */
-typedef void (*beepbar_event_cb)(void *context, int32_t event, uint64_t generation);
-int32_t beepbar_engine_set_observer(beepbar_engine_t engine, beepbar_event_cb cb, void *context);
+   NULL clears. NULL engine: E_INVALID_ARGUMENT. When this returns, the previous observer is
+   not running and will not start: it may wait for an in-flight callback to return (bounded,
+   because the observer must not block). The shim gives this guarantee, not the engine. */
+typedef void (*beepbar_engine_observer_t)(void *context, int32_t event, uint64_t generation);
+int32_t beepbar_engine_set_observer(beepbar_engine_t engine, beepbar_engine_observer_t cb,
+                                    void *context);
 
-/* Never blocks. On OK, *out_json is a Core-allocated NUL-terminated UTF-8 document; release it
-   only with beepbar_string_free. On any error *out_json is set to NULL. */
+/* Never blocks. On OK, *out_json is a new Core-allocated NUL-terminated UTF-8 document (a new
+   buffer on every call); release it only with beepbar_string_free. On any error, if out_json
+   is not NULL, *out_json is set to NULL. */
 int32_t beepbar_engine_read(beepbar_engine_t engine, int32_t model, int64_t arg, char **out_json);
-/* The only way to release a buffer the engine returns. NULL is a no-op. */
+/* The only way to release a buffer the engine returns. NULL is a no-op. Callable from any
+   thread, at any time, concurrently, from inside the observer and after destroy: a buffer does
+   not depend on the engine. */
 void beepbar_string_free(void *buffer);
 
-/* Async: OK = accepted; BEEPBAR_EVENT_SHUTDOWN_READY follows. */
+/* Async: OK = accepted; BEEPBAR_EVENT_SHUTDOWN_READY is the last event. Afterwards commands
+   and a second request_shutdown return E_STATE; read and set_observer keep working; destroy
+   is still required. */
 int32_t beepbar_engine_request_shutdown(beepbar_engine_t engine);
-/* Clears the observer first, cancels work, does not wait. NULL is a no-op. */
+/* Clears the observer first (may wait for an in-flight callback to return, never for engine
+   work), cancels work and does not wait for it. NULL, or a call from inside the observer, is
+   a no-op. The handle must not be used again. */
 void beepbar_engine_destroy(beepbar_engine_t engine);
 
 /* Commands. Each returns a status code; asynchronous ones return OK meaning "accepted" and
-   report the outcome through read models. Called from inside the observer: E_STATE. */
+   report the outcome through read models. Any int32_t function called from inside the
+   observer returns E_STATE and changes nothing. */
 int32_t beepbar_account_complete_login(beepbar_engine_t engine, const char *callback_url);
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
 int32_t beepbar_root_set(beepbar_engine_t engine, const char *absolute_path);
 int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, int32_t enabled);
+/* name: one relative component; no separators, not "." or "..", not a reserved Windows name. */
 int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id, const char *name);
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
    C has no overloading. Placeholder names, to be decided on the PR. */
 int32_t beepbar_engine_sync_start(beepbar_engine_t engine, int32_t scope, int64_t course_id);
 int32_t beepbar_engine_sync_cancel(beepbar_engine_t engine);
+/* option: index into that choice's options array in PENDING_CHOICES. */
 int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, int32_t option);
 
 /* Engine settings (#454). Per-UI visual settings are not in the ABI. Booleans are int32_t 0/1;
@@ -145,7 +160,9 @@ int32_t beepbar_settings_set_auto_sync_enabled(beepbar_engine_t engine, int32_t 
 int32_t beepbar_settings_set_auto_sync_interval(beepbar_engine_t engine, int32_t minutes);
 int32_t beepbar_settings_set_data_saver(beepbar_engine_t engine, int32_t enabled);
 int32_t beepbar_settings_set_notifications_enabled(beepbar_engine_t engine, int32_t enabled);
-int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *site); /* "polimi" | "unipd" */
+/* MoodleSite.id ("polimi", "unipd-stem", ...); E_STATE while an account is stored. */
+int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *site);
+int32_t beepbar_settings_set_onboarding_completed(beepbar_engine_t engine, int32_t completed);
 
 /* Host: the engine owns scheduling policy; the host owns the timer and the OS signals. */
 int32_t beepbar_host_tick(beepbar_engine_t engine);

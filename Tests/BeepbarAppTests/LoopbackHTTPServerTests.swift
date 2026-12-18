@@ -124,6 +124,14 @@ import Testing
         await gate.waitUntilEntered()  // the request is being rendered
 
         server = nil  // the session stops or switches: the server goes away mid-request
+        // The queue block that started the request may still hold the server for a moment after
+        // the handler was entered (under load, that moment is long): let it finish by yielding,
+        // not by waiting for a time.
+        var yields = 0
+        while weakServer != nil, yields < 1_000_000 {
+            await Task.yield()
+            yields += 1
+        }
         #expect(weakServer == nil)
         gate.open()  // the render finishes after the server is gone
 

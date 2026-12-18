@@ -26,6 +26,8 @@ macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.
 
 Rules for tests, unchanged: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
 
+Dependabot (`.github/dependabot.yml`) opens one weekly PR into `dev` that bumps every GitHub Action together (`ci:` prefix, at most 2 open). Only the `github-actions` ecosystem is enabled; SHA-pinned actions are bumped too.
+
 ## Run the same thing locally
 
 macOS (Xcode 27, SDK 27.0/27.2/27.3, checked by `scripts/check-toolchain.sh`):

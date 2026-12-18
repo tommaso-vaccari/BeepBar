@@ -480,7 +480,9 @@ final class WindowsNTFSRoot {
             do { try trash(URL(fileURLWithPath: original, isDirectory: false)) }
             catch let error as FileStoreError { throw error }
             catch { throw FileStoreError.ioFailure }
-            guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.ioFailure }
+            // The verified file is unlinked, so the Trash did not take it. `localChanged` (not `ioFailure`)
+            // drops the pending exclusion instead of letting recovery commit it with no Trash location (#418).
+            guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.localChanged }
             let folder: (String) -> Substring = { $0[..<($0.lastIndex(of: "\\") ?? $0.startIndex)] }
             let final = try Self.finalPath(of: handle)
             guard folder(final).compare(folder(original), options: .caseInsensitive) != .orderedSame else { return nil }

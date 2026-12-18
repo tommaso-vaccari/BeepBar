@@ -530,14 +530,24 @@ final class WindowsNTFSRoot {
             // The shell cannot recycle beyond MAX_PATH; refusing keeps the file where it is.
             guard !original.hasPrefix(#"\\?\"#) else { throw FileStoreError.unsupported }
             try Task.checkCancellation()
+            // Only `unsupported` (refused, nothing recycled) is final; any other failure is judged from the
+            // verified handle, because the shell may have failed after moving or deleting the file (#506).
+            var failure: Error?
             do { try trash(URL(fileURLWithPath: original, isDirectory: false)) }
-            catch let error as FileStoreError { throw error }
-            catch { throw FileStoreError.ioFailure }
+            catch FileStoreError.unsupported { throw FileStoreError.unsupported }
+            catch { failure = error }
             // The verified file is unlinked, so the Trash did not take it. `localChanged` (not `ioFailure`)
             // drops the pending exclusion instead of letting recovery commit it with no Trash location (#418).
             guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.localChanged }
+            // No final path means no Trash location can be proved either: same outcome (#506).
+            guard let final = try? Self.finalPath(of: handle) else { throw FileStoreError.localChanged }
+            if let failure {
+                // Only the very same path lets recovery find the file and roll the exclusion back. Any other
+                // place, even a rename in the same folder, leaves the path empty and recovery would commit it.
+                guard final.compare(original, options: .caseInsensitive) == .orderedSame else { throw FileStoreError.localChanged }
+                throw (failure as? FileStoreError) ?? .ioFailure
+            }
             let folder: (String) -> Substring = { $0[..<($0.lastIndex(of: "\\") ?? $0.startIndex)] }
-            let final = try Self.finalPath(of: handle)
             guard folder(final).compare(folder(original), options: .caseInsensitive) != .orderedSame else { return nil }
             var plain = final
             if plain.hasPrefix(#"\\?\"#) { plain.removeFirst(4) }

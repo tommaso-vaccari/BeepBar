@@ -4,6 +4,8 @@ Status: proposal for `lorenzovitale1`, to be confirmed on #441. Scope: phase #44
 open Core follow-ups (#506, #509–#512). Decisions in #440 are not reopened here (a WebView/Tauri UI was
 suggested in an outside discussion to reuse the HTML mockup; ADR-8 already chose WinUI 3).
 
+The day-to-day how-to (setup, the per-screen loop, commands) is [ui-workflow.md](ui-workflow.md).
+
 ## 1. What worked on macOS, and what carries over
 
 The Mac redesign reached mockup fidelity with one loop, run by agents without the owner in the middle:
@@ -47,23 +49,46 @@ scripts/fidelity/render-reference.sh --boards <Win…> --scale 2 --out FidelityR
 - **Fixture launch**: `BeepBar.exe --parity <Board>` loads a fake engine with the board's golden contract fixture
   (`docs/windows/contract/<model>/<state>.json`, #461/#462) plus a fixed clock and language. Unknown board → exit
   code ≠ 0. Zero cost when the flag is absent (check once in `Main`, no harness types loaded otherwise).
-- **Board map**: `scripts/windows/parity-boards.json`, the same shape as `boards-app.json` (board → page, state
-  fixture, theme, DPI, crop). One file is the list of reachable boards and the reason for each unreachable one.
+- **Board map**: `scripts/windows/parity-boards.json`, generated (`python3 scripts/windows/gen-parity-boards.py`,
+  `--check` for CI) from `canvas.json`, each board's `data-props` defaults and the boxes files. Per board: `kind`
+  (`window`, `tray`, `sheet`), `page`, `dark`, `props` (the state a fixture must reproduce), `board` size and
+  `window` = the rect of the captured surface inside the board (window frame, flyout panel, or the whole sheet,
+  with optional `flyout` and sheet `regions`). Fields are documented in the file's `_doc`. The 94 boards are all
+  reachable by construction; the app-side reason for an unreachable one goes in the harness, not here.
 - **Capture inside the app, not by screen grab**: with `--parity <Board> --snapshot <out.png>` the app renders
   the root element with `RenderTargetBitmap` after first layout + image decode, writes the PNG and exits. No
   screen-capture permission, no window focus, works on a locked CI session, ~1 s per board. Limitation:
   Mica and the system title bar are not in a `RenderTargetBitmap`; for those boards add `--snapshot-window`
   (Windows.Graphics.Capture of the HWND), used only for the shell/title-bar boards.
-- **Compare + report**: `scripts/windows/parity.py` (Python + Pillow, cross-platform): crop, scale to 200 %,
-  side-by-side, perceptual score, `report.html`. The score is a signal, the gate is human review (#477).
+- **Compare + report**: `scripts/windows/parity.py` (Python 3.12+, Pillow + numpy, Windows and macOS). The score
+  is a signal, the gate is human review (#477).
+
+```sh
+python -m venv .venv-parity && .venv-parity/bin/pip install -r scripts/windows/requirements-parity.txt  # Scripts\ on Windows
+python scripts/windows/parity.py --run <dir> [--boards WinHome,WinCourse] [--ref docs/windows/parity/reference] [--map scripts/windows/parity-boards.json]
+python -m unittest scripts/windows/test_parity.py
+```
+
+  `<dir>/app/<Board>.png` (window only, any DPI) and optional `<Board>.boxes.json` (DIP, window-relative, with
+  `"scale"`) go in; `<dir>/report/` comes out: `<Board>.png` (reference | app | diff heatmap), `<Board>.metrics.json`,
+  `metrics.json`, `report.html` (sortable by score, dark/light noted). The reference is cropped to the map's
+  `window` and the app capture is resampled to the reference scale. Metrics: % of pixels whose max channel
+  difference is > 24/255, SSIM (grayscale, 7×7 uniform window, K1 0.01, K2 0.03), and with both boxes files the
+  per-element offset (dx, dy, dw, dh in DIP, flagged above 2), elements missing in the app and extra ones. A board
+  without a capture is listed as "not captured". Exit 0 when the comparison ran, 1 for harness errors, 2 for
+  unknown boards. Output is deterministic.
 - **Where it is authoritative**: Lorenzo's real Windows 11 PC. CI (`windows-2022`, a Server 2022 / Windows 10
   base) has no Mica and probably no Segoe UI Variable, so CI parity is a smoke run that the harness works, not a
   visual reference. Check whether `windows-2025` ships Segoe UI Variable before relying on it.
 - **Geometry check, not only pixels**: an HTML mockup and native XAML never match pixel for pixel (font
-  hinting, antialiasing, compositing), so the pixel score alone is noisy. Add a structural signal: the reference
-  renderer already measures elements (`fidelity.rect(selector)`); export the boxes of named elements per board
-  (`<Board>.boxes.json`), read the same elements' bounds from the running app through UI Automation, and report
-  the offset per element (target ≤ 2 DIP) and any element missing. This is what tells an agent *what* to move.
+  hinting, antialiasing, compositing), so the pixel score alone is noisy. Add a structural signal. The reference
+  renderer measures named elements (`render-reference.sh --boxes`, selectors in `scripts/windows/parity-elements.json`)
+  and writes `docs/windows/parity/reference/<Board>.boxes.json` (CSS pixels in board space, 0.5 rounding). The
+  app reads the same elements' bounds through UI Automation and reports the offset per element (target ≤ 2 DIP)
+  and any element missing. **Naming contract**: an element's `name` (dotted, e.g. `nav.item[2]`, `home.toWatch.row[0]`,
+  `tray.panel`) is the `AutomationProperties.AutomationId` the WinUI element must expose; a list uses `name[i]` in
+  document order. Boxes are clipped to scroll panes, and elements that are hidden, or under a modal scrim for page
+  elements, are omitted. This tells an agent *what* to move.
 - **Agent eyes and hands on the running app**: for interaction checks (click, invoke, read the UIA tree, the
   Narrator names required by every screen issue) use UI Automation from the harness, or Microsoft's `winapp`
   CLI (`winapp ui inspect | screenshot | click | invoke`) if it fits; check it is available and maintained first.
@@ -74,17 +99,18 @@ scripts/fidelity/render-reference.sh --boards <Win…> --scale 2 --out FidelityR
 
 ## 4. Hooks
 
-### Claude Code hooks (in the Windows checkout's `.claude/settings.local.json`, personal, not committed)
+### Claude Code hooks (personal: copy into the Windows checkout's `.claude/settings.local.json`)
 
-| Hook | Matcher | Runs | Why |
+The template is `scripts/windows/claude-settings.example.json`; it wires two scripts:
+
+| Hook | Script | Runs | Why |
 |---|---|---|---|
-| `PostToolUse` | `Edit\|Write` on `windows/app/**/*.cs\|*.xaml` | `dotnet build windows/app/BeepBar.App -c Debug --no-restore -v q` (incremental) | Compile errors surface on the edit that caused them, in seconds, without running tests. |
-| `PostToolUse` | `Edit\|Write` on `Sources/**/*.swift` | `swift build --target BeepbarEngine` (or the touched target) | Same for shared Swift, no test run. |
-| `Stop` | — | `pwsh scripts/windows/affected.ps1 --summary` | Prints which checks the current diff needs (§5), so the agent runs exactly those before saying "done". |
+| `PostToolUse` on `Edit\|Write\|MultiEdit` | `scripts/windows/hooks/post_edit.py` | `windows/app/**/*.cs\|*.xaml`: incremental `dotnet build` of `BeepBar.sln`, then `lint-visual-values.py`. `Sources/<Target>/**.swift`, `Tests/<Target>/**.swift`: `swift build --target <Target>`. Anything else: nothing. | A compile error surfaces on the edit that caused it (exit 2 feeds the output tail back to the agent), in seconds, without running tests. Generated `Theme/`/`Strings/` and missing tools are skipped. |
+| `Stop` | `scripts/windows/hooks/stop.py` | `affected.py` on the working tree | When the diff needs commit-level checks, it blocks the stop **once per diff** with the list, so the agent runs exactly those (or says why not) before saying "done". It never runs a check itself. |
 
-A fourth, cheap check belongs in the build hook: **no hard-coded visual values**. A small lint fails when XAML or
-C# under `windows/app/` contains a colour literal, font size, radius or spacing that is not a theme resource from
-the generated token file (#476). The agent then cannot "eyeball" a value; it must come from `win.css`.
+The lint (#476) fails when XAML or C# under `windows/app/` contains a colour literal, font size, radius or weight
+that is not a theme resource from the generated token file. The agent then cannot "eyeball" a value; it must
+come from `win.css`.
 
 The hooks build and lint; they never run test suites. That is the main time saving: a test run is a deliberate step.
 
@@ -95,12 +121,13 @@ The hooks build and lint; they never run test suites. That is the main time savi
 - The `reference-transaction` hook runs `scripts/verify.sh` (macOS) when `dev` moves. Merges into `dev` are done
   by a macOS maintainer (ADR-5), so on Windows it never needs to run; do not merge into `dev` from Windows.
 - Optional Windows `pre-push` add-on: when pushing to `windows`, run `./scripts/ci-local.ps1 -Fast` only if
-  `affected.ps1` reports Core paths. UI-only pushes skip it (CI runs it anyway, and it is required there).
+  `affected.py` reports Core paths. UI-only pushes skip it (CI runs it anyway, and it is required there).
 
 ## 5. Test policy: test what the change can break, once
 
-`scripts/windows/affected.ps1` (to write, ~50 lines) maps `git diff origin/windows...HEAD` to checks, reusing
-the path lists already in `docs/ci.md`:
+`python scripts/windows/affected.py` maps `git diff origin/windows...HEAD` plus uncommitted changes to checks
+(`--summary`, `--json`, `--files …`, `--base origin/dev`), reusing the path lists of the `changes` filter in
+`windows-core.yml`. It only reads git; tests: `python -m unittest scripts/windows/test_affected.py`.
 
 | Changed paths | Before commit (agent) | Before PR | CI |
 |---|---|---|---|

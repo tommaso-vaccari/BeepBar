@@ -102,7 +102,7 @@ import Testing
     /// every sync behind "Intervento richiesto"; recovery now drops it and the next sync installs
     /// the file as usual.
     #if os(Windows)
-    @Test(.disabled("NTFS directories ignore POSIX 0o555, so the install cannot be made to fail this way"))
+    @Test(.disabled("NTFS directories ignore POSIX 0o555; needs a Windows FileStore install hook (#509)"))
     #else
     @Test
     #endif

@@ -1,0 +1,144 @@
+import BeepbarCore
+import Foundation
+
+/// Course folder names: the defaults the app derives from course names (a copy of the 4.0.x
+/// controller's pure functions, which the Mac switch deletes) and the rule for a name the user types.
+public enum CourseFolders {
+    /// The name `.renameCourseFolder` accepts, trimmed; `nil` when it is not one relative component
+    /// (ABI rule): empty, a separator, `.` or `..`, a reserved Windows name, a character or ending
+    /// Windows refuses, longer than 255 UTF-16 units, or BeepBar's own `.beepbar` namespace.
+    public static func validatedName(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != ".", name != "..", name.utf16.count <= 255,
+              !ReservedNamespace.isReservedTopLevelName(name),
+              let last = name.unicodeScalars.last, last.value != 0x2E, last.value != 0x20,
+              !name.unicodeScalars.contains(where: { $0.value < 32 || "<>:\"/\\|?*".unicodeScalars.contains($0) }) else { return nil }
+        let stem = String(name.unicodeScalars.prefix(while: { $0.value != 0x2E }))
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ")).uppercased()
+        switch stem {
+        case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+            return nil
+        default:
+            let isDevice = stem.count == 4 && (stem.hasPrefix("COM") || stem.hasPrefix("LPT")) && "123456789¹²³".contains(stem.suffix(1))
+            return isDevice ? nil : name
+        }
+    }
+
+    /// Courses ordered as the window shows them: selected first, then by name, then by id.
+    public static func orderedForDisplay(_ courses: [RemoteCourseSummary], enabledCourseIDs: Set<Int64>) -> [RemoteCourseSummary] {
+        courses.sorted { lhs, rhs in
+            let lhsEnabled = enabledCourseIDs.contains(lhs.id)
+            let rhsEnabled = enabledCourseIDs.contains(rhs.id)
+            if lhsEnabled != rhsEnabled { return lhsEnabled }
+            let comparison = lhs.displayName.localizedStandardCompare(rhs.displayName)
+            return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
+        }
+    }
+
+    /// The selection after a confirmed list: with records for the root, what they say (for courses
+    /// that still exist); without, the current selection narrowed to the courses that exist.
+    public static func restoredEnabledCourseIDs(scopes: [SyncScope], current: Set<Int64>, remoteIDs: Set<Int64>) -> Set<Int64> {
+        guard !scopes.isEmpty else { return current.intersection(remoteIDs) }
+        return Set(scopes.lazy.filter { $0.enabled && remoteIDs.contains($0.courseID) }.map(\.courseID))
+    }
+
+    /// A distinct default folder for each course. Courses whose short folder collides fall back to
+    /// their full name; courses that still collide (identical names, e.g. two "Tesi di laurea") also
+    /// get their Moodle ID, then a counter if even that name is taken by a folder saved for another
+    /// course. A collision is with another course's default or with a folder already `saved` for
+    /// another course (a user may have renamed one onto a name another course would get). Every
+    /// result must differ on disk (`PathKey`): a scope's folder is unique per root.
+    public static func defaultFolders(for courses: [RemoteCourseSummary], saved: [Int64: String] = [:]) -> [Int64: String] {
+        let uniqueCourses = Dictionary(courses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let savedOwners = Dictionary(grouping: saved.keys, by: { PathKey.of(saved[$0]!) }).mapValues(Set.init)
+        // Each course climbs these levels only while its folder collides with another course's.
+        func candidate(_ course: RemoteCourseSummary, level: Int) -> String {
+            switch level {
+            case 0: LocalPathPolicy.defaultCourseFolder(course.displayName)
+            case 1: LocalPathPolicy.courseFolderSlug(course.displayName)
+            case 2: LocalPathPolicy.courseFolder(LocalPathPolicy.courseFolderSlug(course.displayName), disambiguatedBy: course.id)
+            default: LocalPathPolicy.courseFolder(LocalPathPolicy.courseFolder(LocalPathPolicy.courseFolderSlug(course.displayName), disambiguatedBy: course.id), disambiguatedBy: Int64(level - 1))
+            }
+        }
+        // From level 2 on, a course's candidates all differ from one another, and it climbs only
+        // when a folder saved for another course takes its name or when it loses the tie-break
+        // between two ID-carrying names below. The bound leaves room for both: one level per
+        // saved folder and one per course, past which one of its candidates must be free.
+        let maximumLevel = 3 + saved.count + uniqueCourses.count
+        var levels = uniqueCourses.mapValues { _ in 0 }
+        while true {
+            let folders = Dictionary(uniqueKeysWithValues: levels.map { id, level in (id, candidate(uniqueCourses[id]!, level: level)) })
+            let groups = Dictionary(grouping: folders.keys, by: { PathKey.of(folders[$0]!) })
+            let colliding = folders.keys.filter { id in
+                let key = PathKey.of(folders[id]!)
+                if !(savedOwners[key] ?? []).subtracting([id]).isEmpty { return true }
+                let group = groups[key]!
+                guard group.count > 1 else { return false }
+                // A course already carrying its ID keeps its name against a name-derived one,
+                // which moves aside. Between two ID-carrying names (only possible through the
+                // counter, e.g. "a-5" + counter 2 against a course called "A 5" with ID 2) the
+                // lowest ID keeps it, so every pass still makes progress.
+                if levels[id]! < 2 { return true }
+                let named = group.filter { levels[$0]! < 2 }
+                return named.isEmpty && id != group.min()!
+            }.filter { levels[$0]! < maximumLevel }
+            // Terminates: every pass raises at least one level, and levels stop at `maximumLevel`.
+            guard !colliding.isEmpty else { return folders }
+            for id in colliding { levels[id]! += 1 }
+        }
+    }
+}
+
+// MARK: Rename (`.renameCourseFolder`)
+
+extension BeepbarEngine {
+    /// Validation is the caller's (`CourseFolders.validatedName` at `submit`); the actor re-checks the state.
+    func beginRename(_ id: Int64, name: String) -> CourseOutcome {
+        guard let newFolder = CourseFolders.validatedName(name) else { return .rejected(.invalidArgument) }
+        guard let course = state.courses.courses.first(where: { $0.id == id }) else { return .rejected(.notFound) }
+        guard let store = platform.courseScopes, let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else {
+            return .rejected(.state)
+        }
+        guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
+        guard !state.courses.isLoading, state.courses.renamingCourseID == nil else { return .rejected(.busy) }
+        state.courses.renameErrors[id] = nil
+        state.courses.renamingCourseID = id
+        courseRuntime.renameSerial += 1
+        let serial = courseRuntime.renameSerial
+        let stamp = courseStamp
+        let oldFolder = course.folder
+        Task { [weak self] in
+            var failure: (any Error)?
+            var pending = false
+            do {
+                try await store.renameFolder(rootPath: rootPath, rootID: rootID, courseID: id, from: oldFolder, to: newFolder)
+            } catch {
+                failure = error
+                pending = error is PendingCourseFolderRenameError ? true : await store.hasPendingFolderRename(rootID: rootID)
+            }
+            await self?.finishRename(serial: serial, stamp: stamp, courseID: id, folder: newFolder, failure: failure, pending: pending)
+        }
+        return CourseOutcome()
+    }
+
+    private func finishRename(serial: UInt64, stamp: CourseStamp, courseID: Int64, folder: String, failure: (any Error)?, pending: Bool) {
+        guard !state.isShutDown else { return }
+        if courseRuntime.renameSerial == serial { state.courses.renamingCourseID = nil }
+        guard isCurrent(stamp) else {
+            platform.log.log(.info, "stale course rename discarded")
+            publish([.courses], rejection: nil)
+            return
+        }
+        if failure == nil {
+            courseRuntime.folders[courseID] = folder
+            rebuildCourseSnapshot()
+        } else if pending {
+            state.courses.recoveryBlocked = true
+            state.courses.renameErrors[courseID] = CourseMessages.pendingRename
+        } else {
+            state.courses.renameErrors[courseID] = (failure as? CourseRenameError) == .folderAlreadyExists
+                ? CourseMessages.folderExists : CourseMessages.renameFailed
+        }
+        publish([.courses], rejection: nil)
+    }
+}

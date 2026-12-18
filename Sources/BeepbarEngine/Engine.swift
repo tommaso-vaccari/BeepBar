@@ -41,6 +41,14 @@ public enum EngineCommand: Sendable, Equatable {
     case expireCredential(epoch: UInt64)
     /// A sync could not read the stored token (`handleCredentialStorageError`); same `epoch` rule.
     case credentialStorageFailed(CredentialStoreError, epoch: UInt64)
+    /// Asks Moodle for the enrolled courses; the confirmed list replaces a saved one (#98).
+    case refreshCourses
+    /// Ticks or unticks a course. Refused over a list Moodle has not confirmed in this session.
+    case setCourseEnabled(id: Int64, enabled: Bool)
+    /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
+    case renameCourseFolder(id: Int64, name: String)
+    /// Makes the picked absolute path the sync folder, through `RootAccess`.
+    case setRoot(String)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -49,6 +57,7 @@ public enum EngineCommand: Sendable, Equatable {
 public enum EngineEvent: Sendable, Equatable {
     case settings
     case account
+    case courses
     case status
     case shutdownReady
 }
@@ -70,11 +79,21 @@ public struct EnginePlatform: Sendable {
     public var log: any EngineLog
     /// `nil`: `.completeLogin` is `.unsupported`.
     public var accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)?
+    /// `nil`: `.refreshCourses` is `.unsupported`.
+    public var courseAPI: (@Sendable (MoodleSite) -> any CourseListAPI)?
+    /// The saved course list (`course-list.json`); `nil`: nothing is saved or restored.
+    public var courseListCache: CourseListSnapshotStore?
+    /// The sync database seam; `nil`: no records, no renames, `.setRoot` is `.unsupported`.
+    public var courseScopes: (any CourseScopeStore)?
+    /// `nil`: `.setRoot` is `.unsupported`.
+    public var rootAccess: (any RootAccess)?
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
         network: any NetworkStatus, power: any PowerStatus, notifications: any NotificationSink,
-        log: any EngineLog, accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)? = nil
+        log: any EngineLog, accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)? = nil,
+        courseAPI: (@Sendable (MoodleSite) -> any CourseListAPI)? = nil, courseListCache: CourseListSnapshotStore? = nil,
+        courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil
     ) {
         self.clock = clock
         self.settings = settings
@@ -84,6 +103,10 @@ public struct EnginePlatform: Sendable {
         self.notifications = notifications
         self.log = log
         self.accountValidator = accountValidator
+        self.courseAPI = courseAPI
+        self.courseListCache = courseListCache
+        self.courseScopes = courseScopes
+        self.rootAccess = rootAccess
     }
 }
 
@@ -94,6 +117,7 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var language: AppLanguage
     public internal(set) var settings: EngineSettings
     public internal(set) var account: AccountSnapshot
+    public internal(set) var courses: CoursesSnapshot
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -210,7 +234,7 @@ final class ObserverBox: @unchecked Sendable {
 /// new observer call; a call already in flight may still finish): a host that needs them to finish calls `requestShutdown()` and waits for
 /// `.shutdownReady` first. The dropped count is logged as a warning on the platform log.
 public actor BeepbarEngine {
-    private let platform: EnginePlatform
+    let platform: EnginePlatform
     private let box: SnapshotBox
     private let intake: CommandIntake
     private let observer = ObserverBox()
@@ -218,11 +242,12 @@ public actor BeepbarEngine {
     /// Test seam (`@testable`): called synchronously at the point an event is queued, with the
     /// snapshot a reader would get right then. Always nil in production.
     private let eventTap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)?
-    private var state: EngineSnapshot
+    var state: EngineSnapshot
     /// Bumped by every accepted `.completeLogin`; a validation that finishes under an older value is discarded.
     private var loginSerial: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
+    var courseRuntime = CourseRuntime()
 
     private struct DeliveredEvent: Sendable {
         var event: EngineEvent
@@ -240,7 +265,7 @@ public actor BeepbarEngine {
     ) {
         let settings = EngineSettings(reading: platform.settings)
         let initial = EngineSnapshot(
-            generation: 0, language: settings.language ?? config.language, settings: settings, account: Self.initialAccount(settings: settings, credentials: platform.credentials), waitsCompleted: 0,
+            generation: 0, language: settings.language ?? config.language, settings: settings, account: Self.initialAccount(settings: settings, credentials: platform.credentials), courses: CoursesSnapshot(), waitsCompleted: 0,
             lastRejection: nil, isShutDown: false)
         let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
@@ -265,6 +290,8 @@ public actor BeepbarEngine {
                 await engine.execute(command)
             }
         }
+        // Local only (no network): ages out, deletes or restores the saved course list.
+        Task { [weak self] in await self?.launchCourses() }
     }
 
     deinit {
@@ -288,6 +315,24 @@ public actor BeepbarEngine {
             guard platform.accountValidator != nil else { return .unsupported }
         case .signOut, .expireCredential, .credentialStorageFailed:
             break
+        case .refreshCourses:
+            guard platform.courseAPI != nil else { return .unsupported }
+            guard box.read().account.state == .connected else { return .notSignedIn }
+        case .setCourseEnabled(let id, _):
+            guard id > 0 else { return .invalidArgument }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
+        case .renameCourseFolder(let id, let name):
+            guard id > 0, CourseFolders.validatedName(name) != nil else { return .invalidArgument }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
+            guard current.courses.renamingCourseID == nil, !current.courses.isLoading else { return .busy }
+        case .setRoot(let path):
+            guard platform.rootAccess != nil, platform.courseScopes != nil else { return .unsupported }
+            guard Self.isAbsolutePath(path) else { return .invalidArgument }
+            guard box.read().courses.renamingCourseID == nil else { return .busy }
         case .wait(let deadline):
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
         case .shutdown:
@@ -314,6 +359,7 @@ public actor BeepbarEngine {
         var extra: [EngineEvent] = []
         var rejection: EngineStatus?
         let accountBefore = state.account
+        let coursesBefore = state.courses
         switch command {
         case .setLanguage(let code):
             if let language = AppLanguage(rawValue: code) {
@@ -392,6 +438,26 @@ public actor BeepbarEngine {
                 resetAccount()
                 event = .account
             }
+        case .refreshCourses:
+            let outcome = beginRefresh()
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .courses
+        case .setCourseEnabled(let id, let enabled):
+            let outcome = setCourseEnabled(id, enabled: enabled)
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .courses
+        case .renameCourseFolder(let id, let name):
+            let outcome = beginRename(id, name: name)
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .courses
+        case .setRoot(let path):
+            let outcome = beginSetRoot(path)
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .courses
         case .shutdown:
             platform.settings.flush()
             state.isShutDown = true
@@ -399,6 +465,7 @@ public actor BeepbarEngine {
         }
         // `.account` only when the account snapshot really changed.
         if event == .account, state.account == accountBefore { event = .status }
+        if event == .courses, state.courses == coursesBefore { event = .status }
         if let rejection { platform.log.log(.warning, "command \(command) rejected: \(rejection)") }
         publish(extra + [event], rejection: rejection)
         intake.ran()
@@ -413,7 +480,7 @@ public actor BeepbarEngine {
 
     /// Applies, persists the differences and mirrors the language into the snapshot. `true` when
     /// anything changed.
-    private func updateSettings(_ changes: [SettingsChange]) -> Bool {
+    func updateSettings(_ changes: [SettingsChange]) -> Bool {
         let old = state.settings
         var new = old
         for change in changes { new.apply(change) }
@@ -427,7 +494,7 @@ public actor BeepbarEngine {
     /// mutate (done by the caller) -> build snapshot -> publish with generation + 1 -> queue the
     /// events. A reader woken by an event therefore sees at least that generation. One publish per
     /// command, so no snapshot is ever half-updated.
-    private func publish(_ events: [EngineEvent], rejection: EngineStatus?) {
+    func publish(_ events: [EngineEvent], rejection: EngineStatus?) {
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
@@ -482,6 +549,7 @@ extension BeepbarEngine {
                 state.account = AccountSnapshot(
                     state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
                     accountEpoch: state.account.accountEpoch + 1)
+                forgetCourses()
                 storedCookies = cookies
                 if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
             } catch {
@@ -495,11 +563,12 @@ extension BeepbarEngine {
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.
-    private func resetAccount() {
+    func resetAccount() {
         state.account = AccountSnapshot(
             state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
             accountEpoch: state.account.accountEpoch + 1)
         storedCookies = []
+        forgetCourses()
     }
 }
 
@@ -514,10 +583,24 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .updateSettings: "updateSettings"
         case .wait: "wait"
         case .completeLogin: "completeLogin"
+        case .refreshCourses: "refreshCourses"
+        case .setCourseEnabled: "setCourseEnabled"
+        case .renameCourseFolder: "renameCourseFolder"
+        case .setRoot: "setRoot"
         case .signOut: "signOut"
         case .expireCredential: "expireCredential"
         case .credentialStorageFailed: "credentialStorageFailed"
         case .shutdown: "shutdown"
         }
+    }
+}
+
+extension BeepbarEngine {
+    /// `C:\x`, `C:/x`, `\\server\share` or `/x`; no NUL.
+    static func isAbsolutePath(_ path: String) -> Bool {
+        guard !path.isEmpty, !path.utf8.contains(0) else { return false }
+        if path.hasPrefix("/") || path.hasPrefix("\\\\") { return true }
+        let scalars = Array(path.unicodeScalars)
+        return scalars.count >= 3 && scalars[0].properties.isAlphabetic && scalars[0].isASCII && scalars[1] == ":" && (scalars[2] == "\\" || scalars[2] == "/")
     }
 }

@@ -39,7 +39,7 @@ bash scripts/ci-local.sh test serial   # one shard; add --skip-build to reuse an
 bash scripts/ci-local.sh release   # the dev -> main gate (slow: Release build, FFmpeg, packaging)
 ```
 
-Windows (PowerShell, Swift 6.2.1 on PATH, Visual Studio C++ tools, vcpkg):
+Windows (pwsh 7.4+; `./scripts/windows/check.ps1` lists the prerequisites and `./scripts/windows/bootstrap.ps1 -Apply` installs the missing ones; vcpkg is found through `VCPKG_INSTALLATION_ROOT`, `VCPKG_ROOT` or `%LOCALAPPDATA%\vcpkg`). `ci-local.ps1` runs the engine-import lint, then `check.ps1 -Scope Core`, then `scripts/windows/env.ps1`, exactly as CI does:
 
 ```
 ./scripts/ci-local.ps1             # = Windows Core x64

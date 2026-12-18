@@ -93,7 +93,7 @@ The Windows plan lives in GitHub issues, not in documents: the epic #260 (milest
 - **Core boundary.** The Windows app holds no business logic: it renders engine read models and forwards user intent through the C ABI ([contract](docs/windows-c-api.md)). A header change updates the contract document in the same PR.
 - **No paid code signing, ever.** Per-user MSI, signed only through the free SignPath Foundation programme if the project is admitted (Windows only, #440 D13), otherwise unsigned; updates through WinSparkle from GitHub Releases only. No Linux product work.
 
-Windows commands (PowerShell, from a VS Developer shell with the Swift 6.2.1 toolchain, `vcpkg install sqlite3:x64-windows` done and its `include`/`lib`/`bin` on `INCLUDE`/`LIB`/`PATH`, as in `.github/workflows/windows-core.yml`):
+Windows commands (pwsh 7.4+, after `./scripts/windows/env.ps1` in the session: VS developer shell, Swift 6.2.1 check, SQLite from vcpkg; `./scripts/windows/check.ps1` reports missing prerequisites and `./scripts/windows/bootstrap.ps1 -Apply` installs them; CI runs the same scripts through `scripts/ci-local.ps1`):
 
 | Task | Command |
 |---|---|

@@ -122,7 +122,7 @@ public struct EngineSettings: Sendable, Equatable {
 
     // MARK: Per-folder keys (not part of the snapshot)
 
-    /// 4.0.x stores `timeIntervalSince1970` as a Double; `nil` when never (absent or 0).
+    /// 4.0.x stores `timeIntervalSince1970` as a Double; `nil` when never (absent or <= 0, as 4.0.x).
     public static func lastSuccessfulReconciliation(in store: any SettingsStore, root: UUID) -> Date? {
         let seconds: Double
         switch store.value(Key.lastSuccessfulReconciliationPrefix + root.uuidString) {
@@ -130,7 +130,7 @@ public struct EngineSettings: Sendable, Equatable {
         case .int(let v)?: seconds = Double(v)  // a JSON file writes 5.0 as 5
         default: return nil
         }
-        return seconds == 0 ? nil : Date(timeIntervalSince1970: seconds)
+        return seconds > 0 ? Date(timeIntervalSince1970: seconds) : nil
     }
 
     public static func setLastSuccessfulReconciliation(_ date: Date, in store: any SettingsStore, root: UUID) {

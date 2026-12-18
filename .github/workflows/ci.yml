@@ -21,8 +21,8 @@ jobs:
     outputs:
       production: ${{ steps.filter.outputs.production }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@v6
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -46,14 +46,14 @@ jobs:
       group: ${{ github.workflow }}-test-${{ github.head_ref || github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Verify toolchain
         id: toolchain
         run: |
           bash scripts/check-toolchain.sh
           echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Cache package dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             .build/artifacts
@@ -76,7 +76,7 @@ jobs:
       group: ${{ github.workflow }}-test-dev-${{ github.head_ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Swift tests
         run: bash scripts/verify.sh --development
 
@@ -91,7 +91,7 @@ jobs:
       group: ${{ github.workflow }}-build-dev-${{ github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Verify toolchain
         run: bash scripts/check-toolchain.sh
       - name: Build all targets and tests
@@ -105,7 +105,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       # Changelog release gate (issue #210), first so a bad changelog fails before the build.
@@ -148,7 +148,7 @@ jobs:
           bash scripts/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
       - name: Create DMG
         run: scripts/create-dmg.sh build/Release/Beepbar.app build/00-Beepbar.dmg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Beepbar-dmg
           path: build/00-Beepbar.dmg
@@ -200,7 +200,7 @@ jobs:
           grep -Fq '[View the changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)' appcast.xml
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.FULL_VERSION }}
           target_commitish: ${{ github.sha }}

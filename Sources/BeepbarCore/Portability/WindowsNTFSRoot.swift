@@ -102,6 +102,10 @@ final class WindowsNTFSRoot {
                 // ambiguous and skipped, so an NFD twin stays invisible to sync and is never touched.
                 if !spellings.isEmpty, !Self.isASCII(name), spellings[PathKey.of(name), default: 0] > 1,
                    !name.utf16.elementsEqual(name.precomposedStringWithCanonicalMapping.utf16) { continue }
+                // ponytail: a non-ASCII name whose NFC form is ASCII (KELVIN SIGN K, U+037E, U+1FEF)
+                // could only be reopened by a listing on the ASCII fast path; it is skipped instead,
+                // invisible to sync like an ambiguous twin. A listing for every ASCII name is not worth it.
+                if !Self.isASCII(name), Self.isASCII(name.precomposedStringWithCanonicalMapping) { continue }
                 guard let path = try? RelativePath(internal: directory.value + "/" + name) else { continue }
                 let childRaw = raw + [name]
                 let described = try? withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), skipNonRegularPath: true,
@@ -286,9 +290,9 @@ final class WindowsNTFSRoot {
         guard source.comparisonKey != destination.comparisonKey else { throw FileStoreError.destinationExists }
         let moved = try withEntry(at: source, leafMode: Int32(BEEPBAR_NTFS_MOVE_DIRECTORY)) { handle, entry in
             if let expectedIdentity, entry.identity != expectedIdentity { throw FileStoreError.invalidStage }
+            if try destinationHasTwin(destination, excluding: entry.identity.inode) { return false }
             // Flush the moved directory as POSIX fsyncs the parent: the coordinator commits its
             // journal right after, so the rename must be durable first (#334 review).
-            if try destinationHasTwin(destination, excluding: entry.identity.inode) { return false }
             return try renameNew(handle, to: destination)
         }
         guard let moved else { throw FileStoreError.ioFailure }
@@ -322,9 +326,8 @@ final class WindowsNTFSRoot {
             }
         }
 
-        let parentPath = components.count > 1 ? try RelativePath(internal: components.dropLast().joined(separator: "/")) : nil
-
-        guard let parentPath else { return try rename(handle) }
+        if components.count == 1 { return try rename(handle) }
+        let parentPath = try RelativePath(internal: components.dropLast().joined(separator: "/"))
         guard let result = try withEntry(at: parentPath, leafMode: Int32(BEEPBAR_NTFS_ENSURE_DIRECTORY),
                                          createParents: true, { parent, _ in try rename(parent) }) else {
             throw FileStoreError.ioFailure
@@ -353,7 +356,6 @@ final class WindowsNTFSRoot {
         }
         return Self.siblings(of: leaf, in: entries ?? []).alternates.contains { $0.id != sourceID }
     }
-
 
     static let stageSuffix = ".partial"
     static let displacedSuffix = ".displaced"
@@ -713,8 +715,10 @@ final class WindowsNTFSRoot {
         }
     }
 
-    /// An ASCII-only name has no other spelling. Any other name might: Unicode allows several
-    /// spellings of one name, and NTFS keeps whichever one the creator wrote.
+    /// Whether every code unit is ASCII. Such a name is looked up by its exact spelling only: the
+    /// few non-ASCII names whose NFC form is ASCII (U+212A KELVIN SIGN, U+037E, U+1FEF) are never
+    /// enumerated (see `regularFiles`), so the fast path cannot miss one. Any other non-ASCII
+    /// name might have several spellings, and NTFS keeps whichever one the creator wrote.
     private static func isASCII(_ name: String) -> Bool { name.utf8.allSatisfy { $0 < 0x80 } }
 
     /// The entries whose `PathKey` equals `component`'s: `exact` when one is the same name up to
@@ -815,7 +819,8 @@ final class WindowsNTFSRoot {
                         status = open(name, probe)
                     }
                 }
-                if status == Int32(BEEPBAR_NTFS_MISSING), ensuring { status = open(name, mode) }
+                // Create under the requested spelling, even if the alternate vanished after the listing.
+                if status == Int32(BEEPBAR_NTFS_MISSING), ensuring { name = Array(component.utf16); status = open(name, mode) }
             }
             previous = name
             if reportSpelling != nil { spelled.append(String(decoding: name, as: UTF16.self)) }

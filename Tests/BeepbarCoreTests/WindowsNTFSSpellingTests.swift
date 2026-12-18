@@ -33,6 +33,18 @@ struct WindowsNTFSSpellingTests {
         }
         #expect(snapshot.inode == entry.identity.inode)
     }
+    /// KELVIN SIGN normalizes to ASCII `K`, so its stored path could not reopen it on the ASCII
+    /// fast path: enumeration skips it and leaves the file alone.
+    @Test func skipsANameWhoseComposedFormIsASCII() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let kelvin = root.appendingPathComponent("Course").appendingPathComponent("\u{212A}.txt")
+        try Data("kelvin".utf8).write(to: kelvin)
+
+        let store = try FileStore(root: root)
+        #expect(try await store.regularFiles(under: RelativePath("Course")).isEmpty)
+        #expect(try Data(contentsOf: kelvin) == Data("kelvin".utf8))
+    }
     /// Two names with one NFC form are one path to Core: the exact NFC file represents it and
     /// the decomposed twin stays on disk, untouched and invisible to sync.
     @Test func exposesOnlyTheComposedFileWhenBothSpellingsExist() async throws {

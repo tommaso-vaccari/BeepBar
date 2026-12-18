@@ -181,6 +181,8 @@ struct InterruptedSyncRecoveryTests {
         let baseline = try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")
         let pending = try await fixture.database().pendingOperations()
         let staged = try fixture.stagedFiles()
+        // While the row is still pending, the post-loop sweep (#514) must keep its `.displaced` copy.
+        if !pending.isEmpty { #expect(staged.contains { $0.hasSuffix(".displaced") }) }
         withKnownIssue("edit after a crash past the swap is left unresolved", isIntermittent: false) {
             #expect(report.unresolved.isEmpty && report.recovered.count == 1)
             #expect(baseline.map { SyncPlanner.decide(baseline: $0, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) } == .preserveLocal)

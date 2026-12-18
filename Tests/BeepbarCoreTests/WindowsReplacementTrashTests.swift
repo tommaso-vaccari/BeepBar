@@ -520,6 +520,30 @@ struct WindowsReplacementTrashTests {
         #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
     }
 
+    /// #506: the shell reports a failure but the file moved to another folder (partial recycle or a
+    /// concurrent rename). No Trash location is proved, so nothing is excluded and the file stays where it went.
+    @Test func failedRecycleThatMovedTheFileCommitsNoExclusion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/old.pdf")
+        let moved = try RelativePath("Other/old.pdf")
+        try fixture.write("old", at: path)
+        try FileManager.default.createDirectory(at: fixture.url(try RelativePath("Other")), withIntermediateDirectories: true)
+        let target = fixture.url(moved)
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.moveItem(at: $0, to: target); throw CocoaError(.fileWriteUnknown) })
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let baseline = Baseline(remoteID: "file", relativePath: path, sha256: digest("old"), remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let actions = LocalFileActions(rootID: rootID, rootURL: fixture.root, database: database, fileStore: store, gate: RootOperationGate())
+
+        await #expect(throws: LocalFileActionError.changed) { try await actions.moveToTrash(path, expectedIdentity: nil) }
+        #expect(try await database.excludedItems(rootID: rootID).isEmpty)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
+        #expect(try fixture.read(moved) == "old")
+    }
+
     /// #506: a failed recycle that left the file in place still surfaces as `ioFailure`; recovery finds the
     /// file and drops the pending exclusion.
     @Test func failedRecycleThatLeftTheFileRollsBack() async throws {

@@ -32,8 +32,9 @@ jobs:
           filters: |
             app:
               - 'windows/app/**'
-              - 'Sources/**'
-              - 'Sources/BeepbarHeadless/include/BeepbarHeadless.h'
+              - 'Sources/BeepbarHeadless/**'
+              - 'Sources/BeepbarHeadlessSwift/**'
+              - 'docs/windows/contract/**'
               - '.github/workflows/windows-app.yml'
 
   windows-app:
@@ -59,6 +60,9 @@ jobs:
           ./scripts/windows/env.ps1 -Arch x64
           swift build --product BeepbarCore
           if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
+      # No test loads the real Core DLL today (tests use the fake), so the Swift runtime DLLs and sqlite3.dll are not copied
+      # next to the test output. #463 must do it when a test or smoke loads BeepbarCore.dll: .NET P/Invoke does not search PATH
+      # for a DLL's dependencies, so they must sit next to the loading assembly (see windows_release.py package).
       - name: Build the app
         shell: pwsh
         run: dotnet build windows/app/BeepBar.sln -p:Platform=x64 -c Release
@@ -97,6 +101,9 @@ jobs:
           ./scripts/windows/env.ps1 -Arch arm64
           swift build --product BeepbarCore -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
           if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
+      # No test loads the real Core DLL today (tests use the fake), so the Swift runtime DLLs and sqlite3.dll are not copied
+      # next to the test output. #463 must do it when a test or smoke loads BeepbarCore.dll: .NET P/Invoke does not search PATH
+      # for a DLL's dependencies, so they must sit next to the loading assembly (see windows_release.py package).
       - name: Build the app
         shell: pwsh
         run: dotnet build windows/app/BeepBar.sln -p:Platform=ARM64 -c Release
@@ -109,3 +116,4 @@ jobs:
           dotnet publish windows/app/BeepBar.App -p:Platform=ARM64 -c Release -r win-arm64 -o publish/arm64
           $mb = [math]::Round((Get-ChildItem publish/arm64 -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
           "Published BeepBar.App win-arm64 (without the Core DLL and Swift runtime): $mb MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+

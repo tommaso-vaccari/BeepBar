@@ -3,10 +3,16 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <!-- Windows App SDK 2.x, components pinned together. Add a component only when a feature needs it. -->
+    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Base" Version="2.7.2" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
   </ItemGroup>
 </Project>
+

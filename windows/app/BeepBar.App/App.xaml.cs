@@ -1,5 +1,6 @@
 using BeepBar.Core.Interop;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.ApplicationModel.Resources;
 
 namespace BeepBar.App;
 
@@ -13,15 +14,20 @@ public partial class App : Application
         var check = AbiCheck.Run(new BeepbarNative(), out uint actual);
         if (check != AbiCheckResult.Compatible)
         {
+            // The language setting lives in the engine, which is not reachable before the check passes:
+            // these texts follow the OS UI language (ResourceLoader default).
+            var strings = new ResourceLoader();
             NativeDialog.Error(check == AbiCheckResult.CoreMissing
-                ? "BeepBar cannot start: the Core library (BeepbarCore.dll) was not found next to BeepBar.exe."
-                : $"BeepBar cannot start: the Core library is version {actual >> 16}.{actual & 0xFFFF}, but this app needs {AbiCheck.Expected >> 16}.{AbiCheck.Expected & 0xFFFF}. Reinstall BeepBar.");
+                ? strings.GetString("AbiCoreMissing")
+                : string.Format(strings.GetString("AbiMismatch"), Version(actual), Version(AbiCheck.Expected)));
             Exit();
             return;
         }
         _window = new MainWindow();
         _window.Activate();
     }
+
+    private static string Version(uint v) => $"{v >> 16}.{v & 0xFFFF}";
 
     private Window? _window;
 }

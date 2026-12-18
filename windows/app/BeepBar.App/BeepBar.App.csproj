@@ -21,7 +21,12 @@
     <!-- Core P/Invokes need the DLL next to the exe; CI and local builds copy it there. -->
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <!-- Component packages, not the Microsoft.WindowsAppSDK meta package: that adds AI, ML, Search and Widgets (about 60 MB, B7). -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Base" />
     <ProjectReference Include="..\BeepBar.Core.Interop\BeepBar.Core.Interop.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -29,7 +34,9 @@
     <Content Include="Assets\AppIcon\BeepBar.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\AppIcon\BeepBar.ico" />
     <Content Include="Assets\Tray\Icons\*.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\Tray\Icons\%(Filename)%(Extension)" />
   </ItemGroup>
-  <!-- dotnet publish of an unpackaged WinUI app leaves out the resource index and compiled XAML; without them the app crashes in Microsoft.UI.Xaml.dll at start. -->
+  <!-- dotnet publish of an unpackaged WinUI app (WindowsPackageType=None) leaves out BeepBar.pri and the .xbf files
+       (compiled XAML). Without them the published app dies at start with 0xC000027B (STOWED_EXCEPTION, E_FAIL) in
+       Microsoft.UI.Xaml.dll. Build output has them; this adds them to the publish folder. -->
   <Target Name="BbPublishResources" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
       <_BbRes Include="$(OutDir)BeepBar.pri;$(OutDir)**\*.xbf" />
@@ -37,4 +44,5 @@
     </ItemGroup>
   </Target>
 </Project>
+
 

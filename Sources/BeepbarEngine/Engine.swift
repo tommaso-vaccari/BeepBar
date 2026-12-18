@@ -221,8 +221,6 @@ public actor BeepbarEngine {
     private var state: EngineSnapshot
     /// Bumped by every accepted `.completeLogin`; a validation that finishes under an older value is discarded.
     private var loginSerial: UInt64 = 0
-    /// The serial of the newest `beginLogin`; `loginSerial` also moves when a storage failure invalidates it.
-    private var latestLogin: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
 
@@ -391,8 +389,6 @@ public actor BeepbarEngine {
         case .credentialStorageFailed(let error, let epoch):
             guard epoch == state.account.accountEpoch else { return dropStale(command) }
             if error != .write {
-                // A validation in flight is discarded: the storage it would write to is broken.
-                loginSerial += 1
                 resetAccount()
                 event = .account
             }
@@ -460,7 +456,6 @@ extension BeepbarEngine {
 
     private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {
         loginSerial += 1
-        latestLogin = loginSerial
         let serial = loginSerial
         state.account.isAuthenticating = true
         state.account.feedback = nil
@@ -476,12 +471,6 @@ extension BeepbarEngine {
     private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) {
         guard serial == loginSerial, !state.isShutDown else {
             platform.log.log(.info, "stale login validation discarded")
-            // Superseded by a newer login: that one owns `isAuthenticating`. Invalidated by a storage
-            // failure (nothing newer): nobody else will clear it.
-            if serial == latestLogin, state.account.isAuthenticating, !state.isShutDown {
-                state.account.isAuthenticating = false
-                publish(.account, rejection: nil)
-            }
             return
         }
         state.account.isAuthenticating = false

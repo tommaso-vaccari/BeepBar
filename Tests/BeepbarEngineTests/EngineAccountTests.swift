@@ -338,9 +338,9 @@ struct EngineAccountTests {
         #expect(fakes.settings.value(EngineSettings.Key.credentialExpired) == nil && fakes.credentials.stored == "NEW")
     }
 
-    @Test func aStorageFailureDiscardsAValidationInFlightAndThenStopsAuthenticating() async {
+    @Test func aStorageFailureDuringASignInLetsTheSignInFinish() async {
         let fakes = FakePlatform(token: "OLD")
-        fakes.validator.answer("T", .success(FakeAccountValidator.info(userID: 1)), hold: true)
+        fakes.validator.answer("T", .success(FakeAccountValidator.info(userID: 5)), hold: true)
         let recorder = EventRecorder()
         let engine = makeEngine(fakes, recorder)
         _ = engine.submit(.completeLogin(callbackURL: callback("T"), cookies: []))
@@ -350,8 +350,9 @@ struct EngineAccountTests {
         #expect(engine.snapshot().account.state == .notConnected && engine.snapshot().account.isAuthenticating)
         fakes.validator.release("T")
         await recorder.waitForGeneration(3)
-        #expect(engine.snapshot().account.state == .notConnected && !engine.snapshot().account.isAuthenticating)
-        #expect(fakes.credentials.saves == 0, "the late validation saved nothing")
+        let account = engine.snapshot().account
+        #expect(account.state == .connected && account.userID == 5 && !account.isAuthenticating)
+        #expect(fakes.credentials.stored == "T")
     }
 
     @Test func commandsAndCookiesNeverPrintTheirSecrets() {

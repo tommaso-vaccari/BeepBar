@@ -12,6 +12,7 @@
 
   See docs/ci.md.
 #>
+#Requires -Version 7.4
 param(
     [ValidateSet('x64', 'arm64')] [string] $Arch = 'x64',
     [switch] $Fast
@@ -34,10 +35,11 @@ Invoke-Step 'Engine stays headless (scripts/check-engine-imports.sh)' { & $gitBa
 # --- Environment and prerequisites (the scripts developers run, issue #450) -------------------
 # env.ps1: MSVC developer shell for $Arch (VS 2022 on x64) and SQLite from vcpkg, in this process.
 # It throws on failure and returns at once in a session it already configured.
+# check.ps1 first, so a machine missing several prerequisites gets the whole table, not env.ps1's first error.
+Invoke-Step 'Prerequisites (scripts/windows/check.ps1 -Scope Core)' { & (Join-Path $PSScriptRoot 'windows/check.ps1') -Scope Core -Arch $Arch }
 Write-Host "::group::Windows environment ($Arch): scripts/windows/env.ps1"
 & (Join-Path $PSScriptRoot 'windows/env.ps1') -Arch $Arch
 Write-Host '::endgroup::'
-Invoke-Step 'Prerequisites (scripts/windows/check.ps1 -Scope Core)' { & (Join-Path $PSScriptRoot 'windows/check.ps1') -Scope Core -Arch $Arch }
 
 # --- Tests and smokes -------------------------------------------------------------------------
 if ($Arch -eq 'arm64') {

@@ -2,9 +2,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-mode=${1:---release}
-if (( $# > 1 )) || [[ "$mode" != --development && "$mode" != --release ]]; then
-    echo "Usage: $0 [--development|--release]" >&2
+# Usage: verify.sh [--development|--release] [--pass all|parallel|serial] [--skip-build]
+#   --pass        run one of the test passes (CI shards them over parallel jobs); `all` is the default
+#   --skip-build  `swift test --skip-build`: reuse the .build restored by an earlier CI job
+mode=--release
+pass=all
+skip_build=()
+while (( $# )); do
+    case "$1" in
+        --development|--release) mode=$1 ;;
+        --pass) shift; pass=${1:-}; [[ "$pass" == all || "$pass" == parallel || "$pass" == serial ]] || { echo "Unknown pass: $pass" >&2; exit 2; } ;;
+        --skip-build) skip_build=(--skip-build) ;;
+        *) echo "Usage: $0 [--development|--release] [--pass all|parallel|serial] [--skip-build]" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [[ "$mode" == --release && ( "$pass" != all || ${#skip_build[@]} -gt 0 ) ]]; then
+    echo "--release always runs every pass and builds" >&2
     exit 2
 fi
 
@@ -67,12 +81,18 @@ serial_tests="$webview_tests|$player_tests"
 # The macOS loopback metadata suite must measure CFNetwork's behavior without test-runner load.
 # The gzip size-cap test times out in the parallel run and passes when run on its own.
 metadata_socket_tests='^BeepbarCoreTests\.MetadataHTTPTests/'
-swift test --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
-bash scripts/check-test-run-complete.sh "$test_log" "$test_targets"
-swift test --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
-bash scripts/check-test-run-complete.sh "$test_log" 1 3
-swift test --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
-bash scripts/check-test-run-complete.sh "$test_log" 1 192
+# bash 3.2 (macOS) rejects an empty array under `set -u`, hence the `+` expansion.
+sb=${skip_build[@]+"${skip_build[@]}"}
+if [[ "$pass" == all || "$pass" == parallel ]]; then
+    swift test $sb --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
+    bash scripts/check-test-run-complete.sh "$test_log" "$test_targets"
+fi
+if [[ "$pass" == all || "$pass" == serial ]]; then
+    swift test $sb --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
+    bash scripts/check-test-run-complete.sh "$test_log" 1 3
+    swift test $sb --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
+    bash scripts/check-test-run-complete.sh "$test_log" 1 192
+fi
 [[ "$mode" == --release ]] || exit 0
 python3 scripts/recordings-seen-isolated-tests.py
 bash scripts/test-release-notes.sh

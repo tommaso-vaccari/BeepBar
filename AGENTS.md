@@ -104,7 +104,7 @@ Windows commands (PowerShell, from a VS Developer shell with the Swift 6.2.1 too
 | Windows app (once it exists) | `dotnet build windows/app/BeepBar.sln -p:Platform=x64`, `dotnet test windows/app/BeepBar.sln --filter <Class>` |
 | Release packaging | see [windows/release/README.md](windows/release/README.md) |
 
-CI: `.github/workflows/windows-core.yml` (Windows x64 and arm64 Core, C ABI smoke). The `windows` branch must keep it green; a PR into `windows` waits for it.
+CI: `.github/workflows/windows-core.yml` (Windows x64 and arm64 Core, C ABI smoke; replicate locally with `./scripts/ci-local.ps1`). What runs where, local replication on Mac and Windows, the opt-in pre-push hook and troubleshooting: [docs/ci.md](docs/ci.md). The `windows` branch must keep it green; a PR into `windows` waits for it.
 
 ## Releases
 

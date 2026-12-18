@@ -4,8 +4,8 @@ on:
   pull_request:
     branches: [main, dev]
   push:
-    # Pushes to main publish releases. A push to dev only builds (`build-dev`): the PR into dev
-    # already ran the macOS tests (`test-dev`) on the same tree. The full gate (`test`) runs on
+    # Pushes to main publish releases. A push to dev only builds (`build`): the PR into dev
+    # already ran the macOS tests (`Test (dev)`) on the same tree. The full gate (`Test`) runs on
     # dev → main PRs.
     branches: [main, dev]
   workflow_dispatch:
@@ -14,11 +14,13 @@ permissions:
   contents: read
 
 jobs:
+  # Job-level path filter (not `on.paths`): a workflow skipped by `on.paths` never reports its
+  # checks, so a required check would stay pending forever; a job skipped by `if` counts as passed.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     outputs:
+      macos: ${{ steps.filter.outputs.macos }}
       production: ${{ steps.filter.outputs.production }}
     steps:
       - uses: actions/checkout@v6
@@ -26,6 +28,15 @@ jobs:
         id: filter
         with:
           filters: |
+            macos:
+              - 'Sources/**'
+              - 'App/**'
+              - 'Tests/**'
+              - 'Beepbar.xcodeproj/**'
+              - 'scripts/**'
+              - 'Package.swift'
+              - 'Package.resolved'
+              - '.github/workflows/ci.yml'
             production:
               - 'Sources/**'
               - 'App/**'
@@ -37,6 +48,7 @@ jobs:
               - 'CHANGELOG.md'
               - '.github/workflows/ci.yml'
 
+  # The dev -> main release gate: always everything, never filtered.
   test:
     name: Test
     runs-on: xcode-27
@@ -62,40 +74,87 @@ jobs:
             build/SourcePackages
           key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Verify tests and Release app
-        run: bash scripts/verify.sh
+        run: bash scripts/ci-local.sh release
 
-  # The full `swift test` suite (parallel pass + the serial passes of scripts/verify.sh, in
-  # --development mode: no Release build) on every PR into dev. Not run again on the push that
-  # merges the PR: same tree, ~19 min of the single macOS runner.
-  test-dev:
-    name: Test (dev)
+  # Compiles every target and test target once and saves `.build` in the cache under this commit's
+  # key. On a PR into dev the two test shards below restore exactly that; on the push that merges
+  # into dev it is the whole job (no tests: the PR already ran them on the same tree) and it seeds
+  # the cache the next PR starts from (restore-keys), so a PR's build is incremental.
+  build:
+    name: Build tests
     runs-on: xcode-27
+    needs: [changes]
     timeout-minutes: 25
-    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+    if: >-
+      (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
+      || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+      || github.event_name == 'workflow_dispatch'
     concurrency:
-      group: ${{ github.workflow }}-test-dev-${{ github.head_ref }}
+      group: ${{ github.workflow }}-build-${{ github.head_ref || github.ref }}
       cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@v6
-      - name: Swift tests
-        run: bash scripts/verify.sh --development
-
-  # Smoke for the push that merges a PR into dev: compiles every target and test target (no tests
-  # run), so a bad merge result fails fast. Also runnable by hand (workflow_dispatch).
-  build-dev:
-    name: Build (dev)
-    runs-on: xcode-27
-    timeout-minutes: 10
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev') || github.event_name == 'workflow_dispatch'
-    concurrency:
-      group: ${{ github.workflow }}-build-dev-${{ github.ref }}
-      cancel-in-progress: true
+    outputs:
+      cache-key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v6
       - name: Verify toolchain
-        run: bash scripts/check-toolchain.sh
+        id: key
+        run: |
+          bash scripts/check-toolchain.sh
+          fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
+          echo "prefix=swiftbuild-v1-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-" >> "$GITHUB_OUTPUT"
+          echo "key=swiftbuild-v1-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+      - name: Restore the latest build products
+        uses: actions/cache/restore@v5
+        with:
+          path: .build
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
       - name: Build all targets and tests
-        run: swift build --build-tests
+        run: bash scripts/ci-local.sh build
+      - name: Save the build products
+        uses: actions/cache/save@v5
+        with:
+          path: .build
+          key: ${{ steps.key.outputs.key }}
+
+  # The two passes of `scripts/verify.sh --development` on separate machines: the AppKit/web-view/
+  # player suites run alone (they starve under load), the Core and other suites in parallel.
+  test-shard:
+    name: Test shard (${{ matrix.pass }})
+    runs-on: xcode-27
+    needs: [build]
+    timeout-minutes: 20
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [parallel, serial]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Restore the build products
+        uses: actions/cache/restore@v5
+        with:
+          path: .build
+          key: ${{ needs.build.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Swift tests
+        run: bash scripts/ci-local.sh test ${{ matrix.pass }} --skip-build
+
+  # Stable single check name for dev: shards and the filter can change, this cannot. A PR that
+  # touches no macOS-relevant path skips everything above and passes here.
+  test-dev:
+    name: Test (dev)
+    runs-on: ubuntu-latest
+    needs: [changes, build, test-shard]
+    if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev'
+    steps:
+      - name: Require the shards to have passed or been skipped by the path filter
+        run: |
+          echo "changes=${{ needs.changes.result }} build=${{ needs.build.result }} shards=${{ needs.test-shard.result }}"
+          if [ "${{ needs.changes.result }}" != success ]; then exit 1; fi
+          if [ "${{ needs.changes.outputs.macos }}" = true ]; then
+            [ "${{ needs.build.result }}" = success ] && [ "${{ needs.test-shard.result }}" = success ]
+          fi
 
   release-artifact:
     name: Release DMG

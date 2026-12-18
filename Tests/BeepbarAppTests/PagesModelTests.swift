@@ -362,9 +362,9 @@ extension PagesModelTests {
         let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1,
                                             perCourse: [count(1, added: 1, failed: [failedItem], moved: [movedItem])])
         let rows = ActivityTableModel.rows(summary: summary, filter: .all, courseNames: [1: "Analisi"])
-        let file = try? #require(rows.first { if case .file = $0.row.content { true } else { false } })
-        let failure = try? #require(rows.first { if case .failed = $0.row.content { true } else { false } })
-        let moved = try? #require(rows.first { if case .moved = $0.row.content { true } else { false } })
+        let file = rows.first { if case .file = $0.row.content { true } else { false } }
+        let failure = rows.first { if case .failed = $0.row.content { true } else { false } }
+        let moved = rows.first { if case .moved = $0.row.content { true } else { false } }
         // Novità rows are `NewsItem`s now: the menu's selection is `NewsItem.file`. The table-selection
         // cases of the removed ActivityPage (nil id, an id the filter hid) have no counterpart there.
         func item(_ row: ActivityTableRow?) -> NewsItem? {

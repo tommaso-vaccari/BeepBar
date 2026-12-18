@@ -612,7 +612,7 @@ struct SyncFinalizationTests {
         #expect(defaults.double(forKey: timestampKey) == 456)
         let newest = controller.lastSyncSummary
         // The next launch: a new controller on a second handle of the same suite.
-        let relaunched = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: try #require(UserDefaults(suiteName: suite)))
+        let relaunched = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: UserDefaults(suiteName: suite)!)
         await relaunched.restorePersistedSyncStateForTesting()
         #expect(relaunched.lastSyncSummary == newest)
         #expect(relaunched.lastSyncSummary?.completedAt == Date(timeIntervalSince1970: 456))
@@ -691,7 +691,7 @@ struct SyncFinalizationTests {
         #expect(defaults.writes.isEmpty)
         #expect(defaults.data(forKey: summaryKey) == previousBytes)
         #expect(defaults.double(forKey: timestampKey) == 123)
-        let relaunched = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: try #require(UserDefaults(suiteName: suite)))
+        let relaunched = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: UserDefaults(suiteName: suite)!)
         await relaunched.restorePersistedSyncStateForTesting()
         #expect(relaunched.lastSyncSummary == previous)
     }

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
+- Course lesson bookmarks are filled for lessons in the Watchlist, with a larger icon and an easier-to-click target.
 
 ## 2026-12-16
 

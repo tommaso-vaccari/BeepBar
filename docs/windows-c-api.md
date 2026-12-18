@@ -202,7 +202,7 @@ Any command can also return:
 | `beepbar_course_rename_folder(e, course_id, name)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` | `COURSES` |
 | `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY`, `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
-| `beepbar_engine_notifications_ack(e, up_to_id)` | no | `INVALID_ARGUMENT` | none |
+| `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
 | `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
 | `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only) | `SETTINGS`, only if the value changed |
 | `beepbar_host_tick(e)` | yes | — | the events of any run it starts |
@@ -281,14 +281,16 @@ The document holds the pending (unacknowledged) items in ascending `id` order an
 
 - **Ids.** Ids are stable and strictly increasing per engine data directory. They are never reused and they persist across launches.
 - **Read.** A read has no side effects. Repeat reads return the same items until they are acknowledged. A read never consumes a notification; only the ack does.
-- **Event.** Event 6 `NOTIFICATION` is coalesced like the other events. One wake-up may cover several new items. The host reads the model and processes every item whose id is greater than the last one it accepted.
-- **Ack.** Once the host has accepted the items (shown them, or queued them to the OS toast API), it calls `beepbar_engine_notifications_ack(e, up_to_id)`.
-  - The call acknowledges every pending item with `id <= up_to_id`. It is idempotent.
-  - An id above the highest delivered id returns `E_INVALID_ARGUMENT`.
+- **Event.** Event 6 `NOTIFICATION` is coalesced like the other events, so one wake-up may cover several new items. The host reads the model and processes the pending items in ascending `id` order, starting after the last id it acknowledged.
+- **Ack.** The host stops at the first item it fails to accept (show it, or queue it to the OS toast API). It then calls `beepbar_engine_notifications_ack(e, up_to_id)` with the id of the last item it accepted before that failure. Every pending item with `id <= up_to_id` is acknowledged. Items after the failed one stay pending, so none is skipped and none is shown twice.
+  - The ack is idempotent. `OK` means accepted. A read made just after the ack may still list the acknowledged items, so the host filters them by id.
+  - Ids start at 1. `up_to_id` 0 is a no-op that returns `OK`. A negative value returns `E_INVALID_ARGUMENT`.
+  - `up_to_id` need not be a pending id. An id that was already acknowledged, dropped by the cap, or never assigned (ids may have gaps) acknowledges only the pending items at or below it, and returns `OK`.
+  - `up_to_id` above the highest id ever published in a `NOTIFICATIONS` snapshot returns `E_INVALID_ARGUMENT`. This check uses the last published snapshot, the same as other synchronous validation.
   - Inside the observer and after shutdown, it returns `E_STATE`, like the other commands.
-- **Retry.** If showing an item fails, the host does not ack it. The item stays pending and is delivered again on the next read or event.
-- **Lifetime.** Pending items persist across launches until they are acknowledged. The engine deduplicates them, so the same remote event never creates two ids.
-- **Cap.** At most 100 items stay pending. Beyond that, the oldest item is dropped and the drop is logged. The number is indicative, like the budgets.
+- **Retry.** A failed item stays pending, and so does every item after it. The host retries from that item on the next `NOTIFICATION` event, or from its own retry timer. The engine does not announce an unchanged pending list again.
+- **Lifetime.** Pending items persist across launches until they are acknowledged. The engine deduplicates them, so the same remote event never creates two ids. After `create` and `set_observer`, the host reads `NOTIFICATIONS` once to pick up the items left from the last launch. Delivery is at least once. An item that was accepted but not acknowledged before a crash, or before `request_shutdown`, is shown again at the next launch. After `request_shutdown` the ack returns `E_STATE`, so the host acknowledges before it requests shutdown.
+- **Cap.** At most 100 items stay pending. Beyond that, the oldest item is dropped and the drop is logged. The number is indicative, like the budgets. A dropped item is never delivered, and acknowledging up to or past its id is a no-op. The engine keeps its deduplication key, so the same remote event does not come back under a new id. Dropping at the cap is the only case in which an item can be lost without an ack; the "no loss" test applies below the cap.
 - **Testing.** Tests belong to #463 and #472. They cover:
   - two items before one coalesced wake-up;
   - repeat reads;

@@ -74,17 +74,18 @@ scripts/fidelity/render-reference.sh --boards <Win…> --scale 2 --out FidelityR
 
 ## 4. Hooks
 
-### Claude Code hooks (in the Windows checkout's `.claude/settings.local.json`, personal, not committed)
+### Claude Code hooks (personal: copy into the Windows checkout's `.claude/settings.local.json`)
 
-| Hook | Matcher | Runs | Why |
+The template is `scripts/windows/claude-settings.example.json`; it wires two scripts:
+
+| Hook | Script | Runs | Why |
 |---|---|---|---|
-| `PostToolUse` | `Edit\|Write` on `windows/app/**/*.cs\|*.xaml` | `dotnet build windows/app/BeepBar.App -c Debug --no-restore -v q` (incremental) | Compile errors surface on the edit that caused them, in seconds, without running tests. |
-| `PostToolUse` | `Edit\|Write` on `Sources/**/*.swift` | `swift build --target BeepbarEngine` (or the touched target) | Same for shared Swift, no test run. |
-| `Stop` | — | `pwsh scripts/windows/affected.ps1 --summary` | Prints which checks the current diff needs (§5), so the agent runs exactly those before saying "done". |
+| `PostToolUse` on `Edit\|Write\|MultiEdit` | `scripts/windows/hooks/post_edit.py` | `windows/app/**/*.cs\|*.xaml`: incremental `dotnet build` of `BeepBar.sln`, then `lint-visual-values.py`. `Sources/<Target>/**.swift`, `Tests/<Target>/**.swift`: `swift build --target <Target>`. Anything else: nothing. | A compile error surfaces on the edit that caused it (exit 2 feeds the output tail back to the agent), in seconds, without running tests. Generated `Theme/`/`Strings/` and missing tools are skipped. |
+| `Stop` | `scripts/windows/hooks/stop.py` | `affected.py` on the working tree | When the diff needs commit-level checks, it blocks the stop **once per diff** with the list, so the agent runs exactly those (or says why not) before saying "done". It never runs a check itself. |
 
-A fourth, cheap check belongs in the build hook: **no hard-coded visual values**. A small lint fails when XAML or
-C# under `windows/app/` contains a colour literal, font size, radius or spacing that is not a theme resource from
-the generated token file (#476). The agent then cannot "eyeball" a value; it must come from `win.css`.
+The lint (#476) fails when XAML or C# under `windows/app/` contains a colour literal, font size, radius or weight
+that is not a theme resource from the generated token file. The agent then cannot "eyeball" a value; it must
+come from `win.css`.
 
 The hooks build and lint; they never run test suites. That is the main time saving: a test run is a deliberate step.
 
@@ -95,12 +96,13 @@ The hooks build and lint; they never run test suites. That is the main time savi
 - The `reference-transaction` hook runs `scripts/verify.sh` (macOS) when `dev` moves. Merges into `dev` are done
   by a macOS maintainer (ADR-5), so on Windows it never needs to run; do not merge into `dev` from Windows.
 - Optional Windows `pre-push` add-on: when pushing to `windows`, run `./scripts/ci-local.ps1 -Fast` only if
-  `affected.ps1` reports Core paths. UI-only pushes skip it (CI runs it anyway, and it is required there).
+  `affected.py` reports Core paths. UI-only pushes skip it (CI runs it anyway, and it is required there).
 
 ## 5. Test policy: test what the change can break, once
 
-`scripts/windows/affected.ps1` (to write, ~50 lines) maps `git diff origin/windows...HEAD` to checks, reusing
-the path lists already in `docs/ci.md`:
+`python scripts/windows/affected.py` maps `git diff origin/windows...HEAD` plus uncommitted changes to checks
+(`--summary`, `--json`, `--files …`, `--base origin/dev`), reusing the path lists of the `changes` filter in
+`windows-core.yml`. It only reads git; tests: `python -m unittest scripts/windows/test_affected.py`.
 
 | Changed paths | Before commit (agent) | Before PR | CI |
 |---|---|---|---|

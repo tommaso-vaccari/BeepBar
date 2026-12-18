@@ -188,10 +188,10 @@ extension ProbeHostedUI {
             if let frame = window.contentView?.superview { found = find(frame) }
         }
         let field = try #require(found, "the Watchlist must show the shell's «Cerca» field in the toolbar")
-        #expect(window.contentView?.superview.flatMap { frame -> NSView? in
-            func old(_ v: NSView) -> NSView? { if (v as? NSTextField)?.placeholderString == "Cerca lezioni o corsi" { return v }; return v.subviews.lazy.compactMap(old).first }
-            return old(frame)
-        } == nil, "the page's own .searchable field is gone")
+        // Searched outside `#expect`: the macro's autoclosure is nonisolated, so AppKit reads inside it warn.
+        func old(_ v: NSView) -> NSView? { if (v as? NSTextField)?.placeholderString == "Cerca lezioni o corsi" { return v }; return v.subviews.lazy.compactMap(old).first }
+        let pageSearchField = window.contentView?.superview.flatMap(old)
+        #expect(pageSearchField == nil, "the page's own .searchable field is gone")
         window.makeKeyAndOrderFront(nil)
         #expect(ConfigurationWindowController.focusSearchField(in: window), "⌘F's window half finds the field")
         // Ordering the window and SwiftUI's first-key-view pass can replace the responder after

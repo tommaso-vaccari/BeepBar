@@ -5,6 +5,7 @@
 - Fix the first-launch Tour: show the menu bar panel, keep guidance and finale reachable in compact windows, and demonstrate Appearance without obscuring its controls.
 
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
+- WeBeep files no longer go missing when Moodle sends an unusable publication date for them: they are kept and placed in their week by their last-modified date.
 
 ## 2026-12-16
 

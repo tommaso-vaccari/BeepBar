@@ -260,7 +260,7 @@ struct LiveAudioSessionTests {
         let ffmpeg = try #require(AudioEnhancement.locateFFmpeg())
         var failures: [LiveAudioFailure] = []
         let session = try LiveAudioSession(stream: Self.address, ffmpeg: ffmpeg, onFailure: { if let failure = $0 { failures.append(failure) } }, fetcher: fetcher,
-                                           isolator: try #require(AppleVoiceIsolator.preferred()), parent: folder.appendingPathComponent("sessions"))
+                                           isolator: AppleVoiceIsolator.preferred(), parent: folder.appendingPathComponent("sessions"))
         defer { session.stop() }
         _ = try await get(session.playlistURL)
         let lecture = try AudioTestSignals.samples(folder.appendingPathComponent("speech.wav"))

@@ -1,3 +1,7 @@
+/* fopen is only used to probe for a file; MSVC C4996 asks for fopen_s. Scoped to this file. */
+#ifdef _WIN32
+#define _CRT_SECURE_NO_WARNINGS
+#endif
 #include "BeepbarHeadless.h"
 #include <stdio.h>
 #include <stdlib.h>

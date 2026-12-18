@@ -15,17 +15,20 @@ let package = Package(
             .linkedLibrary("advapi32"), .linkedLibrary("ole32"), .linkedLibrary("shell32"), .linkedLibrary("uuid"),
         ]),
         .target(name: "BeepbarCore", dependencies: ["CSQLite", "CWinHTTP", "CWinFilesystem", .product(name: "Crypto", package: "swift-crypto")]),
-        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
-        // Files requiring the #255 filesystem, POSIX fixtures, or private-file primitives.
+        .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
+        // Still excluded; each needs a Windows FileStore API (#509) unless noted:
+        //  - FileStore test hooks (`counters`, `hashCount`, `beforeMove`/`syncDirectory`/`hardLink` init, `meansNoHardLinks`):
+        //    CourseFolderRenamerTests, DirectoryTraversalProfileTests, ExistingRegularFilesSafetyTests,
+        //    FileHashCancellationTests, FileStoreTests, InstallHashReuseTests, SyncCoordinatorEndToEndTests,
+        //    TrashWithoutHardLinksTests, WorkCountersTests (also POSIX fsync/linkat/utimensat/geteuid fixtures);
+        //  - RemoteDownloaderTests: BSD-socket loopback fixture and POSIX file calls need a Winsock port (#510).
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore", .product(name: "Crypto", package: "swift-crypto")], exclude: [
-            "ConflictResolverTests.swift", "CourseFolderRenamerTests.swift", "CourseListSnapshotTests.swift",
-            "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift", "FileHashCancellationTests.swift",
-            "FileStoreTests.swift", "InstallHashReuseTests.swift", "InterruptedSyncRecoveryTests.swift", "LaunchWritesTests.swift",
-            "ManualSyncEngineIntegrationTests.swift", "MetadataHTTPTests.swift", "ModuleMoveRecoveryTests.swift",
-            "ModulePathMigratorTests.swift",
-            "RecoveryCoordinatorTests.swift", "RemoteDownloaderTests.swift", "StartupMigrationTests.swift",
-            "SyncCoordinatorEndToEndTests.swift", "SyncDatabaseTests.swift", "SyncTransactionCoordinatorTests.swift",
-            "TrashWithoutHardLinksTests.swift", "WorkCountersTests.swift",
+            "CourseFolderRenamerTests.swift", "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift",
+            "FileHashCancellationTests.swift", "FileStoreTests.swift", "InstallHashReuseTests.swift",
+            "RemoteDownloaderTests.swift", "SyncCoordinatorEndToEndTests.swift", "TrashWithoutHardLinksTests.swift",
+            "WorkCountersTests.swift",
         ]),
     ]
 )
@@ -54,8 +57,10 @@ let package = Package(
             name: "BeepbarCore",
             dependencies: ["CSQLite", "CLinuxCompat", .product(name: "Crypto", package: "swift-crypto")]
         ),
-        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
     ]
 )
 #else
@@ -64,6 +69,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "BeepbarCore", targets: ["BeepbarCore"]),
+        // The Xcode project links Swift package products; the pbxproj link is added with #464.
+        .library(name: "BeepbarEngine", targets: ["BeepbarEngine"]),
         .library(name: "BeepbarHeadless", type: .dynamic, targets: ["BeepbarHeadlessSwift"]),
         .executable(name: "Beepbar", targets: ["BeepbarApp"]),
         // On-demand benchmarks (docs/benchmarks.md); never part of the app.
@@ -78,6 +85,7 @@ let package = Package(
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .target(name: "BeepbarCore", dependencies: ["CSQLite"]),
+        .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
         .executableTarget(
             name: "BeepbarApp",
             dependencies: ["BeepbarCore", .product(name: "Sparkle", package: "Sparkle")],
@@ -86,8 +94,9 @@ let package = Package(
         ),
         .target(name: "BeepbarBenchmarkKit", dependencies: ["BeepbarCore"]),
         .executableTarget(name: "BeepbarBenchmarks", dependencies: ["BeepbarBenchmarkKit"]),
-        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarBenchmarkKitTests", dependencies: ["BeepbarBenchmarkKit", "BeepbarCore"]),
         .testTarget(name: "BeepbarAppTests", dependencies: ["BeepbarApp"]),
     ]

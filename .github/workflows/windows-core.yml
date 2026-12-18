@@ -2,7 +2,7 @@ name: Windows Core
 
 on:
   pull_request:
-    branches: [dev, main, feature/new-ui]
+    branches: [dev, main, feature/new-ui, windows]
     paths:
       - 'Sources/BeepbarCore/**'
       - 'Sources/CSQLite/**'
@@ -13,11 +13,14 @@ on:
       - 'Tests/BeepbarCoreTests/**'
       - 'Tests/SyncOracle/**'
       - 'windows/**'
+      - 'scripts/windows/**'
       - 'Package.swift'
       - 'Package.resolved'
       - '.github/workflows/windows-core.yml'
   push:
-    branches: [feature/new-ui, 'fix/**', 'feature/**']
+    # Branches with a PR are covered by the pull_request run (same tree); a push run on top of it
+    # only doubled the ~10 min x64 + arm64 jobs. Only the integration branches run on push.
+    branches: [windows, feature/new-ui]
     paths:
       - 'Sources/BeepbarCore/**'
       - 'Sources/CSQLite/**'
@@ -28,6 +31,7 @@ on:
       - 'Tests/BeepbarCoreTests/**'
       - 'Tests/SyncOracle/**'
       - 'windows/**'
+      - 'scripts/windows/**'
       - 'Package.swift'
       - 'Package.resolved'
       - '.github/workflows/windows-core.yml'
@@ -43,7 +47,8 @@ permissions:
 jobs:
   windows-core:
     name: Windows Core x64
-    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui'
+    timeout-minutes: 20
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows'
     # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
     runs-on: windows-2022
     steps:
@@ -77,7 +82,8 @@ jobs:
 
   windows-core-arm64:
     name: Windows Core arm64
-    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui'
+    timeout-minutes: 20
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows'
     # Same job as "Run the Core tests (arm64)" in windows-release.yml, minus packaging, signing
     # and publishing. No arm64 image has VS 2022, so the STL version gate is lifted for the C++
     # sources of swift-crypto (BoringSSL), which use almost no STL.

@@ -16,9 +16,8 @@ import SwiftUI
 /// - `settimana`, `mosaico` and `semestre` are the three new proposals (A time, B quantity, C
 ///   history); the design recommends `mosaico`.
 ///
-/// The mockup has no control to pick one (it is a design property of the prototype). The choice is
-/// offered in the Vista menu, «Disposizione dei corsi», and stored in `UserDefaults` under
-/// `storageKey`. An unknown stored value (written by a later version) resolves to `standard`.
+/// The choice is offered in the Home course pane and the Vista menu, «Disposizione dei corsi»,
+/// and stored in `UserDefaults` under `storageKey`. An unknown stored value resolves to `standard`.
 nonisolated enum HomeLayout: String, CaseIterable, Sendable {
     case colonna, settimana, mosaico, semestre
 

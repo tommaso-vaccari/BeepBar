@@ -1170,11 +1170,12 @@ struct RecordingsListing: Equatable {
     /// writes). Like the store, nothing is written when nothing changes, and never on a tick:
     /// only checkpoints and the checkbox reach here. The lesson stays out of everything keyed by
     /// course (summaries, the menu bar, acknowledgements).
-    private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int, autoRemove: Bool = false) {
+    @discardableResult
+    private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int, autoRemove: Bool = false) -> Bool {
         let identity = RecordingsStudyState.identity(recording)
         let isTick = event.isTick
         defer { if isTick { watchProgress.setPending(false, for: identity) } }
-        guard let writer = manualLessonsWriter, writer == owner, var lesson = manualLessons.lesson(id: recording.id) else { return }
+        guard let writer = manualLessonsWriter, writer == owner, var lesson = manualLessons.lesson(id: recording.id) else { return false }
         // An ended session's position now lives in the entry: as in `commitProgress`.
         if case .checkpoint(_, true) = event, sessions[recording.id] == nil { watchProgress.setLive(nil, for: identity) }
         let new: RecordingWatchEntry?
@@ -1184,7 +1185,7 @@ struct RecordingsListing: Equatable {
         case .restoreManual(let prior): new = RecordingWatchProgress.restoreManual(lesson.progress, prior: prior)
         }
         let remove = autoRemove && lesson.courseID != nil && lesson.isWatchlisted
-        guard new != nil || remove else { return }
+        guard new != nil || remove else { return true }
         if let new { lesson.progress = new }
         if remove { lesson.isWatchlisted = false }
         var updated = storedManualLessons
@@ -1192,8 +1193,9 @@ struct RecordingsListing: Equatable {
         guard saveManualLessons(updated, owner: owner) else {
             if isTick { studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.") }
             log.error("Couldn't save a manual lesson's progress")
-            return
+            return false
         }
+        return true
     }
 
     /// What a Play of a manual lesson learned from Webex (`ManualWebexLesson.learn`): its title
@@ -3531,8 +3533,10 @@ struct RecordingsListing: Equatable {
     /// a failed save says so with the history banner and leaves the saved value. Un-ticking also
     /// forgets the crossing the playing session has seen, at once rather than at commit: a close
     /// queued behind the un-tick must already carry the reset session.
+    /// An accepted click invokes `onSave` once, with false on failure or identity change. The
+    /// return value only reports acceptance, not whether the asynchronous write committed.
     @discardableResult
-    func setDone(_ recording: RecmanRecording, _ done: Bool) -> Bool {
+    func setDone(_ recording: RecmanRecording, _ done: Bool, onSave: (@MainActor (Bool) -> Void)? = nil) -> Bool {
         // The key first: a recording without a valid course key can't be written, and must not
         // leave its checkbox pending forever. A manual lesson has none and is saved with the
         // lessons instead (`applyManualProgress`, which clears the pending state itself).
@@ -3545,7 +3549,7 @@ struct RecordingsListing: Equatable {
             pendingBookmarkRemoval[identity] = nil
         }
         watchProgress.setPending(true, for: identity)
-        enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0])
+        enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0], onSave: onSave)
         return true
     }
 
@@ -3778,9 +3782,10 @@ struct RecordingsListing: Equatable {
     /// The history actor is captured now, not when the write runs: a write queued before a reset
     /// must reach the old (invalidated) actor and be refused, never the next namespace. The
     /// owner travels with the event too and is checked again at commit (`isCurrentIdentity`).
-    private func enqueueProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, owner: Int, serial: Int?, untickEpoch: Int, autoRemove: Bool = false) {
+    private func enqueueProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, owner: Int, serial: Int?, untickEpoch: Int, autoRemove: Bool = false, onSave: (@MainActor (Bool) -> Void)? = nil) {
         guard let key = Self.courseKey(of: recording) else {
-            if ManualWebexLesson.isManual(recording) { applyManualProgress(event, to: recording, owner: owner, autoRemove: autoRemove) }
+            let saved = ManualWebexLesson.isManual(recording) && applyManualProgress(event, to: recording, owner: owner, autoRemove: autoRemove)
+            onSave?(saved)
             return
         }
         if autoRemove, let serial, study.contains(recording) {
@@ -3792,7 +3797,8 @@ struct RecordingsListing: Equatable {
         progressChain = Task { [weak self] in
             await previous?.value
             await reset?.value
-            await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: serial, untickEpoch: untickEpoch)
+            let committed = await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: serial, untickEpoch: untickEpoch)
+            onSave?(committed != nil)
         }
     }
 

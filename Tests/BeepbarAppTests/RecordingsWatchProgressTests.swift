@@ -643,8 +643,10 @@ struct RecordingsWatchProgressTests {
         await settle("b is new") { controller.newCount(for: course) == 1 }
         let gate = FakeRecmanBrowser.Gate()
         gates.before = gate
-        controller.setDone(recording("b"), true)
+        var saved: [Bool] = []
+        #expect(controller.setDone(recording("b"), true, onSave: { saved.append($0) }))
         await settle("held") { gate.isWaiting }
+        #expect(saved.isEmpty, "acceptance must not report a durable save")
         #expect(controller.watchProgress.isPending(recording("b")))
         #expect(!controller.watchProgress.isCompleted(recording("b")), "the committed value is shown while saving")
         gate.release()
@@ -652,6 +654,7 @@ struct RecordingsWatchProgressTests {
         #expect(!controller.watchProgress.isPending(recording("b")))
         #expect(controller.watchProgress.entry(for: recording("b")).completed == .manual)
         #expect(try storedEntry("b")?.completed == .manual)
+        #expect(saved == [true])
         await settle("new dot cleared") { controller.newCount(for: course) == 0 }
         controller.turnOff()
     }
@@ -663,16 +666,35 @@ struct RecordingsWatchProgressTests {
         defer { cleanUp() }
         let controller = await listedController()
         fault.isFailing = true
-        controller.setDone(recording("a"), true)
+        var saved: [Bool] = []
+        #expect(controller.setDone(recording("a"), true, onSave: { saved.append($0) }))
         await controller.settleWatchProgress()
+        #expect(saved == [false])
         #expect(controller.listing(for: course)?.problem == .historyUnavailable)
         #expect(!controller.watchProgress.isPending(recording("a")))
         #expect(!controller.watchProgress.isCompleted(recording("a")))
         fault.isFailing = false
-        controller.setDone(recording("a"), true)
+        #expect(controller.setDone(recording("a"), true, onSave: { saved.append($0) }))
         await controller.settleWatchProgress()
+        #expect(saved == [false, true])
         #expect(controller.watchProgress.isCompleted(recording("a")))
         controller.turnOff()
+    }
+
+    /// The callback can never authorize a follow-up write for a new identity.
+    @Test func aDoneSaveSuspendedAtResetReportsFailure() async {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let gate = FakeRecmanBrowser.Gate()
+        gates.after = gate
+        var saved: [Bool] = []
+        #expect(controller.setDone(recording("a"), true, onSave: { saved.append($0) }))
+        await settle("mark save suspended") { gate.isWaiting }
+        controller.turnOff()
+        gates.after = nil
+        gate.release()
+        await settle("invalidated save reports failure") { saved == [false] }
+        #expect(!controller.watchProgress.isCompleted(recording("a")))
     }
 
     /// Un-ticking while the lecture plays past 90 % and then closing it doesn't undo the choice:
@@ -1629,7 +1651,9 @@ struct RecordingsWatchProgressTests {
         world.player.close()
         #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.isCompleted == false, "closed at 50 %: not done")
 
-        controller.setDone(lesson.recording, true)
+        var manualSaves: [Bool] = []
+        #expect(controller.setDone(lesson.recording, true, onSave: { manualSaves.append($0) }))
+        #expect(manualSaves == [true])
         #expect(row(lesson.recording, in: controller).isOn)
         #expect(!controller.watchProgress.isPending(lesson.recording), "the checkbox must not stay disabled")
         await controller.settleWatchProgress()

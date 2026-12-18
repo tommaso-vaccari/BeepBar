@@ -173,7 +173,7 @@ public actor LocalFileActions {
     /// installs a new copy (a new identity) at the same place, and Undo must still work after it
     /// (§1.3). Being tracked at that place is not enough, though: the user may have put another
     /// file there in Finder, which Undo must not rename back and adopt. So the file must still be
-    /// the one moved (`record.identity`) or the one whose identity the last sync recorded
+    /// the one moved (`record.identity`) or the one whose identity an install recorded
     /// (`isStillTrackedFile`). Equal contents alone cannot prove identity: the user may have
     /// installed an identical copy. For an untracked file, only the record's identity can tell.
     public func undo(_ record: LocalMoveRecord) async throws -> LocalMoveRecord {
@@ -283,8 +283,7 @@ public actor LocalFileActions {
     /// Undo may follow the identity installed by a later sync, including subsequent edits to
     /// that file. Contents alone must never authorize adopting a replacement (#362).
     private func isStillTrackedFile(_ tracked: Baseline, identity: DirectoryIdentity) async throws -> Bool {
-        guard let recorded = try await database.localIdentities(rootID: rootID)[tracked.remoteID] else { return false }
-        return recorded.path == tracked.relativePath && recorded.identity == identity
+        return try await database.trustedInstallIdentity(rootID: rootID, remoteID: tracked.remoteID, path: tracked.relativePath) == identity
     }
 
     /// Either half of a conflict: the user's copy or Moodle's copy kept beside it.

@@ -59,15 +59,7 @@ struct InterruptedSyncRecoveryTests {
         #expect(try fixture.contents() == "remote")
         #expect(try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("remote"))
         #expect(try await fixture.database().pendingOperations().isEmpty)
-        #if os(Windows)
-        // Windows bug (#514): the replaced copy (`.displaced`) stays in staging once recovery commits.
-        let staged = try fixture.stagedFiles()
-        withKnownIssue("displaced copy not swept after recovery", isIntermittent: false) {
-            #expect(staged.isEmpty)
-        } when: { step == .committed || step == .filesystemChanged }
-        #else
         #expect(try fixture.stagedFiles().isEmpty)
-        #endif
     }
 
     @Test func recoveryDoesNotTrustAReplacementWithTheSameBytes() async throws {

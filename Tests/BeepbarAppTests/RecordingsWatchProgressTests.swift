@@ -644,7 +644,8 @@ struct RecordingsWatchProgressTests {
         let gate = FakeRecmanBrowser.Gate()
         gates.before = gate
         var saved: [Bool] = []
-        #expect(controller.setDone(recording("b"), true, onSave: { saved.append($0) }))
+        let accepted = controller.setDone(recording("b"), true, onSave: { saved.append($0) })
+        #expect(accepted)
         await settle("held") { gate.isWaiting }
         #expect(saved.isEmpty, "acceptance must not report a durable save")
         #expect(controller.watchProgress.isPending(recording("b")))
@@ -667,14 +668,16 @@ struct RecordingsWatchProgressTests {
         let controller = await listedController()
         fault.isFailing = true
         var saved: [Bool] = []
-        #expect(controller.setDone(recording("a"), true, onSave: { saved.append($0) }))
+        let accepted = controller.setDone(recording("a"), true, onSave: { saved.append($0) })
+        #expect(accepted)
         await controller.settleWatchProgress()
         #expect(saved == [false])
         #expect(controller.listing(for: course)?.problem == .historyUnavailable)
         #expect(!controller.watchProgress.isPending(recording("a")))
         #expect(!controller.watchProgress.isCompleted(recording("a")))
         fault.isFailing = false
-        #expect(controller.setDone(recording("a"), true, onSave: { saved.append($0) }))
+        let retryAccepted = controller.setDone(recording("a"), true, onSave: { saved.append($0) })
+        #expect(retryAccepted)
         await controller.settleWatchProgress()
         #expect(saved == [false, true])
         #expect(controller.watchProgress.isCompleted(recording("a")))
@@ -688,7 +691,8 @@ struct RecordingsWatchProgressTests {
         let gate = FakeRecmanBrowser.Gate()
         gates.after = gate
         var saved: [Bool] = []
-        #expect(controller.setDone(recording("a"), true, onSave: { saved.append($0) }))
+        let accepted = controller.setDone(recording("a"), true, onSave: { saved.append($0) })
+        #expect(accepted)
         await settle("mark save suspended") { gate.isWaiting }
         controller.turnOff()
         gates.after = nil
@@ -1652,7 +1656,8 @@ struct RecordingsWatchProgressTests {
         #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.isCompleted == false, "closed at 50 %: not done")
 
         var manualSaves: [Bool] = []
-        #expect(controller.setDone(lesson.recording, true, onSave: { manualSaves.append($0) }))
+        let accepted = controller.setDone(lesson.recording, true, onSave: { manualSaves.append($0) })
+        #expect(accepted)
         #expect(manualSaves == [true])
         #expect(row(lesson.recording, in: controller).isOn)
         #expect(!controller.watchProgress.isPending(lesson.recording), "the checkbox must not stay disabled")

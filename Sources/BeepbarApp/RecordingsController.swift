@@ -3798,7 +3798,7 @@ struct RecordingsListing: Equatable {
             await previous?.value
             await reset?.value
             let committed = await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: serial, untickEpoch: untickEpoch)
-            onSave?(committed != nil)
+            onSave?(committed != nil && self?.isCurrentIdentity(history, owner: owner) == true)
         }
     }
 

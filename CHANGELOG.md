@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Undo restores an excluded file inside its renamed course folder.
 - Undo of a renamed file now follows verified sync replacements without moving an unrelated file.
 - Preserve a material’s assigned week when restoring it from Trash. (#409)
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.

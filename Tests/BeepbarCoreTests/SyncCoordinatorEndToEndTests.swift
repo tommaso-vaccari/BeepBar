@@ -2851,6 +2851,58 @@ extension SyncCoordinatorEndToEndTests {
         #expect(second.first?.revision != first.excludedUpdates.first?.revision)
     }
 
+    @Test func undoTrashWaitsForInterruptedCourseRenameRecovery() async throws {
+        let flush = FlushFailures()
+        let fixture = try await Fixture(syncDirectory: { try flush.sync($0) })
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        let renamer = CourseFolderRenamer(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        flush.failNext(1)
+        await #expect(throws: FileStoreError.mutationNotDurable) { try await renamer.rename(rootID: fixture.rootID, courseID: 1, from: "Course 1", to: "Renamed") }
+        await #expect(throws: PendingCourseFolderRenameError()) { try await actions.undo(record) }
+        _ = try await RecoveryCoordinator(rootID: fixture.rootID, database: fixture.database, fileStore: FileStore(root: fixture.root)).recover()
+        let path = try RelativePath("Renamed/" + baseline.relativePath.components.dropFirst().joined(separator: "/"))
+        #expect(try await excluded(fixture).first?.relativePath == path)
+        try await actions.undo(record)
+        #expect(fixture.contents(path.value) == "x")
+    }
+
+    @Test func undoTrashAfterCourseRenameUsesNewFolder() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        let renamer = CourseFolderRenamer(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        try await renamer.rename(rootID: fixture.rootID, courseID: 1, from: "Course 1", to: "Renamed")
+        let path = try RelativePath("Renamed/" + baseline.relativePath.components.dropFirst().joined(separator: "/"))
+        #expect(try await excluded(fixture).first?.relativePath == path)
+        try await actions.undo(record)
+        #expect(fixture.contents(path.value) == "x")
+        #expect(fixture.contents(baseline.relativePath.value) == nil)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID)?.relativePath == path)
+    }
+
+    @Test func undoTrashAfterCourseRenameRefusesOccupiedDestination() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        let renamer = CourseFolderRenamer(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        try await renamer.rename(rootID: fixture.rootID, courseID: 1, from: "Course 1", to: "Renamed")
+        let path = "Renamed/" + baseline.relativePath.components.dropFirst().joined(separator: "/")
+        try fixture.write("occupied", to: path)
+        await #expect(throws: LocalFileActionError.originTaken) { try await actions.undo(record) }
+        #expect(fixture.contents(path) == "occupied")
+        #expect(try await excluded(fixture).count == 1)
+    }
+
     /// Undo brings the user's version back and tracks it with the baseline it had (§2.3): an
     /// edited file stays edited, so the next sync keeps it and downloads nothing.
     @Test func undoOfTrashKeepsTheEdits() async throws {
@@ -3714,6 +3766,29 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await excluded(fixture).isEmpty)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id) == tracked)
         #expect(fixture.contents(tracked.relativePath.value) == "moodle")
+    }
+
+    @Test func undoTrashAfterReuploadAndCourseRename() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        fixture.upstream.addFile(course: 1, file: 700, filename: "Slides.pdf", value: "slides", revision: "1", contentHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        _ = try await fixture.synchronize(targets: [target])
+        let id = fixture.remoteID(course: 1, file: 700, filename: "Slides.pdf")
+        let baseline = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id))
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        fixture.upstream.removeFile(course: 1, file: 700)
+        fixture.upstream.addFile(course: 1, file: 701, filename: "Slides v2.pdf", value: "slides", revision: "1", contentHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        _ = try await fixture.synchronize(targets: [target])
+        let newID = fixture.remoteID(course: 1, file: 701, filename: "Slides v2.pdf")
+        let renamer = CourseFolderRenamer(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        try await renamer.rename(rootID: fixture.rootID, courseID: 1, from: "Course 1", to: "Renamed")
+        let path = try RelativePath("Renamed/" + baseline.relativePath.components.dropFirst().joined(separator: "/"))
+        try await actions.undo(record)
+        #expect(fixture.contents(path.value) == "slides")
+        #expect(try await excluded(fixture).isEmpty)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: newID)?.relativePath == path)
     }
 
     /// P2: Undo of «Sposta nel Cestino» after a sync handed the exclusion to Moodle's re-upload

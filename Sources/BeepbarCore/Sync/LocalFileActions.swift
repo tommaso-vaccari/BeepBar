@@ -395,13 +395,14 @@ public actor LocalFileActions {
             // it): the file comes back untracked, as the spec promises Undo after a sync. A
             // put-back by hand is caught below: the item is no longer in the Trash.
             let items = try await database.excludedItems(rootID: rootID).filter { $0.phase == .excluded }
-            excluded = items.first { $0.remoteID == record.remoteID } ?? items.first { $0.identity == record.identity && $0.relativePath.comparisonKey == record.path.comparisonKey }
+            excluded = items.first { $0.remoteID == record.remoteID && $0.identity == record.identity && $0.trashLocation?.path == location.path } ?? items.first { $0.identity == record.identity && $0.trashLocation?.path == location.path }
         }
+        let path = excluded?.relativePath ?? record.path
         let baselines = try await database.baselines(rootID: rootID)
         let conflicts = try await database.conflicts(rootID: rootID)
-        if try await isTaken(record.path, baselines: baselines, conflicts: conflicts) { throw LocalFileActionError.originTaken }
+        if try await isTaken(path, baselines: baselines, conflicts: conflicts) { throw LocalFileActionError.originTaken }
         do {
-            try await fileStore.restoreFromTrash(location, identity: record.identity, to: record.path)
+            try await fileStore.restoreFromTrash(location, identity: record.identity, to: path)
         } catch FileStoreError.localChanged {
             throw LocalFileActionError.notInTrash
         } catch FileStoreError.destinationExists {
@@ -412,7 +413,7 @@ public actor LocalFileActions {
             // The file may be back: the next sync recognizes it by identity (§2.2).
             throw FileStoreError.mutationNotDurable
         }
-        if let excluded { try await database.restoreExcluded(rootID: rootID, excluded, at: record.path, identity: record.identity) }
+        if let excluded { try await database.restoreExcluded(rootID: rootID, excluded, at: path, identity: record.identity) }
     }
 
     /// «Scarica di nuovo» (§2.4): removes the exclusion, so the file arrives at the next sync
@@ -442,6 +443,7 @@ public actor LocalFileActions {
     }
 
     private func settleJournals() async throws {
+        guard try await database.pendingScopeMoves(rootID: rootID).isEmpty else { throw PendingCourseFolderRenameError() }
         try await LocalMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
         try await ExclusionJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
     }

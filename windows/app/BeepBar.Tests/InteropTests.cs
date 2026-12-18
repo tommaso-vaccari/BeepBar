@@ -106,4 +106,56 @@ public class InteropTests
         Assert.Equal(1, _native.Destroyed);
         Assert.Equal(Status.State, engine.Read(Model.Home, 0, out _));
     }
+
+    [Theory]
+    [InlineData(1u, 1u, 1u, true)]    // same value
+    [InlineData(1u, 1u, 2u, true)]    // major >= 1: a higher minor is fine
+    [InlineData(1u, 2u, 1u, false)]   // a lower minor is refused
+    [InlineData(1u, 1u, 0u, false)]   // lower minor of the same major
+    [InlineData(1u, 2u, 0u, false)]
+    public void IsCompatible_rules(uint major, uint minor, uint actualMinor, bool ok)
+    {
+        uint expected = (major << 16) | minor;
+        Assert.Equal(ok, AbiCheck.IsCompatible(expected, (major << 16) | actualMinor));
+    }
+
+    [Fact]
+    public void IsCompatible_different_major_is_refused()
+    {
+        Assert.False(AbiCheck.IsCompatible(1u << 16, 2u << 16));
+        Assert.False(AbiCheck.IsCompatible(2u << 16, 1u << 16 | 9));
+    }
+
+    [Fact]
+    public void Abi_missing_export_is_a_mismatch_with_version_zero()
+    {
+        _native.MissingAbiExport = true;
+        Assert.Equal(AbiCheckResult.Mismatch, AbiCheck.Run(_native, out uint actual));
+        Assert.Equal(0u, actual);
+    }
+
+    [Fact]
+    public void Context_is_still_alive_when_the_engine_is_destroyed()
+    {
+        NewEngine().Dispose();
+        Assert.True(_native.ContextAliveAtDestroy);
+    }
+
+    [Fact]
+    public void Create_with_failing_set_observer_destroys_once_and_returns_null()
+    {
+        _native.SetObserverStatus = Status.Internal;
+        Assert.Null(Engine.Create(_native, _ui, _time, "{}", out int status));
+        Assert.Equal(Status.Internal, status);
+        Assert.Equal(1, _native.Destroyed);
+    }
+
+    [Fact]
+    public void Dispatcher_exception_does_not_cross_into_native_code()
+    {
+        using var engine = NewEngine();
+        _ui.Throw = true;
+        _native.Raise(EngineEventKind.Settings, 1); // would crash the process if it escaped the callback
+    }
 }
+

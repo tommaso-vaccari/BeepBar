@@ -8,15 +8,19 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
 {
     public uint Version = AbiCheck.Expected;
     public bool CoreMissing;
+    public bool MissingAbiExport;
     public int CreateStatus = Status.Ok;
     public string ModelJson = "{}";
     public int ReadStatus = Status.Ok;
+    public int SetObserverStatus = Status.Ok;
+    public bool? ContextAliveAtDestroy;
 
     public int Destroyed, StringsAllocated, StringsFreed;
     private delegate* unmanaged<nint, int, ulong, void> _callback;
     private nint _context;
 
-    public uint AbiVersion() => CoreMissing ? throw new DllNotFoundException("BeepbarCore") : Version;
+    public uint AbiVersion() => CoreMissing ? throw new DllNotFoundException("BeepbarCore")
+        : MissingAbiExport ? throw new EntryPointNotFoundException("beepbar_abi_version") : Version;
 
     public nint EngineCreate(string configJson, out int status)
     {
@@ -27,7 +31,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context)
     {
         _callback = callback; _context = context;
-        return Status.Ok;
+        return SetObserverStatus;
     }
 
     public int EngineRead(nint engine, int model, long arg, out nint json)
@@ -41,7 +45,13 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
 
     public int EngineRequestShutdown(nint engine) => Status.Ok;
 
-    public void EngineDestroy(nint engine) { Destroyed++; _callback = null; }
+    public void EngineDestroy(nint engine)
+    {
+        Destroyed++;
+        // The observer context must outlive destroy: the Core may still be finishing a callback.
+        ContextAliveAtDestroy = _context != 0 && GCHandle.FromIntPtr(_context).IsAllocated;
+        _callback = null;
+    }
 
     public void StringFree(nint buffer) { StringsFreed++; Marshal.FreeCoTaskMem(buffer); }
 
@@ -53,7 +63,12 @@ internal sealed class FakeDispatcher : IUiDispatcher
 {
     private readonly Queue<Action> _queue = new();
     public int Pending => _queue.Count;
-    public bool TryEnqueue(Action action) { _queue.Enqueue(action); return true; }
+    public bool Throw;
+    public bool TryEnqueue(Action action) { if (Throw) throw new InvalidOperationException("dispatcher gone"); _queue.Enqueue(action); return true; }
     public void Pump() { while (_queue.Count > 0) _queue.Dequeue()(); }
 }
+
+
+
+
 

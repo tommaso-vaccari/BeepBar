@@ -14,8 +14,9 @@ public class HeaderTests
             dir = dir.Parent;
         Assert.NotNull(dir);
         var header = File.ReadAllText(Path.Combine(dir!.FullName, "Sources", "BeepbarHeadless", "include", "BeepbarHeadless.h"));
-        var m = Regex.Match(header, @"#define BEEPBAR_ABI_VERSION \(\((\d+)u << 16\) \| (\d+)u\)");
+        var m = Regex.Match(header, @"^#define\s+BEEPBAR_ABI_VERSION\s+\(\((\d+)u\s*<<\s*16\)\s*\|\s*(\d+)u\)", RegexOptions.Multiline);
         Assert.True(m.Success, "BEEPBAR_ABI_VERSION not found in the header");
         Assert.Equal(AbiCheck.Expected, (uint.Parse(m.Groups[1].Value) << 16) | uint.Parse(m.Groups[2].Value));
     }
 }
+

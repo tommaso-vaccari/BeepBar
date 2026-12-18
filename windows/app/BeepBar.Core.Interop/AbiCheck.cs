@@ -12,7 +12,11 @@ public static class AbiCheck
     {
         actual = 0;
         try { actual = native.AbiVersion(); }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        catch (EntryPointNotFoundException)
+        {
+            return AbiCheckResult.Mismatch; // a DLL without beepbar_abi_version is 0.0 (docs/windows-c-api.md, version table)
+        }
+        catch (Exception e) when (e is DllNotFoundException or BadImageFormatException)
         {
             return AbiCheckResult.CoreMissing;
         }
@@ -26,3 +30,5 @@ public static class AbiCheck
         return major == 0 ? expected == actual : actual >= expected;
     }
 }
+
+

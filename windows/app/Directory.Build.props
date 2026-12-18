@@ -7,7 +7,5 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Platforms>x64;ARM64</Platforms>
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
-    <!-- Generated and bin/obj folders stay out of the source tree. -->
-    <BaseOutputPath>bin\</BaseOutputPath>
   </PropertyGroup>
 </Project>

@@ -65,7 +65,7 @@ On Windows, if a replacement is interrupted after the old copy is moved aside, r
 | A file BeepBar does not track | A plain rename or move, as in Finder; no sync effect | — |
 | A sync is running | The action waits for the sync to finish, then runs; it never writes at the same time as the sync | The new name appears once it is on disk |
 
-Undo (⌘Z) puts back the previous name and folder if the file is still there (the same file, or the copy an update from Moodle installed) and the old place is free, otherwise it changes nothing and says why. It works after a sync too: the contents stay what they are, updates included.
+Undo (⌘Z) puts back the previous name and folder if the file is still there (the same file, or the copy an update from Moodle installed) and the old place is free, otherwise it changes nothing and says why. It works after a sync too: the contents stay what they are, updates included. **[Unreleased #407]** A replacement is accepted only when BeepBar recorded the identity of the file it installed, including during conflict resolution and recovery; observing a file at the path during sync does not establish that identity.
 
 **In Finder or Explorer**, BeepBar notices at the next sync, by file identity (what the disk uses to tell one file from another across renames: device and inode on the Mac, volume and file ID on NTFS):
 

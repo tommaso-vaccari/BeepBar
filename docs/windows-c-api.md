@@ -112,7 +112,7 @@ The project needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` for `LibraryImpo
 
 ## Not yet covered
 
-The [0.2 engine contract](#02-engine-contract-462-not-yet-exported) below specifies those calls. The calls planned in #260 arrive as minor bumps: richer progress events, conflict resolution, token and cookie handover, and account disconnection. Real sync arrives once #255 is done. The shell language decision and the idle-resource measurement in #257 remain open.
+The calls planned in #260 arrive as minor bumps: richer progress events, conflict resolution, token and cookie handover, and account disconnection. Real sync arrives once #255 is done. The shell language decision and the idle-resource measurement in #257 remain open. The [0.2 engine contract](#02-engine-contract-462-not-yet-exported) below specifies these calls.
 
 ---
 
@@ -321,7 +321,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 
 ### Coalescing
 
-- Events are coalesced per kind. A new event replaces the pending one of its kind and carries the newer generation.
+- Events are coalesced per kind. A new event replaces the pending one of its kind, carries the newer generation and moves to the back of the queue, so delivered generations never decrease.
 - `SYNC_STATUS` events are limited to 10 per second or fewer.
 - **`RUN_ENDED` is not coalesced.** There is exactly one per run, carrying that run's generation. Its payload is read through `SYNC_STATUS`. Recordings (app-side) hook on `ACCOUNT` and `RUN_ENDED`.
 - An unknown event id is never delivered. A host ignores any id it does not know.
@@ -339,7 +339,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 
 ## Threading and reentrancy
 
-- **Serialized calls.** The caller serializes calls on the engine, typically from the UI thread, as in 0.1.
+- **Serialized calls.** The caller serializes calls on the engine, typically from the UI thread, as in 0.1. `beepbar_string_free` is exempt (see Memory).
 - **No blocking.** No call blocks on network or disk, except `create`, which loads the settings file.
 - **Delivery context.** The observer runs on **one serial Core delivery context**, in generation order, one call at a time. It never runs inside a `beepbar_*` call. The shim never calls it while holding a lock that a `beepbar_*` call takes.
 - **Observer rules.** The observer must not call `beepbar_*` and must not block. Hand the event off asynchronously (`PostMessageW`, `DispatcherQueue.TryEnqueue`) and read from the UI thread.
@@ -349,7 +349,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
   - `beepbar_string_free` works normally.
 
   The smoke test for this comes in #463.
-- **No callback after return.** `set_observer` and `destroy` guarantee that, once they return, no callback is running or will start. To do so they **may wait for an in-flight callback to return**.
+- **No callback after return.** `set_observer` and `destroy`, called from outside the observer, guarantee that, once they return, no callback is running or will start, and the previous `context` may then be freed. To do so they **may wait for an in-flight callback to return**.
   - The wait is bounded, because the observer must not block or call `beepbar_*`.
   - A blocking hand-off from the observer (`SendMessageW`, `Dispatcher.Invoke`) deadlocks against these calls.
   - `destroy` waits only for an in-flight callback, never for engine work. It clears the observer first, then cancels the work and does not wait for it.

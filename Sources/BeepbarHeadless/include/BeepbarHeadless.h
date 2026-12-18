@@ -111,8 +111,8 @@ beepbar_engine_t beepbar_engine_create(const char *config_json, int32_t *status)
 
 /* cb(context, event, generation). No payload: read the model again. Serial Core context,
    generation order, never inside a beepbar_* call; must not call beepbar_* or block.
-   NULL clears. NULL engine: E_INVALID_ARGUMENT. When this returns, the previous observer is
-   not running and will not start: it may wait for an in-flight callback to return (bounded,
+   NULL clears. NULL engine: E_INVALID_ARGUMENT. Called from outside the observer: when this
+   returns, the previous observer is not running and will not start (its context may be freed); it may wait for an in-flight callback to return (bounded,
    because the observer must not block). The shim gives this guarantee, not the engine. */
 typedef void (*beepbar_engine_observer_t)(void *context, int32_t event, uint64_t generation);
 int32_t beepbar_engine_set_observer(beepbar_engine_t engine, beepbar_engine_observer_t cb,

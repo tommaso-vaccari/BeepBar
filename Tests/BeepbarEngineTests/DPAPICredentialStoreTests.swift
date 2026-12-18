@@ -32,6 +32,17 @@ struct DPAPICredentialStoreTests {
         }
     }
 
+    @Test func deleteSweepsOrphanedTemporaries() throws {
+        try with { directory, store in
+            try store.save("a")
+            let orphan = directory.appendingPathComponent(".credential-crash.tmp")
+            try Data("x".utf8).write(to: orphan)
+            try store.delete()
+            #expect(!FileManager.default.fileExists(atPath: orphan.path))
+            #expect(try store.load() == nil)
+        }
+    }
+
     @Test func aTamperedBlobIsCorrupt() throws {
         try with { directory, store in
             try store.save("synthetic-token-123")

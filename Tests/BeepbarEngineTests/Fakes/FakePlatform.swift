@@ -129,7 +129,10 @@ struct FakePlatform {
     func platform(settings: any SettingsStore) -> EnginePlatform {
         EnginePlatform(
             clock: clock, settings: settings, credentials: credentials, network: network,
-            power: FakePowerStatus(), notifications: notifications, log: log, accountValidator: validator)
+            power: FakePowerStatus(), notifications: notifications, log: log, accountValidator: { [validator] site in
+                validator.record(site)
+                return validator
+            })
     }
 }
 

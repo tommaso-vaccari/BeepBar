@@ -28,29 +28,37 @@ public struct DPAPICredentialStore: CredentialStore {
         guard let blob = Self.protect(Data(token.utf8)) else { throw CredentialStoreError.write }
         do {
             try PrivateFile.ensureDirectory(directory)
-            try PrivateFile.replace(url, with: blob, temporaryName: ".credential-\(UUID().uuidString).tmp")
+            try? FileCredentialStore.sweepTemporaries(in: directory) { try FileManager.default.removeItem(at: $0) }
+            try PrivateFile.replace(url, with: blob, temporaryName: "\(FileCredentialStore.tempFilePrefix)\(UUID().uuidString)\(FileCredentialStore.tempFileSuffix)")
         } catch { throw CredentialStoreError.write }
     }
 
+    /// The blob and every leftover temporary file, attempting all; throws the first failure.
     public func delete() throws {
-        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        try FileCredentialStore.delete(file: url, in: directory) { try FileManager.default.removeItem(at: $0) }
     }
 
     private static func protect(_ data: Data) -> Data? {
-        run(data) { input, output in CryptProtectData(input, nil, nil, nil, nil, uiForbidden, output) }
+        run(data, zeroInput: true, zeroOutput: false) { input, output in CryptProtectData(input, nil, nil, nil, nil, uiForbidden, output) }
     }
 
     private static func unprotect(_ data: Data) -> Data? {
-        run(data) { input, output in CryptUnprotectData(input, nil, nil, nil, nil, uiForbidden, output) }
+        run(data, zeroInput: false, zeroOutput: true) { input, output in CryptUnprotectData(input, nil, nil, nil, nil, uiForbidden, output) }
     }
 
-    private static func run(_ data: Data, _ crypt: (UnsafeMutablePointer<DATA_BLOB>, UnsafeMutablePointer<DATA_BLOB>) -> Bool) -> Data? {
+    private static func run(_ data: Data, zeroInput: Bool, zeroOutput: Bool, _ crypt: (UnsafeMutablePointer<DATA_BLOB>, UnsafeMutablePointer<DATA_BLOB>) -> Bool) -> Data? {
         var bytes = [UInt8](data)
         return bytes.withUnsafeMutableBufferPointer { buffer -> Data? in
             var input = DATA_BLOB(cbData: DWORD(buffer.count), pbData: buffer.baseAddress)
             var output = DATA_BLOB()
-            guard crypt(&input, &output), let pointer = output.pbData else { return nil }
-            defer { _ = LocalFree(pointer) }
+            let ok = crypt(&input, &output)
+            // The plaintext token lives in `bytes` (protect) or in the output blob (unprotect): wipe it.
+            if zeroInput, let base = buffer.baseAddress { memset(base, 0, buffer.count) }
+            guard ok, let pointer = output.pbData else { return nil }
+            defer {
+                if zeroOutput { memset(pointer, 0, Int(output.cbData)) }
+                _ = LocalFree(pointer)
+            }
             return Data(bytes: pointer, count: Int(output.cbData))
         }
     }

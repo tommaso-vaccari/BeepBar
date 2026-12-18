@@ -13,6 +13,10 @@ final class FakeAccountValidator: AccountValidator, @unchecked Sendable {
     let started: AsyncStream<String>
     var calls: Int { lock.withLock { count } }
     private var count = 0
+    private var usedSites: [String] = []
+    /// The ids of the sites the engine asked a validator for, in order.
+    var sites: [String] { lock.withLock { usedSites } }
+    func record(_ site: MoodleSite) { lock.withLock { usedSites.append(site.id) } }
     private let startedContinuation: AsyncStream<String>.Continuation
 
     init() { (started, startedContinuation) = AsyncStream.makeStream(of: String.self) }

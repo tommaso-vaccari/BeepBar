@@ -64,6 +64,23 @@ struct LoginCallbackTests {
         #expect(accepted > 10, "the corpus must exercise accepted callbacks too")
     }
 
+    /// The limit counts the raw suffix after `moodlemobile://token=`, and for `?token=` the decoded
+    /// query value; the payload is padded with characters base64 decoding ignores.
+    @Test func theLimitIsExactlyThirtyTwoKiB() throws {
+        let good = b64("site:::tok")
+        func padded(to count: Int) -> String { String(repeating: ".", count: count - good.utf8.count) + good }
+        for (count, accepted) in [(32_768, true), (32_769, false)] {
+            let value = padded(to: count)
+            #expect(value.utf8.count == count)
+            let scheme = try #require(URL(string: "moodlemobile://token=\(value)"))
+            let query = try #require(URL(string: "https://example.org/cb?token=\(value)"))
+            #expect(LoginCallback.parse(scheme) == (accepted ? "tok" : nil), "scheme form, \(count)")
+            #expect(LoginCallback.parse(query) == (accepted ? "tok" : nil), "query form, \(count)")
+            #expect(LoginCallback.parse(scheme) == oracleToken(from: scheme))
+            #expect(LoginCallback.parse(query) == oracleToken(from: query))
+        }
+    }
+
     @Test func knownAnswers() throws {
         let good = b64("site:::tok:::private")
         #expect(LoginCallback.parse(try #require(URL(string: "moodlemobile://token=\(good)"))) == "tok")

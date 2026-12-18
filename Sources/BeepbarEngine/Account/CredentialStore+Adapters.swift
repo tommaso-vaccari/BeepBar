@@ -24,6 +24,7 @@ public struct FileCredentialStore: CredentialStore {
 
     public func load() throws -> String? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        excludeFromBackup()  // best effort: an older file may predate the flag
         guard let data = try? Data(contentsOf: url) else { throw CredentialStoreError.write }
         guard let token = String(data: data, encoding: .utf8), !token.isEmpty else { throw CredentialStoreError.corrupt }
         return token
@@ -36,34 +37,41 @@ public struct FileCredentialStore: CredentialStore {
             // Re-assert 0700: the sync database may have created the folder first with default permissions.
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
 #endif
-            try sweepTemporaries { try FileManager.default.removeItem(at: $0) }
+            try? Self.sweepTemporaries(in: directory) { try FileManager.default.removeItem(at: $0) }
             try PrivateFile.replace(url, with: Data(token.utf8), temporaryName: "\(Self.tempFilePrefix)\(UUID().uuidString)\(Self.tempFileSuffix)")
-#if canImport(Darwin)
-            var file = url
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try file.setResourceValues(values)
-#endif
+            excludeFromBackup()
         } catch {
             throw CredentialStoreError.write
         }
     }
 
+    private func excludeFromBackup() {
+#if canImport(Darwin)
+        var file = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? file.setResourceValues(values)
+#endif
+    }
+
     /// Tries the token file and every leftover temporary file even when one fails; throws the first failure.
-    public func delete() throws {
+    public func delete() throws { try Self.delete(file: url, in: directory, remove: removeFile) }
+
+    static func delete(file: URL, in directory: URL, remove: (URL) throws -> Void) throws {
         var failure: (any Error)?
-        if FileManager.default.fileExists(atPath: url.path) {
-            do { try removeFile(url) } catch { failure = error }
+        if FileManager.default.fileExists(atPath: file.path) {
+            do { try remove(file) } catch { failure = error }
         }
-        do { try sweepTemporaries(removeFile) } catch { failure = failure ?? error }
+        do { try sweepTemporaries(in: directory, remove) } catch { failure = failure ?? error }
         if let failure { throw failure }
     }
 
-    private func sweepTemporaries(_ remove: (URL) throws -> Void) throws {
+    /// Removes every `.credential-*.tmp` in `directory`, attempting all; throws the first failure.
+    static func sweepTemporaries(in directory: URL, _ remove: (URL) throws -> Void) throws {
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         var failure: (any Error)?
         for item in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        where item.lastPathComponent.hasPrefix(Self.tempFilePrefix) && item.lastPathComponent.hasSuffix(Self.tempFileSuffix) {
+        where item.lastPathComponent.hasPrefix(tempFilePrefix) && item.lastPathComponent.hasSuffix(tempFileSuffix) {
             do { try remove(item) } catch { failure = failure ?? error }
         }
         if let failure { throw failure }

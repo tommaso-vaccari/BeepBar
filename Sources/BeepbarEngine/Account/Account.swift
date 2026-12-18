@@ -14,6 +14,9 @@ public struct AccountSnapshot: Sendable, Equatable {
     public internal(set) var isAuthenticating: Bool
     /// The Moodle user id of the validated token; `nil` until a sign-in in this launch validates one.
     public internal(set) var userID: Int?
+    /// Bumped when a login succeeds and when the account is signed out or reset. A report about an
+    /// account (`.expireCredential`, `.credentialStorageFailed`) carries the epoch it saw.
+    public internal(set) var accountEpoch: UInt64
 }
 
 /// A Polimi session cookie handed over at sign-in. The engine keeps it opaque for Recordings (#446).
@@ -33,6 +36,11 @@ public struct EngineCookie: Sendable, Equatable {
         self.expiresAt = expiresAt
         self.isSecure = isSecure
     }
+}
+
+extension EngineCookie: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String { "EngineCookie(name: \(name), domain: \(domain), value: <redacted>)" }
+    public var debugDescription: String { description }
 }
 
 /// The user-facing sentences, the same `tr` pairs as `WeBeepAuthenticationController`.

@@ -36,10 +36,11 @@ public enum EngineCommand: Sendable, Equatable {
     case completeLogin(callbackURL: URL, cookies: [EngineCookie])
     /// Deletes the stored token and forgets the account. Refused while signing in or not connected.
     case signOut
-    /// A sync found the token no longer accepted (`expireCredential`).
-    case expireCredential
-    /// A sync could not read the stored token (`handleCredentialStorageError`).
-    case credentialStorageFailed(CredentialStoreError)
+    /// A sync found the token no longer accepted (`expireCredential`). Dropped when `epoch` is not the
+    /// account's current `accountEpoch`, so a late report cannot hit a newer account.
+    case expireCredential(epoch: UInt64)
+    /// A sync could not read the stored token (`handleCredentialStorageError`); same `epoch` rule.
+    case credentialStorageFailed(CredentialStoreError, epoch: UInt64)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -68,12 +69,12 @@ public struct EnginePlatform: Sendable {
     public var notifications: any NotificationSink
     public var log: any EngineLog
     /// `nil`: `.completeLogin` is `.unsupported`.
-    public var accountValidator: (any AccountValidator)?
+    public var accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)?
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
         network: any NetworkStatus, power: any PowerStatus, notifications: any NotificationSink,
-        log: any EngineLog, accountValidator: (any AccountValidator)? = nil
+        log: any EngineLog, accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)? = nil
     ) {
         self.clock = clock
         self.settings = settings
@@ -220,6 +221,8 @@ public actor BeepbarEngine {
     private var state: EngineSnapshot
     /// Bumped by every accepted `.completeLogin`; a validation that finishes under an older value is discarded.
     private var loginSerial: UInt64 = 0
+    /// The serial of the newest `beginLogin`; `loginSerial` also moves when a storage failure invalidates it.
+    private var latestLogin: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
 
@@ -310,7 +313,9 @@ public actor BeepbarEngine {
 
     private func execute(_ command: EngineCommand) async {
         var event = EngineEvent.status
+        var extra: [EngineEvent] = []
         var rejection: EngineStatus?
+        let accountBefore = state.account
         switch command {
         case .setLanguage(let code):
             if let language = AppLanguage(rawValue: code) {
@@ -319,7 +324,14 @@ public actor BeepbarEngine {
                 rejection = .invalidArgument
             }
         case .updateSettings(let changes):
-            if updateSettings(changes) { event = .settings }
+            // A site change would send the stored token to another host: refused whole (atomic)
+            // while an account is stored or signing in.
+            let changesSite = changes.contains { if case .moodleSite(let v) = $0 { return v != state.settings.moodleSite } else { return false } }
+            if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
+                rejection = .state
+            } else if updateSettings(changes) {
+                event = .settings
+            }
         case .wait(let deadline):
             let clock = platform.clock
             let work = Task { try await clock.sleep(until: deadline) }
@@ -334,31 +346,53 @@ public actor BeepbarEngine {
                 rejection = error is CancellationError ? .state : .internalError
             }
         case .completeLogin(let url, let cookies):
-            if let token = LoginCallback.parse(url), let validator = platform.accountValidator {
-                beginLogin(token: token, cookies: cookies, validator: validator)
-                event = .account
-            } else if platform.accountValidator != nil {
-                // A cancelled or invalid callback leaves the account as it is and only says so.
-                let name = MoodleSite.site(id: state.settings.moodleSite).platformName
-                state.account.feedback = BilingualText(
-                    "Accesso a \(name) annullato o callback non valido.",
-                    "Sign-in to \(name) cancelled or invalid callback.")
+            if let factory = platform.accountValidator {
+                if let token = LoginCallback.parse(url) {
+                    beginLogin(token: token, cookies: cookies, validator: factory(MoodleSite.site(id: state.settings.moodleSite)))
+                } else {
+                    // A cancelled or invalid callback leaves the account as it is and only says so.
+                    let name = MoodleSite.site(id: state.settings.moodleSite).platformName
+                    state.account.feedback = BilingualText(
+                        "Accesso a \(name) annullato o callback non valido.",
+                        "Sign-in to \(name) cancelled or invalid callback.")
+                }
                 event = .account
             } else {
                 rejection = .unsupported
             }
         case .signOut:
-            if let outcome = signOut() { (event, rejection) = outcome } else { rejection = .state }
-        case .expireCredential:
+            // Nothing stored: a no-op, not even a snapshot (#521).
+            if state.account.state == .notConnected {
+                intake.ran()
+                return
+            }
+            if state.account.isAuthenticating {
+                rejection = .state
+            } else {
+                do {
+                    try platform.credentials.delete()
+                    if updateSettings([.credentialExpired(false)]) { extra = [.settings] }
+                    resetAccount()
+                } catch {
+                    state.account.feedback = AccountFeedback.signOutFailed
+                    rejection = .io
+                }
+                event = .account
+            }
+        case .expireCredential(let epoch):
+            guard epoch == state.account.accountEpoch else { return dropStale(command) }
             if state.account.state == .connected {
-                if updateSettings([.credentialExpired(true)]) { publish(.settings, rejection: nil) }
+                if updateSettings([.credentialExpired(true)]) { extra = [.settings] }
                 state.account.state = .expired
                 event = .account
             } else {
                 rejection = .state
             }
-        case .credentialStorageFailed(let error):
+        case .credentialStorageFailed(let error, let epoch):
+            guard epoch == state.account.accountEpoch else { return dropStale(command) }
             if error != .write {
+                // A validation in flight is discarded: the storage it would write to is broken.
+                loginSerial += 1
                 resetAccount()
                 event = .account
             }
@@ -367,10 +401,18 @@ public actor BeepbarEngine {
             state.isShutDown = true
             event = .shutdownReady
         }
+        // `.account` only when the account snapshot really changed.
+        if event == .account, state.account == accountBefore { event = .status }
         if let rejection { platform.log.log(.warning, "command \(command) rejected: \(rejection)") }
-        publish(event, rejection: rejection)
+        publish(extra + [event], rejection: rejection)
         intake.ran()
         if case .shutdown = command { events.finish() }
+    }
+
+    /// An expiry or storage failure about an account that has since been replaced or signed out.
+    private func dropStale(_ command: EngineCommand) {
+        platform.log.log(.debug, "stale command \(command) dropped")
+        intake.ran()
     }
 
     /// Applies, persists the differences and mirrors the language into the snapshot. `true` when
@@ -387,13 +429,16 @@ public actor BeepbarEngine {
     }
 
     /// mutate (done by the caller) -> build snapshot -> publish with generation + 1 -> queue the
-    /// event. A reader woken by the event therefore sees at least that generation.
-    private func publish(_ event: EngineEvent, rejection: EngineStatus?) {
+    /// events. A reader woken by an event therefore sees at least that generation. One publish per
+    /// command, so no snapshot is ever half-updated.
+    private func publish(_ events: [EngineEvent], rejection: EngineStatus?) {
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
-        queue(event)
+        for event in events { queue(event) }
     }
+
+    private func publish(_ event: EngineEvent, rejection: EngineStatus?) { publish([event], rejection: rejection) }
 
     /// The only place an event enters the delivery stream, right after `box.publish`.
     private func queue(_ event: EngineEvent) {
@@ -410,11 +455,12 @@ extension BeepbarEngine {
     fileprivate static func initialAccount(settings: EngineSettings, credentials: any CredentialStore) -> AccountSnapshot {
         let stored = ((try? credentials.load()) ?? nil) != nil
         let state: AccountState = stored ? (settings.credentialExpired ? .expired : .connected) : .notConnected
-        return AccountSnapshot(state: state, feedback: nil, isAuthenticating: false, userID: nil)
+        return AccountSnapshot(state: state, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 0)
     }
 
     private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {
         loginSerial += 1
+        latestLogin = loginSerial
         let serial = loginSerial
         state.account.isAuthenticating = true
         state.account.feedback = nil
@@ -430,41 +476,59 @@ extension BeepbarEngine {
     private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) {
         guard serial == loginSerial, !state.isShutDown else {
             platform.log.log(.info, "stale login validation discarded")
+            // Superseded by a newer login: that one owns `isAuthenticating`. Invalidated by a storage
+            // failure (nothing newer): nobody else will clear it.
+            if serial == latestLogin, state.account.isAuthenticating, !state.isShutDown {
+                state.account.isAuthenticating = false
+                publish(.account, rejection: nil)
+            }
             return
         }
         state.account.isAuthenticating = false
-        var settingsChanged = false
+        var events: [EngineEvent] = []
         switch result {
         case .success(let info):
             do {
                 try platform.credentials.save(token)
-                state.account = AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID)
+                state.account = AccountSnapshot(
+                    state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
+                    accountEpoch: state.account.accountEpoch + 1)
                 storedCookies = cookies
-                settingsChanged = updateSettings([.credentialExpired(false)])
+                if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
             } catch {
                 state.account.feedback = AccountFeedback.notSaved
             }
         case .failure(let error):
             state.account.feedback = (error as? WeBeepAPIError) == .invalidToken ? AccountFeedback.invalidToken : AccountFeedback.notSaved
         }
-        if settingsChanged { publish(.settings, rejection: nil) }
-        publish(.account, rejection: nil)
+        events.append(.account)
+        publish(events, rejection: nil)
     }
 
-    /// `nil` when refused (no stored credential, or a sign-in is running).
-    private func signOut() -> (EngineEvent, EngineStatus?)? {
-        guard state.account.state != .notConnected, !state.account.isAuthenticating else { return nil }
-        do { try platform.credentials.delete() } catch {
-            state.account.feedback = AccountFeedback.signOutFailed
-            return (.account, .io)
-        }
-        if updateSettings([.credentialExpired(false)]) { publish(.settings, rejection: nil) }
-        resetAccount()
-        return (.account, nil)
-    }
-
+    /// Forgets the account (not a running sign-in) and starts a new epoch.
     private func resetAccount() {
-        state.account = AccountSnapshot(state: .notConnected, feedback: nil, isAuthenticating: false, userID: nil)
+        state.account = AccountSnapshot(
+            state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
+            accountEpoch: state.account.accountEpoch + 1)
         storedCookies = []
+    }
+}
+
+extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
+    public var debugDescription: String { description }
+
+    /// The case name only: a command can carry a token-bearing URL and cookie values, and logs and
+    /// test failure output must never show them.
+    public var description: String {
+        switch self {
+        case .setLanguage: "setLanguage"
+        case .updateSettings: "updateSettings"
+        case .wait: "wait"
+        case .completeLogin: "completeLogin"
+        case .signOut: "signOut"
+        case .expireCredential: "expireCredential"
+        case .credentialStorageFailed: "credentialStorageFailed"
+        case .shutdown: "shutdown"
+        }
     }
 }

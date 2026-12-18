@@ -143,10 +143,15 @@ struct FileCredentialStoreTests {
     #endif
 
     #if canImport(Darwin)
-    @Test func tokenIsExcludedFromBackups() throws {
+    @Test func tokenAndExistingTokenAreExcludedFromBackups() throws {
         try with { directory, store in
             try store.save("synthetic-token")
-            let url = directory.appendingPathComponent("credential.token")
+            var url = directory.appendingPathComponent("credential.token")
+            #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = false
+            try url.setResourceValues(values)
+            #expect(try store.load() == "synthetic-token")
             #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
         }
     }

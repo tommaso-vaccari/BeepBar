@@ -1,0 +1,81 @@
+using System.Runtime.InteropServices;
+
+namespace BeepBar.Core.Interop;
+
+/// <summary>An observer event as the UI sees it, on the UI thread. <see cref="Latency"/> is callback to UI (budget B4: p95 at most 16 ms).</summary>
+public readonly record struct EngineEvent(int Kind, ulong Generation, TimeSpan Latency);
+
+/// <summary>
+/// One live engine (the Core allows one per process). Events arrive on a Core thread, are handed to the UI
+/// dispatcher without waiting, and are raised from there. Dispose destroys the engine, then frees the context.
+/// </summary>
+public sealed unsafe class Engine : IDisposable
+{
+    private readonly IBeepbarNative _native;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly TimeProvider _time;
+    private readonly EngineHandle _handle;
+    private GCHandle _context;
+    private volatile bool _disposed;
+
+    public event Action<EngineEvent>? EventReceived;
+
+    private Engine(IBeepbarNative native, IUiDispatcher dispatcher, TimeProvider time, EngineHandle handle)
+    {
+        _native = native; _dispatcher = dispatcher; _time = time; _handle = handle;
+        _context = GCHandle.Alloc(this);
+    }
+
+    /// <summary>Null with <paramref name="status"/> set when the Core refuses (including E_UNSUPPORTED before 0.2 exports).</summary>
+    public static Engine? Create(IBeepbarNative native, IUiDispatcher dispatcher, TimeProvider time, string configJson, out int status)
+    {
+        nint raw = native.EngineCreate(configJson, out status);
+        if (raw == 0) { if (status == Status.Ok) status = Status.Internal; return null; }
+        var engine = new Engine(native, dispatcher, time, new EngineHandle(native, raw));
+        status = native.EngineSetObserver(raw, &OnEvent, GCHandle.ToIntPtr(engine._context));
+        if (status != Status.Ok) { engine.Dispose(); return null; }
+        return engine;
+    }
+
+    /// <summary>Reads a model as JSON. The Core buffer is freed here; on error the result is null.</summary>
+    public int Read(int model, long arg, out string? json)
+    {
+        json = null;
+        if (_disposed) return Status.State;
+        int status = _native.EngineRead(_handle.DangerousGetHandle(), model, arg, out nint buffer);
+        using var core = new CoreString(_native, buffer);
+        if (status == Status.Ok && !core.IsInvalid) json = core.ToString();
+        return status;
+    }
+
+    public int RequestShutdown() => _disposed ? Status.State : _native.EngineRequestShutdown(_handle.DangerousGetHandle());
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _handle.Dispose(); // beepbar_engine_destroy clears the observer first and no callback follows it
+        if (_context.IsAllocated) _context.Free();
+    }
+
+    // Runs on a Core thread: never throw, never block, never call beepbar_*.
+    [UnmanagedCallersOnly]
+    private static void OnEvent(nint context, int kind, ulong generation)
+    {
+        try
+        {
+            if (GCHandle.FromIntPtr(context).Target is Engine engine) engine.Post(kind, generation);
+        }
+        catch { /* an exception must not cross into native code */ }
+    }
+
+    private void Post(int kind, ulong generation)
+    {
+        long received = _time.GetTimestamp();
+        _dispatcher.TryEnqueue(() =>
+        {
+            if (!_disposed) EventReceived?.Invoke(new EngineEvent(kind, generation, _time.GetElapsedTime(received)));
+        });
+    }
+}
+

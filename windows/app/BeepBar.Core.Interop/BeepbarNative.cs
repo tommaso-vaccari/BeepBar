@@ -1,0 +1,44 @@
+using System.Runtime.InteropServices;
+
+namespace BeepBar.Core.Interop;
+
+/// <summary>
+/// The real DLL. 0.2 symbols are not exported yet: an EntryPointNotFoundException becomes E_UNSUPPORTED (what the
+/// 0.2 contract says an unimplemented operation returns), so a missing export never crashes the app.
+/// </summary>
+public sealed unsafe class BeepbarNative : IBeepbarNative
+{
+    public uint AbiVersion() => NativeMethods.beepbar_abi_version();
+
+    public nint EngineCreate(string configJson, out int status)
+    {
+        try { return NativeMethods.beepbar_engine_create(configJson, out status); }
+        catch (EntryPointNotFoundException) { status = Status.Unsupported; return 0; }
+    }
+
+    public int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context)
+        => Guard(() => NativeMethods.beepbar_engine_set_observer(engine, callback, context));
+
+    public int EngineRead(nint engine, int model, long arg, out nint json)
+    {
+        try { return NativeMethods.beepbar_engine_read(engine, model, arg, out json); }
+        catch (EntryPointNotFoundException) { json = 0; return Status.Unsupported; }
+    }
+
+    public int EngineRequestShutdown(nint engine) => Guard(() => NativeMethods.beepbar_engine_request_shutdown(engine));
+
+    public void EngineDestroy(nint engine)
+    {
+        try { NativeMethods.beepbar_engine_destroy(engine); } catch (EntryPointNotFoundException) { }
+    }
+
+    public void StringFree(nint buffer)
+    {
+        try { NativeMethods.beepbar_string_free(buffer); } catch (EntryPointNotFoundException) { }
+    }
+
+    private static int Guard(Func<int> call)
+    {
+        try { return call(); } catch (EntryPointNotFoundException) { return Status.Unsupported; }
+    }
+}

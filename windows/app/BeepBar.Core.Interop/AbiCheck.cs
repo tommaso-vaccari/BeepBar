@@ -1,0 +1,28 @@
+namespace BeepBar.Core.Interop;
+
+public enum AbiCheckResult { Compatible, Mismatch, CoreMissing }
+
+/// <summary>Startup check of docs/windows-c-api.md "Versioning": same major; major 0 needs the exact value.</summary>
+public static class AbiCheck
+{
+    /// <summary>The ABI this shell was built for: major &lt;&lt; 16 | minor. 0.1 until the first 0.2 symbol is exported.</summary>
+    public const uint Expected = (0u << 16) | 1u;
+
+    public static AbiCheckResult Run(IBeepbarNative native, out uint actual)
+    {
+        actual = 0;
+        try { actual = native.AbiVersion(); }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            return AbiCheckResult.CoreMissing;
+        }
+        return IsCompatible(Expected, actual) ? AbiCheckResult.Compatible : AbiCheckResult.Mismatch;
+    }
+
+    public static bool IsCompatible(uint expected, uint actual)
+    {
+        uint major = expected >> 16;
+        if (major != actual >> 16) return false;
+        return major == 0 ? expected == actual : actual >= expected;
+    }
+}

@@ -1,0 +1,59 @@
+using System.Runtime.InteropServices;
+using BeepBar.Core.Interop;
+
+namespace BeepBar.Tests;
+
+/// <summary>Stands in for BeepbarCore.dll. Raise() calls the real [UnmanagedCallersOnly] observer through its function pointer.</summary>
+internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
+{
+    public uint Version = AbiCheck.Expected;
+    public bool CoreMissing;
+    public int CreateStatus = Status.Ok;
+    public string ModelJson = "{}";
+    public int ReadStatus = Status.Ok;
+
+    public int Destroyed, StringsAllocated, StringsFreed;
+    private delegate* unmanaged<nint, int, ulong, void> _callback;
+    private nint _context;
+
+    public uint AbiVersion() => CoreMissing ? throw new DllNotFoundException("BeepbarCore") : Version;
+
+    public nint EngineCreate(string configJson, out int status)
+    {
+        status = CreateStatus;
+        return status == Status.Ok ? 0x1000 : 0;
+    }
+
+    public int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context)
+    {
+        _callback = callback; _context = context;
+        return Status.Ok;
+    }
+
+    public int EngineRead(nint engine, int model, long arg, out nint json)
+    {
+        json = 0;
+        if (ReadStatus != Status.Ok) return ReadStatus;
+        json = Marshal.StringToCoTaskMemUTF8(ModelJson);
+        StringsAllocated++;
+        return Status.Ok;
+    }
+
+    public int EngineRequestShutdown(nint engine) => Status.Ok;
+
+    public void EngineDestroy(nint engine) { Destroyed++; _callback = null; }
+
+    public void StringFree(nint buffer) { StringsFreed++; Marshal.FreeCoTaskMem(buffer); }
+
+    /// <summary>Simulates a Core thread delivering an event.</summary>
+    public void Raise(int kind, ulong generation) => _callback(_context, kind, generation);
+}
+
+internal sealed class FakeDispatcher : IUiDispatcher
+{
+    private readonly Queue<Action> _queue = new();
+    public int Pending => _queue.Count;
+    public bool TryEnqueue(Action action) { _queue.Enqueue(action); return true; }
+    public void Pump() { while (_queue.Count > 0) _queue.Dequeue()(); }
+}
+

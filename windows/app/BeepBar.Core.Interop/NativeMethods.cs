@@ -1,0 +1,62 @@
+using System.Runtime.InteropServices;
+
+namespace BeepBar.Core.Interop;
+
+/// <summary>
+/// Raw P/Invoke bindings for BeepbarCore.dll, as declared in Sources/BeepbarHeadless/include/BeepbarHeadless.h
+/// (contract: docs/windows-c-api.md). Nothing here runs until called: LibraryImport resolves each export on its
+/// first call, so a missing symbol surfaces as EntryPointNotFoundException at the call, never at startup.
+/// The 0.2 block is declared but NOT exported by the DLL yet; go through <see cref="IBeepbarNative"/>.
+/// </summary>
+internal static unsafe partial class NativeMethods
+{
+    private const string Dll = "BeepbarCore";
+
+    // ----- 0.1 (exported) -----
+    [LibraryImport(Dll)] internal static partial uint beepbar_abi_version();
+
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint beepbar_sync_create(string root, string database, string token, long courseId, string courseFolder);
+    [LibraryImport(Dll)] internal static partial int beepbar_sync_start(nint handle);
+    [LibraryImport(Dll)] internal static partial int beepbar_sync_state(nint handle);
+    [LibraryImport(Dll)] internal static partial void beepbar_sync_cancel(nint handle);
+    [LibraryImport(Dll)] internal static partial void beepbar_sync_set_observer(nint handle, delegate* unmanaged<nint, int, void> callback, nint context);
+    [LibraryImport(Dll)] internal static partial void beepbar_sync_destroy(nint handle);
+
+    // ----- 0.2 (declared, not exported yet) -----
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint beepbar_engine_create(string configJson, out int status);
+    [LibraryImport(Dll)] internal static partial int beepbar_engine_set_observer(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context);
+    [LibraryImport(Dll)] internal static partial int beepbar_engine_read(nint engine, int model, long arg, out nint outJson);
+    [LibraryImport(Dll)] internal static partial void beepbar_string_free(nint buffer);
+    [LibraryImport(Dll)] internal static partial int beepbar_engine_request_shutdown(nint engine);
+    [LibraryImport(Dll)] internal static partial void beepbar_engine_destroy(nint engine);
+
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_account_complete_login(nint engine, string callbackUrl);
+    [LibraryImport(Dll)] internal static partial int beepbar_account_sign_out(nint engine);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_root_set(nint engine, string absolutePath);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_set_enabled(nint engine, long courseId, int enabled);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_course_rename_folder(nint engine, long courseId, string name);
+    [LibraryImport(Dll)] internal static partial int beepbar_engine_sync_start(nint engine, int scope, long courseId);
+    [LibraryImport(Dll)] internal static partial int beepbar_engine_sync_cancel(nint engine);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_choice_resolve(nint engine, string choiceId, int option);
+    [LibraryImport(Dll)] internal static partial int beepbar_engine_notifications_ack(nint engine, long upToId);
+
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_settings_set_language(nint engine, string language);
+    [LibraryImport(Dll)] internal static partial int beepbar_settings_set_auto_sync_enabled(nint engine, int enabled);
+    [LibraryImport(Dll)] internal static partial int beepbar_settings_set_auto_sync_interval(nint engine, int minutes);
+    [LibraryImport(Dll)] internal static partial int beepbar_settings_set_data_saver(nint engine, int enabled);
+    [LibraryImport(Dll)] internal static partial int beepbar_settings_set_notifications_enabled(nint engine, int enabled);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_settings_set_moodle_site(nint engine, string site);
+    [LibraryImport(Dll)] internal static partial int beepbar_settings_set_onboarding_completed(nint engine, int completed);
+
+    [LibraryImport(Dll)] internal static partial int beepbar_host_tick(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_host_set_network(nint engine, int reachable, int metered);
+    [LibraryImport(Dll)] internal static partial int beepbar_host_set_power(nint engine, int lowPower);
+}

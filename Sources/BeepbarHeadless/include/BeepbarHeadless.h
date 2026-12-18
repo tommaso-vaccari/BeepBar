@@ -56,7 +56,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 /* ===== 0.2 engine contract (#462): DECLARED, NOT YET EXPORTED ==========================
    Nothing below is implemented or exported by this DLL yet. Do not call or link against
    these symbols until beepbar_abi_version() reports 0.2. Rules: docs/windows-c-api.md,
-   "0.2 engine contract". Names are proposals until owner approval on the PR. */
+   "0.2 engine contract". Names approved by the owner on PR #521. */
 
 /* Status codes (ARCHITECTURE §5.3, EngineStatus). Append-only; an unknown negative code is
    treated as BEEPBAR_E_INTERNAL. */
@@ -81,6 +81,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_ACCOUNT          8
 #define BEEPBAR_MODEL_PENDING_CHOICES  9
 #define BEEPBAR_MODEL_TOUR            10
+#define BEEPBAR_MODEL_NOTIFICATIONS   11  /* pending items, ascending id */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
    Coalesced per kind, except RUN_ENDED (one per run). */
@@ -146,11 +147,17 @@ int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, i
 /* name: one relative component; no separators, not "." or "..", not a reserved Windows name. */
 int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id, const char *name);
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
-   C has no overloading. Placeholder names, to be decided on the PR. */
+   C has no overloading. Decided names (owner, PR #521); the 0.1 sync exports retire after
+   the remaining 0.1 consumers migrate. */
 int32_t beepbar_engine_sync_start(beepbar_engine_t engine, int32_t scope, int64_t course_id);
 int32_t beepbar_engine_sync_cancel(beepbar_engine_t engine);
 /* option: index into that choice's options array in PENDING_CHOICES. */
 int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, int32_t option);
+/* Notification ids are stable and strictly increasing per engine data directory. Acknowledges
+   every pending notification with id <= up_to_id; idempotent. An id above the highest delivered
+   id gives E_INVALID_ARGUMENT; E_STATE from inside the observer and after shutdown, like the
+   other commands. Reading NOTIFICATIONS never consumes; only this does. */
+int32_t beepbar_engine_notifications_ack(beepbar_engine_t engine, int64_t up_to_id);
 
 /* Engine settings (#454). Per-UI visual settings are not in the ABI. Booleans are int32_t 0/1;
    other values return E_INVALID_ARGUMENT. Root path: beepbar_root_set. */

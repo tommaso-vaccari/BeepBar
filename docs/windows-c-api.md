@@ -118,11 +118,11 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, not yet exported)
 
-Status: **contract only.** The 0.2 declarations are in the header, but the DLL does not export them yet. `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` stay `0.1` until the first 0.2 symbol is exported. Both change together, in that PR. Names are proposals until the owner approves the PR. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **contract only.** The 0.2 declarations are in the header, but the DLL does not export them yet. `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` stay `0.1` until the first 0.2 symbol is exported. Both change together, in that PR. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
-Items marked *Proposal (#462 review):* need an owner decision.
+Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
-*Proposal (#462 review):* the first 0.2 export PR exports every declared function. A function whose slice has not landed returns `E_UNSUPPORTED`. For a read, `*out_json` is then `NULL`.
+*Decided (owner, 2026-12-18):* #462 stays at 0.1. The first #463 export PR bumps the header and the DLL to 0.2 together and exports every declared function. An operation whose slice has not landed returns `E_UNSUPPORTED`. A read then sets `*out_json` to `NULL`. That PR verifies the exported symbols on x64 and arm64. Real feature tests are required before release.
 
 ## Lifecycle
 
@@ -132,7 +132,7 @@ Items marked *Proposal (#462 review):* need an owner decision.
 4. `beepbar_engine_request_shutdown(e)` stops new work and cancels runs safely. It returns `OK` (accepted). `SHUTDOWN_READY` follows.
 5. `beepbar_engine_destroy(e)` releases the handle. Without a prior shutdown handshake, pending commands are dropped. The DLL is never unloaded.
 
-*Proposal (#462 review):* allow at most one engine per process. A second `create` returns `NULL` with `E_BUSY`.
+*Decided (owner, 2026-12-18):* one live engine per process. A second `create` returns `NULL` with `E_BUSY`. #469 separately enforces a single app instance.
 
 ### `config_json`, schemaVersion 1
 
@@ -149,7 +149,7 @@ Items marked *Proposal (#462 review):* need an owner decision.
 | `schemaVersion` other than 1 | `E_UNSUPPORTED` |
 | A directory that cannot be created | `E_IO` |
 
-*Proposal (#462 review):* `config_json.language` is used only when no language is stored.
+*Decided (owner, 2026-12-18):* a saved language takes precedence over the create-time default. `config_json.language` is used only when no language is stored.
 
 ### After `request_shutdown`
 
@@ -202,6 +202,7 @@ Any command can also return:
 | `beepbar_course_rename_folder(e, course_id, name)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` | `COURSES` |
 | `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY`, `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
+| `beepbar_engine_notifications_ack(e, up_to_id)` | no | `INVALID_ARGUMENT` | none |
 | `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
 | `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only) | `SETTINGS`, only if the value changed |
 | `beepbar_host_tick(e)` | yes | — | the events of any run it starts |
@@ -217,17 +218,13 @@ Argument rules:
   - Out of range: `E_INVALID_ARGUMENT`.
   - Unknown or already resolved `choice_id`: `E_NOT_FOUND`.
 
-*Proposal (#462 review):* `sign_out` with no account, and `sync_cancel` with nothing running, are idempotent. They return `OK` and emit no event.
+*Decided (owner, 2026-12-18):* signing out with no account, or cancelling an idle sync, returns `OK` and emits no event.
 
-**Naming, for the owner.** The spec names the sync commands `beepbar_sync_start` and `beepbar_sync_cancel`, but the 0.1 functions already use those names, and C has no overloading. Options:
-
-- (a) `beepbar_engine_sync_*` (proposed, used in the header);
-- (b) `beepbar_run_*`;
-- (c) drop the 0.1 sync functions in 0.2.
+*Decided (owner, 2026-12-18):* the sync commands are `beepbar_engine_sync_start` and `beepbar_engine_sync_cancel`. The 0.1 `beepbar_sync_*` names stay taken, and C has no overloading. The remaining 0.1 consumers migrate to the engine, and the old sync exports are retired after that transition.
 
 ### Settings setters
 
-*Proposal (#462 review):* these signatures. They cover engine settings only (#454). Per-UI visual settings (palette, appearance, home layout, tour seen, window frame, player progress) are not in the ABI.
+These signatures were decided by the owner (2026-12-18). They cover engine settings only (#454). Per-UI visual settings (palette, appearance, home layout, tour seen, window frame, player progress) are not in the ABI.
 
 | Function | Values |
 |---|---|
@@ -267,8 +264,36 @@ The checks run in this order:
 | 8 | `ACCOUNT` | 0 |
 | 9 | `PENDING_CHOICES` | 0 |
 | 10 | `TOUR` | 0 |
+| 11 | `NOTIFICATIONS` | 0 |
 
 The ids are fixed and append-only.
+
+### Notifications (model 11)
+
+*Decided (owner, 2026-12-18):* model 11 is appended, and event 6 `NOTIFICATION` is kept. Deduplication stays in the engine.
+
+```jsonc
+{"schemaVersion":1,"generation":7,"items":[
+  {"id":41,"kind":"newMaterials","courseId":123,"title":"...","body":"...","createdAt":"2026-12-18T10:00:00Z"}]}
+```
+
+The document holds the pending (unacknowledged) items in ascending `id` order and follows the encoding convention below. Fields beyond `id` and `kind` are finalized in #461.
+
+- **Ids.** Ids are stable and strictly increasing per engine data directory. They are never reused and they persist across launches.
+- **Read.** A read has no side effects. Repeat reads return the same items until they are acknowledged. A read never consumes a notification; only the ack does.
+- **Event.** Event 6 `NOTIFICATION` is coalesced like the other events. One wake-up may cover several new items. The host reads the model and processes every item whose id is greater than the last one it accepted.
+- **Ack.** Once the host has accepted the items (shown them, or queued them to the OS toast API), it calls `beepbar_engine_notifications_ack(e, up_to_id)`.
+  - The call acknowledges every pending item with `id <= up_to_id`. It is idempotent.
+  - An id above the highest delivered id returns `E_INVALID_ARGUMENT`.
+  - Inside the observer and after shutdown, it returns `E_STATE`, like the other commands.
+- **Retry.** If showing an item fails, the host does not ack it. The item stays pending and is delivered again on the next read or event.
+- **Lifetime.** Pending items persist across launches until they are acknowledged. The engine deduplicates them, so the same remote event never creates two ids.
+- **Cap.** At most 100 items stay pending. Beyond that, the oldest item is dropped and the drop is logged. The number is indicative, like the budgets.
+- **Testing.** Tests belong to #463 and #472. They cover:
+  - two items before one coalesced wake-up;
+  - repeat reads;
+  - a failed delivery followed by a retry;
+  - an ack that neither delivers a duplicate nor loses the other item.
 
 ### Encoding convention
 
@@ -308,7 +333,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 | 3 | `NEWS` | `NEWS` |
 | 4 | `ACCOUNT` | `ACCOUNT` |
 | 5 | `SETTINGS` | `SETTINGS`; on a language change, every shown model |
-| 6 | `NOTIFICATION` | No model id yet. The owner decides between appending model 11 `NOTIFICATIONS` and carrying it in `TRAY` (#461). |
+| 6 | `NOTIFICATION` | `NOTIFICATIONS` (model 11) |
 | 7 | `PENDING_CHOICES` | `PENDING_CHOICES` |
 | 8 | `RUN_ENDED` | `SYNC_STATUS` |
 | 9 | `SHUTDOWN_READY` | — |

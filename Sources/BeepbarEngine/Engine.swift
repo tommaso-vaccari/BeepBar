@@ -24,6 +24,9 @@ public enum EngineStatus: Int32, Sendable {
 public enum EngineCommand: Sendable, Equatable {
     /// `AppLanguage` raw value ("it", "en"); anything else is `.invalidArgument` at `submit`.
     case setLanguage(String)
+    /// One batch of setting changes: validated by `EngineSettings.apply`, persisted through the
+    /// platform settings store, one `.settings` event when at least one value changed.
+    case updateSettings([SettingsChange])
     /// Holds the command queue until the engine clock reaches the deadline. Commands behind it
     /// wait, reads do not. It exists so the clock seam has an observable effect (the scheduler,
     /// #458, builds on it) and so tests can keep the actor suspended without real time.
@@ -75,6 +78,7 @@ public struct EnginePlatform: Sendable {
 public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var generation: UInt64
     public internal(set) var language: AppLanguage
+    public internal(set) var settings: EngineSettings
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -215,8 +219,10 @@ public actor BeepbarEngine {
         config: EngineConfig, platform: EnginePlatform,
         eventTap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)?
     ) {
+        let settings = EngineSettings(reading: platform.settings)
         let initial = EngineSnapshot(
-            generation: 0, language: config.language, waitsCompleted: 0, lastRejection: nil, isShutDown: false)
+            generation: 0, language: settings.language ?? config.language, settings: settings, waitsCompleted: 0,
+            lastRejection: nil, isShutDown: false)
         let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
         self.platform = platform
@@ -257,6 +263,8 @@ public actor BeepbarEngine {
         switch command {
         case .setLanguage(let code):
             guard AppLanguage(rawValue: code) != nil else { return .invalidArgument }
+        case .updateSettings:
+            break
         case .wait(let deadline):
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
         case .shutdown:
@@ -284,11 +292,12 @@ public actor BeepbarEngine {
         switch command {
         case .setLanguage(let code):
             if let language = AppLanguage(rawValue: code) {
-                state.language = language
-                event = .settings
+                if updateSettings([.language(language)]) { event = .settings }
             } else {
                 rejection = .invalidArgument
             }
+        case .updateSettings(let changes):
+            if updateSettings(changes) { event = .settings }
         case .wait(let deadline):
             let clock = platform.clock
             let work = Task { try await clock.sleep(until: deadline) }
@@ -303,6 +312,7 @@ public actor BeepbarEngine {
                 rejection = error is CancellationError ? .state : .internalError
             }
         case .shutdown:
+            platform.settings.flush()
             state.isShutDown = true
             event = .shutdownReady
         }
@@ -310,6 +320,19 @@ public actor BeepbarEngine {
         publish(event, rejection: rejection)
         intake.ran()
         if case .shutdown = command { events.finish() }
+    }
+
+    /// Applies, persists the differences and mirrors the language into the snapshot. `true` when
+    /// anything changed.
+    private func updateSettings(_ changes: [SettingsChange]) -> Bool {
+        let old = state.settings
+        var new = old
+        for change in changes { new.apply(change) }
+        guard new != old else { return false }
+        new.write(to: platform.settings, since: old)
+        state.settings = new
+        if let language = new.language { state.language = language }
+        return true
     }
 
     /// mutate (done by the caller) -> build snapshot -> publish with generation + 1 -> queue the

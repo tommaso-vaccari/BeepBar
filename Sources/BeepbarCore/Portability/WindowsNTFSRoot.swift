@@ -465,11 +465,15 @@ final class WindowsNTFSRoot {
             let contents = try Self.hashContents(handle, checksCancellation: false)
             guard contents.hash == expectedSHA256 else { throw FileStoreError.localChanged }
             if try renameNew(handle, to: destination) { return }
-            // Only a missing stage and the downloaded bytes at the destination prove that the
-            // second rename completed. Otherwise keep the journal and its displaced copy.
-            guard let completedSHA256,
+            // The name is taken. A missing stage and a file at the destination mean the second
+            // rename completed (the download went in; the user may have edited it since, #512),
+            // the macOS outcome of a swap followed by an edit: nothing moves, the destination is
+            // never touched, and the shared recovery keeps the file. The verified displaced copy
+            // is swept once the row finishes. A stage still present means the user's file arrived
+            // before the second rename: keep the journal and the displaced copy.
+            guard completedSHA256 != nil,
                   try entry(at: stagePath) == nil,
-                  try snapshot(at: destination, checksCancellation: false)?.sha256 == completedSHA256 else {
+                  try snapshot(at: destination, checksCancellation: false) != nil else {
                 throw FileStoreError.localChanged
             }
         }

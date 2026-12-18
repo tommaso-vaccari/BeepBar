@@ -49,7 +49,7 @@ Agents of different owners (the Windows developer, `tommaso-vaccari`, `tommasoz2
 - Changes to sync, local files, recovery, persisted data, account isolation, AppKit isolation or quit need a regression check and independent review. Use fault injection when a data-safety guarantee cannot otherwise be exercised. Run destructive fixtures in a disposable checkout. Also run `bash scripts/quit-probe.sh` for quit-path changes.
 - Clones without a hook wrapper can enable the repository hooks with `git config --local core.hooksPath .githooks`. Existing wrappers should delegate to `.githooks/pre-push` and `.githooks/reference-transaction`. Start merges from a clean checkout.
 - Merge into `dev` locally. Before Git updates `dev`, the installed hook runs the full Swift suite with `bash scripts/verify.sh --development` against the merge candidate. A failing suite leaves `dev` at its previous commit. Git may leave changes staged. Development pushes get a diff check. Pushes to `main` and tags use the full local release gate.
-- Run a build or platform check earlier when it can catch a specific risk. PRs into `dev` that trigger Windows Core wait for the Windows x64 result. The `dev` → `main` release PR waits for the full macOS and Linux CI. Local checks use synthetic data. Launching the normal app build would share the installed app's state.
+- Run a build or platform check earlier when it can catch a specific risk. PRs into `dev` that trigger Windows Core wait for the Windows x64 result. The `dev` → `main` release PR waits for the full macOS CI. Local checks use synthetic data. Launching the normal app build would share the installed app's state.
 - Treat a failed check as evidence to investigate. Record unverified behavior and the reason in the PR.
 
 ## Invariants
@@ -80,7 +80,7 @@ sleeper.release()                   // let it continue
 ## References by task
 
 - Sync, conflicts, recovery and folder behavior: [Sync contract](docs/sync-behavior.en.md). Update it when behavior changes and mark changes as unreleased until publication.
-- Performance: [product goals, budgets and past decisions](docs/performance-plan.md) and [benchmark commands](docs/benchmarks.md). Windows Core: [C API](docs/windows-c-api.md). Linux Core: `bash scripts/linux-core-tests.sh` on Linux.
+- Performance: [product goals, budgets and past decisions](docs/performance-plan.md) and [benchmark commands](docs/benchmarks.md). Windows Core: [C API](docs/windows-c-api.md). Linux Core (not in CI, manual): `bash scripts/linux-core-tests.sh` on Linux.
 - Keep private inputs and real account data outside shared evidence.
 
 ## Windows

@@ -39,7 +39,7 @@ bash scripts/ci-local.sh test serial   # one shard; add --skip-build to reuse an
 bash scripts/ci-local.sh release   # the dev -> main gate (slow: Release build, FFmpeg, packaging)
 ```
 
-Windows (PowerShell, Swift 6.2.1 on PATH, Visual Studio C++ tools, vcpkg):
+Windows (PowerShell; `./scripts/windows/check.ps1` lists the prerequisites and `./scripts/windows/bootstrap.ps1 -Apply` installs the missing ones). `ci-local.ps1` sets up the session with `scripts/windows/env.ps1` and runs `check.ps1 -Scope Core` first, exactly as CI does:
 
 ```
 ./scripts/ci-local.ps1             # = Windows Core x64

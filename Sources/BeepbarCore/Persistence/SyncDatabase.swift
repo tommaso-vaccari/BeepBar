@@ -905,7 +905,7 @@ public actor SyncDatabase {
     /// A stale exclusion of the same file (an older version downloaded it again, and the baseline
     /// wins) is replaced.
     public func beginExclusion(rootID: UUID, _ item: ExcludedItem) throws {
-        try withStatement("INSERT OR REPLACE INTO excluded_items(root_id, \(Self.excludedColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'trashing')") { statement in
+        try withStatement("INSERT OR REPLACE INTO excluded_items(root_id, \(Self.excludedColumns), week_start) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'trashing', (SELECT week_start FROM items WHERE root_id = ? AND remote_id = ?))") { statement in
             try bind(rootID.uuidString, to: statement, index: 1); try bind(item.remoteID, to: statement, index: 2)
             try bind(item.courseID, to: statement, index: 3); try bind(item.moduleID, to: statement, index: 4)
             try bind(item.relativePath.value, to: statement, index: 5); try bind(item.baseSHA256, to: statement, index: 6)
@@ -917,6 +917,7 @@ public actor SyncDatabase {
             if let date = item.remoteUpdatedAt { sqlite3_bind_double(statement, 18, date.timeIntervalSince1970) } else { sqlite3_bind_null(statement, 18) }
             try bind(item.notifiedRevision, to: statement, index: 19)
             sqlite3_bind_double(statement, 20, item.excludedAt.timeIntervalSince1970)
+            try bind(rootID.uuidString, to: statement, index: 21); try bind(item.remoteID, to: statement, index: 22)
             try stepDone(statement)
         }
     }
@@ -958,7 +959,12 @@ public actor SyncDatabase {
         try execute("BEGIN IMMEDIATE")
         do {
             guard try baseline(rootID: rootID, remoteID: item.remoteID) == nil else { throw SyncDatabaseError.execution }
-            try upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: item.remoteID, relativePath: path, sha256: item.baseSHA256, remoteRevision: item.remoteRevision, courseID: item.courseID, moduleID: item.moduleID))
+            let weekStart = try withStatement("SELECT week_start FROM excluded_items WHERE root_id = ? AND remote_id = ?") { statement -> String? in
+                try bind(rootID.uuidString, to: statement, index: 1); try bind(item.remoteID, to: statement, index: 2)
+                guard try stepRow(statement) else { throw SyncDatabaseError.execution }
+                return text(statement, 0)
+            }
+            try upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: item.remoteID, relativePath: path, sha256: item.baseSHA256, remoteRevision: item.remoteRevision, courseID: item.courseID, moduleID: item.moduleID), weekStart: weekStart)
             try withStatement("UPDATE items SET placement_section = ?, placement_module = ?, placement_single = ?, local_device = ?, local_inode = ?, user_placement = ? WHERE root_id = ? AND remote_id = ?") { statement in
                 try bindPlacement(item.placement, to: statement, from: 1)
                 try bind(identity.device, to: statement, index: 4); try bind(Int64(bitPattern: identity.inode), to: statement, index: 5)
@@ -1801,6 +1807,7 @@ public actor SyncDatabase {
         // journals have no toggle evidence: recover conservatively, never move a later edit.
         if try !columnExists(database, table: "pending_layout_move_files", column: "requires_unchanged_contents") { try execute(database, "ALTER TABLE pending_layout_move_files ADD COLUMN requires_unchanged_contents INTEGER NOT NULL DEFAULT 1") }
         try execute(database, "CREATE TABLE IF NOT EXISTS excluded_items (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, course_id INTEGER, module_id INTEGER, relative_path TEXT NOT NULL, base_sha256 TEXT NOT NULL, remote_revision TEXT NOT NULL, placement_section TEXT, placement_module TEXT, placement_single INTEGER, user_placement TEXT, local_sha256 TEXT NOT NULL, locally_modified INTEGER NOT NULL CHECK(locally_modified IN (0, 1)), local_device INTEGER NOT NULL, local_inode INTEGER NOT NULL, trash_location TEXT, latest_remote_revision TEXT NOT NULL, remote_updated_at REAL, notified_revision TEXT, excluded_at REAL NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('trashing', 'excluded')), PRIMARY KEY(root_id, remote_id))")
+        if try !columnExists(database, table: "excluded_items", column: "week_start") { try execute(database, "ALTER TABLE excluded_items ADD COLUMN week_start TEXT") }
         // Entries waiting for the user's choice about files Moodle moved or removed (see
         // `RemoteChange`), and moves journaled before their rename (see `PendingRemoteMove`). An
         // older version ignores both tables.

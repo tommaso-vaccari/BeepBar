@@ -3615,6 +3615,21 @@ extension SyncCoordinatorEndToEndTests {
 }
 
 extension SyncCoordinatorEndToEndTests {
+    @Test func trashUndoPreservesAssignedWeek() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        _ = try await organize(fixture, to: .week)
+        let baseline = try await trackedFirst(fixture)
+        let week = try #require(try await fixture.database.weekStarts(rootID: fixture.rootID)[baseline.remoteID])
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        try await actions.undo(record)
+        #expect(try await fixture.database.weekStarts(rootID: fixture.rootID)[baseline.remoteID] == week)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID)?.relativePath == baseline.relativePath)
+    }
+
     /// #364: observe the baseline's INSERT itself, before any post-run recording can hide a
     /// missing week. Covers coordinator → batch → engine → install, and batch → adoption.
     @Test(arguments: [false, true])

@@ -82,6 +82,25 @@ struct InterruptedSyncRecoveryTests {
         #expect(try await fixture.database().trustedInstallIdentity(rootID: fixture.rootID, remoteID: "file", path: fixture.path) == nil)
     }
 
+    /// A different file (other inode, other bytes) at the destination is never adopted as the install:
+    /// no baseline is recorded, so the next sync sees a conflict instead of silently keeping it.
+    @Test func recoveryDoesNotAdoptADifferentFileAtTheDestination() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try await fixture.crashInstalling("remote", expectedLocal: .missing, at: .filesystemChanged)
+        let original = fixture.root.appending(path: fixture.path.value)
+        try FileManager.default.moveItem(at: original, to: fixture.root.appending(path: "kept-original"))
+        try fixture.writeLocal("annotated")
+        let report = try await fixture.relaunchAndRecover()
+        #expect(report.unresolved.isEmpty)
+        #expect(try fixture.contents() == "annotated")
+        let database = try fixture.database()
+        let baseline = try await database.baseline(rootID: fixture.rootID, remoteID: "file")
+        #expect(baseline == nil)
+        #expect(SyncPlanner.decide(baseline: baseline, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) == .conflict)
+        #expect(try await database.pendingOperations().isEmpty)
+    }
+
     /// The user had edited the file before the sync, so the download goes aside as a conflict. A
     /// crash at either step still ends with their copy untouched and the conflict listed.
     @Test(arguments: [JournalStep.journaled, .filesystemChanged])

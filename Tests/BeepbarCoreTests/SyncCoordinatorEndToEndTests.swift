@@ -59,7 +59,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
     @Test func aRunOfOneCourseLeavesTheOtherCoursesAlone() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
-        let first = fixture.targets[0], second = fixture.targets[1], third = fixture.targets[2]
+        let first = fixture.targets[0], second = fixture.targets[1]
         _ = try await fixture.synchronize(targets: [first, second])
         let secondBefore = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 2, file: 0)))
         fixture.upstream.setFile(course: 1, file: 0, value: "new one", revision: "2")
@@ -2527,7 +2527,7 @@ private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendabl
                 self.client?.urlProtocol(self, didLoad: data.prefix(split))
                 // `URLProtocol` is not `Sendable` on Linux's Foundation, so the class's own
                 // `@unchecked Sendable` does not reach this closure there.
-                nonisolated(unsafe) weak var pending = self
+                nonisolated(unsafe) weak let pending = self
                 DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
                     guard let self = pending else { return }
                     guard self.workItem?.isCancelled != true else { self.finishDownloadIfNeeded(); return }

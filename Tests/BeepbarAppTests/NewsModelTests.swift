@@ -352,11 +352,8 @@ struct NewsModelTests {
         try await Task.sleep(for: .milliseconds(20))
         let current = newsAccessibilityElements(window).flatMap { element -> [String] in
             // Static text publishes its string as the value attribute; buttons use the label.
-            let object = element as? NSObject
-            let attributes: [NSAccessibility.Attribute] = [.description, .title, .value]
-            let strings = attributes.compactMap { object?.accessibilityAttributeValue($0) as? String }
-            let label: String? = element.accessibilityLabel?() ?? nil
-            return ([label] + strings).compactMap { $0 }
+            // The protocol getters (label, title, value), read the way MeasuredShell does.
+            return MeasuredShell.strings(of: element)
         }.joined(separator: "\n")
         stableReads = (!current.isEmpty && current == text) ? stableReads + 1 : 0
         text = current

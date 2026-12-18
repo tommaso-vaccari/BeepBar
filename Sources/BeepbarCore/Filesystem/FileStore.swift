@@ -458,7 +458,7 @@ public actor FileStore {
         #else
         var template = Array(FileManager.default.temporaryDirectory.appending(path: "beepbar-trash-XXXXXX").path.utf8CString)
         guard mkdtemp(&template) != nil else { throw fileStoreError() }
-        let stagingURL = URL(fileURLWithPath: String(cString: template))
+        let stagingURL = URL(fileURLWithPath: String(decoding: template.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self))
         #endif
         let staging = open(stagingURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard staging >= 0 else { throw fileStoreError() }

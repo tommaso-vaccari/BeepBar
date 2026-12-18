@@ -246,39 +246,56 @@ import BeepbarCore
         /// Saves wait until `release()`: the window in which «Annulla» is pressed before the tick is saved.
         var holdSaves = false
         var rejectRestore = false
+        var rejectSave = false
+        var rejectClick = false
         private var pending: Set<String> = []
         private var chain: Task<Void, Never>?
+        private var held: CheckedContinuation<Void, Never>?
+        private var restoreStarted = false
+        private var restoreWaiter: CheckedContinuation<Void, Never>?
 
-        func release() { holdSaves = false }
+        func release() { holdSaves = false; held?.resume(); held = nil }
         func isDone(_ id: String) -> Bool { entries[id]?.isCompleted == true }
+        func settle() async { await chain?.value }
+        func waitForRestore() async {
+            if !restoreStarted { await withCheckedContinuation { restoreWaiter = $0 } }
+        }
 
-        func setDone(_ lesson: HomeLesson, _ done: Bool) {
-            guard !pending.contains(lesson.id) else { return }
+        func setDone(_ lesson: HomeLesson, _ done: Bool, onSave: @escaping @MainActor (Bool) -> Void) -> Bool {
+            guard !rejectClick, !pending.contains(lesson.id) else { return false }
             pending.insert(lesson.id)
             let previous = chain
+            let identity = scope
             chain = Task { @MainActor in
                 await previous?.value
-                while self.holdSaves { await Task.yield() }
-                if let new = RecordingWatchProgress.setManual(self.entries[lesson.id], done: done) { self.entries[lesson.id] = new }
+                if self.holdSaves { await withCheckedContinuation { self.held = $0 } }
+                let saved = !self.rejectSave && self.scope == identity
+                if saved, let new = RecordingWatchProgress.setManual(self.entries[lesson.id], done: done) { self.entries[lesson.id] = new }
                 self.pending.remove(lesson.id)
+                onSave(saved)
             }
+            return true
         }
 
         func restore(_ lesson: HomeLesson, _ prior: RecordingWatchEntry?) async -> Bool {
             let previous = chain
+            let identity = scope
             let task = Task { @MainActor () -> Bool in
                 await previous?.value
-                if self.rejectRestore { return false }
+                if self.rejectRestore || self.scope != identity { return false }
                 if let new = RecordingWatchProgress.restoreManual(self.entries[lesson.id], prior: prior) { self.entries[lesson.id] = new }
                 return !self.isDone(lesson.id)
             }
             chain = Task { _ = await task.value }
+            restoreStarted = true
+            restoreWaiter?.resume()
+            restoreWaiter = nil
             return await task.value
         }
     }
 
     private func coordinator(_ store: Store) -> HomeMarkCoordinator {
-        HomeMarkCoordinator(setDone: { store.setDone($0, $1) }, entry: { store.entries[$0.id] },
+        HomeMarkCoordinator(setDone: { store.setDone($0, $1, onSave: $2) }, entry: { store.entries[$0.id] },
                             restore: { await store.restore($0, $1) }, scope: { store.scope })
     }
 
@@ -289,8 +306,7 @@ import BeepbarCore
         let marks = coordinator(store)
         let target = lesson(1, 4, daysAgo: 1)
         #expect(marks.mark(target))
-        await Task.yield()
-        while !store.isDone(target.id) { await Task.yield() }
+        await store.settle()
         #expect(marks.last?.lesson.number == 4)
         #expect(HomeMarkCoordinator.bannerText(marks.last!) == "Lezione 4 segnata come fatta")
         #expect(marks.canUndo)
@@ -311,8 +327,9 @@ import BeepbarCore
         let target = lesson(1, 4, daysAgo: 1)
         marks.mark(target)
         let undo = Task { await marks.undo() }
-        for _ in 0..<5 { await Task.yield() }
-        #expect(marks.last != nil, "the banner stays until the restore is confirmed")
+        await store.waitForRestore()
+        #expect(marks.last != nil, "the accepted mark is retained until the restore is confirmed")
+        #expect(marks.bannerMark == nil, "a pending mark is not reported as saved")
         store.release()
         #expect(await undo.value)
         #expect(!store.isDone(target.id))
@@ -329,7 +346,7 @@ import BeepbarCore
         store.entries[target.id] = before
         let marks = coordinator(store)
         marks.mark(target)
-        while !store.isDone(target.id) { await Task.yield() }
+        await store.settle()
         #expect(await marks.undo())
         #expect(store.entries[target.id] == before)
         // A lesson the student had un-ticked earlier comes back blocked, as it was.
@@ -337,7 +354,7 @@ import BeepbarCore
         let blocked = RecordingWatchEntry(furthest: 0.7, completed: nil, autoCompletionBlocked: true)
         store.entries[other.id] = blocked
         marks.mark(other)
-        while !store.isDone(other.id) { await Task.yield() }
+        await store.settle()
         #expect(await marks.undo())
         #expect(store.entries[other.id] == blocked)
     }
@@ -349,7 +366,7 @@ import BeepbarCore
         let marks = coordinator(store)
         let target = lesson(1, 4, daysAgo: 1)
         marks.mark(target)
-        while !store.isDone(target.id) { await Task.yield() }
+        await store.settle()
         store.rejectRestore = true
         #expect(await !marks.undo())
         #expect(marks.last != nil && marks.undoFailed)
@@ -368,7 +385,7 @@ import BeepbarCore
         let marks = coordinator(store)
         let target = lesson(1, 4, daysAgo: 1)
         marks.mark(target)
-        while !store.isDone(target.id) { await Task.yield() }
+        await store.settle()
         store.scope = .init(account: 2, site: "a")
         #expect(!marks.canUndo)
         #expect(await !marks.undo())
@@ -388,6 +405,80 @@ import BeepbarCore
         #expect(store.entries.isEmpty && marks.last == nil)
     }
 
+    @Test func aPreviouslyWatchedLessonCanBeUntickedAndReticked() async {
+        let store = Store()
+        let done = lesson(1, 4, daysAgo: 1, done: true)
+        let before = RecordingWatchEntry(furthest: 0.96, completed: .playback)
+        store.entries[done.id] = before
+        let marks = coordinator(store)
+        store.holdSaves = true
+        #expect(marks.toggle(done))
+        #expect(!marks.toggle(done), "a pending save refuses another click")
+        #expect(store.entries[done.id] == before && marks.last == nil)
+        store.release()
+        await store.settle()
+        let blocked = RecordingWatchEntry(furthest: 0.96, autoCompletionBlocked: true)
+        #expect(store.entries[done.id] == blocked)
+        #expect(!marks.toggle(done), "the previous published row is stale after the save")
+        let todo = lesson(1, 4, daysAgo: 1, fraction: 0.96)
+        store.holdSaves = true
+        #expect(marks.toggle(todo))
+        #expect(marks.bannerMark == nil)
+        store.release()
+        await store.settle()
+        #expect(marks.bannerMark?.lesson.id == done.id && store.entries[done.id]?.completed == .manual)
+        #expect(await marks.undo())
+        #expect(store.entries[done.id] == blocked)
+    }
+
+    @Test func failedUntickPreservesTheMarkUntilTheRetrySucceeds() async {
+        let store = Store()
+        let marks = coordinator(store)
+        let target = lesson(1, 4, daysAgo: 1)
+        #expect(marks.mark(target))
+        await store.settle()
+        let previous = marks.last
+        let done = lesson(1, 4, daysAgo: 1, done: true)
+        store.rejectSave = true
+        #expect(marks.toggle(done))
+        await store.settle()
+        #expect(store.isDone(done.id) && marks.last == previous && marks.saveFailure != nil)
+        store.rejectSave = false
+        #expect(marks.toggle(done))
+        await store.settle()
+        #expect(!store.isDone(done.id) && marks.last == nil && marks.saveFailure == nil && !marks.canUndo)
+        #expect(await !marks.undo())
+    }
+
+    @Test func sameAccountHistoryResetInvalidatesPendingFeedbackAndUndo() async {
+        let store = Store()
+        let marks = coordinator(store)
+        let target = lesson(1, 4, daysAgo: 1)
+        #expect(marks.mark(target))
+        await store.settle()
+        let done = lesson(1, 4, daysAgo: 1, done: true)
+        store.holdSaves = true
+        #expect(marks.toggle(done))
+        store.scope?.progressIdentity = UUID()
+        marks.scopeChanged()
+        #expect(marks.last == nil && !marks.canUndo)
+        store.release()
+        await store.settle()
+        #expect(marks.last == nil && marks.saveFailure == nil)
+        #expect(store.isDone(done.id))
+    }
+
+    @Test func rejectedMarkDoesNotReplaceTheExistingUndo() async {
+        let store = Store()
+        let marks = coordinator(store)
+        #expect(marks.mark(lesson(1, 4, daysAgo: 1)))
+        await store.settle()
+        let previous = marks.last
+        store.rejectClick = true
+        #expect(!marks.mark(lesson(1, 5, daysAgo: 1)))
+        #expect(marks.last == previous && marks.canUndo && marks.saveFailure == nil)
+    }
+
     /// A second mark replaces the first as the one «Annulla» takes back (the prototype's single
     /// undo slot), so ⌘Z never un-ticks a lesson the banner no longer names.
     @Test func undoTakesBackOnlyTheLastMark() async {
@@ -395,7 +486,7 @@ import BeepbarCore
         let marks = coordinator(store)
         marks.mark(lesson(1, 4, daysAgo: 2))
         marks.mark(lesson(1, 5, daysAgo: 1))
-        while !(store.isDone("1:4") && store.isDone("1:5")) { await Task.yield() }
+        await store.settle()
         #expect(await marks.undo())
         #expect(store.isDone("1:4") && !store.isDone("1:5"))
     }

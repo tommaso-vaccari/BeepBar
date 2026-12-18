@@ -701,6 +701,65 @@ struct RecordingsWatchProgressTests {
         #expect(!controller.watchProgress.isCompleted(recording("a")))
     }
 
+    /// Home's weekly checkbox writes the same progress entry as the Course and Lecture pages.
+    /// A failed un-tick leaves the restored row done, then a confirmed retry keeps the position
+    /// and blocks the next close at the resumed position from automatically completing it.
+    @Test func homeCheckboxUntickUsesDurableProgressAndBlocksCompletion() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let recording = recording("a")
+        await play("a", on: controller)
+        world.player.tick(at: 5_700)
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a")?.completed == .playback)
+        func row() throws -> HomeLesson {
+            let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
+            return try #require(HomeLive.lessons(courseID: 1, recordings: [recording], values: values,
+                isNew: { _ in false }, study: controller.study, manual: controller.manualLessons).first)
+        }
+        let marks = HomeMarkCoordinator(setDone: { _, done, onSave in controller.setDone(recording, done, onSave: onSave) },
+            entry: { _ in controller.committedEntry(of: recording) },
+            restore: { _, prior in await controller.restoreDone(recording, to: prior) },
+            scope: { controller.canEditProgress ? .init(account: controller.manualLessonOwner, site: "test", progressIdentity: controller.progressIdentity) : nil })
+        fault.isFailing = true
+        let initialRow = try row()
+        #expect(marks.toggle(initialRow))
+        await controller.settleWatchProgress()
+        let failedRow = try row()
+        #expect(failedRow.isDone && marks.saveFailure != nil)
+        fault.isFailing = false
+        let gate = FakeRecmanBrowser.Gate()
+        gates.before = gate
+        #expect(marks.toggle(failedRow))
+        await settle("Home un-tick held") { gate.isWaiting }
+        let pendingRow = try row()
+        #expect(pendingRow.isDone && !pendingRow.canEdit)
+        gate.release()
+        await controller.settleWatchProgress()
+        let untickedRow = try row()
+        #expect(!untickedRow.isDone && untickedRow.canEdit)
+        #expect(marks.saveFailure == nil && marks.last == nil)
+        let entry = try #require(try storedEntry("a"))
+        #expect(entry.completed == nil && entry.autoCompletionBlocked && entry.furthest == 0.95)
+        await play("a", on: controller)
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a")?.completed == nil)
+        let replayedRow = try row()
+        #expect(marks.toggle(replayedRow))
+        await controller.settleWatchProgress()
+        let retickedRow = try row()
+        #expect(retickedRow.isDone && marks.bannerMark != nil)
+        #expect(await marks.undo())
+        #expect(try storedEntry("a") == entry)
+        let progressIdentity = controller.progressIdentity
+        controller.turnOff()
+        #expect(controller.progressIdentity != progressIdentity)
+        marks.scopeChanged()
+        #expect(marks.last == nil && !marks.canUndo)
+    }
+
     /// Un-ticking while the lecture plays past 90 % and then closing it doesn't undo the choice:
     /// the crossing seen before the un-tick is forgotten. Mutation: drop `resetCrossing()` in
     /// `setDone` (the close completes it again).

@@ -24,6 +24,7 @@ fi
 
 bash scripts/check-toolchain.sh
 bash scripts/check-test-waits.sh
+bash scripts/check-engine-imports.sh
 swift --version
 # The root lockfile is the macOS resolution and must pin the Sparkle the Xcode project ships
 # (#360 review): a Linux or newer-Sparkle lockfile makes every macOS build rewrite it.

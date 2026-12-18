@@ -15,7 +15,9 @@ let package = Package(
             .linkedLibrary("advapi32"), .linkedLibrary("ole32"), .linkedLibrary("shell32"), .linkedLibrary("uuid"),
         ]),
         .target(name: "BeepbarCore", dependencies: ["CSQLite", "CWinHTTP", "CWinFilesystem", .product(name: "Crypto", package: "swift-crypto")]),
-        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         // Files requiring the #255 filesystem, POSIX fixtures, or private-file primitives.
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore", .product(name: "Crypto", package: "swift-crypto")], exclude: [
             "ConflictResolverTests.swift", "CourseFolderRenamerTests.swift", "CourseListSnapshotTests.swift",
@@ -54,8 +56,10 @@ let package = Package(
             name: "BeepbarCore",
             dependencies: ["CSQLite", "CLinuxCompat", .product(name: "Crypto", package: "swift-crypto")]
         ),
-        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
     ]
 )
 #else
@@ -64,6 +68,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "BeepbarCore", targets: ["BeepbarCore"]),
+        // The Xcode project links Swift package products; the pbxproj link is added with #464.
+        .library(name: "BeepbarEngine", targets: ["BeepbarEngine"]),
         .library(name: "BeepbarHeadless", type: .dynamic, targets: ["BeepbarHeadlessSwift"]),
         .executable(name: "Beepbar", targets: ["BeepbarApp"]),
         // On-demand benchmarks (docs/benchmarks.md); never part of the app.
@@ -78,6 +84,7 @@ let package = Package(
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .target(name: "BeepbarCore", dependencies: ["CSQLite"]),
+        .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
         .executableTarget(
             name: "BeepbarApp",
             dependencies: ["BeepbarCore", .product(name: "Sparkle", package: "Sparkle")],
@@ -86,8 +93,9 @@ let package = Package(
         ),
         .target(name: "BeepbarBenchmarkKit", dependencies: ["BeepbarCore"]),
         .executableTarget(name: "BeepbarBenchmarks", dependencies: ["BeepbarBenchmarkKit"]),
-        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarBenchmarkKitTests", dependencies: ["BeepbarBenchmarkKit", "BeepbarCore"]),
         .testTarget(name: "BeepbarAppTests", dependencies: ["BeepbarApp"]),
     ]

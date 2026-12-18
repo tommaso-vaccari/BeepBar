@@ -135,8 +135,10 @@ final class FailingSettingsFile: SettingsFile, @unchecked Sendable {
     private var attempts = 0
 
     private let failReads: Bool
+    private let failMoveAside: Bool
 
-    init(wrapping inner: any SettingsFile, failures: Int, failReads: Bool = false) {
+    init(wrapping inner: any SettingsFile, failures: Int, failReads: Bool = false, failMoveAside: Bool = false) {
+        self.failMoveAside = failMoveAside
         self.failReads = failReads
         self.inner = inner
         remaining = failures
@@ -160,5 +162,8 @@ final class FailingSettingsFile: SettingsFile, @unchecked Sendable {
         try inner.replace(with: data)
     }
 
-    func moveAsideCorrupt() throws { try inner.moveAsideCorrupt() }
+    func moveAsideCorrupt() throws {
+        if failMoveAside { throw Injected() }
+        try inner.moveAsideCorrupt()
+    }
 }

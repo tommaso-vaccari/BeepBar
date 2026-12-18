@@ -40,7 +40,7 @@ struct UserDefaultsSettingsStoreTests {
         #expect(s.autoSyncInterval == 3_600 && s.moodleSite == "polimi" && s.language == .english)
         #expect(!s.notificationsEnabled)
         #expect(!NotificationPolicy.isEnabled(storedValue: d.object(forKey: NotificationPolicy.enabledKey)))
-        #expect(EngineSettings.lastSuccessfulReconciliation(in: store, root: root) == 1234.5)
+        #expect(EngineSettings.lastSuccessfulReconciliation(in: store, root: root) == Date(timeIntervalSince1970: 1234.5))
         #expect(EngineSettings.lastSuccessfulSummary(in: store, root: root) == Data([1, 2, 3]))
     }
 

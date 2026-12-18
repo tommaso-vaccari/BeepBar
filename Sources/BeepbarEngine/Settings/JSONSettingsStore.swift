@@ -2,6 +2,7 @@ import Foundation
 
 /// A JSON value of any shape. The store keeps the whole file as these so a key it does not know
 /// (a newer build's, a UI's) survives a rewrite untouched.
+// ponytail: only the engine writes this file, so JSON edge cases are not preserved (1e400, integers above Int64, 1.0 rewritten as 1); keep raw number text if a foreign writer ever matters.
 enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
@@ -104,13 +105,21 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
                 values = try JSONDecoder().decode([String: JSONValue].self, from: data)
             } catch {
                 log.log(.error, "settings file is corrupt, using defaults: \(error)")
-                do { try file.moveAsideCorrupt() } catch { log.log(.error, "could not move the corrupt settings file aside: \(error)") }
+                do { try file.moveAsideCorrupt() } catch {
+                    diskReadOnly = true  // never write over bytes we could not set aside
+                    log.log(.error, "could not move the corrupt settings file aside, not saving this session: \(error)")
+                }
             }
         } catch {
             diskReadOnly = true
             log.log(.error, "settings file unreadable, keeping it untouched and not saving this session: \(error)")
         }
     }
+
+    deinit {
+        timer?.task.cancel()
+        write()
+    }  // pending changes of a store released without `flush()`
 
     public func value(_ key: String) -> SettingValue? { lock.withLock { values[key]?.settingValue } }
 
@@ -123,7 +132,7 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
         }
         values[key] = new
         dirty = true
-        guard timer == nil else {
+        guard timer == nil, !diskReadOnly else {
             lock.unlock()
             return
         }

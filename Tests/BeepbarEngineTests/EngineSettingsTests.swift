@@ -68,7 +68,7 @@ struct EngineSettingsTests {
             EngineSettings.Key.enabledCourses: .strings(["7", "x", "42"]),
             EngineSettings.Key.language: .string("fr"),
             EngineSettings.Key.autoSync: .string("yes"),  // wrong type
-            EngineSettings.Key.notificationsEnabled: .int(0),  // not a Bool: on, as NotificationPolicy
+            EngineSettings.Key.notificationsEnabled: .int(0),  // not a Bool: reads as the default (on)
         ])
         let s = EngineSettings(reading: store)
         #expect(s.rootPath == nil && s.rootID == nil && s.language == nil && !s.autoSync)
@@ -103,11 +103,11 @@ struct EngineSettingsTests {
     @Test func perFolderKeysUseTheRootUUIDSuffix() {
         let root = UUID()
         let store = InMemorySettingsStore()
-        #expect(EngineSettings.lastSuccessfulReconciliation(in: store, root: root) == 0)
-        EngineSettings.setLastSuccessfulReconciliation(1234.5, in: store, root: root)
+        #expect(EngineSettings.lastSuccessfulReconciliation(in: store, root: root) == nil)
+        EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 1_700_000_000.5), in: store, root: root)
         EngineSettings.setLastSuccessfulSummary(Data([1, 2]), in: store, root: root)
-        #expect(store.value("io.github.tvaccari.beepbar.last-successful-reconciliation.v1." + root.uuidString) == .double(1234.5))
-        #expect(EngineSettings.lastSuccessfulReconciliation(in: store, root: root) == 1234.5)
+        #expect(store.value("io.github.tvaccari.beepbar.last-successful-reconciliation.v1." + root.uuidString) == .double(1_700_000_000.5))  // timeIntervalSince1970, as 4.0.x
+        #expect(EngineSettings.lastSuccessfulReconciliation(in: store, root: root) == Date(timeIntervalSince1970: 1_700_000_000.5))
         #expect(EngineSettings.lastSuccessfulSummary(in: store, root: root) == Data([1, 2]))
         #expect(EngineSettings.lastSuccessfulSummary(in: store, root: UUID()) == nil)
     }

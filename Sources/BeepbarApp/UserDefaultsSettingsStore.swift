@@ -13,7 +13,7 @@ final class UserDefaultsSettingsStore: SettingsStore, @unchecked Sendable {  // 
         if let number = object as? NSNumber {
             // A stored Bool is an NSNumber too; the CF type tells it from the integers 0 and 1.
             if CFGetTypeID(number) == CFBooleanGetTypeID() { return .bool(number.boolValue) }
-            return CFNumberIsFloatType(number) ? .double(number.doubleValue) : .int(number.intValue)
+            return CFNumberIsFloatType(number as CFNumber) ? .double(number.doubleValue) : .int(number.intValue)
         }
         if let string = object as? String { return .string(string) }
         if let strings = object as? [String] { return .strings(strings) }

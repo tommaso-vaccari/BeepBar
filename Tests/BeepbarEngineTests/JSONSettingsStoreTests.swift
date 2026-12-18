@@ -124,14 +124,31 @@ struct JSONSettingsStoreTests {
         #expect(log.entries.filter { $0.0 == .error }.count == 1, "logged once")
     }
 
+    @Test func corruptFileThatCannotBeMovedAsideIsNeverOverwritten() {
+        let inner = CountingSettingsFile(Data("garbage".utf8))
+        let store = makeStore(FailingSettingsFile(wrapping: inner, failures: 0, failMoveAside: true))
+        store.set(.int(1), for: "k")
+        store.flush()
+        #expect(inner.replaceCount == 0)
+        #expect(store.value("k") == .int(1))
+    }
+
+    @Test func releasedStoreWritesPendingChanges() {
+        let file = CountingSettingsFile()
+        var store: JSONSettingsStore? = makeStore(file)
+        store?.set(.int(1), for: "k")
+        store = nil
+        #expect(file.replaceCount == 1)
+    }
+
     @Test func wholeNumberDoubleSurvivesTheFile() {
         let root = UUID()
         let file = CountingSettingsFile()
         let store = makeStore(file)
-        EngineSettings.setLastSuccessfulReconciliation(5.0, in: store, root: root)
+        EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 5), in: store, root: root)
         store.flush()
         let reopened = makeStore(CountingSettingsFile(file.contents))
-        #expect(EngineSettings.lastSuccessfulReconciliation(in: reopened, root: root) == 5.0)
+        #expect(EngineSettings.lastSuccessfulReconciliation(in: reopened, root: root)?.timeIntervalSince1970 == 5.0)
     }
 
     @Test func shutdownFlushesWithoutWaitingForTheTimer() async throws {

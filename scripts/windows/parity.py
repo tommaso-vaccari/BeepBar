@@ -120,8 +120,12 @@ def side_by_side(ref, app, heat) -> Image.Image:
 def compare_boxes(ref_boxes, app_boxes, window):
     """Per-element offsets in DIP. Reference boxes are board-space CSS px; they are made
     window-relative by subtracting the window origin. Offset = app - reference."""
-    wx, wy = window[0], window[1]
-    ref = {e["name"]: e for e in ref_boxes.get("elements", [])}
+    wx, wy, ww, wh = window
+    # Only reference elements inside the captured region can exist in the app capture: the board's
+    # desktop taskbar, or a flyout drawn next to the window, are not part of it (0.5 px rounding slack).
+    ref = {e["name"]: e for e in ref_boxes.get("elements", [])
+           if e["x"] >= wx - 0.5 and e["y"] >= wy - 0.5
+           and e["x"] + e["w"] <= wx + ww + 0.5 and e["y"] + e["h"] <= wy + wh + 0.5}
     app = {e["name"]: e for e in app_boxes.get("elements", [])}
     elements = []
     for name in sorted(ref.keys() & app.keys()):

@@ -77,7 +77,9 @@ class ParityTests(unittest.TestCase):
             "board": "B1", "width": 200, "height": 120,
             "elements": [{"name": "window", "x": 20, "y": 10, "w": W, "h": H},
                          {"name": "nav.home", "x": 30, "y": 20, "w": 40, "h": 10},
-                         {"name": "gone", "x": 50, "y": 30, "w": 5, "h": 5}]}))
+                         {"name": "gone", "x": 50, "y": 30, "w": 5, "h": 5},
+                         # Outside the captured window (board desktop): never expected in the app.
+                         {"name": "desktop.taskbar", "x": 0, "y": 110, "w": 200, "h": 10}]}))
         # Window-relative reference nav.home is (10, 10); the app has it 3 DIP right, 1 wider.
         (self.run / "app" / "B1.boxes.json").write_text(json.dumps({
             "scale": 2.0,

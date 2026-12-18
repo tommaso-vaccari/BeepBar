@@ -1,0 +1,147 @@
+import BeepbarCore
+import Foundation
+
+/// One change to one setting; `EngineCommand.updateSettings` carries a batch of them.
+public enum SettingsChange: Sendable, Equatable {
+    case onboardingCompleted(Bool)
+    case rootPath(String?)
+    case rootID(UUID?)
+    case enabledCourses(Set<Int64>)
+    case autoSync(Bool)
+    /// Anything outside `EngineSettings.automaticIntervals` becomes the default, as 4.0.x does.
+    case autoSyncInterval(Int)
+    case dataSaver(Bool)
+    case credentialExpired(Bool)
+    case moodleSite(String?)
+    case language(AppLanguage)
+    case notificationsEnabled(Bool)
+}
+
+/// The settings 4.0.x keeps in `UserDefaults`, typed. Key strings and stored formats are byte-for-byte
+/// those of 4.0.x (no migration); this file is the only place that spells them. Recordings keys and
+/// per-UI visual keys (palette, appearance, home layout, tour, window frame, player progress) are
+/// not engine settings.
+public struct EngineSettings: Sendable, Equatable {
+    public enum Key {
+        public static let prefix = "io.github.tvaccari.beepbar."
+        public static let onboardingCompleted = prefix + "onboarding-completed.v1"
+        public static let rootPath = prefix + "root-path.v1"
+        public static let rootID = prefix + "root-id.v1"
+        public static let enabledCourses = prefix + "enabled-courses.v1"
+        public static let autoSync = prefix + "auto-sync.v1"
+        public static let autoSyncInterval = prefix + "auto-sync-interval.v1"
+        public static let dataSaver = prefix + "data-saver.v1"
+        public static let credentialExpired = prefix + "credential-expired.v1"
+        public static let moodleSite = prefix + "moodle-site.v1"
+        public static let language = prefix + "language.v1"
+        /// Same string as `NotificationPolicy.enabledKey` (a test pins them together).
+        public static let notificationsEnabled = prefix + "notifications-enabled.v1"
+        /// Per-folder: the key is the prefix followed by the root folder's UUID string.
+        public static let lastSuccessfulReconciliationPrefix = prefix + "last-successful-reconciliation.v1."
+        public static let lastSuccessfulSummaryPrefix = prefix + "last-successful-summary.v1."
+    }
+
+    /// Same table as 4.0.x `validatedAutomaticInterval`: 30 min, 1 h, 2 h, 4 h, 8 h.
+    public static let automaticIntervals: Set<Int> = [1_800, 3_600, 7_200, 14_400, 28_800]
+    public static let defaultAutomaticInterval = 28_800
+
+    public static func validatedAutomaticInterval(_ value: Int?) -> Int {
+        guard let value, automaticIntervals.contains(value) else { return defaultAutomaticInterval }
+        return value
+    }
+
+    public private(set) var onboardingCompleted = false
+    /// Never empty.
+    public private(set) var rootPath: String?
+    public private(set) var rootID: UUID?
+    public private(set) var enabledCourses: Set<Int64> = []
+    public private(set) var autoSync = false
+    public private(set) var autoSyncInterval = defaultAutomaticInterval
+    public private(set) var dataSaver = false
+    public private(set) var credentialExpired = false
+    /// A `MoodleSite` id; the engine does not interpret it.
+    public private(set) var moodleSite: String?
+    /// `nil` until chosen; the host decides the fallback (4.0.x depends on onboarding).
+    public private(set) var language: AppLanguage?
+    /// Absent means on (`NotificationPolicy`).
+    public private(set) var notificationsEnabled = true
+
+    public init() {}
+
+    /// Reads every key from memory-backed `store`, validating as 4.0.x does: a value of the wrong
+    /// type or outside its allowed set reads as the default.
+    public init(reading store: any SettingsStore) {
+        if case .bool(let v)? = store.value(Key.onboardingCompleted) { onboardingCompleted = v }
+        if case .string(let v)? = store.value(Key.rootPath), !v.isEmpty { rootPath = v }
+        if case .string(let v)? = store.value(Key.rootID) { rootID = UUID(uuidString: v) }
+        if case .strings(let v)? = store.value(Key.enabledCourses) { enabledCourses = Set(v.compactMap(Int64.init)) }
+        if case .bool(let v)? = store.value(Key.autoSync) { autoSync = v }
+        if case .int(let v)? = store.value(Key.autoSyncInterval) { autoSyncInterval = Self.validatedAutomaticInterval(v) }
+        if case .bool(let v)? = store.value(Key.dataSaver) { dataSaver = v }
+        if case .bool(let v)? = store.value(Key.credentialExpired) { credentialExpired = v }
+        if case .string(let v)? = store.value(Key.moodleSite) { moodleSite = v }
+        if case .string(let v)? = store.value(Key.language) { language = AppLanguage(rawValue: v) }
+        if case .bool(let v)? = store.value(Key.notificationsEnabled) { notificationsEnabled = v }
+    }
+
+    public mutating func apply(_ change: SettingsChange) {
+        switch change {
+        case .onboardingCompleted(let v): onboardingCompleted = v
+        case .rootPath(let v): rootPath = v?.isEmpty == true ? nil : v
+        case .rootID(let v): rootID = v
+        case .enabledCourses(let v): enabledCourses = v
+        case .autoSync(let v): autoSync = v
+        case .autoSyncInterval(let v): autoSyncInterval = Self.validatedAutomaticInterval(v)
+        case .dataSaver(let v): dataSaver = v
+        case .credentialExpired(let v): credentialExpired = v
+        case .moodleSite(let v): moodleSite = v
+        case .language(let v): language = v
+        case .notificationsEnabled(let v): notificationsEnabled = v
+        }
+    }
+
+    /// Writes to `store` exactly the keys whose value differs from `old`, in 4.0.x's formats.
+    public func write(to store: any SettingsStore, since old: EngineSettings) {
+        if onboardingCompleted != old.onboardingCompleted { store.set(.bool(onboardingCompleted), for: Key.onboardingCompleted) }
+        if rootPath != old.rootPath { store.set(rootPath.map(SettingValue.string), for: Key.rootPath) }
+        if rootID != old.rootID { store.set(rootID.map { .string($0.uuidString) }, for: Key.rootID) }
+        if enabledCourses != old.enabledCourses {
+            store.set(.strings(enabledCourses.map(String.init).sorted()), for: Key.enabledCourses)
+        }
+        if autoSync != old.autoSync { store.set(.bool(autoSync), for: Key.autoSync) }
+        if autoSyncInterval != old.autoSyncInterval { store.set(.int(autoSyncInterval), for: Key.autoSyncInterval) }
+        if dataSaver != old.dataSaver { store.set(.bool(dataSaver), for: Key.dataSaver) }
+        if credentialExpired != old.credentialExpired {
+            // 4.0.x sets true and removes the key to clear it.
+            store.set(credentialExpired ? .bool(true) : nil, for: Key.credentialExpired)
+        }
+        if moodleSite != old.moodleSite { store.set(moodleSite.map(SettingValue.string), for: Key.moodleSite) }
+        if language != old.language { store.set(language.map { .string($0.rawValue) }, for: Key.language) }
+        if notificationsEnabled != old.notificationsEnabled { store.set(.bool(notificationsEnabled), for: Key.notificationsEnabled) }
+    }
+
+    // MARK: Per-folder keys (not part of the snapshot)
+
+    /// Seconds since the reference date as 4.0.x stores it; 0 when never.
+    public static func lastSuccessfulReconciliation(in store: any SettingsStore, root: UUID) -> Double {
+        switch store.value(Key.lastSuccessfulReconciliationPrefix + root.uuidString) {
+        case .double(let v)?: v
+        case .int(let v)?: Double(v)  // a JSON file writes 5.0 as 5
+        default: 0
+        }
+    }
+
+    public static func setLastSuccessfulReconciliation(_ seconds: Double, in store: any SettingsStore, root: UUID) {
+        store.set(.double(seconds), for: Key.lastSuccessfulReconciliationPrefix + root.uuidString)
+    }
+
+    /// The encoded summary blob (opaque to the engine); `nil` when absent.
+    public static func lastSuccessfulSummary(in store: any SettingsStore, root: UUID) -> Data? {
+        if case .data(let v)? = store.value(Key.lastSuccessfulSummaryPrefix + root.uuidString) { return v }
+        return nil
+    }
+
+    public static func setLastSuccessfulSummary(_ data: Data?, in store: any SettingsStore, root: UUID) {
+        store.set(data.map(SettingValue.data), for: Key.lastSuccessfulSummaryPrefix + root.uuidString)
+    }
+}

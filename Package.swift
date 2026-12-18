@@ -17,7 +17,7 @@ let package = Package(
         .target(name: "BeepbarCore", dependencies: ["CSQLite", "CWinHTTP", "CWinFilesystem", .product(name: "Crypto", package: "swift-crypto")]),
         .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
-        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "CWinFilesystem"]),
         // Still excluded; each needs a Windows FileStore API (#509) unless noted:
         //  - FileStore test hooks (`counters`, `hashCount`, `beforeMove`/`syncDirectory`/`hardLink` init, `meansNoHardLinks`):
         //    CourseFolderRenamerTests, DirectoryTraversalProfileTests, ExistingRegularFilesSafetyTests,
@@ -88,7 +88,7 @@ let package = Package(
         .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
         .executableTarget(
             name: "BeepbarApp",
-            dependencies: ["BeepbarCore", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["BeepbarCore", "BeepbarEngine", .product(name: "Sparkle", package: "Sparkle")],
             resources: [.copy("Resources/privacy-notice.md")],
             linkerSettings: [.linkedFramework("WebKit")]
         ),
@@ -98,7 +98,7 @@ let package = Package(
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
         .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarBenchmarkKitTests", dependencies: ["BeepbarBenchmarkKit", "BeepbarCore"]),
-        .testTarget(name: "BeepbarAppTests", dependencies: ["BeepbarApp"]),
+        .testTarget(name: "BeepbarAppTests", dependencies: ["BeepbarApp", "BeepbarEngine"]),
     ]
 )
 #endif

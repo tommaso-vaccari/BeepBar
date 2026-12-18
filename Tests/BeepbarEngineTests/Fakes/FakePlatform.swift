@@ -84,9 +84,75 @@ struct FakePlatform {
 
     init(now: Date = Date(timeIntervalSinceReferenceDate: 0)) { clock = FakeClock(now: now) }
 
-    var platform: EnginePlatform {
+    var platform: EnginePlatform { platform(settings: settings) }
+
+    /// The same fakes with another settings store (e.g. a `JSONSettingsStore` over a fake file).
+    func platform(settings: any SettingsStore) -> EnginePlatform {
         EnginePlatform(
             clock: clock, settings: settings, credentials: credentials, network: network,
             power: FakePowerStatus(), notifications: notifications, log: log)
     }
+}
+
+/// A `SettingsFile` in memory that counts what the store does to it. `written` yields once per
+/// successful `replace`, so a test awaits a coalesced write instead of sleeping.
+final class CountingSettingsFile: SettingsFile, @unchecked Sendable {
+    private let lock = NSLock()
+    private var data: Data?
+    private var reads = 0
+    private var replaces = 0
+    private var asides = 0
+    let written: AsyncStream<Void>
+    private let writtenContinuation: AsyncStream<Void>.Continuation
+
+    init(_ data: Data? = nil) {
+        self.data = data
+        (written, writtenContinuation) = AsyncStream.makeStream(of: Void.self)
+    }
+
+    var contents: Data? { lock.withLock { data } }
+    var readCount: Int { lock.withLock { reads } }
+    var replaceCount: Int { lock.withLock { replaces } }
+    var moveAsideCount: Int { lock.withLock { asides } }
+
+    func read() throws -> Data? { lock.withLock { reads += 1; return data } }
+
+    func replace(with data: Data) throws {
+        lock.withLock { self.data = data; replaces += 1 }
+        writtenContinuation.yield()
+    }
+
+    func moveAsideCorrupt() throws { lock.withLock { asides += 1; data = nil } }
+}
+
+/// Fails the first `failures` calls to `replace` without touching the wrapped file, as a disk that
+/// refuses the write would; later calls go through.
+final class FailingSettingsFile: SettingsFile, @unchecked Sendable {
+    struct Injected: Error {}
+    private let inner: any SettingsFile
+    private let lock = NSLock()
+    private var remaining: Int
+    private var attempts = 0
+
+    init(wrapping inner: any SettingsFile, failures: Int) {
+        self.inner = inner
+        remaining = failures
+    }
+
+    var attemptCount: Int { lock.withLock { attempts } }
+
+    func read() throws -> Data? { try inner.read() }
+
+    func replace(with data: Data) throws {
+        let fail = lock.withLock { () -> Bool in
+            attempts += 1
+            guard remaining > 0 else { return false }
+            remaining -= 1
+            return true
+        }
+        if fail { throw Injected() }
+        try inner.replace(with: data)
+    }
+
+    func moveAsideCorrupt() throws { try inner.moveAsideCorrupt() }
 }

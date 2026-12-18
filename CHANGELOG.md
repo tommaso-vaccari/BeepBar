@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix the first-launch Tour: show the menu bar panel, keep guidance and finale reachable in compact windows, and demonstrate Appearance without obscuring its controls.
+
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
 
 ## 2026-12-16

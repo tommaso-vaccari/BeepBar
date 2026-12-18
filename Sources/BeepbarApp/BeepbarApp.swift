@@ -245,6 +245,7 @@ final class StatusItemController: NSObject {
             Self.setIcon(authentication.menuBarSnapshot, animated: true, animator: iconAnimator)
         }
         authentication.onMenuPanelChange = { [panel] snapshot in panel.update(snapshot) }
+        TourController.shared.menuPanel = panel
 #if !UI_PERFORMANCE_HARNESS
         panel.button = statusItem.button
         statusItem.button?.target = self

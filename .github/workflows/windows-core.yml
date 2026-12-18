@@ -64,10 +64,13 @@ jobs:
         shell: pwsh
         run: ./scripts/ci-local.ps1 -Arch x64
 
+  # arm64 is informational and runs the tests one at a time (~10 min of the slower arm64 runner):
+  # not on every PR. It runs on push to windows / feature/new-ui (after the merge), on the
+  # dev -> main release PR, and by hand (workflow_dispatch). x64 is the PR gate.
   windows-core-arm64:
     name: Windows Core arm64
     needs: [changes]
-    if: (github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
+    if: (github.event_name != 'pull_request' || github.head_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
     timeout-minutes: 20
     # Same job as "Run the Core tests (arm64)" in windows-release.yml, minus packaging, signing
     # and publishing.

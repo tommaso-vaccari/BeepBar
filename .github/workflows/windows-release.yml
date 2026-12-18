@@ -37,8 +37,6 @@ on:
       - 'scripts/windows_release.py'
       - 'scripts/test_windows_release.py'
       - 'windows/release/**'
-      - 'Package.swift'
-      - 'Package.resolved'
 
 permissions:
   contents: read

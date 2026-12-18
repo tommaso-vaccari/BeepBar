@@ -6,10 +6,10 @@ Three workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (W
 
 | Event | macOS (`ci.yml`) | Windows (`windows-core.yml`) |
 |---|---|---|
-| PR into `dev` | `Build tests`, then `Test shard (parallel)` and `Test shard (serial)`; the stable check is **`Test (dev)`**. Skipped, and passing, if no macOS-relevant path changed | **`Windows Core x64`** and `Windows Core arm64`, skipped (passing) if no Windows-relevant path changed |
+| PR into `dev` | `Build tests`, then `Test shard (parallel)` and `Test shard (serial)`; the stable check is **`Test (dev)`**. Skipped, and passing, if no macOS-relevant path changed | **`Windows Core x64`**, skipped (passing) if no Windows-relevant path changed. arm64 does not run on ordinary PRs |
 | push to `dev` (a PR merged) | `Build tests` only: compiles all targets and tests, no tests run (the PR already ran them on the same tree), and refreshes the build cache | none |
 | PR into `windows` | none | `Windows Core x64` (**required** by the `windows` ruleset), arm64 informational |
-| push to `windows` / `feature/new-ui` | none | same jobs. Other branches run on their PR, not on push |
+| push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
 | PR `dev` → `main` | **`Test`**: the full release gate (`scripts/verify.sh --release`: every test pass, Release build, packaging checks). Never filtered | x64 + arm64 |
 | push to `main` | `Release DMG` when a production path changed | none |
 | tag `windows-v*` / manual | none | `windows-release.yml` |
@@ -67,3 +67,5 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 ## Not implemented: self-hosted runners (proposal)
 
 Tom's Mac with the label `macOS-self` and a Windows machine would take jobs when online, with GitHub-hosted fallback: `runs-on: ${{ vars.CI_MAC_RUNNER || 'xcode-27' }}` (repository variable switches runners without a PR). Risks to settle first: a self-hosted runner executes PR code from branches (restrict to the repo's own branches, never fork PRs, run as an unprivileged user), and the test suite touches Keychain, Dock and app state on a personal machine (use a dedicated user or VM). No change until decided.
+
+`windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`), so it no longer duplicates the Windows Core builds; otherwise it runs on a `windows-v*` tag or manually.

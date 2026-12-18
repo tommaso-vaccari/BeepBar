@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Switch between the four Home course layouts directly from the course pane, with a smooth transition.
+
 ## 2026-12-16
 
 ### Release highlights

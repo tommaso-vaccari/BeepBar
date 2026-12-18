@@ -354,6 +354,8 @@ private struct HomeContent: View {
         let courses: Set<Int64>
     }
     private struct Inputs: Equatable {
+        let materialsIdentity: UUID
+        let scope: HomeMarkCoordinator.Scope?
         let groups: ShellLiveState.GroupInputs
         let revision: Int
         /// Which files wait on a choice: the lists hide them, and a count alone would miss a swap.
@@ -364,11 +366,17 @@ private struct HomeContent: View {
         let pending: Int
         let language: String
         let query: String
-        let layout: HomeLayout
+        // Only Week changes the right-hand lesson list. The other layouts share the same model.
+        let showsWeek: Bool
         /// The saved counts shown while a list is not loaded; a change redraws the cards.
         let summaries: [RecmanCourseKey: CourseWatchSummary]
     }
-    @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
+    private struct Presentation {
+        let model: HomeModel
+        // Keep only the lesson inputs needed by the alternative layouts, not the file listings.
+        let lessonsByCourse: [Int64: [HomeLesson]]
+    }
+    @State private var presentation = DerivedValueCache<Inputs, Presentation>()
     private var layout: HomeLayout {
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--home-layout=") }) { return HomeLayout.current }
@@ -384,30 +392,33 @@ private struct HomeContent: View {
     }
 
     /// The courses as the new layouts read them: the cards of `model` with their lessons.
-    private func layoutCourses(_ model: HomeModel, _ inputs: [HomeCourseInput]) -> [HomeLayoutCourse] {
-        let byID = Dictionary(inputs.map { ($0.link.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return model.cards.map { HomeLayoutCourse(card: $0, lessons: byID[$0.id]?.lessons ?? [], calendar: layoutContext.calendar) }
+    private func layoutCourses(_ model: HomeModel, _ lessonsByCourse: [Int64: [HomeLesson]], calendar: Calendar) -> [HomeLayoutCourse] {
+        model.cards.map { HomeLayoutCourse(card: $0, lessons: lessonsByCourse[$0.id] ?? [], calendar: calendar) }
     }
 
-    private func makeModel() -> HomeModel {
+    private func makeModel() -> Presentation {
         let signpost = PerformanceTrace.shared.begin("home.makeModel", category: .ui)
         defer { PerformanceTrace.shared.end("home.makeModel", category: .ui, state: signpost) }
         let inputs = source.courses()
+        let lessonsByCourse = Dictionary(inputs.map { ($0.link.id, $0.lessons) }, uniquingKeysWith: { first, _ in first })
         let base = HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query)
         // Settimana shows some lessons in its grid: «Da recuperare» leaves them out.
-        guard layout == .settimana else { return base }
-        let featured = HomeWeekPlan.make(courses: layoutCourses(base, inputs), context: layoutContext).featured
-        return featured.isEmpty ? base : HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query, excluding: featured)
+        guard layout == .settimana else { return Presentation(model: base, lessonsByCourse: lessonsByCourse) }
+        let context = layoutContext
+        let featured = HomeWeekPlan.make(courses: layoutCourses(base, lessonsByCourse, calendar: context.calendar), context: context).featured
+        let model = featured.isEmpty ? base : HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query, excluding: featured)
+        return Presentation(model: model, lessonsByCourse: lessonsByCourse)
     }
 
-    private var model: HomeModel {
+    private var pagePresentation: Presentation {
 #if DEBUG
         if HomeSample.active != nil { return makeModel() }
 #endif
         let state = observed
-        return presentation.value(for: .init(groups: state.groups, revision: state.revision, pendingIDs: state.pendingIDs,
+        return presentation.value(for: .init(materialsIdentity: state.materialsIdentity, scope: state.scope,
+            groups: state.groups, revision: state.revision, pendingIDs: state.pendingIDs,
             progress: watchProgress.stateRevision, live: watchProgress.live, canEdit: state.canEditProgress,
-            pending: state.pending, language: BeepbarStyle.locale.identifier, query: query, layout: layout,
+            pending: state.pending, language: BeepbarStyle.locale.identifier, query: query, showsWeek: layout == .settimana,
             summaries: state.summaries)) { _ in makeModel() }
     }
 
@@ -425,13 +436,15 @@ private struct HomeContent: View {
     }
 
     var body: some View {
-        let model = model
+        let presentation = pagePresentation
+        let model = presentation.model
         GeometryReader { proxy in
             let gap = ComponentMetrics.homeGap
             let columns = layout.columns
             let left = (proxy.size.width - gap) * columns.left / (columns.left + columns.right)
             HStack(alignment: .top, spacing: gap) {
-                (layout == .colonna ? AnyView(coursesPane(model)) : AnyView(layoutPane(model))).frame(width: left)
+                coursesPane(presentation).frame(width: left)
+                    .motionAnimation(BeepbarStyle.Motion.ease(0.28), value: layout == .colonna)
                     .modifier(EntranceModifier(delay: 0))
                 // `.hright`: two rows, 1.2fr over 1fr.
                 let rows = ComponentMetrics.homeRows
@@ -536,13 +549,48 @@ private struct HomeContent: View {
 
     // MARK: I tuoi corsi
 
-    private func coursesPane(_ model: HomeModel) -> some View {
-        pane {
-            ComponentPaneHeader(title: tr("I tuoi corsi", "Your courses"), note: model.summary) {
-                IconButton(systemImage: "arrow.clockwise", label: tr("Aggiorna corsi", "Refresh courses")) { authentication.loadCourses() }
-                    .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
+    private func coursesPane(_ presentation: Presentation) -> some View {
+        let model = presentation.model
+        let context = layoutContext
+        let courses = layout == .colonna ? [] : layoutCourses(model, presentation.lessonsByCourse, calendar: context.calendar)
+        let note = layout == .settimana
+            ? HomeLayoutMath.weekRange(monday: HomeLayoutMath.monday(of: context.now, context.calendar), calendar: context.calendar)
+            : layout == .semestre ? HomeSemesterPlan.make(courses: courses, context: context).subtitle : layout.paneNote(model)
+        return pane {
+            ComponentPaneHeader(title: layout.paneTitle, note: note) {
+                HStack(spacing: 0) {
+                    IconButton(systemImage: "arrow.clockwise", label: tr("Aggiorna corsi", "Refresh courses")) { authentication.loadCourses() }
+                        .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
+                    layoutPicker
+                }
             }
-            GeometryReader { proxy in
+            // Keep the header and pane alive. Only the chosen course content gets a new identity.
+            ZStack(alignment: .top) {
+                Group {
+                    if layout == .colonna {
+                        courseCards(model)
+                    } else {
+                        HomeLayoutBody(layout: layout, courses: courses, context: context,
+                                       actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, open: { open($0.route) }))
+                    }
+                }
+                .id(layout)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .motionAnimation(BeepbarStyle.Motion.ease(0.28), value: layout)
+        }
+    }
+
+    private var layoutPicker: some View {
+        HomeLayoutPicker(selection: Binding(get: { layout }, set: { choice in
+            guard layout != choice else { return }
+            storedLayout = choice.rawValue
+        }))
+    }
+
+    private func courseCards(_ model: HomeModel) -> some View {
+        GeometryReader { proxy in
             let reserved = CGFloat(attention.count) * (ComponentMetrics.calm.height + ComponentMetrics.homeCardGap)
             let cardHeight = HomeCardLayout.height(available: proxy.size.height, reserved: reserved, count: model.cards.count)
             ScrollView {
@@ -565,7 +613,6 @@ private struct HomeContent: View {
                             .modifier(EntranceModifier(delay: delay, duration: 0.34))
                     }
                 }.padding(.horizontal, 12).padding(.bottom, 12)  // `.scroll` 8 + `.hcards` 4
-            }
             }
         }
     }
@@ -592,21 +639,6 @@ private struct HomeContent: View {
             rows.append((tr("Spostamento interrotto", "Move interrupted"), tr("lo spostamento è in sospeso", "the move is pending"), tr("Gestisci", "Manage"), { showAbandonConfirmation = true }))
         }
         return rows
-    }
-
-    /// The new dispositions of the course pane: the same header, the layout inside.
-    private func layoutPane(_ model: HomeModel) -> some View {
-        pane {
-            // The mockup titles each disposition itself: «Questa settimana», «Arretrato», «Semestre».
-            // No refresh button: the mockup's `.ph` of these panes holds only the title and note.
-            ComponentPaneHeader(title: layout.paneTitle, note: layout == .settimana
-                                    ? HomeLayoutMath.weekRange(monday: HomeLayoutMath.monday(of: layoutContext.now, layoutContext.calendar), calendar: layoutContext.calendar)
-                                    : layout == .semestre ? HomeSemesterPlan.make(courses: layoutCourses(model, source.courses()), context: layoutContext).subtitle
-                                    : layout.paneNote(model)) { EmptyView() }
-            HomeLayoutBody(layout: layout, courses: layoutCourses(model, source.courses()), context: layoutContext,
-                           actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, open: { open($0.route) }))
-                .id(layout)
-        }
     }
 
     // MARK: Da guardare

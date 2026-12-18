@@ -130,6 +130,8 @@ nonisolated enum ComponentMetrics {
     static let search = ComponentDimensions(width: 200, horizontal: 12, gap: 6)
     static let capsule = ComponentDimensions(height: 36, radius: 18)
     static let viewToggle = ComponentDimensions(width: 28, height: 20, radius: 7)
+    /// Four icon choices beside the 28 pt course refresh button.
+    static let homeLayoutToggle = ComponentDimensions(width: 24, height: 24, radius: 7)
     static let banner = ComponentDimensions(height: 44, radius: 14, gap: 10)
     static let statusIcon = ComponentDimensions(width: 16, height: 16)
     static let resume = ComponentDimensions(radius: 12, padding: 12, gap: 12)

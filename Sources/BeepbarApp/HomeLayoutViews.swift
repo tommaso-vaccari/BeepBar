@@ -13,6 +13,33 @@ struct HomeLayoutActions {
     let open: (HomeTarget) -> Void
 }
 
+/// Home's four-way version of the menu panel's layout switch.
+struct HomeLayoutPicker: View {
+    @Binding var selection: HomeLayout
+
+    var body: some View {
+        ComponentViewToggle(items: HomeLayout.allCases.map { layout in
+            .init(id: layout, title: layout.title, glyph: glyph(layout))
+        }, selection: $selection, dimensions: ComponentMetrics.homeLayoutToggle, showsHelp: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(tr("Disposizione dei corsi", "Course layout"))
+    }
+
+    private func glyph(_ layout: HomeLayout) -> PanelSVGGlyph {
+        let size: CGFloat = 16
+        switch layout {
+        case .colonna:
+            return PanelSVGGlyph("M5 4.5h14a1 1 0 0 1 1 1v5H4v-5a1 1 0 0 1 1-1zM4 14h16v4.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z", size: size)
+        case .settimana:
+            return PanelSVGGlyph("M5 6h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 5 6zM8 3.5V8M16 3.5V8M4 10.5h16M9.5 10.5V20M14.5 10.5V20", size: size)
+        case .mosaico:
+            return PanelSVGGlyph("M5 4h7a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM16 4h3a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-3zM16 14h3a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-3z", size: size)
+        case .semestre:
+            return PanelSVGGlyph("M4 20h16M6 17v-6h3v6zM11 17V4h3v13zM16 17V8h3v9z", size: size)
+        }
+    }
+}
+
 /// The body of the course pane for `layout` (the header is the pane's).
 struct HomeLayoutBody: View {
     let layout: HomeLayout

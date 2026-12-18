@@ -47,8 +47,12 @@ scripts/fidelity/render-reference.sh --boards <Win…> --scale 2 --out FidelityR
 - **Fixture launch**: `BeepBar.exe --parity <Board>` loads a fake engine with the board's golden contract fixture
   (`docs/windows/contract/<model>/<state>.json`, #461/#462) plus a fixed clock and language. Unknown board → exit
   code ≠ 0. Zero cost when the flag is absent (check once in `Main`, no harness types loaded otherwise).
-- **Board map**: `scripts/windows/parity-boards.json`, the same shape as `boards-app.json` (board → page, state
-  fixture, theme, DPI, crop). One file is the list of reachable boards and the reason for each unreachable one.
+- **Board map**: `scripts/windows/parity-boards.json`, generated (`python3 scripts/windows/gen-parity-boards.py`,
+  `--check` for CI) from `canvas.json`, each board's `data-props` defaults and the boxes files. Per board: `kind`
+  (`window`, `tray`, `sheet`), `page`, `dark`, `props` (the state a fixture must reproduce), `board` size and
+  `window` = the rect of the captured surface inside the board (window frame, flyout panel, or the whole sheet,
+  with optional `flyout` and sheet `regions`). Fields are documented in the file's `_doc`. The 94 boards are all
+  reachable by construction; the app-side reason for an unreachable one goes in the harness, not here.
 - **Capture inside the app, not by screen grab**: with `--parity <Board> --snapshot <out.png>` the app renders
   the root element with `RenderTargetBitmap` after first layout + image decode, writes the PNG and exits. No
   screen-capture permission, no window focus, works on a locked CI session, ~1 s per board. Limitation:
@@ -60,10 +64,14 @@ scripts/fidelity/render-reference.sh --boards <Win…> --scale 2 --out FidelityR
   base) has no Mica and probably no Segoe UI Variable, so CI parity is a smoke run that the harness works, not a
   visual reference. Check whether `windows-2025` ships Segoe UI Variable before relying on it.
 - **Geometry check, not only pixels**: an HTML mockup and native XAML never match pixel for pixel (font
-  hinting, antialiasing, compositing), so the pixel score alone is noisy. Add a structural signal: the reference
-  renderer already measures elements (`fidelity.rect(selector)`); export the boxes of named elements per board
-  (`<Board>.boxes.json`), read the same elements' bounds from the running app through UI Automation, and report
-  the offset per element (target ≤ 2 DIP) and any element missing. This is what tells an agent *what* to move.
+  hinting, antialiasing, compositing), so the pixel score alone is noisy. Add a structural signal. The reference
+  renderer measures named elements (`render-reference.sh --boxes`, selectors in `scripts/windows/parity-elements.json`)
+  and writes `docs/windows/parity/reference/<Board>.boxes.json` (CSS pixels in board space, 0.5 rounding). The
+  app reads the same elements' bounds through UI Automation and reports the offset per element (target ≤ 2 DIP)
+  and any element missing. **Naming contract**: an element's `name` (dotted, e.g. `nav.item[2]`, `home.toWatch.row[0]`,
+  `tray.panel`) is the `AutomationProperties.AutomationId` the WinUI element must expose; a list uses `name[i]` in
+  document order. Boxes are clipped to scroll panes, and elements that are hidden, or under a modal scrim for page
+  elements, are omitted. This tells an agent *what* to move.
 - **Agent eyes and hands on the running app**: for interaction checks (click, invoke, read the UIA tree, the
   Narrator names required by every screen issue) use UI Automation from the harness, or Microsoft's `winapp`
   CLI (`winapp ui inspect | screenshot | click | invoke`) if it fits; check it is available and maintained first.

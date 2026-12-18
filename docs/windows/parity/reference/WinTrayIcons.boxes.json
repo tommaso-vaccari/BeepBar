@@ -1,0 +1,4 @@
+{"board":"WinTrayIcons","width":1280,"height":660,"elements":[
+{"name":"sheet.icons.section[0]","selector":".ti .ti-s","x":0,"y":0,"w":1280,"h":366.5},
+{"name":"sheet.icons.section[1]","selector":".ti .ti-s","x":0,"y":366.5,"w":1280,"h":293.5}
+]}

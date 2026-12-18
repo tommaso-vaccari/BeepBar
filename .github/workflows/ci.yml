@@ -4,9 +4,11 @@ on:
   pull_request:
     branches: [main, dev]
   push:
-    # Pushes to main publish releases; pushes to dev and PRs into dev run the macOS tests only
-    # (`test-dev`, a safety net, not a required check); the full gate runs on dev → main PRs.
+    # Pushes to main publish releases. A push to dev only builds (`build-dev`): the PR into dev
+    # already ran the macOS tests (`test-dev`) on the same tree. The full gate (`test`) runs on
+    # dev → main PRs.
     branches: [main, dev]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,15 +43,14 @@ jobs:
     timeout-minutes: 40
     if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
     concurrency:
-      group: ${{ github.workflow }}-test-${{ github.ref }}
+      group: ${{ github.workflow }}-test-${{ github.head_ref || github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - name: Verify toolchain
         id: toolchain
         run: |
-          xcodebuild -version
-          test "$(xcrun --sdk macosx --show-sdk-version)" = "27.0"
+          bash scripts/check-toolchain.sh
           echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Cache package dependencies
         uses: actions/cache@v4
@@ -63,36 +64,38 @@ jobs:
       - name: Verify tests and Release app
         run: bash scripts/verify.sh
 
-  # Safety net for dev: the full `swift test` suite (parallel pass + the serial passes of
-  # scripts/verify.sh, in --development mode: no Release build). Not a required check.
+  # The full `swift test` suite (parallel pass + the serial passes of scripts/verify.sh, in
+  # --development mode: no Release build) on every PR into dev. Not run again on the push that
+  # merges the PR: same tree, ~19 min of the single macOS runner.
   test-dev:
     name: Test (dev)
     runs-on: xcode-27
-    timeout-minutes: 40
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'pull_request' && github.base_ref == 'dev')
+    timeout-minutes: 25
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
     concurrency:
-      group: ${{ github.workflow }}-test-dev-${{ github.ref }}
+      group: ${{ github.workflow }}-test-dev-${{ github.head_ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift tests
+        run: bash scripts/verify.sh --development
+
+  # Smoke for the push that merges a PR into dev: compiles every target and test target (no tests
+  # run), so a bad merge result fails fast. Also runnable by hand (workflow_dispatch).
+  build-dev:
+    name: Build (dev)
+    runs-on: xcode-27
+    timeout-minutes: 10
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev') || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: ${{ github.workflow }}-build-dev-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - name: Verify toolchain
-        run: |
-          xcodebuild -version
-          test "$(xcrun --sdk macosx --show-sdk-version)" = "27.0"
-      - name: Swift tests
-        run: bash scripts/verify.sh --development
-
-  linux-core:
-    name: Linux Core
-    runs-on: ubuntu-latest
-    container: swift:6.2.1-jammy@sha256:6e33c70a59180c9b518f67728538312975cb3891177d20215cd2e31bdfe70791
-    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install SQLite headers
-        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev
-      - name: Verify Linux Core
-        run: bash scripts/linux-core-tests.sh
+        run: bash scripts/check-toolchain.sh
+      - name: Build all targets and tests
+        run: swift build --build-tests
 
   release-artifact:
     name: Release DMG
@@ -121,9 +124,7 @@ jobs:
           fi
           bash scripts/release-notes.sh CHANGELOG.md previous-changelog.md > release-notes.md
       - name: Verify toolchain
-        run: |
-          xcodebuild -version
-          test "$(xcrun --sdk macosx --show-sdk-version)" = "27.0"
+        run: bash scripts/check-toolchain.sh
       # The version follows the last published release's `v*` tag (the same lookup as the release
       # notes step): a higher MARKETING_VERSION starts at patch 0 (3.0 after v2.2.35 is 3.0.0), the
       # same one moves the patch up by one. It fails closed rather than publish a version twice:

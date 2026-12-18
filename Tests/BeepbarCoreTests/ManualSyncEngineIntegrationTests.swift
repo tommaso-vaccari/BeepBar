@@ -101,7 +101,12 @@ import Testing
     /// error. No crash is needed. That row used to stay unresolved at the next launch and block
     /// every sync behind "Intervento richiesto"; recovery now drops it and the next sync installs
     /// the file as usual.
-    @Test func installFailingAfterItWasJournaledDoesNotBlockLaterSyncs() async throws {
+    #if os(Windows)
+    @Test(.disabled("NTFS directories ignore POSIX 0o555, so the install cannot be made to fail this way"))
+    #else
+    @Test
+    #endif
+    func installFailingAfterItWasJournaledDoesNotBlockLaterSyncs() async throws {
         let fixture = try await Fixture(remoteData: Data("base".utf8))
         defer { fixture.remove() }
         let course = fixture.destination.deletingLastPathComponent()

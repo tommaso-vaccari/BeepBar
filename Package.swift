@@ -18,16 +18,17 @@ let package = Package(
         .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
-        // Files requiring the #255 filesystem, POSIX fixtures, or private-file primitives.
+        // Still excluded; each needs a Windows FileStore API (#509) unless noted:
+        //  - FileStore test hooks (`counters`, `hashCount`, `beforeMove`/`syncDirectory`/`hardLink` init, `meansNoHardLinks`):
+        //    CourseFolderRenamerTests, DirectoryTraversalProfileTests, ExistingRegularFilesSafetyTests,
+        //    FileHashCancellationTests, FileStoreTests, InstallHashReuseTests, SyncCoordinatorEndToEndTests,
+        //    TrashWithoutHardLinksTests, WorkCountersTests (also POSIX fsync/linkat/utimensat/geteuid fixtures);
+        //  - RemoteDownloaderTests: BSD-socket loopback fixture and POSIX file calls need a Winsock port (#510).
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore", .product(name: "Crypto", package: "swift-crypto")], exclude: [
-            "ConflictResolverTests.swift", "CourseFolderRenamerTests.swift", "CourseListSnapshotTests.swift",
-            "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift", "FileHashCancellationTests.swift",
-            "FileStoreTests.swift", "InstallHashReuseTests.swift", "InterruptedSyncRecoveryTests.swift", "LaunchWritesTests.swift",
-            "ManualSyncEngineIntegrationTests.swift", "MetadataHTTPTests.swift", "ModuleMoveRecoveryTests.swift",
-            "ModulePathMigratorTests.swift",
-            "RecoveryCoordinatorTests.swift", "RemoteDownloaderTests.swift", "StartupMigrationTests.swift",
-            "SyncCoordinatorEndToEndTests.swift", "SyncDatabaseTests.swift", "SyncTransactionCoordinatorTests.swift",
-            "TrashWithoutHardLinksTests.swift", "WorkCountersTests.swift",
+            "CourseFolderRenamerTests.swift", "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift",
+            "FileHashCancellationTests.swift", "FileStoreTests.swift", "InstallHashReuseTests.swift",
+            "RemoteDownloaderTests.swift", "SyncCoordinatorEndToEndTests.swift", "TrashWithoutHardLinksTests.swift",
+            "WorkCountersTests.swift",
         ]),
     ]
 )

@@ -56,7 +56,7 @@ struct InterruptedSyncRecoveryTests {
         #expect(try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("remote"))
         #expect(try await fixture.database().pendingOperations().isEmpty)
         #if os(Windows)
-        // Windows bug (#512): the replaced copy (`.displaced`) stays in staging once recovery commits.
+        // Windows bug (#514): the replaced copy (`.displaced`) stays in staging once recovery commits.
         let staged = try fixture.stagedFiles()
         withKnownIssue("displaced copy not swept after recovery", isIntermittent: false) {
             #expect(staged.isEmpty)
@@ -149,13 +149,13 @@ struct InterruptedSyncRecoveryTests {
 
         #if os(Windows)
         // Windows bug (#512): recovery leaves this edited swapped file unresolved and its `.displaced` copy in staging.
-        let contents = try fixture.contents()
+        // The edit itself must survive: that assertion stays outside the known issue.
+        #expect(try fixture.contents() == "annotated")
         let baseline = try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")
         let pending = try await fixture.database().pendingOperations()
         let staged = try fixture.stagedFiles()
         withKnownIssue("edit after a crash past the swap is left unresolved", isIntermittent: false) {
             #expect(report.unresolved.isEmpty && report.recovered.count == 1)
-            #expect(contents == "annotated")
             #expect(baseline.map { SyncPlanner.decide(baseline: $0, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) } == .preserveLocal)
             #expect(pending.isEmpty)
             #expect(staged.isEmpty)

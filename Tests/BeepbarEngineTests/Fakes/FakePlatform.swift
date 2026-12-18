@@ -20,12 +20,39 @@ final class FakeSettingsStore: SettingsStore, @unchecked Sendable {
 }
 
 final class FakeCredentialStore: CredentialStore, @unchecked Sendable {
+    struct Injected: Error {}
     private let lock = NSLock()
     private var token: String?
+    private var loadCount = 0
+    private var saveCount = 0
+    private var deleteCount = 0
+    private var failSave = false
+    private var failDelete = false
 
-    func load() throws -> String? { lock.withLock { token } }
-    func save(_ token: String) throws { lock.withLock { self.token = token } }
-    func delete() throws { lock.withLock { token = nil } }
+    init(token: String? = nil) { self.token = token }
+
+    var stored: String? { lock.withLock { token } }
+    var loads: Int { lock.withLock { loadCount } }
+    var saves: Int { lock.withLock { saveCount } }
+    var deletes: Int { lock.withLock { deleteCount } }
+    func failNextSaves(_ fail: Bool) { lock.withLock { failSave = fail } }
+    func failDeletes(_ fail: Bool) { lock.withLock { failDelete = fail } }
+
+    func load() throws -> String? { lock.withLock { loadCount += 1; return token } }
+    func save(_ token: String) throws {
+        try lock.withLock {
+            saveCount += 1
+            if failSave { throw Injected() }
+            self.token = token
+        }
+    }
+    func delete() throws {
+        try lock.withLock {
+            deleteCount += 1
+            if failDelete { throw Injected() }
+            token = nil
+        }
+    }
 }
 
 final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
@@ -68,21 +95,33 @@ final class FakeNotificationSink: NotificationSink, @unchecked Sendable {
 final class FakeEngineLog: EngineLog, @unchecked Sendable {
     private let lock = NSLock()
     private var items: [(LogLevel, String)] = []
+    /// Yields every message as it is logged, so a test can await one instead of sleeping.
+    let messages: AsyncStream<String>
+    private let continuation: AsyncStream<String>.Continuation
+
+    init() { (messages, continuation) = AsyncStream.makeStream(of: String.self) }
 
     var entries: [(LogLevel, String)] { lock.withLock { items } }
-    func log(_ level: LogLevel, _ message: String) { lock.withLock { items.append((level, message)) } }
+    func log(_ level: LogLevel, _ message: String) {
+        lock.withLock { items.append((level, message)) }
+        continuation.yield(message)
+    }
 }
 
 /// One fresh set of fakes per test: no shared state, so tests run in parallel.
 struct FakePlatform {
     let clock: FakeClock
     let settings = FakeSettingsStore()
-    let credentials = FakeCredentialStore()
+    let credentials: FakeCredentialStore
+    let validator = FakeAccountValidator()
     let network = FakeNetworkStatus()
     let notifications = FakeNotificationSink()
     let log = FakeEngineLog()
 
-    init(now: Date = Date(timeIntervalSinceReferenceDate: 0)) { clock = FakeClock(now: now) }
+    init(now: Date = Date(timeIntervalSinceReferenceDate: 0), token: String? = nil) {
+        clock = FakeClock(now: now)
+        credentials = FakeCredentialStore(token: token)
+    }
 
     var platform: EnginePlatform { platform(settings: settings) }
 
@@ -90,7 +129,7 @@ struct FakePlatform {
     func platform(settings: any SettingsStore) -> EnginePlatform {
         EnginePlatform(
             clock: clock, settings: settings, credentials: credentials, network: network,
-            power: FakePowerStatus(), notifications: notifications, log: log)
+            power: FakePowerStatus(), notifications: notifications, log: log, accountValidator: validator)
     }
 }
 

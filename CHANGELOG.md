@@ -5,6 +5,7 @@
 - Watchlist: completing a lesson removes its bookmark only after the progress was saved successfully.
 
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
+- WeBeep files no longer go missing when Moodle sends an unusable publication date for them: they are kept and placed in their week by their last-modified date.
 
 ## 2026-12-16
 

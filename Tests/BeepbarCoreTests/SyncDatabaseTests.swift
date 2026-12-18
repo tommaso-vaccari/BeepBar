@@ -298,7 +298,7 @@ struct SyncDatabaseTests {
         #expect(try await database.durabilitySettings().synchronous == 2)
 
         let older = root.appending(path: "older.sqlite")
-        FileManager.default.createFile(atPath: older.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: older.path, contents: nil)
         do {
             let raw = try RawSQLite(url: older)
             try raw.execute("PRAGMA journal_mode = WAL")
@@ -340,7 +340,7 @@ struct SyncDatabaseTests {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(path: "state.sqlite")
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: url.path, contents: nil)
         let raw = try RawSQLite(url: url)
         try raw.execute("CREATE TABLE pending_operations (id TEXT PRIMARY KEY, root_id TEXT NOT NULL, remote_id TEXT NOT NULL, destination_path TEXT NOT NULL, stage_path TEXT NOT NULL, expected_local_kind TEXT NOT NULL DEFAULT 'unknown')")
         try raw.execute("CREATE TABLE sync_scopes (root_id TEXT NOT NULL, course_id INTEGER NOT NULL, display_name TEXT NOT NULL, local_folder TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL, auto_sync INTEGER NOT NULL DEFAULT 0, managed_directory INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(root_id, course_id))")

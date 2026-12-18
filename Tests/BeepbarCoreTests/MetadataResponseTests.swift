@@ -269,7 +269,7 @@ private final class MetadataProtocol: FixtureHTTPProtocol, @unchecked Sendable {
         let fixture = Self.fixture!
         active = fixture
         // The fixture serializes everything the producer shares with `stopLoading`.
-        nonisolated(unsafe) let this = self
+        let this = self
         DispatchQueue.global().async {
             if let failure = fixture.failure { this.client?.urlProtocol(this, didFailWithError: URLError(failure)); return }
             var headers = ["Content-Type": fixture.type]

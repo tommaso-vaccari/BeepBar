@@ -530,15 +530,24 @@ final class WindowsNTFSRoot {
             // The shell cannot recycle beyond MAX_PATH; refusing keeps the file where it is.
             guard !original.hasPrefix(#"\\?\"#) else { throw FileStoreError.unsupported }
             try Task.checkCancellation()
+            var recycleFailed = false
             do { try trash(URL(fileURLWithPath: original, isDirectory: false)) }
             catch let error as FileStoreError { throw error }
-            catch { throw FileStoreError.ioFailure }
+            catch { recycleFailed = true }
             // The verified file is unlinked, so the Trash did not take it. `localChanged` (not `ioFailure`)
             // drops the pending exclusion instead of letting recovery commit it with no Trash location (#418).
             guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.localChanged }
+            // No final path means no Trash location can be proved either: same outcome (#506).
+            guard let final = try? Self.finalPath(of: handle) else { throw FileStoreError.localChanged }
             let folder: (String) -> Substring = { $0[..<($0.lastIndex(of: "\\") ?? $0.startIndex)] }
-            let final = try Self.finalPath(of: handle)
-            guard folder(final).compare(folder(original), options: .caseInsensitive) != .orderedSame else { return nil }
+            let inPlace = folder(final).compare(folder(original), options: .caseInsensitive) == .orderedSame
+            if recycleFailed {
+                // Still in place: recovery finds the file and rolls the exclusion back. Moved anyway (partial
+                // recycle or concurrent rename): no Trash location is proved, so drop the exclusion (#506).
+                guard inPlace else { throw FileStoreError.localChanged }
+                throw FileStoreError.ioFailure
+            }
+            guard !inPlace else { return nil }
             var plain = final
             if plain.hasPrefix(#"\\?\"#) { plain.removeFirst(4) }
             return URL(fileURLWithPath: plain, isDirectory: false)

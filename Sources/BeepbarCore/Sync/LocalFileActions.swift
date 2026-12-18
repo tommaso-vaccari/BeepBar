@@ -360,7 +360,7 @@ public actor LocalFileActions {
         do {
             location = try await trash(path, expected: snapshot)
         } catch let error as LocalFileActionError {
-            // Refused before anything moved: the file is where it was.
+            // Nothing was excluded: drop the pending row and keep the baseline.
             try? await database.deleteExclusion(rootID: rootID, remoteID: tracked.remoteID)
             throw error
         } catch {

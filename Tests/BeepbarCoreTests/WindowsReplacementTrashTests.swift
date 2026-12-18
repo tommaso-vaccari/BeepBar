@@ -475,7 +475,30 @@ struct WindowsReplacementTrashTests {
         let store = try FileStore(root: fixture.root, trash: { try FileManager.default.removeItem(at: $0) })
         let snapshot = try await fixture.snapshot(path, in: store)
 
-        await #expect(throws: FileStoreError.ioFailure) { try await store.trashRegularFile(path, expected: snapshot) }
+        await #expect(throws: FileStoreError.localChanged) { try await store.trashRegularFile(path, expected: snapshot) }
+    }
+
+    /// #418: the verified file ended up unlinked (here the trash deleted it, as a deletion of the
+    /// original plus a recycle of a swapped-in file would leave it). The disk then shows an empty path and a baseline,
+    /// which crash recovery reads as "the Trash took it": the exclusion would be committed with
+    /// no Trash location. Only a confirmed Trash location may commit it, so the pending exclusion
+    /// is dropped, the baseline stays and the failure is reported.
+    @Test func unlinkedVerifiedFileCommitsNoExclusion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/old.pdf")
+        try fixture.write("old", at: path)
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.removeItem(at: $0) })
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let baseline = Baseline(remoteID: "file", relativePath: path, sha256: digest("old"), remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let actions = LocalFileActions(rootID: rootID, rootURL: fixture.root, database: database, fileStore: store, gate: RootOperationGate())
+
+        await #expect(throws: LocalFileActionError.changed) { try await actions.moveToTrash(path, expectedIdentity: nil) }
+        #expect(try await database.excludedItems(rootID: rootID).isEmpty)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
     }
 
     /// The engine discards the stage when `install` throws; the user's copy still goes back.

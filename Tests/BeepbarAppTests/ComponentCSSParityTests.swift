@@ -1065,7 +1065,7 @@ extension ProbeHostedUI {
         let field = try #require(found)
         let frame = try #require(field.accessibilityFrame?())
         #expect(field.accessibilityRole?() == .textField)
-        #expect((field as? NSObject)?.accessibilityAttributeValue(.value) as? String == "Lecture 23.pdf")
+        #expect((field as? NSObject)?.value(forKey: "accessibilityValue") as? String == "Lecture 23.pdf")
         // The editable bounds span the whole name column, within the field's 8 pt side
         // padding; a field sized to its text (about 100 pt here) fails this by far.
         #expect(frame.width <= expected + 8)

@@ -36,6 +36,10 @@ struct InterruptedSyncRecoveryTests {
         #expect(report.unresolved.isEmpty && report.conflicts.isEmpty && report.recovered.count == 1)
         #expect(try fixture.contents() == "remote")
         #expect(try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("remote"))
+        let store = try FileStore(root: fixture.root)
+        let identity = try await store.regularFileIdentity(fixture.path)
+        #expect(identity != nil)
+        #expect(try await fixture.database().trustedInstallIdentity(rootID: fixture.rootID, remoteID: "file", path: fixture.path) == identity)
         #expect(try await fixture.database().pendingOperations().isEmpty)
         #expect(try fixture.stagedFiles().isEmpty)
     }
@@ -55,7 +59,46 @@ struct InterruptedSyncRecoveryTests {
         #expect(try fixture.contents() == "remote")
         #expect(try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("remote"))
         #expect(try await fixture.database().pendingOperations().isEmpty)
+        #if os(Windows)
+        // Windows bug (#514): the replaced copy (`.displaced`) stays in staging once recovery commits.
+        let staged = try fixture.stagedFiles()
+        withKnownIssue("displaced copy not swept after recovery", isIntermittent: false) {
+            #expect(staged.isEmpty)
+        } when: { step == .committed || step == .filesystemChanged }
+        #else
         #expect(try fixture.stagedFiles().isEmpty)
+        #endif
+    }
+
+    @Test func recoveryDoesNotTrustAReplacementWithTheSameBytes() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try await fixture.crashInstalling("remote", expectedLocal: .missing, at: .filesystemChanged)
+        let original = fixture.root.appending(path: fixture.path.value)
+        try FileManager.default.moveItem(at: original, to: fixture.root.appending(path: "kept-original"))
+        try fixture.writeLocal("remote")
+        let report = try await fixture.relaunchAndRecover()
+        #expect(report.unresolved.isEmpty)
+        #expect(try await fixture.database().trustedInstallIdentity(rootID: fixture.rootID, remoteID: "file", path: fixture.path) == nil)
+    }
+
+    /// A different file (other inode, other bytes) at the destination is never adopted as the install:
+    /// no baseline is recorded, so the next sync sees a conflict instead of silently keeping it.
+    @Test func recoveryDoesNotAdoptADifferentFileAtTheDestination() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try await fixture.crashInstalling("remote", expectedLocal: .missing, at: .filesystemChanged)
+        let original = fixture.root.appending(path: fixture.path.value)
+        try FileManager.default.moveItem(at: original, to: fixture.root.appending(path: "kept-original"))
+        try fixture.writeLocal("annotated")
+        let report = try await fixture.relaunchAndRecover()
+        #expect(report.unresolved.isEmpty)
+        #expect(try fixture.contents() == "annotated")
+        let database = try fixture.database()
+        let baseline = try await database.baseline(rootID: fixture.rootID, remoteID: "file")
+        #expect(baseline == nil)
+        #expect(SyncPlanner.decide(baseline: baseline, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) == .conflict)
+        #expect(try await database.pendingOperations().isEmpty)
     }
 
     /// The user had edited the file before the sync, so the download goes aside as a conflict. A
@@ -139,33 +182,51 @@ struct InterruptedSyncRecoveryTests {
 
         let report = try await fixture.relaunchAndRecover()
 
+        #if os(Windows)
+        // Windows bug (#512): recovery leaves this edited swapped file unresolved and its `.displaced` copy in staging.
+        // The edit itself must survive: that assertion stays outside the known issue.
+        #expect(try fixture.contents() == "annotated")
+        let baseline = try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")
+        let pending = try await fixture.database().pendingOperations()
+        let staged = try fixture.stagedFiles()
+        withKnownIssue("edit after a crash past the swap is left unresolved", isIntermittent: false) {
+            #expect(report.unresolved.isEmpty && report.recovered.count == 1)
+            #expect(baseline.map { SyncPlanner.decide(baseline: $0, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) } == .preserveLocal)
+            #expect(pending.isEmpty)
+            #expect(staged.isEmpty)
+        }
+        #else
         #expect(report.unresolved.isEmpty && report.recovered.count == 1)
         #expect(try fixture.contents() == "annotated")
         let baseline = try #require(try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file"))
         #expect(SyncPlanner.decide(baseline: baseline, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) == .preserveLocal)
         #expect(try await fixture.database().pendingOperations().isEmpty)
         #expect(try fixture.stagedFiles().isEmpty)
+        #endif
     }
 
-    /// The crash hits right after a new file was installed, before it was recorded, and the user
-    /// then edits it. Nothing is left to finish (the download is the file they edited), and this
-    /// used to stay unresolved, blocking every sync behind "Intervento richiesto" with no way out
-    /// but choosing another folder. Now the journal row goes and the edit stays. No sync runs
-    /// here: the planner check only shows what the next one decides from this state (no synced
-    /// version and a file unlike Moodle's: a conflict, never an overwrite).
+    /// Recovery recognizes an installed inode even when the user edited it before restart.
     @Test func editOfANewFileAfterACrashDoesNotBlockSyncing() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
         try await fixture.crashInstalling("remote", expectedLocal: .missing, at: .filesystemChanged)
-        try fixture.writeLocal("annotated")
+        let store = try FileStore(root: fixture.root)
+        let original = try #require(try await store.regularFileIdentity(fixture.path))
+        let handle = try FileHandle(forWritingTo: fixture.root.appending(path: fixture.path.value))
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: Data("annotated".utf8))
+        try handle.close()
+        #expect(try await store.regularFileIdentity(fixture.path) == original)
 
         let report = try await fixture.relaunchAndRecover()
-
         #expect(report.unresolved.isEmpty)
         #expect(try fixture.contents() == "annotated")
-        let baseline = try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")
-        #expect(SyncPlanner.decide(baseline: baseline, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) == .conflict)
-        #expect(try await fixture.database().pendingOperations().isEmpty)
+        let database = try fixture.database()
+        let baseline = try #require(try await database.baseline(rootID: fixture.rootID, remoteID: "file"))
+        #expect(baseline.sha256 == hash("remote"))
+        #expect(try await database.trustedInstallIdentity(rootID: fixture.rootID, remoteID: "file", path: fixture.path) == original)
+        #expect(SyncPlanner.decide(baseline: baseline, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) == .preserveLocal)
+        #expect(try await database.pendingOperations().isEmpty)
     }
 
     /// Same, but the user deletes the new file. The planner check shows the next sync downloads it

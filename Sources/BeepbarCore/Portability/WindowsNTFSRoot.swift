@@ -82,21 +82,39 @@ final class WindowsNTFSRoot {
     /// `.beepbar` folder is skipped, and so is a subfolder that cannot be listed.
     func regularFiles(under folder: RelativePath, limit: Int) throws -> [LocalFileEntry] {
         var found: [LocalFileEntry] = []
-        var pending: [RelativePath] = [folder]
-        while let directory = pending.popLast() {
+        // Each folder travels with its on-disk components, so reopening an entry costs no
+        // directory listing. Only the starting folder is unknown: `withEntry` resolves it once
+        // and reports the spelling it opened.
+        var pending: [(path: RelativePath, raw: [String]?)] = [(folder, nil)]
+        while let (directory, knownRaw) = pending.popLast() {
             try Task.checkCancellation()
+            var raw = knownRaw ?? []
             let names: [String]?
-            do { names = try entryNames(in: directory) }
+            do { names = try entryNames(in: directory, raw: knownRaw, resolved: &raw) }
             catch { if directory == folder { throw error }; continue }
             guard let names else { if directory == folder { return [] }; continue }
+            // Names that share a PathKey are one path to Core. Only non-ASCII names can; an
+            // ASCII name pays for no normalization here.
+            var spellings: [String: Int] = [:]
+            for name in names where !Self.isASCII(name) { spellings[PathKey.of(name), default: 0] += 1 }
             for name in names where !ReservedNamespace.isReservedComponent(name) {
+                // ponytail: the exact NFC spelling represents its group; without one the path is
+                // ambiguous and skipped, so an NFD twin stays invisible to sync and is never touched.
+                if !spellings.isEmpty, !Self.isASCII(name), spellings[PathKey.of(name), default: 0] > 1,
+                   !name.utf16.elementsEqual(name.precomposedStringWithCanonicalMapping.utf16) { continue }
+                // ponytail: a non-ASCII name whose NFC form is ASCII (KELVIN SIGN K, U+037E, U+1FEF)
+                // could only be reopened by a listing on the ASCII fast path; it is skipped instead,
+                // invisible to sync like an ambiguous twin. A listing for every ASCII name is not worth it.
+                if !Self.isASCII(name), Self.isASCII(name.precomposedStringWithCanonicalMapping) { continue }
                 guard let path = try? RelativePath(internal: directory.value + "/" + name) else { continue }
-                let described = try? withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), skipNonRegularPath: true) {
+                let childRaw = raw + [name]
+                let described = try? withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), skipNonRegularPath: true,
+                                               rawComponents: childRaw) {
                     handle, entry -> (Entry, Int64) in (entry, entry.isDirectory ? 0 : beepbar_ntfs_size(handle))
                 }
                 guard let (entry, size) = described ?? nil else { continue }
                 if entry.isDirectory {
-                    if path.components.count < 64 { pending.append(path) }
+                    if path.components.count < 64 { pending.append((path, childRaw)) }
                 } else if size >= 0 {
                     found.append(LocalFileEntry(path: path, identity: entry.identity, size: size))
                     if found.count >= limit { return found }
@@ -106,22 +124,32 @@ final class WindowsNTFSRoot {
         return found
     }
 
-    /// The names in `directory`, `nil` when it does not exist.
-    private func entryNames(in directory: RelativePath) throws -> [String]? {
-        try withEntry(at: directory, leafMode: Int32(BEEPBAR_NTFS_LIST_DIRECTORY)) { handle, _ in
-            guard let cursor = beepbar_ntfs_cursor_create() else { throw FileStoreError.ioFailure }
-            defer { beepbar_ntfs_cursor_destroy(cursor) }
-            var names: [String] = []
-            while true {
-                var spelling: UnsafePointer<UInt16>?
-                var length: UInt16 = 0
-                var id: UInt64 = 0
-                let status = beepbar_ntfs_next_entry(cursor, handle, 0, &spelling, &length, &id)
-                if status == Int32(BEEPBAR_NTFS_MISSING) { return names }
-                guard status == Int32(BEEPBAR_NTFS_OK), let spelling else { throw FileStoreError.ioFailure }
-                let name = String(decoding: UnsafeBufferPointer(start: spelling, count: Int(length)), as: UTF16.self)
-                if name != "." && name != ".." { names.append(name) }
-            }
+    /// The names in `directory`, `nil` when it does not exist. `raw` addresses it by its on-disk
+    /// spelling; without it `resolved` receives the spelling `withEntry` actually opened.
+    private func entryNames(in directory: RelativePath, raw: [String]?, resolved: inout [String]) throws -> [String]? {
+        var opened: [String] = []
+        let names = try withEntry(at: directory, leafMode: Int32(BEEPBAR_NTFS_LIST_DIRECTORY), rawComponents: raw,
+                                  reportSpelling: raw == nil ? { opened = $0 } : nil) { handle, _ in
+            try Self.listEntries(handle).map(\.name)
+        }
+        if raw == nil { resolved = opened }
+        return names
+    }
+
+    /// Every entry in the directory `handle`, which was opened with list access, with its file id.
+    private static func listEntries(_ handle: UnsafeMutableRawPointer) throws -> [(name: String, id: UInt64)] {
+        guard let cursor = beepbar_ntfs_cursor_create() else { throw FileStoreError.ioFailure }
+        defer { beepbar_ntfs_cursor_destroy(cursor) }
+        var entries: [(name: String, id: UInt64)] = []
+        while true {
+            var spelling: UnsafePointer<UInt16>?
+            var length: UInt16 = 0
+            var id: UInt64 = 0
+            let status = beepbar_ntfs_next_entry(cursor, handle, 0, &spelling, &length, &id)
+            if status == Int32(BEEPBAR_NTFS_MISSING) { return entries }
+            guard status == Int32(BEEPBAR_NTFS_OK), let spelling else { throw FileStoreError.ioFailure }
+            let name = String(decoding: UnsafeBufferPointer(start: spelling, count: Int(length)), as: UTF16.self)
+            if name != "." && name != ".." { entries.append((name, id)) }
         }
     }
 
@@ -219,6 +247,7 @@ final class WindowsNTFSRoot {
             guard size >= 0 else { throw FileStoreError.ioFailure }
             guard size == artifact.size else { throw FileStoreError.sizeMismatch }
             guard beepbar_ntfs_flush(source) == 0 else { throw FileStoreError.ioFailure }
+            if try destinationHasTwin(destination, excluding: nil) { return .localChanged }
             return try renameNew(source, to: destination) ? .installedNew : .localChanged
         }
     }
@@ -240,6 +269,7 @@ final class WindowsNTFSRoot {
                 let contents = try Self.hashContents(handle, checksCancellation: false)
                 guard contents.hash == expected.sha256 else { throw FileStoreError.localChanged }
             }
+            if try destinationHasTwin(destination, excluding: entry.identity.inode) { return false }
             do {
                 return try renameNew(handle, to: destination)
             } catch {
@@ -260,6 +290,7 @@ final class WindowsNTFSRoot {
         guard source.comparisonKey != destination.comparisonKey else { throw FileStoreError.destinationExists }
         let moved = try withEntry(at: source, leafMode: Int32(BEEPBAR_NTFS_MOVE_DIRECTORY)) { handle, entry in
             if let expectedIdentity, entry.identity != expectedIdentity { throw FileStoreError.invalidStage }
+            if try destinationHasTwin(destination, excluding: entry.identity.inode) { return false }
             // Flush the moved directory as POSIX fsyncs the parent: the coordinator commits its
             // journal right after, so the rename must be durable first (#334 review).
             return try renameNew(handle, to: destination)
@@ -302,6 +333,28 @@ final class WindowsNTFSRoot {
             throw FileStoreError.ioFailure
         }
         return result
+    }
+
+    /// A sibling with the same `PathKey` but another spelling is the same path to Core, so it
+    /// occupies a NEW name exactly as an existing exact name does. Only the callers that create a
+    /// name ask: restores, rollbacks and `installReplacing`'s own renames never do, or a hidden
+    /// twin would strand the user's file in staging. `sourceID` is the entry being renamed, which
+    /// is never its own twin.
+    /// ponytail: check-then-create, so a twin that appears in between is not seen; the exact-name
+    /// race is closed by `rename_new`, this one only by the next sync.
+    private func destinationHasTwin(_ destination: RelativePath, excluding sourceID: UInt64?) throws -> Bool {
+        let components = destination.components
+        guard let leaf = components.last, !Self.isASCII(leaf) else { return false }
+        let entries: [(name: String, id: UInt64)]?
+        if components.count > 1 {
+            let parent = try RelativePath(internal: components.dropLast().joined(separator: "/"))
+            entries = try withEntry(at: parent, leafMode: Int32(BEEPBAR_NTFS_LIST_DIRECTORY)) { handle, _ in
+                try Self.listEntries(handle)
+            }
+        } else {
+            entries = try Self.listEntries(handle)
+        }
+        return Self.siblings(of: leaf, in: entries ?? []).alternates.contains { $0.id != sourceID }
     }
 
     static let stageSuffix = ".partial"
@@ -477,14 +530,24 @@ final class WindowsNTFSRoot {
             // The shell cannot recycle beyond MAX_PATH; refusing keeps the file where it is.
             guard !original.hasPrefix(#"\\?\"#) else { throw FileStoreError.unsupported }
             try Task.checkCancellation()
+            // Only `unsupported` (refused, nothing recycled) is final; any other failure is judged from the
+            // verified handle, because the shell may have failed after moving or deleting the file (#506).
+            var failure: Error?
             do { try trash(URL(fileURLWithPath: original, isDirectory: false)) }
-            catch let error as FileStoreError { throw error }
-            catch { throw FileStoreError.ioFailure }
+            catch FileStoreError.unsupported { throw FileStoreError.unsupported }
+            catch { failure = error }
             // The verified file is unlinked, so the Trash did not take it. `localChanged` (not `ioFailure`)
             // drops the pending exclusion instead of letting recovery commit it with no Trash location (#418).
             guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.localChanged }
+            // No final path means no Trash location can be proved either: same outcome (#506).
+            guard let final = try? Self.finalPath(of: handle) else { throw FileStoreError.localChanged }
+            if let failure {
+                // Only the very same path lets recovery find the file and roll the exclusion back. Any other
+                // place, even a rename in the same folder, leaves the path empty and recovery would commit it.
+                guard final.compare(original, options: .caseInsensitive) == .orderedSame else { throw FileStoreError.localChanged }
+                throw (failure as? FileStoreError) ?? .ioFailure
+            }
             let folder: (String) -> Substring = { $0[..<($0.lastIndex(of: "\\") ?? $0.startIndex)] }
-            let final = try Self.finalPath(of: handle)
             guard folder(final).compare(folder(original), options: .caseInsensitive) != .orderedSame else { return nil }
             var plain = final
             if plain.hasPrefix(#"\\?\"#) { plain.removeFirst(4) }
@@ -662,12 +725,58 @@ final class WindowsNTFSRoot {
         }
     }
 
+    /// Whether every code unit is ASCII. Such a name is looked up by its exact spelling only: the
+    /// few non-ASCII names whose NFC form is ASCII (U+212A KELVIN SIGN, U+037E, U+1FEF) are never
+    /// enumerated (see `regularFiles`), so the fast path cannot miss one. Any other non-ASCII
+    /// name might have several spellings, and NTFS keeps whichever one the creator wrote.
+    private static func isASCII(_ name: String) -> Bool { name.utf8.allSatisfy { $0 < 0x80 } }
+
+    /// The entries whose `PathKey` equals `component`'s: `exact` when one is the same name up to
+    /// letter case (NTFS would have opened it), `alternates` for every other spelling.
+    private static func siblings(of component: String, in entries: [(name: String, id: UInt64)]
+    ) -> (exact: Bool, alternates: [(name: String, id: UInt64)]) {
+        let key = PathKey.of(component)
+        let lowered = component.lowercased()
+        var exact = false
+        var alternates: [(name: String, id: UInt64)] = []
+        for entry in entries where PathKey.of(entry.name) == key {
+            if entry.name.lowercased().utf16.elementsEqual(lowered.utf16) { exact = true } else { alternates.append(entry) }
+        }
+        return (exact, alternates)
+    }
+
+    /// NTFS keeps names as written, but `RelativePath` is NFC. Lists the parent of a missing
+    /// `component` and returns its `siblings`. The parent is reopened with list access only here,
+    /// so the normal path keeps its narrower rights. `parentName` is nil when the parent is the
+    /// root. A reopen that fails returns no siblings: the check is best-effort, and the caller
+    /// then carries on as if the name had no other spelling (for `ensureDirectory`, it creates).
+    private func siblingSpellings(of component: String, parent: UnsafeMutableRawPointer,
+                                  grandparent: UnsafeMutableRawPointer, parentName: [UInt16]?
+    ) throws -> (exact: Bool, alternates: [(name: String, id: UInt64)]) {
+        let entries: [(name: String, id: UInt64)]
+        if let parentName {
+            var listed: UnsafeMutableRawPointer?
+            var info = beepbar_ntfs_identity()
+            let status = parentName.withUnsafeBufferPointer {
+                beepbar_ntfs_open_child(grandparent, $0.baseAddress, UInt16(parentName.count),
+                                        Int32(BEEPBAR_NTFS_LIST_DIRECTORY), &listed, &info)
+            }
+            guard status == Int32(BEEPBAR_NTFS_OK), let listed else { return (false, []) }
+            defer { beepbar_ntfs_close(listed) }
+            entries = try Self.listEntries(listed)
+        } else {
+            entries = try Self.listEntries(parent)
+        }
+        return Self.siblings(of: component, in: entries)
+    }
+
     private func withEntry<Result>(at path: RelativePath, leafMode: Int32, createParents: Bool = false,
                                    keepParents: (([UnsafeMutableRawPointer]) -> Void)? = nil,
                                    leafReparse: Result? = nil, skipNonRegularPath: Bool = false,
                                    ambiguousMigration: Result? = nil, alias: Result? = nil,
                                    skipBusyLeaf: Bool = false,
                                    nonRegular: Result? = nil, denied: Result? = nil,
+                                   rawComponents: [String]? = nil, reportSpelling: (([String]) -> Void)? = nil,
                                    _ body: (UnsafeMutableRawPointer, Entry) throws -> Result) throws -> Result? {
         var opened: [UnsafeMutableRawPointer] = []
         defer { for child in opened.reversed() { beepbar_ntfs_close(child) } }
@@ -677,10 +786,15 @@ final class WindowsNTFSRoot {
         // A migration lookup lists every parent it walks through, so those parents need list access.
         let directoryMode = Int32(createParents ? BEEPBAR_NTFS_ENSURE_DIRECTORY
                                   : ambiguousMigration != nil ? BEEPBAR_NTFS_LIST_DIRECTORY : BEEPBAR_NTFS_DIRECTORY)
+        // The spelling the previous component was opened with: its folder is re-listed under it.
+        var previous: [UInt16]?
+        var spelled: [String] = []
         for (index, component) in components.enumerated() {
-            let name = Array(component.utf16)
+            // Enumeration passes the names it listed. Anything else is a stored NFC path whose
+            // file may have been created in another spelling (see `siblingSpellings`).
+            var name = Array((rawComponents?[index] ?? component).utf16)
             guard RelativePath.isWindowsFilename(component[...]),
-                  let length = UInt16(exactly: name.count) else { throw FileStoreError.invalidStage }
+                  UInt16(exactly: name.count) != nil else { throw FileStoreError.invalidStage }
             var child: UnsafeMutableRawPointer?
             let parent = opened.last ?? handle
             if let ambiguousMigration {
@@ -692,9 +806,34 @@ final class WindowsNTFSRoot {
                 }
             }
             let mode = index < components.count - 1 ? directoryMode : leafMode
-            let status = name.withUnsafeBufferPointer {
-                beepbar_ntfs_open_child(parent, $0.baseAddress, length, mode, &child, &info)
+            func open(_ name: [UInt16], _ mode: Int32) -> Int32 {
+                name.withUnsafeBufferPointer {
+                    beepbar_ntfs_open_child(parent, $0.baseAddress, UInt16(clamping: name.count), mode, &child, &info)
+                }
             }
+            let respell = rawComponents == nil && ambiguousMigration == nil && !Self.isASCII(component)
+            // An open-or-create would add an NFC twin next to an existing NFD folder, so such a
+            // name is first opened without creating, and created only when no spelling exists.
+            let ensuring = respell && mode == Int32(BEEPBAR_NTFS_ENSURE_DIRECTORY)
+            let probe = ensuring ? Int32(BEEPBAR_NTFS_DIRECTORY) : mode
+            var status = open(name, probe)
+            if status == Int32(BEEPBAR_NTFS_MISSING), respell {
+                let found = try siblingSpellings(of: component, parent: parent,
+                                                 grandparent: index > 1 ? opened[index - 2] : handle,
+                                                 parentName: previous)
+                // `exact` means the name appeared since the failed open: leave it to the open below.
+                if !found.exact {
+                    if found.alternates.count > 1, ensuring { throw FileStoreError.ioFailure }
+                    if found.alternates.count == 1 {
+                        name = Array(found.alternates[0].name.utf16)
+                        status = open(name, probe)
+                    }
+                }
+                // Create under the requested spelling, even if the alternate vanished after the listing.
+                if status == Int32(BEEPBAR_NTFS_MISSING), ensuring { name = Array(component.utf16); status = open(name, mode) }
+            }
+            previous = name
+            if reportSpelling != nil { spelled.append(String(decoding: name, as: UTF16.self)) }
             switch status {
             case Int32(BEEPBAR_NTFS_MISSING): return nil
             case Int32(BEEPBAR_NTFS_NOT_DIRECTORY) where skipNonRegularPath: return nil
@@ -734,6 +873,7 @@ final class WindowsNTFSRoot {
             }
         }
 
+        reportSpelling?(spelled)
         guard let leaf = opened.last else { throw FileStoreError.invalidStage }
         let entry = Entry(identity: DirectoryIdentity(device: Int64(info.volume), inode: info.index),
                           isDirectory: info.directory != 0, created: info.created != 0)

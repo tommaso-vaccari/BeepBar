@@ -300,6 +300,50 @@ import Testing
         #expect(contents.sections[0].modules[0].files.isEmpty)
     }
 
+    /// #415: `timecreated` is optional, so a value of the wrong type or out of range must leave the
+    /// publication date empty (the weekly-layout fallback then runs) and keep the file.
+    @Test(arguments: [
+        #""timecreated":"yesterday","#,
+        #""timecreated":{"x":1},"#,
+        #""timecreated":[1],"#,
+        #""timecreated":true,"#,
+        #""timecreated":null,"#,
+        #""timecreated":1e30,"#,
+        #""timecreated":-5,"#,
+        ""
+    ])
+    func malformedOptionalTimeCreatedKeepsTheFileWithoutADate(field: String) async throws {
+        let session = testSession { _ in
+            response(status: 200, body: #"[{"id":1,"name":"Week 1","modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,\#(field)"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
+        }
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
+
+        #expect(contents.issueCount == 0)
+        let file = try #require(contents.sections[0].modules[0].files.first)
+        #expect(file.filename == "intro.pdf")
+        #expect(file.createdAt == nil)
+    }
+
+    @Test func validTimeCreatedStillBecomesThePublicationDate() async throws {
+        let session = testSession { _ in
+            response(status: 200, body: #"[{"id":1,"name":"Week 1","modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timecreated":1700000000,"timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
+        }
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
+
+        #expect(contents.sections[0].modules[0].files.first?.createdAt == Date(timeIntervalSince1970: 1700000000))
+    }
+
+    /// Leniency stops at `timecreated`: a required field of the wrong type still drops the entry.
+    @Test func malformedRequiredFieldStillDropsTheEntryBesideALenientTimeCreated() async throws {
+        let session = testSession { _ in
+            response(status: 200, body: #"[{"id":1,"name":"Week 1","modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":7,"timecreated":"x","timemodified":1,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
+        }
+        let contents = try await WeBeepAPIClient(transport: session).fetchContents(courseID: 9, token: "token")
+
+        #expect(contents.issueCount == 1)
+        #expect(contents.sections[0].modules[0].files.isEmpty)
+    }
+
     @Test func revisionFallsBackToTimeModifiedAndSizeWithoutAContentHash() async throws {
         let session = testSession { _ in
             response(status: 200, body: #"[{"id":1,"name":"Week 1","modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1700000000.75,"fileurl":"https://webeep.polimi.it/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)

@@ -20,7 +20,7 @@ import BeepbarCore
     }
 
     private static func setEnabled(_ enabled: Bool) {
-        NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: NSNumber(value: enabled), with: "AXEnhancedUserInterface")
+        NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(value: enabled), with: "AXEnhancedUserInterface")
     }
 }
 

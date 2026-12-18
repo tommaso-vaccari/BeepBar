@@ -8,6 +8,31 @@ import Testing
 @testable import BeepbarCore
 
 struct SyncDatabaseTests {
+    @Test func excludedWeekSurvivesTransferAndFailedRestore() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        let database = try SyncDatabase(url: url)
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let path = try RelativePath("Course/file.pdf")
+        let identity = DirectoryIdentity(device: 1, inode: 2)
+        let baseline = Baseline(remoteID: "old", relativePath: path, sha256: "hash", remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline, weekStart: "2025-10-06")
+        let item = ExcludedItem(remoteID: "old", courseID: nil, moduleID: nil, relativePath: path, baseSHA256: "hash", remoteRevision: "1", placement: nil, userPlacement: nil, localSHA256: "hash", isLocallyModified: false, identity: identity, trashLocation: nil, latestRemoteRevision: "1", remoteUpdatedAt: nil, notifiedRevision: nil, excludedAt: Date(), phase: .trashing)
+        try await database.beginExclusion(rootID: rootID, item)
+        try await database.completeExclusion(rootID: rootID, remoteID: "old", at: path, trashLocation: nil)
+        try await database.recordExcludedChanges(rootID: rootID, updated: [:], notified: [:], transferred: ["old": "new"], forgotten: [])
+        let transferred = try #require(await database.excludedItems(rootID: rootID).first)
+        let raw = try RawSQLite(url: url)
+        try raw.execute("CREATE TRIGGER reject_restore BEFORE INSERT ON items BEGIN SELECT RAISE(ABORT, 'injected'); END")
+        await #expect(throws: SyncDatabaseError.execution) { try await database.restoreExcluded(rootID: rootID, transferred, at: path, identity: identity) }
+        #expect(try await database.excludedItems(rootID: rootID).count == 1)
+        try raw.execute("DROP TRIGGER reject_restore")
+        try await database.restoreExcluded(rootID: rootID, transferred, at: path, identity: identity)
+        #expect(try await database.weekStarts(rootID: rootID) == ["new": "2025-10-06"])
+    }
+
     /// Account retirement forgets exclusions for all roots (including a pending Trash), while
     /// retaining registered roots, scopes, unrelated baselines and bytes for later adoption.
     @Test func forgetAllExclusionsRetiresEveryRootOnly() async throws {
@@ -298,7 +323,7 @@ struct SyncDatabaseTests {
         #expect(try await database.durabilitySettings().synchronous == 2)
 
         let older = root.appending(path: "older.sqlite")
-        FileManager.default.createFile(atPath: older.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: older.path, contents: nil)
         do {
             let raw = try RawSQLite(url: older)
             try raw.execute("PRAGMA journal_mode = WAL")
@@ -340,7 +365,7 @@ struct SyncDatabaseTests {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(path: "state.sqlite")
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: url.path, contents: nil)
         let raw = try RawSQLite(url: url)
         try raw.execute("CREATE TABLE pending_operations (id TEXT PRIMARY KEY, root_id TEXT NOT NULL, remote_id TEXT NOT NULL, destination_path TEXT NOT NULL, stage_path TEXT NOT NULL, expected_local_kind TEXT NOT NULL DEFAULT 'unknown')")
         try raw.execute("CREATE TABLE sync_scopes (root_id TEXT NOT NULL, course_id INTEGER NOT NULL, display_name TEXT NOT NULL, local_folder TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL, auto_sync INTEGER NOT NULL DEFAULT 0, managed_directory INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(root_id, course_id))")

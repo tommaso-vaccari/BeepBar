@@ -57,7 +57,8 @@ struct VoiceIsolatorTests {
                                           "-filter_complex", "[1]volume=0.02[h];[0][h]amix=inputs=2:normalize=0",
                                           "-ac", "1", "-c:a", "pcm_f32le", noise.path], in: folder)
         let output = folder.appendingPathComponent("isolated.raw")
-        try await try #require(AppleVoiceIsolator.preferred()).isolate(noise, from: 0, count: nil, to: output)
+        let isolator = try #require(AppleVoiceIsolator.preferred())
+        try await isolator.isolate(noise, from: 0, count: nil, to: output)
         let before = AudioTestSignals.level(try AudioTestSignals.samples(noise)[48000...])
         let after = AudioTestSignals.level(try AudioTestSignals.rawSamples(output)[48000...])
         #expect(before - after > 20, "noise only \(before - after) dB lower")

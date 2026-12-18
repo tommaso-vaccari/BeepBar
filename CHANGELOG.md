@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
+- "Sync now" started while "Organize folders" is moving files now waits for it to finish instead of failing.
 - WeBeep files no longer go missing when Moodle sends an unusable publication date for them: they are kept and placed in their week by their last-modified date.
 
 ## 2026-12-16

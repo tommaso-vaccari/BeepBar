@@ -3937,6 +3937,7 @@ extension SyncCoordinatorEndToEndTests {
         try fixture.write(contents, to: record.to.value)
         let replacementIdentity = try await fixture.fileStore.regularFileIdentity(record.to)
         #expect(replacementIdentity != record.identity)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
         await #expect(throws: LocalFileActionError.changed) { _ = try await actions.undo(record) }
         #expect(fixture.contents(record.to.value) == contents)
         #expect(fixture.contents(baseline.relativePath.value) == nil)
@@ -3964,6 +3965,38 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.contents(record.to.value) == nil)
         let after = try await trackedFirst(fixture)
         #expect(after.relativePath == baseline.relativePath)
+    }
+
+    @Test func stackedUndoDoesNotAdoptAReplacement() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let first = try await actions.rename(baseline.relativePath, to: "b.txt", expectedIdentity: nil)
+        try finderMove(fixture, first.to, to: "Course 1/Kept/original.txt")
+        try fixture.write("replacement", to: first.to.value)
+        let second = try await actions.rename(first.to, to: "c.txt", expectedIdentity: nil)
+        _ = try await actions.undo(second)
+        await #expect(throws: LocalFileActionError.changed) { _ = try await actions.undo(first) }
+        #expect(fixture.contents(first.to.value) == "replacement")
+    }
+
+    @Test func undoOfARenameAcceptsConflictResolutionInstall() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.rename(baseline.relativePath, to: "b.txt", expectedIdentity: nil)
+        try fixture.write("local edit", to: record.to.value)
+        fixture.upstream.setFile(course: 1, file: 0, value: "remote", revision: "2")
+        #expect(try await fixture.synchronize(targets: [target]).conflicts == 1)
+        let conflict = try #require(await fixture.database.conflicts(rootID: fixture.rootID).first)
+        _ = try await ConflictResolver(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate).useRemote(id: conflict.id)
+        _ = try await actions.undo(record)
+        #expect(fixture.contents(baseline.relativePath.value) == "remote")
     }
 
     /// P2: turning every course off (a change of university, run without the root's lease)

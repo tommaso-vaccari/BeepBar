@@ -726,6 +726,14 @@ public actor SyncDatabase {
         }
     }
 
+    public func trustedInstallIdentity(rootID: UUID, remoteID: String, path: RelativePath) throws -> DirectoryIdentity? {
+        try withStatement("SELECT trusted_device, trusted_inode FROM items WHERE root_id = ? AND remote_id = ? AND relative_path = ? AND trusted_device IS NOT NULL AND trusted_inode IS NOT NULL") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1); try bind(remoteID, to: statement, index: 2); try bind(path.value, to: statement, index: 3)
+            guard try stepRow(statement) else { return nil }
+            return DirectoryIdentity(device: sqlite3_column_int64(statement, 0), inode: UInt64(bitPattern: sqlite3_column_int64(statement, 1)))
+        }
+    }
+
     /// Records the identity of tracked files, in one transaction, each only while its baseline is
     /// still at the path the identity was read from. Writes nothing when `identities` is empty,
     /// so a sync that found every identity unchanged commits nothing.
@@ -1561,8 +1569,8 @@ public actor SyncDatabase {
         }
     }
 
-    public func beginOperation(_ operation: PendingOperation) throws {
-        try withStatement("INSERT INTO pending_operations(id, root_id, remote_id, destination_path, stage_path, expected_local_kind, expected_local_sha256, remote_sha256, remote_revision, phase, course_id, module_id, week_start) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)") { statement in
+    public func beginOperation(_ operation: PendingOperation, stagedIdentity: DirectoryIdentity? = nil) throws {
+        try withStatement("INSERT INTO pending_operations(id, root_id, remote_id, destination_path, stage_path, expected_local_kind, expected_local_sha256, remote_sha256, remote_revision, phase, course_id, module_id, week_start, staged_device, staged_inode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)") { statement in
             try bind(operation.id.uuidString, to: statement, index: 1)
             try bind(operation.rootID.uuidString, to: statement, index: 2)
             try bind(operation.remoteID, to: statement, index: 3)
@@ -1581,11 +1589,21 @@ public actor SyncDatabase {
             try bind(operation.phase.rawValue, to: statement, index: 10)
             try bind(operation.courseID, to: statement, index: 11); try bind(operation.moduleID, to: statement, index: 12)
             try bind(operation.weekStart, to: statement, index: 13)
+            try bind(stagedIdentity?.device, to: statement, index: 14)
+            try bind(stagedIdentity.map { Int64(bitPattern: $0.inode) }, to: statement, index: 15)
             try stepDone(statement)
         }
     }
 
-    public func markCommitted(id: UUID, baseline: Baseline) throws {
+    func stagedIdentity(id: UUID) throws -> DirectoryIdentity? {
+        try withStatement("SELECT staged_device, staged_inode FROM pending_operations WHERE id = ? AND staged_device IS NOT NULL AND staged_inode IS NOT NULL") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            guard try stepRow(statement) else { return nil }
+            return DirectoryIdentity(device: sqlite3_column_int64(statement, 0), inode: UInt64(bitPattern: sqlite3_column_int64(statement, 1)))
+        }
+    }
+
+    public func markCommitted(id: UUID, baseline: Baseline, installedIdentity: DirectoryIdentity? = nil) throws {
         try execute("BEGIN IMMEDIATE")
         do {
             let rootID = try rootID(forOperation: id)
@@ -1595,6 +1613,16 @@ public actor SyncDatabase {
                 return text(statement, 0)
             }
             try upsertBaseline(rootID: rootID, baseline: baseline, weekStart: week)
+            // Only the journaled staged inode can authorize Undo; observation and hashes cannot.
+            try withStatement("UPDATE items SET trusted_device = (SELECT staged_device FROM pending_operations WHERE id = ? AND staged_device = ? AND staged_inode = ?), trusted_inode = (SELECT staged_inode FROM pending_operations WHERE id = ? AND staged_device = ? AND staged_inode = ?) WHERE root_id = ? AND remote_id = ? AND relative_path = ?") { statement in
+                for offset in [0, 3] {
+                    try bind(id.uuidString, to: statement, index: Int32(1 + offset))
+                    try bind(installedIdentity?.device, to: statement, index: Int32(2 + offset))
+                    try bind(installedIdentity.map { Int64(bitPattern: $0.inode) }, to: statement, index: Int32(3 + offset))
+                }
+                try bind(rootID.uuidString, to: statement, index: 7); try bind(baseline.remoteID, to: statement, index: 8)
+                try bind(baseline.relativePath.value, to: statement, index: 9); try stepDone(statement)
+            }
             try withStatement("UPDATE pending_operations SET phase = 'committed' WHERE id = ?") { statement in
                 try bind(id.uuidString, to: statement, index: 1)
                 try stepDone(statement)
@@ -1788,6 +1816,10 @@ public actor SyncDatabase {
         try execute(database, "CREATE TABLE IF NOT EXISTS pending_remote_moves (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, batch_id TEXT NOT NULL, from_path TEXT NOT NULL, to_path TEXT NOT NULL, sha256 TEXT NOT NULL, placement_section TEXT, placement_module TEXT, placement_single INTEGER, PRIMARY KEY(root_id, remote_id))")
         try execute(database, "CREATE TABLE IF NOT EXISTS conflicts (id TEXT PRIMARY KEY, root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, relative_path TEXT NOT NULL, incoming_path TEXT NOT NULL, base_sha256 TEXT, local_sha256 TEXT, remote_sha256 TEXT NOT NULL, remote_revision TEXT NOT NULL, detected_at REAL NOT NULL, status TEXT NOT NULL CHECK(status IN ('open', 'resolved')))")
         try execute(database, "CREATE TABLE IF NOT EXISTS pending_operations (id TEXT PRIMARY KEY, root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, destination_path TEXT NOT NULL, stage_path TEXT NOT NULL, expected_local_kind TEXT NOT NULL DEFAULT 'unknown' CHECK(expected_local_kind IN ('missing', 'present', 'unknown')), expected_local_sha256 TEXT, remote_sha256 TEXT NOT NULL DEFAULT '', remote_revision TEXT NOT NULL DEFAULT '', phase TEXT NOT NULL DEFAULT 'prepared' CHECK(phase IN ('prepared', 'committed')), course_id INTEGER, module_id INTEGER, UNIQUE(root_id, remote_id), UNIQUE(root_id, destination_path))")
+        if try !columnExists(database, table: "items", column: "trusted_device") { try execute(database, "ALTER TABLE items ADD COLUMN trusted_device INTEGER") }
+        if try !columnExists(database, table: "items", column: "trusted_inode") { try execute(database, "ALTER TABLE items ADD COLUMN trusted_inode INTEGER") }
+        if try !columnExists(database, table: "pending_operations", column: "staged_device") { try execute(database, "ALTER TABLE pending_operations ADD COLUMN staged_device INTEGER") }
+        if try !columnExists(database, table: "pending_operations", column: "staged_inode") { try execute(database, "ALTER TABLE pending_operations ADD COLUMN staged_inode INTEGER") }
         if try !columnExists(database, table: "pending_operations", column: "week_start") { try execute(database, "ALTER TABLE pending_operations ADD COLUMN week_start TEXT") }
         if try !columnExists(database, table: "pending_operations", column: "course_id") { try execute(database, "ALTER TABLE pending_operations ADD COLUMN course_id INTEGER") }
         if try !columnExists(database, table: "pending_operations", column: "module_id") { try execute(database, "ALTER TABLE pending_operations ADD COLUMN module_id INTEGER") }

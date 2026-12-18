@@ -2,8 +2,8 @@
 
 ## Unreleased
 
+- Undo of a renamed file now follows verified sync replacements without moving an unrelated file.
 - Preserve a material’s assigned week when restoring it from Trash. (#409)
-
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
 - "Sync now" started while "Organize folders" is moving files now waits for it to finish instead of failing.
 - WeBeep files no longer go missing when Moodle sends an unusable publication date for them: they are kept and placed in their week by their last-modified date.

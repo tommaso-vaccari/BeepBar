@@ -40,6 +40,14 @@ extension EngineCoursesTests {
         #expect(install.scopes.log.filter { $0.hasPrefix("upsert") || $0 == "disableAll" } == ["upsert:2:true", "upsert-done:2", "disableAll"])
         let scopes = try await install.database.scopes(rootID: install.rootID)
         #expect(scopes.count == 2 && scopes.allSatisfy { !$0.enabled }, "a scope stayed enabled: \(scopes.map(\.enabled))")
+
+        // Back to the default site by nil is a change too: the reset runs again.
+        let back = engine.snapshot().generation
+        #expect(engine.submit(.updateSettings([.moodleSite(nil)])) == .ok)
+        await until(engine, recorder) { $0.generation > back }
+        await engine.awaitScopeWrites()
+        #expect(engine.snapshot().settings.moodleSite == nil)
+        #expect(install.scopes.log.filter { $0 == "disableAll" }.count == 2, "nil was not treated as a site change")
     }
 
     // MARK: command surface

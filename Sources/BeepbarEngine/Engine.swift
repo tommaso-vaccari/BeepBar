@@ -376,8 +376,9 @@ public actor BeepbarEngine {
             // while an account is stored or signing in. Sites are compared resolved, as 4.0.x does:
             // nil, an unknown id and "polimi" are the same site.
             // Only the batch's last site counts: settings apply in order.
-            let newSite = changes.last { if case .moodleSite = $0 { return true } else { return false } }
-                .flatMap { if case .moodleSite(let v) = $0 { return v } else { return nil } }
+            // A double optional: `.moodleSite(nil)` names the default site and is not "no site".
+            var newSite: String?? = nil
+            for case .moodleSite(let v) in changes { newSite = .some(v) }
             let changesSite = newSite.map { MoodleSite.site(id: $0).id != MoodleSite.site(id: state.settings.moodleSite).id } ?? false
             if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
                 rejection = .state

@@ -373,8 +373,9 @@ public actor BeepbarEngine {
             rejection = .invalidArgument
         case .updateSettings(let changes):
             // A site change would send the stored token to another host: refused whole (atomic)
-            // while an account is stored or signing in.
-            let changesSite = changes.contains { if case .moodleSite(let v) = $0 { return v != state.settings.moodleSite } else { return false } }
+            // while an account is stored or signing in. Sites are compared resolved, as 4.0.x does:
+            // nil, an unknown id and "polimi" are the same site.
+            let changesSite = changes.contains { if case .moodleSite(let v) = $0 { return MoodleSite.site(id: v).id != MoodleSite.site(id: state.settings.moodleSite).id } else { return false } }
             if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
                 rejection = .state
             } else if updateSettings(changes) {
@@ -468,6 +469,8 @@ public actor BeepbarEngine {
             // writes (a toggle just before quit) and the saved-list I/O. Each ends by itself (no network),
             // and the actor stays free while it waits, so their results are applied before the last snapshot.
             // A refresh in flight is not awaited: it needs the network, and is dropped once `isShutDown` is set.
+            // A refresh in the middle of `restoreScopes` is not awaited; at most one write can still land,
+            // because `isCurrent` checks `isShutDown` before each write.
             await courseRuntime.rootTask?.value
             await courseRuntime.renameTask?.value
             await courseRuntime.scopeWriteTask?.value

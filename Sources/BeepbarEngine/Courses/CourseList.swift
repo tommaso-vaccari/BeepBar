@@ -31,7 +31,8 @@ public struct CoursesSnapshot: Sendable, Equatable {
     public internal(set) var loadError: BilingualText?
     public internal(set) var renamingCourseID: Int64?
     public internal(set) var renameErrors: [Int64: BilingualText] = [:]
-    /// An unfinished folder rename blocks course changes until recovery (#459) settles it.
+    /// An unfinished folder rename blocks course changes until recovery (#459) settles it. The list can
+    /// stay `.current` meanwhile, so runs (#457) must be refused while this is set.
     public internal(set) var recoveryBlocked = false
     /// Why the last `.setRoot` did not take effect; cleared by the next one.
     public internal(set) var rootError: BilingualText?
@@ -436,4 +437,3 @@ extension BeepbarEngine {
 extension BeepbarEngine {
     func setBeforeScopeRestore(_ tap: (@Sendable () -> Void)?) { courseRuntime.beforeScopeRestore = tap }
 }
-

@@ -44,6 +44,30 @@ extension EngineCoursesTests {
 
     // MARK: command surface
 
+    /// 4.0.x compares resolved sites: nil, an unknown id and "polimi" are one site, so naming it keeps
+    /// the selection, the scopes and the list.
+     func namingTheDefaultSiteChangesNothing() async throws {
+        let install = try await Install.make(token: nil)
+        defer { install.remove() }
+        let (engine, recorder) = await launch(install)
+        #expect(engine.snapshot().settings.moodleSite == nil && engine.snapshot().settings.enabledCourses == [1])
+        let before = engine.snapshot().generation
+        #expect(engine.submit(.updateSettings([.moodleSite("polimi")])) == .ok)
+        await until(engine, recorder) { $0.generation > before }
+        #expect(engine.snapshot().settings.moodleSite == "polimi")
+        #expect(engine.snapshot().settings.enabledCourses == [1], "the selection was wiped")
+        await engine.awaitScopeWrites()
+        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
+        let scopes = try await install.database.scopes(rootID: install.rootID)
+        #expect(scopes.filter(\.enabled).map(\.courseID) == [1])
+        // An unknown id is the default site too.
+        let unknown = engine.snapshot().generation
+        _ = engine.submit(.updateSettings([.moodleSite("nowhere")]))
+        await until(engine, recorder) { $0.generation > unknown }
+        #expect(engine.snapshot().settings.enabledCourses == [1])
+        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
+    }
+
     @Test func updateSettingsRefusesTheSettingsOfTheCourseAndRootCommands() async throws {
         let install = try await Install.make()
         defer { install.remove() }

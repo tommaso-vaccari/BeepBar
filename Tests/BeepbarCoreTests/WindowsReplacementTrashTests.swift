@@ -135,7 +135,7 @@ struct WindowsReplacementTrashTests {
     }
 
     /// A crash after the second rename: the update is installed. Recovery commits it and never
-    /// puts the old copy back over it; the next sweep removes the copy once nothing refers to it.
+    /// puts the old copy back over it; the sweep after the operations loop removes the copy (#514).
     @Test func recoveryCommitsAReplacementThatFinishedAndSweepsItsCopy() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -157,8 +157,6 @@ struct WindowsReplacementTrashTests {
         #expect(report.recovered == [operation.id])
         #expect(try fixture.read(path) == "update")
         #expect(try await database.baseline(rootID: rootID, remoteID: "file")?.sha256 == digest("update"))
-        #expect(try fixture.read(rollback.relativePath) == "synced")
-        try await store.sweepUnreferencedStages(referencedPaths: [])
         #expect(!fixture.exists(rollback.relativePath))
     }
 
@@ -258,6 +256,65 @@ struct WindowsReplacementTrashTests {
         #expect(try fixture.read(path) == "another file")
         #expect(try fixture.read(WindowsNTFSRoot.displacedPath(for: artifact.stagePath)) == "annotated")
         #expect(try await store.stagedArtifact(at: artifact.stagePath) == artifact)
+    }
+
+    /// The second rename fails and the stage is discarded (a failed rollback, then the engine
+    /// drops the download), and a foreign file holds the name. Recovery finishes the row without
+    /// a new baseline, the foreign file is untouched and no row stays unresolved (#512).
+    @Test func foreignFileAfterAFailedRollbackIsKeptAndTheRowFinishes() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        try fixture.write("synced", at: path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        try await database.upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: "file", relativePath: path, sha256: digest("synced"), remoteRevision: "1"))
+        let operation = PendingOperation(rootID: rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath, expectedLocal: .present(sha256: digest("synced")), remoteSHA256: artifact.sha256, remoteRevision: "2")
+        try await database.beginOperation(operation)
+        let ntfs = try WindowsNTFSRoot(fixture.root)
+        #expect(throws: FileStoreError.mutationNotDurable) {
+            try ntfs.installReplacing(artifact, at: path, expectedSHA256: digest("synced")) {
+                try fixture.write("foreign file", at: path)
+            }
+        }
+        try await store.discard(artifact)
+
+        let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: store).recover()
+
+        #expect(report.unresolved.isEmpty && report.recovered == [operation.id])
+        #expect(try fixture.read(path) == "foreign file")
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file")?.sha256 == digest("synced"))
+        #expect(try await database.pendingOperations(rootID: rootID).isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.url(try RelativePath(internal: ".beepbar/staging")).path).isEmpty)
+    }
+
+    /// A folder takes the name after the swap: nothing can be adopted or restored, so the row
+    /// stays pending with the verified displaced copy, and the folder is not touched.
+    @Test func directoryAtTheDestinationKeepsTheRowPendingAndTheDisplacedCopy() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let displaced = try WindowsNTFSRoot.displacedPath(for: artifact.stagePath)
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let operation = PendingOperation(rootID: rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath, expectedLocal: .present(sha256: digest("synced")), remoteSHA256: artifact.sha256, remoteRevision: "2")
+        try await database.beginOperation(operation)
+        try await store.discard(artifact)
+        try fixture.write("synced", at: displaced)
+        try fixture.write("inside", at: try RelativePath("Course/notes.txt/inner.txt"))
+
+        let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: store).recover()
+
+        #expect(report.unresolved == [operation.id])
+        #expect(try fixture.read(displaced) == "synced")
+        #expect(try fixture.read(try RelativePath("Course/notes.txt/inner.txt")) == "inside")
+        #expect(try await database.pendingOperations(rootID: rootID).map(\.id) == [operation.id])
     }
 
     /// Restoring never replaces a file that appeared at the destination meanwhile.

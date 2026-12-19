@@ -37,6 +37,9 @@ public actor RecoveryCoordinator {
             case .unresolved: report = RecoveryReport(recovered: report.recovered, conflicts: report.conflicts, unresolved: report.unresolved + [operation.id])
             }
         }
+        // Rows finished above no longer protect their stage: on Windows the `.displaced` copy is
+        // kept while the row references `.partial` (#514). A row left pending keeps its stage.
+        try await fileStore.sweepUnreferencedStages(referencedPaths: Set(try await database.pendingOperations(rootID: rootID).map(\.stagePath)))
         for move in try await database.pendingScopeMoves(rootID: rootID) {
             let outcome: Outcome
             do { outcome = try await recover(move) } catch { outcome = .unresolved }

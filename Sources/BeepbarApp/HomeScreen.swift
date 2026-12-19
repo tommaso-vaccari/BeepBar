@@ -338,6 +338,10 @@ private struct HomeContent: View {
     let recordings: RecordingsController
     @StateObject private var observer: HomeObserver
     private var observed: HomeObservedState { observer.state }
+    private var playPolicy: HomePlayPolicy {
+        if !usesLiveSource { return layoutContext.recordingsOff ? .disabled : .play }
+        return HomePlayPolicy.make(observed.access)
+    }
     /// Folders a file can move to, kept per (identity, course, listing revision) so opening a menu
     /// does not walk the course's files again (`HomeMoveDestinationCache`).
     @State private var destinations = HomeMoveDestinationCache()
@@ -590,7 +594,7 @@ private struct HomeContent: View {
                         courseCards(model)
                     } else {
                         HomeLayoutBody(layout: layout, courses: courses, context: context,
-                                       actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, policy: HomePlayPolicy.make(observed.access), open: { open($0.route) }))
+                                       actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) }))
                     }
                 }
                 .id(layout)
@@ -628,7 +632,7 @@ private struct HomeContent: View {
                     ForEach(Array(model.cards.enumerated()), id: \.element.id) { index, card in
                         let delay = 0.11 + Double(min(index, 5)) * 0.035
                         HomeCardView(card: card, marks: marks, height: cardHeight, entranceDelay: delay + 0.12,
-                                     play: source.play, signIn: source.signInPolimi, policy: HomePlayPolicy.make(observed.access), open: { open($0.route) })
+                                     play: source.play, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) })
                             .modifier(EntranceModifier(delay: delay, duration: 0.34))
                     }
                 }.padding(.horizontal, 12).padding(.bottom, 12)  // `.scroll` 8 + `.hcards` 4
@@ -670,7 +674,7 @@ private struct HomeContent: View {
                     ComponentButton(title: tr("Da link Webex", "From Webex link"), systemImage: "plus", action: addLesson)
                 }
             }
-            if observed.access == .signingIn || HomePlayPolicy.make(observed.access) == .signIn {
+            if usesLiveSource && (observed.access == .signingIn || playPolicy == .signIn) {
                 RecordingsBanner(text: tr("Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Sign in with Polimi to play and refresh lessons."),
                                  systemImage: "person.badge.key", tint: .secondary) {
                     if observed.access == .signingIn { ComponentSpinner() }
@@ -688,11 +692,11 @@ private struct HomeContent: View {
                         let visual = row.rowModel.completionVisual(entry.completing)
                         LessonRow(model: visual, isInWatchlist: row.lesson.inWatchlist,
                                   isCompleting: entry.completing, completionOrder: entry.order,
-                                  playEnabled: HomePlayPolicy.make(observed.access) != .disabled, playLabel: HomePlayPolicy.make(observed.access).label,
+                                  playEnabled: playPolicy != .disabled, playLabel: playPolicy == .signIn ? "\(playPolicy.label) · \(row.lesson.title)" : playPolicy.label,
                                   play: { source.play(row.lesson) },
                                   toggleDone: { showsFileUndo = false; marks.mark(row.lesson) },
                                   toggleWatchlist: { source.toggleWatchlist(row.lesson) })
-                            .onTapGesture(count: 2) { if HomePlayPolicy.make(observed.access) != .disabled { source.play(row.lesson) } }
+                            .onTapGesture(count: 2) { if playPolicy != .disabled { source.play(row.lesson) } }
                             .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
                             .pageEntrance(index: index, base: 0.18)
                             .transition(.opacity)
@@ -1023,7 +1027,7 @@ private struct HomeCardView: View {
                     }
                 }
                     .disabled(policy == .disabled)
-                    .accessibilityLabel(policy == .signIn ? policy.label : (next.fraction > 0 ? tr("Riprendi \(next.title)", "Resume \(next.title)") : tr("Inizia \(next.title)", "Start \(next.title)")))
+                    .accessibilityLabel(policy == .signIn ? "\(policy.label) · \(next.title)" : (next.fraction > 0 ? tr("Riprendi \(next.title)", "Resume \(next.title)") : tr("Inizia \(next.title)", "Start \(next.title)")))
             }
             // The card keeps «In aula» after a mark (the prototype's `showUndo` is true only for a
             // mark made from the course panel): «Annulla» lives in the banner and on ⌘Z.

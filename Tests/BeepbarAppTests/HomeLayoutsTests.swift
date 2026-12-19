@@ -191,7 +191,7 @@ import BeepbarCore
         let pending = HomeLayoutCourse(card: card, lessons: [], calendar: cal)
         let ctx = HomeLayoutContext(now: date(12, 2, 10), calendar: cal)
         let go = HomeGo.make(courses: [pending], context: ctx)
-        guard case .calm(let title, _) = go else { Issue.record("expected pending state"); return }
+        guard case .pending(let title) = go else { Issue.record("expected pending state"); return }
         #expect(title == card.pendingNote)
         let plan = HomeMosaicPlan.make(courses: [pending], go: go, context: ctx)
         #expect(plan.tiles.map(\.courseID) == [1])
@@ -204,10 +204,18 @@ import BeepbarCore
         let mixedGo = HomeGo.make(courses: mixed, context: ctx)
         guard case .play(let play) = mixedGo else { Issue.record("expected loaded lesson"); return }
         #expect(play.courseID == 2)
+        #expect(!play.why.contains("Ti resta solo questo"))
         let mixedPlan = HomeMosaicPlan.make(courses: mixed, go: mixedGo, context: ctx)
         #expect(mixedPlan.tiles.map(\.courseID) == [1, 2])
         #expect(mixedPlan.bigNumber == "7")
         #expect(mixedPlan.caption.contains("7"))
+
+        let unknownCard = HomeModel.make(courses: [HomeCourseInput(link: link, lessonsState: .failed)], toResolve: 0).cards[0]
+        let unknown = HomeLayoutCourse(card: unknownCard, lessons: [], calendar: cal)
+        let unknownGo = HomeGo.make(courses: [unknown], context: ctx)
+        let unknownPlan = HomeMosaicPlan.make(courses: [unknown], go: unknownGo, context: ctx)
+        #expect(unknownPlan.bigNumber == "—")
+        #expect(!unknownPlan.allCaughtUp)
     }
 
     // MARK: Choice

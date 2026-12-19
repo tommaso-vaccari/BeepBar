@@ -88,13 +88,17 @@ struct HomeGoStrip: View {
                     if play.polimi { actions.signIn() } else { actions.play(play.lesson) }
                 }
                 .disabled(actions.policy == .disabled)
-                .accessibilityLabel(actions.policy == .signIn ? actions.policy.label : play.button)
+                .accessibilityHint(actions.policy == .signIn ? actions.policy.label : "")
                 .background(shape.fill(LinearGradient(colors: [tint.opacity(0.55), tint.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             case .files(let count):
                 row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BeepbarStyle.Tokens.fill2.color)
                         .overlay { Image(systemName: "doc").font(.system(size: 18)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }),
                     eyebrow: count == 1 ? tr("1 file nuovo da aprire", "1 new file to open") : tr("\(count) file nuovi da aprire", "\(count) new files to open"),
                     title: nil, why: nil, label: tr("Novità", "News"), trailing: nil) { actions.open(.newsFiles) }
+            case .pending(let title):
+                row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BeepbarStyle.Tokens.fill2.color)
+                        .overlay { Image(systemName: "clock").font(.system(size: 18)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }),
+                    eyebrow: title, title: nil, why: nil, label: nil, trailing: nil, action: nil)
             case .calm(let title, let why):
                 row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BeepbarStyle.Tokens.okBackground.color)
                         .overlay { Image(systemName: "checkmark").font(.system(size: 18, weight: .bold)).foregroundStyle(BeepbarStyle.Tokens.okInk.color) }),
@@ -324,7 +328,8 @@ private struct HomeWeekSlotView: View {
         .clipShape(shape)
         .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
         .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
-        .accessibilityLabel(slot.lesson != nil && actions.policy == .signIn ? actions.policy.label : "\(course.link.name) \(slot.line)")
+        .accessibilityLabel("\(course.link.name) \(slot.line)")
+        .accessibilityHint(slot.lesson != nil && actions.policy == .signIn ? actions.policy.label : "")
     }
 
     private func checkbox(_ lesson: HomeLesson) -> some View {
@@ -491,8 +496,8 @@ private struct HomeMosaicTileView: View {
                     if !recordingsOff {
                         HStack(spacing: 9) {
                             HStack(spacing: 5) {
-                                StatusDot(token: course.card.status.dot)
-                                Text(course.card.status.word).font(.system(size: compact ? 10.5 : xl ? 12 : 11, weight: .semibold)).lineLimit(1)
+                                if course.card.isPending { Image(systemName: "clock").font(.system(size: 10)) } else { StatusDot(token: course.card.status.dot) }
+                                Text(course.card.pendingNote ?? course.card.status.word).font(.system(size: compact ? 10.5 : xl ? 12 : 11, weight: .semibold)).lineLimit(1)
                             }.fixedSize().opacity(0.92)
                             if xl, !allCaughtUp, course.card.toWatch > 0 {
                                 Text(course.card.toWatch == 1 ? tr("1 lezione", "1 lesson") : tr("\(course.card.toWatch) lezioni", "\(course.card.toWatch) lessons"))
@@ -520,7 +525,7 @@ private struct HomeMosaicTileView: View {
                         .shadow(color: .black.opacity(0.45), radius: 7, y: 4)
                 }.buttonStyle(HomeLayoutScaleStyle(amount: 0.94, hover: 1.1)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, pad).padding(.bottom, pad + playBottom)
                     .disabled(actions.policy == .disabled)
-                    .accessibilityLabel(actions.policy == .signIn ? actions.policy.label : tr("Riprendi \(next.title)", "Resume \(next.title)"))
+                    .accessibilityLabel(actions.policy == .signIn ? "\(actions.policy.label) · \(next.title)" : tr("Riprendi \(next.title)", "Resume \(next.title)"))
             }
         }.foregroundStyle(.white)
     }
@@ -662,6 +667,9 @@ private struct FlowChips: View {
                         Text(course.link.abbreviation).font(.system(size: 12, weight: .semibold))
                         if recordingsOff {
                             if course.files > 0 { Text(tr("\(course.files) file", "\(course.files) files")).font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color) }
+                        } else if course.card.isPending {
+                            Text(course.hasBacklog ? "~\(course.hours) h · \(course.card.pendingNote ?? "")" : (course.card.pendingNote ?? ""))
+                                .font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                         } else if course.isLive {
                             HStack(spacing: 5) {
                                 StatusDot(token: course.card.status.dot)

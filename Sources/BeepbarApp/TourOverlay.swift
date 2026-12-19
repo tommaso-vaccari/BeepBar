@@ -16,8 +16,8 @@ import BeepbarCore
 @MainActor protocol TourSceneDriving: AnyObject {
     func show(_ scene: TourScene)
     func perform(_ action: TourAction)
-    /// The Settings window's frame in the main window's coordinates (top-left origin), if it is open.
-    func settingsFrame() -> CGRect?
+    /// An external scene's frame in the main window's coordinates (top-left origin).
+    func externalSpot(for scene: TourScene) -> CGRect?
     /// The Tour is over: back to Home, Settings closed, the palette as it was.
     func finish()
 }
@@ -30,21 +30,28 @@ import BeepbarCore
     static var autoStartAllowed = false
 
     @Published private(set) var state: TourState?
-    /// Step 7's cut-out follows the real Settings window when it is open.
+    /// Step 1 follows the actual menu panel when it is open.
     @Published private(set) var measuredSpot: CGRect?
 
-    private(set) weak var driver: (any TourSceneDriving)?
+    // The host creates the driver when mounted. Retain it until that host detaches.
+    private(set) var driver: (any TourSceneDriving)?
+    weak var menuPanel: MenuPanelController?
     private var pendingScene: TourScene?
     private var tasks: [Task<Void, Never>] = []
     private var keyMonitor: Any?
     private let defaults: UserDefaults
     private let reduceMotionProvider: @MainActor () -> Bool
+    private let sleep: @Sendable (Duration) async throws -> Void
 
     init(defaults: UserDefaults = .standard,
-         reduceMotion: @escaping @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
+         reduceMotion: @escaping @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.defaults = defaults
         self.reduceMotionProvider = reduceMotion
+        self.sleep = sleep
     }
+
+    func waitForWelcomeAnimation() async { try? await sleep(.milliseconds(1400)) }
 
     var isActive: Bool { state != nil }
     var reduceMotion: Bool { reduceMotionProvider() }
@@ -54,11 +61,18 @@ import BeepbarCore
     /// Registers the window that shows the scenes; a scene asked for before it existed is shown now.
     func attach(_ driver: any TourSceneDriving) {
         self.driver = driver
-        if let scene = pendingScene { pendingScene = nil; driver.show(scene) }
+        if let scene = pendingScene { pendingScene = nil; show(scene) }
+    }
+
+    func detach() {
+        end()
+        driver = nil
+        pendingScene = nil
     }
 
     func start() {
         cancelScript()
+        measuredSpot = nil
         state = TourState.initial(step: 0, final: reduceMotion, serial: 1)
         installKeyMonitor()
         showScene(of: 0)
@@ -90,6 +104,7 @@ import BeepbarCore
         guard state != nil else { return }
         cancelScript()
         state = nil
+        pendingScene = nil
         measuredSpot = nil
         removeKeyMonitor()
         TourFlag.markSeen(defaults)
@@ -107,22 +122,30 @@ import BeepbarCore
     /// The isolated preview (`--tour=N`) and the harness boards: the step's final frame, nothing scheduled.
     func showForPreview(step: Int) {
         cancelScript()
+        measuredSpot = nil
         state = TourState.initial(step: TourSequence.clamp(step), final: true, serial: 1)
+        showScene(of: TourSequence.clamp(step))
     }
 
     // MARK: Scenes and script
 
     private func showScene(of index: Int) {
         let scene = TourSteps.step(index).scene
-        if let driver { driver.show(scene) } else { pendingScene = scene }
-        if scene == .settingsLook { measureSettings() }
+        if driver != nil { show(scene) } else { pendingScene = scene }
+    }
+
+    private func show(_ scene: TourScene) {
+        driver?.show(scene)
+        if scene == .menuPanel {
+            measure(scene)
+        }
     }
 
     private func play(_ step: TourStep) {
         for event in step.script {
             let index = step.index
-            tasks.append(Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(event.at))
+            tasks.append(Task { @MainActor [weak self, sleep] in
+                try? await sleep(.milliseconds(event.at))
                 guard !Task.isCancelled, let self, let state = self.state, state.step == index else { return }
                 self.state = state.applying(event)
                 if let action = event.action { self.driver?.perform(action) }
@@ -130,13 +153,14 @@ import BeepbarCore
         }
     }
 
-    private func measureSettings() {
-        tasks.append(Task { @MainActor [weak self] in
-            for _ in 0..<4 {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, let self, self.state?.step == 7 else { return }
-                if let frame = self.driver?.settingsFrame() { self.measuredSpot = frame }
-            }
+    private func measure(_ scene: TourScene) {
+        measuredSpot = driver?.externalSpot(for: scene)
+        tasks.append(Task { @MainActor [weak self, sleep] in
+            // Allow the external window's entrance/layout to finish; never poll at rest.
+            try? await sleep(.milliseconds(300))
+            guard !Task.isCancelled, let self,
+                  self.state.map({ TourSteps.step($0.step).scene }) == scene else { return }
+            self.measuredSpot = self.driver?.externalSpot(for: scene)
         })
     }
 
@@ -171,70 +195,66 @@ import BeepbarCore
 
 // MARK: - Scenes in the real window
 
-/// Drives the real window: the router for the pages, the Settings window for step 7.
+/// Drives the real window and the menu panel; the Appearance step is hosted in the overlay.
 @MainActor final class ShellTourDriver: TourSceneDriving {
     private weak var authentication: WeBeepAuthenticationController?
     private let router: ShellRouter
-    private var openedSettings = false
-    private var paletteBefore: AppPaletteID?
+    private weak var menuPanel: MenuPanelController?
 
-    init(authentication: WeBeepAuthenticationController, router: ShellRouter) {
+    init(authentication: WeBeepAuthenticationController, router: ShellRouter, menuPanel: MenuPanelController? = nil) {
         self.authentication = authentication
         self.router = router
+        self.menuPanel = menuPanel
     }
 
     func show(_ scene: TourScene) {
-        if scene != .settingsLook { closeSettings() }
+        if scene != .settingsLook { demoPalette(false) }
+        if scene != .menuPanel { menuPanel?.closeForTour() }
         switch scene {
         case .home, .helpMenu: router.go(.home)
+        case .menuPanel:
+            router.go(.home)
+            menuPanel?.showForTour()
         case .news: router.go(.news)
         // The lecture page would start playback, so the player step keeps the course page behind it.
         case .course, .lecture:
             if let authentication, let first = ShellLiveState.groups(authentication).synced.first { router.go(.course(first.id)) } else { router.go(.home) }
         case .settingsLook:
-            guard let authentication else { return }
-            openedSettings = true
-            SettingsWindowController.shared.show(authentication, section: .appearance)
+            // The live Appearance controls are hosted by the Tour in the main window.
+            // A second Settings window could cover the callout on compact displays.
+            break
         }
     }
 
     func perform(_ action: TourAction) {
         switch action {
-        case .syncNow: authentication?.synchronizeNow()
         case .demoPalette(let on): demoPalette(on)
         }
     }
 
     /// The prototype's `tourDemoPal`: shows another palette, then puts the user's back. Never persisted.
     private func demoPalette(_ on: Bool) {
-        let palettes = PaletteController.shared
-        if on {
-            paletteBefore = palettes.selection
-            palettes.previewSelect(palettes.selection == .carta ? .nitido : .carta)
-        } else if let before = paletteBefore {
-            palettes.previewSelect(before, custom: palettes.custom)
-            paletteBefore = nil
-        }
+        if on { PaletteController.shared.beginTourDemo() }
+        else { PaletteController.shared.endTourDemo() }
     }
 
-    func settingsFrame() -> CGRect? {
-        guard openedSettings, let settings = SettingsWindowController.shared.windowForPreview,
-              let main = NSApp.windows.first(where: { $0 is ConfigurationWindow }) else { return nil }
-        let s = settings.frame, m = main.frame
-        return CGRect(x: s.minX - m.minX, y: m.maxY - s.maxY, width: s.width, height: s.height)
+    func externalSpot(for scene: TourScene) -> CGRect? {
+        let frame: CGRect?
+        switch scene {
+        case .menuPanel: frame = menuPanel?.tourFrame
+        default: return nil
+        }
+        guard let frame, let main = NSApp.windows.first(where: { $0 is ConfigurationWindow }) else { return nil }
+        let m = main.frame
+        return CGRect(x: frame.minX - m.minX, y: m.maxY - frame.maxY, width: frame.width, height: frame.height)
     }
 
     func finish() {
+        menuPanel?.closeForTour()
         demoPalette(false)
-        closeSettings()
         router.go(.home)
     }
 
-    private func closeSettings() {
-        guard openedSettings else { return }
-        openedSettings = false
-        SettingsWindowController.shared.close()
-    }
 }
 
 // MARK: - Mounting
@@ -247,16 +267,22 @@ struct TourHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay { TourOverlayView(tour: tour).ignoresSafeArea() }
-            .onAppear {
-                tour.attach(ShellTourDriver(authentication: authentication, router: router))
-                // The shell is on screen, so onboarding and sign-in are done. The prototype waits 1.4 s after the welcome animation.
-                guard Self.isDue(authentication, tour: tour) else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(1400))
-                    if Self.isDue(authentication, tour: tour) { tour.start() }
+            .overlay {
+                if !authentication.needsOnboarding {
+                    TourOverlayView(tour: tour, authentication: authentication).ignoresSafeArea()
                 }
             }
+            // The host is outside the shell's palette/language identity. Changing a palette
+            // during the Tour must not destroy the scene driver or mark the Tour as finished.
+            .task(id: authentication.needsOnboarding) {
+                guard !authentication.needsOnboarding else { tour.detach(); return }
+                tour.attach(ShellTourDriver(authentication: authentication, router: router, menuPanel: tour.menuPanel))
+                guard Self.isDue(authentication, tour: tour) else { return }
+                await tour.waitForWelcomeAnimation()
+                guard !Task.isCancelled, Self.isDue(authentication, tour: tour) else { return }
+                tour.start()
+            }
+            .onDisappear { tour.detach() }
             // Closing the window mid-tour counts as leaving it: the Tour does not come back by itself.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
                 if notification.object is ConfigurationWindow { tour.end() }
@@ -282,13 +308,14 @@ extension View {
 
 struct TourOverlayView: View {
     @ObservedObject var tour: TourController
+    let authentication: WeBeepAuthenticationController
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let state = tour.state {
             GeometryReader { proxy in
-                TourLayer(state: state, size: proxy.size, measuredSpot: tour.measuredSpot, reduceMotion: reduceMotion || tour.reduceMotion, tour: tour)
+                TourLayer(state: state, size: proxy.size, measuredSpot: tour.measuredSpot, reduceMotion: reduceMotion || tour.reduceMotion, tour: tour, authentication: authentication)
             }
             .transition(.opacity)
         }
@@ -318,19 +345,33 @@ private struct TourLayer: View {
     let measuredSpot: CGRect?
     let reduceMotion: Bool
     let tour: TourController
+    let authentication: WeBeepAuthenticationController
     @Environment(\.colorScheme) private var scheme
 
     private var step: TourStep { TourSteps.step(state.step) }
     private var phase: TourPhase { step.phases[min(state.phase, step.phases.count - 1)] }
     private var dark: Bool { scheme == .dark }
+    private var exampleFrame: CGRect? {
+        if step.scene == .lecture || (step.scene == .course && ShellLiveState.groups(authentication).synced.isEmpty) {
+            return TourLayout.exampleFrame(in: size)
+        }
+        return nil
+    }
 
     private var hole: CGRect {
-        if state.step == 7, let measuredSpot { return measuredSpot }
-        if !phase.hasCutOut {
-            let centre = TourLayout.point(CGPoint(x: phase.rect.minX, y: phase.rect.minY), anchor: step.anchor, in: size)
-            return CGRect(x: centre.x, y: centre.y, width: 0, height: 0)
+        let raw: CGRect
+        if step.isFinale { raw = TourLayout.finaleMenu(in: size).insetBy(dx: -4, dy: -4) }
+        else if step.scene == .settingsLook { raw = TourLayout.settingsFrame(in: size) }
+        else if let exampleFrame { raw = exampleFrame }
+        else if step.scene == .menuPanel, let measuredSpot {
+            raw = measuredSpot
         }
-        return TourLayout.rect(phase.rect, anchor: step.anchor, stretch: phase.stretch, in: size)
+        else if !phase.hasCutOut { return .zero }
+        else { raw = TourLayout.rect(phase.rect, anchor: step.anchor, stretch: phase.stretch, in: size) }
+        let clipped = raw.intersection(CGRect(origin: .zero, size: size))
+        if step.scene == .menuPanel, !clipped.isNull,
+           clipped.width * clipped.height < raw.width * raw.height * 0.5 { return .zero }
+        return clipped.isNull ? .zero : clipped
     }
 
     private var slide: Animation? { reduceMotion ? nil : BeepbarStyle.Motion.ease(0.6) }
@@ -338,15 +379,35 @@ private struct TourLayer: View {
     var body: some View {
         let hole = hole
         ZStack(alignment: .topLeading) {
-            // Step 8 shows the open Aiuto menu, which is in the menu bar above the window.
-            if step.isFinale { TourHelpMenu().offset(x: TourLayout.point(CGPoint(x: 446, y: 27), anchor: step.anchor, in: size).x, y: TourLayout.point(CGPoint(x: 446, y: 27), anchor: step.anchor, in: size).y) }
+            if step.isFinale {
+                let frame = TourLayout.finaleMenu(in: size)
+                TourHelpMenu().offset(x: frame.minX, y: frame.minY)
+            }
+            if step.scene == .settingsLook {
+                TourSettingsDemo(authentication: authentication, frame: TourLayout.settingsFrame(in: size))
+            }
+            if let exampleFrame {
+                Group {
+                    if step.scene == .lecture { TourLectureDemo() }
+                    else { TourCourseDemo(materials: state.step == 4) }
+                }
+                .frame(width: exampleFrame.width, height: exampleFrame.height, alignment: .topLeading)
+                // This is a separate example scene: the underlying course title must not
+                // show through its surface and compete with the demonstration's own labels.
+                .background(ColorToken(light: BeepbarStyle.Tokens.surface.light.with(alpha: 1),
+                                       dark: BeepbarStyle.Tokens.surface.dark.with(alpha: 1)).color,
+                            in: RoundedRectangle(cornerRadius: 18))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .allowsHitTesting(false)
+                .offset(x: exampleFrame.minX, y: exampleFrame.minY)
+            }
             // The dim and its click blocker: clicks go through the cut-out only where the step is interactive.
             TourDimShape(hole: hole, radius: phase.radius)
                 .fill(dark ? Color.black.opacity(step.dim) : Color(.sRGB, red: 8 / 255, green: 16 / 255, blue: 40 / 255, opacity: step.dim), style: FillStyle(eoFill: true))
                 .animation(slide, value: hole)
                 .animation(slide, value: step.dim)
             Color.clear.contentShape(TourDimShape(hole: step.interactive ? hole : .zero, radius: phase.radius), eoFill: true).onTapGesture {}
-            if phase.hasCutOut { spotlightRings(hole) }
+            if hole.width > 0, hole.height > 0 { spotlightRings(hole) }
             tags
             notification
             cursor
@@ -384,14 +445,37 @@ private struct TourLayer: View {
     private var tags: some View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(step.tags.enumerated()), id: \.offset) { _, tag in
-                let origin = TourLayout.point(CGPoint(x: tag.x, y: tag.y - 13), anchor: step.anchor, in: size)
-                TourTagView(tag: tag, shown: state.tag >= tag.order, reduceMotion: reduceMotion)
-                    .frame(width: size.width, alignment: tag.side == .right ? .trailing : .leading)
-                    .offset(x: tag.side == .right ? origin.x - size.width : origin.x, y: origin.y)
+                let origin = tagOrigin(tag)
+                TourFloatingLayout(size: size, origin: origin, rightAligned: tag.side == .right) {
+                    TourTagView(tag: displayTag(tag), shown: state.tag >= tag.order, reduceMotion: reduceMotion)
+                }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func displayTag(_ tag: TourTag) -> TourTag {
+        guard step.scene == .menuPanel else { return tag }
+        // The real panel may lie outside the window. The companion labels belong in the
+        // callout rather than pretending their thread can reach another AppKit window.
+        return TourTag(x: tag.x, y: tag.y, title: tag.title, side: .neutral, order: tag.order)
+    }
+
+    private func tagOrigin(_ tag: TourTag) -> CGPoint {
+        if step.isFinale {
+            let menu = TourLayout.finaleMenu(in: size)
+            return CGPoint(x: menu.minX + 8, y: menu.maxY + 14)
+        }
+        if step.scene == .menuPanel {
+            return CGPoint(x: TourLayout.menuGuideX(in: size, externalSpot: measuredSpot) + 340,
+                           y: 22 + CGFloat(tag.order - 1) * 38)
+        }
+        if step.scene == .settingsLook {
+            let frame = TourLayout.settingsFrame(in: size)
+            return CGPoint(x: frame.minX + 12, y: frame.minY + frame.height * CGFloat(tag.order) / 4)
+        }
+        return TourLayout.point(CGPoint(x: tag.x, y: tag.y - 13), anchor: step.anchor, in: size)
     }
 
     // MARK: Notification (step 6)
@@ -425,16 +509,134 @@ private struct TourLayer: View {
     // MARK: Card
 
     private var card: some View {
-        let width = step.card.width
-        let height = TourCardMetrics.estimatedHeight(step: state.step)
-        let frame = TourLayout.rect(CGRect(x: step.card.minX, y: step.card.minY, width: width, height: height), anchor: step.anchor, in: size)
-        let origin = TourLayout.clampedCard(frame, height: height, in: size)
-        return TourCard(state: state, tour: tour, reduceMotion: reduceMotion)
-            .frame(width: width)
-            .offset(x: origin.x, y: origin.y)
-            .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft(0.65), value: origin.x)
-            .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft(0.65), value: origin.y)
-            .transition(.opacity)
+        TourCalloutLayout(size: size, step: step, externalSpot: measuredSpot, example: exampleFrame) {
+            TourCard(state: state, tour: tour, reduceMotion: reduceMotion)
+        }
+        .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft(0.65), value: state.step)
+        .transition(.opacity)
+    }
+}
+
+/// Measures the actual SwiftUI content before placing it, including translated text and
+/// longer labels. A full-size layout layer proposes only the card's natural width to it.
+private struct TourCalloutLayout: Layout {
+    let size: CGSize
+    let step: TourStep
+    let externalSpot: CGRect?
+    let example: CGRect?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let card = subviews.first else { return }
+        let width = min(step.card.width, max(0, size.width - 2 * TourLayout.margin))
+        let measured = card.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let frame = TourLayout.cardFrame(for: step, measuredSize: CGSize(width: width, height: measured.height), in: size, externalSpot: externalSpot, example: example)
+        card.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
+                   proposal: ProposedViewSize(width: frame.width, height: frame.height))
+    }
+}
+
+private struct TourFloatingLayout: Layout {
+    let size: CGSize
+    let origin: CGPoint
+    let rightAligned: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let label = subviews.first else { return }
+        let measured = label.sizeThatFits(.unspecified)
+        let desired = CGPoint(x: rightAligned ? origin.x - measured.width : origin.x, y: origin.y)
+        let frame = TourLayout.clampedFrame(CGRect(origin: desired, size: measured), in: size)
+        label.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: frame.width, height: frame.height))
+    }
+}
+
+/// The Tour demonstrates an inert player with the actual production chrome. The synthetic
+/// slide and its example label never touch the recording store, player or credentials.
+private struct TourLectureDemo: View {
+    @StateObject private var player = LecturePlayerPresentation(controller: nil, recordingID: "tour-example",
+        sample: .init(state: .paused, position: 3571, duration: 5760, speed: 1.5, support: .all, audio: .on(.levelled)))
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(tr("Lezione di esempio", "Example lecture"))
+                .font(BeepbarStyle.font(12, .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            Text("Gradient descent and momentum").font(BeepbarStyle.font(17, .semibold))
+            ComponentLectureVideo(video: ComponentLectureSampleSlide(compact: true),
+                                  controls: LecturePlayerChrome(presentation: player, hueIndex: 1))
+            HStack(spacing: 12) {
+                DoneCheckbox(isDone: false, label: tr("Fatta", "Done")) {}
+                Text(tr("Fatta", "Done"))
+                Spacer()
+                IconButton(systemImage: "bookmark.fill", label: tr("Watchlist", "Watchlist"), isOn: true) {}
+            }.font(BeepbarStyle.font(13))
+        }
+        .foregroundStyle(BeepbarStyle.Tokens.label.color)
+        .padding(12)
+    }
+}
+
+/// First launch can have no synced courses yet. Show representative components from the
+/// course pages in an explicitly labelled example rather than spotlighting an empty Home.
+private struct TourCourseDemo: View {
+    let materials: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(tr("Corso di esempio", "Example course")).font(BeepbarStyle.font(12, .semibold))
+                .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
+            Text(materials ? tr("Materiali", "Materials") : tr("Lezioni", "Lessons"))
+                .font(BeepbarStyle.font(20, .bold))
+            if materials {
+                ForEach(["Lecture 15 - Gradient descent.pdf", "Lab 06 - Gradient descent.ipynb", "Appunti L15.md"], id: \.self) { name in
+                    HStack {
+                        ComponentFileIcon(fileExtension: String(name.split(separator: ".").last ?? "pdf"))
+                        Text(name).font(BeepbarStyle.font(13)).lineLimit(1)
+                        Spacer()
+                        IconButton(systemImage: "ellipsis", label: tr("Azioni", "Actions")) {}
+                    }.padding(8)
+                    Divider()
+                }
+            } else {
+                ForEach(Array(["Gradient descent and momentum", "Adam and adaptive methods", "Neural networks"].enumerated()), id: \.offset) { index, title in
+                    CourseLessonRow(model: CourseLessonRowModel(id: "tour-\(index)", title: title,
+                        subtitle: tr("Lezione registrata", "Recorded lecture"), hueIndex: 1, meta: "96 min", isInWatchlist: index == 0))
+                }
+            }
+            Spacer(minLength: 0)
+        }.foregroundStyle(BeepbarStyle.Tokens.label.color).padding(16)
+    }
+}
+
+/// The same live Settings screen as the separate window, embedded for this one step so
+/// a floating window can never obscure the Tour's controls. A smaller area scrolls.
+private struct TourSettingsDemo: View {
+    let authentication: WeBeepAuthenticationController
+    let frame: CGRect
+    @StateObject private var model: SettingsScreenModel
+
+    init(authentication: WeBeepAuthenticationController, frame: CGRect) {
+        self.authentication = authentication
+        self.frame = frame
+        let model = SettingsScreenModel()
+        model.tab = .look
+        model.lockedHeight = max(0, frame.height / max(0.01, frame.width / SettingsScreen.width) - 12)
+        _model = StateObject(wrappedValue: model)
+    }
+
+    var body: some View {
+        let scale = max(0.01, frame.width / SettingsScreen.width)
+        let height = max(0, frame.height / scale - 12)
+        SettingsScreen(authentication: authentication, model: model)
+            .frame(width: SettingsScreen.width, height: height)
+            .padding(.top, 12)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+            .clipped()
+            .offset(x: frame.minX, y: frame.minY)
+            .onChange(of: height, initial: true) { _, height in model.lockedHeight = height }
+            .onChange(of: model.tab) { _, _ in model.lockedHeight = height }
     }
 }
 
@@ -469,7 +671,6 @@ private struct TourHelpMenu: View {
         .padding(6)
         .frame(width: 236)
         .tourGlass(10, shadow: true)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -498,16 +699,6 @@ private struct TourPulse: View {
 }
 
 // MARK: - Pieces
-
-private enum TourCardMetrics {
-    static func estimatedHeight(step: Int) -> CGFloat {
-        switch step {
-        case 0: 292
-        case TourSequence.finale: 330
-        default: 152
-        }
-    }
-}
 
 /// `.lgm`: translucent glass fill over a material, the hairline rim and the long soft shadow.
 private extension View {

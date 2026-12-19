@@ -28,7 +28,7 @@ nonisolated enum TourFlag {
 
 /// How a step changes the page behind the overlay.
 nonisolated enum TourScene: Equatable, Sendable {
-    case home, course, lecture, news, settingsLook, helpMenu
+    case home, menuPanel, course, lecture, news, settingsLook, helpMenu
 }
 
 /// How a step's geometry follows a window that is not the design's 1280 × 820.
@@ -64,7 +64,7 @@ nonisolated struct TourTag: Equatable, Sendable {
 
 /// What a script event does besides moving the cursor.
 nonisolated enum TourAction: Equatable, Sendable {
-    case syncNow, demoPalette(Bool)
+    case demoPalette(Bool)
 }
 
 /// One timed event of a step's scripted demo (the prototype's `script` items).
@@ -214,11 +214,65 @@ nonisolated enum TourLayout {
         return rect
     }
 
-    /// The card's top-left corner kept inside the window, with `margin` to spare.
-    static func clampedCard(_ rect: CGRect, height: CGFloat, in size: CGSize, margin: CGFloat = 12) -> CGPoint {
-        CGPoint(x: min(max(rect.minX, margin), max(margin, size.width - rect.width - margin)),
-                y: min(max(rect.minY, margin), max(margin, size.height - height - margin)))
+    static let margin: CGFloat = 12
+
+    /// Keep a floating element inside the visible window after measuring its actual size.
+    static func clampedFrame(_ proposed: CGRect, in size: CGSize, margin: CGFloat = TourLayout.margin) -> CGRect {
+        let width = min(proposed.width, max(0, size.width - 2 * margin))
+        let height = min(proposed.height, max(0, size.height - 2 * margin))
+        return CGRect(x: min(max(proposed.minX, margin), max(margin, size.width - width - margin)),
+                      y: min(max(proposed.minY, margin), max(margin, size.height - height - margin)),
+                      width: width, height: height)
     }
+
+    /// The Help menu lives outside the desktop mockup's window. Bring it within the real
+    /// viewport and leave room for the finale card, including at the minimum window width.
+    static func finaleMenu(in size: CGSize) -> CGRect {
+        let desiredX = point(CGPoint(x: 446, y: 27), anchor: .leading, in: size).x
+        let x = min(desiredX, max(margin, size.width - 236 - 440 - 3 * margin))
+        return clampedFrame(CGRect(x: x, y: margin, width: 236, height: 168), in: size)
+    }
+
+    /// A real Settings view, scaled only when the compact window cannot fit it alongside
+    /// the callout. It scrolls at the available height; the Tour controls remain alongside.
+    static func settingsFrame(in size: CGSize) -> CGRect {
+        let width = min(680, max(0, size.width - 340 - 4 * margin))
+        let desiredX = point(CGPoint(x: 300, y: 40), anchor: .center, in: size).x
+        let x = min(max(margin, desiredX), max(margin, size.width - width - 340 - 2 * margin))
+        return CGRect(x: x, y: margin, width: width, height: min(772, max(0, size.height - 2 * margin)))
+    }
+
+    static func exampleFrame(in size: CGSize) -> CGRect {
+        let width = min(660, max(0, size.width - 340 - 4 * margin))
+        let x = min(256, max(margin, size.width - width - 340 - 2 * margin))
+        return CGRect(x: x, y: 80, width: width, height: min(492, max(0, size.height - 80 - margin)))
+    }
+
+    /// Keep each of the four explanatory tags and the card together on the side opposite
+    /// the actual panel, even if the status item is on another display or outside this window.
+    static func menuGuideX(in size: CGSize, externalSpot: CGRect?) -> CGFloat {
+        let right = externalSpot.map { $0.midX < size.width / 2 } ?? false
+        return right ? min(size.width - 340 - margin, size.width / 2 + margin)
+                     : max(margin, size.width / 2 - 340 - margin)
+    }
+
+    static func cardFrame(for step: TourStep, measuredSize: CGSize, in size: CGSize, externalSpot: CGRect? = nil, example: CGRect? = nil) -> CGRect {
+        var proposed = rect(CGRect(origin: step.card.origin, size: measuredSize), anchor: step.anchor, in: size)
+        if step.isWelcome {
+            proposed.origin = CGPoint(x: (size.width - measuredSize.width) / 2, y: (size.height - measuredSize.height) / 2)
+        } else if step.isFinale {
+            proposed.origin = CGPoint(x: finaleMenu(in: size).maxX + 2 * margin, y: 60)
+        } else if step.scene == .settingsLook {
+            proposed.origin = CGPoint(x: settingsFrame(in: size).maxX + margin, y: (size.height - measuredSize.height) / 2)
+        } else if let example {
+            proposed.origin = CGPoint(x: example.maxX + margin, y: (size.height - measuredSize.height) / 2)
+        } else if step.scene == .menuPanel {
+            proposed.origin = CGPoint(x: menuGuideX(in: size, externalSpot: externalSpot),
+                                      y: max(186, size.height * 0.53))
+        }
+        return clampedFrame(proposed, in: size)
+    }
+
 }
 
 nonisolated enum TourSteps {
@@ -241,7 +295,7 @@ nonisolated enum TourSteps {
             index: 1, id: "barra", title: tr("Parti dalla barra dei menu", "Start from the menu bar"),
             body: tr("Un clic sull’icona: prossima lezione, «Fatta» e corsi. Si riempie mentre sincronizza.",
                      "One click on the icon: next lesson, «Done» and courses. It fills in while it syncs."),
-            scene: .home, phases: [TourPhase(rect: r(1243, 0, 52, 26), radius: 13), TourPhase(rect: r(1040, 0, 392, 550), radius: 22)],
+            scene: .menuPanel, phases: [TourPhase(rect: r(1243, 0, 52, 26), radius: 13), TourPhase(rect: r(1040, 0, 392, 550), radius: 22)],
             card: r(660, 400, 340, 0), dim: 0.46, anchor: .trailing, cursorEnd: p(1394, 244),
             tags: [TourTag(x: 1030, y: 60, title: tr("Stato e sincronizza", "Status and sync"), side: .right, order: 1),
                    TourTag(x: 1030, y: 162, title: tr("La prossima lezione", "The next lesson"), side: .right, order: 2),
@@ -310,7 +364,7 @@ nonisolated enum TourSteps {
             card: r(500, 440, 340, 0), dim: 0.46, anchor: .center, cursorEnd: p(1076, 92),
             tags: [TourTag(x: 896, y: 86, title: tr("Sincronizza ora · ⌘R", "Sync now · ⌘R"), side: .right, order: 1)],
             script: [TourEvent(at: 700, cursor: p(900, 300), snap: true), TourEvent(at: 900, cursor: p(1076, 92), duration: 900),
-                     TourEvent(at: 1900, ripple: true, tag: 1, action: .syncNow), TourEvent(at: 3800, notification: true)],
+                     TourEvent(at: 1900, ripple: true, tag: 1), TourEvent(at: 3800, notification: true)],
             notification: true))
         steps.append(TourStep(
             index: 7, id: "aspetto", title: tr("Rendila tua", "Make it yours"),

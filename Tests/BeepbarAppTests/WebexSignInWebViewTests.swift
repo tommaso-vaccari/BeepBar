@@ -318,10 +318,17 @@ struct WebexSignInWebViewTests {
         try await harness.open(fixture: "<p>idbroker</p>")
         let task = harness.start()
         try await harness.until { harness.started.count == 1 && harness.session.webView?.isLoading == false }
-        try await Task.sleep(for: .milliseconds(100))
-        let href = try await harness.session.runScript("await new Promise(r => setTimeout(r, 300)); return location.href", arguments: [:])
-        #expect(href == Self.loginURL.absoluteString)
+        // The newer operation's script holds the page until the test releases it, and says so in
+        // the title: nothing here waits on a timer.
+        let script = Task { try await harness.session.runScript("await new Promise(r => { window.releaseTestScript = r; document.title = 'armed' }); return location.href", arguments: [:]) }
+        try await harness.until { harness.session.webView?.title == "armed" }
         #expect(await outcome(task) == "cancelled")
+        // The ended sign-in would blank the page now; let that navigation finish before looking.
+        try await harness.until { harness.session.webView?.isLoading == false }
+        // The script runs in the session's isolated content world, so does the release.
+        _ = try await harness.session.webView?.evaluateJavaScript("window.releaseTestScript()", in: nil, contentWorld: .defaultClient)
+        let href = try await script.value
+        #expect(href == Self.loginURL.absoluteString)
         #expect(harness.session.webView?.url?.absoluteString != "about:blank")
     }
 

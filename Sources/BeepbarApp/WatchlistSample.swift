@@ -87,8 +87,13 @@ struct WatchlistSampleScreen: View {
             // one stays, ticked, as an unassigned linked lesson does); Undo puts both back.
             actions: WatchlistActions(toggleDone: { id, value in if value { done.insert(id) } else { done.remove(id) }; return true },
                                       canTakeOff: { !$0.hasPrefix("link:") },
-                                      takeOff: { removed.insert($0); return true },
-                                      captureDoneUndo: { id in { removed.remove(id); done.remove(id); return true } },
+                                      complete: { id, takeOff, onSave in
+                                          done.insert(id)
+                                          if takeOff { removed.insert(id) }
+                                          onSave(true, takeOff)
+                                          return true
+                                      },
+                                      captureDoneUndo: { id in { wasRemoved in if wasRemoved { removed.remove(id) }; done.remove(id); return true } },
                                       remove: { removed.insert($0) }),
             sort: sort, setSort: { sort = $0 }, toggleGroup: { WatchlistCollapse.toggle($0, in: &collapsed, query: query) })
             .padding(.horizontal, ComponentMetrics.contentGap).padding(.bottom, ComponentMetrics.contentGap)

@@ -184,6 +184,16 @@ public actor SyncDatabase {
         handle.closeObserver = observer
     }
 
+    package func statementVMSteps(reset: Bool) -> Int {
+        var total = 0
+        var statement = sqlite3_next_stmt(database, nil)
+        while let current = statement {
+            total += Int(sqlite3_stmt_status(current, SQLITE_STMTSTATUS_VM_STEP, reset ? 1 : 0))
+            statement = sqlite3_next_stmt(database, current)
+        }
+        return total
+    }
+
     /// Inspects SQLite's actual bindings using synthetic values in tests.
     package func statementCacheContains(_ value: String) -> Bool {
         var statement = sqlite3_next_stmt(database, nil)
@@ -1048,15 +1058,33 @@ public actor SyncDatabase {
     /// The observation's path and revision describe Moodle at that first sighting, not a baseline.
     public func recordFirstObservations(rootID: UUID, files: [RemoteFileCandidate], at date: Date = Date()) throws {
         guard !files.isEmpty else { return }
-        let known = try firstSeenDates(rootID: rootID)
-        let unseen = files.filter { known[$0.id] == nil }
+        let rootKey = rootID.uuidString
+        var unseen = try withStatement("SELECT 1 FROM remote_observations WHERE root_id = ? AND remote_id = ?") { statement in
+            var result: [RemoteFileCandidate] = []
+            for file in files {
+                try withResetRow(statement) {
+                    try bind(rootKey, to: statement, index: 1)
+                    try bind(file.id, to: statement, index: 2)
+                    if try !stepRow(statement) { result.append(file) }
+                }
+            }
+            return result
+        }
+        // The lookup above compares bytes, but remote IDs embed filenames and Swift compares them by
+        // canonical equivalence (NFC "é" == NFD "e\u{301}"), as `firstSeenDates` keys do. An ID that
+        // misses only by normalization is the same file: re-check non-ASCII misses the Swift way, so a
+        // second row cannot overwrite the original first sighting. ASCII misses skip this full read.
+        if unseen.contains(where: { !$0.id.utf8.allSatisfy { $0 < 0x80 } }) {
+            let known = try firstSeenDates(rootID: rootID)
+            unseen.removeAll { known[$0.id] != nil }
+        }
         guard !unseen.isEmpty else { return }
         try execute("BEGIN IMMEDIATE")
         do {
             try withStatement("INSERT OR IGNORE INTO remote_observations(root_id, course_id, remote_id, observed_revision, relative_path, size, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)") { statement in
                 for file in unseen {
                     try withResetRow(statement) {
-                        try bind(rootID.uuidString, to: statement, index: 1)
+                        try bind(rootKey, to: statement, index: 1)
                         guard sqlite3_bind_int64(statement, 2, file.courseID) == SQLITE_OK else { throw SyncDatabaseError.execution }
                         try bind(file.id, to: statement, index: 3)
                         try bind(file.observedRevision, to: statement, index: 4)

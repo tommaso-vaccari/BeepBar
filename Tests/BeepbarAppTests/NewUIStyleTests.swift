@@ -299,6 +299,16 @@ struct NewUIStyleTests {
         #expect(CourseLessonRow.bookmarkVisible(isInWatchlist: false, showsActions: true))
     }
 
+    /// The prototype substitutes a custom SVG for these symbols. The saved version must fill the
+    /// same silhouette that the unsaved version outlines, even without hover or colour changes.
+    @Test func watchlistGlyphFillsTheBookmark() throws {
+        let outline = try #require(ProtoGlyph.layers(for: "bookmark")?.first)
+        let filled = try #require(ProtoGlyph.layers(for: "bookmark.fill")?.first)
+        #expect(!outline.filled)
+        #expect(filled.filled)
+        #expect(outline.d == filled.d)
+    }
+
     /// The grid card and the list row have their own radius and icon, as in app.css (`.pcard`: 16 pt,
     /// 34 pt icon with a 9 pt radius; `.cc`: 14 pt, 40 pt, 10 pt) (review of #336, P1-3).
     @Test func gridAndListTilesHaveTheirOwnMetrics() {
@@ -331,7 +341,7 @@ struct NewUIStyleTests {
     /// The row's play and watchlist actions are in the accessibility tree while visually hidden
     /// (not hovered, not selected, no focus): VoiceOver cannot hover and does not drive `@FocusState`
     /// (review of #336, P1-2). Fails if the actions are only reachable through the hidden buttons.
-    @MainActor @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func hiddenRowActionsStayAccessible() async throws {
+    @MainActor @Test func hiddenRowActionsStayAccessible() async throws {
         let model = LessonRowModel(id: "l1", title: "Lezione 1", subtitle: "Oggi", courseAbbreviation: "NAML", hueIndex: 0, progress: nil, meta: "1 h")
         let host = NSHostingView(rootView: LessonRow(model: model).frame(width: 600))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 80), styleMask: [.titled], backing: .buffered, defer: false)

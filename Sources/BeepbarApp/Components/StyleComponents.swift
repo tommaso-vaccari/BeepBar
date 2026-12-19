@@ -483,7 +483,8 @@ nonisolated enum ProtoGlyph {
         case "chevron.left": return stroke("m14.5 6-6 6 6 6", width: 2.2)
         case "chevron.right": return stroke("m9.5 6 6 6-6 6", width: 2.2)
         case "play.fill": return [.init(d: "M8 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z", filled: true)]
-        case "bookmark", "bookmark.fill": return stroke("M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1z")
+        case "bookmark", "bookmark.fill":
+            return [.init(d: "M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1z", filled: systemName == "bookmark.fill")]
         case "plus": return stroke("M12 5v14M5 12h14", width: 2)
         case "xmark": return stroke("m6.5 6.5 11 11M17.5 6.5l-11 11", width: 2)
         case "eye": return stroke("M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z", "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z")
@@ -564,6 +565,7 @@ struct IconButton: View {
                 .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .foregroundStyle(foreground)
                 .background(background, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(IconPressStyle(scale: ComponentInteraction.iconScale, rotation: pressRotation))
         .componentFocus(ComponentMetrics.icon.radius)

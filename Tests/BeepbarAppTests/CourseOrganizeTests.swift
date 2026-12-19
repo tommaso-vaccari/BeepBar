@@ -187,11 +187,13 @@ import Testing
 
     /// A preview computed for another account is not shown; one computed for an apply that
     /// finished under another account does not claim success.
-    @Test(.disabled("Hangs or takes minutes under CI load: unbounded await / real sleeps (#429); re-enable in 4.0.2")) func staleResultsAreRejected() async throws {
+    @Test func staleResultsAreRejected() async throws {
         let service = FakeOrganizeService()
         let flow = CourseOrganizeFlow(courseID: 1, abbreviation: "C", folderName: "Course", restore: false, service: service)
         await service.answerOpen(current: .webeep, modules: [])
         flow.continueToPreview()
+        await drainMainQueue()
+        try #require(service.previewRequests.count == 1)
         service.accountID = 99
         await service.answerPreview(Self.plan(.week, moveEdited: true))
         #expect(flow.plan == nil)
@@ -204,7 +206,8 @@ import Testing
         other.continueToPreview()
         await second.answerPreview(Self.plan(.week, moveEdited: true))
         other.apply()
-        try await Self.waitUntil { second.applyCalls == 1 }
+        await drainMainQueue()
+        try #require(second.applyCalls == 1)
         second.rootID = UUID()
         await second.finishApply()
         #expect(other.step != .done)
@@ -764,37 +767,32 @@ private final class CredentialReadHold: @unchecked Sendable {
         await waitFor { self.open != nil }
         open?.resume(returning: OrganizeContext(current: current, moduleNames: modules, contents: nil))
         open = nil
-        await settle()
+        await drainMainQueue()
     }
 
     func answerPreview(_ plan: OrganizePlan) async {
         await waitFor { self.preview != nil }
         preview?.resume(returning: plan)
         preview = nil
-        await settle()
+        await drainMainQueue()
     }
 
     func finishApply() async {
         await waitFor { self.applying != nil }
         if let applying { applied.append(applying.plan); applying.continuation.resume() }
         applying = nil
-        await settle()
+        await drainMainQueue()
     }
 
     func failApply(_ error: Error) async {
         await waitFor { self.applying != nil }
         applying?.continuation.resume(throwing: error)
         applying = nil
-        await settle()
+        await drainMainQueue()
     }
 
     private func waitFor(_ condition: () -> Bool) async {
-        for _ in 0..<3_000 where !condition() { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) }
-    }
-
-    /// Lets the flow's task run its continuation on the main actor.
-    private func settle() async {
-        for _ in 0..<20 { await Task.yield() }
-        try? await Task.sleep(for: .milliseconds(20))
+        if !condition() { await drainMainQueue() }
+        #expect(condition())
     }
 }

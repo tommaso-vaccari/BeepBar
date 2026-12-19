@@ -462,6 +462,56 @@ struct SyncDatabaseTests {
         }
     }
 
+    @Test func firstObservationLookupScalesWithListing() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let files = (0..<2000).map { ownershipFile("file-\($0)") }
+        let first = Date(timeIntervalSince1970: 100)
+        try await database.recordFirstObservations(rootID: rootID, files: files, at: first)
+        let listing = Array(files.prefix(10))
+        try await database.recordFirstObservations(rootID: rootID, files: listing, at: first)
+        _ = await database.statementVMSteps(reset: true)
+        let before = await database.writeCounters()
+        try await database.recordFirstObservations(rootID: rootID, files: listing, at: Date(timeIntervalSince1970: 200))
+        let steps = await database.statementVMSteps(reset: true)
+        #expect(steps < 500)
+        #expect(await database.writeCounters().since(before) == SyncDatabaseWriteCounters())
+        let other = UUID()
+        try await database.registerRoot(id: other, canonicalPath: root.path + "/other")
+        let later = Date(timeIntervalSince1970: 200)
+        let newFile = ownershipFile("new")
+        try await database.recordFirstObservations(rootID: rootID, files: [listing[0], newFile], at: later)
+        try await database.recordFirstObservations(rootID: other, files: [listing[0]], at: later)
+        let dates = try await database.firstSeenDates(rootID: rootID)
+        #expect(dates[listing[0].id] == first)
+        #expect(dates[newFile.id] == later)
+        #expect(try await database.firstSeenDates(rootID: other)[listing[0].id] == later)
+    }
+
+    @Test func firstObservationMatchesCanonicallyEquivalentRemoteIDs() async throws {
+        // Remote IDs embed the filename. Swift compares strings by canonical equivalence, SQLite by
+        // bytes: the NFC spelling of a name first seen in NFD is the same file, not a new sighting.
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let decomposed = ownershipFile("1:10:/:Lezione e\u{301}.pdf")
+        let composed = ownershipFile("1:10:/:Lezione \u{e9}.pdf")
+        #expect(Array(decomposed.id.utf8) != Array(composed.id.utf8))
+        let first = Date(timeIntervalSince1970: 100)
+        try await database.recordFirstObservations(rootID: rootID, files: [decomposed], at: first)
+        let before = await database.writeCounters()
+        try await database.recordFirstObservations(rootID: rootID, files: [composed], at: Date(timeIntervalSince1970: 200))
+        #expect(await database.writeCounters().since(before) == SyncDatabaseWriteCounters())
+        let dates = try await database.firstSeenDates(rootID: rootID)
+        #expect(dates.count == 1)
+        #expect(dates[composed.id] == first)
+    }
+
     private func ownershipFile(_ id: String, module: Int64 = 10) -> RemoteFileCandidate {
         RemoteFileCandidate(id: id, courseID: 1, sectionID: 1, moduleID: module, sectionName: "S", moduleName: "A", filename: "a.txt", remoteFilePath: "/", canonicalPluginPath: "/a", downloadURL: nil, size: 1, modifiedAt: nil, observedRevision: "1", isSupported: true)
     }

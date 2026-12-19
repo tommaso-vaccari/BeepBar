@@ -22,11 +22,13 @@ macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.
 
 ### How the macOS PR job is built
 
-1. `Build tests` restores `.build` from the cache (key: toolchain fingerprint + `Package.swift`/`Package.resolved` hash + commit; falls back to the newest cache of the same toolchain and lockfile, normally the one the last push to `dev` saved), runs `swift build --build-tests`, saves `.build` under the commit key.
+1. `Build tests` restores `.build` from the cache (key: toolchain fingerprint + `Package.swift`/`Package.resolved` hash + commit; falls back to the newest cache of the same toolchain and lockfile, normally the one the last push to `dev` saved), tests the input-cache helper, restores timestamps for unchanged tracked Swift inputs using `.build/ci-inputs.json`, saves the current input manifest, runs `swift build --build-tests`, and saves `.build` under the commit key.
 2. The two shards restore exactly that cache and run `swift test --skip-build` for their pass: `parallel` (Core and every suite that tolerates load) and `serial` (the AppKit, web-view and player suites that starve under load, plus the loopback metadata suite). The lists of serial suites and their minimum test counts are in `scripts/verify.sh`.
-3. `Test (dev)` passes when the shards passed or were skipped by the filter.
+3. `Test (dev)` passes when the shards passed or were skipped by the filter. New runs for a PR into `dev` cancel the entire older run for that PR, including queued shards; new dev pushes cancel older dev push runs, and other events use separate workflow concurrency groups.
 
-Rules for tests, unchanged: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
+For macOS-relevant PRs into `dev`, the Ubuntu change-detection job first tests the wait checker and checks wait counts against the PR base. A PR must not increase counted real-time waits in any file, even if the allowlist is raised. Keep fast model tests separate from hosted tests while preserving coverage.
+
+Rules for tests: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
 
 Dependabot (`.github/dependabot.yml`) opens one weekly PR into `dev` that bumps every GitHub Action together (`ci:` prefix, at most 2 open). Only the `github-actions` ecosystem is enabled; SHA-pinned actions are bumped too.
 
@@ -62,7 +64,7 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 
 - **A required check is "Expected, waiting"**: a workflow with `on.paths` or a renamed job. Keep the filters at job level and the names stable.
 - **`Test shard` fails with "cache miss"**: the `Build tests` job's save failed or was evicted (10 GB repo cache limit); re-run the workflow.
-- **Build is slow even with a cache**: SwiftPM compares file mtimes and a fresh checkout touches every source, so the cache mostly saves dependency and unchanged-module work. Compare the `Build tests` duration with a cold run before tuning.
+- **Build is slow even with a cache**: SwiftPM compares file mtimes; the input manifest restores timestamps only when tracked input content and mode match the cached build. Compare the `Build tests` duration with a cold run before tuning.
 - **A serial-pass test times out**: reproduce with `scripts/ci-local.sh test serial`. Never raise a timeout: fix the wait (injectable clock).
 - **Unsupported macOS SDK**: edit the allowlist in `scripts/check-toolchain.sh` deliberately.
 - **Node 20 deprecation warnings**: all first-party actions are on Node 24 releases; `compnerd/gha-setup-swift` (SHA-pinned) still calls `actions/upload-artifact@v4` inside, which only upstream can fix.

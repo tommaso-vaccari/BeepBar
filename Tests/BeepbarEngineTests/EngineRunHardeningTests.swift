@@ -16,7 +16,13 @@ struct EngineRunHardeningTests {
     private func settle(_ h: RunHarness, until condition: @escaping @Sendable (EngineSnapshot) -> Bool) async {
         let engine = h.engine, recorder = h.recorder
         await Task {
-            while !condition(engine.snapshot()) { await recorder.waitForGeneration(engine.snapshot().generation + 1) }
+            // One snapshot per check: reading the generation again could skip the publish that met the
+            // condition and wait for one that never comes.
+            while true {
+                let current = engine.snapshot()
+                if condition(current) { return }
+                await recorder.waitForGeneration(current.generation + 1)
+            }
         }.value
     }
 
@@ -55,8 +61,9 @@ struct EngineRunHardeningTests {
         let seam = AsyncStream.makeStream(of: Void.self)
         let recorder = h.recorder
         h.engine.setObserver { event, generation in
-            recorder.record(event, generation)
+            // Collect before recording: the test waits on the recorder, then reads what was collected.
             if event == .shutdownReady { order.set(order.get + ["shutdownReady"]) }
+            recorder.record(event, generation)
         }
         await h.engine.setOnAwaitRetired { phase in
             if phase == .waiting { seam.continuation.yield() } else { order.set(order.get + ["retired joined"]) }
@@ -163,11 +170,11 @@ struct EngineRunHardeningTests {
     @Test func aRunSupersededBeforeItsResultIsPublishedRecordsNothing() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
-        let engine = h.engine, recorder = h.recorder
+        let engine = h.engine
         let epoch = h.snapshot.account.accountEpoch
         await h.engine.setBeforeRunState {
             _ = engine.submit(.credentialStorageFailed(.absent, epoch: epoch))
-            await Task { while engine.snapshot().sync.isActive { await recorder.waitForGeneration(engine.snapshot().generation + 1) } }.value
+            await settle(h) { !$0.sync.isActive }
         }
         h.runner.script { _, _ in FakeSyncRunner.progress(added: 3) }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
@@ -180,10 +187,10 @@ struct EngineRunHardeningTests {
     @Test func aRunCancelledBeforeItsResultIsPublishedEndsCancelledAndSavesNothing() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
-        let engine = h.engine, recorder = h.recorder
+        let engine = h.engine
         await h.engine.setBeforeRunState {
             _ = engine.submit(.cancelSync)
-            await Task { while engine.snapshot().sync.phase != .cancelling { await recorder.waitForGeneration(engine.snapshot().generation + 1) } }.value
+            await settle(h) { $0.sync.phase == .cancelling }
         }
         h.runner.script { _, _ in FakeSyncRunner.progress(added: 3) }
         await h.runToEnd(ends: 1)
@@ -270,10 +277,13 @@ struct EngineRunHardeningTests {
         let entered = AsyncStream.makeStream(of: Void.self)
         let release = DispatchSemaphore(value: 0)
         let delivered = LockedValue<[(EngineEvent, UInt64)]>([])
+        let ended = AsyncStream.makeStream(of: Void.self)
         let recorder = h.recorder
         h.engine.setObserver { event, generation in
-            recorder.record(event, generation)
+            // Collect before recording or signalling, so a waiter below always finds the event collected.
             delivered.set(delivered.get + [(event, generation)])
+            recorder.record(event, generation)
+            if event == .runEnded { ended.continuation.yield() }
             if event == .syncStatus, delivered.get.filter({ $0.0 == .syncStatus }).count == 1 {
                 entered.continuation.yield()
                 release.wait()
@@ -291,10 +301,16 @@ struct EngineRunHardeningTests {
         }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         await h.until { $0.sync.recentRuns.count == 1 }
+        // The run's last status and runEnded share a generation: waiting for the generation alone can
+        // return between them, so wait for runEnded itself, then for anything newer.
+        for await _ in ended.stream { break }
         await h.recorder.waitForGeneration(engine.snapshot().generation)
         let events = delivered.get
         let statuses = events.filter { $0.0 == .syncStatus }
-        #expect(statuses.count == 3, "the held one, the first start of the transfer's replaced ones dropped, and the newest: \(events)")
+        // Six statuses were published while the first was held (the transfer start and five progress
+        // steps); a single pending slot keeps only the newest. The run's end can land in that slot too
+        // before it is delivered (seen under load), so 2 is as correct as 3; more means none was replaced.
+        #expect((2...3).contains(statuses.count), "the held one, the replaced ones dropped, and the newest: \(events)")
         #expect(statuses.last?.1 == engine.snapshot().generation, "the newest status carries the newest generation")
         #expect(zip(events, events.dropFirst()).allSatisfy { $0.1 <= $1.1 }, "delivered generations decreased")
         let runEnded = try #require(events.firstIndex { $0.0 == .runEnded })

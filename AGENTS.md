@@ -62,6 +62,7 @@ Agents of different owners (the Windows developer, `tommaso-vaccari`, `tommasoz2
 ## Writing tests
 
 - No real-time waits. A test waits for a condition: a gate or continuation it controls, or an injected `Sleeper` that records the request and is released by the test. Never `Task.sleep`, `Thread.sleep`, `asyncAfter` or a fixed `RunLoop.run(until:)` to "let something happen"; to check that nothing happened, drain the queue deterministically. `scripts/check-test-waits.sh` (run by `verify.sh`) fails when a test file gains a wait beyond `scripts/test-waits-allowlist.txt`; lower the count when you remove one.
+- A PR must not increase counted real-time waits in any test file, even if the allowlist is raised. Keep fast model tests separate from hosted tests and preserve test coverage.
 - Production code that waits (timeouts, retries, debounce, animation delays) takes the delay or a `sleep` closure as a parameter with the real wait as its default, as `RecordingPlayerController` does. Tests pass milliseconds or a controlled sleeper.
 - Keep logic tests off the main actor and out of windows: test the model or state object. Core suites run in parallel (Swift Testing's default); serialize only what cannot overlap: tests that host a window, a web view or the global UI probes (`ProbeHostedUI`), and the loopback metadata suite.
 - Prefer polling-free waiting: `await` the thing itself. If a poll is unavoidable, poll with a short step (1-2 ms) and a deadline, and record an issue on timeout.

@@ -462,10 +462,12 @@ import BeepbarCore
         store.scope?.progressIdentity = UUID()
         marks.scopeChanged()
         #expect(marks.last == nil && !marks.canUndo)
+        let next = lesson(1, 5, daysAgo: 0)
+        #expect(marks.mark(next))
         store.release()
         await store.settle()
-        #expect(marks.last == nil && marks.saveFailure == nil)
-        #expect(store.isDone(done.id))
+        #expect(marks.bannerMark?.lesson.id == next.id && marks.saveFailure == nil)
+        #expect(store.isDone(done.id) && store.isDone(next.id))
     }
 
     @Test func rejectedMarkDoesNotReplaceTheExistingUndo() async {
@@ -478,6 +480,21 @@ import BeepbarCore
         #expect(!marks.mark(lesson(1, 5, daysAgo: 1)))
         #expect(marks.last == previous && marks.canUndo && marks.saveFailure == nil)
     }
+
+#if DEBUG
+    @Test func sampleCanUncheckABuiltInCompletedLesson() throws {
+        let sample = HomeSample(marksOnAppear: false, allDone: true)
+        let source = sample.source
+        let before = try #require(source.courses().first?.lessons.first)
+        #expect(before.isDone)
+        var saved = false
+        let accepted = source.setDone(before, false) { saved = $0 }
+        #expect(accepted && saved)
+        let after = try #require(source.courses().first?.lessons.first)
+        #expect(!after.isDone && after.fraction == before.fraction)
+        #expect(source.entry(after)?.autoCompletionBlocked == true)
+    }
+#endif
 
     /// A second mark replaces the first as the one «Annulla» takes back (the prototype's single
     /// undo slot), so ⌘Z never un-ticks a lesson the banner no longer names.

@@ -1,0 +1,87 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name('ci-swift-inputs.py').resolve()
+
+
+class InputTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        (self.root / 'Sources').mkdir()
+        self.file = self.root / 'Sources' / 'a.swift'
+        self.file.write_text('hello')
+        subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
+        os.utime(self.file, ns=(1_600_000_000_123_456_789,) * 2)
+
+    def run_script(self, action):
+        subprocess.run(['python3', str(SCRIPT), action], cwd=self.root, check=True)
+
+    def test_restore_and_same_size_change(self):
+        self.run_script('save')
+        old = self.file.stat().st_mtime_ns
+        os.utime(self.file, ns=(old + 5_000_000_000,) * 2)
+        self.run_script('restore')
+        self.assertEqual(self.file.stat().st_mtime_ns, old)
+        self.file.write_text('world')
+        os.utime(self.file, ns=(old,) * 2)
+        self.run_script('restore')
+        self.assertNotEqual(self.file.stat().st_mtime_ns, old)
+
+    def test_missing_manifest_and_paths_changed(self):
+        self.run_script('restore')
+        self.run_script('save')
+        old = self.file.stat().st_mtime_ns
+        os.utime(self.file, ns=(old + 5_000_000_000,) * 2)
+        (self.root / 'Package.swift').write_text('new')
+        subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
+        self.run_script('restore')
+        self.assertEqual(self.file.stat().st_mtime_ns, old + 5_000_000_000)
+
+    def test_symlink_not_followed(self):
+        self.run_script('save')
+        target = self.root / 'target'
+        target.write_text('hello')
+        before = target.stat().st_mtime_ns
+        self.file.unlink()
+        self.file.symlink_to(target)
+        self.run_script('restore')
+        self.assertEqual(target.stat().st_mtime_ns, before)
+
+    def test_symlink_parent_not_followed(self):
+        self.run_script('save')
+        outside = self.root / 'outside'
+        outside.mkdir()
+        target = outside / 'a.swift'
+        target.write_text('hello')
+        before = target.stat().st_mtime_ns
+        self.file.unlink()
+        (self.root / 'Sources').rmdir()
+        (self.root / 'Sources').symlink_to(outside, target_is_directory=True)
+        self.run_script('restore')
+        self.assertEqual(target.stat().st_mtime_ns, before)
+
+    def test_mode_change_with_same_mtime(self):
+        self.run_script('save')
+        old = self.file.stat().st_mtime_ns
+        self.file.chmod(0o755)
+        self.run_script('restore')
+        self.assertNotEqual(self.file.stat().st_mtime_ns, old)
+
+    def test_manifest_paths_not_targets(self):
+        self.run_script('save')
+        manifest = self.root / '.build' / 'ci-inputs.json'
+        records = json.loads(manifest.read_text())
+        records['../target'] = records.pop('Sources/a.swift')
+        manifest.write_text(json.dumps(records))
+        self.run_script('restore')
+
+
+if __name__ == '__main__':
+    unittest.main()

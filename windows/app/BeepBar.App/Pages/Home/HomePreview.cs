@@ -1,0 +1,632 @@
+#if DEBUG
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Windows.ApplicationModel.Resources;
+using Windows.Graphics;
+using Windows.System;
+using WinRT.Interop;
+
+namespace BeepBar.App;
+
+/// <summary>Native preview of WinHome, with an alternate input for the shared HOME contract fixture.</summary>
+internal sealed partial class HomePreview
+{
+    private const double BoardWidth = 1328;
+    private const double BoardHeight = 808;
+
+    private readonly ResourceLoader strings = new();
+    private readonly ResourceDictionary palette;
+    private readonly HomeFixture fixture;
+    private readonly StackPanel courseCards = new() { Spacing = 8 };
+    private readonly StackPanel lessonRows = new();
+    private readonly StackPanel fileRows = new();
+    private readonly Dictionary<long, Course> courses;
+    private readonly TextBlock pageTitle;
+    private readonly TextBlock resultsTitle;
+    private readonly AutoSuggestBox search;
+    private readonly NavigationView navigation = new()
+    {
+        IsSettingsVisible = false,
+        IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
+        IsPaneToggleButtonVisible = false,
+        PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
+        OpenPaneLength = 272, // win.css .side and .main
+    };
+    private readonly Grid body = new() { ColumnSpacing = 12 };
+    private readonly StackPanel detailColumn = new() { Spacing = 12 };
+    private readonly Border coursePanel;
+    private readonly Border lessonPanel;
+    private readonly Border filePanel;
+    private string filter = string.Empty;
+    private long? courseFilter;
+    private View currentView;
+
+    private enum View { Home, Watchlist, News, Course }
+
+    private HomePreview(bool dark, bool useContractFixture)
+    {
+        navigation.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        var resources = new ResourceDictionary { Source = new Uri("ms-appx:///Theme/Palette.Politecnico.xaml") };
+        navigation.Resources.MergedDictionaries.Add(resources);
+        palette = (ResourceDictionary)resources.ThemeDictionaries[dark ? "Dark" : "Light"];
+        using var data = typeof(HomePreview).Assembly.GetManifestResourceStream(
+            useContractFixture ? "BeepBar.Preview.Home.json" : "BeepBar.Preview.WinHome.json")
+            ?? throw new InvalidOperationException("The HOME preview fixture is missing.");
+        fixture = JsonSerializer.Deserialize<HomeFixture>(data, JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException("The HOME preview fixture is empty.");
+        courses = fixture.Cards.ToDictionary(card => card.CourseId);
+        pageTitle = Text(S("home_e1cbe5"), "BbPageTitleTextStyle");
+        resultsTitle = Text(string.Empty, "BbBodyTextStyle", secondary: true);
+        coursePanel = Panel(S("your_courses_29b1b1"), courseCards, 0,
+            fixture.HoursTotal > 0 ? Format("to_watch_h_99a75e", fixture.ToWatchTotal, fixture.HoursTotal) : null);
+        lessonPanel = Panel(S("to_watch_771669"), lessonRows, 1, S("newest_first_f13590"),
+            new Button { Content = $"+ {S("from_webex_link_2c8b48")}", IsEnabled = false });
+        var allNews = new HyperlinkButton { Content = S("all_updates_6495e6") };
+        allNews.Click += (_, _) => Select(View.News);
+        filePanel = Panel(S("new_materials_84e6b0"), fileRows, 2,
+            fixture.Date is not null ? Format("since_yesterday_03aa0e", fixture.NewFilesTotal) : null, allNews);
+        search = new AutoSuggestBox
+        {
+            PlaceholderText = S("search_courses_lessons_and_files_fdc523"),
+            QueryIcon = new SymbolIcon(Symbol.Find),
+            Width = 220,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+    }
+
+    internal static bool TryLaunch(out Window? window, bool launchByDefault)
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        window = null;
+        int parity = Array.IndexOf(args, "--parity");
+        bool isParity = parity >= 0;
+        if (!isParity && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
+
+        string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
+        if (isParity && board is not ("WinHome" or "WinHomeDark"))
+            return InvalidLaunch("Unknown parity board. Supported boards: WinHome, WinHomeDark.");
+
+        int screenshot = Array.IndexOf(args, "--snapshot");
+        string? snapshotPath = screenshot >= 0 && screenshot + 1 < args.Length ? args[screenshot + 1] : null;
+        if ((isParity || screenshot >= 0) && !string.Equals(Path.GetExtension(snapshotPath), ".png", StringComparison.OrdinalIgnoreCase))
+            return InvalidLaunch("--snapshot requires a PNG file path.");
+        bool useContractFixture = args.Contains("--contract-fixture", StringComparer.Ordinal);
+        if (isParity && useContractFixture) return InvalidLaunch("--parity reads the selected board's fixture.");
+
+        bool dark = isParity ? board == "WinHomeDark" : args.Contains("--dark", StringComparer.Ordinal);
+        var preview = new HomePreview(dark, useContractFixture);
+        var (root, titleBar) = preview.Build();
+        string title = preview.S("beepbar_34eb1f");
+        if (launchByDefault && !isParity) title = $"{title} — {preview.S("preview_5419f1")}";
+        window = new Window { Title = title, Content = root, ExtendsContentIntoTitleBar = true };
+        window.SetTitleBar(titleBar);
+        window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon", "BeepBar.ico"));
+        var display = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary);
+        var area = display.WorkArea;
+        double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
+        int width = (int)Math.Round(BoardWidth * scale);
+        int height = (int)Math.Round(BoardHeight * scale);
+        if (isParity)
+        {
+            // With a custom title bar, the WinUI root can extend past the Win32 client area.
+            // Capture a fixed CSS-sized root so that the extra caption area does not change board geometry.
+            root.Width = BoardWidth;
+            root.Height = BoardHeight;
+            root.HorizontalAlignment = HorizontalAlignment.Left;
+            root.VerticalAlignment = VerticalAlignment.Top;
+            window.AppWindow.ResizeClient(new SizeInt32(width, height));
+        }
+        else
+        {
+            width = Math.Min(width, area.Width);
+            height = Math.Min(height, area.Height);
+            window.AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        }
+
+        if (snapshotPath is not null)
+        {
+            var previewWindow = window;
+            root.Loaded += CaptureOnLoad;
+            async void CaptureOnLoad(object sender, RoutedEventArgs eventArgs)
+            {
+                root.Loaded -= CaptureOnLoad;
+                try
+                {
+                    if (args.Contains("--check-preview", StringComparer.Ordinal)) await preview.CheckNavigationAndSearch();
+                    await PreviewCapture.Save(root, Path.GetFullPath(snapshotPath), includeBounds: isParity);
+                }
+                catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
+                finally { previewWindow.Close(); }
+            }
+        }
+        window.Activate();
+        return true;
+    }
+
+    private static bool InvalidLaunch(string message)
+    {
+        Console.Error.WriteLine(message);
+        Environment.ExitCode = 2;
+        Application.Current.Exit();
+        return true;
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(nint hwnd);
+
+    private (Grid Root, TitleBar TitleBar) Build()
+    {
+        navigation.Background = Brush("BbMicaBrush");
+        var home = Nav(S("home_e1cbe5"), Symbol.Home, View.Home, "nav.item[0]");
+        navigation.MenuItems.Add(home);
+        navigation.MenuItems.Add(Nav(S("watchlist_c24fbf"), Symbol.Bookmarks, View.Watchlist, "nav.item[1]",
+            fixture.WatchlistCount ?? fixture.LessonRows.Count(lesson => lesson.InWatchlist)));
+        var news = Nav(S("what_s_new_4e976d"), Symbol.Mail, View.News, "nav.item[2]", fixture.NewsCount ?? fixture.NewFilesTotal);
+        if (fixture.ToResolve > 0)
+        {
+            var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            label.Children.Add(Text(S("what_s_new_4e976d"), "BbBodyTextStyle"));
+            label.Children.Add(Badge(fixture.ToResolve.ToString(CultureInfo.CurrentCulture), "BbWarnBackgroundBrush", "BbWarnInkBrush"));
+            news.Content = label;
+            AutomationProperties.SetName(news, S("what_s_new_4e976d"));
+        }
+        navigation.MenuItems.Add(news);
+        AddSection(S("courses_e69edf"), 0);
+        int navIndex = 3;
+        foreach (Course course in fixture.Cards)
+        {
+            var item = new NavigationViewItem
+            {
+                Tag = course.CourseId,
+            };
+            var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            label.Children.Add(new Border { Background = Brush(CourseColor(course)), CornerRadius = Radius, Width = 22, Height = 22 });
+            label.Children.Add(Text(course.ShortName, "BbBodyTextStyle"));
+            item.Content = label;
+            if (course.NewFiles + course.Mark > 0) item.InfoBadge = new InfoBadge { Value = course.NewFiles + course.Mark, Background = Brush("BbNewBrush") };
+            AutomationProperties.SetName(item, course.Name);
+            AutomationProperties.SetAutomationId(item, $"nav.item[{navIndex++}]");
+            navigation.MenuItems.Add(item);
+        }
+        if (fixture.Unsynced is { Length: > 0 })
+        {
+            AddSection(S("not_synced_2daa6c"), 1);
+            foreach (string course in fixture.Unsynced)
+            {
+                var item = new NavigationViewItem { Content = course, Icon = new FontIcon { Glyph = "\uE753" }, IsEnabled = false };
+                AutomationProperties.SetAutomationId(item, $"nav.item[{navIndex++}]");
+                navigation.MenuItems.Add(item);
+            }
+        }
+        if (fixture.AccountName is not null)
+        {
+            var account = new PersonPicture { Initials = fixture.AccountInitials ?? string.Empty, Width = 36, Height = 36 };
+            var row = Row(account, fixture.AccountName, Format("updated_at_bb14b1", fixture.LastSync));
+            var footer = new Border
+            {
+                Child = row, Background = Brush("BbSurfaceBrush"), CornerRadius = Radius,
+                Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6),
+            };
+            AutomationProperties.SetAutomationId(footer, "nav.account");
+            navigation.PaneFooter = footer;
+        }
+
+        AutomationProperties.SetName(search, search.PlaceholderText);
+        AutomationProperties.SetAutomationId(search, "titlebar.search");
+        search.TextChanged += (_, _) => { filter = search.Text.Trim(); Render(); };
+        var header = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 12) };
+        AutomationProperties.SetAutomationId(header, "page.header");
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var headings = new StackPanel { Spacing = 4 };
+        headings.Children.Add(pageTitle);
+        headings.Children.Add(resultsTitle);
+        header.Children.Add(headings);
+        if (fixture.LastSync is not null)
+        {
+            var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetAutomationId(commands, "page.commandBar");
+            if (fixture.ViewLabel is not null) commands.Children.Add(new DropDownButton { Content = fixture.ViewLabel, IsEnabled = false });
+            commands.Children.Add(Text("●", "BbCaptionTextStyle", color: "BbOkInkBrush"));
+            commands.Children.Add(Text(Format("updated_at_bb14b1", fixture.LastSync), "BbCaptionTextStyle", secondary: true));
+            commands.Children.Add(new Button { Content = S("sync_36d337"), IsEnabled = false });
+            Grid.SetColumn(commands, 1);
+            header.Children.Add(commands);
+        }
+
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.SizeChanged += (_, _) => PlacePanels();
+        body.Children.Add(coursePanel);
+        Grid.SetColumn(detailColumn, 1);
+        detailColumn.Children.Add(lessonPanel);
+        detailColumn.Children.Add(filePanel);
+        body.Children.Add(detailColumn);
+
+        var page = new StackPanel { Padding = new Thickness(20, 16, 20, 20) };
+        page.Children.Add(header);
+        page.Children.Add(body);
+        navigation.Content = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        navigation.SelectionChanged += (_, args) =>
+        {
+            if (args.SelectedItem is not NavigationViewItem item) return;
+            courseFilter = item.Tag is long id ? id : null;
+            currentView = item.Tag is View view ? view : View.Course;
+            pageTitle.Text = currentView switch
+            {
+                View.Course when courseFilter is long selected => courses[selected].Name,
+                View.Watchlist => S("watchlist_c24fbf"),
+                View.News => S("what_s_new_4e976d"),
+                _ => S("home_e1cbe5"),
+            };
+            Render();
+        };
+        navigation.SelectedItem = home;
+        Render();
+        var title = new TitleBar
+        {
+            Height = 40, Title = S("beepbar_34eb1f"), RightHeader = search,
+            IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) },
+        };
+        AutomationProperties.SetAutomationId(title, "titlebar");
+        var root = new Grid { Background = Brush("BbMicaBrush"), RequestedTheme = navigation.RequestedTheme };
+        AutomationProperties.SetAutomationId(root, "window");
+        var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
+        find.Invoked += (_, args) => args.Handled = search.Focus(FocusState.Keyboard);
+        root.KeyboardAccelerators.Add(find);
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.Children.Add(title);
+        Grid.SetRow(navigation, 1);
+        root.Children.Add(navigation);
+        return (root, title);
+    }
+
+    private void AddSection(string title, int index)
+    {
+        var section = new NavigationViewItemHeader { Content = title };
+        AutomationProperties.SetAutomationId(section, $"nav.section[{index}]");
+        navigation.MenuItems.Add(section);
+    }
+
+    private void Render()
+    {
+        coursePanel.Visibility = currentView == View.Home ? Visibility.Visible : Visibility.Collapsed;
+        PlacePanels();
+        lessonPanel.Visibility = currentView == View.News ? Visibility.Collapsed : Visibility.Visible;
+        filePanel.Visibility = currentView == View.Watchlist ? Visibility.Collapsed : Visibility.Visible;
+        resultsTitle.Text = currentView == View.Home && filter.Length == 0
+            ? $"{Day(fixture.Date, "dddd d MMMM")}{(fixture.Date is null ? "" : " · ")}{Count("lessons_to_watch_b3e20a", fixture.ToWatchTotal)} · {Count("new_files_4344f0", fixture.NewFilesTotal)}"
+            : string.Empty;
+        resultsTitle.Visibility = resultsTitle.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        courseCards.Children.Clear();
+        lessonRows.Children.Clear();
+        fileRows.Children.Clear();
+        if (currentView == View.Home)
+        {
+            foreach (Course course in fixture.Cards.Where(c => Matches(c.Name, c.ShortName)))
+            {
+                courseCards.Children.Add(CourseCard(course, courseCards.Children.Count));
+            }
+            ShowEmpty(courseCards, "no_results_769bd0");
+        }
+
+        if (currentView != View.News)
+        {
+            foreach (Lesson lesson in fixture.LessonRows.Where(l => InCourse(l.CourseId)
+                         && (currentView != View.Watchlist || l.InWatchlist) && Matches(l.Title, CourseName(l.CourseId))))
+            {
+                lessonRows.Children.Add(LessonRow(lesson));
+            }
+            ShowEmpty(lessonRows, currentView == View.Watchlist && filter.Length == 0 ? "your_watchlist_is_empty_6df499" : "no_results_769bd0");
+        }
+
+        if (currentView != View.Watchlist)
+        {
+            if (fixture.ToResolve > 0 && currentView == View.Home && filter.Length == 0)
+            {
+                var warning = new Border
+                {
+                    CornerRadius = Radius, Background = Brush("BbFill2Brush"), Padding = new Thickness(10, 8, 10, 8),
+                    Child = Text($"●  {Count("file_to_resolve_3f1d61_other", fixture.ToResolve)} {S("choose_what_to_keep_2ffa54")}", "BbBodyTextStyle"),
+                };
+                AutomationProperties.SetAutomationId(warning, "home.newFiles.banner");
+                fileRows.Children.Add(warning);
+            }
+            foreach (FileRow row in fixture.FileRows.Where(f => InCourse(f.CourseId) && Matches(f.File.Name, CourseName(f.CourseId))))
+            {
+                var leading = new SymbolIcon(Symbol.Document);
+                var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                if (row.File.State == "new") trailing.Children.Add(Badge(S("new_373317"), "BbNewBackgroundBrush", "BbNewInkBrush"));
+                if (row.File.Time is not null) trailing.Children.Add(Text(row.File.Time, "BbCaptionTextStyle", secondary: true));
+                var item = Row(leading, row.File.Name, $"{CourseName(row.CourseId)} · {row.File.Folder}",
+                    trailing);
+                AutomationProperties.SetAutomationId(item, $"home.newFiles.row[{fileRows.Children.OfType<Grid>().Count()}]");
+                fileRows.Children.Add(item);
+            }
+            ShowEmpty(fileRows, filter.Length == 0 ? "no_new_files_94188f" : "no_results_769bd0");
+        }
+    }
+
+    private void PlacePanels()
+    {
+        bool hasCourses = currentView == View.Home;
+        bool stack = hasCourses && body.ActualWidth is > 0 and < 480;
+        body.ColumnDefinitions[0].Width = new GridLength(hasCourses ? 2 : 0, GridUnitType.Star);
+        body.ColumnDefinitions[1].Width = new GridLength(stack ? 0 : 3, GridUnitType.Star);
+        body.ColumnSpacing = hasCourses && !stack ? 12 : 0;
+        body.RowSpacing = stack ? 12 : 0;
+        Grid.SetRow(detailColumn, stack ? 1 : 0);
+        Grid.SetColumn(detailColumn, stack ? 0 : 1);
+    }
+
+    private void ShowEmpty(StackPanel panel, string key)
+    {
+        if (panel.Children.Count == 0) panel.Children.Add(Text(S(key), "BbBodyTextStyle", secondary: true));
+    }
+
+    private Border CourseCard(Course course, int index)
+    {
+        string color = CourseColor(course);
+        var tile = new Border { Width = 44, Height = 44, VerticalAlignment = VerticalAlignment.Center };
+        tile.Background = Brush(color);
+        tile.CornerRadius = Radius;
+        var newLessons = course.Mark == 0 ? null : Badge($"● {Count("new_03adbb", course.Mark)}", "BbNewBackgroundBrush", "BbNewInkBrush");
+        string caption = course.HoursLeft > 0 ? Format("to_watch_h_99a75e", course.ToWatch, course.HoursLeft) : Count("to_watch_bb659b", course.ToWatch);
+        var cardBody = new StackPanel { Spacing = 7 };
+        var header = new Button
+        {
+            Content = Row(tile, course.CourseId == 103 ? course.Name : course.ShortName, caption, newLessons, rowHeight: 44, inset: 0),
+            Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(), Padding = new Thickness(),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+        AutomationProperties.SetAutomationId(header, $"home.course.open[{index}]");
+        AutomationProperties.SetName(header, course.Name);
+        header.Click += (_, _) => navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, course.CourseId));
+        cardBody.Children.Add(header);
+        if (course.Histogram.Length != 0)
+        {
+            var bars = new Grid { ColumnSpacing = 2, Height = 20 };
+            foreach (Segment segment in course.Histogram)
+            {
+                // win.css .hb uses the compact rounding of the 20-DIP histogram.
+                var radius = new CornerRadius(Radius.TopLeft / 4);
+                var bar = new Border { Background = Brush("BbFill2Brush"), CornerRadius = radius };
+                var fill = new Border
+                {
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Height = segment.IsNew ? bars.Height : bars.Height * segment.Watched,
+                    BorderBrush = segment.IsNew ? Brush("BbNewBrush") : null,
+                    BorderThickness = new Thickness(segment.IsNew ? 1 : 0),
+                    Background = segment.IsNew ? null : Brush(color), CornerRadius = radius,
+                };
+                bar.Child = fill;
+                Grid.SetColumn(bar, bars.ColumnDefinitions.Count);
+                bars.ColumnDefinitions.Add(new ColumnDefinition());
+                bars.Children.Add(bar);
+            }
+
+            var progress = new Grid { ColumnSpacing = 6 };
+            progress.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            progress.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            progress.Children.Add(bars);
+            var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            if (course.Status is not null)
+            {
+                var (key, ink) = course.Status switch
+                {
+                    "behind" => ("behind_78b327", "BbBadInkBrush"),
+                    "aBitBehind" => ("a_bit_behind_159a25", "BbWarnInkBrush"),
+                    "almostCaughtUp" => ("almost_caught_up_cc5166", "BbOkInkBrush"),
+                    _ => ("caught_up_6d0c8c", "BbOkInkBrush"),
+                };
+                status.Children.Add(Text("●", "BbCaptionTextStyle", color: ink));
+                status.Children.Add(Text(S(key), "BbCaptionStrongTextStyle", secondary: true));
+            }
+            if (course.NewFiles > 0) status.Children.Add(Badge(Count("files_edab2b", course.NewFiles), "BbSurface2Brush", "BbLabelBrush"));
+            Grid.SetColumn(status, 1);
+            progress.Children.Add(status);
+            cardBody.Children.Add(progress);
+        }
+        if (course.NextTitle is not null)
+        {
+            var next = new Grid { ColumnSpacing = 6 };
+            next.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            next.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            next.Children.Add(new Border
+            {
+                Background = Brush("BbSurface2Brush"), CornerRadius = Radius, Padding = new Thickness(8, 0, 8, 0), Height = 36,
+                Child = Row(new SymbolIcon(Symbol.Play) { Foreground = Brush(color) }, $"L{course.NextNumber} · {course.NextTitle}", null,
+                    Text(course.NextProgress > 0 ? $"{course.NextProgress}%" : Duration(course.NextMinutes), "BbCaptionTextStyle", secondary: true), rowHeight: 36, inset: 0),
+            });
+            var attended = Badge($"✓ {S("in_class_ebe6a9")}", "BbOkBackgroundBrush", "BbOkInkBrush");
+            Grid.SetColumn(attended, 1);
+            next.Children.Add(attended);
+            cardBody.Children.Add(next);
+        }
+
+        // win.css .pcard overlays the course color at 17% → 5%, with a 22% tinted border.
+        var tint = ((SolidColorBrush)Brush(color)).Color;
+        var background = ((SolidColorBrush)Brush("BbLayerSolidBrush")).Color;
+        var gradient = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1) };
+        gradient.GradientStops.Add(new GradientStop { Offset = 0, Color = Blend(background, tint, .17) });
+        gradient.GradientStops.Add(new GradientStop { Offset = 1, Color = Blend(background, tint, .05) });
+        var card = new Border
+        {
+            Child = cardBody, Padding = new Thickness(12), CornerRadius = Radius, Background = gradient,
+            BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Blend(background, tint, .22)),
+        };
+        AutomationProperties.SetAutomationId(card, $"home.course[{index}]");
+        return card;
+    }
+
+    private static Windows.UI.Color Blend(Windows.UI.Color surface, Windows.UI.Color tint, double strength)
+    {
+        byte Channel(byte source, byte target) => (byte)Math.Round(source + (target - source) * strength);
+        return new Windows.UI.Color
+        {
+            A = surface.A, R = Channel(surface.R, tint.R), G = Channel(surface.G, tint.G), B = Channel(surface.B, tint.B),
+        };
+    }
+
+    private Grid LessonRow(Lesson lesson)
+    {
+        FrameworkElement check = lesson.CheckboxVisible
+            ? new CheckBox { IsChecked = lesson.IsDone, IsEnabled = lesson.CheckboxEnabled, MinWidth = 0, Padding = new Thickness(0) }
+            : new Border { Width = 20 };
+        AutomationProperties.SetName(check, lesson.Title);
+        var leading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        leading.Children.Add(check);
+        if (courses.TryGetValue(lesson.CourseId, out var course))
+        {
+            var chip = Badge(course.ShortName, "BbFill2Brush", CourseColor(course));
+            chip.MinWidth = 50;
+            leading.Children.Add(chip);
+        }
+        string? detail = lesson.Day is null ? null : $"{(lesson.IsNew ? $"{S("new_d7294b")} · " : "")}{Day(lesson.Day, "ddd d MMM")}";
+        var item = Row(leading, $"{lesson.Kind} {lesson.Number} · {lesson.Title}", detail,
+            Text(Duration(lesson.Minutes), "BbCaptionTextStyle", secondary: true));
+        AutomationProperties.SetAutomationId(item, $"home.toWatch.row[{lessonRows.Children.Count}]");
+        return item;
+    }
+
+    private bool InCourse(long id) => courseFilter is null || courseFilter == id;
+    private bool Matches(params string[] values) => filter.Length == 0 || values.Any(value =>
+        CultureInfo.CurrentCulture.CompareInfo.IndexOf(value, filter, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+    private string CourseName(long id) => courses.TryGetValue(id, out var course) ? course.ShortName : string.Empty;
+    private string S(string key) => strings.GetString(key);
+    private string Count(string key, int value) => string.Format(CultureInfo.CurrentCulture, S(key), value);
+    private string Format(string key, params object?[] values) => string.Format(CultureInfo.CurrentCulture, S(key), values);
+    private static string CourseColor(Course course) => $"BbCourse{course.HueIndex % 10 + 1:00}Brush";
+    private static string Day(DateOnly? date, string format) => date?.ToString(format, CultureInfo.CurrentCulture) ?? string.Empty;
+    private static string Duration(int minutes) => $"{minutes / 60} h {minutes % 60:00}";
+    private Brush Brush(string key) => (Brush)palette[key];
+    private static CornerRadius Radius => (CornerRadius)Application.Current.Resources["BbRadiusOverlay"];
+
+    private static NavigationViewItem Nav(string label, Symbol icon, View view, string id, int count = 0)
+    {
+        var item = new NavigationViewItem { Content = label, Icon = new SymbolIcon(icon), Tag = view };
+        if (count > 0) item.InfoBadge = new InfoBadge { Value = count };
+        AutomationProperties.SetAutomationId(item, id);
+        return item;
+    }
+
+    private void Select(View view) => navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, view));
+
+    private Border Panel(string title, StackPanel contents, int index, string? subtitle = null, FrameworkElement? action = null)
+    {
+        var stack = new StackPanel { Spacing = 10 };
+        var top = new Grid { ColumnSpacing = 8, MinHeight = 32 };
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var labels = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var heading = Text(title, "BbSubtitleTextStyle");
+        AutomationProperties.SetAutomationId(heading, $"home.pane.title[{index}]");
+        AutomationProperties.SetAutomationId(top, $"home.pane.header[{index}]");
+        labels.Children.Add(heading);
+        if (subtitle is not null) labels.Children.Add(Text(subtitle, "BbCaptionTextStyle", secondary: true));
+        top.Children.Add(labels);
+        if (action is not null) { Grid.SetColumn(action, 1); top.Children.Add(action); }
+        stack.Children.Add(top);
+        stack.Children.Add(contents);
+        var panel = new Border { Child = stack, Padding = new Thickness(14), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Top };
+        panel.Background = Brush("BbSurfaceBrush");
+        panel.BorderBrush = Brush("BbHairlineBrush");
+        panel.CornerRadius = Radius;
+        AutomationProperties.SetAutomationId(panel, $"home.pane[{index}]");
+        return panel;
+    }
+
+    private Border Badge(string text, string background, string foreground) => new()
+    {
+        Background = Brush(background), CornerRadius = (CornerRadius)Application.Current.Resources["BbRadiusControl"],
+        Padding = new Thickness(6, 2, 6, 2), VerticalAlignment = VerticalAlignment.Center,
+        Child = Text(text, "BbCaptionStrongTextStyle", color: foreground),
+    };
+
+    private Grid Row(FrameworkElement leading, string title, string? detail, FrameworkElement? trailing = null, double rowHeight = 42, double inset = 5)
+    {
+        var row = new Grid { ColumnSpacing = 9, Padding = new Thickness(0, inset, 0, inset), MinHeight = rowHeight };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        leading.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(leading);
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(Text(title, "BbBodyStrongTextStyle"));
+        if (detail is not null) words.Children.Add(Text(detail, "BbCaptionTextStyle", secondary: true));
+        Grid.SetColumn(words, 1);
+        row.Children.Add(words);
+        if (trailing is not null)
+        {
+            trailing.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(trailing, 2);
+            row.Children.Add(trailing);
+        }
+        return row;
+    }
+
+    private TextBlock Text(string text, string style, bool secondary = false, string? color = null)
+    {
+        var block = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
+        block.Style = (Style)Application.Current.Resources[style];
+        block.Foreground = Brush(color ?? (secondary ? "BbSecondaryBrush" : "BbLabelBrush"));
+        return block;
+    }
+
+    private async Task CheckNavigationAndSearch()
+    {
+        var home = navigation.SelectedItem;
+        long id = fixture.Cards[0].CourseId;
+        navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, id));
+        if (courseFilter != id || pageTitle.Text != courses[id].Name || coursePanel.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Home preview did not navigate to the selected course.");
+
+        navigation.SelectedItem = home;
+        await SetSearchForCheck(fixture.FileRows[0].File.Name);
+        var filtered = fileRows.Children.OfType<Grid>().SingleOrDefault();
+        if (courseFilter is not null || filtered is null || AutomationProperties.GetAutomationId(filtered) != "home.newFiles.row[0]")
+            throw new InvalidOperationException("Home preview did not filter the file rows.");
+        await SetSearchForCheck(string.Empty);
+        if (fileRows.Children.OfType<Grid>().Count() != fixture.FileRows.Length)
+            throw new InvalidOperationException("Home preview did not reset the search.");
+    }
+
+    private Task SetSearchForCheck(string query)
+    {
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+        {
+            if (filter != query) return;
+            sender.TextChanged -= OnChanged;
+            changed.TrySetResult();
+        }
+        search.TextChanged += OnChanged;
+        search.Text = query;
+        return changed.Task;
+    }
+
+    // View-only projection. The strict live contract remains owned by Core.Interop.
+    private sealed record HomeFixture(Course[] Cards, Lesson[] LessonRows, FileRow[] FileRows, int ToWatchTotal, int NewFilesTotal,
+        int HoursTotal, int ToResolve, DateOnly? Date, string? LastSync, string? AccountName, string? AccountInitials, string[]? Unsynced,
+        int? WatchlistCount, int? NewsCount, string? ViewLabel);
+    private sealed record Course(long CourseId, string ShortName, string Name, int HueIndex, int ToWatch, int HoursLeft, int NewFiles, Segment[] Histogram,
+        int Mark, int NextNumber, string? NextTitle, int NextMinutes, int NextProgress, string? Status);
+    private sealed record Segment(double Watched, bool IsNew);
+    private sealed record Lesson(long CourseId, int Number, string Title, string Kind, int Minutes, bool CheckboxVisible, bool CheckboxEnabled, bool IsDone,
+        bool InWatchlist, DateOnly? Day, bool IsNew);
+    private sealed record FileRow(long CourseId, Material File);
+    private sealed record Material(string Name, string Folder, string State, string? Time);
+}
+#endif

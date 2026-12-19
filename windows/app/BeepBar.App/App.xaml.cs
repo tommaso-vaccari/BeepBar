@@ -10,6 +10,18 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+#if DEBUG
+#if BEEPBAR_STANDALONE_PREVIEW
+        const bool previewByDefault = true;
+#else
+        const bool previewByDefault = false;
+#endif
+        if (HomePreview.TryLaunch(out var preview, previewByDefault))
+        {
+            _window = preview;
+            return;
+        }
+#endif
         // Only the 0.1 version check touches the real Core. The 0.2 exports are not there yet.
         var check = AbiCheck.Run(new BeepbarNative(), out uint actual);
         if (check != AbiCheckResult.Compatible)

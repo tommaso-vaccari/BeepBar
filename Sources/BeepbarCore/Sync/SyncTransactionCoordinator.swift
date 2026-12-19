@@ -53,19 +53,19 @@ public actor SyncTransactionCoordinator {
         defer { PerformanceTrace.shared.end("database.installTransaction", category: .database, state: trace) }
         guard artifact.sha256 == remote.sha256 else { throw FileStoreError.invalidStage }
         let operation = PendingOperation(rootID: rootID, remoteID: remoteID, destination: destination, stagePath: artifact.stagePath, expectedLocal: expectedLocal, remoteSHA256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID, weekStart: weekStart)
-        try await database.beginOperation(operation)
+        try await database.beginOperation(operation, stagedIdentity: DirectoryIdentity(device: artifact.identity.device, inode: artifact.identity.inode))
         try interruption?(.journaled)
         let result = try await fileStore.install(artifact, at: destination, expectedLocal: expectedLocal)
         switch result {
         case .installedNew:
             try interruption?(.filesystemChanged)
-            try await database.markCommitted(id: operation.id, baseline: Baseline(remoteID: remoteID, relativePath: destination, sha256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID))
+            try await database.markCommitted(id: operation.id, baseline: Baseline(remoteID: remoteID, relativePath: destination, sha256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID), installedIdentity: try? await fileStore.regularFileIdentity(destination))
             try interruption?(.committed)
             try await database.finishOperation(id: operation.id)
             return .installedNew
         case .installedReplacing(let rollback):
             try interruption?(.filesystemChanged)
-            try await database.markCommitted(id: operation.id, baseline: Baseline(remoteID: remoteID, relativePath: destination, sha256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID))
+            try await database.markCommitted(id: operation.id, baseline: Baseline(remoteID: remoteID, relativePath: destination, sha256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID), installedIdentity: try? await fileStore.regularFileIdentity(destination))
             try interruption?(.committed)
             try await fileStore.discard(rollback)
             try interruption?(.rollbackDiscarded)
@@ -93,7 +93,7 @@ public actor SyncTransactionCoordinator {
         // edited file never matches, so recovery keeps it and records the conflict.
         let synced = try await database.baseline(rootID: rootID, remoteID: remoteID)
         let operation = PendingOperation(rootID: rootID, remoteID: remoteID, destination: destination, stagePath: artifact.stagePath, expectedLocal: synced.map { .present(sha256: $0.sha256) } ?? .missing, remoteSHA256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID)
-        try await database.beginOperation(operation)
+        try await database.beginOperation(operation, stagedIdentity: DirectoryIdentity(device: artifact.identity.device, inode: artifact.identity.inode))
         try interruption?(.journaled)
         let incoming = try await fileStore.preserveAsConflict(artifact, conflictID: operation.id, at: destination)
         try interruption?(.filesystemChanged)

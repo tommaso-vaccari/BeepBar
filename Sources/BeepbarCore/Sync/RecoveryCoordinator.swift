@@ -37,6 +37,9 @@ public actor RecoveryCoordinator {
             case .unresolved: report = RecoveryReport(recovered: report.recovered, conflicts: report.conflicts, unresolved: report.unresolved + [operation.id])
             }
         }
+        // Rows finished above no longer protect their stage: on Windows the `.displaced` copy is
+        // kept while the row references `.partial` (#514). A row left pending keeps its stage.
+        try await fileStore.sweepUnreferencedStages(referencedPaths: Set(try await database.pendingOperations(rootID: rootID).map(\.stagePath)))
         for move in try await database.pendingScopeMoves(rootID: rootID) {
             let outcome: Outcome
             do { outcome = try await recover(move) } catch { outcome = .unresolved }
@@ -118,28 +121,31 @@ public actor RecoveryCoordinator {
     private func recoverPrepared(_ operation: PendingOperation, stage: StagedArtifact?, destination: LocalState, baseline: Baseline) async throws -> Outcome {
         guard let stage else {
             let incomingPath = try RelativePath(internal: ".beepbar/conflicts/\(operation.id.uuidString)/\(operation.destination.value)")
-            if let incoming = try await fileStore.conflictArtifact(at: incomingPath, checksCancellation: false),
+            let incomingArtifact = try await fileStore.conflictArtifact(at: incomingPath, checksCancellation: false)
+            if let incoming = incomingArtifact,
                incoming.sha256 == operation.remoteSHA256,
                destination != .present(sha256: operation.remoteSHA256) {
                 let conflict = ConflictRecord(id: operation.id, rootID: operation.rootID, remoteID: operation.remoteID, relativePath: operation.destination, incomingPath: incomingPath, baseSHA256: operation.expectedLocal.sha256, localSHA256: destination.sha256, remoteSHA256: operation.remoteSHA256, remoteRevision: operation.remoteRevision, detectedAt: Date(), status: .open)
                 try await database.finishAsConflict(id: operation.id, conflict: conflict)
                 return .conflict
             }
-            if destination == .present(sha256: operation.remoteSHA256) {
-                try await database.markCommitted(id: operation.id, baseline: baseline)
+            let identity = try? await fileStore.regularFileIdentity(operation.destination)
+            let stagedIdentity = try await database.stagedIdentity(id: operation.id)
+            if destination == .present(sha256: operation.remoteSHA256) || (incomingArtifact == nil && identity != nil && identity == stagedIdentity) {
+                try await database.markCommitted(id: operation.id, baseline: baseline, installedIdentity: identity)
                 try await database.finishOperation(id: operation.id)
                 return .recovered
             }
             // The download is gone and was never kept aside as a conflict: the row has nothing
             // left to finish. Either the install or conflict copy failed after journaling and the
-            // engine discarded the staged download (no crash needed), or a crash came right after
-            // installing and the user then edited or deleted the file before BeepBar started.
+            // engine discarded the staged download (no crash needed), or the installed file was
+            // deleted or replaced before BeepBar started.
             // Leaving it unresolved blocked every sync behind "Intervento richiesto" until another
             // folder was chosen. Dropping it leaves the decision to the next sync, which
             // compares the file as it is now with Moodle and the last synced version, and never
             // overwrites a local change. A conflict copy with other bytes is not something this
             // sequence writes, so that stays unresolved.
-            if try await fileStore.conflictArtifact(at: incomingPath, checksCancellation: false) == nil {
+            if incomingArtifact == nil {
                 try await database.finishOperation(id: operation.id)
                 return .recovered
             }
@@ -149,7 +155,7 @@ public actor RecoveryCoordinator {
         if stage.sha256 != operation.remoteSHA256 {
             guard case .present(let expectedHash) = operation.expectedLocal, stage.sha256 == expectedHash else { return .unresolved }
             guard destination != operation.expectedLocal else { return .unresolved }
-            try await database.markCommitted(id: operation.id, baseline: baseline)
+            try await database.markCommitted(id: operation.id, baseline: baseline, installedIdentity: try? await fileStore.regularFileIdentity(operation.destination))
             try await fileStore.discard(stage)
             try await database.finishOperation(id: operation.id)
             return .recovered
@@ -166,11 +172,11 @@ public actor RecoveryCoordinator {
             }
             switch try await fileStore.install(stage, at: operation.destination, expectedLocal: operation.expectedLocal) {
             case .installedNew:
-                try await database.markCommitted(id: operation.id, baseline: baseline)
+                try await database.markCommitted(id: operation.id, baseline: baseline, installedIdentity: try? await fileStore.regularFileIdentity(operation.destination))
                 try await database.finishOperation(id: operation.id)
                 return .recovered
             case .installedReplacing(let rollback):
-                try await database.markCommitted(id: operation.id, baseline: baseline)
+                try await database.markCommitted(id: operation.id, baseline: baseline, installedIdentity: try? await fileStore.regularFileIdentity(operation.destination))
                 try await fileStore.discard(rollback)
                 try await database.finishOperation(id: operation.id)
                 return .recovered

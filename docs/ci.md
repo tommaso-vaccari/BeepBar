@@ -11,7 +11,7 @@ Three workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (W
 | PR into `windows` | none | `Windows Core x64` (**required** by the `windows` ruleset), arm64 informational |
 | push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
 | PR `dev` → `main` | **`Test`**: the full release gate (`scripts/verify.sh --release`: every test pass, Release build, packaging checks). Never filtered | x64 + arm64 |
-| push to `main` | `Release DMG` when a production path changed | none |
+| push to `main` | For production changes, `Test` runs the full release gate on the pushed commit. `Release DMG` requires it to pass. | none |
 | tag `windows-v*` / manual | none | `windows-release.yml` |
 
 Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow skipped by `on.paths` reports no checks, so a required check would stay pending forever, while a job skipped by `if` counts as passed. Never rename a check that a ruleset requires (`Windows Core x64`, `Test`, `Test (dev)`).

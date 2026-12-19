@@ -386,8 +386,12 @@ final class WindowsNTFSRoot {
     /// - after step 1: stage present, destination missing, displaced copy present. Recovery
     ///   renames the copy back first, then sees "stage = download, destination = expected" and
     ///   installs again, as it does after a crash before the macOS swap;
-    /// - after step 2: stage missing, destination = download. Recovery commits; the displaced
-    ///   copy, the replaced synced version, is swept once its operation is finished.
+    /// - after step 2: stage missing, a file at the destination name. It is the download
+    ///   (recovery commits), the user's in-place edit of it (recovery commits the download as the
+    ///   baseline and keeps the edit, as after a macOS swap), or a replacement or foreign file
+    ///   (recovery finishes the row without a new baseline, so the next sync shows a conflict).
+    ///   The destination is never written. The displaced copy, the replaced synced version, is
+    ///   swept once its operation is finished.
     /// The stage path never holds the user's bytes, unlike after `RENAME_SWAP`, so the recovery
     /// branch that discards a stage equal to the expected copy never runs on Windows.
     func installReplacing(_ artifact: StagedArtifact, at destination: RelativePath,
@@ -454,8 +458,9 @@ final class WindowsNTFSRoot {
 
     /// Undoes step 1 of an `installReplacing` that a crash or a failed rollback interrupted:
     /// while the destination name is free, the displaced copy goes back by an exclusive rename.
-    /// After a completed step 2 the download holds that name, so nothing moves; a destination
-    /// someone filled again is never replaced. Restore a free path before inspecting the stage,
+    /// After a completed step 2 the name holds the download, the user's edit of it or another
+    /// file, so nothing moves and the destination is never written; a destination someone filled
+    /// again is never replaced. Restore a free path before inspecting the stage,
     /// which may be inaccessible or may have been discarded by the engine after a failed install.
     /// Only prepared journal entries call this method.
     func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath,
@@ -465,11 +470,15 @@ final class WindowsNTFSRoot {
             let contents = try Self.hashContents(handle, checksCancellation: false)
             guard contents.hash == expectedSHA256 else { throw FileStoreError.localChanged }
             if try renameNew(handle, to: destination) { return }
-            // Only a missing stage and the downloaded bytes at the destination prove that the
-            // second rename completed. Otherwise keep the journal and its displaced copy.
-            guard let completedSHA256,
+            // The name is taken. A missing stage and a file at the destination mean the second
+            // rename completed (the download went in; the user may have edited it since, #512),
+            // the macOS outcome of a swap followed by an edit: nothing moves, the destination is
+            // never touched, and the shared recovery keeps the file. The verified displaced copy
+            // is swept once the row finishes. A stage still present means the user's file arrived
+            // before the second rename: keep the journal and the displaced copy.
+            guard completedSHA256 != nil,
                   try entry(at: stagePath) == nil,
-                  try snapshot(at: destination, checksCancellation: false)?.sha256 == completedSHA256 else {
+                  try snapshot(at: destination, checksCancellation: false) != nil else {
                 throw FileStoreError.localChanged
             }
         }
@@ -530,14 +539,24 @@ final class WindowsNTFSRoot {
             // The shell cannot recycle beyond MAX_PATH; refusing keeps the file where it is.
             guard !original.hasPrefix(#"\\?\"#) else { throw FileStoreError.unsupported }
             try Task.checkCancellation()
+            // Only `unsupported` (refused, nothing recycled) is final; any other failure is judged from the
+            // verified handle, because the shell may have failed after moving or deleting the file (#506).
+            var failure: Error?
             do { try trash(URL(fileURLWithPath: original, isDirectory: false)) }
-            catch let error as FileStoreError { throw error }
-            catch { throw FileStoreError.ioFailure }
+            catch FileStoreError.unsupported { throw FileStoreError.unsupported }
+            catch { failure = error }
             // The verified file is unlinked, so the Trash did not take it. `localChanged` (not `ioFailure`)
             // drops the pending exclusion instead of letting recovery commit it with no Trash location (#418).
             guard beepbar_ntfs_is_linked(handle) == 1 else { throw FileStoreError.localChanged }
+            // No final path means no Trash location can be proved either: same outcome (#506).
+            guard let final = try? Self.finalPath(of: handle) else { throw FileStoreError.localChanged }
+            if let failure {
+                // Only the very same path lets recovery find the file and roll the exclusion back. Any other
+                // place, even a rename in the same folder, leaves the path empty and recovery would commit it.
+                guard final.compare(original, options: .caseInsensitive) == .orderedSame else { throw FileStoreError.localChanged }
+                throw (failure as? FileStoreError) ?? .ioFailure
+            }
             let folder: (String) -> Substring = { $0[..<($0.lastIndex(of: "\\") ?? $0.startIndex)] }
-            let final = try Self.finalPath(of: handle)
             guard folder(final).compare(folder(original), options: .caseInsensitive) != .orderedSame else { return nil }
             var plain = final
             if plain.hasPrefix(#"\\?\"#) { plain.removeFirst(4) }

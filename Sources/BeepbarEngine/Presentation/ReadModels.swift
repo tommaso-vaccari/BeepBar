@@ -23,6 +23,14 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
     }
 }
 
+/// Mac models NOT moved here (they depend on app-only types: `ShellCourseLink`/`ShellRoute`,
+/// `LessonProgress`, `ProgressStatus`, `LessonRowModel`, `ComponentMetrics`, `HomeFormat`, `MovedSyncItem`,
+/// `CoursePalette`, global-language `tr`); they move with the Mac switch (#464): `HomeModel`
+/// (+ `HomeMarkCoordinator` and its #405 tests), `NewsModel`, `WatchlistModel`, `CourseLessonsModel`
+/// (+ `CourseLessonsLive`, #438), `CourseMaterialsModel`, `MenuPanelModel`, `PagesModel`. `AppPaletteData`
+/// stays per UI (RGBA colours). Ported here: `TourSteps`, `ShellSyncState.resolve`, the tray icon rule and
+/// the Home counting math. Until #464 the app's copies and these are duplicated: change both.
+///
 /// Pure functions from (`EngineSnapshot`, `PresentationInputs`) to read-model documents. No clock,
 /// no global language, no I/O: the same input is the same bytes. Texts that need a language use the
 /// snapshot's.
@@ -144,6 +152,7 @@ public enum ReadModels {
     // MARK: COURSES, COURSE
 
     /// The student's colour, else the automatic one: the course's place among the known ids, ascending.
+    // TODO(#460): the real stable assignment (CoursePalette.resolve); this rank is a stand-in.
     static func hueIndex(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> Int {
         if let chosen = inputs.chosenHues[id] { return chosen }
         let rank = s.courses.courses.lazy.filter { $0.id < id }.count

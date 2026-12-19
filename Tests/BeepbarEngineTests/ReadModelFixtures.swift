@@ -2,7 +2,7 @@ import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 
-/// The contract fixture states (#461). Each name is the Mac mockup board (`docs/new-ui/design/boards`,
+/// The contract fixture states (#461). Names were checked against `scripts/windows/parity-boards.json` (origin/windows, #520). Each name is the Mac mockup board (`docs/new-ui/design/boards`,
 /// `AppHome`, `MenuPanelPending`, ...) with the matching `Win*` board of `docs/windows/parity/reference`
 /// where one exists; `Fx.catalog` is the single list the recorder and the comparing test both read.
 enum Fx {
@@ -149,10 +149,10 @@ enum Fx {
         ]
         news.pendingChoices = choices
         out.append(entry(.news, "News", snapshot(), news))
-        // PENDING_CHOICES: TrayPending / WinTrayPending, and the empty list.
+        // PENDING_CHOICES: TrayPending (WinTrayPending, parity-boards.json); Empty has no board.
         var pending = PresentationInputs()
         pending.pendingChoices = choices
-        out.append(entry(.pendingChoices, "Pending", snapshot(phase: .conflicts(2, nil)), pending))
+        out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)), pending))
         out.append(entry(.pendingChoices, "Empty", snapshot()))
         // SETTINGS: AppSettings / WinSettings, AppSettingsSync.
         out.append(entry(.settings, "Settings", snapshot()))
@@ -189,6 +189,7 @@ enum Fx {
             out.append(entry(.tray, name, s, inputs))
             out.append(entry(.syncStatus, name, s, inputs))
         }
+        // TrayCancelling has no board of its own (the tray boards show no cancelling state).
         out.append(entry(.syncStatus, "TrayCancelling", snapshot(phase: .cancelling) { s in s.sync.progress = progress() }))
         // TOUR: AppTour0..7 as one document, Italian and English.
         out.append(entry(.tour, "Tour", snapshot()))

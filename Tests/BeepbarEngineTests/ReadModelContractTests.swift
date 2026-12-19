@@ -114,6 +114,15 @@ struct ReadModelContractTests {
         #expect(before.contains("\"id\":1") && !after.contains("\"id\":1") && !after.contains("\"id\":2") && after.contains("\"id\":3"))
     }
 
+    @Test func aChosenHueWinsOverTheAutomaticOne() {
+        let s = Fx.snapshot()
+        var inputs = PresentationInputs()
+        #expect(ReadModels.hueIndex(102, s, inputs) == 1)
+        inputs.chosenHues[102] = 7
+        #expect(ReadModels.hueIndex(102, s, inputs) == 7)
+        #expect(ReadModels.build(.courses, snapshot: s, inputs: inputs)!.compact().contains("\"hueIndex\":7"))
+    }
+
     @Test func shellStateResolvesLikeTheMac() {
         func shell(_ phase: EngineSyncState, pending: Int = 0, saver: Bool = false, rec: Bool = true, polimi: Bool = false, toWatch: Int? = nil) -> ShellSyncState {
             ShellSyncState.resolve(.init(syncState: phase, dataSaverPaused: saver, pendingChoices: pending, recordingsEnabled: rec, polimiSignInNeeded: polimi, lessonsToWatch: toWatch))

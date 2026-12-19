@@ -277,7 +277,7 @@ The ids are fixed and append-only.
   {"id":41,"kind":"newMaterials","courseId":123,"title":"...","body":"...","createdAt":"2026-12-18T10:00:00Z"}]}
 ```
 
-The document holds the pending (unacknowledged) items in ascending `id` order and follows the encoding convention below. Fields beyond `id` and `kind` are finalized in #461.
+The document holds the pending (unacknowledged) items in ascending `id` order and follows the encoding convention below. The fields are in `docs/windows/contract/notifications.schema.json`.
 
 - **Ids.** Ids are stable and strictly increasing per engine data directory. They are never reused and they persist across launches.
 - **Read.** A read has no side effects. Repeat reads return the same items until they are acknowledged. A read never consumes a notification; only the ack does.
@@ -311,18 +311,19 @@ Read models contain no platform values: no colours, no SF Symbol or Fluent glyph
 
 ### Schemas
 
-These are the minimal shapes. The final fields come with the #461 golden fixtures.
+**Authoritative field lists:** `docs/windows/contract/<model>.schema.json` (JSON Schema, one per model, `additionalProperties: false`) and the golden fixtures `docs/windows/contract/<model>/<state>.json`. The fixtures are written by an engine test (`BEEPBAR_CONTRACT_RECORD=1`) and the test fails on any unrecorded change, so a field change is a reviewed diff of those files. The field lists in this document are a summary only; the schemas win.
 
-```jsonc
-// SETTINGS  schemaVersion 1 (engine settings only)
-{"schemaVersion":1,"generation":12,"language":"it","autoSync":{"enabled":true,"intervalMinutes":60},
- "dataSaver":false,"notificationsEnabled":true,"moodleSite":"polimi","rootPath":"C:\\Users\\x\\BeepBar","onboardingCompleted":true}
-// ACCOUNT   schemaVersion 1
-{"schemaVersion":1,"generation":3,"state":"connected|notConnected|expired","displayName":null}
-// SYNC_STATUS schemaVersion 1  (coalesced, <= 10 events/s)
-{"schemaVersion":1,"generation":40,"phase":"idle|running|cancelling|failed|completed|paused",
- "progress":{"done":120,"total":480,"currentCourseId":123},"summary":null,"failure":null,"nextAutomaticRun":"2026-12-18T14:00:00Z"}
-```
+Summary of the final shapes (all follow the encoding convention above):
+
+- **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`.
+- **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable).
+- **SYNC_STATUS** (coalesced, <= 10 events/s): `phase` is one of `starting`, `loginRequired`, `needsFolder`, `ready`, `checking`, `syncing`, `cancelling`, `synced`, `conflicts`, `partial`, `failed`, `recoveryBlocked` (*pending owner decision on #441: phase granularity; the earlier six-value list `idle|running|cancelling|failed|completed|paused` is replaced by these engine states*), `progress {done, total, currentCourseId}` (nullable; `currentCourseId` is null until the engine has a source), `summary` (nullable: `completedAt`, counts, per-course counts), `failure {kind, message}` (nullable; `message` only for `local`), `conflictCount`, `excludedUpdateCount`, `nextAutomaticRun` (nullable, an estimate).
+- **TRAY:** `icon` (`idle|syncing|cancelling|needsYou|retrying|dimmed`), `progress` (nullable), `shellState` (the eleven states `ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup`), `canStop`, counts, `lastSyncAt`, `nextAutomaticRun`, `nextLesson`, `courses[]`.
+- **NOTIFICATIONS:** `lastAcknowledgedId` (nullable) and `items[] {id, kind, courseId, title, body, createdAt}` (pending items only, ascending `id`). The item store is #458; until then the schema is a stub.
+- **HOME, COURSES, COURSE(id), NEWS, PENDING_CHOICES:** see the schemas. Course colours are `hueIndex` (0-9), file icons are `iconKey`. Fields with no engine source yet (lessons, materials, news, pending choices) are fed through presentation inputs until #459 and #460.
+- **TOUR:** steps with id, localized title and body, scene, tags and labels. *Pending owner decision on #441: whether the Tour carries geometry or semantic targets; today it carries none.*
+
+Versioning is unchanged: adding a field is a minor change, renaming, removing or retyping one bumps `schemaVersion`, and readers ignore unknown fields. The ABI symbol and the model ids stay append-only.
 
 ## Events
 

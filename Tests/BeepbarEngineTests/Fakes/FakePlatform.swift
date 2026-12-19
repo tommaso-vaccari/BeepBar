@@ -138,14 +138,6 @@ final class FakePowerStatus: PowerStatus, @unchecked Sendable {
     func set(lowPower: Bool) { lock.withLock { self.lowPower = lowPower } }
 }
 
-final class FakeNotificationSink: NotificationSink, @unchecked Sendable {
-    private let lock = NSLock()
-    private var items: [EngineNotification] = []
-
-    var delivered: [EngineNotification] { lock.withLock { items } }
-    func deliver(_ n: EngineNotification) { lock.withLock { items.append(n) } }
-}
-
 final class FakeEngineLog: EngineLog, @unchecked Sendable {
     private let lock = NSLock()
     private var items: [(LogLevel, String)] = []
@@ -170,7 +162,6 @@ struct FakePlatform {
     let validator = FakeAccountValidator()
     let network = FakeNetworkStatus()
     let power = FakePowerStatus()
-    let notifications = FakeNotificationSink()
     let log = FakeEngineLog()
 
     init(now: Date = Date(timeIntervalSinceReferenceDate: 0), token: String? = nil) {
@@ -184,7 +175,7 @@ struct FakePlatform {
     func platform(settings: any SettingsStore) -> EnginePlatform {
         EnginePlatform(
             clock: clock, settings: settings, credentials: credentials, network: network,
-            power: power, notifications: notifications, log: log, accountValidator: { [validator] site in
+            power: power, log: log, accountValidator: { [validator] site in
                 validator.record(site)
                 return validator
             })

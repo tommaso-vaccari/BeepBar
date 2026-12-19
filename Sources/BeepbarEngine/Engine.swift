@@ -99,7 +99,6 @@ public struct EnginePlatform: Sendable {
     public var credentials: any CredentialStore
     public var network: any NetworkStatus
     public var power: any PowerStatus
-    public var notifications: any NotificationSink
     public var log: any EngineLog
     /// `nil`: `.completeLogin` is `.unsupported`.
     public var accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)?
@@ -116,7 +115,7 @@ public struct EnginePlatform: Sendable {
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
-        network: any NetworkStatus, power: any PowerStatus, notifications: any NotificationSink,
+        network: any NetworkStatus, power: any PowerStatus,
         log: any EngineLog, accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)? = nil,
         courseAPI: (@Sendable (MoodleSite) -> any CourseListAPI)? = nil, courseListCache: CourseListSnapshotStore? = nil,
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
@@ -127,7 +126,6 @@ public struct EnginePlatform: Sendable {
         self.credentials = credentials
         self.network = network
         self.power = power
-        self.notifications = notifications
         self.log = log
         self.accountValidator = accountValidator
         self.courseAPI = courseAPI
@@ -270,6 +268,8 @@ public actor BeepbarEngine {
     private let intake: CommandIntake
     /// The network-return watch (#458), cancelled by shutdown and by `deinit` without the actor.
     let watchBox = RunTaskBox()
+    /// The course-list network-return watch (#168), same rules.
+    let courseWatchBox = RunTaskBox()
     private let observer = ObserverBox()
     private let events: AsyncStream<DeliveredEvent>.Continuation
     /// Test seam (`@testable`): called synchronously at the point an event is queued, with the
@@ -352,6 +352,7 @@ public actor BeepbarEngine {
 
     deinit {
         watchBox.cancelForShutdown()
+        courseWatchBox.cancelForShutdown()
         // Clear first: events still buffered must not reach a callback that may outlive its owner.
         observer.set(nil)
         let dropped = intake.finish()
@@ -436,6 +437,7 @@ public actor BeepbarEngine {
     /// Stops new work, cancels a running wait and ends with a `.shutdownReady` event. Idempotent.
     public nonisolated func requestShutdown() {
         watchBox.cancelForShutdown()
+        courseWatchBox.cancelForShutdown()
         // A running run is cancelled now, not when the shutdown command reaches it (4.0.x
         // `prepareForTermination` cancels `syncTask` synchronously); the command then waits for it to unwind.
         runBox.cancelForShutdown()
@@ -589,6 +591,7 @@ public actor BeepbarEngine {
             extra = outcome.extra
         case .shutdown:
             watchBox.cancelForShutdown()
+        courseWatchBox.cancelForShutdown()
             // A run in flight is cancelled and awaited first: it ends as cancelled (or superseded) and
             // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
             runBox.cancelForShutdown()
@@ -635,6 +638,8 @@ public actor BeepbarEngine {
         guard new != old else { return false }
         new.write(to: platform.settings, since: old)
         state.settings = new
+        // Turning the switch off drops what was waiting for delivery (#458).
+        if old.notificationsEnabled, !new.notificationsEnabled { purgeNotifications() }
         if let language = new.language { state.language = language }
         return true
     }
@@ -707,6 +712,7 @@ extension BeepbarEngine {
                     accountEpoch: state.account.accountEpoch + 1)
                 forgetCourses()
                 clearFailureRecords()
+                purgeNotifications()
                 storedCookies = cookies
                 if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
             } catch {
@@ -725,6 +731,7 @@ extension BeepbarEngine {
             state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
             accountEpoch: state.account.accountEpoch + 1)
         clearFailureRecords()
+        purgeNotifications()
         storedCookies = []
         forgetCourses()
     }

@@ -198,18 +198,20 @@ struct EngineScheduleTests {
         let before = h.phase
         await h.tick()
         #expect(h.runner.requests.isEmpty && h.snapshot.sync.recentRuns.isEmpty)
-        #expect(h.schedule.pause == .hotspot && h.schedule.retryPending && h.next == nil)
+        #expect(h.schedule.pause == .metered && h.schedule.retryPending && h.next == nil)
         #expect(h.phase == before, "the pause is shown over the last state, which is left alone")
         #expect(h.schedule.pauseTitle?.italian == "In pausa per Risparmio dati" && h.schedule.pauseTitle?.english == "Paused by Data Saver")
-        #expect(h.schedule.pauseCompactDetail?.english == "Waiting for Wi-Fi")
-        #expect(h.schedule.pauseDetail?.english.contains("“Sync now” downloads right away.") == true)
+        #expect(h.schedule.pauseCompactDetail?.english == "Waiting for an unmetered network")
+        #expect(h.schedule.pauseDetail?.english == "The connection is metered: automatic sync resumes on an unmetered network.")
     }
 
-    @Test func theTwoPauseTextsAreThe4_0Ones() {
-        #expect(SchedulePauseCopy.compactDetail(.hotspot) == BilingualText("In attesa del Wi-Fi", "Waiting for Wi-Fi"))
-        #expect(SchedulePauseCopy.compactDetail(.lowDataMode) == BilingualText("Modalità dati ridotti attiva", "Low Data Mode is on"))
-        #expect(SchedulePauseCopy.detail(.lowDataMode).italian.hasPrefix("Su questa rete è attiva la Modalità dati ridotti"))
-        #expect(SchedulePauseCopy.detail(.hotspot).italian.hasPrefix("Il Mac usa l'hotspot del telefono"))
+    @Test func theMeteredPauseTextIsNeutral() {
+        #expect(SchedulePauseCopy.detail == BilingualText(
+            "La connessione è a consumo: la sincronizzazione automatica riprende su una rete non a consumo.",
+            "The connection is metered: automatic sync resumes on an unmetered network."))
+        for text in [SchedulePauseCopy.detail, SchedulePauseCopy.compactDetail] {
+            #expect(!text.italian.contains("Mac") && !text.english.contains("Mac") && !text.english.contains("hotspot"), "the 4.0.x text names a Mac and a hotspot")
+        }
     }
 
     @Test func aMeteredNetworkDoesNotPauseWhileDataSaverIsOff() async throws {
@@ -266,9 +268,9 @@ struct EngineScheduleTests {
         let before = h.phase
         await h.tick()
         await h.untilRuns(1)
-        #expect(h.snapshot.sync.recentRuns.first?.outcome == .pausedMidRun(.hotspot))
+        #expect(h.snapshot.sync.recentRuns.first?.outcome == .pausedMidRun(.metered))
         #expect(h.phase == before && h.snapshot.sync.failure == nil, "nothing is reported as failed")
-        #expect(h.schedule.pause == .hotspot && h.schedule.retryPending && h.next == nil)
+        #expect(h.schedule.pause == .metered && h.schedule.retryPending && h.next == nil)
     }
 
     @Test func aRealOutageMidwayIsStillAnOutage() async throws {
@@ -299,7 +301,7 @@ struct EngineScheduleTests {
         let generation = h.snapshot.generation
         network.update(reachable: true, metered: true)
         await h.until { $0.generation > generation }
-        #expect(h.runner.requests.isEmpty && h.schedule.pause == .hotspot)
+        #expect(h.runner.requests.isEmpty && h.schedule.pause == .metered)
         await network.waitForWatchers(1)
 
         network.update(reachable: true, metered: false)
@@ -325,6 +327,23 @@ struct EngineScheduleTests {
         #expect(h.snapshot.sync.recentRuns.last?.outcome == .completed(conflicts: 0, failures: 0))
         #expect(!h.schedule.retryPending && h.next != nil)
         await h.fakes.network.waitForWatchers(0)
+    }
+
+    @Test func twoQuickNetworkChangesGiveExactlyOneTick() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, metered: true)
+        await h.tick()
+        await network.waitForWatchers(1)
+        // Both changes are in the stream before the watch reads either: only the first may tick.
+        network.update(reachable: true, metered: false)
+        network.update(reachable: true, metered: false)
+        await h.untilRuns(1)
+        await network.waitForWatchers(0)
+        #expect(h.runner.requests.count == 1 && h.snapshot.sync.recentRuns.count == 1)
+        #expect(h.snapshot.lastRejection == nil, "a second tick would have been refused as busy")
     }
 
     @Test func shuttingDownEndsTheWatch() async throws {

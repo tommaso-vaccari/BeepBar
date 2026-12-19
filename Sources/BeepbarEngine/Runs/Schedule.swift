@@ -28,36 +28,32 @@ public struct ScheduleSnapshot: Sendable, Equatable {
     /// Cleared by the next tick and by a rebuilt schedule.
     public internal(set) var retryPending = false
     /// Why Data Saver holds automatic sync back, while it does; shown over the last result.
-    public internal(set) var pause: DataSaverPause?
+    public internal(set) var pause: SchedulePause?
 
     public var pauseTitle: BilingualText? { pause.map { _ in SchedulePauseCopy.title } }
-    public var pauseCompactDetail: BilingualText? { pause.map(SchedulePauseCopy.compactDetail) }
-    public var pauseDetail: BilingualText? { pause.map(SchedulePauseCopy.detail) }
+    public var pauseCompactDetail: BilingualText? { pause.map { _ in SchedulePauseCopy.compactDetail } }
+    public var pauseDetail: BilingualText? { pause.map { _ in SchedulePauseCopy.detail } }
 }
 
-/// The words of a Data Saver pause: the app's `DataSaverPause` extension, same pairs.
+/// Why Data Saver holds automatic sync back. The `NetworkStatus` seam says only "metered", so the
+/// engine has one cause; Core's `DataSaverPause` (hotspot, Low Data Mode) stays the macOS reader's
+/// and is mapped here to `.metered`.
+public enum SchedulePause: Sendable, Equatable {
+    case metered
+}
+
+/// The words of a Data Saver pause. The title is the 4.0.x one; the two details are new, neutral text
+/// for a metered connection (4.0.x names a hotspot and a Mac).
 public enum SchedulePauseCopy {
     public static let title = BilingualText("In pausa per Risparmio dati", "Paused by Data Saver")
 
-    public static func compactDetail(_ pause: DataSaverPause) -> BilingualText {
-        switch pause {
-        case .hotspot: BilingualText("In attesa del Wi-Fi", "Waiting for Wi-Fi")
-        case .lowDataMode: BilingualText("Modalità dati ridotti attiva", "Low Data Mode is on")
-        }
-    }
+    // TODO(#458): owner approval pending on #441
+    public static let compactDetail = BilingualText("In attesa di una rete non a consumo", "Waiting for an unmetered network")
 
-    public static func detail(_ pause: DataSaverPause) -> BilingualText {
-        switch pause {
-        case .hotspot:
-            BilingualText(
-                "Il Mac usa l'hotspot del telefono: BeepBar riprende da sola quando torni sul Wi-Fi, così non consuma i tuoi dati. «Sincronizza ora» scarica subito.",
-                "Your Mac is using your phone's hotspot: BeepBar picks up again by itself once you're back on Wi-Fi, so it doesn't use up your data. “Sync now” downloads right away.")
-        case .lowDataMode:
-            BilingualText(
-                "Su questa rete è attiva la Modalità dati ridotti: BeepBar riprende da sola quando passi a un'altra rete o la disattivi. «Sincronizza ora» scarica subito.",
-                "Low Data Mode is on for this network: BeepBar picks up again by itself when you switch to another network or turn Low Data Mode off. “Sync now” downloads right away.")
-        }
-    }
+    // TODO(#458): owner approval pending on #441
+    public static let detail = BilingualText(
+        "La connessione è a consumo: la sincronizzazione automatica riprende su una rete non a consumo.",
+        "The connection is metered: automatic sync resumes on an unmetered network.")
 }
 
 /// The inputs of `BackgroundSchedulePolicy` (4.0.x `BackgroundScheduleConfiguration`).
@@ -157,10 +153,10 @@ extension BeepbarEngine {
             // Finishing leaves no retry behind, so a pause from an earlier attempt goes too.
             state.sync.schedule.pause = nil
             finishSchedule(generation: generation, deferred: false, watchNetwork: false)
-        case .pause(let pause):
+        case .pause:
             // Nothing is started and the state on screen is left alone: the pause is shown on top of it.
             platform.log.log(.info, "automatic sync deferred reason=data-saver")
-            state.sync.schedule.pause = pause
+            state.sync.schedule.pause = .metered
             scheduleRuntime.pauseRootID = settings.rootID
             finishSchedule(generation: generation, deferred: true, watchNetwork: true)
         case .run:
@@ -200,15 +196,11 @@ extension BeepbarEngine {
 
     /// While a run is deferred for a network reason the engine waits for the network to change, so the
     /// retry does not wait for the host's timer. An event stream, never a poll; one watch per deferral.
+    /// The watch ends itself at the first change that leaves the network reachable, after sending the
+    /// tick, so two quick changes cannot send two ticks.
     func startNetworkWatch() {
         guard scheduleRuntime.watch == nil, !state.isShutDown else { return }
-        let changes = platform.network.changes()
-        let task = Task { [weak self] in
-            for await _ in changes {
-                guard let self, !Task.isCancelled else { return }
-                self.networkChanged()
-            }
-        }
+        let task = watchTask { $0.submit(.hostTick) }
         scheduleRuntime.watch = task
         watchBox.set(task)
     }
@@ -219,11 +211,34 @@ extension BeepbarEngine {
         watchBox.set(nil)
     }
 
-    /// A change that leaves the Mac reachable sends the tick the host's timer would have sent. It goes
-    /// through the command stream like any other, so the decision is the same one.
-    private nonisolated func networkChanged() {
-        let current = snapshot().sync.schedule
-        guard current.retryPending, current.isWanted, platform.network.isReachable else { return }
-        _ = submit(.hostTick)
+    /// 4.0.x `watchForNetworkReturn` (#168): a course list that failed for the connection is asked for
+    /// again once when the network comes back. The 4.0.x "window is open" condition has no engine
+    /// counterpart: the engine asks, the host decides whether to show it.
+    func startCourseWatch() {
+        guard courseRuntime.watch == nil, !state.isShutDown, state.account.state == .connected else { return }
+        let task = watchTask { $0.submit(.refreshCourses) }
+        courseRuntime.watch = task
+        courseWatchBox.set(task)
+    }
+
+    func stopCourseWatch() {
+        courseRuntime.watch?.cancel()
+        courseRuntime.watch = nil
+        courseWatchBox.set(nil)
+    }
+
+    /// Waits on `changes()`; at the first change that leaves the network reachable it sends `command`
+    /// through the command stream (so the decision is the engine's, serialised like any other) and
+    /// ends. Holds the engine weakly: an engine nobody references ends the watch.
+    private func watchTask(_ command: @escaping @Sendable (BeepbarEngine) -> EngineStatus) -> Task<Void, Never> {
+        let changes = platform.network.changes()
+        return Task { [weak self] in
+            for await _ in changes {
+                guard let self, !Task.isCancelled else { return }
+                guard self.platform.network.isReachable else { continue }
+                _ = command(self)
+                return
+            }
+        }
     }
 }

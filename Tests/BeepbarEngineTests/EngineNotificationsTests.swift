@@ -36,7 +36,6 @@ struct EngineNotificationsTests {
         #expect(item.body == SyncCopy.newMaterialsNotificationText(2))
         #expect(item.createdAt == h.fakes.clock.now())
         #expect(h.tap.count(.notification) == 1, "one payload-free event for the run")
-        #expect(h.fakes.notifications.delivered.isEmpty, "the engine queues; the host delivers")
     }
 
     @Test func aRunWithNothingNewQueuesNothing() async throws {
@@ -153,15 +152,98 @@ struct EngineNotificationsTests {
         #expect(h.snapshot.sync.excludedUpdates.isEmpty && h.items.isEmpty)
     }
 
-    @Test func aFailedRecordingOfAnExcludedUpdateDoesNotHoldTheAcknowledgementBack() async throws {
+    @Test func aFailedRecordingStopsTheAcknowledgementAtThatItem() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let update = ExcludedUpdate(remoteID: "r1", courseID: 1, fileName: "a.pdf", revision: "2")
+        await h.manualRun(added: 1, ends: 1)  // id 1: new materials
+        h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [update]) }
+        await h.runToEnd(ends: 2)  // id 2: the excluded update
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 1) }
+        await h.runToEnd(ends: 3)  // id 3: new materials again
+        #expect(h.items.map(\.id) == [1, 2, 3])
+
+        h.runner.failAcknowledge(with: FakeSyncRunner.Injected())
+        await h.run(.acknowledgeNotifications(upToID: 3))
+        #expect(h.snapshot.lastRejection == .io)
+        #expect(h.items.map(\.id) == [2, 3], "the earlier item went; the failed one and the later one stay pending")
+
+        h.runner.failAcknowledge(with: nil)
+        await h.run(.acknowledgeNotifications(upToID: 3))
+        #expect(h.snapshot.lastRejection == nil && h.items.isEmpty)
+        #expect(h.runner.acknowledged == [[update]], "recorded from the item's own payload, once")
+    }
+
+    @Test func aRunInProgressStopsTheAcknowledgementAtAnExcludedItem() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let update = ExcludedUpdate(remoteID: "r1", courseID: 1, fileName: "a.pdf", revision: "2")
+        await h.manualRun(added: 1, ends: 1)
+        h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [update]) }
+        await h.runToEnd(ends: 2)
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
+        #expect(h.engine.submit(.startSync(.all)) == .ok)
+        await h.until { $0.sync.phase == .syncing }  // `runner.started` still holds the earlier runs
+        await h.run(.acknowledgeNotifications(upToID: 2))
+        #expect(h.snapshot.lastRejection == .busy)
+        #expect(h.items.map(\.id) == [2] && h.runner.acknowledged.isEmpty)
+        gate.open()
+        await h.untilRuns(3)
+        await h.run(.acknowledgeNotifications(upToID: 2))
+        #expect(h.items.isEmpty && h.snapshot.lastRejection == nil)
+    }
+
+    @Test func anItemReportedForAnotherFolderIsDroppedWithoutRecording() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
         let update = ExcludedUpdate(remoteID: "r1", courseID: 1, fileName: "a.pdf", revision: "2")
         h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [update]) }
         await h.runToEnd(ends: 1)
-        h.runner.failAcknowledge(with: FakeSyncRunner.Injected())
-        await h.run(.acknowledgeNotifications(upToID: 1))
-        #expect(h.items.isEmpty && h.snapshot.sync.excludedUpdates == [update], "the next run reports it again")
+        // The folder the item was reported for is not the current one at the next launch.
+        guard case .data(let data)? = h.fakes.settings.value(EngineSettings.Key.notificationQueue) else { Issue.record("no queue"); return }
+        let edited = String(decoding: data, as: UTF8.self).replacingOccurrences(of: h.install.rootID.uuidString, with: UUID().uuidString)
+        h.fakes.settings.set(.data(Data(edited.utf8)), for: EngineSettings.Key.notificationQueue)
+        var platform = h.install.platform()
+        let runner = h.runner
+        platform.syncRunner = { _ in runner }
+        let again = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        again.setObserver { recorder.record($0, $1) }
+        await again.settleLaunch()
+        #expect(again.snapshot().notifications.items.count == 1)
+        let generation = again.snapshot().generation
+        #expect(again.submit(.acknowledgeNotifications(upToID: 1)) == .ok)
+        await recorder.waitForGeneration(generation + 1)
+        #expect(again.snapshot().notifications.items.isEmpty)
+        #expect(h.runner.acknowledged.isEmpty, "recorded for a folder it was not reported for")
+        again.requestShutdown()
+    }
+
+    // MARK: Lifecycle
+
+    @Test func retiringTheAccountPurgesPendingItemsButNotTheIds() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.manualRun(added: 1, ends: 1)
+        await h.manualRun(added: 1, ends: 2)
+        await h.run(.signOut)
+        #expect(h.items.isEmpty && h.lastNotificationID == 2)
+        let relaunched = BeepbarEngine(config: EngineConfig(), platform: h.install.platform())
+        #expect(relaunched.snapshot().notifications == NotificationsSnapshot(items: [], lastID: 2), "the purge is stored")
+        relaunched.requestShutdown()
+    }
+
+    @Test func turningNotificationsOffPurgesPendingItems() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.manualRun(added: 1, ends: 1)
+        #expect(h.items.count == 1)
+        await h.run(.updateSettings([.notificationsEnabled(false)]))
+        #expect(h.items.isEmpty && h.lastNotificationID == 1)
+        await h.run(.updateSettings([.notificationsEnabled(true)]))
+        await h.manualRun(added: 1, ends: 2)
+        #expect(h.items.map(\.id) == [2], "ids stay monotonic across the purge")
     }
 
     // MARK: Acknowledgement (#462)

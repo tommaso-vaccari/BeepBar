@@ -142,7 +142,7 @@ public enum RunOutcome: Sendable, Equatable {
     case unconfigured
     case credentialUnavailable
     /// Data Saver stopped an automatic run midway (4.0.x `pausedMidRun`).
-    case pausedMidRun(DataSaverPause)
+    case pausedMidRun(SchedulePause)
     /// An automatic run found the folder busy (4.0.x `deferredWhileBusy`).
     case deferredWhileBusy
 }

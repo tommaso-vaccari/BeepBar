@@ -41,6 +41,10 @@ public struct EngineNotificationItem: Sendable, Equatable {
     public let createdAt: Date
     /// The excluded updates this item reports; acknowledging the item records them as notified (#410).
     let excluded: [ExcludedUpdate]
+    /// The site and folder `excluded` was reported for: its acknowledgement records them only while both
+    /// still hold (the account is covered by the purge on retirement), and is dropped otherwise.
+    let siteID: String?
+    let rootID: UUID?
 }
 
 /// The `NOTIFICATIONS` read model.
@@ -71,6 +75,8 @@ private struct StoredQueue: Codable {
         var destination: String
         var createdAt: Double
         var excluded: [Excluded]
+        var siteID: String?
+        var rootID: String?
     }
 
     var schemaVersion = 1
@@ -90,6 +96,7 @@ enum NotificationCopy {
         case .newMaterials:
             count == 1 ? BilingualText("Nuovo materiale disponibile", "New material available") : BilingualText("Nuovi materiali disponibili", "New materials available")
         case .excludedUpdates:
+            // TODO(#458): owner approval pending on #441
             count == 1 ? BilingualText("Materiale escluso aggiornato", "Excluded material updated") : BilingualText("Materiali esclusi aggiornati", "Excluded materials updated")
         }
     }
@@ -107,7 +114,8 @@ enum NotificationCopy {
         case .conflicts: SyncCopy.conflictNotificationText(count)
         case .newMaterials: SyncCopy.newMaterialsNotificationText(count)
         case .excludedUpdates:
-            // New text (4.0.x has no excluded-update notification, #410): to be confirmed by the owner.
+            // New text (4.0.x has no excluded-update notification, #410).
+            // TODO(#458): owner approval pending on #441
             count == 1
                 ? BilingualText("Moodle ha una nuova versione di un file che hai escluso.", "Moodle has a new version of a file you excluded.")
                 : BilingualText("Moodle ha nuove versioni di \(count) file che hai escluso.", "Moodle has new versions of \(count) files you excluded.")
@@ -143,7 +151,8 @@ extension BeepbarEngine {
             items.append(EngineNotificationItem(
                 id: item.id, kind: kind, title: BilingualText(item.titleIt, item.titleEn), body: BilingualText(item.bodyIt, item.bodyEn),
                 actionIds: item.actionIds, destination: destination, createdAt: Date(timeIntervalSince1970: item.createdAt),
-                excluded: item.excluded.map { ExcludedUpdate(remoteID: $0.remoteID, courseID: $0.courseID, fileName: $0.fileName, revision: $0.revision) }))
+                excluded: item.excluded.map { ExcludedUpdate(remoteID: $0.remoteID, courseID: $0.courseID, fileName: $0.fileName, revision: $0.revision) },
+                siteID: item.siteID, rootID: item.rootID.flatMap(UUID.init(uuidString:))))
         }
         items.sort { $0.id < $1.id }
         let lastID = max(stored.lastID, items.last?.id ?? 0)
@@ -158,7 +167,8 @@ extension BeepbarEngine {
                     id: $0.id, kind: $0.kind.rawValue, titleIt: $0.title.italian, titleEn: $0.title.english, bodyIt: $0.body.italian,
                     bodyEn: $0.body.english, actionIds: $0.actionIds, destination: $0.destination.rawValue,
                     createdAt: $0.createdAt.timeIntervalSince1970,
-                    excluded: $0.excluded.map { StoredQueue.Excluded(remoteID: $0.remoteID, courseID: $0.courseID, fileName: $0.fileName, revision: $0.revision) })
+                    excluded: $0.excluded.map { StoredQueue.Excluded(remoteID: $0.remoteID, courseID: $0.courseID, fileName: $0.fileName, revision: $0.revision) },
+                    siteID: $0.siteID, rootID: $0.rootID?.uuidString)
             })
         guard let data = try? JSONEncoder().encode(stored) else { return }
         platform.settings.set(.data(data), for: EngineSettings.Key.notificationQueue)
@@ -170,7 +180,8 @@ extension BeepbarEngine {
         state.notifications.lastID += 1
         state.notifications.items.append(EngineNotificationItem(
             id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: NotificationCopy.body(kind, count: count),
-            actionIds: ["open"], destination: NotificationCopy.destination(kind), createdAt: platform.clock.now(), excluded: excluded))
+            actionIds: ["open"], destination: NotificationCopy.destination(kind), createdAt: platform.clock.now(), excluded: excluded,
+            siteID: excluded.isEmpty ? nil : courseSite.id, rootID: excluded.isEmpty ? nil : state.settings.rootID))
         while state.notifications.items.count > Self.notificationCap {
             let dropped = state.notifications.items.removeFirst()
             platform.log.log(.warning, "notification \(dropped.id) dropped at the cap of \(Self.notificationCap)")
@@ -231,25 +242,60 @@ extension BeepbarEngine {
         }
     }
 
+    /// Drops every pending item and its payload: an account was retired, or the switch went off. `lastID`
+    /// stays, so an id is never reused.
+    func purgeNotifications() {
+        guard !state.notifications.items.isEmpty else { return }
+        state.notifications.items = []
+        persistNotifications()
+    }
+
     // MARK: Acknowledgement
 
-    /// `.acknowledgeNotifications` (#462): every pending item with `id <= upToID` is acknowledged; an id that
-    /// is not pending acknowledges only what is at or below it. Idempotent. An acknowledged excluded-update item
-    /// records its files as notified (#410), unless a run is going: a run replaces what is pending, and the next
-    /// run reports them again (the deduplication record keeps that from notifying twice within a day). A failed
-    /// write there is logged and does not hold the acknowledgement back.
+    private enum ExcludedRecording { case recorded, busy, failed }
+
+    /// `.acknowledgeNotifications` (#462): every pending item with `id <= upToID` is acknowledged, in
+    /// order, and the first one that cannot be stops it: that item and the later ones stay pending, so
+    /// delivery is at least once. Idempotent; an id that is not pending acknowledges only what is at or
+    /// below it. An excluded-update item records its own payload as notified (#410) before it goes; that
+    /// is refused while a run is active (`.busy`, a run replaces what is reported) and a failed write is
+    /// `.io`. The earlier items are acknowledged either way, and the rejection says why it stopped.
     func acknowledgeNotifications(upTo upToID: Int64) async -> CourseOutcome {
         guard upToID >= 0, upToID <= state.notifications.lastID else { return .rejected(.invalidArgument) }
         guard upToID > 0 else { return CourseOutcome() }
-        let excluded = state.notifications.items.filter { $0.id <= upToID }.flatMap(\.excluded)
-        if !excluded.isEmpty, !state.sync.isActive {
-            let outcome = await acknowledgeExcluded(excluded)
-            if outcome.rejection != nil { platform.log.log(.warning, "excluded updates not recorded as notified; the next run reports them again") }
+        var through = upToID
+        var stopped: EngineStatus?
+        for item in state.notifications.items where item.id <= upToID && !item.excluded.isEmpty {
+            switch await recordExcluded(of: item) {
+            case .recorded: continue
+            case .busy: stopped = .busy
+            case .failed: stopped = .io
+            }
+            through = item.id - 1
+            break
         }
-        // After the await: anything queued meanwhile has a higher id and stays.
+        // After the awaits: anything queued meanwhile has a higher id and stays.
         let before = state.notifications.items.count
-        state.notifications.items.removeAll { $0.id <= upToID }
+        state.notifications.items.removeAll { $0.id <= through }
         if state.notifications.items.count != before { persistNotifications() }
-        return CourseOutcome()
+        if stopped != nil { platform.log.log(.warning, "notification acknowledgement stopped at the first item that could not be recorded") }
+        return stopped.map { .rejected($0) } ?? CourseOutcome()
+    }
+
+    private func recordExcluded(of item: EngineNotificationItem) async -> ExcludedRecording {
+        guard !state.sync.isActive else { return .busy }
+        // Another site or folder than the one it was reported for: nothing to record, the item just goes.
+        guard item.siteID == courseSite.id, let rootID = item.rootID, rootID == state.settings.rootID,
+              state.account.state != .notConnected else { return .recorded }
+        guard let runner = platform.syncRunner?(courseSite) else { return .failed }
+        let stamp = courseStamp
+        do {
+            try await runner.acknowledgeExcludedUpdates(item.excluded, rootID: rootID)
+        } catch {
+            return .failed
+        }
+        // What is shown as pending goes only if it still is theirs.
+        if isCurrent(stamp) { state.sync.excludedUpdates.removeAll { item.excluded.contains($0) } }
+        return .recorded
     }
 }

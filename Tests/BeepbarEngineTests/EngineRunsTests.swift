@@ -34,7 +34,8 @@ struct RunHarness {
 
     static func make(
         token: String? = RunHarness.token, bothEnabled: Bool = false, confirm: Bool = true, withAccess: Bool = false, seed: Bool = true,
-        prepare: ((EngineCoursesTests.Install) async throws -> Void)? = nil
+        prepare: ((EngineCoursesTests.Install) async throws -> Void)? = nil,
+        realRunner: ((EngineCoursesTests.Install) -> any SyncRunner)? = nil
     ) async throws -> RunHarness {
         let install = try await EngineCoursesTests.Install.make(token: token, seed: seed)
         if bothEnabled {
@@ -45,7 +46,8 @@ struct RunHarness {
         try await prepare?(install)
         let runner = FakeSyncRunner()
         var platform = install.platform(withAccess: withAccess)
-        platform.syncRunner = { _ in runner }
+        let used: any SyncRunner = realRunner?(install) ?? runner
+        platform.syncRunner = { _ in used }
         let tap = TapLog()
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform, eventTap: { tap.add($0, $1, $2) })
         let harness = RunHarness(install: install, runner: runner, engine: engine, tap: tap)

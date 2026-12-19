@@ -63,11 +63,13 @@ public struct CoreSyncRunner: SyncRunner {
     private let apiClient: WeBeepAPIClient
     private let downloader: RemoteDownloader
     private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+    private let fileStore: FileStore?
 
     public init(
         database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader,
-        linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
+        fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
     ) {
+        self.fileStore = fileStore
         self.database = database
         self.gate = gate
         self.apiClient = apiClient
@@ -80,7 +82,7 @@ public struct CoreSyncRunner: SyncRunner {
     public func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
         let coordinator = try SyncCoordinator(
             rootID: request.rootID, rootURL: URL(fileURLWithPath: request.rootPath), database: database, gate: gate, apiClient: apiClient,
-            downloader: downloader, platformName: request.platformName, linkedContent: linkedContent, acknowledgesExcludedUpdates: false)
+            downloader: downloader, platformName: request.platformName, fileStore: fileStore, linkedContent: linkedContent, acknowledgesExcludedUpdates: false)
         return try await coordinator.synchronize(targets: request.targets, token: request.token, mode: .manual, networkAccess: .unrestricted, progress: progress)
     }
 
@@ -111,9 +113,9 @@ public struct EngineRootServices: Sendable {
 
     /// The runner for one site's API client and downloader.
     public func runner(
-        apiClient: WeBeepAPIClient, downloader: RemoteDownloader,
+        apiClient: WeBeepAPIClient, downloader: RemoteDownloader, fileStore: FileStore? = nil,
         linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
     ) -> CoreSyncRunner {
-        CoreSyncRunner(database: database, gate: gate, apiClient: apiClient, downloader: downloader, linkedContent: linkedContent)
+        CoreSyncRunner(database: database, gate: gate, apiClient: apiClient, downloader: downloader, fileStore: fileStore, linkedContent: linkedContent)
     }
 }

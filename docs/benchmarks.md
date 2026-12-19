@@ -68,6 +68,14 @@ BEEPBAR_COURSE_RESTORE_BENCHMARK=1 swift test --filter EngineCoursesTests/restor
 
 Restores a saved list of 30 courses from disk (engine init until the list is published). It prints `COURSE-RESTORE-30` with the cold run, best and median of 5, and asserts both the cold run (a launch) and the best run are under the 20 ms budget (#456). Run it alone on a quiet machine.
 
+## Engine sync runs (Windows and macOS)
+
+```sh
+BEEPBAR_RUN_BENCHMARK=1 swift test --filter EngineRunsEndToEndTests/runThroughputAndNoChangeCPU
+```
+
+Runs the engine over the real Core coordinator and a synthetic Moodle (200 files of 64 KiB, no network). It prints `RUN-B5` with the first-sync throughput (files/s, MB/s), the process CPU of that sync, the number of snapshot publishes and their rate, and the median wall time and process CPU of five consecutive no-change syncs. It asserts at most 10 progress publishes per second (#457). The same limit is also a normal fake-clock test (`EngineRunOutcomeTests/progressPublishesAtMostTenTimesASecond`). Run it alone on a quiet machine.
+
 ## Persisted Activity summary restore
 
 ```sh

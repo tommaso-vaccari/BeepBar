@@ -1,4 +1,4 @@
-name: Windows Home parity
+name: Windows screen parity
 
 on:
   pull_request:
@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   home:
-    name: Compare WinHome and WinHomeDark
+    name: Compare Home, Watchlist and News
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -42,6 +42,10 @@ jobs:
           sparse-checkout: |
             docs/windows/parity/reference/WinHome.*
             docs/windows/parity/reference/WinHomeDark.*
+            docs/windows/parity/reference/WinWatchlist.*
+            docs/windows/parity/reference/WinWatchlistDark.*
+            docs/windows/parity/reference/WinNews.*
+            docs/windows/parity/reference/WinNewsDark.*
           sparse-checkout-cone-mode: false
       - uses: actions/setup-dotnet@v5
         with:
@@ -55,17 +59,18 @@ jobs:
         run: python -m pip install -r scripts/windows/requirements-parity.txt
       - name: Build the standalone Home preview
         run: dotnet publish windows/app/BeepBar.App -c Debug -p:Platform=x64 -p:BeepBarStandalonePreview=true -o "${{ runner.temp }}/beepbar-preview"
-      - name: Capture and compare both boards
+      - name: Capture and compare the screens
         shell: pwsh
         run: |
           $run = Join-Path $env:RUNNER_TEMP 'beepbar-parity'
           ./scripts/windows/capture-home-parity.ps1 `
             -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
-            -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference'
+            -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference' `
+            -Boards WinHome,WinHomeDark,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark
           git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-home-parity
+          name: windows-screen-parity
           path: ${{ runner.temp }}/beepbar-parity/
           if-no-files-found: error
           retention-days: 7

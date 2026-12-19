@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory)] [string]$Executable,
     [Parameter(Mandatory)] [string]$RunDirectory,
     [Parameter(Mandatory)] [string]$ReferenceDirectory,
-    [string]$Python = 'python'
+    [string]$Python = 'python',
+    [ValidateSet('WinHome', 'WinHomeDark', 'WinWatchlist', 'WinWatchlistDark', 'WinNews', 'WinNewsDark')]
+    [string[]]$Boards = @('WinHome', 'WinHomeDark')
 )
 
 Set-StrictMode -Version Latest
@@ -16,7 +18,7 @@ $run = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 $captures = Join-Path $run 'app'
 [IO.Directory]::CreateDirectory($captures) | Out-Null
 
-foreach ($board in 'WinHome', 'WinHomeDark') {
+foreach ($board in $Boards) {
     $snapshot = Join-Path $captures "$board.png"
     $bounds = [IO.Path]::ChangeExtension($snapshot, '.boxes.json')
     $startedAt = [DateTime]::UtcNow
@@ -25,9 +27,10 @@ foreach ($board in 'WinHome', 'WinHomeDark') {
     $start.UseShellExecute = $false
     $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
     $start.RedirectStandardError = $true
-    foreach ($argument in '--parity', $board, '--check-preview', '--snapshot', $snapshot) {
+    foreach ($argument in '--parity', $board, '--snapshot', $snapshot) {
         $start.ArgumentList.Add($argument)
     }
+    if ($board -eq 'WinHome') { $start.ArgumentList.Add('--check-preview') }
 
     $process = [Diagnostics.Process]::Start($start)
     try {
@@ -57,5 +60,5 @@ foreach ($board in 'WinHome', 'WinHomeDark') {
     }
 }
 
-& $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --boards 'WinHome,WinHomeDark' --ref $reference
+& $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --boards ($Boards -join ',') --ref $reference
 if ($LASTEXITCODE -ne 0) { throw "The comparison script failed (exit $LASTEXITCODE)." }

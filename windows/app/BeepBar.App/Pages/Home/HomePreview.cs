@@ -46,6 +46,8 @@ internal sealed partial class HomePreview
     private readonly Border coursePanel;
     private readonly Border lessonPanel;
     private readonly Border filePanel;
+    private readonly ContentControl secondaryPage = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    private ScrollViewer? pageScroll;
     private string filter = string.Empty;
     private long? courseFilter;
     private View currentView;
@@ -80,12 +82,13 @@ internal sealed partial class HomePreview
         fixture = JsonSerializer.Deserialize<HomeFixture>(data, JsonSerializerOptions.Web)
             ?? throw new InvalidDataException("The HOME preview fixture is empty.");
         courses = fixture.Cards.ToDictionary(card => card.CourseId);
+        watchlistPanel = BuildWatchlistPanel();
+        newsPage = BuildNewsPage();
         pageTitle = Text(S("home_e1cbe5"), "BbPageTitleTextStyle");
         resultsTitle = Text(string.Empty, "BbBodyTextStyle", secondary: true);
         coursePanel = Panel(S("your_courses_29b1b1"), courseCards, 0,
             fixture.HoursTotal > 0 ? Format("to_watch_h_99a75e", fixture.ToWatchTotal, fixture.HoursTotal) : null);
-        lessonPanel = Panel(S("to_watch_771669"), lessonRows, 1, S("newest_first_f13590"),
-            new Button { Content = $"+ {S("from_webex_link_2c8b48")}", IsEnabled = false });
+        lessonPanel = Panel(S("to_watch_771669"), lessonRows, 1, S("newest_first_f13590"), AddWebexButton());
         var allNews = new HyperlinkButton { Content = S("all_updates_6495e6") };
         allNews.Click += (_, _) => Select(View.News);
         filePanel = Panel(S("new_materials_84e6b0"), fileRows, 2,
@@ -109,8 +112,15 @@ internal sealed partial class HomePreview
         if (!isParity && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
-        if (isParity && board is not ("WinHome" or "WinHomeDark"))
-            return InvalidLaunch("Unknown parity board. Supported boards: WinHome, WinHomeDark.");
+        var target = board switch
+        {
+            "WinHome" or "WinHomeDark" => View.Home,
+            "WinWatchlist" or "WinWatchlistDark" => View.Watchlist,
+            "WinNews" or "WinNewsDark" => View.News,
+            _ => (View?)null,
+        };
+        if (isParity && target is null)
+            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews (and Dark variants).");
 
         int screenshot = Array.IndexOf(args, "--snapshot");
         string? snapshotPath = screenshot >= 0 && screenshot + 1 < args.Length ? args[screenshot + 1] : null;
@@ -119,9 +129,9 @@ internal sealed partial class HomePreview
         bool useContractFixture = args.Contains("--contract-fixture", StringComparer.Ordinal);
         if (isParity && useContractFixture) return InvalidLaunch("--parity reads the selected board's fixture.");
 
-        bool dark = isParity ? board == "WinHomeDark" : args.Contains("--dark", StringComparer.Ordinal);
+        bool dark = isParity ? board?.EndsWith("Dark", StringComparison.Ordinal) == true : args.Contains("--dark", StringComparer.Ordinal);
         var preview = new HomePreview(dark, useContractFixture, isParity);
-        var (root, titleBar) = preview.Build();
+        var (root, titleBar) = preview.Build(target ?? View.Home);
         string title = preview.S("beepbar_34eb1f");
         if (launchByDefault && !isParity) title = $"{title} — {preview.S("preview_5419f1")}";
         window = new Window { Title = title, Content = root, ExtendsContentIntoTitleBar = true };
@@ -159,6 +169,7 @@ internal sealed partial class HomePreview
                 try
                 {
                     if (args.Contains("--check-preview", StringComparer.Ordinal)) await preview.CheckNavigationAndSearch();
+                    if (target is View view && preview.currentView != view) preview.Select(view);
                     await PreviewCapture.Save(root, Path.GetFullPath(snapshotPath), includeBounds: isParity);
                 }
                 catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
@@ -180,7 +191,7 @@ internal sealed partial class HomePreview
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint hwnd);
 
-    private (Grid Root, TitleBar TitleBar) Build()
+    private (Grid Root, TitleBar TitleBar) Build(View initialView)
     {
         navigation.Background = Brush("BbMicaBrush");
         var home = Nav(S("home_e1cbe5"), Symbol.Home, View.Home, "nav.item[0]");
@@ -274,7 +285,10 @@ internal sealed partial class HomePreview
         var page = new StackPanel { Padding = new Thickness(20, 16, 20, 20) };
         page.Children.Add(header);
         page.Children.Add(body);
-        navigation.Content = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        page.Children.Add(secondaryPage);
+        pageScroll = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        pageScroll.SizeChanged += (_, args) => watchlistPanel.MinHeight = Math.Max(0, args.NewSize.Height - 106);
+        navigation.Content = pageScroll;
         navigation.SelectionChanged += (_, args) =>
         {
             if (args.SelectedItem is not NavigationViewItem item) return;
@@ -287,9 +301,10 @@ internal sealed partial class HomePreview
                 View.News => S("what_s_new_4e976d"),
                 _ => S("home_e1cbe5"),
             };
+            pageScroll.ChangeView(null, 0, null, disableAnimation: true);
             Render();
         };
-        navigation.SelectedItem = home;
+        Select(initialView);
         Render();
         var title = new TitleBar
         {
@@ -302,6 +317,13 @@ internal sealed partial class HomePreview
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
         find.Invoked += (_, args) => args.Handled = search.Focus(FocusState.Keyboard);
         root.KeyboardAccelerators.Add(find);
+        var add = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.N, Modifiers = VirtualKeyModifiers.Control };
+        add.Invoked += async (_, args) =>
+        {
+            args.Handled = true;
+            await AddWebexLesson();
+        };
+        root.KeyboardAccelerators.Add(add);
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(title);
@@ -319,6 +341,15 @@ internal sealed partial class HomePreview
 
     private void Render()
     {
+        bool hasDedicatedPage = currentView is View.Watchlist or View.News;
+        body.Visibility = hasDedicatedPage ? Visibility.Collapsed : Visibility.Visible;
+        secondaryPage.Visibility = hasDedicatedPage ? Visibility.Visible : Visibility.Collapsed;
+        if (hasDedicatedPage)
+        {
+            if (currentView == View.Watchlist) RenderWatchlist(); else RenderNews();
+            resultsTitle.Visibility = Visibility.Visible;
+            return;
+        }
         coursePanel.Visibility = currentView == View.Home ? Visibility.Visible : Visibility.Collapsed;
         PlacePanels();
         lessonPanel.Visibility = currentView == View.News ? Visibility.Collapsed : Visibility.Visible;
@@ -339,15 +370,11 @@ internal sealed partial class HomePreview
             ShowEmpty(courseCards, "no_results_769bd0");
         }
 
-        if (currentView != View.News)
+        foreach (Lesson lesson in fixture.LessonRows.Where(l => InCourse(l.CourseId) && Matches(l.Title, CourseName(l.CourseId))))
         {
-            foreach (Lesson lesson in fixture.LessonRows.Where(l => InCourse(l.CourseId)
-                         && (currentView != View.Watchlist || l.InWatchlist) && Matches(l.Title, CourseName(l.CourseId))))
-            {
-                lessonRows.Children.Add(LessonRow(lesson));
-            }
-            ShowEmpty(lessonRows, currentView == View.Watchlist && filter.Length == 0 ? "your_watchlist_is_empty_6df499" : "no_results_769bd0");
+            lessonRows.Children.Add(LessonRow(lesson));
         }
+        ShowEmpty(lessonRows, "no_results_769bd0");
 
         if (currentView != View.Watchlist)
         {
@@ -572,6 +599,26 @@ internal sealed partial class HomePreview
         Child = Text(text, "BbCaptionStrongTextStyle", color: foreground),
     };
 
+    private Border Surface(FrameworkElement content, string id, Thickness? padding = null)
+    {
+        var panel = new Border
+        {
+            Child = content, Padding = padding ?? new Thickness(16), BorderThickness = new Thickness(1),
+            Background = Brush("BbSurfaceBrush"), BorderBrush = Brush("BbHairlineBrush"), CornerRadius = Radius,
+        };
+        AutomationProperties.SetAutomationId(panel, id);
+        return panel;
+    }
+
+    private Border CourseChip(long courseId)
+    {
+        var chip = courses.TryGetValue(courseId, out var course)
+            ? Badge(course.ShortName, "BbFill2Brush", CourseColor(course))
+            : Badge(S("lessons_fd7e5a"), "BbFill2Brush", "BbSecondaryBrush");
+        chip.MinWidth = 52;
+        return chip;
+    }
+
     private Grid Row(FrameworkElement leading, string title, string? detail, FrameworkElement? trailing = null, double rowHeight = 42, double inset = 5)
     {
         var row = new Grid { ColumnSpacing = 9, Padding = new Thickness(0, inset, 0, inset), MinHeight = rowHeight };
@@ -618,6 +665,32 @@ internal sealed partial class HomePreview
         await SetSearchForCheck(string.Empty);
         if (fileRows.Children.OfType<Grid>().Count() != fixture.FileRows.Length)
             throw new InvalidOperationException("Home preview did not reset the search.");
+
+        Select(View.Watchlist);
+        if (!ReferenceEquals(secondaryPage.Content, watchlistPanel) || watchlistRows.Children.Count != 3)
+            throw new InvalidOperationException("Watchlist did not render the three board groups.");
+        SetWatchlistDone(watchlist[0].Id, true);
+        if (lastCompletedLesson?.Id != watchlist[0].Id || watchlistRows.Children[0] is not InfoBar)
+            throw new InvalidOperationException("Watchlist did not show an undo after marking the lesson done.");
+        SetWatchlistDone(watchlist[0].Id, false);
+        if (completedLessons.Count != 0 || lastCompletedLesson is not null)
+            throw new InvalidOperationException("Watchlist did not undo the lesson change.");
+        if (!ValidWebexLink("https://example.webex.com/recording") || ValidWebexLink("https://webex.com.example.invalid/recording"))
+            throw new InvalidOperationException("Watchlist accepted an unexpected recording link.");
+
+        Select(View.News);
+        ChangeNewsFilter(NewsFilter.Choices);
+        if (newsCards.Children.Count != PendingChoices.Length)
+            throw new InvalidOperationException("News did not display the choices in its dedicated filter.");
+        await ResolvePreviewChoice(PendingChoices[0], 0);
+        if (newsCards.Children.Count != PendingChoices.Length - 1 || previewChoices[PendingChoices[0].Id] != 0)
+            throw new InvalidOperationException("News did not store only the explicitly selected demo choice.");
+        previewChoices.Clear();
+        ChangeNewsFilter(NewsFilter.Lessons);
+        if (newsCards.Visibility != Visibility.Collapsed || newsRows.Children.Count != 4)
+            throw new InvalidOperationException("News did not filter the activity to recordings.");
+        ChangeNewsFilter(NewsFilter.All);
+        Select(View.Home);
     }
 
     private Task SetSearchForCheck(string query)

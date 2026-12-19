@@ -386,8 +386,12 @@ final class WindowsNTFSRoot {
     /// - after step 1: stage present, destination missing, displaced copy present. Recovery
     ///   renames the copy back first, then sees "stage = download, destination = expected" and
     ///   installs again, as it does after a crash before the macOS swap;
-    /// - after step 2: stage missing, destination = download. Recovery commits; the displaced
-    ///   copy, the replaced synced version, is swept once its operation is finished.
+    /// - after step 2: stage missing, a file at the destination name. It is the download
+    ///   (recovery commits), the user's in-place edit of it (recovery commits the download as the
+    ///   baseline and keeps the edit, as after a macOS swap), or a replacement or foreign file
+    ///   (recovery finishes the row without a new baseline, so the next sync shows a conflict).
+    ///   The destination is never written. The displaced copy, the replaced synced version, is
+    ///   swept once its operation is finished.
     /// The stage path never holds the user's bytes, unlike after `RENAME_SWAP`, so the recovery
     /// branch that discards a stage equal to the expected copy never runs on Windows.
     func installReplacing(_ artifact: StagedArtifact, at destination: RelativePath,
@@ -454,8 +458,9 @@ final class WindowsNTFSRoot {
 
     /// Undoes step 1 of an `installReplacing` that a crash or a failed rollback interrupted:
     /// while the destination name is free, the displaced copy goes back by an exclusive rename.
-    /// After a completed step 2 the download holds that name, so nothing moves; a destination
-    /// someone filled again is never replaced. Restore a free path before inspecting the stage,
+    /// After a completed step 2 the name holds the download, the user's edit of it or another
+    /// file, so nothing moves and the destination is never written; a destination someone filled
+    /// again is never replaced. Restore a free path before inspecting the stage,
     /// which may be inaccessible or may have been discarded by the engine after a failed install.
     /// Only prepared journal entries call this method.
     func restoreInterruptedReplacement(stagePath: RelativePath, destination: RelativePath,

@@ -229,6 +229,7 @@ struct InterruptedSyncRecoveryTests {
         if step == .journaled {
             #expect(report.conflicts.count == 1 && conflicts.count == 1)
             #expect(try conflicts.first.map { try String(contentsOf: fixture.root.appending(path: $0.incomingPath.value), encoding: .utf8) } == "remote")
+            #expect(try await database.baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("base"))
         } else {
             #expect(conflicts.isEmpty)
             #expect(try await database.baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("remote"))

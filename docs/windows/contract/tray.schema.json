@@ -3,9 +3,157 @@
   "title": "TRAY (schemaVersion 1)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "generation", "icon", "progress", "shellState", "canStop", "pendingChoices", "newFilesTotal", "toWatchTotal", "hoursTotal", "lastSyncAt", "nextAutomaticRun", "nextLesson", "courses"],
+  "required": [
+    "schemaVersion",
+    "generation",
+    "icon",
+    "progress",
+    "shellState",
+    "canStop",
+    "pendingChoices",
+    "newFilesTotal",
+    "toWatchTotal",
+    "hoursTotal",
+    "lastSyncAt",
+    "nextAutomaticRun",
+    "nextLesson",
+    "courses"
+  ],
   "properties": {
-    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
-    "icon": {"type": "string", "enum": ["idle", "syncing", "cancelling", "needsYou", "retrying", "dimmed"]}, "progress": {"type": ["number", "null"]}, "shellState": {"type": "string", "enum": ["ok", "syncing", "pending", "polimi", "webeep", "offline", "saver", "incomplete", "nofolder", "norec", "caughtup"]}, "canStop": {"type": "boolean"}, "pendingChoices": {"type": "integer"}, "newFilesTotal": {"type": "integer"}, "toWatchTotal": {"type": "integer"}, "hoursTotal": {"type": "integer"}, "lastSyncAt": {"type": ["string", "null"], "format": "date-time"}, "nextAutomaticRun": {"type": ["string", "null"], "format": "date-time"}, "nextLesson": {"type": ["object", "null"], "additionalProperties": false, "required": ["courseId", "lessonId", "number", "title"], "properties": {"courseId": {"type": "integer"}, "lessonId": {"type": "string"}, "number": {"type": ["integer", "null"]}, "title": {"type": "string"}}}, "courses": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["courseId", "shortName", "hueIndex", "newCount", "toWatch"], "properties": {"courseId": {"type": "integer"}, "shortName": {"type": "string"}, "hueIndex": {"type": "integer"}, "newCount": {"type": "integer"}, "toWatch": {"type": "integer"}}}}
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "icon": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "syncing",
+        "cancelling",
+        "needsYou",
+        "retrying",
+        "dimmed"
+      ]
+    },
+    "progress": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "shellState": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "syncing",
+        "pending",
+        "polimi",
+        "webeep",
+        "offline",
+        "saver",
+        "incomplete",
+        "nofolder",
+        "norec",
+        "caughtup"
+      ]
+    },
+    "canStop": {
+      "type": "boolean"
+    },
+    "pendingChoices": {
+      "type": "integer"
+    },
+    "newFilesTotal": {
+      "type": "integer"
+    },
+    "toWatchTotal": {
+      "type": "integer"
+    },
+    "hoursTotal": {
+      "type": "integer"
+    },
+    "lastSyncAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "nextAutomaticRun": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "nextLesson": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "lessonId",
+        "number",
+        "title"
+      ],
+      "properties": {
+        "courseId": {
+          "type": "integer"
+        },
+        "lessonId": {
+          "type": "string"
+        },
+        "number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "courses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "courseId",
+          "shortName",
+          "hueIndex",
+          "newCount",
+          "toWatch"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "integer"
+          },
+          "shortName": {
+            "type": "string"
+          },
+          "hueIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          },
+          "newCount": {
+            "type": "integer"
+          },
+          "toWatch": {
+            "type": "integer"
+          }
+        }
+      }
+    }
   }
 }

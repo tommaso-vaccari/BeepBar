@@ -3,9 +3,192 @@
   "title": "TOUR (schemaVersion 1)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "generation", "stepCount", "finaleIndex", "steps"],
+  "required": [
+    "schemaVersion",
+    "generation",
+    "stepCount",
+    "finaleIndex",
+    "steps"
+  ],
   "properties": {
-    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
-    "stepCount": {"type": "integer"}, "finaleIndex": {"type": "integer"}, "steps": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["index", "id", "title", "body", "scene", "kicker", "nextLabel", "interactive", "notification", "tags"], "properties": {"index": {"type": "integer"}, "id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"}, "scene": {"type": "string", "enum": ["home", "course", "lecture", "news", "settingsLook", "helpMenu"]}, "kicker": {"type": ["string", "null"]}, "nextLabel": {"type": "string"}, "interactive": {"type": "boolean"}, "notification": {"type": "boolean"}, "tags": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["title", "side", "order"], "properties": {"title": {"type": "string"}, "side": {"type": "string", "enum": ["left", "right", "neutral"]}, "order": {"type": "integer"}}}}}}}
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stepCount": {
+      "type": "integer"
+    },
+    "finaleIndex": {
+      "type": "integer"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "id",
+          "title",
+          "body",
+          "scene",
+          "kicker",
+          "nextLabel",
+          "interactive",
+          "notification",
+          "tags",
+          "phases",
+          "script"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "scene": {
+            "type": "string",
+            "enum": [
+              "home",
+              "course",
+              "lecture",
+              "news",
+              "settingsLook",
+              "helpMenu"
+            ]
+          },
+          "kicker": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nextLabel": {
+            "type": "string"
+          },
+          "interactive": {
+            "type": "boolean"
+          },
+          "notification": {
+            "type": "boolean"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "side",
+                "order",
+                "target"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "side": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "right",
+                    "neutral"
+                  ]
+                },
+                "order": {
+                  "type": "integer"
+                },
+                "target": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "target",
+                "hasCutOut"
+              ],
+              "properties": {
+                "target": {
+                  "type": "string"
+                },
+                "hasCutOut": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "script": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at",
+                "phase",
+                "tag",
+                "ripple",
+                "notification",
+                "action"
+              ],
+              "properties": {
+                "at": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "phase": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "tag": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "ripple": {
+                  "type": "boolean"
+                },
+                "notification": {
+                  "type": "boolean"
+                },
+                "action": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "syncNow",
+                    "demoPaletteOn",
+                    "demoPaletteOff",
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }

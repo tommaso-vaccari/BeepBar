@@ -114,6 +114,99 @@ struct ReadModelContractTests {
         #expect(before.contains("\"id\":1") && !after.contains("\"id\":1") && !after.contains("\"id\":2") && after.contains("\"id\":3"))
     }
 
+    @Test func aHueOutsideTheTenIsIgnored() {
+        var inputs = PresentationInputs()
+        inputs.chosenHues[102] = 10
+        #expect(ReadModels.hueIndex(102, Fx.snapshot(), inputs) == 1)
+        inputs.chosenHues[102] = -1
+        #expect(ReadModels.hueIndex(102, Fx.snapshot(), inputs) == 1)
+    }
+
+    @Test func datesOutsideYears1To9999AreClamped() {
+        #expect(ReadModelJSON.iso8601(.distantPast) == "0001-01-01T00:00:00Z")
+        #expect(ReadModelJSON.iso8601(.distantFuture) == "4001-01-01T00:00:00Z")
+        #expect(ReadModelJSON.iso8601(Date(timeIntervalSince1970: 1e18)) == "9999-12-31T23:59:59Z")
+        #expect(ReadModelJSON.iso8601(Date(timeIntervalSince1970: -1e18)) == "0001-01-01T00:00:00Z")
+        #expect(ReadModelJSON.iso8601(Date(timeIntervalSince1970: .nan)) == "0001-01-01T00:00:00Z")
+        #expect(ReadModelJSON.iso8601(Date(timeIntervalSince1970: .infinity)) == "9999-12-31T23:59:59Z")
+        #expect(ReadModelJSON.iso8601(Date(timeIntervalSince1970: -.infinity)) == "0001-01-01T00:00:00Z")
+    }
+
+    @Test func extensionsFollowTheMacAndIconKeysItsFileKinds() {
+        func file(_ path: String) -> String { ReadModels.materialJSON(Fx.material("x", path)).compact() }
+        #expect(file(".hidden").contains("\"extension\":\"\"") && file(".hidden").contains("\"iconKey\":\"doc\""))
+        #expect(file("a/b.PDF").contains("\"extension\":\"PDF\"") && file("a/b.PDF").contains("\"iconKey\":\"pdf\""))
+        #expect(file("n.ipynb").contains("\"iconKey\":\"notebook\""))
+        #expect(file("z.zip").contains("\"iconKey\":\"zip\"") && file("r.md").contains("\"iconKey\":\"md\""))
+        #expect(file("noext").contains("\"extension\":\"\"") && file("a/b/c.tar.gz").contains("\"extension\":\"gz\""))
+        #expect(file("a/b/c.txt").contains("\"folder\":\"a/b\"") && file("c.txt").contains("\"folder\":\"\""))
+    }
+
+    @Test func courseCountsAreHiddenUnlessEveryLessonStateIsKnown() {
+        let known = ReadModels.build(.course, arg: 101, snapshot: Fx.snapshot(), inputs: Fx.homeInputs)!.compact()
+        #expect(known.contains("\"countsKnown\":true") && known.contains("\"done\":1,\"toWatch\":2,\"hoursLeft\":2,\"status\":\"behind\""))
+        #expect(known.contains("\"targetLessonId\":\"l101-2\"") && known.contains("\"markTargetLessonId\":\"l101-3\""))
+        let unknown = ReadModels.build(.course, arg: 102, snapshot: Fx.snapshot(), inputs: Fx.homeInputs)!.compact()
+        #expect(unknown.contains("\"countsKnown\":false") && unknown.contains("\"done\":null,\"toWatch\":null,\"hoursLeft\":null,\"status\":null"))
+        #expect(unknown.contains("\"targetLessonId\":null,\"markTargetLessonId\":null"))
+        // An unread lesson is neither done nor started, and its checkbox is hidden.
+        #expect(unknown.contains("\"isDone\":false,\"isNew\":false,\"checkboxVisible\":false"))
+        // A started lesson shows progress, a ticked one does not.
+        #expect(known.contains("\"progress\":0.4"))
+        var done = Fx.homeInputs
+        done.lessons = done.lessons.map { var l = $0; if l.id == "l101-2" { l.isDone = true }; return l }
+        #expect(!ReadModels.build(.course, arg: 101, snapshot: Fx.snapshot(), inputs: done)!.compact().contains("\"progress\":0.4"))
+        let empty = ReadModels.build(.course, arg: 103, snapshot: Fx.snapshot(), inputs: Fx.homeInputs)!.compact()
+        #expect(empty.contains("\"countsKnown\":false"))
+    }
+
+    @Test func homeFallsBackToRecentFilesWhenNothingIsNew() {
+        func rows(_ json: ReadModelJSON, _ key: String) -> Int {
+            guard case .object(let fields) = json, let field = fields.first(where: { $0.key == key }), case .array(let items) = field.value else { return -1 }
+            return items.count
+        }
+        var inputs = Fx.homeInputs
+        inputs.materials = [:]
+        inputs.recentFiles = [101: (0..<8).map { Fx.material("r\($0)", "a/f\($0).pdf", ageHours: Double($0)) }]
+        let none = ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!
+        #expect(rows(none, "fileRows") == 6 && rows(none, "otherFileRows") == 0)
+        inputs.pendingChoices = Fx.choices
+        #expect(rows(ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!, "fileRows") == 5)
+        // With one new file, the list tops up to 5 with recent files that are not new.
+        inputs.pendingChoices = []
+        inputs.materials = [101: [Fx.material("r0", "a/f0.pdf", .new, ageHours: 1)]]
+        let some = ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!
+        #expect(rows(some, "fileRows") == 1 && rows(some, "otherFileRows") == 4)
+        #expect(!some.compact().contains("\"otherFileRows\":[{\"courseId\":101,\"file\":{\"id\":\"r0\""))
+    }
+
+    @Test func homeUsesTheSavedSummaryWhileTheListIsNotLoaded() {
+        let json = ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: Fx.pendingHomeInputs)!.compact()
+        #expect(json.contains("\"lessonsState\":\"loading\",\"isPending\":true"))
+        // 102: saved 4 of 10 done, so 6 to watch, 9 h, no play target and no mark target.
+        #expect(json.contains("\"total\":10,\"toWatch\":6,\"hoursLeft\":9"))
+        #expect(json.contains("\"nextLessonId\":null,\"markTargetLessonId\":null"))
+        // 101 needs a sign-in: its next lesson is offered as signIn, not play.
+        #expect(json.contains("\"needsPlaySignIn\":true,\"playAction\":\"signIn\""))
+    }
+
+    @Test func trayProgressOnlyWhileSyncing() {
+        func progress(_ phase: EngineSyncState) -> String {
+            ReadModels.build(.tray, snapshot: Fx.snapshot(phase: phase) { $0.sync.progress = Fx.progress() }, inputs: Fx.homeInputs)!.compact()
+        }
+        #expect(progress(.syncing).contains("\"progress\":0.25"))
+        #expect(progress(.checking).contains("\"progress\":null"))
+        #expect(progress(.cancelling).contains("\"progress\":null"))
+    }
+
+    @Test func tourCarriesSemanticTargetsAndNoGeometry() {
+        let json = ReadModels.build(.tour, snapshot: Fx.snapshot())!.compact()
+        #expect(json.contains("\"phases\":[{\"target\":\"tray.icon\"") && json.contains("\"target\":\"sidebar.courses\""))
+        for word in ["\"x\"", "\"y\"", "\"rect\"", "\"cursor\"", "\"radius\"", "\"width\""] { #expect(!json.contains(word), "\(word)") }
+        let targets = TourSteps.all.flatMap { $0.phases.map(\.target) + $0.tags.map(\.target) }
+        #expect(Set(targets).count == targets.count && targets.allSatisfy { !$0.isEmpty })
+    }
+
     @Test func aChosenHueWinsOverTheAutomaticOne() {
         let s = Fx.snapshot()
         var inputs = PresentationInputs()
@@ -142,8 +235,10 @@ struct ReadModelContractTests {
     }
 }
 
-/// The JSON Schema subset the contract schemas use: `type` (name or list), `properties`, `required`,
-/// `additionalProperties: false`, `items`, `enum`, `$ref` to `#/$defs/<name>`, `minimum`.
+/// The JSON Schema subset the contract schemas use, and the only one this validator checks: `type` (a name or a
+/// list), `properties`, `required`, `additionalProperties: false`, `items`, `enum`, `$ref` to `#/$defs/<name>`,
+/// `minimum` and `maximum`. Annotation keywords (`$schema`, `title`, `$defs`, `format`) are ignored. Any other
+/// keyword makes the schema fail, so a constraint written in a schema can never be silently unchecked.
 struct SchemaValidator {
     let root: Any
     func errors(_ value: Any) -> [String] {
@@ -179,7 +274,12 @@ struct SchemaValidator {
             if !(allowed.contains(actual) || (actual == "integer" && allowed.contains("number"))) { out.append("\(path): \(actual) is not \(allowed)"); return }
         }
         if let options = schema["enum"] as? [Any], !options.contains(where: { "\($0)" == "\(value)" }) { out.append("\(path): \(value) not in enum") }
-        if let minimum = schema["minimum"] as? Double, let number = value as? Double, number < minimum { out.append("\(path): below minimum") }
+        let known: Set<String> = ["$schema", "title", "$defs", "format", "$ref", "type", "properties", "required", "additionalProperties", "items", "enum", "minimum", "maximum"]
+        for key in schema.keys where !known.contains(key) { out.append("\(path): unsupported schema keyword \(key)") }
+        if let number = (value as? NSNumber).flatMap({ typeName($0) == "boolean" ? nil : $0.doubleValue }) {
+            if let minimum = (schema["minimum"] as? NSNumber)?.doubleValue, number < minimum { out.append("\(path): below minimum") }
+            if let maximum = (schema["maximum"] as? NSNumber)?.doubleValue, number > maximum { out.append("\(path): above maximum") }
+        }
         if let object = value as? [String: Any] {
             let properties = schema["properties"] as? [String: Any] ?? [:]
             for key in schema["required"] as? [String] ?? [] where object[key] == nil { out.append("\(path): missing \(key)") }

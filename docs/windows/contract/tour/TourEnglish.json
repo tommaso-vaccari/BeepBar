@@ -14,7 +14,14 @@
       "nextLabel": "Start the tour",
       "interactive": false,
       "notification": false,
-      "tags": []
+      "phases": [
+        {
+          "target": "window",
+          "hasCutOut": false
+        }
+      ],
+      "tags": [],
+      "script": []
     },
     {
       "index": 1,
@@ -26,26 +33,90 @@
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "tray.icon",
+          "hasCutOut": true
+        },
+        {
+          "target": "tray.panel",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "tray.syncButton",
           "title": "Status and sync",
           "side": "right",
           "order": 1
         },
         {
+          "target": "tray.nextLesson",
           "title": "The next lesson",
           "side": "right",
           "order": 2
         },
         {
+          "target": "tray.markDone",
           "title": "«Done»: you've watched it",
           "side": "right",
           "order": 3
         },
         {
+          "target": "tray.courses",
           "title": "Your courses, one click away",
           "side": "right",
           "order": 4
+        }
+      ],
+      "script": [
+        {
+          "at": 1450,
+          "phase": 1,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2100,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2500,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2900,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 3300,
+          "phase": null,
+          "tag": 4,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4500,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -59,31 +130,84 @@
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "sidebar",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "sidebar.home",
           "title": "Home · what to watch today",
           "side": "left",
           "order": 1
         },
         {
+          "target": "sidebar.watchlist",
           "title": "Watchlist · lessons for later",
           "side": "left",
           "order": 2
         },
         {
+          "target": "sidebar.news",
           "title": "What's New · what has arrived",
           "side": "left",
           "order": 3
         },
         {
+          "target": "sidebar.courses",
           "title": "Your courses · right-click for the colour",
           "side": "left",
           "order": 4
         },
         {
+          "target": "sidebar.unsynced",
           "title": "Not synced · turn them back on any time",
           "side": "left",
           "order": 5
+        }
+      ],
+      "script": [
+        {
+          "at": 1100,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2700,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 3600,
+          "phase": null,
+          "tag": 4,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4700,
+          "phase": null,
+          "tag": 5,
+          "ripple": false,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -97,21 +221,56 @@
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "course.lessons",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "course.progressBar",
           "title": "Bar: where you are",
           "side": "left",
           "order": 1
         },
         {
+          "target": "course.filters",
           "title": "To do · All",
           "side": "left",
           "order": 2
         },
         {
+          "target": "course.doneCircle",
           "title": "Circle: marks «Done»",
           "side": "left",
           "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2600,
+          "phase": null,
+          "tag": 2,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4100,
+          "phase": null,
+          "tag": 3,
+          "ripple": true,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -125,21 +284,56 @@
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "course.materials",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "materials.preview",
           "title": "Space: Quick Look",
           "side": "right",
           "order": 1
         },
         {
+          "target": "materials.contextMenu",
           "title": "Right-click: rename, move, Trash",
           "side": "right",
           "order": 2
         },
         {
+          "target": "materials.dragTarget",
           "title": "Drag into a folder",
           "side": "right",
           "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1400,
+          "phase": null,
+          "tag": 1,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2600,
+          "phase": null,
+          "tag": 2,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 5900,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -153,11 +347,44 @@
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "lecture.player",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "lecture.speed",
           "title": "Speed and levelled voice",
           "side": "neutral",
           "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 3100,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4200,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -171,11 +398,36 @@
       "nextLabel": "Next",
       "interactive": false,
       "notification": true,
+      "phases": [
+        {
+          "target": "news.toolbar",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "news.syncButton",
           "title": "Sync now · ⌘R",
           "side": "right",
           "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 1,
+          "ripple": true,
+          "notification": false,
+          "action": "syncNow"
+        },
+        {
+          "at": 3800,
+          "phase": null,
+          "tag": null,
+          "ripple": false,
+          "notification": true,
+          "action": null
         }
       ]
     },
@@ -189,21 +441,72 @@
       "nextLabel": "Done",
       "interactive": true,
       "notification": false,
+      "phases": [
+        {
+          "target": "settings.appearance",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "settings.themeAuto",
           "title": "Automatic follows the Mac",
           "side": "neutral",
           "order": 1
         },
         {
+          "target": "settings.palettes",
           "title": "Try them: the app changes at once",
           "side": "neutral",
           "order": 2
         },
         {
+          "target": "settings.courseColors",
           "title": "Right-click a course for its colour",
           "side": "neutral",
           "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOn"
+        },
+        {
+          "at": 2300,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 3300,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4800,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOff"
         }
       ]
     },
@@ -217,11 +520,28 @@
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "help.menu",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "help.tour",
           "title": "Revisit it whenever you like",
           "side": "left",
           "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 600,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
         }
       ]
     }

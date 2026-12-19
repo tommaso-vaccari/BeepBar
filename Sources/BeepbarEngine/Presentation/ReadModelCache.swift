@@ -1,30 +1,43 @@
 import Foundation
 
-/// The encoded JSON of each read model, kept per generation: a read at an unchanged generation
-/// returns the stored string without building or encoding anything (B4: encode once per change, not
-/// per read). One entry per (model, arg); `COURSE(id)` entries are dropped when the generation
-/// moves, so the cache never holds more than the models read since the last change.
+/// The encoded JSON of each read model, kept for one (snapshot generation, inputs revision): a read at an
+/// unchanged key returns the stored string without building or encoding anything (B4: encode once per
+/// change, not per read). One entry per (model, arg); a newer key drops the older entries. A read older
+/// than the cache's key (a slow reader holding an old snapshot) builds its document but stores nothing
+/// and evicts nothing. The document's `generation` is always the snapshot's own, so a stored string
+/// carries the generation of the key it is stored under.
 public final class ReadModelCache: @unchecked Sendable {
     private struct Key: Hashable { let model: Int32; let arg: Int64 }
     private let lock = NSLock()
-    private var generation: UInt64?
+    private var current: (generation: UInt64, revision: UInt64)?
     private var entries: [Key: String?] = [:]
-    /// How many times a document was built and encoded (tests assert it).
-    public private(set) var encodeCount = 0
+    private var encodes = 0
 
     public init() {}
 
-    /// `build` runs only when no entry exists for this generation. A `nil` document (unknown course) is
-    /// cached too.
-    public func read(_ model: ReadModelID, arg: Int64 = 0, generation current: UInt64, build: () -> ReadModelJSON?) -> String? {
+    /// How many times a document was built and encoded, stale reads included (tests assert it).
+    public var encodeCount: Int {
         lock.lock()
         defer { lock.unlock() }
-        if generation != current { entries.removeAll(keepingCapacity: true); generation = current }
-        let key = Key(model: model.rawValue, arg: arg)
-        if let hit = entries[key] { return hit }
-        encodeCount += 1
-        let json = build()?.compact()
-        entries[key] = .some(json)
+        return encodes
+    }
+
+    /// `nil` for an unknown course (also cached). The build runs under the lock: it is a pure function
+    /// of the arguments, so no caller can wait on anything but another build.
+    public func read(_ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: PresentationInputs = PresentationInputs()) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        let key = (generation: snapshot.generation, revision: inputs.revision)
+        if let current, (key.generation, key.revision) < (current.generation, current.revision) {
+            encodes += 1
+            return ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs)?.compact()
+        }
+        if current == nil || current! != key { entries.removeAll(keepingCapacity: true); current = key }
+        let entry = Key(model: model.rawValue, arg: arg)
+        if let hit = entries[entry] { return hit }
+        encodes += 1
+        let json = ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs)?.compact()
+        entries[entry] = .some(json)
         return json
     }
 }

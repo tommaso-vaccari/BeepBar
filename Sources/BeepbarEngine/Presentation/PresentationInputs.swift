@@ -103,10 +103,27 @@ public struct NotificationInput: Sendable, Equatable {
     }
 }
 
+/// Whether a course's lesson list has arrived (`HomeLessonsState`).
+public enum LessonsState: String, Sendable, Equatable {
+    case loaded, loading, failed
+}
+
 public struct PresentationInputs: Sendable, Equatable {
+    /// The host's input source bumps it on any change to these inputs. The read-model cache keys on
+    /// (snapshot generation, revision): inputs that change without a snapshot change are only seen by
+    /// the cache through this number. The document's own `generation` stays the snapshot's.
+    public var revision: UInt64 = 0
     public var lessons: [LessonInput] = []
     /// Per course (#460 provides the listing).
     public var materials: [Int64: [MaterialInput]] = [:]
+    /// The files the last syncs added, per course, for Home's fallback when nothing is new (the Mac's `recentFiles`).
+    public var recentFiles: [Int64: [MaterialInput]] = [:]
+    /// Missing means `.loaded`.
+    public var lessonsStates: [Int64: LessonsState] = [:]
+    /// The last saved counts of a course, used by Home only while its list is not `.loaded`.
+    public var watchSummaries: [Int64: CourseWatchSummary] = [:]
+    /// Courses whose cards offer sign-in in place of Play.
+    public var needsPlaySignIn: Set<Int64> = []
     public var news: [NewsInput] = []
     public var pendingChoices: [PendingChoiceInput] = []
     public var notifications: [NotificationInput] = []

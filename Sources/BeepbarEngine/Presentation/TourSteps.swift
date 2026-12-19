@@ -58,6 +58,9 @@ nonisolated struct TourStretch: OptionSet, Sendable {
 /// One spotlight position: a rectangle (desktop coordinates) with a corner radius. A zero width means
 /// no cut-out (the welcome card dims the whole window).
 nonisolated struct TourPhase: Equatable, Sendable {
+    /// Semantic, stable id of what the cut-out shows (`window`, `tray.panel`, `sidebar`, ...): the Windows UI
+    /// maps it to its own element, so the `TOUR` read model carries no rectangle.
+    let target: String
     let rect: EngineRect
     let radius: Double
     var stretch: TourStretch = []
@@ -68,6 +71,8 @@ nonisolated enum TourTagSide: Equatable, Sendable { case left, right, neutral }
 
 /// A label on the cut-out with a thread to its target: `x` is the label's left edge, or its right edge for `.right`.
 nonisolated struct TourTag: Equatable, Sendable {
+    /// Semantic id of the element the tag points at.
+    let target: String
     let x: Double
     let y: Double
     let title: BilingualText
@@ -250,17 +255,18 @@ nonisolated enum TourSteps {
             index: 0, id: "welcome", title: BilingualText("Benvenuto in BeepBar", "Welcome to BeepBar"),
             body: BilingualText("Ti mostro dove sta tutto e come farlo tuo. Dura un minuto e puoi uscire quando vuoi.",
                      "I'll show you where everything is and how to make it yours. It takes a minute and you can leave whenever you like."),
-            scene: .home, phases: [TourPhase(rect: r(720, 450, 0, 0), radius: 0)], card: r(500, 250, 440, 0), dim: 0.42, anchor: .center))
+            scene: .home, phases: [TourPhase(target: "window", rect: r(720, 450, 0, 0), radius: 0)], card: r(500, 250, 440, 0), dim: 0.42, anchor: .center))
+        // TODO(#480): Windows copy (Mac-only wording: "menu bar")
         steps.append(TourStep(
             index: 1, id: "barra", title: BilingualText("Parti dalla barra dei menu", "Start from the menu bar"),
             body: BilingualText("Un clic sull’icona: prossima lezione, «Fatta» e corsi. Si riempie mentre sincronizza.",
                      "One click on the icon: next lesson, «Done» and courses. It fills in while it syncs."),
-            scene: .home, phases: [TourPhase(rect: r(1243, 0, 52, 26), radius: 13), TourPhase(rect: r(1040, 0, 392, 550), radius: 22)],
+            scene: .home, phases: [TourPhase(target: "tray.icon", rect: r(1243, 0, 52, 26), radius: 13), TourPhase(target: "tray.panel", rect: r(1040, 0, 392, 550), radius: 22)],
             card: r(660, 400, 340, 0), dim: 0.46, anchor: .trailing, cursorEnd: p(1394, 244),
-            tags: [TourTag(x: 1030, y: 60, title: BilingualText("Stato e sincronizza", "Status and sync"), side: .right, order: 1),
-                   TourTag(x: 1030, y: 162, title: BilingualText("La prossima lezione", "The next lesson"), side: .right, order: 2),
-                   TourTag(x: 1030, y: 236, title: BilingualText("«Fatta»: l’hai vista", "«Done»: you've watched it"), side: .right, order: 3),
-                   TourTag(x: 1030, y: 330, title: BilingualText("I tuoi corsi, un clic e vai", "Your courses, one click away"), side: .right, order: 4)],
+            tags: [TourTag(target: "tray.syncButton", x: 1030, y: 60, title: BilingualText("Stato e sincronizza", "Status and sync"), side: .right, order: 1),
+                   TourTag(target: "tray.nextLesson", x: 1030, y: 162, title: BilingualText("La prossima lezione", "The next lesson"), side: .right, order: 2),
+                   TourTag(target: "tray.markDone", x: 1030, y: 236, title: BilingualText("«Fatta»: l’hai vista", "«Done»: you've watched it"), side: .right, order: 3),
+                   TourTag(target: "tray.courses", x: 1030, y: 330, title: BilingualText("I tuoi corsi, un clic e vai", "Your courses, one click away"), side: .right, order: 4)],
             script: [TourEvent(at: 200, cursor: p(1150, 300), snap: true), TourEvent(at: 450, cursor: p(1272, 14), duration: 900),
                      TourEvent(at: 1450, ripple: true, phase: 1),
                      TourEvent(at: 2100, tag: 1), TourEvent(at: 2500, tag: 2), TourEvent(at: 2900, tag: 3), TourEvent(at: 3300, tag: 4),
@@ -269,13 +275,13 @@ nonisolated enum TourSteps {
             index: 2, id: "laterale", title: BilingualText("Tutto in una colonna", "Everything in one column"),
             body: BilingualText("Home, Watchlist e Novità in alto, poi i tuoi corsi. Quelli che non sincronizzi stanno in fondo.",
                      "Home, Watchlist and What's New at the top, then your courses. The ones you don't sync sit at the bottom."),
-            scene: .home, phases: [TourPhase(rect: r(88, 58, 232, 804), radius: 18, stretch: .height)],
+            scene: .home, phases: [TourPhase(target: "sidebar", rect: r(88, 58, 232, 804), radius: 18, stretch: .height)],
             card: r(350, 470, 340, 0), dim: 0.46, anchor: .leading, cursorEnd: p(240, 392),
-            tags: [TourTag(x: 334, y: 110, title: BilingualText("Home · cosa guardare oggi", "Home · what to watch today"), side: .left, order: 1),
-                   TourTag(x: 334, y: 142, title: BilingualText("Watchlist · le lezioni per dopo", "Watchlist · lessons for later"), side: .left, order: 2),
-                   TourTag(x: 334, y: 174, title: BilingualText("Novità · cosa è arrivato", "What's New · what has arrived"), side: .left, order: 3),
-                   TourTag(x: 334, y: 250, title: BilingualText("I tuoi corsi · tasto destro per il colore", "Your courses · right-click for the colour"), side: .left, order: 4),
-                   TourTag(x: 334, y: 390, title: BilingualText("Non sincronizzati · li riattivi quando vuoi", "Not synced · turn them back on any time"), side: .left, order: 5)],
+            tags: [TourTag(target: "sidebar.home", x: 334, y: 110, title: BilingualText("Home · cosa guardare oggi", "Home · what to watch today"), side: .left, order: 1),
+                   TourTag(target: "sidebar.watchlist", x: 334, y: 142, title: BilingualText("Watchlist · le lezioni per dopo", "Watchlist · lessons for later"), side: .left, order: 2),
+                   TourTag(target: "sidebar.news", x: 334, y: 174, title: BilingualText("Novità · cosa è arrivato", "What's New · what has arrived"), side: .left, order: 3),
+                   TourTag(target: "sidebar.courses", x: 334, y: 250, title: BilingualText("I tuoi corsi · tasto destro per il colore", "Your courses · right-click for the colour"), side: .left, order: 4),
+                   TourTag(target: "sidebar.unsynced", x: 334, y: 390, title: BilingualText("Non sincronizzati · li riattivi quando vuoi", "Not synced · turn them back on any time"), side: .left, order: 5)],
             script: [TourEvent(at: 200, cursor: p(240, 330), snap: true), TourEvent(at: 400, cursor: p(240, 110), duration: 700), TourEvent(at: 1100, tag: 1),
                      TourEvent(at: 1500, cursor: p(240, 142), duration: 400), TourEvent(at: 1900, tag: 2),
                      TourEvent(at: 2300, cursor: p(240, 174), duration: 400), TourEvent(at: 2700, tag: 3),
@@ -285,23 +291,24 @@ nonisolated enum TourSteps {
             index: 3, id: "lezioni", title: BilingualText("Le lezioni, una per una", "Lessons, one by one"),
             body: BilingualText("Il cerchio la segna «Fatta». La barra dice a che punto sei, i filtri tengono l’elenco corto.",
                      "The circle marks it «Done». The bar shows where you are, the filters keep the list short."),
-            scene: .course, phases: [TourPhase(rect: r(336, 254, 498, 600), radius: 18, stretch: .height)],
+            scene: .course, phases: [TourPhase(target: "course.lessons", rect: r(336, 254, 498, 600), radius: 18, stretch: .height)],
             card: r(862, 480, 340, 0), dim: 0.46, anchor: .leading, cursorEnd: p(368, 430),
-            tags: [TourTag(x: 842, y: 354, title: BilingualText("Barra: a che punto sei", "Bar: where you are"), side: .left, order: 1),
-                   TourTag(x: 842, y: 279, title: BilingualText("Da fare · Tutte", "To do · All"), side: .left, order: 2),
-                   TourTag(x: 842, y: 426, title: BilingualText("Cerchio: segna «Fatta»", "Circle: marks «Done»"), side: .left, order: 3)],
+            tags: [TourTag(target: "course.progressBar", x: 842, y: 354, title: BilingualText("Barra: a che punto sei", "Bar: where you are"), side: .left, order: 1),
+                   TourTag(target: "course.filters", x: 842, y: 279, title: BilingualText("Da fare · Tutte", "To do · All"), side: .left, order: 2),
+                   TourTag(target: "course.doneCircle", x: 842, y: 426, title: BilingualText("Cerchio: segna «Fatta»", "Circle: marks «Done»"), side: .left, order: 3)],
             script: [TourEvent(at: 200, cursor: p(700, 600), snap: true), TourEvent(at: 600, cursor: p(712, 362), duration: 800), TourEvent(at: 1500, tag: 1),
                      TourEvent(at: 1900, cursor: p(700, 288), duration: 600), TourEvent(at: 2600, ripple: true, tag: 2),
                      TourEvent(at: 3100, cursor: p(368, 430), duration: 900), TourEvent(at: 4100, ripple: true, tag: 3)]))
+        // TODO(#480): Windows copy (Mac-only wording: "Quick Look", "Trash")
         steps.append(TourStep(
             index: 4, id: "materiali", title: BilingualText("I materiali, in ordine", "Materials, in order"),
             body: BilingualText("Spazio per l’anteprima, tasto destro per le azioni, trascina per organizzare.",
                      "Space for a preview, right-click for actions, drag to organise."),
-            scene: .course, phases: [TourPhase(rect: r(846, 254, 498, 600), radius: 18, stretch: .height)],
+            scene: .course, phases: [TourPhase(target: "course.materials", rect: r(846, 254, 498, 600), radius: 18, stretch: .height)],
             card: r(486, 690, 340, 0), dim: 0.46, anchor: .trailing, cursorEnd: p(982, 502),
-            tags: [TourTag(x: 838, y: 394, title: BilingualText("Spazio: anteprima rapida", "Space: Quick Look"), side: .right, order: 1),
-                   TourTag(x: 838, y: 514, title: BilingualText("Tasto destro: rinomina, sposta, Cestino", "Right-click: rename, move, Trash"), side: .right, order: 2),
-                   TourTag(x: 838, y: 634, title: BilingualText("Trascina in una cartella", "Drag into a folder"), side: .right, order: 3)],
+            tags: [TourTag(target: "materials.preview", x: 838, y: 394, title: BilingualText("Spazio: anteprima rapida", "Space: Quick Look"), side: .right, order: 1),
+                   TourTag(target: "materials.contextMenu", x: 838, y: 514, title: BilingualText("Tasto destro: rinomina, sposta, Cestino", "Right-click: rename, move, Trash"), side: .right, order: 2),
+                   TourTag(target: "materials.dragTarget", x: 838, y: 634, title: BilingualText("Trascina in una cartella", "Drag into a folder"), side: .right, order: 3)],
             script: [TourEvent(at: 200, cursor: p(1250, 560), snap: true), TourEvent(at: 500, cursor: p(960, 394), duration: 800),
                      TourEvent(at: 1400, ripple: true, tag: 1), TourEvent(at: 1900, cursor: p(982, 502), duration: 600),
                      TourEvent(at: 2600, ripple: true, tag: 2), TourEvent(at: 4400, cursor: p(940, 474), duration: 500),
@@ -310,40 +317,42 @@ nonisolated enum TourSteps {
             index: 5, id: "lezione", title: BilingualText("Guarda, poi segna", "Watch, then mark"),
             body: BilingualText("Velocità e audio migliorato nel lettore; sotto «Fatta» e Watchlist per non perdere il filo.",
                      "Speed and enhanced audio in the player; below it «Done» and Watchlist, so you never lose your place."),
-            scene: .lecture, phases: [TourPhase(rect: r(336, 118, 660, 458), radius: 18)],
+            scene: .lecture, phases: [TourPhase(target: "lecture.player", rect: r(336, 118, 660, 458), radius: 18)],
             card: r(1030, 200, 340, 0), dim: 0.46, anchor: .center, cursorEnd: p(962, 528),
-            tags: [TourTag(x: 670, y: 405, title: BilingualText("Velocità e voce livellata", "Speed and levelled voice"), side: .neutral, order: 1)],
+            tags: [TourTag(target: "lecture.speed", x: 670, y: 405, title: BilingualText("Velocità e voce livellata", "Speed and levelled voice"), side: .neutral, order: 1)],
             script: [TourEvent(at: 700, cursor: p(900, 300), snap: true), TourEvent(at: 900, cursor: p(769, 456), duration: 900), TourEvent(at: 1900, tag: 1),
                      TourEvent(at: 2300, cursor: p(820, 528), duration: 700), TourEvent(at: 3100, ripple: true),
                      TourEvent(at: 3600, cursor: p(962, 528), duration: 500), TourEvent(at: 4200, ripple: true)]))
+        // TODO(#480): Windows copy (Mac-only wording: "⌘R")
         steps.append(TourStep(
             index: 6, id: "novita", title: BilingualText("Novità e sincronizzazione", "What's New and sync"),
             body: BilingualText("Sincronizzo da solo. Una notifica ti avvisa se arriva qualcosa o serve una tua scelta.",
                      "I sync on my own. A notification tells you when something arrives or when you need to choose."),
-            scene: .news, phases: [TourPhase(rect: r(330, 60, 1020, 320), radius: 18, stretch: .width)],
+            scene: .news, phases: [TourPhase(target: "news.toolbar", rect: r(330, 60, 1020, 320), radius: 18, stretch: .width)],
             card: r(500, 440, 340, 0), dim: 0.46, anchor: .center, cursorEnd: p(1076, 92),
-            tags: [TourTag(x: 896, y: 86, title: BilingualText("Sincronizza ora · ⌘R", "Sync now · ⌘R"), side: .right, order: 1)],
+            tags: [TourTag(target: "news.syncButton", x: 896, y: 86, title: BilingualText("Sincronizza ora · ⌘R", "Sync now · ⌘R"), side: .right, order: 1)],
             script: [TourEvent(at: 700, cursor: p(900, 300), snap: true), TourEvent(at: 900, cursor: p(1076, 92), duration: 900),
                      TourEvent(at: 1900, ripple: true, tag: 1, action: .syncNow), TourEvent(at: 3800, notification: true)],
             notification: true))
+        // TODO(#480): Windows copy (Mac-only wording: "follows the Mac")
         steps.append(TourStep(
             index: 7, id: "aspetto", title: BilingualText("Rendila tua", "Make it yours"),
             body: BilingualText("Tocca una palette: l’app cambia subito. Qui anche tema, «Crea la tua» e colori dei corsi.",
                      "Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too."),
-            scene: .settingsLook, phases: [TourPhase(rect: r(300, 40, 760, 772), radius: 18)],
+            scene: .settingsLook, phases: [TourPhase(target: "settings.appearance", rect: r(300, 40, 760, 772), radius: 18)],
             card: r(1084, 300, 340, 0), dim: 0.24, anchor: .center, cursorEnd: p(420, 421),
-            tags: [TourTag(x: 700, y: 164, title: BilingualText("Automatico segue il Mac", "Automatic follows the Mac"), side: .neutral, order: 1),
-                   TourTag(x: 560, y: 332, title: BilingualText("Provale: l’app cambia subito", "Try them: the app changes at once"), side: .neutral, order: 2),
-                   TourTag(x: 560, y: 674, title: BilingualText("Tasto destro su un corso per il colore", "Right-click a course for its colour"), side: .neutral, order: 3)],
+            tags: [TourTag(target: "settings.themeAuto", x: 700, y: 164, title: BilingualText("Automatico segue il Mac", "Automatic follows the Mac"), side: .neutral, order: 1),
+                   TourTag(target: "settings.palettes", x: 560, y: 332, title: BilingualText("Provale: l’app cambia subito", "Try them: the app changes at once"), side: .neutral, order: 2),
+                   TourTag(target: "settings.courseColors", x: 560, y: 674, title: BilingualText("Tasto destro su un corso per il colore", "Right-click a course for its colour"), side: .neutral, order: 3)],
             script: [TourEvent(at: 600, cursor: p(1040, 300), snap: true), TourEvent(at: 800, cursor: p(767, 421), duration: 1000), TourEvent(at: 1500, tag: 1),
                      TourEvent(at: 1900, ripple: true, action: .demoPalette(true)), TourEvent(at: 2300, tag: 2), TourEvent(at: 3300, tag: 3),
                      TourEvent(at: 3800, cursor: p(420, 421), duration: 900), TourEvent(at: 4800, ripple: true, action: .demoPalette(false))],
             interactive: true))
         steps.append(TourStep(
             index: 8, id: "fine", title: BilingualText("Sei pronto", "You're ready"), body: BilingualText("Tre cose da ricordare:", "Three things to remember:"),
-            scene: .helpMenu, phases: [TourPhase(rect: r(408, 0, 282, 204), radius: 16)],
+            scene: .helpMenu, phases: [TourPhase(target: "help.menu", rect: r(408, 0, 282, 204), radius: 16)],
             card: r(730, 76, 440, 0), dim: 0.42, anchor: .leading,
-            tags: [TourTag(x: 702, y: 44, title: BilingualText("Rivedilo quando vuoi", "Revisit it whenever you like"), side: .left, order: 1)],
+            tags: [TourTag(target: "help.tour", x: 702, y: 44, title: BilingualText("Rivedilo quando vuoi", "Revisit it whenever you like"), side: .left, order: 1)],
             script: [TourEvent(at: 600, tag: 1)]))
         return steps
     }

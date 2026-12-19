@@ -14,7 +14,14 @@
       "nextLabel": "Inizia il giro",
       "interactive": false,
       "notification": false,
-      "tags": []
+      "phases": [
+        {
+          "target": "window",
+          "hasCutOut": false
+        }
+      ],
+      "tags": [],
+      "script": []
     },
     {
       "index": 1,
@@ -26,26 +33,90 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "tray.icon",
+          "hasCutOut": true
+        },
+        {
+          "target": "tray.panel",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "tray.syncButton",
           "title": "Stato e sincronizza",
           "side": "right",
           "order": 1
         },
         {
+          "target": "tray.nextLesson",
           "title": "La prossima lezione",
           "side": "right",
           "order": 2
         },
         {
+          "target": "tray.markDone",
           "title": "«Fatta»: l’hai vista",
           "side": "right",
           "order": 3
         },
         {
+          "target": "tray.courses",
           "title": "I tuoi corsi, un clic e vai",
           "side": "right",
           "order": 4
+        }
+      ],
+      "script": [
+        {
+          "at": 1450,
+          "phase": 1,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2100,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2500,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2900,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 3300,
+          "phase": null,
+          "tag": 4,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4500,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -59,31 +130,84 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "sidebar",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "sidebar.home",
           "title": "Home · cosa guardare oggi",
           "side": "left",
           "order": 1
         },
         {
+          "target": "sidebar.watchlist",
           "title": "Watchlist · le lezioni per dopo",
           "side": "left",
           "order": 2
         },
         {
+          "target": "sidebar.news",
           "title": "Novità · cosa è arrivato",
           "side": "left",
           "order": 3
         },
         {
+          "target": "sidebar.courses",
           "title": "I tuoi corsi · tasto destro per il colore",
           "side": "left",
           "order": 4
         },
         {
+          "target": "sidebar.unsynced",
           "title": "Non sincronizzati · li riattivi quando vuoi",
           "side": "left",
           "order": 5
+        }
+      ],
+      "script": [
+        {
+          "at": 1100,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2700,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 3600,
+          "phase": null,
+          "tag": 4,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4700,
+          "phase": null,
+          "tag": 5,
+          "ripple": false,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -97,21 +221,56 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "course.lessons",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "course.progressBar",
           "title": "Barra: a che punto sei",
           "side": "left",
           "order": 1
         },
         {
+          "target": "course.filters",
           "title": "Da fare · Tutte",
           "side": "left",
           "order": 2
         },
         {
+          "target": "course.doneCircle",
           "title": "Cerchio: segna «Fatta»",
           "side": "left",
           "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2600,
+          "phase": null,
+          "tag": 2,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4100,
+          "phase": null,
+          "tag": 3,
+          "ripple": true,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -125,21 +284,56 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "course.materials",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "materials.preview",
           "title": "Spazio: anteprima rapida",
           "side": "right",
           "order": 1
         },
         {
+          "target": "materials.contextMenu",
           "title": "Tasto destro: rinomina, sposta, Cestino",
           "side": "right",
           "order": 2
         },
         {
+          "target": "materials.dragTarget",
           "title": "Trascina in una cartella",
           "side": "right",
           "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1400,
+          "phase": null,
+          "tag": 1,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 2600,
+          "phase": null,
+          "tag": 2,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 5900,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -153,11 +347,44 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "lecture.player",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "lecture.speed",
           "title": "Velocità e voce livellata",
           "side": "neutral",
           "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 3100,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4200,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null
         }
       ]
     },
@@ -171,11 +398,36 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": true,
+      "phases": [
+        {
+          "target": "news.toolbar",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "news.syncButton",
           "title": "Sincronizza ora · ⌘R",
           "side": "right",
           "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 1,
+          "ripple": true,
+          "notification": false,
+          "action": "syncNow"
+        },
+        {
+          "at": 3800,
+          "phase": null,
+          "tag": null,
+          "ripple": false,
+          "notification": true,
+          "action": null
         }
       ]
     },
@@ -189,21 +441,72 @@
       "nextLabel": "Fine",
       "interactive": true,
       "notification": false,
+      "phases": [
+        {
+          "target": "settings.appearance",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "settings.themeAuto",
           "title": "Automatico segue il Mac",
           "side": "neutral",
           "order": 1
         },
         {
+          "target": "settings.palettes",
           "title": "Provale: l’app cambia subito",
           "side": "neutral",
           "order": 2
         },
         {
+          "target": "settings.courseColors",
           "title": "Tasto destro su un corso per il colore",
           "side": "neutral",
           "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOn"
+        },
+        {
+          "at": 2300,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 3300,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null
+        },
+        {
+          "at": 4800,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOff"
         }
       ]
     },
@@ -217,11 +520,28 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "phases": [
+        {
+          "target": "help.menu",
+          "hasCutOut": true
+        }
+      ],
       "tags": [
         {
+          "target": "help.tour",
           "title": "Rivedilo quando vuoi",
           "side": "left",
           "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 600,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null
         }
       ]
     }

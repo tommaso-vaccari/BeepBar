@@ -9,27 +9,61 @@ struct ReadModelCacheTests {
     @Test func repeatReadsAtOneGenerationEncodeOnce() {
         let cache = ReadModelCache()
         let snapshot = Fx.snapshot(generation: 5)
-        var builds = 0
-        let build = { () -> ReadModelJSON? in builds += 1; return ReadModels.build(.settings, snapshot: snapshot) }
-        let first = cache.read(.settings, generation: 5, build: build)
-        for _ in 0..<10 { #expect(cache.read(.settings, generation: 5, build: build) == first) }
-        #expect(builds == 1 && cache.encodeCount == 1)
+        let first = cache.read(.settings, snapshot: snapshot)
+        for _ in 0..<10 { #expect(cache.read(.settings, snapshot: snapshot) == first) }
+        #expect(cache.encodeCount == 1)
     }
 
     @Test func aNewGenerationEncodesAgainAndModelsAreKeptApart() {
         let cache = ReadModelCache()
-        let a = cache.read(.settings, generation: 1) { ReadModels.build(.settings, snapshot: Fx.snapshot(generation: 1)) }
-        let b = cache.read(.settings, generation: 2) { ReadModels.build(.settings, snapshot: Fx.snapshot(generation: 2)) }
+        let a = cache.read(.settings, snapshot: Fx.snapshot(generation: 1))
+        let b = cache.read(.settings, snapshot: Fx.snapshot(generation: 2))
         #expect(a != b && b?.contains("\"generation\":2") == true)
-        _ = cache.read(.account, generation: 2) { ReadModels.build(.account, snapshot: Fx.snapshot(generation: 2)) }
-        _ = cache.read(.course, arg: 101, generation: 2) { ReadModels.build(.course, arg: 101, snapshot: Fx.snapshot(generation: 2)) }
-        _ = cache.read(.course, arg: 102, generation: 2) { ReadModels.build(.course, arg: 102, snapshot: Fx.snapshot(generation: 2)) }
+        let s2 = Fx.snapshot(generation: 2)
+        _ = cache.read(.account, snapshot: s2)
+        _ = cache.read(.course, arg: 101, snapshot: s2)
+        _ = cache.read(.course, arg: 102, snapshot: s2)
         #expect(cache.encodeCount == 5)
+    }
+
+    @Test func aNewInputsRevisionAtTheSameGenerationRebuilds() {
+        let cache = ReadModelCache()
+        let snapshot = Fx.snapshot(generation: 4)
+        var inputs = Fx.homeInputs
+        let before = cache.read(.home, snapshot: snapshot, inputs: inputs)
+        #expect(cache.read(.home, snapshot: snapshot, inputs: inputs) == before && cache.encodeCount == 1)
+        inputs.lessons = []
+        inputs.revision = 1
+        let after = cache.read(.home, snapshot: snapshot, inputs: inputs)
+        #expect(after != before && cache.encodeCount == 2)
+        // The document's generation is still the snapshot's.
+        #expect(after?.hasPrefix("{\"schemaVersion\":1,\"generation\":4,") == true)
+    }
+
+    @Test func aStaleReadNeverReplacesOrEvictsNewerEntries() {
+        let cache = ReadModelCache()
+        let newer = cache.read(.settings, snapshot: Fx.snapshot(generation: 9))
+        _ = cache.read(.account, snapshot: Fx.snapshot(generation: 9))
+        let stale = cache.read(.settings, snapshot: Fx.snapshot(generation: 3))
+        #expect(stale?.contains("\"generation\":3") == true && newer?.contains("\"generation\":9") == true)
+        // The newer entries are still served without a build.
+        let count = cache.encodeCount
+        #expect(cache.read(.settings, snapshot: Fx.snapshot(generation: 9)) == newer)
+        #expect(cache.read(.account, snapshot: Fx.snapshot(generation: 9))?.contains("\"generation\":9") == true)
+        #expect(cache.encodeCount == count)
+        // An older inputs revision at the same generation is stale as well.
+        var fresh = PresentationInputs(); fresh.revision = 2
+        _ = cache.read(.home, snapshot: Fx.snapshot(generation: 9), inputs: fresh)
+        let old = cache.read(.home, snapshot: Fx.snapshot(generation: 9), inputs: PresentationInputs())
+        #expect(old != nil)
+        let again = cache.encodeCount
+        _ = cache.read(.home, snapshot: Fx.snapshot(generation: 9), inputs: fresh)
+        #expect(cache.encodeCount == again)
     }
 
     @Test func anUnknownCourseIsCachedAsAbsent() {
         let cache = ReadModelCache()
-        for _ in 0..<3 { #expect(cache.read(.course, arg: 9, generation: 1) { ReadModels.build(.course, arg: 9, snapshot: Fx.snapshot()) } == nil) }
+        for _ in 0..<3 { #expect(cache.read(.course, arg: 9, snapshot: Fx.snapshot()) == nil) }
         #expect(cache.encodeCount == 1)
     }
 
@@ -37,7 +71,7 @@ struct ReadModelCacheTests {
         let cache = ReadModelCache()
         let snapshot = Fx.snapshot(generation: 3)
         await withTaskGroup(of: String?.self) { group in
-            for _ in 0..<50 { group.addTask { cache.read(.home, generation: 3) { ReadModels.build(.home, snapshot: snapshot, inputs: Fx.homeInputs) } } }
+            for _ in 0..<50 { group.addTask { cache.read(.home, snapshot: snapshot, inputs: Fx.homeInputs) } }
             var seen = Set<String?>()
             for await value in group { seen.insert(value) }
             #expect(seen.count == 1)

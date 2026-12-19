@@ -29,7 +29,10 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
 /// (+ `HomeMarkCoordinator` and its #405 tests), `NewsModel`, `WatchlistModel`, `CourseLessonsModel`
 /// (+ `CourseLessonsLive`, #438), `CourseMaterialsModel`, `MenuPanelModel`, `PagesModel`. `AppPaletteData`
 /// stays per UI (RGBA colours). Ported here: `TourSteps`, `ShellSyncState.resolve`, the tray icon rule and
-/// the Home counting math. Until #464 the app's copies and these are duplicated: change both.
+/// the Home counting math, `CourseLessonsModel.make`'s counts and targets, and `HomeModel.make`'s file fallback and
+/// saved-summary stand-in. Still missing (the view's job, or #464): the search query and `excluding`, the Course
+/// page's filter, sort and week grouping, `canPlay`/`isOpening`/`rawDuration` of a lesson, the pending-card note
+/// text, the Watchlist and MenuPanel layout models. Until #464 the app's copies and these are duplicated: change both.
 ///
 /// Pure functions from (`EngineSnapshot`, `PresentationInputs`) to read-model documents. No clock,
 /// no global language, no I/O: the same input is the same bytes. Texts that need a language use the
@@ -151,10 +154,11 @@ public enum ReadModels {
 
     // MARK: COURSES, COURSE
 
-    /// The student's colour, else the automatic one: the course's place among the known ids, ascending.
+    /// The student's colour (0-9), else the automatic one: the course's place among the known ids, ascending.
+    /// A chosen value outside 0-9 is ignored (a damaged or future value).
     // TODO(#460): the real stable assignment (CoursePalette.resolve); this rank is a stand-in.
     static func hueIndex(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> Int {
-        if let chosen = inputs.chosenHues[id] { return chosen }
+        if let chosen = inputs.chosenHues[id], (0..<hueCount).contains(chosen) { return chosen }
         let rank = s.courses.courses.lazy.filter { $0.id < id }.count
         return rank % hueCount
     }
@@ -189,42 +193,39 @@ public enum ReadModels {
         ])
     }
 
+    /// The Mac's `FileKindColor` taxonomy: pdf, notebook (ipynb), zip, md, and `doc` for everything else.
     static func iconKey(forExtension ext: String) -> String {
         switch ext.lowercased() {
         case "pdf": "pdf"
-        case "doc", "docx", "odt", "rtf": "word"
-        case "ppt", "pptx", "odp", "key": "slides"
-        case "xls", "xlsx", "ods", "csv": "sheet"
-        case "zip", "rar", "7z", "tar", "gz": "archive"
-        case "png", "jpg", "jpeg", "gif", "svg", "heic", "webp": "image"
-        case "mp4", "mov", "mkv", "avi", "webm": "video"
-        case "mp3", "wav", "m4a", "flac": "audio"
-        case "txt", "md": "text"
-        case "swift", "py", "c", "cpp", "h", "java", "js", "ipynb", "m": "code"
-        default: "file"
+        case "ipynb": "notebook"
+        case "zip": "zip"
+        case "md": "md"
+        default: "doc"
         }
     }
 
-    static func lessonJSON(_ l: LessonInput) -> ReadModelJSON {
-        .object([
+    /// `gated`: the Course page's row (done only when the stored state is known, progress only when
+    /// started); Home's row shows the raw flags (`HomeLessonRow.rowModel`).
+    static func lessonJSON(_ l: LessonInput, gated: Bool) -> ReadModelJSON {
+        let fraction = min(max(l.fraction, 0), 1)
+        let progress: Double? = gated ? (l.known && l.fraction > 0 && !l.isDone ? l.fraction : nil) : (l.fraction > 0 && !l.isDone ? l.fraction : nil)
+        return .object([
             ("id", .string(l.id)), ("courseId", .int(l.courseID)), ("number", .int(l.number.map(Int64.init))),
             ("title", .string(l.title)), ("kind", .string(l.kind)), ("date", .date(l.date)), ("minutes", .int(l.minutes.map(Int64.init))),
-            ("fraction", .number(min(max(l.fraction, 0), 1))), ("isDone", .bool(l.isDone)), ("isNew", .bool(l.isNew)),
-            ("checkboxVisible", .bool(l.known)), ("checkboxEnabled", .bool(l.known && l.canEdit)), ("inWatchlist", .bool(l.inWatchlist)),
+            ("progress", progress.map { .number(min(max($0, 0), 1)) } ?? .null), ("isDone", .bool(gated ? l.known && l.isDone : l.isDone)),
+            ("isNew", .bool(l.isNew)), ("checkboxVisible", .bool(l.known)), ("checkboxEnabled", .bool(l.known && l.canEdit)),
+            ("inWatchlist", .bool(l.inWatchlist)), ("fraction", .number(fraction)),
         ])
     }
 
     static func materialJSON(_ m: MaterialInput) -> ReadModelJSON {
-        let utf8 = m.path.utf8
-        let slash = utf8.lastIndex(of: 0x2F)
-        let nameStart = slash.map { utf8.index(after: $0) } ?? utf8.startIndex
-        let name = String(m.path[nameStart...])
-        let dot = name.utf8.lastIndex(of: 0x2E)
-        let ext = dot.map { String(name[name.utf8.index(after: $0)...]) } ?? ""
-        let folder = slash.map { String(m.path[..<$0]) } ?? ""
+        // The Mac's own calls (`CourseMaterialsFile`): `.pathExtension` of the name, `.deletingLastPathComponent`.
+        let path = m.path as NSString
+        let name = path.lastPathComponent
+        let ext = (name as NSString).pathExtension
         return .object([
-            ("id", .string(m.id)), ("path", .string(m.path)), ("name", .string(name)), ("folder", .string(folder)),
-            ("extension", .string(ext.lowercased())), ("iconKey", .string(iconKey(forExtension: ext))),
+            ("id", .string(m.id)), ("path", .string(m.path)), ("name", .string(name)), ("folder", .string(path.deletingLastPathComponent)),
+            ("extension", .string(ext)), ("iconKey", .string(iconKey(forExtension: ext))),
             ("modified", .date(m.modified)), ("bytes", .int(m.bytes)), ("state", .string(m.state.rawValue)),
             ("updatedOnMoodle", .bool(m.updatedOnMoodle)),
         ])
@@ -232,17 +233,30 @@ public enum ReadModels {
 
     static func lessonOrder(_ a: LessonInput, _ b: LessonInput) -> Bool { (a.date, a.number ?? 0, a.id) < (b.date, b.number ?? 0, b.id) }
 
+    // Port of `CourseLessonsModel.make` (counts, target, markTarget); the filter, search, weeks and sort
+    // are the view's. Counts exist only when every lesson's stored state is known.
     static func course(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON? {
         guard let c = s.courses.courses.first(where: { $0.id == id }) else { return nil }
-        let lessons = inputs.lessons.filter { $0.courseID == id }.sorted(by: lessonOrder)
+        let ordered = inputs.lessons.filter { $0.courseID == id }.sorted(by: lessonOrder)
         let files = inputs.materials[id] ?? []
+        let known = ordered.allSatisfy(\.known)
+        let countsKnown = known && !ordered.isEmpty
+        let left = ordered.filter { !$0.isDone }
+        let started = left.first { $0.known && $0.fraction > 0 && !$0.isDone }
+        let target = known ? (started ?? left.first) : nil
+        let markTarget = known ? left.last : nil
+        func count(_ value: Int) -> ReadModelJSON { countsKnown ? .int(value) : .null }
         return .document(generation: s.generation, [
             ("course", courseCard(c, s, inputs)),
             ("counts", .object([
-                ("lessons", .int(lessons.count)), ("toWatch", .int(lessons.lazy.filter { !$0.isDone && $0.known }.count)),
+                ("total", .int(ordered.count)), ("countsKnown", .bool(countsKnown)),
+                ("done", count(ordered.count - left.count)), ("toWatch", count(left.count)),
+                ("hoursLeft", count(hours(fromMinutes: minutesLeft(ordered)))),
+                ("status", countsKnown ? .string(status(toWatch: left.count, total: ordered.count)) : .null),
                 ("files", .int(files.count)), ("newFiles", .int(files.lazy.filter { $0.state == .new }.count)),
             ])),
-            ("lessons", .array(lessons.map(lessonJSON))),
+            ("targetLessonId", .string(target?.id)), ("markTargetLessonId", .string(markTarget?.id)),
+            ("lessons", .array(ordered.map { lessonJSON($0, gated: true) })),
             ("files", .array(files.map(materialJSON))),
         ])
     }
@@ -274,57 +288,77 @@ public enum ReadModels {
         var minutes = 0
         var rows: [LessonInput] = []
         var newFiles: [(file: MaterialInput, course: Int64)] = []
+        var recentFiles: [(file: MaterialInput, course: Int64)] = []
         var nextLessons: [(course: CourseSnapshot, lesson: LessonInput)] = []
         var completed: [String] = []
         var newCounts: [Int64: Int] = [:]
         var toWatch: [Int64: Int] = [:]
     }
 
+    // Port of `HomeModel.make` (no query, no `excluding`): the saved summary stands in for the lesson
+    // list while it is not `.loaded`, and the card then offers no play target.
     static func homeFacts(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> HomeFacts {
         var f = HomeFacts()
         let byCourse = Dictionary(grouping: inputs.lessons, by: \.courseID)
         for c in s.courses.courses where c.isEnabled {
             let ordered = (byCourse[c.id] ?? []).sorted(by: lessonOrder)
+            let state = inputs.lessonsStates[c.id] ?? .loaded
             f.completed += ordered.filter(\.isDone).map(\.id)
             let left = ordered.filter { !$0.isDone }
             let started = left.first { $0.fraction > 0 }
-            let leftMinutes = minutesLeft(ordered)
+            let saved = state == .loaded ? nil : inputs.watchSummaries[c.id].flatMap { $0.total > 0 ? $0 : nil }
+            let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
             f.minutes += leftMinutes
             f.rows += left
             let files = (inputs.materials[c.id] ?? []).filter { $0.state == .new }
             f.newFiles += files.map { ($0, c.id) }
-            f.toWatchTotal += left.count
+            f.recentFiles += (inputs.recentFiles[c.id] ?? []).map { ($0, c.id) }
+            let total = saved?.total ?? ordered.count
+            let toWatch = saved.map { max(0, $0.total - $0.done) } ?? left.count
+            f.toWatchTotal += toWatch
             f.newCounts[c.id] = left.filter(\.isNew).count + files.count
-            f.toWatch[c.id] = left.count
-            let next = started ?? left.first
+            f.toWatch[c.id] = toWatch
+            let next = saved == nil ? started ?? left.first : nil
             if let next { f.nextLessons.append((c, next)) }
+            let needsSignIn = inputs.needsPlaySignIn.contains(c.id)
+            let playAction: String? = next == nil ? nil : (needsSignIn ? "signIn" : "play")
             let latestFile = files.max { $0.modified < $1.modified }
             f.cards.append(.object([
                 ("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("name", .string(c.displayName)),
                 ("hueIndex", .int(hueIndex(c.id, s, inputs))),
-                ("total", .int(ordered.count)), ("toWatch", .int(left.count)), ("hoursLeft", .int(hours(fromMinutes: leftMinutes))),
+                ("total", .int(total)), ("toWatch", .int(toWatch)), ("hoursLeft", .int(hours(fromMinutes: leftMinutes))),
                 ("newLessons", .int(left.filter(\.isNew).count)), ("newFiles", .int(files.count)),
-                ("status", .string(status(toWatch: left.count, total: ordered.count))),
-                ("nextLessonId", .string(next?.id)), ("markTargetLessonId", .string(left.last?.id)),
-                ("hasLessons", .bool(!ordered.isEmpty)), ("lastFileName", .string(latestFile.map { $0.path.split(separator: "/").last.map(String.init) ?? $0.path })),
+                ("status", .string(status(toWatch: toWatch, total: total))),
+                ("nextLessonId", .string(next?.id)), ("markTargetLessonId", .string(saved == nil ? left.last?.id : nil)),
+                ("hasLessons", .bool(total > 0)), ("lastFileName", .string(latestFile.map { ($0.path as NSString).lastPathComponent })),
+                ("lessonsState", .string(state.rawValue)), ("isPending", .bool(state != .loaded)),
+                ("needsPlaySignIn", .bool(needsSignIn)), ("playAction", .string(playAction)),
                 ("histogram", .array(ordered.map { .object([("watched", .number($0.isDone ? 1 : min(max($0.fraction, 0), 1))), ("isNew", .bool($0.isNew && !$0.isDone))]) })),
             ]))
         }
         f.rows.sort { (lessonOrder($1, $0)) }
         f.newFiles.sort { $0.file.modified > $1.file.modified }
+        f.recentFiles.sort { ($0.file.modified, $0.file.id) > ($1.file.modified, $1.file.id) }
         return f
+    }
+
+    static func fileRow(_ item: (file: MaterialInput, course: Int64)) -> ReadModelJSON {
+        .object([("courseId", .int(item.course)), ("file", materialJSON(item.file))])
     }
 
     static func home(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
         let f = homeFacts(s, inputs)
+        // «Nuovi materiali»: the new files, else the recent ones (5 while choices wait, else 6); with new
+        // files, `otherFileRows` tops the list up to 5 from the recent ones that are not new.
+        let shown = f.newFiles.isEmpty ? Array(f.recentFiles.prefix(inputs.pendingChoices.isEmpty ? 6 : 5)) : Array(f.newFiles.prefix(fileLimit))
+        let newIDs = Set(f.newFiles.map(\.file.id))
+        let others = f.newFiles.isEmpty ? [] : Array(f.recentFiles.filter { !newIDs.contains($0.file.id) }.prefix(max(0, 5 - shown.count)))
         return .document(generation: s.generation, [
             ("cards", .array(f.cards)),
             ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(hours(fromMinutes: f.minutes))),
-            ("lessonRows", .array(f.rows.prefix(lessonLimit).map(lessonJSON))),
+            ("lessonRows", .array(f.rows.prefix(lessonLimit).map { lessonJSON($0, gated: false) })),
             ("moreLessons", .int(max(0, f.rows.count - lessonLimit))),
-            ("fileRows", .array(f.newFiles.prefix(fileLimit).map { item in
-                .object([("courseId", .int(item.course)), ("file", materialJSON(item.file))])
-            })),
+            ("fileRows", .array(shown.map(fileRow))), ("otherFileRows", .array(others.map(fileRow))),
             ("newFilesTotal", .int(f.newFiles.count)),
             ("toResolve", .int(inputs.pendingChoices.count)),
             ("completedLessonIds", .array(f.completed.sorted().map { .string($0) })),
@@ -336,8 +370,9 @@ public enum ReadModels {
         let phase = s.sync.phase
         let icon = TrayIconState.from(phase, dataSaverPaused: inputs.dataSaverPaused, pendingChoices: !inputs.pendingChoices.isEmpty,
                                       recordingsSignInExpired: inputs.recordingsEnabled && inputs.polimiSignInNeeded)
+        // A determinate fraction only while a run is syncing (`.checking` has no total yet).
         var progress: Double?
-        if icon == .syncing, let p = s.sync.progress, p.total > 0 { progress = Double(p.completed) / Double(p.total) }
+        if case .syncing = phase, icon == .syncing, let p = s.sync.progress, p.total > 0 { progress = Double(p.completed) / Double(p.total) }
         let shell = ShellSyncState.resolve(.init(
             syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: inputs.dataSaverPaused, pendingChoices: inputs.pendingChoices.count,
             recordingsEnabled: inputs.recordingsEnabled, polimiSignInNeeded: inputs.polimiSignInNeeded,
@@ -392,8 +427,8 @@ public enum ReadModels {
 
     static func tour(_ s: EngineSnapshot) -> ReadModelJSON {
         let lang = s.language
-        let sceneName: (TourScene) -> String = { scene in
-            switch scene {
+        func scene(_ value: TourScene) -> String {
+            switch value {
             case .home: "home"
             case .course: "course"
             case .lecture: "lecture"
@@ -402,17 +437,37 @@ public enum ReadModels {
             case .helpMenu: "helpMenu"
             }
         }
+        func side(_ value: TourTagSide) -> String {
+            switch value {
+            case .left: "left"
+            case .right: "right"
+            case .neutral: "neutral"
+            }
+        }
+        func action(_ value: TourAction?) -> ReadModelJSON {
+            switch value {
+            case nil: .null
+            case .syncNow?: .string("syncNow")
+            case .demoPalette(let on)?: .string(on ? "demoPaletteOn" : "demoPaletteOff")
+            }
+        }
         return .document(generation: s.generation, [
             ("stepCount", .int(TourSequence.stepCount)), ("finaleIndex", .int(TourSequence.finale)),
             ("steps", .array(TourSteps.all.map { step in
                 .object([
                     ("index", .int(step.index)), ("id", .string(step.id)), ("title", .string(step.title.text(for: lang))),
-                    ("body", .string(step.body.text(for: lang))), ("scene", .string(sceneName(step.scene))),
+                    ("body", .string(step.body.text(for: lang))), ("scene", .string(scene(step.scene))),
                     ("kicker", step.isWelcome || step.isFinale ? .null : .string(TourSequence.kicker(at: step.index).text(for: lang))),
                     ("nextLabel", .string(TourSequence.nextLabel(at: step.index).text(for: lang))),
                     ("interactive", .bool(step.interactive)), ("notification", .bool(step.notification)),
+                    ("phases", .array(step.phases.map { .object([("target", .string($0.target)), ("hasCutOut", .bool($0.hasCutOut))]) })),
                     ("tags", .array(step.tags.map { tag in
-                        .object([("title", .string(tag.title.text(for: lang))), ("side", .string("\(tag.side)")), ("order", .int(tag.order))])
+                        .object([("target", .string(tag.target)), ("title", .string(tag.title.text(for: lang))), ("side", .string(side(tag.side))), ("order", .int(tag.order))])
+                    })),
+                    // The script without the cursor: when the cut-out moves to a phase, when a tag appears.
+                    ("script", .array(step.script.filter { $0.phase != nil || $0.tag != nil || $0.ripple || $0.notification || $0.action != nil }.map { event in
+                        .object([("at", .int(event.at)), ("phase", .int(event.phase.map(Int64.init))), ("tag", .int(event.tag.map(Int64.init))),
+                                 ("ripple", .bool(event.ripple)), ("notification", .bool(event.notification)), ("action", action(event.action))])
                     })),
                 ])
             })),

@@ -2,9 +2,9 @@ import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 
-/// The contract fixture states (#461). Names were checked against `scripts/windows/parity-boards.json` (origin/windows, #520). Each name is the Mac mockup board (`docs/new-ui/design/boards`,
-/// `AppHome`, `MenuPanelPending`, ...) with the matching `Win*` board of `docs/windows/parity/reference`
-/// where one exists; `Fx.catalog` is the single list the recorder and the comparing test both read.
+/// The contract fixture states (#461). Names follow the boards in `scripts/windows/parity-boards.json` (on the
+/// `windows` branch, #520) without the `Win` prefix, and the Mac mockup boards (`docs/new-ui/design/boards`)
+/// of the same name; a state with no board says so where it is built; `Fx.catalog` is the single list the recorder and the comparing test both read.
 enum Fx {
     struct Entry {
         let model: ReadModelID
@@ -83,6 +83,14 @@ enum Fx {
         return inputs
     }
 
+    static var pendingHomeInputs: PresentationInputs {
+        var inputs = homeInputs
+        inputs.lessonsStates[102] = .loading
+        inputs.watchSummaries[102] = CourseWatchSummary(done: 4, total: 10, remainingMinutes: 540, unknownDurationCount: 0)
+        inputs.needsPlaySignIn = [101]
+        return inputs
+    }
+
     static let choices: [PendingChoiceInput] = [
         PendingChoiceInput(id: "c1", kind: .conflict, courseID: 101, path: "NAML/Slide/lezione-2.pdf", detectedAt: ago(4), options: ["keepLocal", "useRemote"]),
         PendingChoiceInput(id: "c2", kind: .remoteMoved, courseID: 102, path: "AMSC/Dispense/notes.pdf", detectedAt: ago(1), options: ["moveMine", "leaveHere"]),
@@ -119,11 +127,15 @@ enum Fx {
         out.append(entry(.home, "Home", snapshot(), homeInputs))
         var noNew = homeInputs
         noNew.materials = [:]
+        noNew.recentFiles = [101: [material("r1", "Slide/lezione-2.pdf", ageHours: 30), material("r2", "Esercizi/es1.zip", ageHours: 52)],
+                             102: [material("r3", "Dispense/notes.pdf", ageHours: 26)]]
         noNew.lessons = noNew.lessons.map { var l = $0; l.isNew = false; return l }
         out.append(entry(.home, "HomeNoNew", snapshot(), noNew))
         var marked = homeInputs
         marked.lessons = marked.lessons.map { var l = $0; if l.id == "l101-3" { l.isDone = true; l.fraction = 1; l.isNew = false; l.inWatchlist = true }; return l }
         out.append(entry(.home, "Marked", snapshot(), marked))
+        // HomePending: no board; course 102 has no list yet and shows its saved counts (no play target), 101 needs sign-in.
+        out.append(entry(.home, "HomePending", snapshot(), pendingHomeInputs))
         // COURSES: Unsync (AppUnsync), CourseRename (AppCourseRename), Loading (WinLoading).
         out.append(entry(.courses, "Unsync", snapshot(), homeInputs))
         out.append(entry(.courses, "CourseRename", snapshot { s in
@@ -139,6 +151,8 @@ enum Fx {
         var organized = homeInputs
         organized.materials[101] = [material("f1", "Slide/Settimana 1/lezione-1.pdf"), material("f2", "Slide/Settimana 2/lezione-2.pdf"), material("f3", "Esercizi/Soluzioni/es1.zip")]
         out.append(entry(.course, "CourseOrganized", arg: 101, snapshot(), organized))
+        // CourseUnknownState: no board; one lesson state is unread, so counts and targets are hidden.
+        out.append(entry(.course, "CourseUnknownState", arg: 102, snapshot(), homeInputs))
         // NEWS: AppNews / WinNews.
         var news = PresentationInputs()
         news.news = [
@@ -191,7 +205,7 @@ enum Fx {
         }
         // TrayCancelling has no board of its own (the tray boards show no cancelling state).
         out.append(entry(.syncStatus, "TrayCancelling", snapshot(phase: .cancelling) { s in s.sync.progress = progress() }))
-        // TOUR: AppTour0..7 as one document, Italian and English.
+        // TOUR: no board exists (parity-boards.json has no tour board); one document per language.
         out.append(entry(.tour, "Tour", snapshot()))
         out.append(entry(.tour, "TourEnglish", snapshot(language: .english)))
         // NOTIFICATIONS (#462): empty, pending, multiple, acknowledged. WinNotifica is the toast board.

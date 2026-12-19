@@ -30,7 +30,9 @@ public enum ReadModelJSON: Sendable, Equatable {
     /// `2026-12-18T10:00:00Z`: whole seconds, UTC, no locale, no calendar object (so it is cheap and
     /// the same on every platform).
     public static func iso8601(_ date: Date) -> String {
-        let total = Int64(date.timeIntervalSince1970.rounded(.down))
+        // Years 0001-9999 only: NaN, infinite and out-of-range dates (`distantPast`, `distantFuture`) clamp.
+        let seconds = date.timeIntervalSince1970
+        let total: Int64 = seconds.isNaN ? -62_135_596_800 : Int64(min(max(seconds.rounded(.down), -62_135_596_800), 253_402_300_799))
         var days = total / 86_400
         var rest = total % 86_400
         if rest < 0 { rest += 86_400; days -= 1 }
@@ -49,7 +51,6 @@ public enum ReadModelJSON: Sendable, Equatable {
             var v = value
             for i in stride(from: index + digits - 1, through: index, by: -1) { bytes[i] = UInt8(truncatingIfNeeded: 0x30 + v % 10); v /= 10 }
         }
-        guard year >= 0 && year <= 9_999 else { return "0000-01-01T00:00:00Z" }
         put(year, at: 0, digits: 4); bytes[4] = 0x2D
         put(month, at: 5, digits: 2); bytes[7] = 0x2D
         put(day, at: 8, digits: 2); bytes[10] = 0x54

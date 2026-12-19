@@ -17,6 +17,10 @@
       "markTargetLessonId": "l101-2",
       "hasLessons": true,
       "lastFileName": "lezione-1.pdf",
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": "play",
       "histogram": [
         {
           "watched": 1.0,
@@ -47,6 +51,10 @@
       "markTargetLessonId": "l102-2",
       "hasLessons": true,
       "lastFileName": "notes.pdf",
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": "play",
       "histogram": [
         {
           "watched": 1.0,
@@ -73,6 +81,10 @@
       "markTargetLessonId": null,
       "hasLessons": false,
       "lastFileName": null,
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": null,
       "histogram": []
     }
   ],
@@ -87,12 +99,13 @@
       "kind": "Lezione",
       "date": "2026-12-16T11:20:00Z",
       "minutes": 90,
-      "fraction": 0.0,
+      "progress": null,
       "isDone": false,
       "isNew": false,
       "checkboxVisible": false,
       "checkboxEnabled": false,
-      "inWatchlist": false
+      "inWatchlist": false,
+      "fraction": 0.0
     },
     {
       "id": "l101-2",
@@ -102,12 +115,13 @@
       "kind": "Lezione",
       "date": "2026-12-06T01:20:00Z",
       "minutes": 90,
-      "fraction": 0.4,
+      "progress": 0.4,
       "isDone": false,
       "isNew": false,
       "checkboxVisible": true,
       "checkboxEnabled": true,
-      "inWatchlist": true
+      "inWatchlist": true,
+      "fraction": 0.4
     }
   ],
   "moreLessons": 0,
@@ -143,6 +157,7 @@
       }
     }
   ],
+  "otherFileRows": [],
   "newFilesTotal": 2,
   "toResolve": 0,
   "completedLessonIds": [

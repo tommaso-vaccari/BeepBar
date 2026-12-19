@@ -686,6 +686,8 @@ struct EngineCoursesTests {
         let best = runs.min() ?? .zero
         let median = runs.sorted()[runs.count / 2]
         print("COURSE-RESTORE-30 cold \(runs[0]) best \(best) median \(median) of \(runs.count) (engine init to published list)")
+        // A launch is a cold restore: the first run is the real case, the best shows the steady cost.
+        #expect(runs[0] < .milliseconds(20))
         #expect(best < .milliseconds(20))
     }
 }

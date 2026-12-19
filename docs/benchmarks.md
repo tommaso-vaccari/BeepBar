@@ -66,7 +66,7 @@ python3 scripts/test_profile_trace.py && python3 scripts/test_profile_app.py
 BEEPBAR_COURSE_RESTORE_BENCHMARK=1 swift test --filter EngineCoursesTests/restoringThirtyCoursesFromDiskTakesUnder20ms
 ```
 
-Restores a saved list of 30 courses from disk (engine init until the list is published). It prints `COURSE-RESTORE-30` with the cold run, best and median of 5, and asserts the best run is under the 20 ms budget (#456). Run it alone on a quiet machine.
+Restores a saved list of 30 courses from disk (engine init until the list is published). It prints `COURSE-RESTORE-30` with the cold run, best and median of 5, and asserts both the cold run (a launch) and the best run are under the 20 ms budget (#456). Run it alone on a quiet machine.
 
 ## Persisted Activity summary restore
 

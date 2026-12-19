@@ -460,12 +460,15 @@ private struct HomeContent: View {
     var body: some View {
         let presentation = pagePresentation
         let model = presentation.model
-        GeometryReader { proxy in
+        let courses = coursesPane(presentation)
+        let files = filesPane(model)
+        let lessons = HomeScreen.showsLessonsPane(recordingsEnabled: observed.recordingsEnabled) ? lessonsPane(model) : nil
+        return GeometryReader { proxy in
             let gap = ComponentMetrics.homeGap
             let columns = layout.columns
             let left = (proxy.size.width - gap) * columns.left / (columns.left + columns.right)
             HStack(alignment: .top, spacing: gap) {
-                coursesPane(presentation).frame(width: left)
+                courses.frame(width: left)
                     .motionAnimation(BeepbarStyle.Motion.ease(0.28), value: layout == .colonna)
                     .modifier(EntranceModifier(delay: 0))
                 // `.hright`: two rows, 1.2fr over 1fr.
@@ -474,8 +477,8 @@ private struct HomeContent: View {
                 VStack(spacing: gap) {
                     // Recordings off (switch off, or a university without them): no «Da guardare»
                     // pane and no message about it; the files pane takes the whole column (#403).
-                    if HomeScreen.showsLessonsPane(recordingsEnabled: observed.recordingsEnabled) { lessonsPane(model).frame(height: top).modifier(EntranceModifier(delay: 0.07)) }
-                    filesPane(model).frame(maxHeight: .infinity).modifier(EntranceModifier(delay: 0.14))
+                    if let lessons { lessons.frame(height: top).modifier(EntranceModifier(delay: 0.07)) }
+                    files.frame(maxHeight: .infinity).modifier(EntranceModifier(delay: 0.14))
                 }
             }
         }
@@ -613,7 +616,8 @@ private struct HomeContent: View {
     }
 
     private func courseCards(_ model: HomeModel) -> some View {
-        GeometryReader { proxy in
+        let attention = attention
+        return GeometryReader { proxy in
             let reserved = CGFloat(attention.count) * (ComponentMetrics.calm.height + ComponentMetrics.homeCardGap)
             let cardHeight = HomeCardLayout.height(available: proxy.size.height, reserved: reserved, count: model.cards.count)
             ScrollView {

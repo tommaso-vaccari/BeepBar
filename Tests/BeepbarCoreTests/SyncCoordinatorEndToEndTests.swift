@@ -6,6 +6,7 @@ import FoundationNetworking
 import os
 #endif
 import Testing
+import XCTest
 @testable import BeepbarCore
 
 /// Where the fixtures' temporary folders go. Foundation ignores `TMPDIR` on macOS, so
@@ -792,7 +793,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
         fixture.upstream.setFile(course: 1, file: 0, value: String(repeating: "x", count: 65_536), revision: "2")
         fixture.upstream.holdDownloads = true
         let task = Task { try await fixture.synchronize(targets: [fixture.targets[0]]) }
-        await fixture.upstream.waitForDownloads(1)
+        try await fixture.upstream.waitForDownloads(1)
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try await fixture.database.baselines(rootID: fixture.rootID).isEmpty)
@@ -807,7 +808,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
         let task = Task {
             try await fixture.coordinator.synchronize(targets: [fixture.targets[0]], token: "test-token", mode: .manual, networkAccess: .unrestricted) { update in recorder.append(update) }
         }
-        await fixture.upstream.waitForDownloads(3)
+        try await fixture.upstream.waitForDownloads(3)
         fixture.upstream.releaseDownloads()
         let summary = try await task.value
         let progress = recorder.values
@@ -835,7 +836,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
         fixture.upstream.holdDownloads = true
 
         let task = Task { try await fixture.synchronize(targets: [fixture.targets[0]]) }
-        await fixture.upstream.waitForDownloads(1)
+        try await fixture.upstream.waitForDownloads(1)
         var stageCreated = false
         for _ in 0..<2_000 {
             if !fixture.stagingFiles().isEmpty {
@@ -857,7 +858,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
         defer { fixture.remove() }
         fixture.upstream.holdDownloads = true
         let first = Task { try await fixture.synchronize(targets: [fixture.targets[0]]) }
-        await fixture.upstream.waitForDownloads(1)
+        try await fixture.upstream.waitForDownloads(1)
         await #expect(throws: RootOperationGateError.self) { try await fixture.synchronize(targets: [fixture.targets[0]], mode: .automatic) }
         first.cancel()
         _ = try? await first.value
@@ -2362,22 +2363,32 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     var shouldHold: Bool { lock.withLock { holdDownloads } }
     var holdDownloads = false
     private var held: [() -> Void] = []
+    private var downloadWaiter: (count: Int, expectation: XCTestExpectation)?
 
     func hold(_ finish: @escaping () -> Void) {
         let queued = lock.withLock {
             guard holdDownloads else { return false }
             held.append(finish)
+            if let waiter = downloadWaiter, held.count >= waiter.count {
+                downloadWaiter = nil
+                waiter.expectation.fulfill()
+            }
             return true
         }
         if !queued { finish() }
     }
 
-    func waitForDownloads(_ count: Int) async {
-        for _ in 0..<100_000 {
-            if lock.withLock({ held.count >= count }) { return }
-            await Task.yield()
+    func waitForDownloads(_ count: Int) async throws {
+        let expectation = XCTestExpectation(description: "Downloads reached first chunk")
+        lock.withLock {
+            if held.count >= count { expectation.fulfill() }
+            else { downloadWaiter = (count, expectation) }
         }
-        Issue.record("Expected \(count) downloads to reach the first chunk")
+        guard await XCTWaiter.fulfillment(of: [expectation], timeout: 10) == .completed else {
+            lock.withLock { downloadWaiter = nil }
+            releaseDownloads()
+            throw CocoaError(.userCancelled)
+        }
     }
 
     func releaseDownloads() {

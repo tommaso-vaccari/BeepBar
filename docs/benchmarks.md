@@ -60,6 +60,14 @@ python3 scripts/test_profile_trace.py && python3 scripts/test_profile_app.py
 
 `profile-trace.py` streams each table from `xctrace export` (bounded memory, `--max-mib` cap) and never exports `swiftui-updates`. It reports hangs and hitches with per-hang symbol attribution, main-thread busy per second, CPU per thread and process, app symbols (inclusive, innermost, leaf), the BeepBar signpost timeline with count, total, median and p95 per name, and a network table summary. Tracing is limited to the fixture process: WebKit helper processes are not recorded.
 
+## Engine course list restore (Windows and macOS)
+
+```sh
+BEEPBAR_COURSE_RESTORE_BENCHMARK=1 swift test --filter EngineCoursesTests/restoringThirtyCoursesFromDiskTakesUnder20ms
+```
+
+Restores a saved list of 30 courses from disk (engine init until the list is published). It prints `COURSE-RESTORE-30` with the cold run, best and median of 5, and asserts both the cold run (a launch) and the best run are under the 20 ms budget (#456). Run it alone on a quiet machine.
+
 ## Persisted Activity summary restore
 
 ```sh

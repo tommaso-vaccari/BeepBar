@@ -39,6 +39,8 @@ public struct EngineSettings: Sendable, Equatable {
         /// Per-folder: the key is the prefix followed by the root folder's UUID string.
         public static let lastSuccessfulReconciliationPrefix = prefix + "last-successful-reconciliation.v1."
         public static let lastSuccessfulSummaryPrefix = prefix + "last-successful-summary.v1."
+        /// Additive: the folders (root ids) that have a saved result, so retiring an account clears them all.
+        public static let savedResultRoots = prefix + "saved-result-roots.v1"
     }
 
     /// Same table as 4.0.x `validatedAutomaticInterval`: 30 min, 1 h, 2 h, 4 h, 8 h.

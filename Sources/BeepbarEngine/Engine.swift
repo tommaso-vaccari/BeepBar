@@ -375,7 +375,10 @@ public actor BeepbarEngine {
             // A site change would send the stored token to another host: refused whole (atomic)
             // while an account is stored or signing in. Sites are compared resolved, as 4.0.x does:
             // nil, an unknown id and "polimi" are the same site.
-            let changesSite = changes.contains { if case .moodleSite(let v) = $0 { return MoodleSite.site(id: v).id != MoodleSite.site(id: state.settings.moodleSite).id } else { return false } }
+            // Only the batch's last site counts: settings apply in order.
+            let newSite = changes.last { if case .moodleSite = $0 { return true } else { return false } }
+                .flatMap { if case .moodleSite(let v) = $0 { return v } else { return nil } }
+            let changesSite = newSite.map { MoodleSite.site(id: $0).id != MoodleSite.site(id: state.settings.moodleSite).id } ?? false
             if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
                 rejection = .state
             } else if updateSettings(changes) {

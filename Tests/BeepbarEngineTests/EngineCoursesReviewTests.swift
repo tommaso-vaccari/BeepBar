@@ -46,7 +46,7 @@ extension EngineCoursesTests {
 
     /// 4.0.x compares resolved sites: nil, an unknown id and "polimi" are one site, so naming it keeps
     /// the selection, the scopes and the list.
-     func namingTheDefaultSiteChangesNothing() async throws {
+    @Test func namingTheDefaultSiteChangesNothing() async throws {
         let install = try await Install.make(token: nil)
         defer { install.remove() }
         let (engine, recorder) = await launch(install)
@@ -64,6 +64,12 @@ extension EngineCoursesTests {
         let unknown = engine.snapshot().generation
         _ = engine.submit(.updateSettings([.moodleSite("nowhere")]))
         await until(engine, recorder) { $0.generation > unknown }
+        #expect(engine.snapshot().settings.enabledCourses == [1])
+        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
+        // A batch that ends on the same site is no change: only its last site counts.
+        let batch = engine.snapshot().generation
+        _ = engine.submit(.updateSettings([.moodleSite("unipd-stem"), .moodleSite("polimi")]))
+        await until(engine, recorder) { $0.generation > batch }
         #expect(engine.snapshot().settings.enabledCourses == [1])
         #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
     }

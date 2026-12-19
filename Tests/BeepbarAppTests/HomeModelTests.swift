@@ -157,6 +157,14 @@ import BeepbarCore
 
     /// Which pending state a missing list is in. Red if a queued or running load reads as failed, or a
     /// problem, or a session that needs sign-in (nothing will arrive), reads as loading.
+    @Test func playbackPolicyFollowsAccess() {
+        #expect(HomePlayPolicy.make(.ready) == .play)
+        #expect(HomePlayPolicy.make(.needsSignIn(nil)) == .signIn)
+        #expect(HomePlayPolicy.make(.signingIn) == .disabled)
+        #expect(HomePlayPolicy.make(.off) == .disabled)
+        #expect(HomePlayPolicy.signIn.label == "Accedi con Polimi per riprodurre")
+    }
+
     @Test func emptyLessonMessagesRespectUnavailableLists() {
         let failed = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessonsState: .failed, summary: summary(done: 4, total: 10, minutes: 360))], toResolve: 0, query: "missing")
         #expect(failed.toWatchTotal == 6)

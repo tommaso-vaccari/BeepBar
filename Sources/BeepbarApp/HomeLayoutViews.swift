@@ -10,6 +10,7 @@ struct HomeLayoutActions {
     let marks: HomeMarkCoordinator
     let play: (HomeLesson) -> Void
     let signIn: () -> Void
+    let policy: HomePlayPolicy
     let open: (HomeTarget) -> Void
 }
 
@@ -86,6 +87,8 @@ struct HomeGoStrip: View {
                     eyebrow: play.eyebrow, title: play.title, why: play.why, label: nil, trailing: AnyView(disc(login: play.polimi))) {
                     if play.polimi { actions.signIn() } else { actions.play(play.lesson) }
                 }
+                .disabled(actions.policy == .disabled)
+                .accessibilityLabel(actions.policy == .signIn ? actions.policy.label : play.button)
                 .background(shape.fill(LinearGradient(colors: [tint.opacity(0.55), tint.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             case .files(let count):
                 row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BeepbarStyle.Tokens.fill2.color)
@@ -288,6 +291,7 @@ private struct HomeWeekSlotView: View {
                     .opacity(slot.kind == .done ? 0.5 : 1)
                     .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(0.2), value: slot.kind)
             }.buttonStyle(HomeLayoutPressTracking(pressed: $pressed))
+                .disabled(slot.lesson != nil && actions.policy == .disabled)
             if let lesson = slot.lesson, lesson.known {
                 HStack { Spacer(); VStack { checkbox(lesson); Spacer() } }.padding(.top, 3).padding(.trailing, 2)
             }
@@ -320,7 +324,7 @@ private struct HomeWeekSlotView: View {
         .clipShape(shape)
         .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
         .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
-        .accessibilityLabel("\(course.link.name) \(slot.line)")
+        .accessibilityLabel(slot.lesson != nil && actions.policy == .signIn ? actions.policy.label : "\(course.link.name) \(slot.line)")
     }
 
     private func checkbox(_ lesson: HomeLesson) -> some View {
@@ -515,7 +519,8 @@ private struct HomeMosaicTileView: View {
                         .frame(width: playSize, height: playSize).background(Color.white.opacity(0.94), in: Circle())
                         .shadow(color: .black.opacity(0.45), radius: 7, y: 4)
                 }.buttonStyle(HomeLayoutScaleStyle(amount: 0.94, hover: 1.1)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, pad).padding(.bottom, pad + playBottom)
-                    .accessibilityLabel(tr("Riprendi \(next.title)", "Resume \(next.title)"))
+                    .disabled(actions.policy == .disabled)
+                    .accessibilityLabel(actions.policy == .signIn ? actions.policy.label : tr("Riprendi \(next.title)", "Resume \(next.title)"))
             }
         }.foregroundStyle(.white)
     }
@@ -578,7 +583,7 @@ private struct HomeSemesterView: View {
                                 if let course = byID[segment.courseID] {
                                     HomeSemesterSegmentView(segment: segment, color: hue(course).solid(for: scheme).color)
                                         .frame(height: max(3, height * segment.share)).padding(.vertical, 1)
-                                        .onTapGesture { if let lesson = segment.lesson, !context.recordingsOff { actions.play(lesson) } else { actions.open(.course(course.id)) } }
+                                        .onTapGesture { if let lesson = segment.lesson, !context.recordingsOff { if actions.policy != .disabled { actions.play(lesson) } } else { actions.open(.course(course.id)) } }
                                 }
                             }
                         }.frame(maxWidth: .infinity)

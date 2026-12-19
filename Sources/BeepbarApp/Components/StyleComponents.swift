@@ -779,6 +779,7 @@ struct LessonRow: View {
     var completionOrder = 0
     var playInRow = false
     var playEnabled = true
+    var playLabel: String = LessonRow.playActionLabel
     var play: () -> Void = {}
     var toggleDone: () -> Void = {}
     var toggleWatchlist: () -> Void = {}
@@ -868,12 +869,12 @@ struct LessonRow: View {
         // The buttons are hidden with opacity 0, which removes them from the VoiceOver tree, and
         // accessibility focus does not drive `focused`. The same actions are therefore exposed on
         // the row itself, always, so VoiceOver users never depend on hover (review of #336, P1-2).
-        .accessibilityAction(named: Text(Self.playActionLabel)) { if playEnabled { play() } }
+        .accessibilityAction(named: Text(playLabel)) { if playEnabled { play() } }
         .accessibilityAction(named: Text(Self.watchlistActionLabel(isInWatchlist: isInWatchlist))) { toggleWatchlist() }
     }
 
     private var playButton: some View {
-        IconButton(systemImage: "play.fill", label: Self.playActionLabel, action: play)
+        IconButton(systemImage: "play.fill", label: playLabel, action: play)
             .focused($focused, equals: .play)
             .disabled(!playEnabled)
     }

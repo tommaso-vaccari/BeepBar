@@ -4,6 +4,8 @@ public enum SettingValue: Sendable, Equatable {
     case string(String)
     case bool(Bool)
     case int(Int)
+    case double(Double)
+    case data(Data)
     case strings([String])
 }
 
@@ -13,4 +15,10 @@ public protocol SettingsStore: Sendable {
     func value(_ key: String) -> SettingValue?
     /// `nil` removes the key.
     func set(_ value: SettingValue?, for key: String)
+    /// Writes anything still pending to its backing storage. The engine calls it on shutdown.
+    func flush()
+}
+
+extension SettingsStore {
+    public func flush() {}
 }

@@ -56,15 +56,33 @@ public actor RootOperationGate {
         }
     }
 
-    /// Sync may wait for a coherent Materials snapshot without turning unrelated overlapping
-    /// operations into queued syncs. Cancellation stops the wait before acquiring the lease.
-    public func withLease<T: Sendable>(_ operation: RootOperation, waitingForMaterialsListing: Bool = false, _ body: @Sendable () async throws -> T) async throws -> T {
+    /// Sync may wait for a coherent Materials snapshot (`waitingForMaterialsListing`) or for an
+    /// Organize move in progress (`waitingForOrganize`), without turning unrelated overlapping
+    /// operations into queued syncs: every other busy operation still fails at once. Cancellation
+    /// stops the wait before acquiring the lease.
+    ///
+    /// Deadlock invariant: the waiter holds no lease while it waits, it only re-checks the gate
+    /// every 100 ms, so there is no hold-and-wait. Organize itself waits with `withLeaseWhenFree`
+    /// the same way (holding nothing) and its body never takes another gate lease, so "Organize
+    /// waits for sync while sync waits for Organize" cannot form a cycle: whichever sees the gate
+    /// free first wins and the other waits for its release. Ordering stays unfair polling, as for
+    /// the Materials wait. `sleep` is the 100 ms pause, injectable so tests need no real time.
+    public func withLease<T: Sendable>(
+        _ operation: RootOperation,
+        waitingForMaterialsListing: Bool = false,
+        waitingForOrganize: Bool = false,
+        sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        _ body: @Sendable () async throws -> T
+    ) async throws -> T {
         let lease: Lease
         while true {
             try Task.checkCancellation()
             do { lease = try acquire(operation); break }
             catch RootOperationGateError.busy(.listingMaterials) where waitingForMaterialsListing {
-                try await Task.sleep(nanoseconds: 100_000_000)
+                try await sleep(.milliseconds(100))
+            }
+            catch RootOperationGateError.busy(.organizingCourse) where waitingForOrganize {
+                try await sleep(.milliseconds(100))
             }
         }
         do {

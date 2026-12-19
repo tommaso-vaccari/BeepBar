@@ -1,14 +1,14 @@
 Tests/BeepbarAppTests/ActivityOpenTests.swift:2
 Tests/BeepbarAppTests/ActivityVirtualizationTests.swift:1
-Tests/BeepbarAppTests/ComponentCSSParityTests.swift:11
-Tests/BeepbarAppTests/CourseContextMenuTests.swift:2
+Tests/BeepbarAppTests/ComponentCSSParityTests.swift:9
+Tests/BeepbarAppTests/CourseContextMenuTests.swift:1
 Tests/BeepbarAppTests/CourseLessonsObservationTests.swift:2
 Tests/BeepbarAppTests/CourseMaterialsWiringTests.swift:11
-Tests/BeepbarAppTests/CourseOrganizeTests.swift:5
+Tests/BeepbarAppTests/CourseOrganizeTests.swift:3
 Tests/BeepbarAppTests/CourseSelectionDuringRefreshTests.swift:2
 Tests/BeepbarAppTests/CoursesPageTests.swift:3
 Tests/BeepbarAppTests/LaunchAtLoginControllerTests.swift:3
-Tests/BeepbarAppTests/LectureModelTests.swift:10
+Tests/BeepbarAppTests/LectureModelTests.swift:9
 Tests/BeepbarAppTests/LiveAudioMeasurements.swift:2
 Tests/BeepbarAppTests/LiveAudioPipelineTests.swift:7
 Tests/BeepbarAppTests/LiveAudioSessionTests.swift:2
@@ -20,7 +20,6 @@ Tests/BeepbarAppTests/OnboardingPresentationTests.swift:2
 Tests/BeepbarAppTests/OnboardingWindowTests.swift:16
 Tests/BeepbarAppTests/PagesSnapshotTests.swift:5
 Tests/BeepbarAppTests/PlayerZoomControllerTests.swift:1
-Tests/BeepbarAppTests/RecmanScriptsTests.swift:1
 Tests/BeepbarAppTests/RecmanWebSessionTests.swift:9
 Tests/BeepbarAppTests/RecordingNowPlayingTests.swift:2
 Tests/BeepbarAppTests/RecordingPlayerControllerTests.swift:5
@@ -31,7 +30,6 @@ Tests/BeepbarAppTests/RecordingsMenuBarTests.swift:4
 Tests/BeepbarAppTests/RecordingsMenuPlayTests.swift:2
 Tests/BeepbarAppTests/RecordingsSyncFollowUpTests.swift:15
 Tests/BeepbarAppTests/RecordingsSyncRefreshTests.swift:2
-Tests/BeepbarAppTests/RecordingsWatchProgressTests.swift:2
 Tests/BeepbarAppTests/RecordingsWebBeepSessionTests.swift:1
 Tests/BeepbarAppTests/SavedCourseListTests.swift:2
 Tests/BeepbarAppTests/SearchFieldFocusTests.swift:4
@@ -54,5 +52,5 @@ Tests/BeepbarCoreTests/NetworkPathReaderTests.swift:2
 Tests/BeepbarCoreTests/RecmanSessionVaultTests.swift:2
 Tests/BeepbarCoreTests/RemoteDownloaderTests.swift:3
 Tests/BeepbarCoreTests/RootOperationGateTests.swift:3
-Tests/BeepbarCoreTests/SyncCoordinatorEndToEndTests.swift:5
+Tests/BeepbarCoreTests/SyncCoordinatorEndToEndTests.swift:1
 Tests/BeepbarCoreTests/SyncDatabaseTests.swift:2

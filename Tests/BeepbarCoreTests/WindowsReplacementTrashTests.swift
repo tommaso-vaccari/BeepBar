@@ -135,7 +135,7 @@ struct WindowsReplacementTrashTests {
     }
 
     /// A crash after the second rename: the update is installed. Recovery commits it and never
-    /// puts the old copy back over it; the next sweep removes the copy once nothing refers to it.
+    /// puts the old copy back over it; the sweep after the operations loop removes the copy (#514).
     @Test func recoveryCommitsAReplacementThatFinishedAndSweepsItsCopy() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -157,8 +157,6 @@ struct WindowsReplacementTrashTests {
         #expect(report.recovered == [operation.id])
         #expect(try fixture.read(path) == "update")
         #expect(try await database.baseline(rootID: rootID, remoteID: "file")?.sha256 == digest("update"))
-        #expect(try fixture.read(rollback.relativePath) == "synced")
-        try await store.sweepUnreferencedStages(referencedPaths: [])
         #expect(!fixture.exists(rollback.relativePath))
     }
 
@@ -258,6 +256,65 @@ struct WindowsReplacementTrashTests {
         #expect(try fixture.read(path) == "another file")
         #expect(try fixture.read(WindowsNTFSRoot.displacedPath(for: artifact.stagePath)) == "annotated")
         #expect(try await store.stagedArtifact(at: artifact.stagePath) == artifact)
+    }
+
+    /// The second rename fails and the stage is discarded (a failed rollback, then the engine
+    /// drops the download), and a foreign file holds the name. Recovery finishes the row without
+    /// a new baseline, the foreign file is untouched and no row stays unresolved (#512).
+    @Test func foreignFileAfterAFailedRollbackIsKeptAndTheRowFinishes() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        try fixture.write("synced", at: path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        try await database.upsertBaseline(rootID: rootID, baseline: Baseline(remoteID: "file", relativePath: path, sha256: digest("synced"), remoteRevision: "1"))
+        let operation = PendingOperation(rootID: rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath, expectedLocal: .present(sha256: digest("synced")), remoteSHA256: artifact.sha256, remoteRevision: "2")
+        try await database.beginOperation(operation)
+        let ntfs = try WindowsNTFSRoot(fixture.root)
+        #expect(throws: FileStoreError.mutationNotDurable) {
+            try ntfs.installReplacing(artifact, at: path, expectedSHA256: digest("synced")) {
+                try fixture.write("foreign file", at: path)
+            }
+        }
+        try await store.discard(artifact)
+
+        let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: store).recover()
+
+        #expect(report.unresolved.isEmpty && report.recovered == [operation.id])
+        #expect(try fixture.read(path) == "foreign file")
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file")?.sha256 == digest("synced"))
+        #expect(try await database.pendingOperations(rootID: rootID).isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.url(try RelativePath(internal: ".beepbar/staging")).path).isEmpty)
+    }
+
+    /// A folder takes the name after the swap: nothing can be adopted or restored, so the row
+    /// stays pending with the verified displaced copy, and the folder is not touched.
+    @Test func directoryAtTheDestinationKeepsTheRowPendingAndTheDisplacedCopy() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let displaced = try WindowsNTFSRoot.displacedPath(for: artifact.stagePath)
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let operation = PendingOperation(rootID: rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath, expectedLocal: .present(sha256: digest("synced")), remoteSHA256: artifact.sha256, remoteRevision: "2")
+        try await database.beginOperation(operation)
+        try await store.discard(artifact)
+        try fixture.write("synced", at: displaced)
+        try fixture.write("inside", at: try RelativePath("Course/notes.txt/inner.txt"))
+
+        let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: store).recover()
+
+        #expect(report.unresolved == [operation.id])
+        #expect(try fixture.read(displaced) == "synced")
+        #expect(try fixture.read(try RelativePath("Course/notes.txt/inner.txt")) == "inside")
+        #expect(try await database.pendingOperations(rootID: rootID).map(\.id) == [operation.id])
     }
 
     /// Restoring never replaces a file that appeared at the destination meanwhile.
@@ -475,7 +532,117 @@ struct WindowsReplacementTrashTests {
         let store = try FileStore(root: fixture.root, trash: { try FileManager.default.removeItem(at: $0) })
         let snapshot = try await fixture.snapshot(path, in: store)
 
-        await #expect(throws: FileStoreError.ioFailure) { try await store.trashRegularFile(path, expected: snapshot) }
+        await #expect(throws: FileStoreError.localChanged) { try await store.trashRegularFile(path, expected: snapshot) }
+    }
+
+    /// #418: the verified file ended up unlinked (here the trash deleted it, as a deletion of the
+    /// original plus a recycle of a swapped-in file would leave it). The disk then shows an empty path and a baseline,
+    /// which crash recovery reads as "the Trash took it": the exclusion would be committed with
+    /// no Trash location. Only a confirmed Trash location may commit it, so the pending exclusion
+    /// is dropped, the baseline stays and the failure is reported.
+    @Test func unlinkedVerifiedFileCommitsNoExclusion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/old.pdf")
+        try fixture.write("old", at: path)
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.removeItem(at: $0) })
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let baseline = Baseline(remoteID: "file", relativePath: path, sha256: digest("old"), remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let actions = LocalFileActions(rootID: rootID, rootURL: fixture.root, database: database, fileStore: store, gate: RootOperationGate())
+
+        await #expect(throws: LocalFileActionError.changed) { try await actions.moveToTrash(path, expectedIdentity: nil) }
+        #expect(try await database.excludedItems(rootID: rootID).isEmpty)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
+    }
+
+    /// #506: the shell reports a failure but the verified file is gone from the path. Same outcome as #418.
+    @Test func failedRecycleThatUnlinkedTheFileCommitsNoExclusion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/old.pdf")
+        try fixture.write("old", at: path)
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.removeItem(at: $0); throw FileStoreError.ioFailure })
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let baseline = Baseline(remoteID: "file", relativePath: path, sha256: digest("old"), remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let actions = LocalFileActions(rootID: rootID, rootURL: fixture.root, database: database, fileStore: store, gate: RootOperationGate())
+
+        await #expect(throws: LocalFileActionError.changed) { try await actions.moveToTrash(path, expectedIdentity: nil) }
+        #expect(try await database.excludedItems(rootID: rootID).isEmpty)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
+    }
+
+    /// #506: the shell reports a failure but the file moved to another folder (partial recycle or a
+    /// concurrent rename). No Trash location is proved, so nothing is excluded and the file stays where it went.
+    @Test func failedRecycleThatMovedTheFileCommitsNoExclusion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/old.pdf")
+        let moved = try RelativePath("Other/old.pdf")
+        try fixture.write("old", at: path)
+        try FileManager.default.createDirectory(at: fixture.url(try RelativePath("Other")), withIntermediateDirectories: true)
+        let target = fixture.url(moved)
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.moveItem(at: $0, to: target); throw FileStoreError.ioFailure })
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let baseline = Baseline(remoteID: "file", relativePath: path, sha256: digest("old"), remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let actions = LocalFileActions(rootID: rootID, rootURL: fixture.root, database: database, fileStore: store, gate: RootOperationGate())
+
+        await #expect(throws: LocalFileActionError.changed) { try await actions.moveToTrash(path, expectedIdentity: nil) }
+        #expect(try await database.excludedItems(rootID: rootID).isEmpty)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
+        #expect(try fixture.read(moved) == "old")
+    }
+
+    /// #506: a failed recycle after a rename within the same folder. The path is empty, so recovery would
+    /// commit a nil-location exclusion; only the full-path comparison catches it.
+    @Test func failedRecycleThatRenamedTheFileInPlaceCommitsNoExclusion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/old.pdf")
+        let renamed = try RelativePath("Course/renamed.pdf")
+        try fixture.write("old", at: path)
+        let target = fixture.url(renamed)
+        let store = try FileStore(root: fixture.root, trash: { try FileManager.default.moveItem(at: $0, to: target); throw FileStoreError.ioFailure })
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let baseline = Baseline(remoteID: "file", relativePath: path, sha256: digest("old"), remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let actions = LocalFileActions(rootID: rootID, rootURL: fixture.root, database: database, fileStore: store, gate: RootOperationGate())
+
+        await #expect(throws: LocalFileActionError.changed) { try await actions.moveToTrash(path, expectedIdentity: nil) }
+        #expect(try await database.excludedItems(rootID: rootID).isEmpty)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
+        #expect(try fixture.read(renamed) == "old")
+    }
+
+    /// #506: a failed recycle that left the file in place still surfaces as `ioFailure`; recovery finds the
+    /// file and drops the pending exclusion.
+    @Test func failedRecycleThatLeftTheFileRollsBack() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/old.pdf")
+        try fixture.write("old", at: path)
+        let store = try FileStore(root: fixture.root, trash: { _ in throw FileStoreError.ioFailure })
+        let rootID = Foundation.UUID()
+        let database = try SyncDatabase(url: fixture.database)
+        try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
+        let baseline = Baseline(remoteID: "file", relativePath: path, sha256: digest("old"), remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline)
+        let actions = LocalFileActions(rootID: rootID, rootURL: fixture.root, database: database, fileStore: store, gate: RootOperationGate())
+
+        await #expect(throws: FileStoreError.ioFailure) { try await actions.moveToTrash(path, expectedIdentity: nil) }
+        #expect(try fixture.read(path) == "old")
+        #expect(try await database.excludedItems(rootID: rootID).isEmpty)
+        #expect(try await database.baseline(rootID: rootID, remoteID: "file") == baseline)
     }
 
     /// The engine discards the stage when `install` throws; the user's copy still goes back.
@@ -656,19 +823,31 @@ private struct Fixture {
         try #require(process.terminationStatus == 0)
     }
 
-    /// `$R` files in the Recycle Bin of the fixture's drive whose contents are `marker`.
+    /// `$R` files in the current user's Recycle Bin on the fixture's drive whose contents are `marker`.
+    /// Foundation's URL listing of `$Recycle.Bin` fails for a standard user because SYSTEM's `S-1-5-18`
+    /// folder inside it is unreadable, so list only the user's own SID folder. List by path: the URL
+    /// overload returns `[]` instead of throwing on an access-denied folder, which would read as "not recycled".
     func recycledItems(containing marker: String) throws -> [URL] {
         let native = try #require(root.withUnsafeFileSystemRepresentation { $0.flatMap { String(validatingCString: $0) } })
-        let bin = URL(fileURLWithPath: String(native.prefix(3)) + "$Recycle.Bin", isDirectory: true)
-        let fm = FileManager.default
-        var found: [URL] = []
-        for user in (try? fm.contentsOfDirectory(at: bin, includingPropertiesForKeys: nil)) ?? [] {
-            for item in (try? fm.contentsOfDirectory(at: user, includingPropertiesForKeys: nil)) ?? []
-            where item.lastPathComponent.hasPrefix("$R") {
-                if (try? String(contentsOf: item, encoding: .utf8)) == marker { found.append(item) }
-            }
-        }
-        return found
+        let bin = String(native.prefix(3)) + "$Recycle.Bin\\" + (try currentUserSID())
+        return try FileManager.default.contentsOfDirectory(atPath: bin).map { URL(fileURLWithPath: bin + "\\" + $0) }
+            .filter { $0.lastPathComponent.hasPrefix("$R") && (try? String(contentsOf: $0, encoding: .utf8)) == marker }
+    }
+
+    /// The SID string of this process's token, the name of the user's folder in the Recycle Bin.
+    private func currentUserSID() throws -> String {
+        var token: HANDLE?
+        try #require(OpenProcessToken(GetCurrentProcess(), DWORD(TOKEN_QUERY), &token))
+        defer { CloseHandle(token) }
+        var size: DWORD = 0
+        _ = GetTokenInformation(token, TokenUser, nil, 0, &size)
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<TOKEN_USER>.alignment)
+        defer { buffer.deallocate() }
+        try #require(GetTokenInformation(token, TokenUser, buffer, size, &size))
+        var string: LPWSTR?
+        try #require(ConvertSidToStringSidW(buffer.assumingMemoryBound(to: TOKEN_USER.self).pointee.User.Sid, &string))
+        defer { LocalFree(string) }
+        return String(decodingCString: string!, as: UTF16.self)
     }
 }
 #endif

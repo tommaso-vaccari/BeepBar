@@ -30,6 +30,8 @@ struct CourseLessonRowModel: Identifiable, Equatable {
     /// The lecture is being opened: a spinner stands before the length.
     var isOpening = false
 
+    var watchlistSymbol: String { isInWatchlist ? "bookmark.fill" : "bookmark" }
+
     /// What VoiceOver reads after the title: the status as a word (the dot and the bold title carry
     /// it visually only), then the date line and the length. Parts that are empty are dropped.
     var accessibilityValue: String {
@@ -132,9 +134,9 @@ struct CourseLessonRow: View {
                     .disabled(!model.playEnabled)
                     .opacity(showsActions ? 1 : 0)
                     .allowsHitTesting(showsActions)
-                IconButton(systemImage: model.isInWatchlist ? "bookmark.fill" : "bookmark",
+                IconButton(systemImage: model.watchlistSymbol,
                            label: LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist),
-                           isOn: model.isInWatchlist, glyphSize: 14, action: toggleWatchlist)
+                           isOn: model.isInWatchlist, glyphSize: 16, action: toggleWatchlist)
                     .focused($focused, equals: .watchlist)
                     .opacity(bookmarkShown ? 1 : 0)
                     .allowsHitTesting(bookmarkShown)

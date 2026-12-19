@@ -165,6 +165,11 @@ struct FFmpegRunner: LiveAudioProcessRunning {
     /// Launch has its own deadline: `Process.run()` can block before returning a pid.
     var startupLimit: TimeInterval = 5
     var launch: @Sendable (Process) throws -> Void = { try $0.run() }
+    /// Runs `work` after `delay` seconds: the runner's only clock, so tests release the deadlines
+    /// themselves instead of racing a loaded machine's spawn latency against real time.
+    var schedule: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = { delay, work in
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
+    }
 
     func run(_ executable: URL, _ arguments: [String]) async throws {
         let process = Process()
@@ -175,6 +180,7 @@ struct FFmpegRunner: LiveAudioProcessRunning {
         process.standardError = FileHandle.nullDevice
         let control = ProcessControl()
         let launch = launch
+        let schedule = schedule
         let startupLimit = startupLimit
         let timeLimit = timeLimit
         let status: Int32 = try await withTaskCancellationHandler {
@@ -183,12 +189,12 @@ struct FFmpegRunner: LiveAudioProcessRunning {
                 process.terminationHandler = { finished in
                     control.finished(finished.processIdentifier, status: finished.terminationReason == .exit ? finished.terminationStatus : -1)
                 }
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + startupLimit) { control.timeout(startupOnly: true) }
+                schedule(startupLimit) { control.timeout(startupOnly: true) }
                 DispatchQueue.global(qos: .utility).async {
                     do {
                         try launch(process)
                         if control.launched(process.processIdentifier) {
-                            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeLimit) { control.timeout(startupOnly: false) }
+                            schedule(timeLimit) { control.timeout(startupOnly: false) }
                         }
                     } catch {
                         control.launchFailed(error)
@@ -1106,12 +1112,47 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "io.github.tvaccari.beepbar.live-audio", attributes: .concurrent)
     private let handler: Handler
     private struct State {
-        var connections: Set<Int32> = []
+        var connections: [Int32: Connection] = [:]
         var stopped = false
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
+    private let closeDescriptor: @Sendable (Int32) -> Void
 
-    init(handler: @escaping Handler) throws {
+    /// One accepted socket. OWNERSHIP RULE: the connection owns its descriptor and closes it
+    /// exactly once, whoever gets there first: the serving path, the server's `stop`, or this
+    /// object's `deinit` when every holder let go (for example a response block that never ran
+    /// because the server was released first). Nothing else calls `close` on an accepted
+    /// descriptor, so it cannot leak with the server and cannot be closed twice, which could
+    /// close an unrelated socket that reused the number. `shutdown` and `close` share one lock,
+    /// so a shutdown never reaches a descriptor that has been closed and reused.
+    /// (Issue #414; the Windows port, #491, must keep the same rule for its sockets.)
+    private final class Connection: @unchecked Sendable {
+        let fd: Int32
+        private let release: @Sendable (Int32) -> Void
+        private let lock = OSAllocatedUnfairLock(initialState: true)  // true while open
+        init(fd: Int32, release: @escaping @Sendable (Int32) -> Void) {
+            self.fd = fd
+            self.release = release
+        }
+        /// Unblocks pending reads and writes without giving up the descriptor.
+        func shutdown() {
+            lock.withLock { isOpen in
+                if isOpen { Darwin.shutdown(fd, SHUT_RDWR) }
+            }
+        }
+        func close() {
+            lock.withLock { isOpen in
+                guard isOpen else { return }
+                isOpen = false
+                release(fd)
+            }
+        }
+        deinit { close() }
+    }
+
+    /// `closeDescriptor` is the seam tests use to observe the release of accepted sockets.
+    init(closeDescriptor: @escaping @Sendable (Int32) -> Void = { _ = Darwin.close($0) }, handler: @escaping Handler) throws {
+        self.closeDescriptor = closeDescriptor
         self.handler = handler
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { throw POSIXError(.EMFILE) }
@@ -1145,10 +1186,9 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         let stopping = state.withLock { state -> Bool in
             guard !state.stopped else { return false }
             state.stopped = true
-            // Unblocks their reads and writes; each connection closes its own descriptor. Under
-            // the lock `finish` closes them under: a descriptor read here and shut down after
-            // releasing it could by then be closed and reused by another socket of the app.
-            for fd in state.connections { shutdown(fd, SHUT_RDWR) }
+            // Unblocks their reads and writes; each connection closes its own descriptor (see
+            // `Connection`), which stays safe even if this server is gone by then.
+            for connection in state.connections.values { connection.shutdown() }
             return true
         }
         guard stopping else { return }
@@ -1170,31 +1210,37 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receive, socklen_t(MemoryLayout<timeval>.size))
             var send = timeval(tv_sec: 30, tv_usec: 0)
             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send, socklen_t(MemoryLayout<timeval>.size))
+            let connection = Connection(fd: fd, release: closeDescriptor)
             let admitted = state.withLock { state -> Bool in
                 guard !state.stopped, state.connections.count < Self.maximumConnections else { return false }
-                state.connections.insert(fd)
+                state.connections[fd] = connection
                 return true
             }
             guard admitted else {
-                close(fd)
+                connection.close()
                 continue
             }
-            queue.async { [weak self] in self?.serve(fd) }
+            queue.async { [weak self] in
+                guard let self else { return connection.close() }
+                self.serve(connection)
+            }
         }
     }
 
-    private func serve(_ fd: Int32) {
-        guard let request = readRequest(fd) else { return finish(fd) }
+    private func serve(_ connection: Connection) {
+        let fd = connection.fd
+        guard let request = readRequest(fd) else { return finish(connection) }
         let handler = handler
+        let queue = queue
         Task.detached { [weak self] in
             let response: Response = request.method == "GET" || request.method == "HEAD" ? await handler(request.path) : Response(status: 405, contentType: "text/plain", body: Data())
-            self?.queue.async { [weak self] in
-                guard let self else {
-                    close(fd)
-                    return
-                }
-                self.write(response, for: request, to: fd)
-                self.finish(fd)
+            // `queue` and `connection` are held strongly here, not through `self`: the block must
+            // run, and close the descriptor, even when the server was released while rendering.
+            let server = self
+            queue.async {
+                guard let server else { return connection.close() }
+                server.write(response, for: request, to: fd)
+                server.finish(connection)
             }
         }
     }
@@ -1268,10 +1314,8 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         }
     }
 
-    private func finish(_ fd: Int32) {
-        state.withLock { state in
-            state.connections.remove(fd)
-            close(fd)
-        }
+    private func finish(_ connection: Connection) {
+        _ = state.withLock { $0.connections.removeValue(forKey: connection.fd) }
+        connection.close()
     }
 }

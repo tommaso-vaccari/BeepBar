@@ -131,6 +131,9 @@ struct CourseMaterialsScreen: View {
 /// Ephemeral page state dispatches through the identity-scoped controller source. Fixtures
 /// omit the mutation closure so board previews never touch a real account or local files.
 struct CourseMaterialsContent: View {
+    #if DEBUG
+    @Environment(\.quickLookProbe) private var quickLookProbe
+    #endif
     @State private var toastID = UUID()
     @State private var toastSuppressed = true
     let source: CourseMaterialsSource
@@ -392,7 +395,9 @@ struct CourseMaterialsContent: View {
                     next: next.map { target in { showSamplePreview(target) } },
                     reveal: { perform(.reveal, file) }, mutationHelp: CourseMaterialsAction.wave5Help, maximumSize: available) {
                         ComponentMaterialsDocument()
-                    }.accessibilityIdentifier("materials-quicklook"))
+                    }.accessibilityIdentifier("materials-quicklook")
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { quickLookProbe?.frame = $0 }
+                    .onDisappear { quickLookProbe?.frame = nil })
             }))
         }
         return overlays

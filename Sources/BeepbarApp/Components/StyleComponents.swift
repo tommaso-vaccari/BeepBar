@@ -483,7 +483,8 @@ nonisolated enum ProtoGlyph {
         case "chevron.left": return stroke("m14.5 6-6 6 6 6", width: 2.2)
         case "chevron.right": return stroke("m9.5 6 6 6-6 6", width: 2.2)
         case "play.fill": return [.init(d: "M8 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z", filled: true)]
-        case "bookmark", "bookmark.fill": return stroke("M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1z")
+        case "bookmark", "bookmark.fill":
+            return [.init(d: "M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1z", filled: systemName == "bookmark.fill")]
         case "plus": return stroke("M12 5v14M5 12h14", width: 2)
         case "xmark": return stroke("m6.5 6.5 11 11M17.5 6.5l-11 11", width: 2)
         case "eye": return stroke("M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z", "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z")
@@ -564,6 +565,7 @@ struct IconButton: View {
                 .frame(width: ComponentMetrics.icon.width, height: ComponentMetrics.icon.height)
                 .foregroundStyle(foreground)
                 .background(background, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(IconPressStyle(scale: ComponentInteraction.iconScale, rotation: pressRotation))
         .componentFocus(ComponentMetrics.icon.radius)
@@ -777,6 +779,7 @@ struct LessonRow: View {
     var completionOrder = 0
     var playInRow = false
     var playEnabled = true
+    var playLabel: String = LessonRow.playActionLabel
     var play: () -> Void = {}
     var toggleDone: () -> Void = {}
     var toggleWatchlist: () -> Void = {}
@@ -866,12 +869,12 @@ struct LessonRow: View {
         // The buttons are hidden with opacity 0, which removes them from the VoiceOver tree, and
         // accessibility focus does not drive `focused`. The same actions are therefore exposed on
         // the row itself, always, so VoiceOver users never depend on hover (review of #336, P1-2).
-        .accessibilityAction(named: Text(Self.playActionLabel)) { if playEnabled { play() } }
+        .accessibilityAction(named: Text(playLabel)) { if playEnabled { play() } }
         .accessibilityAction(named: Text(Self.watchlistActionLabel(isInWatchlist: isInWatchlist))) { toggleWatchlist() }
     }
 
     private var playButton: some View {
-        IconButton(systemImage: "play.fill", label: Self.playActionLabel, action: play)
+        IconButton(systemImage: "play.fill", label: playLabel, action: play)
             .focused($focused, equals: .play)
             .disabled(!playEnabled)
     }

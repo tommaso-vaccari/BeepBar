@@ -8,7 +8,7 @@ import QuickLook
 @MainActor struct HomeSource {
     var courses: () -> [HomeCourseInput]
     var toResolve: () -> Int
-    var setDone: (HomeLesson, Bool) -> Void
+    var setDone: (HomeLesson, Bool, @escaping @MainActor (Bool) -> Void) -> Bool
     /// The lesson's stored entry, read before «In aula» ticks it.
     var entry: (HomeLesson) -> RecordingWatchEntry?
     /// «Annulla»: puts that entry back after any save in flight; true only once it is restored.
@@ -81,7 +81,10 @@ struct HomeScreen: View {
         return HomeSource(
             courses: { courses(authentication) },
             toResolve: { ShellLiveState.pendingChoices(authentication) },
-            setDone: { lesson, done in if let recording = lesson.recording { recordings.setDone(recording, done) } },
+            setDone: { lesson, done, onSave in
+                guard let recording = lesson.recording else { return false }
+                return recordings.setDone(recording, done, onSave: onSave)
+            },
             entry: { lesson in lesson.recording.flatMap { recordings.committedEntry(of: $0) } },
             restore: { lesson, prior in
                 guard let recording = lesson.recording else { return false }
@@ -91,9 +94,10 @@ struct HomeScreen: View {
             canAddLesson: { recordings.canAddManualLesson },
             scope: {
                 guard recordings.isEnabled, recordings.canEditProgress, let owner = recordings.manualLessonOwner else { return nil }
-                return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id)
+                return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id, progressIdentity: recordings.progressIdentity)
             },
             play: { lesson in
+                if case .needsSignIn = recordings.access { recordings.signIn(); return }
                 guard recordings.access == .ready, let recording = lesson.recording else { return }
                 if let openLecture { openLecture(recording, lesson.courseID) }
                 else { recordings.play(recording, courseID: lesson.courseID) }
@@ -179,6 +183,20 @@ struct HomeScreen: View {
             return input
         }
     }
+}
+
+enum HomePlayPolicy: Equatable {
+    case play, signIn, disabled
+
+    static func make(_ access: RecordingsAccess) -> Self {
+        switch access {
+        case .ready: .play
+        case .needsSignIn: .signIn
+        case .off, .signingIn: .disabled
+        }
+    }
+
+    var label: String { self == .signIn ? tr("Accedi con Polimi per riprodurre", "Sign in with Polimi to play") : tr("Riproduci", "Play") }
 }
 
 /// Everything Home reads from the controllers while it draws, as values. `HomeObserver` publishes a
@@ -320,6 +338,10 @@ private struct HomeContent: View {
     let recordings: RecordingsController
     @StateObject private var observer: HomeObserver
     private var observed: HomeObservedState { observer.state }
+    private var playPolicy: HomePlayPolicy {
+        if !usesLiveSource { return layoutContext.recordingsOff ? .disabled : .play }
+        return HomePlayPolicy.make(observed.access)
+    }
     /// Folders a file can move to, kept per (identity, course, listing revision) so opening a menu
     /// does not walk the course's files again (`HomeMoveDestinationCache`).
     @State private var destinations = HomeMoveDestinationCache()
@@ -354,6 +376,8 @@ private struct HomeContent: View {
         let courses: Set<Int64>
     }
     private struct Inputs: Equatable {
+        let materialsIdentity: UUID
+        let scope: HomeMarkCoordinator.Scope?
         let groups: ShellLiveState.GroupInputs
         let revision: Int
         /// Which files wait on a choice: the lists hide them, and a count alone would miss a swap.
@@ -364,11 +388,17 @@ private struct HomeContent: View {
         let pending: Int
         let language: String
         let query: String
-        let layout: HomeLayout
+        // Only Week changes the right-hand lesson list. The other layouts share the same model.
+        let showsWeek: Bool
         /// The saved counts shown while a list is not loaded; a change redraws the cards.
         let summaries: [RecmanCourseKey: CourseWatchSummary]
     }
-    @State private var presentation = DerivedValueCache<Inputs, HomeModel>()
+    private struct Presentation {
+        let model: HomeModel
+        // Keep only the lesson inputs needed by the alternative layouts, not the file listings.
+        let lessonsByCourse: [Int64: [HomeLesson]]
+    }
+    @State private var presentation = DerivedValueCache<Inputs, Presentation>()
     private var layout: HomeLayout {
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--home-layout=") }) { return HomeLayout.current }
@@ -384,30 +414,33 @@ private struct HomeContent: View {
     }
 
     /// The courses as the new layouts read them: the cards of `model` with their lessons.
-    private func layoutCourses(_ model: HomeModel, _ inputs: [HomeCourseInput]) -> [HomeLayoutCourse] {
-        let byID = Dictionary(inputs.map { ($0.link.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return model.cards.map { HomeLayoutCourse(card: $0, lessons: byID[$0.id]?.lessons ?? [], calendar: layoutContext.calendar) }
+    private func layoutCourses(_ model: HomeModel, _ lessonsByCourse: [Int64: [HomeLesson]], calendar: Calendar) -> [HomeLayoutCourse] {
+        model.cards.map { HomeLayoutCourse(card: $0, lessons: lessonsByCourse[$0.id] ?? [], calendar: calendar) }
     }
 
-    private func makeModel() -> HomeModel {
+    private func makeModel() -> Presentation {
         let signpost = PerformanceTrace.shared.begin("home.makeModel", category: .ui)
         defer { PerformanceTrace.shared.end("home.makeModel", category: .ui, state: signpost) }
         let inputs = source.courses()
+        let lessonsByCourse = Dictionary(inputs.map { ($0.link.id, $0.lessons) }, uniquingKeysWith: { first, _ in first })
         let base = HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query)
         // Settimana shows some lessons in its grid: «Da recuperare» leaves them out.
-        guard layout == .settimana else { return base }
-        let featured = HomeWeekPlan.make(courses: layoutCourses(base, inputs), context: layoutContext).featured
-        return featured.isEmpty ? base : HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query, excluding: featured)
+        guard layout == .settimana else { return Presentation(model: base, lessonsByCourse: lessonsByCourse) }
+        let context = layoutContext
+        let featured = HomeWeekPlan.make(courses: layoutCourses(base, lessonsByCourse, calendar: context.calendar), context: context).featured
+        let model = featured.isEmpty ? base : HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query, excluding: featured)
+        return Presentation(model: model, lessonsByCourse: lessonsByCourse)
     }
 
-    private var model: HomeModel {
+    private var pagePresentation: Presentation {
 #if DEBUG
         if HomeSample.active != nil { return makeModel() }
 #endif
         let state = observed
-        return presentation.value(for: .init(groups: state.groups, revision: state.revision, pendingIDs: state.pendingIDs,
+        return presentation.value(for: .init(materialsIdentity: state.materialsIdentity, scope: state.scope,
+            groups: state.groups, revision: state.revision, pendingIDs: state.pendingIDs,
             progress: watchProgress.stateRevision, live: watchProgress.live, canEdit: state.canEditProgress,
-            pending: state.pending, language: BeepbarStyle.locale.identifier, query: query, layout: layout,
+            pending: state.pending, language: BeepbarStyle.locale.identifier, query: query, showsWeek: layout == .settimana,
             summaries: state.summaries)) { _ in makeModel() }
     }
 
@@ -425,13 +458,15 @@ private struct HomeContent: View {
     }
 
     var body: some View {
-        let model = model
+        let presentation = pagePresentation
+        let model = presentation.model
         GeometryReader { proxy in
             let gap = ComponentMetrics.homeGap
             let columns = layout.columns
             let left = (proxy.size.width - gap) * columns.left / (columns.left + columns.right)
             HStack(alignment: .top, spacing: gap) {
-                (layout == .colonna ? AnyView(coursesPane(model)) : AnyView(layoutPane(model))).frame(width: left)
+                coursesPane(presentation).frame(width: left)
+                    .motionAnimation(BeepbarStyle.Motion.ease(0.28), value: layout == .colonna)
                     .modifier(EntranceModifier(delay: 0))
                 // `.hright`: two rows, 1.2fr over 1fr.
                 let rows = ComponentMetrics.homeRows
@@ -483,7 +518,7 @@ private struct HomeContent: View {
         .onChange(of: lessonKeys) { refreshLessons() }
         .onChange(of: observed.recordingsEnabled) { refreshLessons() }
         .onChange(of: observed.access) { refreshLessons() }
-        .onChange(of: observed.scope) { refreshLessons() }
+        .onChange(of: observed.scope) { marks.scopeChanged(); refreshLessons() }
         .padding(.leading, ComponentMetrics.contentPadding.leading).padding(.trailing, ComponentMetrics.contentPadding.trailing).padding(.bottom, ComponentMetrics.contentPadding.bottom)  // `.content { padding: 8px 16px 16px 8px }`
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
@@ -491,7 +526,7 @@ private struct HomeContent: View {
                 UndoBanner(text: record.message, wraps: true) { undoFile(record) }
                     .id(fileUndoID).padding(.bottom, ComponentMetrics.homeGap * 2)
                     .disabled(authentication.courseMaterialsBusy)
-            } else if let mark = marks.last, mark.id != dismissedMarkID {
+            } else if let mark = marks.bannerMark, mark.id != dismissedMarkID {
                 UndoBanner(text: marks.undoFailed ? HomeMarkCoordinator.failureText(mark) : HomeMarkCoordinator.bannerText(mark)) { undo() }
                     .id(mark.id)
                     .padding(.bottom, ComponentMetrics.homeGap * 2)
@@ -536,13 +571,49 @@ private struct HomeContent: View {
 
     // MARK: I tuoi corsi
 
-    private func coursesPane(_ model: HomeModel) -> some View {
-        pane {
-            ComponentPaneHeader(title: tr("I tuoi corsi", "Your courses"), note: model.summary) {
-                IconButton(systemImage: "arrow.clockwise", label: tr("Aggiorna corsi", "Refresh courses")) { authentication.loadCourses() }
-                    .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
+    private func coursesPane(_ presentation: Presentation) -> some View {
+        let model = presentation.model
+        let context = layoutContext
+        let courses = layout == .colonna ? [] : layoutCourses(model, presentation.lessonsByCourse, calendar: context.calendar)
+        let note = layout == .settimana
+            ? HomeLayoutMath.weekRange(monday: HomeLayoutMath.monday(of: context.now, context.calendar), calendar: context.calendar)
+            : layout == .semestre ? HomeSemesterPlan.make(courses: courses, context: context).subtitle : layout.paneNote(model)
+        return pane {
+            ComponentPaneHeader(title: layout.paneTitle, note: note) {
+                HStack(spacing: 0) {
+                    IconButton(systemImage: "arrow.clockwise", label: tr("Aggiorna corsi", "Refresh courses")) { authentication.loadCourses() }
+                        .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
+                    layoutPicker
+                }
             }
-            GeometryReader { proxy in
+            if let failure = marks.saveFailure { RecordingsBanner(text: failure.text) }
+            // Keep the header and pane alive. Only the chosen course content gets a new identity.
+            ZStack(alignment: .top) {
+                Group {
+                    if layout == .colonna {
+                        courseCards(model)
+                    } else {
+                        HomeLayoutBody(layout: layout, courses: courses, context: context,
+                                       actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) }))
+                    }
+                }
+                .id(layout)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .motionAnimation(BeepbarStyle.Motion.ease(0.28), value: layout)
+        }
+    }
+
+    private var layoutPicker: some View {
+        HomeLayoutPicker(selection: Binding(get: { layout }, set: { choice in
+            guard layout != choice else { return }
+            storedLayout = choice.rawValue
+        }))
+    }
+
+    private func courseCards(_ model: HomeModel) -> some View {
+        GeometryReader { proxy in
             let reserved = CGFloat(attention.count) * (ComponentMetrics.calm.height + ComponentMetrics.homeCardGap)
             let cardHeight = HomeCardLayout.height(available: proxy.size.height, reserved: reserved, count: model.cards.count)
             ScrollView {
@@ -561,11 +632,10 @@ private struct HomeContent: View {
                     ForEach(Array(model.cards.enumerated()), id: \.element.id) { index, card in
                         let delay = 0.11 + Double(min(index, 5)) * 0.035
                         HomeCardView(card: card, marks: marks, height: cardHeight, entranceDelay: delay + 0.12,
-                                     play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
+                                     play: source.play, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) })
                             .modifier(EntranceModifier(delay: delay, duration: 0.34))
                     }
                 }.padding(.horizontal, 12).padding(.bottom, 12)  // `.scroll` 8 + `.hcards` 4
-            }
             }
         }
     }
@@ -594,21 +664,6 @@ private struct HomeContent: View {
         return rows
     }
 
-    /// The new dispositions of the course pane: the same header, the layout inside.
-    private func layoutPane(_ model: HomeModel) -> some View {
-        pane {
-            // The mockup titles each disposition itself: «Questa settimana», «Arretrato», «Semestre».
-            // No refresh button: the mockup's `.ph` of these panes holds only the title and note.
-            ComponentPaneHeader(title: layout.paneTitle, note: layout == .settimana
-                                    ? HomeLayoutMath.weekRange(monday: HomeLayoutMath.monday(of: layoutContext.now, layoutContext.calendar), calendar: layoutContext.calendar)
-                                    : layout == .semestre ? HomeSemesterPlan.make(courses: layoutCourses(model, source.courses()), context: layoutContext).subtitle
-                                    : layout.paneNote(model)) { EmptyView() }
-            HomeLayoutBody(layout: layout, courses: layoutCourses(model, source.courses()), context: layoutContext,
-                           actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, open: { open($0.route) }))
-                .id(layout)
-        }
-    }
-
     // MARK: Da guardare
 
     private func lessonsPane(_ model: HomeModel) -> some View {
@@ -619,11 +674,17 @@ private struct HomeContent: View {
                     ComponentButton(title: tr("Da link Webex", "From Webex link"), systemImage: "plus", action: addLesson)
                 }
             }
+            if usesLiveSource && (observed.access == .signingIn || playPolicy == .signIn) {
+                RecordingsBanner(text: tr("Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Sign in with Polimi to play and refresh lessons."),
+                                 systemImage: "person.badge.key", tint: .secondary) {
+                    if observed.access == .signingIn { ComponentSpinner() }
+                    else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { source.signInPolimi() } }
+                }
+            }
             ScrollView {
                 VStack(spacing: 0) {
                     if model.lessonRows.isEmpty {
-                        emptyNote(layout == .settimana && !model.isSearching ? tr("Il resto è già nella settimana a sinistra.", "The rest is already in the week on the left.")
-                                  : model.isSearching ? tr("Nessun risultato.", "No results.") : tr("Nessuna lezione da guardare.", "Nothing left to watch."))
+                        emptyNote(model.lessonsEmptyNote(isWeek: layout == .settimana))
                     }
                     // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
                     ForEach(Array(lessonPresentation.entries.enumerated()), id: \.element.id) { index, entry in
@@ -631,10 +692,11 @@ private struct HomeContent: View {
                         let visual = row.rowModel.completionVisual(entry.completing)
                         LessonRow(model: visual, isInWatchlist: row.lesson.inWatchlist,
                                   isCompleting: entry.completing, completionOrder: entry.order,
+                                  playEnabled: playPolicy != .disabled, playLabel: playPolicy == .signIn ? "\(playPolicy.label) · \(row.lesson.title)" : playPolicy.label,
                                   play: { source.play(row.lesson) },
                                   toggleDone: { showsFileUndo = false; marks.mark(row.lesson) },
                                   toggleWatchlist: { source.toggleWatchlist(row.lesson) })
-                            .onTapGesture(count: 2) { source.play(row.lesson) }
+                            .onTapGesture(count: 2) { if playPolicy != .disabled { source.play(row.lesson) } }
                             .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
                             .pageEntrance(index: index, base: 0.18)
                             .transition(.opacity)
@@ -859,6 +921,7 @@ private struct HomeCardView: View {
     var entranceDelay: Double = 0.15
     let play: (HomeLesson) -> Void
     let signIn: () -> Void
+    let policy: HomePlayPolicy
     let open: (HomeTarget) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -963,7 +1026,8 @@ private struct HomeCardView: View {
                     case nil: break
                     }
                 }
-                    .accessibilityLabel(next.fraction > 0 ? tr("Riprendi \(next.title)", "Resume \(next.title)") : tr("Inizia \(next.title)", "Start \(next.title)"))
+                    .disabled(policy == .disabled)
+                    .accessibilityLabel(policy == .signIn ? "\(policy.label) · \(next.title)" : (next.fraction > 0 ? tr("Riprendi \(next.title)", "Resume \(next.title)") : tr("Inizia \(next.title)", "Start \(next.title)")))
             }
             // The card keeps «In aula» after a mark (the prototype's `showUndo` is true only for a
             // mark made from the course panel): «Annulla» lives in the banner and on ⌘Z.

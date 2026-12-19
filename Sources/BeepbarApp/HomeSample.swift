@@ -39,8 +39,8 @@ import Foundation
         Spec(id: 109, days: [2], count: 11, start: (11, 25), base: 110, done: 9, skipped: [], partial: [:], fresh: [11], titles: []),
     ]
 
-    /// Lessons marked done in this session (the harness's stand-in for the study-state store).
-    private(set) var marked: Set<String> = []
+    /// Progress overrides for marks and un-ticks in this sample session.
+    private var progressOverrides: [String: RecordingWatchEntry] = [:]
     private let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Rome") ?? .current
@@ -72,9 +72,21 @@ import Foundation
         HomeSource(
             courses: { [self] in courses() },
             toResolve: { ShellPreview.pendingChanges.count },
-            setDone: { [self] lesson, done in if done { marked.insert(lesson.id) } else { marked.remove(lesson.id) } },
-            entry: { _ in nil },
-            restore: { [self] lesson, _ in marked.remove(lesson.id); return true },
+            setDone: { [self] lesson, done, onSave in
+                let before = progressEntry(lesson)
+                if let entry = RecordingWatchProgress.setManual(before, done: done) {
+                    progressOverrides[lesson.id] = entry
+                }
+                onSave(true)
+                return true
+            },
+            entry: { [self] lesson in progressEntry(lesson) },
+            restore: { [self] lesson, prior in
+                if let entry = RecordingWatchProgress.restoreManual(progressEntry(lesson), prior: prior) {
+                    progressOverrides[lesson.id] = entry
+                }
+                return true
+            },
             signInPolimi: {},
             // The harness controller has no account, so its real answer would hide «Da link Webex»:
             // the sample states the enabled capability itself instead of reading the live one.
@@ -82,6 +94,12 @@ import Foundation
             scope: { HomeMarkCoordinator.Scope(account: 1, site: "preview") },
             play: { _ in },
             toggleWatchlist: { _ in })
+    }
+
+    private func progressEntry(_ lesson: HomeLesson) -> RecordingWatchEntry? {
+        if let entry = progressOverrides[lesson.id] { return entry }
+        if lesson.isDone { return RecordingWatchEntry(furthest: lesson.fraction, completed: .playback, autoCompletionBlocked: false) }
+        return lesson.fraction > 0 ? RecordingWatchEntry(furthest: lesson.fraction, completed: nil, autoCompletionBlocked: false) : nil
     }
 
     /// The lessons of one course, oldest first, with the prototype's dates, lengths and progress.
@@ -97,7 +115,9 @@ import Foundation
             var fraction = n <= spec.done && !spec.skipped.contains(n) ? 1.0 : 0.0
             if let partial = spec.partial[n] { fraction = partial }
             let id = "\(spec.id):\(n)"
-            let done = fraction >= 1 || marked.contains(id) || allDone
+            let entry = progressOverrides[id]
+            let done = entry?.isCompleted ?? (fraction >= 1 || allDone)
+            if let entry { fraction = entry.furthest }
             return HomeLesson(id: id, courseID: spec.id, number: n, title: index < spec.titles.count ? spec.titles[index] : "", date: date,
                               minutes: spec.base + ((n * 37) % 9) - 4, fraction: done ? 1 : fraction, isDone: done,
                               isNew: spec.fresh.contains(n), canEdit: true, inWatchlist: false, recording: nil)

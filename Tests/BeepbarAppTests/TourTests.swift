@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import Testing
 @testable import BeepbarApp
 
@@ -69,4 +70,69 @@ struct TourTests {
         let grown = TourLayout.rect(CGRect(x: 330, y: 60, width: 1020, height: 320), anchor: .center, stretch: .width, in: wide)
         #expect(grown.minX == 250 && grown.width == 1220)
     }
+
+    @Test(arguments: [CGSize(width: 960, height: 600), CGSize(width: 1280, height: 820)])
+    func finaleAndAppearanceFitMeasuredCallouts(size: CGSize) {
+        let bounds = CGRect(origin: .zero, size: size)
+        let menu = TourLayout.finaleMenu(in: size)
+        let finale = TourLayout.cardFrame(for: TourSteps.step(8), measuredSize: CGSize(width: 440, height: 360), in: size)
+        #expect(bounds.contains(menu))
+        #expect(bounds.contains(finale))
+        #expect(!menu.intersects(finale))
+        let settings = TourLayout.settingsFrame(in: size)
+        let card = TourLayout.cardFrame(for: TourSteps.step(7), measuredSize: CGSize(width: 340, height: 230), in: size)
+        #expect(bounds.contains(settings))
+        #expect(bounds.contains(card))
+        #expect(!settings.intersects(card))
+    }
+
+    @Test(arguments: [CGRect(x: -200, y: 440, width: 380, height: 600), CGRect(x: 648, y: 12, width: 380, height: 500)])
+    func menuGuideFitsBesideExternalPanel(spot: CGRect) {
+        let size = CGSize(width: 960, height: 600)
+        let frame = TourLayout.cardFrame(for: TourSteps.step(1), measuredSize: CGSize(width: 340, height: 190), in: size, externalSpot: spot)
+        #expect(CGRect(origin: .zero, size: size).contains(frame))
+        #expect(!spot.intersects(frame))
+        #expect(frame.minY >= 186)
+        let example = TourLayout.exampleFrame(in: size)
+        let lecture = TourLayout.cardFrame(for: TourSteps.step(5), measuredSize: CGSize(width: 340, height: 220), in: size, example: example)
+        #expect(!example.intersects(lecture))
+        #expect(CGRect(origin: .zero, size: size).contains(lecture))
+    }
+
+    @MainActor private final class Driver: TourSceneDriving {
+        var scenes: [TourScene] = []
+        var finished = false
+        let spot = CGRect(x: 650, y: -8, width: 300, height: 400)
+        func show(_ scene: TourScene) { scenes.append(scene) }
+        func perform(_ action: TourAction) {}
+        func externalSpot(for scene: TourScene) -> CGRect? { scene == .menuPanel ? spot : nil }
+        func finish() { finished = true }
+    }
+
+    @MainActor @Test func menuSceneOpensAfterLateAttachAndDriverSurvivesNavigation() {
+        let suite = "tour-driver-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tour = TourController(defaults: defaults, reduceMotion: { true })
+        tour.showForPreview(step: 1)
+        weak var retained: Driver?
+        do {
+            let driver = Driver()
+            retained = driver
+            tour.attach(driver)
+        }
+        #expect(retained?.scenes == [.menuPanel])
+        #expect(tour.measuredSpot == retained?.spot)
+        tour.next()
+        #expect(retained?.scenes == [.menuPanel, .home])
+        tour.go(8)
+        #expect(retained?.scenes.last == .helpMenu)
+        #expect(tour.state?.step == 8)
+        tour.next()
+        #expect(retained?.finished == true)
+        #expect(tour.state == nil)
+        tour.detach()
+        #expect(retained == nil)
+    }
+
 }

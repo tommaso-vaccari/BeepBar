@@ -8,6 +8,14 @@ struct HarnessError: Error, CustomStringConvertible {
 func json(_ value: Any) throws -> String {
     String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed]), as: UTF8.self)
 }
+func boardDefaults(_ file: URL) throws -> [String: Any]? {
+    let html = try String(contentsOf: file, encoding: .utf8)
+    guard let start = html.range(of: "data-props='"), let end = html[start.upperBound...].range(of: "'") else { return nil }
+    let raw = String(html[start.upperBound..<end.lowerBound]).replacingOccurrences(of: "&#39;", with: "'").replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&amp;", with: "&")
+    guard let spec = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: [String: Any]] else { return nil }
+    return spec.compactMapValues { $0["default"] }
+}
+
 func readJSON(_ url: URL) throws -> Any { try JSONSerialization.jsonObject(with: Data(contentsOf: url)) }
 func writeJSON(_ value: Any, _ url: URL) throws {
     try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed]).write(to: url, options: .atomic)
@@ -124,9 +132,13 @@ func writeJSON(_ value: Any, _ url: URL) throws {
     let formatter = ISO8601DateFormatter()
     let output = out ?? root.appendingPathComponent("FidelityReports/" + formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-"))
     let fm = FileManager.default, design = root.appendingPathComponent("docs/new-ui/design")
+    let designReferences = ProcessInfo.processInfo.environment["BEEPBAR_DESIGN_DIR"].map { URL(fileURLWithPath: $0) }
+        ?? root.appendingPathComponent(".design/docs/new-ui/design")
     let harness = root.appendingPathComponent("scripts/fidelity")
     let canvas = try readJSON(design.appendingPathComponent("canvas.json")) as! [String: Any]
-    let boards = canvas["boards"] as! [String: [String: Any]]
+    // Exports up to 15 Dec keyed boards by file under "boards"; the 18 Dec export lists them under "artboards".
+    let boards = canvas["boards"] as? [String: [String: Any]]
+        ?? Dictionary((canvas["artboards"] as? [[String: Any]] ?? []).compactMap { a in (a["file"] as? String).map { ($0, a) } }) { first, _ in first }
     let catalog = try readJSON(design.appendingPathComponent("boards.json")) as! [String: Any]
     let defaults = catalog["prototypeDefaults"] as! [String: Any]
     let catalogBoards = catalog["boards"] as! [[String: Any]]
@@ -157,10 +169,16 @@ func writeJSON(_ value: Any, _ url: URL) throws {
             let motion = motionMode ? motions[name]! : [:]
             let boardName = motionMode ? motion["board"] as! String : name
             guard let board = boards[boardName + ".dc.html"] else { throw HarnessError("Unknown board \(boardName)") }
-            let standalone = design.appendingPathComponent(boardName + ".dc.html")
+            // Standalone boards live on the `design` branch (too large for the code history); check it out
+            // at `.design` (or point BEEPBAR_DESIGN_DIR at its docs/new-ui/design). Files on dev win.
+            let standalone = [design, designReferences].map { $0.appendingPathComponent(boardName + ".dc.html") }
+                .first { fm.fileExists(atPath: $0.path) } ?? design.appendingPathComponent(boardName + ".dc.html")
             let isStandalone = boardName != "Prototipo" && fm.fileExists(atPath: standalone.path)
-            guard isStandalone || mappings[boardName] != nil else { throw HarnessError("Source/state absent from export (no substitute rendered)") }
+            guard isStandalone || mappings[boardName] != nil else { throw HarnessError("Source/state absent from export (no substitute rendered; is origin/design checked out at .design?)") }
             var props = defaults
+            // A standalone board of a newer export carries its own state as the defaults of its data-props;
+            // the Mac prototype's defaults from boards.json must not leak into it (Windows boards).
+            if isStandalone, let own = try boardDefaults(standalone) { props = own }
             props.merge(mappings[boardName] ?? [:]) { _, new in new }
             if let overrides = motion["props"] as? [String: Any] { props.merge(overrides) { _, new in new } }
             let width = board["w"] as! Int, height = board["h"] as! Int
@@ -175,6 +193,13 @@ func writeJSON(_ value: Any, _ url: URL) throws {
             captureCSS = captureCSS.replacingOccurrences(of: #"@media\s*\(prefers-reduced-motion:\s*no-preference\)"#, with: "@media all", options: .regularExpression)
             captureCSS = captureCSS.replacingOccurrences(of: #"@media\s*\(prefers-reduced-motion:\s*reduce\)"#, with: "@media not all", options: .regularExpression)
             html = html.replacingOccurrences(of: "<link rel=\"stylesheet\" href=\"./app.css\">", with: "<style>\(captureCSS)</style>")
+            // Newer exports: Windows boards link win.css and load the editor runtime from _runtime/; runtime.js replaces it.
+            for script in ["react.js", "react-dom.js", "support.js"] { html = html.replacingOccurrences(of: "<script src=\"./_runtime/\(script)\"></script>", with: "") }
+            if html.contains("href=\"./win.css\"") {
+                var winCSS = try String(contentsOf: design.appendingPathComponent("win.css"), encoding: .utf8)
+                winCSS = winCSS.replacingOccurrences(of: ":hover", with: ":is(:hover,.fid-hover)").replacingOccurrences(of: ":active", with: ":is(:active,.fid-active)")
+                html = html.replacingOccurrences(of: "<link rel=\"stylesheet\" href=\"./win.css\">", with: "<style>\(winCSS)</style>")
+            }
             html = html.replacingOccurrences(of: "<head>", with: "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src file: data:; font-src file: data:;\">")
             html = html.replacingOccurrences(of: "</body>", with: "<script>window.fidelitySize = {width:\(width),height:\(height)};\n\(runtime)\nfidelity.mount(\(try json(props)));</script></body>")
             try await renderer.load(html, base: design)

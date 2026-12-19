@@ -149,7 +149,12 @@ struct ModulePathMigratorTests {
     }
 }
 
-private final class RejectNetworkProtocol: URLProtocol, @unchecked Sendable {
+// swift-corelibs-foundation already marks URLProtocol unavailable for Sendable (a warning there).
+#if canImport(Darwin)
+extension RejectNetworkProtocol: @unchecked Sendable {}
+#endif
+
+private final class RejectNetworkProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }

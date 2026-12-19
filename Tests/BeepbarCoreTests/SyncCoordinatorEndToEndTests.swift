@@ -6,6 +6,7 @@ import FoundationNetworking
 import os
 #endif
 import Testing
+import XCTest
 @testable import BeepbarCore
 
 /// Where the fixtures' temporary folders go. Foundation ignores `TMPDIR` on macOS, so
@@ -59,7 +60,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
     @Test func aRunOfOneCourseLeavesTheOtherCoursesAlone() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
-        let first = fixture.targets[0], second = fixture.targets[1], third = fixture.targets[2]
+        let first = fixture.targets[0], second = fixture.targets[1]
         _ = try await fixture.synchronize(targets: [first, second])
         let secondBefore = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 2, file: 0)))
         fixture.upstream.setFile(course: 1, file: 0, value: "new one", revision: "2")
@@ -790,9 +791,9 @@ private let temporaryVolumeIgnoresCase: Bool = {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         fixture.upstream.setFile(course: 1, file: 0, value: String(repeating: "x", count: 65_536), revision: "2")
-        fixture.upstream.downloadDelay = 1
+        fixture.upstream.holdDownloads = true
         let task = Task { try await fixture.synchronize(targets: [fixture.targets[0]]) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await fixture.upstream.waitForDownloads(1)
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try await fixture.database.baselines(rootID: fixture.rootID).isEmpty)
@@ -802,9 +803,14 @@ private let temporaryVolumeIgnoresCase: Bool = {
     @Test func downloadConcurrencyIsBoundedAndProgressIsMonotonic() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
-        fixture.upstream.downloadDelay = 0.01
+        fixture.upstream.holdDownloads = true
         let recorder = ProgressRecorder()
-        let summary = try await fixture.coordinator.synchronize(targets: [fixture.targets[0]], token: "test-token", mode: .manual, networkAccess: .unrestricted) { update in recorder.append(update) }
+        let task = Task {
+            try await fixture.coordinator.synchronize(targets: [fixture.targets[0]], token: "test-token", mode: .manual, networkAccess: .unrestricted) { update in recorder.append(update) }
+        }
+        try await fixture.upstream.waitForDownloads(3)
+        fixture.upstream.releaseDownloads()
+        let summary = try await task.value
         let progress = recorder.values
         #expect(fixture.upstream.maximumActiveDownloads == 3)
         // Byte samples can repeat the current file count. Every file still advances it in order.
@@ -826,20 +832,13 @@ private let temporaryVolumeIgnoresCase: Bool = {
         let baseline = try #require(await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID))
         let destination = fixture.root.appending(path: baseline.relativePath.value)
         let original = try Data(contentsOf: destination)
-        fixture.upstream.setFile(course: 1, file: 0, value: String(repeating: "x", count: 67_108_864), revision: "2")
-        fixture.upstream.downloadDelay = 0.01
+        fixture.upstream.setFile(course: 1, file: 0, value: String(repeating: "x", count: 65_536), revision: "2")
+        fixture.upstream.holdDownloads = true
 
         let task = Task { try await fixture.synchronize(targets: [fixture.targets[0]]) }
-        var stageCreated = false
-        for _ in 0..<2_000 {
-            if !fixture.stagingFiles().isEmpty {
-                stageCreated = true
-                task.cancel()
-                break
-            }
-            try await Task.sleep(for: .milliseconds(1))
-        }
-        #expect(stageCreated)
+        try await fixture.upstream.waitForDownloads(1)
+        #expect(!fixture.stagingFiles().isEmpty)
+        task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try Data(contentsOf: destination) == original)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID) == baseline)
@@ -849,9 +848,9 @@ private let temporaryVolumeIgnoresCase: Bool = {
     @Test func missingRootAndConcurrentRunsDoNotMutateState() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
-        fixture.upstream.downloadDelay = 1
+        fixture.upstream.holdDownloads = true
         let first = Task { try await fixture.synchronize(targets: [fixture.targets[0]]) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await fixture.upstream.waitForDownloads(1)
         await #expect(throws: RootOperationGateError.self) { try await fixture.synchronize(targets: [fixture.targets[0]], mode: .automatic) }
         first.cancel()
         _ = try? await first.value
@@ -2353,7 +2352,45 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     private var extraModules: [Int64: [Int64: (section: String, name: String, modname: String)]] = [:]
     private var malformedEntries: Set<Int64> = []
     private var omittedListingFields: [Int64: String] = [:]
-    var downloadDelay: TimeInterval = 0
+    var shouldHold: Bool { lock.withLock { holdDownloads } }
+    var holdDownloads = false
+    private var held: [() -> Void] = []
+    private var downloadWaiter: (count: Int, expectation: XCTestExpectation)?
+
+    func hold(_ finish: @escaping () -> Void) {
+        let queued = lock.withLock {
+            guard holdDownloads else { return false }
+            held.append(finish)
+            if let waiter = downloadWaiter, held.count >= waiter.count {
+                downloadWaiter = nil
+                waiter.expectation.fulfill()
+            }
+            return true
+        }
+        if !queued { finish() }
+    }
+
+    func waitForDownloads(_ count: Int) async throws {
+        let expectation = XCTestExpectation(description: "Downloads reached first chunk")
+        lock.withLock {
+            if held.count >= count { expectation.fulfill() }
+            else { downloadWaiter = (count, expectation) }
+        }
+        guard await XCTWaiter.fulfillment(of: [expectation], timeout: 10) == .completed else {
+            lock.withLock { downloadWaiter = nil }
+            releaseDownloads()
+            throw CocoaError(.userCancelled)
+        }
+    }
+
+    func releaseDownloads() {
+        let callbacks = lock.withLock {
+            holdDownloads = false
+            defer { held.removeAll() }
+            return held
+        }
+        callbacks.forEach { $0() }
+    }
     var tokenIsValid = true
 
     var downloadCount: Int { lock.withLock { downloads } }
@@ -2405,7 +2442,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
 
     func omitListingField(course: Int64, field: String?) { lock.withLock { omittedListingFields[course] = field } }
 
-    func response(for request: URLRequest) -> (HTTPURLResponse, Data, TimeInterval, Bool) {
+    func response(for request: URLRequest) -> (HTTPURLResponse, Data, Bool) {
         lock.withLock {
             let url = request.url!
             if request.httpMethod == "POST" {
@@ -2419,7 +2456,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
                     } else {
                         response = Data(#"{"exception":"invalidtoken","errorcode":"invalidtoken"}"#.utf8)
                     }
-                    return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, response, 0, false)
+                    return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, response, false)
                 }
                 let course = Int64(formValue("courseid", body: body) ?? "") ?? 0
                 if formValue("wsfunction", body: body) == "core_course_get_contents" {
@@ -2427,21 +2464,21 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
                     contentsAccess.insert(RecordedNetworkAccess(expensive: request.allowsExpensiveNetworkAccess, constrained: request.allowsConstrainedNetworkAccess))
                 }
                 if let status = failedContents[course] {
-                    return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "text/html"])!, Data(), 0, false)
+                    return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "text/html"])!, Data(), false)
                 }
                 let response = rejectedContents[course].map { Data(#"{"exception":"moodle_exception","errorcode":"\#($0)","message":"Refused."}"#.utf8) }
                     ?? contents(course: course)
-                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, response, 0, false)
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, response, false)
             }
             let parts = url.path.split(separator: "/")
             guard parts.count >= 4, let course = Int64(parts[2]), let index = Int(parts[3].split(separator: ".")[0]), let file = files[course]?[index] else {
-                return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: ["Content-Length": "0"])!, Data(), 0, true)
+                return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: ["Content-Length": "0"])!, Data(), true)
             }
             downloads += 1
             networkAccess.insert(RecordedNetworkAccess(expensive: request.allowsExpensiveNetworkAccess, constrained: request.allowsConstrainedNetworkAccess))
             activeDownloads += 1
             peakDownloads = max(peakDownloads, activeDownloads)
-            return (HTTPURLResponse(url: url, statusCode: file.status, httpVersion: nil, headerFields: ["Content-Length": "\(file.value.count)"])!, file.value, downloadDelay, true)
+            return (HTTPURLResponse(url: url, statusCode: file.status, httpVersion: nil, headerFields: ["Content-Length": "\(file.value.count)"])!, file.value, true)
         }
     }
 
@@ -2517,18 +2554,18 @@ private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendabl
 
 
     override func startLoading() {
-        let (response, data, delay, isDownload) = Self.upstream.response(for: request)
+        let (response, data, isDownload) = Self.upstream.response(for: request)
         self.isDownload = isDownload
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            if delay > 0, !data.isEmpty {
+            if isDownload, Self.upstream.shouldHold, !data.isEmpty {
                 let split = max(1, data.count / 2)
                 self.client?.urlProtocol(self, didLoad: data.prefix(split))
                 // `URLProtocol` is not `Sendable` on Linux's Foundation, so the class's own
                 // `@unchecked Sendable` does not reach this closure there.
-                nonisolated(unsafe) weak var pending = self
-                DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+                nonisolated(unsafe) weak let pending = self
+                Self.upstream.hold {
                     guard let self = pending else { return }
                     guard self.workItem?.isCancelled != true else { self.finishDownloadIfNeeded(); return }
                     self.client?.urlProtocol(self, didLoad: data.dropFirst(split))
@@ -2849,6 +2886,58 @@ extension SyncCoordinatorEndToEndTests {
         let second = try await fixture.synchronize(targets: [target]).excludedUpdates
         #expect(second.count == 1)
         #expect(second.first?.revision != first.excludedUpdates.first?.revision)
+    }
+
+    @Test func undoTrashWaitsForInterruptedCourseRenameRecovery() async throws {
+        let flush = FlushFailures()
+        let fixture = try await Fixture(syncDirectory: { try flush.sync($0) })
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        let renamer = CourseFolderRenamer(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        flush.failNext(1)
+        await #expect(throws: FileStoreError.mutationNotDurable) { try await renamer.rename(rootID: fixture.rootID, courseID: 1, from: "Course 1", to: "Renamed") }
+        await #expect(throws: PendingCourseFolderRenameError()) { try await actions.undo(record) }
+        _ = try await RecoveryCoordinator(rootID: fixture.rootID, database: fixture.database, fileStore: FileStore(root: fixture.root)).recover()
+        let path = try RelativePath("Renamed/" + baseline.relativePath.components.dropFirst().joined(separator: "/"))
+        #expect(try await excluded(fixture).first?.relativePath == path)
+        try await actions.undo(record)
+        #expect(fixture.contents(path.value) == "x")
+    }
+
+    @Test func undoTrashAfterCourseRenameUsesNewFolder() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        let renamer = CourseFolderRenamer(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        try await renamer.rename(rootID: fixture.rootID, courseID: 1, from: "Course 1", to: "Renamed")
+        let path = try RelativePath("Renamed/" + baseline.relativePath.components.dropFirst().joined(separator: "/"))
+        #expect(try await excluded(fixture).first?.relativePath == path)
+        try await actions.undo(record)
+        #expect(fixture.contents(path.value) == "x")
+        #expect(fixture.contents(baseline.relativePath.value) == nil)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID)?.relativePath == path)
+    }
+
+    @Test func undoTrashAfterCourseRenameRefusesOccupiedDestination() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        let renamer = CourseFolderRenamer(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        try await renamer.rename(rootID: fixture.rootID, courseID: 1, from: "Course 1", to: "Renamed")
+        let path = "Renamed/" + baseline.relativePath.components.dropFirst().joined(separator: "/")
+        try fixture.write("occupied", to: path)
+        await #expect(throws: LocalFileActionError.originTaken) { try await actions.undo(record) }
+        #expect(fixture.contents(path) == "occupied")
+        #expect(try await excluded(fixture).count == 1)
     }
 
     /// Undo brings the user's version back and tracks it with the baseline it had (§2.3): an
@@ -3615,6 +3704,21 @@ extension SyncCoordinatorEndToEndTests {
 }
 
 extension SyncCoordinatorEndToEndTests {
+    @Test func trashUndoPreservesAssignedWeek() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        _ = try await organize(fixture, to: .week)
+        let baseline = try await trackedFirst(fixture)
+        let week = try #require(try await fixture.database.weekStarts(rootID: fixture.rootID)[baseline.remoteID])
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        try await actions.undo(record)
+        #expect(try await fixture.database.weekStarts(rootID: fixture.rootID)[baseline.remoteID] == week)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID)?.relativePath == baseline.relativePath)
+    }
+
     /// #364: observe the baseline's INSERT itself, before any post-run recording can hide a
     /// missing week. Covers coordinator → batch → engine → install, and batch → adoption.
     @Test(arguments: [false, true])
@@ -3699,6 +3803,29 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await excluded(fixture).isEmpty)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id) == tracked)
         #expect(fixture.contents(tracked.relativePath.value) == "moodle")
+    }
+
+    @Test func undoTrashAfterReuploadAndCourseRename() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        fixture.upstream.addFile(course: 1, file: 700, filename: "Slides.pdf", value: "slides", revision: "1", contentHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        _ = try await fixture.synchronize(targets: [target])
+        let id = fixture.remoteID(course: 1, file: 700, filename: "Slides.pdf")
+        let baseline = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id))
+        let actions = actions(fixture)
+        let record = try await actions.moveToTrash(baseline.relativePath, expectedIdentity: nil)
+        fixture.upstream.removeFile(course: 1, file: 700)
+        fixture.upstream.addFile(course: 1, file: 701, filename: "Slides v2.pdf", value: "slides", revision: "1", contentHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        _ = try await fixture.synchronize(targets: [target])
+        let newID = fixture.remoteID(course: 1, file: 701, filename: "Slides v2.pdf")
+        let renamer = CourseFolderRenamer(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+        try await renamer.rename(rootID: fixture.rootID, courseID: 1, from: "Course 1", to: "Renamed")
+        let path = try RelativePath("Renamed/" + baseline.relativePath.components.dropFirst().joined(separator: "/"))
+        try await actions.undo(record)
+        #expect(fixture.contents(path.value) == "slides")
+        #expect(try await excluded(fixture).isEmpty)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: newID)?.relativePath == path)
     }
 
     /// P2: Undo of «Sposta nel Cestino» after a sync handed the exclusion to Moodle's re-upload
@@ -3922,6 +4049,7 @@ extension SyncCoordinatorEndToEndTests {
         try fixture.write(contents, to: record.to.value)
         let replacementIdentity = try await fixture.fileStore.regularFileIdentity(record.to)
         #expect(replacementIdentity != record.identity)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
         await #expect(throws: LocalFileActionError.changed) { _ = try await actions.undo(record) }
         #expect(fixture.contents(record.to.value) == contents)
         #expect(fixture.contents(baseline.relativePath.value) == nil)
@@ -3949,6 +4077,38 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.contents(record.to.value) == nil)
         let after = try await trackedFirst(fixture)
         #expect(after.relativePath == baseline.relativePath)
+    }
+
+    @Test func stackedUndoDoesNotAdoptAReplacement() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let first = try await actions.rename(baseline.relativePath, to: "b.txt", expectedIdentity: nil)
+        try finderMove(fixture, first.to, to: "Course 1/Kept/original.txt")
+        try fixture.write("replacement", to: first.to.value)
+        let second = try await actions.rename(first.to, to: "c.txt", expectedIdentity: nil)
+        _ = try await actions.undo(second)
+        await #expect(throws: LocalFileActionError.changed) { _ = try await actions.undo(first) }
+        #expect(fixture.contents(first.to.value) == "replacement")
+    }
+
+    @Test func undoOfARenameAcceptsConflictResolutionInstall() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let baseline = try await trackedFirst(fixture)
+        let actions = actions(fixture)
+        let record = try await actions.rename(baseline.relativePath, to: "b.txt", expectedIdentity: nil)
+        try fixture.write("local edit", to: record.to.value)
+        fixture.upstream.setFile(course: 1, file: 0, value: "remote", revision: "2")
+        #expect(try await fixture.synchronize(targets: [target]).conflicts == 1)
+        let conflict = try #require(await fixture.database.conflicts(rootID: fixture.rootID).first)
+        _ = try await ConflictResolver(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate).useRemote(id: conflict.id)
+        _ = try await actions.undo(record)
+        #expect(fixture.contents(baseline.relativePath.value) == "remote")
     }
 
     /// P2: turning every course off (a change of university, run without the root's lease)

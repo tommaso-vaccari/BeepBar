@@ -4,26 +4,45 @@ on:
   pull_request:
     branches: [main, dev]
   push:
-    # Pushes to main publish releases; pushes to dev and PRs into dev run the macOS tests only
-    # (`test-dev`, a safety net, not a required check); the full gate runs on dev → main PRs.
+    # Pushes to main publish releases. A push to dev only builds (`build`): the PR into dev
+    # already ran the macOS tests (`Test (dev)`) on the same tree. The full gate (`Test`) runs on
+    # dev → main PRs and production pushes to main.
     branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'push-dev' || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' || github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
 
 permissions:
   contents: read
 
 jobs:
+  # Job-level path filter (not `on.paths`): a workflow skipped by `on.paths` never reports its
+  # checks, so a required check would stay pending forever; a job skipped by `if` counts as passed.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     outputs:
+      macos: ${{ steps.filter.outputs.macos }}
       production: ${{ steps.filter.outputs.production }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 2 || 1 }}
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
+            macos:
+              - 'Sources/**'
+              - 'App/**'
+              - 'Tests/**'
+              - 'Beepbar.xcodeproj/**'
+              - 'scripts/**'
+              - 'Package.swift'
+              - 'Package.resolved'
+              - '.github/workflows/ci.yml'
             production:
               - 'Sources/**'
               - 'App/**'
@@ -34,25 +53,37 @@ jobs:
               - 'Package.resolved'
               - 'CHANGELOG.md'
               - '.github/workflows/ci.yml'
+      - name: Check test waits
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev' && steps.filter.outputs.macos == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          bash scripts/test-check-test-waits.sh
+          bash scripts/check-test-waits.sh --base "$BASE_SHA"
 
+  # Always test dev -> main PRs. Verify the pushed commit before publishing.
   test:
     name: Test
     runs-on: xcode-27
     timeout-minutes: 40
-    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
+    needs: [changes]
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.production == 'true')
+      )
     concurrency:
-      group: ${{ github.workflow }}-test-${{ github.ref }}
+      group: ${{ github.workflow }}-test-${{ github.head_ref || github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Verify toolchain
         id: toolchain
         run: |
-          xcodebuild -version
-          test "$(xcrun --sdk macosx --show-sdk-version)" = "27.0"
+          bash scripts/check-toolchain.sh
           echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Cache package dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             .build/artifacts
@@ -61,48 +92,100 @@ jobs:
             build/SourcePackages
           key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Verify tests and Release app
-        run: bash scripts/verify.sh
+        run: bash scripts/ci-local.sh release
 
-  # Safety net for dev: the full `swift test` suite (parallel pass + the serial passes of
-  # scripts/verify.sh, in --development mode: no Release build). Not a required check.
+  # Compiles every target and test target once and saves `.build` in the cache under this commit's
+  # key. On a PR into dev the two test shards below restore exactly that; on the push that merges
+  # into dev it is the whole job (no tests: the PR already ran them on the same tree) and it seeds
+  # the cache the next PR starts from (restore-keys), so a PR's build is incremental.
+  build:
+    name: Build tests
+    runs-on: xcode-27
+    needs: [changes]
+    timeout-minutes: 25
+    if: >-
+      (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
+      || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+      || github.event_name == 'workflow_dispatch'
+    outputs:
+      cache-key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify toolchain
+        id: key
+        run: |
+          bash scripts/check-toolchain.sh
+          fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
+          echo "prefix=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-" >> "$GITHUB_OUTPUT"
+          echo "key=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+      - name: Restore the latest build products
+        uses: actions/cache/restore@v5
+        with:
+          path: .build
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
+      - name: Verify Swift input cache helper
+        run: python3 scripts/test_ci_swift_inputs.py
+      - name: Restore and save Swift input timestamps
+        run: |
+          python3 scripts/ci-swift-inputs.py restore
+          python3 scripts/ci-swift-inputs.py save
+      - name: Build all targets and tests
+        run: bash scripts/ci-local.sh build
+      - name: Save the build products
+        uses: actions/cache/save@v5
+        with:
+          path: .build
+          key: ${{ steps.key.outputs.key }}
+
+  # The two passes of `scripts/verify.sh --development` on separate machines: the AppKit/web-view/
+  # player suites run alone (they starve under load), the Core and other suites in parallel.
+  test-shard:
+    name: Test shard (${{ matrix.pass }})
+    runs-on: xcode-27
+    needs: [build]
+    timeout-minutes: 20
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [parallel, serial]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Restore the build products
+        uses: actions/cache/restore@v5
+        with:
+          path: .build
+          key: ${{ needs.build.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Swift tests
+        run: bash scripts/ci-local.sh test ${{ matrix.pass }} --skip-build
+
+  # Stable single check name for dev: shards and the filter can change, this cannot. A PR that
+  # touches no macOS-relevant path skips everything above and passes here.
   test-dev:
     name: Test (dev)
-    runs-on: xcode-27
-    timeout-minutes: 40
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'pull_request' && github.base_ref == 'dev')
-    concurrency:
-      group: ${{ github.workflow }}-test-dev-${{ github.ref }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify toolchain
-        run: |
-          xcodebuild -version
-          test "$(xcrun --sdk macosx --show-sdk-version)" = "27.0"
-      - name: Swift tests
-        run: bash scripts/verify.sh --development
-
-  linux-core:
-    name: Linux Core
     runs-on: ubuntu-latest
-    container: swift:6.2.1-jammy@sha256:6e33c70a59180c9b518f67728538312975cb3891177d20215cd2e31bdfe70791
-    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
+    needs: [changes, build, test-shard]
+    if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev'
     steps:
-      - uses: actions/checkout@v4
-      - name: Install SQLite headers
-        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev
-      - name: Verify Linux Core
-        run: bash scripts/linux-core-tests.sh
+      - name: Require the shards to have passed or been skipped by the path filter
+        run: |
+          echo "changes=${{ needs.changes.result }} build=${{ needs.build.result }} shards=${{ needs.test-shard.result }}"
+          if [ "${{ needs.changes.result }}" != success ]; then exit 1; fi
+          if [ "${{ needs.changes.outputs.macos }}" = true ]; then
+            [ "${{ needs.build.result }}" = success ] && [ "${{ needs.test-shard.result }}" = success ]
+          fi
 
   release-artifact:
     name: Release DMG
     runs-on: xcode-27
-    needs: [changes]
+    needs: [changes, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.production == 'true'
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       # Changelog release gate (issue #210), first so a bad changelog fails before the build.
@@ -121,9 +204,7 @@ jobs:
           fi
           bash scripts/release-notes.sh CHANGELOG.md previous-changelog.md > release-notes.md
       - name: Verify toolchain
-        run: |
-          xcodebuild -version
-          test "$(xcrun --sdk macosx --show-sdk-version)" = "27.0"
+        run: bash scripts/check-toolchain.sh
       # The version follows the last published release's `v*` tag (the same lookup as the release
       # notes step): a higher MARKETING_VERSION starts at patch 0 (3.0 after v2.2.35 is 3.0.0), the
       # same one moves the patch up by one. It fails closed rather than publish a version twice:
@@ -147,7 +228,7 @@ jobs:
           bash scripts/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
       - name: Create DMG
         run: scripts/create-dmg.sh build/Release/Beepbar.app build/00-Beepbar.dmg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Beepbar-dmg
           path: build/00-Beepbar.dmg
@@ -199,7 +280,7 @@ jobs:
           grep -Fq '[View the changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)' appcast.xml
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.FULL_VERSION }}
           target_commitish: ${{ github.sha }}

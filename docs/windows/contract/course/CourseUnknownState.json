@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "course": {
+    "id": 102,
+    "shortName": "AMSC",
+    "displayName": "Advanced Methods for Scientific Computing",
+    "folder": "AMSC",
+    "isEnabled": true,
+    "isVisible": true,
+    "startDate": "2026-09-21T14:13:20Z",
+    "endDate": null,
+    "imageUrl": null,
+    "hueIndex": 1
+  },
+  "counts": {
+    "total": 2,
+    "countsKnown": false,
+    "done": null,
+    "toWatch": null,
+    "hoursLeft": null,
+    "status": null,
+    "files": 1,
+    "newFiles": 1
+  },
+  "targetLessonId": null,
+  "markTargetLessonId": null,
+  "lessons": [
+    {
+      "id": "l102-1",
+      "courseId": 102,
+      "number": 1,
+      "title": "Finite elements",
+      "kind": "Lezione",
+      "date": "2026-12-10T05:20:00Z",
+      "minutes": 90,
+      "progress": null,
+      "isDone": true,
+      "isNew": false,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": false,
+      "fraction": 0.0
+    },
+    {
+      "id": "l102-2",
+      "courseId": 102,
+      "number": 2,
+      "title": "Mesh generation",
+      "kind": "Lezione",
+      "date": "2026-12-16T11:20:00Z",
+      "minutes": 90,
+      "progress": null,
+      "isDone": false,
+      "isNew": false,
+      "checkboxVisible": false,
+      "checkboxEnabled": false,
+      "inWatchlist": false,
+      "fraction": 0.0
+    }
+  ],
+  "files": [
+    {
+      "id": "f4",
+      "path": "Dispense/notes.pdf",
+      "name": "notes.pdf",
+      "folder": "Dispense",
+      "extension": "pdf",
+      "iconKey": "pdf",
+      "modified": "2026-12-18T10:20:00Z",
+      "bytes": 120000,
+      "state": "new",
+      "updatedOnMoodle": true
+    }
+  ]
+}

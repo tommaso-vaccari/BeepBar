@@ -102,7 +102,7 @@ extension ProbeHostedUI {
         let window = try #require(controller.currentWindowForTesting)
         controller.router.go(.news)
         let page = controller.router.page
-        weak var host = window.contentViewController
+        weak let host = window.contentViewController
         #expect(host != nil)
         window.miniaturize(nil)
         for _ in 0..<750 where window.contentView != nil {
@@ -160,7 +160,7 @@ extension ProbeHostedUI {
         for _ in 0..<750 where host(in: window.contentView) == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
-        weak var video = host(in: window.contentView)
+        weak let video = host(in: window.contentView)
         #expect(video != nil)
         try await Task.sleep(for: .milliseconds(100))
         window.contentViewController = nil

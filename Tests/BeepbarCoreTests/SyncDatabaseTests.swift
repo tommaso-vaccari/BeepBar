@@ -8,6 +8,31 @@ import Testing
 @testable import BeepbarCore
 
 struct SyncDatabaseTests {
+    @Test func excludedWeekSurvivesTransferAndFailedRestore() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        let database = try SyncDatabase(url: url)
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let path = try RelativePath("Course/file.pdf")
+        let identity = DirectoryIdentity(device: 1, inode: 2)
+        let baseline = Baseline(remoteID: "old", relativePath: path, sha256: "hash", remoteRevision: "1")
+        try await database.upsertBaseline(rootID: rootID, baseline: baseline, weekStart: "2025-10-06")
+        let item = ExcludedItem(remoteID: "old", courseID: nil, moduleID: nil, relativePath: path, baseSHA256: "hash", remoteRevision: "1", placement: nil, userPlacement: nil, localSHA256: "hash", isLocallyModified: false, identity: identity, trashLocation: nil, latestRemoteRevision: "1", remoteUpdatedAt: nil, notifiedRevision: nil, excludedAt: Date(), phase: .trashing)
+        try await database.beginExclusion(rootID: rootID, item)
+        try await database.completeExclusion(rootID: rootID, remoteID: "old", at: path, trashLocation: nil)
+        try await database.recordExcludedChanges(rootID: rootID, updated: [:], notified: [:], transferred: ["old": "new"], forgotten: [])
+        let transferred = try #require(await database.excludedItems(rootID: rootID).first)
+        let raw = try RawSQLite(url: url)
+        try raw.execute("CREATE TRIGGER reject_restore BEFORE INSERT ON items BEGIN SELECT RAISE(ABORT, 'injected'); END")
+        await #expect(throws: SyncDatabaseError.execution) { try await database.restoreExcluded(rootID: rootID, transferred, at: path, identity: identity) }
+        #expect(try await database.excludedItems(rootID: rootID).count == 1)
+        try raw.execute("DROP TRIGGER reject_restore")
+        try await database.restoreExcluded(rootID: rootID, transferred, at: path, identity: identity)
+        #expect(try await database.weekStarts(rootID: rootID) == ["new": "2025-10-06"])
+    }
+
     /// Account retirement forgets exclusions for all roots (including a pending Trash), while
     /// retaining registered roots, scopes, unrelated baselines and bytes for later adoption.
     @Test func forgetAllExclusionsRetiresEveryRootOnly() async throws {
@@ -298,7 +323,7 @@ struct SyncDatabaseTests {
         #expect(try await database.durabilitySettings().synchronous == 2)
 
         let older = root.appending(path: "older.sqlite")
-        FileManager.default.createFile(atPath: older.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: older.path, contents: nil)
         do {
             let raw = try RawSQLite(url: older)
             try raw.execute("PRAGMA journal_mode = WAL")
@@ -340,7 +365,7 @@ struct SyncDatabaseTests {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(path: "state.sqlite")
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: url.path, contents: nil)
         let raw = try RawSQLite(url: url)
         try raw.execute("CREATE TABLE pending_operations (id TEXT PRIMARY KEY, root_id TEXT NOT NULL, remote_id TEXT NOT NULL, destination_path TEXT NOT NULL, stage_path TEXT NOT NULL, expected_local_kind TEXT NOT NULL DEFAULT 'unknown')")
         try raw.execute("CREATE TABLE sync_scopes (root_id TEXT NOT NULL, course_id INTEGER NOT NULL, display_name TEXT NOT NULL, local_folder TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL, auto_sync INTEGER NOT NULL DEFAULT 0, managed_directory INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(root_id, course_id))")
@@ -435,6 +460,56 @@ struct SyncDatabaseTests {
         await #expect(throws: SyncDatabaseError.self) {
             try await database.backfillModuleOwnership(rootID: UUID(), files: [ownershipFile("missing")])
         }
+    }
+
+    @Test func firstObservationLookupScalesWithListing() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let files = (0..<2000).map { ownershipFile("file-\($0)") }
+        let first = Date(timeIntervalSince1970: 100)
+        try await database.recordFirstObservations(rootID: rootID, files: files, at: first)
+        let listing = Array(files.prefix(10))
+        try await database.recordFirstObservations(rootID: rootID, files: listing, at: first)
+        _ = await database.statementVMSteps(reset: true)
+        let before = await database.writeCounters()
+        try await database.recordFirstObservations(rootID: rootID, files: listing, at: Date(timeIntervalSince1970: 200))
+        let steps = await database.statementVMSteps(reset: true)
+        #expect(steps < 500)
+        #expect(await database.writeCounters().since(before) == SyncDatabaseWriteCounters())
+        let other = UUID()
+        try await database.registerRoot(id: other, canonicalPath: root.path + "/other")
+        let later = Date(timeIntervalSince1970: 200)
+        let newFile = ownershipFile("new")
+        try await database.recordFirstObservations(rootID: rootID, files: [listing[0], newFile], at: later)
+        try await database.recordFirstObservations(rootID: other, files: [listing[0]], at: later)
+        let dates = try await database.firstSeenDates(rootID: rootID)
+        #expect(dates[listing[0].id] == first)
+        #expect(dates[newFile.id] == later)
+        #expect(try await database.firstSeenDates(rootID: other)[listing[0].id] == later)
+    }
+
+    @Test func firstObservationMatchesCanonicallyEquivalentRemoteIDs() async throws {
+        // Remote IDs embed the filename. Swift compares strings by canonical equivalence, SQLite by
+        // bytes: the NFC spelling of a name first seen in NFD is the same file, not a new sighting.
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let decomposed = ownershipFile("1:10:/:Lezione e\u{301}.pdf")
+        let composed = ownershipFile("1:10:/:Lezione \u{e9}.pdf")
+        #expect(Array(decomposed.id.utf8) != Array(composed.id.utf8))
+        let first = Date(timeIntervalSince1970: 100)
+        try await database.recordFirstObservations(rootID: rootID, files: [decomposed], at: first)
+        let before = await database.writeCounters()
+        try await database.recordFirstObservations(rootID: rootID, files: [composed], at: Date(timeIntervalSince1970: 200))
+        #expect(await database.writeCounters().since(before) == SyncDatabaseWriteCounters())
+        let dates = try await database.firstSeenDates(rootID: rootID)
+        #expect(dates.count == 1)
+        #expect(dates[composed.id] == first)
     }
 
     private func ownershipFile(_ id: String, module: Int64 = 10) -> RemoteFileCandidate {

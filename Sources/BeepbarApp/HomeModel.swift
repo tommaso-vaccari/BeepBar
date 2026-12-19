@@ -280,6 +280,18 @@ nonisolated struct HomeModel: Equatable {
             fileRows: shownFiles, newFilesTotal: newFilesTotal, toResolve: toResolve, completedLessonIDs: completed, otherFileRows: otherFiles, isSearching: !needle.isEmpty, matchingNewFilesTotal: newFiles.count)
     }
 
+    func lessonsEmptyNote(isWeek: Bool) -> String {
+        if cards.contains(where: { $0.lessonsState == .failed }) {
+            return tr("Le lezioni non sono aggiornate.", "Lessons are not up to date.")
+        }
+        if cards.contains(where: { $0.lessonsState == .loading }) {
+            return tr("Caricamento lezioni…", "Loading lessons…")
+        }
+        if isSearching { return tr("Nessun risultato.", "No results.") }
+        if isWeek { return tr("Il resto è già nella settimana a sinistra.", "The rest is already in the week on the left.") }
+        return tr("Nessuna lezione da guardare.", "Nothing left to watch.")
+    }
+
     var summary: String { tr("\(toWatchTotal) da guardare · ~\(hoursTotal) h", "\(toWatchTotal) to watch · ~\(hoursTotal) h") }
     var moreLessonsNote: String { moreLessons > 0 ? tr("Altre \(moreLessons) nei corsi", "\(moreLessons) more in your courses") : "" }
     var filesNote: String { matchingNewFilesTotal > 0 ? tr("\(matchingNewFilesTotal) da ieri", "\(matchingNewFilesTotal) since yesterday") : tr("nessun file nuovo", "no new files") }
@@ -303,10 +315,11 @@ nonisolated struct HomeModel: Equatable {
 ///   under and refuses to restore under another, so after a sign-out and a sign-in as someone else
 ///   a stale banner can never change that account's progress (principle 8).
 @MainActor final class HomeMarkCoordinator: ObservableObject {
-    /// Who a mark belongs to: the account and the site, as the study-state store scopes them.
+    /// Who a mark belongs to, including a history reset within the same account.
     struct Scope: Equatable {
         let account: Int?
         let site: String
+        var progressIdentity: UUID? = nil
     }
 
     struct Mark: Equatable {
@@ -317,56 +330,125 @@ nonisolated struct HomeModel: Equatable {
         let prior: RecordingWatchEntry?
     }
 
+    private struct Pending {
+        let id = UUID()
+        let done: Bool
+    }
+
     @Published private(set) var last: Mark?
     /// The last «Annulla» could not be saved: the banner stays and says so.
     @Published private(set) var undoFailed = false
-    private var restoring = false
-    private let setDone: (HomeLesson, Bool) -> Void
+    @Published private(set) var saveFailure: BilingualText?
+    @Published private var pending: [String: Pending] = [:]
+    private var restoring: Mark?
+    private var activeScope: Scope?
+    private let setDone: (HomeLesson, Bool, @escaping @MainActor (Bool) -> Void) -> Bool
     private let entry: (HomeLesson) -> RecordingWatchEntry?
     private let restore: (HomeLesson, RecordingWatchEntry?) async -> Bool
     private let scope: () -> Scope?
 
-    /// `setDone` performs the tick, `entry` reads the lesson's stored entry (captured before the
-    /// tick), `restore` puts an entry back after any save in flight and says whether it did;
-    /// `scope` is the current account and site, `nil` when nothing can be written (signed out,
-    /// Recordings off).
-    init(setDone: @escaping (HomeLesson, Bool) -> Void, entry: @escaping (HomeLesson) -> RecordingWatchEntry?,
-         restore: @escaping (HomeLesson, RecordingWatchEntry?) async -> Bool, scope: @escaping () -> Scope?) {
+    /// `setDone` accepts the click and reports its durable result separately; `restore` puts
+    /// the captured entry back after any save in flight.
+    init(setDone: @escaping (HomeLesson, Bool, @escaping @MainActor (Bool) -> Void) -> Bool,
+         entry: @escaping (HomeLesson) -> RecordingWatchEntry?, restore: @escaping (HomeLesson, RecordingWatchEntry?) async -> Bool,
+         scope: @escaping () -> Scope?) {
         self.setDone = setDone
         self.entry = entry
         self.restore = restore
         self.scope = scope
+        self.activeScope = scope()
     }
 
-    var canUndo: Bool { last.map { $0.scope == scope() } ?? false }
-
-    /// Marks `lesson` as done. A lesson already done, one whose state is unknown, or a moment with
-    /// no writable scope marks nothing.
-    @discardableResult func mark(_ lesson: HomeLesson) -> Bool {
-        guard !lesson.isDone, lesson.canEdit, let current = scope() else { return false }
-        let prior = entry(lesson)
-        setDone(lesson, true)
+    /// Invalidate old UI state immediately when the account, site or history changes. A delayed
+    /// callback must never invalidate a newer operation or display its error in a new account.
+    func scopeChanged() {
+        let current = scope()
+        guard current != activeScope else { return }
+        activeScope = current
+        last = nil
+        pending.removeAll()
         undoFailed = false
-        last = Mark(lesson: lesson, scope: current, prior: prior)
-        return true
+        saveFailure = nil
+        restoring = nil
     }
 
-    /// Takes back the last mark, only under the scope it was made in. True once the store has
-    /// restored the lesson; false (banner kept, `undoFailed` set) when it could not, so the page
-    /// never claims a success that did not happen. Under another scope the banner is dropped: it
-    /// names a lesson of an account that is not here.
-    @discardableResult func undo() async -> Bool {
-        guard let mark = last, !restoring else { return false }
-        guard mark.scope == scope() else {
-            last = nil
+    var canUndo: Bool {
+        guard let last, last.scope == scope(), restoring == nil else { return false }
+        return pending[last.lesson.id]?.done != false
+    }
+
+    /// A mark is never presented as successful before the progress store confirms it.
+    var bannerMark: Mark? {
+        guard let last, last.scope == scope(), pending[last.lesson.id] == nil else { return nil }
+        return last
+    }
+
+    /// «In aula» remains a one-way mark, unlike the week grid's checkbox.
+    @discardableResult func mark(_ lesson: HomeLesson) -> Bool {
+        guard !lesson.isDone else { return false }
+        return change(lesson, done: true)
+    }
+
+    /// An ordinary checkbox uses the same explicit tick/un-tick as Course and Lecture. Unlike
+    /// Undo, an un-tick blocks automatic completion until playback crosses its threshold again.
+    @discardableResult func toggle(_ lesson: HomeLesson) -> Bool {
+        change(lesson, done: !lesson.isDone)
+    }
+
+    private func change(_ lesson: HomeLesson, done: Bool) -> Bool {
+        scopeChanged()
+        guard lesson.canEdit, lesson.known, let current = activeScope, pending[lesson.id] == nil,
+              restoring?.lesson.id != lesson.id else { return false }
+        let prior = entry(lesson)
+        // A callback may have just finished before SwiftUI replaced the old row. Refuse that
+        // stale checkbox value rather than treating a repeat click as a new accepted mark.
+        guard (prior?.isCompleted == true) == lesson.isDone else { return false }
+        let operation = Pending(done: done)
+        let previous = last
+        let previousFailure = saveFailure
+        let previousUndoFailed = undoFailed
+        let mark = done ? Mark(lesson: lesson, scope: current, prior: prior) : nil
+        pending[lesson.id] = operation
+        saveFailure = nil
+        if let mark {
+            last = mark
             undoFailed = false
-            return false
         }
-        restoring = true
+        let accepted = setDone(lesson, done) { [weak self] saved in
+            guard let self else { return }
+            self.scopeChanged()
+            guard self.activeScope == current, self.pending[lesson.id]?.id == operation.id else { return }
+            self.pending[lesson.id] = nil
+            if !saved {
+                self.saveFailure = BilingualText("Impossibile salvare lo stato della lezione. Riprova.", "Couldn't save the lesson status. Try again.")
+                if let mark, self.last == mark { self.last = nil; self.undoFailed = false }
+            } else if !done, self.last?.lesson.id == lesson.id {
+                // A manual un-tick supersedes the older mark of this same lesson, even if its
+                // toast has expired. It must not be possible to undo that mark a second time.
+                self.last = nil
+                self.undoFailed = false
+            }
+        }
+        if !accepted {
+            pending[lesson.id] = nil
+            last = previous
+            undoFailed = previousUndoFailed
+            saveFailure = previousFailure
+        }
+        return accepted
+    }
+
+    /// Undo restores the prior entry exactly. The progress store queues it behind an accepted
+    /// tick, even when Undo is requested before that mark's save has completed.
+    @discardableResult func undo() async -> Bool {
+        scopeChanged()
+        guard canUndo, let mark = last else { return false }
+        restoring = mark
         undoFailed = false
         let restored = await restore(mark.lesson, mark.prior)
-        restoring = false
-        // A newer mark may have replaced this one while the restore was saving: leave its banner.
+        scopeChanged()
+        guard restoring == mark else { return false }
+        restoring = nil
         guard last == mark else { return restored }
         if restored { last = nil } else { undoFailed = true }
         return restored

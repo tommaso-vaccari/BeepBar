@@ -1,0 +1,136 @@
+import BeepbarCore
+import Foundation
+
+/// What one run is asked to sync.
+public struct SyncRunRequest: Sendable, Equatable {
+    public var rootID: UUID
+    public var rootPath: String
+    public var token: String
+    public var targets: [SyncTarget]
+    /// How the user knows the site ("WeBeep", "Moodle").
+    public var platformName: String
+    /// `.automatic` for a scheduled run (4.0.x `runAutomaticSync`): fewer parallel transfers.
+    public var mode: SyncCoordinatorMode
+    /// `.dataSaver` for an automatic run with "Risparmio dati" on, captured when the run starts.
+    public var networkAccess: NetworkAccess
+
+    public init(
+        rootID: UUID, rootPath: String, token: String, targets: [SyncTarget], platformName: String,
+        mode: SyncCoordinatorMode = .manual, networkAccess: NetworkAccess = .unrestricted
+    ) {
+        self.mode = mode
+        self.networkAccess = networkAccess
+        self.rootID = rootID
+        self.rootPath = rootPath
+        self.token = token
+        self.targets = targets
+        self.platformName = platformName
+    }
+}
+
+extension SyncRunRequest: CustomStringConvertible, CustomDebugStringConvertible {
+    /// Counts only: the token and the folder path never reach a log or a failure message.
+    public var description: String { "SyncRunRequest(targets: \(targets.count), token: <redacted>)" }
+    public var debugDescription: String { description }
+}
+
+/// Conflicts and remote changes waiting for a choice (`finishReconciliation`'s pending choices).
+public struct PendingChoiceCounts: Sendable, Equatable {
+    public var conflicts: Int
+    public var remoteChanges: Int
+    /// `NotificationFingerprint.conflicts` of the open conflicts: what the conflicts notification is
+    /// deduplicated on (#458). Empty when there are none.
+    public var conflictFingerprint: String
+
+    public init(conflicts: Int, remoteChanges: Int, conflictFingerprint: String = "") {
+        self.conflicts = conflicts
+        self.remoteChanges = remoteChanges
+        self.conflictFingerprint = conflictFingerprint
+    }
+}
+
+/// The sync database's side of a run: the Core `SyncCoordinator` and what a run reads and records
+/// around it. `CoreSyncRunner` is the production one. Every call may throw what the 4.0.x
+/// controller's `startManualSync` maps (`WeBeepAPIError`, `RootOperationGateError`,
+/// `RemoteMoveRecoveryError`, `PendingCourseFolderRenameError`, `CourseMaterialsCleanupError`,
+/// `CancellationError`); anything else ends the run as incomplete.
+public protocol SyncRunner: Sendable {
+    /// Waits for the previous account's exclusions to be retired (`awaitMaterialsCleanup`); throws
+    /// `CourseMaterialsCleanupError` when that failed. Nothing to wait for in a host without Materials.
+    func prepare() async throws
+    /// One run over `request.targets`, holding the root's operation gate for its duration. It must
+    /// not record an excluded file's revision as notified: the engine acknowledges after delivery.
+    func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress
+    /// Both lists form one snapshot: a failed second read must not hide the first.
+    func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts
+    /// Records `updates` as notified for `rootID` (#410): the host showed them.
+    func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws
+}
+
+/// `SyncRunner` over the Core coordinator. The gate is the one every root operation shares (the
+/// course folder renamer and the root adoption take it too), so the host passes the same instance:
+/// `SyncDatabaseCourseScopes` and this runner are made together by `EngineRootServices`.
+public struct CoreSyncRunner: SyncRunner {
+    private let database: SyncDatabase
+    private let gate: RootOperationGate
+    private let apiClient: WeBeepAPIClient
+    private let downloader: RemoteDownloader
+    private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+    private let fileStore: FileStore?
+
+    /// Internal: a host gets its runner from `EngineRootServices.runner`, which shares the one gate with the scopes.
+    init(
+        database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader,
+        fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
+    ) {
+        self.fileStore = fileStore
+        self.database = database
+        self.gate = gate
+        self.apiClient = apiClient
+        self.downloader = downloader
+        self.linkedContent = linkedContent
+    }
+
+    public func prepare() async throws {}
+
+    public func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+        let coordinator = try SyncCoordinator(
+            rootID: request.rootID, rootURL: URL(fileURLWithPath: request.rootPath), database: database, gate: gate, apiClient: apiClient,
+            downloader: downloader, platformName: request.platformName, fileStore: fileStore, linkedContent: linkedContent, acknowledgesExcludedUpdates: false)
+        return try await coordinator.synchronize(targets: request.targets, token: request.token, mode: request.mode, networkAccess: request.networkAccess, progress: progress)
+    }
+
+    public func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts {
+        let conflicts = try await database.conflicts(rootID: rootID)
+        let changes = try await database.remoteChanges(rootID: rootID)
+        return PendingChoiceCounts(conflicts: conflicts.count, remoteChanges: changes.count, conflictFingerprint: NotificationFingerprint.conflicts(conflicts))
+    }
+
+    public func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws {
+        let notified = Dictionary(updates.map { ($0.remoteID, $0.revision) }, uniquingKeysWith: { _, last in last })
+        try await database.recordExcludedChanges(rootID: rootID, updated: [:], notified: notified, transferred: [:], forgotten: [])
+    }
+}
+
+/// The database seams of one root, made over one `RootOperationGate`: a rename, a root adoption and a
+/// run can never overlap, because they are all admitted by the same instance (#457). One per root:
+/// take both seams (`scopes` and `runner`) from the same instance.
+public struct EngineRootServices: Sendable {
+    public let gate: RootOperationGate
+    public let scopes: SyncDatabaseCourseScopes
+    private let database: SyncDatabase
+
+    public init(database: SyncDatabase, gate: RootOperationGate = RootOperationGate()) {
+        self.database = database
+        self.gate = gate
+        scopes = SyncDatabaseCourseScopes(database: database, gate: gate)
+    }
+
+    /// The runner for one site's API client and downloader.
+    public func runner(
+        apiClient: WeBeepAPIClient, downloader: RemoteDownloader, fileStore: FileStore? = nil,
+        linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
+    ) -> CoreSyncRunner {
+        CoreSyncRunner(database: database, gate: gate, apiClient: apiClient, downloader: downloader, fileStore: fileStore, linkedContent: linkedContent)
+    }
+}

@@ -708,7 +708,7 @@ struct RecmanWebSessionScriptTests {
     /// The interruption outcome identifies `close()` as the cause.
     @Test(.timeLimit(.minutes(2))) func closingReleasesTheWebViewDespiteAStalledScript() async throws {
         let session = try await openSession(scriptTimeout: Self.fallbackTimeout)
-        weak var webView = session.webView
+        weak let webView = session.webView
         #expect(webView != nil)
         let task = start(Self.stalled, in: session)
         let call = try await pendingCall(session)

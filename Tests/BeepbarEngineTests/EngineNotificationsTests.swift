@@ -1,0 +1,302 @@
+import BeepbarCore
+@testable import BeepbarEngine
+import Foundation
+import Testing
+
+extension RunHarness {
+    var items: [EngineNotificationItem] { snapshot.notifications.items }
+    var lastNotificationID: Int64 { snapshot.notifications.lastID }
+
+    /// One manual run that installs `added` files.
+    func manualRun(added: Int, ends count: Int) async {
+        runner.script { _, _ in FakeSyncRunner.progress(added: added) }
+        await runToEnd(ends: count)
+    }
+
+    func automaticRun(ends count: Int) async {
+        await tick()
+        await untilRuns(count)
+    }
+}
+
+/// The `NOTIFICATIONS` model (#458, #462): what is queued, deduplicated and acknowledged. The queue is the
+/// only way a notification leaves the engine; the host's delivery is not exercised here.
+@Suite(.timeLimit(.minutes(1)))
+struct EngineNotificationsTests {
+    // MARK: Queueing
+
+    @Test func aManualRunThatAddedFilesQueuesOneNotificationAndOneEvent() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.manualRun(added: 2, ends: 1)
+        let item = try #require(h.items.first)
+        #expect(h.items.count == 1 && item.id == 1 && h.lastNotificationID == 1)
+        #expect(item.kind == .newMaterials && item.destination == .activity && item.actionIds == ["open"])
+        #expect(item.title == BilingualText("Nuovi materiali disponibili", "New materials available"))
+        #expect(item.body == SyncCopy.newMaterialsNotificationText(2))
+        #expect(item.createdAt == h.fakes.clock.now())
+        #expect(h.tap.count(.notification) == 1, "one payload-free event for the run")
+        #expect(h.fakes.notifications.delivered.isEmpty, "the engine queues; the host delivers")
+    }
+
+    @Test func aRunWithNothingNewQueuesNothing() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.manualRun(added: 0, ends: 1)
+        #expect(h.items.isEmpty && h.lastNotificationID == 0 && h.tap.count(.notification) == 0)
+    }
+
+    @Test func withTheSwitchOffNothingIsQueuedOrRecorded() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .notificationsEnabled(false)]))
+        h.runner.script { _, _ in throw WeBeepAPIError.transport(503) }
+        await h.automaticRun(ends: 1)
+        #expect(h.items.isEmpty)
+        #expect(h.fakes.settings.value(EngineSettings.Key.notificationDeduplicationPrefix + ".active.serviceUnavailable") == nil,
+                "a condition from while off must still be announced once back on")
+        await h.run(.updateSettings([.notificationsEnabled(true)]))
+        await h.automaticRun(ends: 2)
+        #expect(h.items.map(\.kind) == [.serviceUnavailable])
+    }
+
+    @Test func conflictsAreQueuedOncePerFingerprintAndAgainAfterTheyWereResolved() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in FakeSyncRunner.progress(conflicts: 2) }
+        h.runner.setPending(.success(PendingChoiceCounts(conflicts: 2, remoteChanges: 0, conflictFingerprint: "a")))
+        await h.automaticRun(ends: 1)
+        #expect(h.items.map(\.kind) == [.conflicts] && h.items.first?.destination == .conflicts)
+        #expect(h.items.first?.body == SyncCopy.conflictNotificationText(2))
+        await h.automaticRun(ends: 2)
+        #expect(h.items.count == 1, "the same conflicts within the cooldown are not announced again")
+        h.runner.setPending(.success(PendingChoiceCounts(conflicts: 2, remoteChanges: 0, conflictFingerprint: "b")))
+        await h.automaticRun(ends: 3)
+        #expect(h.items.count == 2, "other conflicts are new")
+        h.runner.setPending(.success(PendingChoiceCounts(conflicts: 0, remoteChanges: 0)))
+        await h.automaticRun(ends: 4)
+        h.runner.setPending(.success(PendingChoiceCounts(conflicts: 2, remoteChanges: 0, conflictFingerprint: "b")))
+        await h.automaticRun(ends: 5)
+        #expect(h.items.count == 3, "conflicts resolved and back are announced as new")
+    }
+
+    @Test func anAutomaticRunReportsFailuresAndNewMaterialsLike4_0() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 3, failures: 1) }
+        await h.automaticRun(ends: 1)
+        #expect(h.items.map(\.kind) == [.partialSync], "failures take the place of the new-materials notice")
+        h.runner.script { _, _ in FakeSyncRunner.progress(updated: 2) }
+        await h.automaticRun(ends: 2)
+        #expect(h.items.map(\.kind) == [.partialSync, .newMaterials], "an automatic run counts installed files")
+        #expect(h.items.last?.body == SyncCopy.newMaterialsNotificationText(2))
+    }
+
+    @Test func aFailureIsAnnouncedOnceUntilARunSucceeds() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.transport(503) }
+        await h.automaticRun(ends: 1)
+        await h.automaticRun(ends: 2)
+        #expect(h.items.map(\.kind) == [.serviceUnavailable], "the same condition inside the cooldown is not repeated")
+        #expect(h.items.first?.title == BilingualText("Piattaforma non disponibile", "Platform unavailable"))
+        #expect(h.items.first?.destination == .home)
+        h.runner.script { _, _ in FakeSyncRunner.progress() }
+        await h.automaticRun(ends: 3)
+        h.runner.script { _, _ in throw WeBeepAPIError.transport(503) }
+        await h.automaticRun(ends: 4)
+        #expect(h.items.map(\.kind) == [.serviceUnavailable, .serviceUnavailable], "a good run clears the record (4.0.x clearFailure)")
+    }
+
+    @Test func eachIssueHasItsOwnWords() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.invalidResponse }
+        await h.automaticRun(ends: 1)
+        h.runner.script { _, _ in throw WeBeepAPIError.invalidToken }
+        await h.automaticRun(ends: 2)
+        let kinds = h.items.map(\.kind)
+        #expect(kinds == [.incompatibleResponse, .authenticationExpired])
+        #expect(h.items[0].body == BilingualText("La piattaforma ha restituito una risposta inattesa. Apri BeepBar per i dettagli.", "The platform returned an unexpected response. Open BeepBar for details."))
+        #expect(h.items[1].body == BilingualText("Apri BeepBar e accedi di nuovo per riprendere la sincronizzazione.", "Open BeepBar and sign in again to resume syncing."))
+    }
+
+    @Test func aManualFailureAndAConnectionFailureQueueNothing() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.transport(503) }
+        await h.runToEnd(ends: 1)
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.automaticRun(ends: 2)
+        #expect(h.items.isEmpty)
+    }
+
+    // MARK: Excluded updates (#410)
+
+    @Test func anExcludedUpdateIsQueuedAndItsAcknowledgementRecordsIt() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let update = ExcludedUpdate(remoteID: "r1", courseID: 1, fileName: "a.pdf", revision: "2")
+        h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [update]) }
+        await h.runToEnd(ends: 1)
+        let item = try #require(h.items.first)
+        #expect(item.kind == .excludedUpdates && item.destination == .activity)
+        #expect(h.snapshot.sync.excludedUpdates == [update] && h.runner.acknowledged.isEmpty, "not recorded before the host accepted the notification")
+
+        await h.run(.acknowledgeNotifications(upToID: item.id))
+        #expect(h.runner.acknowledged == [[update]])
+        #expect(h.snapshot.sync.excludedUpdates.isEmpty && h.items.isEmpty)
+    }
+
+    @Test func aFailedRecordingOfAnExcludedUpdateDoesNotHoldTheAcknowledgementBack() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let update = ExcludedUpdate(remoteID: "r1", courseID: 1, fileName: "a.pdf", revision: "2")
+        h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [update]) }
+        await h.runToEnd(ends: 1)
+        h.runner.failAcknowledge(with: FakeSyncRunner.Injected())
+        await h.run(.acknowledgeNotifications(upToID: 1))
+        #expect(h.items.isEmpty && h.snapshot.sync.excludedUpdates == [update], "the next run reports it again")
+    }
+
+    // MARK: Acknowledgement (#462)
+
+    @Test func twoItemsSurviveOneCoalescedEventAndAcknowledgingOneLeavesTheOther() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.manualRun(added: 1, ends: 1)
+        await h.manualRun(added: 2, ends: 2)
+        #expect(h.items.map(\.id) == [1, 2])
+        // Repeat reads return the same items: a read never consumes.
+        #expect(h.engine.snapshot().notifications == h.engine.snapshot().notifications)
+        await h.run(.acknowledgeNotifications(upToID: 1))
+        #expect(h.items.map(\.id) == [2])
+        await h.run(.acknowledgeNotifications(upToID: 1))
+        #expect(h.items.map(\.id) == [2], "the acknowledgement is idempotent")
+        #expect(h.tap.count(.notification) == 2, "an acknowledgement announces nothing")
+    }
+
+    @Test func theAcknowledgementIdRules() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        #expect(h.engine.submit(.acknowledgeNotifications(upToID: -1)) == .invalidArgument)
+        #expect(h.engine.submit(.acknowledgeNotifications(upToID: 1)) == .invalidArgument, "nothing was ever published")
+        #expect(await h.run(.acknowledgeNotifications(upToID: 0)) == .ok, "0 is a no-op that is accepted")
+        await h.manualRun(added: 1, ends: 1)
+        await h.manualRun(added: 1, ends: 2)
+        let generation = h.snapshot.generation
+        #expect(h.engine.submit(.acknowledgeNotifications(upToID: 3)) == .invalidArgument, "above the highest published id")
+        await h.run(.acknowledgeNotifications(upToID: 0))
+        #expect(h.items.map(\.id) == [1, 2] && h.snapshot.generation == generation + 1 && h.snapshot.lastRejection == nil)
+        #expect(await h.run(.acknowledgeNotifications(upToID: 2)) == .ok)
+        #expect(h.items.isEmpty && h.lastNotificationID == 2, "ids are never reused")
+        await h.manualRun(added: 1, ends: 3)
+        #expect(h.items.map(\.id) == [3])
+    }
+
+    @Test func anIdThatIsNotPendingAcknowledgesOnlyWhatIsAtOrBelowIt() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        for n in 1...3 { await h.manualRun(added: 1, ends: n) }
+        await h.run(.acknowledgeNotifications(upToID: 1))
+        await h.run(.acknowledgeNotifications(upToID: 1))
+        #expect(h.items.map(\.id) == [2, 3])
+        #expect(h.engine.submit(.acknowledgeNotifications(upToID: 3)) == .ok, "an already acknowledged id is accepted")
+    }
+
+    @Test func atMostAHundredStayPendingAndTheOldestIsDropped() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 1) }
+        for n in 1...105 {
+            #expect(h.engine.submit(.startSync(.all)) == .ok)
+            await h.until { $0.notifications.lastID >= Int64(n) && !$0.sync.isActive }
+        }
+        #expect(h.items.count == BeepbarEngine.notificationCap && h.items.first?.id == 6 && h.items.last?.id == 105)
+        #expect(h.lastNotificationID == 105)
+        #expect(h.fakes.log.entries.contains { $0.0 == .warning && $0.1.contains("dropped at the cap") })
+        await h.run(.acknowledgeNotifications(upToID: 3))
+        #expect(h.items.count == 100, "an id dropped by the cap acknowledges nothing")
+        #expect(h.engine.submit(.acknowledgeNotifications(upToID: 106)) == .invalidArgument)
+        await h.run(.acknowledgeNotifications(upToID: 105))
+        #expect(h.items.isEmpty)
+    }
+
+    @Test func pendingItemsAndTheLastIdSurviveARestart() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.manualRun(added: 1, ends: 1)
+        await h.manualRun(added: 1, ends: 2)
+        await h.run(.acknowledgeNotifications(upToID: 1))
+        let before = h.items
+        let again = BeepbarEngine(config: EngineConfig(), platform: h.install.platform())
+        #expect(again.snapshot().notifications.items == before && again.snapshot().notifications.lastID == 2)
+        await h.run(.acknowledgeNotifications(upToID: 2))
+        let relaunched = BeepbarEngine(config: EngineConfig(), platform: h.install.platform())
+        #expect(relaunched.snapshot().notifications.items.isEmpty && relaunched.snapshot().notifications.lastID == 2, "an acknowledged id is not reused")
+        again.requestShutdown()
+        relaunched.requestShutdown()
+    }
+
+    @Test func aCorruptQueueReadsAsEmpty() throws {
+        let fakes = FakePlatform()
+        fakes.settings.set(.data(Data("not json".utf8)), for: EngineSettings.Key.notificationQueue)
+        #expect(BeepbarEngine.loadNotifications(from: fakes.settings) == NotificationsSnapshot())
+    }
+
+    // MARK: Deduplication store (moved from NotificationDeduplicationStoreTests; the originals stay)
+
+    @Test func theCooldownPersistsAcrossInstancesAndConditionsAreSeparate() {
+        let settings = FakeSettingsStore()
+        let prefix = "test"
+        let now = Date(timeIntervalSince1970: 100_000)
+        let first = SettingsDeduplicationStore(settings: settings, prefix: prefix)
+        #expect(first.shouldNotify(condition: "service", fingerprint: "service", now: now))
+        #expect(first.shouldNotify(condition: "auth", fingerprint: "auth", now: now))
+
+        let relaunched = SettingsDeduplicationStore(settings: settings, prefix: prefix)
+        #expect(!relaunched.shouldNotify(condition: "service", fingerprint: "service", now: now.addingTimeInterval(60)))
+        #expect(!relaunched.shouldNotify(condition: "auth", fingerprint: "auth", now: now.addingTimeInterval(60)))
+    }
+
+    @Test func aChangedFingerprintAndAResolvedConditionNotifyAgain() {
+        let store = SettingsDeduplicationStore(settings: FakeSettingsStore(), prefix: "test")
+        let now = Date(timeIntervalSince1970: 100_000)
+        #expect(store.shouldNotify(condition: "conflicts", fingerprint: "a:1", now: now))
+        #expect(store.shouldNotify(condition: "conflicts", fingerprint: "a:2", now: now.addingTimeInterval(1)))
+        store.resolve(condition: "conflicts")
+        #expect(store.shouldNotify(condition: "conflicts", fingerprint: "a:2", now: now.addingTimeInterval(2)))
+    }
+
+    @Test func theCooldownEndsAfterADay() {
+        let store = SettingsDeduplicationStore(settings: FakeSettingsStore(), prefix: "test")
+        let now = Date(timeIntervalSince1970: 100_000)
+        #expect(store.shouldNotify(condition: "c", fingerprint: "f", now: now))
+        #expect(!store.shouldNotify(condition: "c", fingerprint: "f", now: now.addingTimeInterval(86_399)))
+        #expect(store.shouldNotify(condition: "c", fingerprint: "f", now: now.addingTimeInterval(86_400)))
+    }
+
+    @Test func theStoredFormatIsTheCoreStores() {
+        let suite = "EngineNotificationDedupTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = FakeSettingsStore()
+        let now = Date(timeIntervalSince1970: 100_000)
+        let core = NotificationDeduplicationStore(defaults: defaults, prefix: "p")
+        let engine = SettingsDeduplicationStore(settings: settings, prefix: "p")
+        #expect(core.shouldNotify(condition: "c", fingerprint: "f", now: now) == engine.shouldNotify(condition: "c", fingerprint: "f", now: now))
+        #expect(settings.value("p.active.c") == .string(defaults.string(forKey: "p.active.c") ?? "?"))
+        #expect(settings.value("p.date.c") == .double(defaults.double(forKey: "p.date.c")))
+        // A record 4.0.x wrote is honoured by the engine, and the other way round.
+        #expect(!engine.shouldNotify(condition: "c", fingerprint: "f", now: now.addingTimeInterval(5)) == !core.shouldNotify(condition: "c", fingerprint: "f", now: now.addingTimeInterval(5)))
+        core.resolve(condition: "c")
+        engine.resolve(condition: "c")
+        #expect(settings.value("p.active.c") == nil && defaults.string(forKey: "p.active.c") == nil)
+        #expect(EngineSettings.Key.notificationDeduplicationPrefix == "io.github.tvaccari.beepbar.notification.v2")
+    }
+}

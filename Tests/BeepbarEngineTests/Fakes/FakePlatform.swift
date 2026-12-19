@@ -68,14 +68,56 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     private let lock = NSLock()
     private var reachable = true
     private var metered = false
-    private var continuations: [AsyncStream<Void>.Continuation] = []
+    private var continuations: [Int: AsyncStream<Void>.Continuation] = [:]
+    private var nextID = 0
+    private var countWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private var subscriptions = 0
+
+    /// Streams handed out by `changes()` that nobody has stopped listening to: an engine at rest holds none (B2).
+    var watcherCount: Int { lock.withLock { continuations.count } }
+    /// How many times `changes()` was called, however it ended.
+    var subscriptionCount: Int { lock.withLock { subscriptions } }
+
+    /// Returns once exactly `count` streams are live.
+    func waitForWatchers(_ count: Int) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let ready = lock.withLock { () -> Bool in
+                if continuations.count == count { return true }
+                countWaiters.append((count, continuation))
+                return false
+            }
+            if ready { continuation.resume() }
+        }
+    }
+
+    private func released(_ id: Int) {
+        let ready = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            continuations[id] = nil
+            return takeWaiters()
+        }
+        ready.forEach { $0.resume() }
+    }
+
+    // Caller holds the lock.
+    private func takeWaiters() -> [CheckedContinuation<Void, Never>] {
+        let satisfied = countWaiters.filter { $0.count == continuations.count }
+        countWaiters.removeAll { $0.count == continuations.count }
+        return satisfied.map(\.continuation)
+    }
 
     var isReachable: Bool { lock.withLock { reachable } }
     var isMetered: Bool { lock.withLock { metered } }
 
     func changes() -> AsyncStream<Void> {
         let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
-        lock.withLock { continuations.append(continuation) }
+        let (id, ready) = lock.withLock { () -> (Int, [CheckedContinuation<Void, Never>]) in
+            nextID += 1
+            subscriptions += 1
+            continuations[nextID] = continuation
+            return (nextID, takeWaiters())
+        }
+        continuation.onTermination = { [weak self] _ in self?.released(id) }
+        ready.forEach { $0.resume() }
         return stream
     }
 
@@ -83,14 +125,17 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
         let targets = lock.withLock { () -> [AsyncStream<Void>.Continuation] in
             self.reachable = reachable
             self.metered = metered
-            return continuations
+            return Array(continuations.values)
         }
         targets.forEach { $0.yield() }
     }
 }
 
-struct FakePowerStatus: PowerStatus {
-    var isLowPower = false
+final class FakePowerStatus: PowerStatus, @unchecked Sendable {
+    private let lock = NSLock()
+    private var lowPower = false
+    var isLowPower: Bool { lock.withLock { lowPower } }
+    func set(lowPower: Bool) { lock.withLock { self.lowPower = lowPower } }
 }
 
 final class FakeNotificationSink: NotificationSink, @unchecked Sendable {
@@ -124,6 +169,7 @@ struct FakePlatform {
     let credentials: FakeCredentialStore
     let validator = FakeAccountValidator()
     let network = FakeNetworkStatus()
+    let power = FakePowerStatus()
     let notifications = FakeNotificationSink()
     let log = FakeEngineLog()
 
@@ -138,7 +184,7 @@ struct FakePlatform {
     func platform(settings: any SettingsStore) -> EnginePlatform {
         EnginePlatform(
             clock: clock, settings: settings, credentials: credentials, network: network,
-            power: FakePowerStatus(), notifications: notifications, log: log, accountValidator: { [validator] site in
+            power: power, notifications: notifications, log: log, accountValidator: { [validator] site in
                 validator.record(site)
                 return validator
             })

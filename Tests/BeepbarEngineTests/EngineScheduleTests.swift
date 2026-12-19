@@ -1,0 +1,378 @@
+import BeepbarCore
+@testable import BeepbarEngine
+import Foundation
+import Testing
+
+extension RunHarness {
+    var fakes: FakePlatform { install.fakes }
+    var schedule: ScheduleSnapshot { snapshot.sync.schedule }
+    var next: Date? { snapshot.sync.nextAutomaticRun }
+
+    func enableAutomaticSync() async { await run(.updateSettings([.autoSync(true)])) }
+
+    /// One `.hostTick`; returns once the actor published for it.
+    @discardableResult func tick() async -> EngineStatus { await run(.hostTick) }
+
+    /// Returns once `count` runs recorded their end and none is active.
+    func untilRuns(_ count: Int) async { await until { $0.sync.recentRuns.count >= count && !$0.sync.isActive } }
+}
+
+/// The automatic schedule (#458): what the engine decides when the host's timer fires. Time is a fake
+/// clock moved by hand and the network and power seams are fakes; nothing waits for real time.
+@Suite(.timeLimit(.minutes(1)))
+struct EngineScheduleTests {
+    // MARK: The schedule follows its inputs
+
+    @Test func theScheduleFollowsEachInput() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let clock = h.fakes.clock
+        #expect(!h.schedule.isWanted && h.next == nil, "automatic sync is off by default")
+
+        await h.enableAutomaticSync()
+        #expect(h.schedule.isWanted && h.schedule.intervalSeconds == 28_800)
+        #expect(h.next == clock.now().addingTimeInterval(28_800))
+
+        clock.advance(by: 60)
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        #expect(h.schedule.intervalSeconds == 3_600 && h.next == clock.now().addingTimeInterval(3_600), "a new interval rebuilds the estimate")
+        let estimate = h.next
+        clock.advance(by: 60)
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        await h.run(.updateSettings([.dataSaver(true)]))
+        #expect(h.next == estimate, "an input that did not change must not move the estimate")
+
+        await h.run(.updateSettings([.autoSync(false)]))
+        #expect(!h.schedule.isWanted && h.next == nil)
+        await h.enableAutomaticSync()
+        #expect(h.schedule.isWanted)
+
+        await h.run(.setCourseEnabled(id: 1, enabled: false))
+        #expect(!h.schedule.isWanted && h.next == nil, "no enabled course, no schedule")
+        await h.run(.setCourseEnabled(id: 1, enabled: true))
+        #expect(h.schedule.isWanted)
+
+        await h.run(.signOut)
+        #expect(!h.schedule.isWanted && h.next == nil, "not connected, no schedule")
+    }
+
+    @Test func aLaunchWithoutAFolderHasNoSchedule() async throws {
+        let h = try await RunHarness.make(confirm: false, prepare: {
+            $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync)
+            $0.fakes.settings.set(nil, for: EngineSettings.Key.rootPath)
+        })
+        defer { h.remove() }
+        #expect(!h.schedule.isWanted && h.next == nil)
+    }
+
+    @Test func aLaunchWithEverythingInPlaceStartsWithAnEstimate() async throws {
+        let h = try await RunHarness.make(confirm: false, prepare: { $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync) })
+        defer { h.remove() }
+        #expect(h.schedule.isWanted && h.next == h.fakes.clock.now().addingTimeInterval(28_800))
+    }
+
+    @Test func blockedRecoveryDropsTheSchedule() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw PendingCourseFolderRenameError() }
+        await h.runToEnd(ends: 1)
+        #expect(h.snapshot.courses.recoveryBlocked)
+        #expect(!h.schedule.isWanted && h.next == nil)
+        #expect(h.engine.submit(.hostTick) == .state, "a tick without a schedule is refused at submit")
+    }
+
+    // MARK: The tick
+
+    @Test func aTickStartsAnAutomaticRunAndEstimatesTheNextOne() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 3) }
+        h.fakes.clock.advance(by: 100)
+        #expect(await h.tick() == .ok)
+        #expect(h.next == nil, "the estimate is gone while the run goes (4.0.x panelNextAttempt)")
+        await h.untilRuns(1)
+
+        let request = try #require(h.runner.requests.first)
+        #expect(request.mode == .automatic && request.networkAccess == .unrestricted)
+        let end = try #require(h.snapshot.sync.recentRuns.first)
+        #expect(end.trigger == .automatic && end.outcome == .completed(conflicts: 0, failures: 0))
+        #expect(!h.schedule.retryPending)
+        #expect(h.next == h.fakes.clock.now().addingTimeInterval(28_800))
+    }
+
+    @Test func aManualRunDoesNotMoveTheEstimate() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let estimate = h.next
+        h.fakes.clock.advance(by: 500)
+        await h.runToEnd(ends: 1)
+        #expect(h.next == estimate)
+        #expect(h.runner.requests.first?.mode == .manual)
+    }
+
+    @Test func dataSaverLimitsTheAutomaticRunButNeverTheManualOne() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        await h.tick()
+        await h.untilRuns(1)
+        await h.runToEnd(ends: 2)
+        #expect(h.runner.requests.map(\.networkAccess) == [.dataSaver, .unrestricted])
+        #expect(h.runner.requests.map(\.mode) == [.automatic, .manual])
+    }
+
+    // MARK: Deferral
+
+    @Test func lowPowerDefersWithoutRunningAndWithoutWatching() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.fakes.power.set(lowPower: true)
+        await h.tick()
+        #expect(h.runner.requests.isEmpty && h.snapshot.sync.recentRuns.isEmpty)
+        #expect(h.schedule.retryPending && h.next == nil, "a deferral has no estimate (#347)")
+        #expect(h.fakes.network.subscriptionCount == 0, "a low-power deferral waits for the host, not for the network")
+
+        h.fakes.power.set(lowPower: false)
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(!h.schedule.retryPending && h.next != nil)
+    }
+
+    @Test func aTickWhileAManualRunIsActiveIsDeferredAsIn4_0() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
+        #expect(h.engine.submit(.startSync(.all)) == .ok)
+        await h.waitForRunnerToStart()
+        await h.tick()
+        #expect(h.schedule.retryPending && h.next == nil)
+        #expect(h.runner.requests.count == 1, "the tick started nothing")
+        gate.open()
+        await h.untilRuns(1)
+        #expect(h.snapshot.sync.recentRuns.map(\.trigger) == [.manual])
+        #expect(h.schedule.retryPending, "the manual run's end does not clear the deferral")
+    }
+
+    @Test func aSecondTickWhileAnAutomaticRunGoesIsRefusedAsBusy() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
+        await h.tick()
+        await h.waitForRunnerToStart()
+        await h.tick()
+        #expect(h.snapshot.lastRejection == .busy)
+        #expect(h.snapshot.sync.isActive && !h.schedule.retryPending)
+        gate.open()
+        await h.untilRuns(1)
+        #expect(h.runner.requests.count == 1)
+    }
+
+    @Test func aBusyFolderDefersTheAutomaticRunQuietly() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw RootOperationGateError.busy(.renaming(1)) }
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.snapshot.sync.recentRuns.first?.outcome == .deferredWhileBusy)
+        #expect(h.phase == .readyUnchecked, "no failure is shown: the state from before the run is back")
+        #expect(h.schedule.retryPending && h.next == nil)
+        #expect(h.fakes.network.subscriptionCount == 0)
+    }
+
+    // MARK: Data Saver
+
+    @Test func dataSaverOnAHotspotPausesAndShowsWhy() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.fakes.network.update(reachable: true, metered: true)
+        let before = h.phase
+        await h.tick()
+        #expect(h.runner.requests.isEmpty && h.snapshot.sync.recentRuns.isEmpty)
+        #expect(h.schedule.pause == .hotspot && h.schedule.retryPending && h.next == nil)
+        #expect(h.phase == before, "the pause is shown over the last state, which is left alone")
+        #expect(h.schedule.pauseTitle?.italian == "In pausa per Risparmio dati" && h.schedule.pauseTitle?.english == "Paused by Data Saver")
+        #expect(h.schedule.pauseCompactDetail?.english == "Waiting for Wi-Fi")
+        #expect(h.schedule.pauseDetail?.english.contains("“Sync now” downloads right away.") == true)
+    }
+
+    @Test func theTwoPauseTextsAreThe4_0Ones() {
+        #expect(SchedulePauseCopy.compactDetail(.hotspot) == BilingualText("In attesa del Wi-Fi", "Waiting for Wi-Fi"))
+        #expect(SchedulePauseCopy.compactDetail(.lowDataMode) == BilingualText("Modalità dati ridotti attiva", "Low Data Mode is on"))
+        #expect(SchedulePauseCopy.detail(.lowDataMode).italian.hasPrefix("Su questa rete è attiva la Modalità dati ridotti"))
+        #expect(SchedulePauseCopy.detail(.hotspot).italian.hasPrefix("Il Mac usa l'hotspot del telefono"))
+    }
+
+    @Test func aMeteredNetworkDoesNotPauseWhileDataSaverIsOff() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.fakes.network.update(reachable: true, metered: true)
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.schedule.pause == nil && h.runner.requests.count == 1)
+    }
+
+    @Test func anOfflineNetworkNeverCountsAsAPause() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.fakes.network.update(reachable: false, metered: true)
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.schedule.pause == nil && h.runner.requests.count == 1, "a real outage must show as one, not as a pause")
+    }
+
+    @Test func turningDataSaverOffClearsThePause() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.fakes.network.update(reachable: true, metered: true)
+        await h.tick()
+        #expect(h.schedule.pause != nil)
+        await h.run(.updateSettings([.dataSaver(false)]))
+        #expect(h.schedule.pause == nil)
+    }
+
+    @Test func rebuildingTheScheduleClearsThePauseAndTheRetry() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.fakes.network.update(reachable: true, metered: true)
+        await h.tick()
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        #expect(h.schedule.pause == nil && !h.schedule.retryPending && h.next != nil)
+        await h.fakes.network.waitForWatchers(0)  // the watch belonged to the schedule just dropped
+    }
+
+    @Test func aRunStoppedMidwayByDataSaverIsAPauseNotAnOutage() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        h.runner.script { _, _ in
+            network.update(reachable: true, metered: true)
+            throw WeBeepAPIError.network(.offline)
+        }
+        let before = h.phase
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.snapshot.sync.recentRuns.first?.outcome == .pausedMidRun(.hotspot))
+        #expect(h.phase == before && h.snapshot.sync.failure == nil, "nothing is reported as failed")
+        #expect(h.schedule.pause == .hotspot && h.schedule.retryPending && h.next == nil)
+    }
+
+    @Test func aRealOutageMidwayIsStillAnOutage() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.snapshot.sync.recentRuns.first?.outcome == .serviceFailure(.connectivity))
+        #expect(h.snapshot.sync.failure == .connectivity && h.schedule.pause == nil)
+        #expect(h.schedule.retryPending && h.next == nil, "a connection failure is retried soon, not after a whole interval")
+    }
+
+    // MARK: Network return
+
+    @Test func theNetworkComingBackRetriesADeferredRun() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, metered: true)
+        await h.tick()
+        await network.waitForWatchers(1)
+        #expect(h.runner.requests.isEmpty)
+
+        // Still paused on the new network: the same decision, no run, and a watch for the next change.
+        let generation = h.snapshot.generation
+        network.update(reachable: true, metered: true)
+        await h.until { $0.generation > generation }
+        #expect(h.runner.requests.isEmpty && h.schedule.pause == .hotspot)
+        await network.waitForWatchers(1)
+
+        network.update(reachable: true, metered: false)
+        await h.untilRuns(1)
+        #expect(h.runner.requests.count == 1 && h.runner.requests.first?.mode == .automatic)
+        #expect(h.schedule.pause == nil && !h.schedule.retryPending && h.next != nil)
+        await network.waitForWatchers(0)
+    }
+
+    @Test func aConnectionFailureIsRetriedWhenTheNetworkReturns() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.tick()
+        await h.untilRuns(1)
+        await h.fakes.network.waitForWatchers(1)
+
+        h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 1) }
+        h.fakes.network.update(reachable: true, metered: false)
+        await h.untilRuns(2)
+        #expect(h.snapshot.sync.recentRuns.map(\.trigger) == [.automatic, .automatic])
+        #expect(h.snapshot.sync.recentRuns.last?.outcome == .completed(conflicts: 0, failures: 0))
+        #expect(!h.schedule.retryPending && h.next != nil)
+        await h.fakes.network.waitForWatchers(0)
+    }
+
+    @Test func shuttingDownEndsTheWatch() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.fakes.network.update(reachable: true, metered: true)
+        await h.tick()
+        await h.fakes.network.waitForWatchers(1)
+        h.engine.requestShutdown()
+        await h.until { $0.isShutDown }
+        await h.fakes.network.waitForWatchers(0)
+    }
+
+    // MARK: B2: nothing at rest
+
+    @Test func nothingIsScheduledAtRest() async throws {
+        let h = try await RunHarness.make(prepare: { $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync) })
+        defer { h.remove() }
+        let clock = h.fakes.clock
+        func expectIdle(_ when: String) {
+            #expect(clock.requestedDeadlines.isEmpty, "a timer was asked of the clock \(when)")
+            #expect(h.fakes.network.subscriptionCount == 0, "the network was watched \(when)")
+        }
+        // A wanted schedule at launch: a date, no timer and no watch.
+        #expect(h.schedule.isWanted && h.next != nil)
+        expectIdle("at launch")
+        // After an automatic run that completed.
+        await h.tick()
+        await h.untilRuns(1)
+        expectIdle("after an automatic run")
+        // After the clock moved a whole day: nothing wakes the engine, nothing is published.
+        let generation = h.snapshot.generation
+        clock.advance(by: 86_400)
+        #expect(h.snapshot.generation == generation)
+        expectIdle("after a day")
+        // A deferral that needs the network holds one watch and releases it; the clock is still never asked.
+        h.fakes.power.set(lowPower: true)
+        await h.tick()
+        expectIdle("after a low-power deferral")
+        h.fakes.power.set(lowPower: false)
+        await h.run(.updateSettings([.dataSaver(true)]))
+        h.fakes.network.update(reachable: true, metered: true)
+        await h.tick()
+        await h.fakes.network.waitForWatchers(1)
+        #expect(clock.requestedDeadlines.isEmpty, "waiting for the network must not wait on the clock")
+        await h.run(.updateSettings([.autoSync(false)]))
+        await h.fakes.network.waitForWatchers(0)
+        #expect(clock.requestedDeadlines.isEmpty && h.fakes.network.watcherCount == 0, "something is still waiting with the schedule off")
+    }
+}

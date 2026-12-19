@@ -297,6 +297,9 @@ import BeepbarCore
                 // `--sidebar-scroll=N` (with a short `--height=`): scrolls the sidebar's list N pt,
                 // to check that its rows clip below the traffic-light strip.
                 if let offset = value("sidebar-scroll").flatMap(Double.init) { scrollSidebar(in: window, by: offset) }
+                if value("tour") == "1", let panel = NSApp.windows.first(where: { $0 is MenuPanelWindow && $0.isVisible }) {
+                    fputs("shell-preview-tour-panel \(panel.windowNumber) frame \(panel.frame)\n", stderr)
+                }
                 await PreviewFlags.announceReady()
                 // `--shell-snapshot=<png>`: the window's views drawn offscreen (2x), for when the screen is
                 // locked or asleep and `screencapture -l` cannot read the window. Layers with live blur

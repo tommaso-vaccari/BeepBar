@@ -245,7 +245,7 @@ struct RecordingsListingCacheControllerTests {
 
     /// Turn-off, sign-out and a university change (all `turnOff`), an account change and
     /// "forget study data" delete the file. Mutation: drop `discardListingCache()` from any one.
-    @Test(.disabled("Hangs or takes minutes under CI load: unbounded await / real sleeps (#429); re-enable in 4.0.2")) func identityChangesDeleteTheCache() async throws {
+    @Test func identityChangesDeleteTheCache() async throws {
         defer { cleanUp() }
         // Turn-off / sign-out / site change.
         await seedCache(["a"], for: course)
@@ -265,7 +265,7 @@ struct RecordingsListingCacheControllerTests {
         second.refresh([course], selected: course)
         // Awaited, not polled: the open follows a file read off the main actor, which a bounded
         // `Task.yield` loop cannot wait for on a starved runner (CI run 49767883240).
-        await browser.waitForCall("open")
+        try await browser.waitForCall("open")
         await second.settleListingCache()
         await settle("cache shown or replaced") { second.listing(for: course)?.recordings != nil }
         world.owner = 43

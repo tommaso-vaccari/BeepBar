@@ -221,7 +221,11 @@ struct EngineRunsEndToEndTests {
         second.setObserver { recorder.record($0, $1) }
         await second.settleLaunch()
         _ = second.submit(.startSync(.all))
-        while second.snapshot().sync.recentRuns.isEmpty || second.snapshot().sync.isActive { await recorder.waitForGeneration(second.snapshot().generation + 1) }
+        while true {  // one snapshot per check, so a publish between two reads cannot be skipped
+            let current = second.snapshot()
+            if !current.sync.recentRuns.isEmpty && !current.sync.isActive { break }
+            await recorder.waitForGeneration(current.generation + 1)
+        }
         guard case .synced(let summary) = second.snapshot().sync.phase else {
             Issue.record("the restart did not sync: \(second.snapshot().sync.phase)")
             return

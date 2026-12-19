@@ -135,6 +135,8 @@ func writeJSON(_ value: Any, _ url: URL) throws {
     let formatter = ISO8601DateFormatter()
     let output = out ?? root.appendingPathComponent("FidelityReports/" + formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-"))
     let fm = FileManager.default, design = root.appendingPathComponent("docs/new-ui/design")
+    let designReferences = ProcessInfo.processInfo.environment["BEEPBAR_DESIGN_DIR"].map { URL(fileURLWithPath: $0) }
+        ?? root.appendingPathComponent(".design/docs/new-ui/design")
     let harness = root.appendingPathComponent("scripts/fidelity")
     let canvas = try readJSON(design.appendingPathComponent("canvas.json")) as! [String: Any]
     // Exports up to 15 Dec keyed boards by file under "boards"; the 18 Dec export lists them under "artboards".
@@ -178,9 +180,12 @@ func writeJSON(_ value: Any, _ url: URL) throws {
             let motion = motionMode ? motions[name]! : [:]
             let boardName = motionMode ? motion["board"] as! String : name
             guard let board = boards[boardName + ".dc.html"] else { throw HarnessError("Unknown board \(boardName)") }
-            let standalone = design.appendingPathComponent(boardName + ".dc.html")
+            // Standalone boards live on the `design` branch (too large for the code history); check it out
+            // at `.design` (or point BEEPBAR_DESIGN_DIR at its docs/new-ui/design). Files on dev win.
+            let standalone = [design, designReferences].map { $0.appendingPathComponent(boardName + ".dc.html") }
+                .first { fm.fileExists(atPath: $0.path) } ?? design.appendingPathComponent(boardName + ".dc.html")
             let isStandalone = boardName != "Prototipo" && fm.fileExists(atPath: standalone.path)
-            guard isStandalone || mappings[boardName] != nil else { throw HarnessError("Source/state absent from export (no substitute rendered)") }
+            guard isStandalone || mappings[boardName] != nil else { throw HarnessError("Source/state absent from export (no substitute rendered; is origin/design checked out at .design?)") }
             var props = defaults
             // A standalone board of a newer export carries its own state as the defaults of its data-props;
             // the Mac prototype's defaults from boards.json must not leak into it (Windows boards).

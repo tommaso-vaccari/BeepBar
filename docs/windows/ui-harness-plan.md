@@ -27,12 +27,12 @@ reference renderer runs on a Mac and its output is just PNGs (see §2).
 ## 2. Reference set (done on branch `win/477-design-export`)
 
 - `docs/new-ui/design/` now holds the complete 18 Dec design export ("BeepBar — Mac-native redesign" in Claude):
-  every board as a standalone `.dc.html` (95 `Win*`, the per-state `App*`/`MenuPanel*`), `win.css`, the editor
+  every board as a standalone `.dc.html` (95 `Win*`, the per-state `App*`/`MenuPanel*`; since 19 Dec the boards added by that export, `_runtime/` and its `assets/` live on the `design` branch, checked out at `.design`), `win.css`, the editor
   runtime under `_runtime/` and the course artwork under `assets/`. To refresh it, unzip a new project export over
   the folder (keep `boards.json`, `boards/` and `assets/menubar-icon/`, which are ours).
 - The Mac reference renderer reads both `canvas.json` formats, inlines `win.css`, and takes each standalone
   board's state from its own `data-props` defaults. All 94 `Win*` boards render without failures.
-- `docs/windows/parity/reference/<Board>.webp` (WebP q92, 2× scale, 16 MB) + `manifest.json` (board, title,
+- `docs/windows/parity/reference/<Board>.webp` on the `design` branch (WebP q92, 2× scale, 16 MB) + `manifest.json` (board, title,
   CSS size, dark): **the Windows reference set**. Windows never needs a WebView-based renderer. Regenerate on a
   Mac after a design change:
 
@@ -173,8 +173,8 @@ Rules:
 
 - `AGENTS.md`, #440 (ADR, budgets), #441 (coordination), #443 ordering comment.
 - `docs/new-ui/fidelity.md`, `docs/new-ui/parity.md`, `scripts/fidelity/` (the Mac harness to mirror).
-- `docs/new-ui/design/win.css`, `canvas.json`, `Win*.dc.html` (open one through a local web server to click
+- `docs/new-ui/design/win.css`, `canvas.json`; `Win*.dc.html` are on the `design` branch (open one through a local web server to click
   through the prototype: `python3 -m http.server` in that folder, then `WinPrototipo.dc.html`).
-- `docs/windows/parity/reference/` (the rendered boards to compare against).
+- `docs/windows/parity/reference/` on the `design` branch (the rendered boards to compare against).
 - `docs/ci.md`, `scripts/ci-local.ps1`, `docs/windows-c-api.md`.
 - Mac app as ground truth for behaviour and texts: `Sources/BeepbarApp/` (strings via `tr`, see #476 parity script).

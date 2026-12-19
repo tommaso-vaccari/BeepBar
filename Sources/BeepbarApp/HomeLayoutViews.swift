@@ -324,9 +324,9 @@ private struct HomeWeekSlotView: View {
     }
 
     private func checkbox(_ lesson: HomeLesson) -> some View {
-        DoneCheckbox(isDone: lesson.isDone, label: lesson.isDone ? tr("Fatta", "Done") : tr("Segna come fatta", "Mark as done")) {
-            if !lesson.isDone { actions.marks.mark(lesson) }
-        }.scaleEffect(0.9)
+        DoneCheckbox(isDone: lesson.isDone, label: lesson.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done")) {
+            actions.marks.toggle(lesson)
+        }.disabled(!lesson.canEdit).scaleEffect(0.9)
     }
 }
 

@@ -2,11 +2,28 @@
 
 ## Unreleased
 
+## 2026-12-19
+
+### Release highlights
+
+- Untick a watched lesson right from the Home, and switch between the four Home layouts from the course pane.
+- Course lessons show their Watchlist bookmark, and completing a lesson removes the bookmark only once your progress is saved.
+- Renaming, moving, trashing and restoring files and course folders keeps their week and Undo intact, and WeBeep files with an unusable publication date are no longer skipped.
+
+### Improved
+
+- Home: uncheck watched lessons directly in the weekly layout, with progress and manual completion rules kept in sync.
+- Switch between the four Home course layouts directly from the course pane, with a smooth transition.
+- Course lesson bookmarks are filled for lessons in the Watchlist, with a larger icon and an easier-to-click target.
+- "Sync now" started while "Organize folders" is moving files now waits for it to finish instead of failing.
+
+### Fixed
+
+- Watchlist: completing a lesson removes its bookmark only after the progress was saved successfully.
+- Fix the first-launch Tour: show the menu bar panel, keep guidance and finale reachable in compact windows, and demonstrate Appearance without obscuring its controls.
 - Undo restores an excluded file inside its renamed course folder.
 - Undo of a renamed file now follows verified sync replacements without moving an unrelated file.
 - Preserve a material’s assigned week when restoring it from Trash. (#409)
-- Switch between the four Home course layouts directly from the course pane, with a smooth transition.
-- "Sync now" started while "Organize folders" is moving files now waits for it to finish instead of failing.
 - WeBeep files no longer go missing when Moodle sends an unusable publication date for them: they are kept and placed in their week by their last-modified date.
 
 ## 2026-12-16

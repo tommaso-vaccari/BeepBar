@@ -66,6 +66,11 @@ struct CourseRuntime {
     var restoreAttemptEpoch: UInt64?
     var rootTask: Task<Void, Never>?
     var renameTask: Task<Void, Never>?
+    /// The refresh in flight, so a run (#457) can wait for the list it needs.
+    var refreshTask: Task<Void, Never>?
+    /// What the last refresh failed with (nil when it succeeded or none ran): a run that needed the
+    /// list ends with this error, as the 4.0.x run does with the one `refreshCourseList` throws.
+    var lastRefreshError: (any Error)?
     /// Test seam: called at the start of `restoreScopes`, before it waits for pending scope writes.
     var beforeScopeRestore: (@Sendable () -> Void)?
     /// A root is being adopted and its records restored: course changes wait (`.busy`).
@@ -141,10 +146,12 @@ extension BeepbarEngine {
 
     /// `.refreshCourses`: asks Moodle for the enrolled courses, off the actor. A refresh already
     /// running answers this one too.
-    func beginRefresh() -> CourseOutcome {
+    /// While a run is active only the run's own refresh (`forRun`) is accepted: 4.0.x defers a list
+    /// load asked for during a sync until it ends, and a refresh could rename folders under the run.
+    func beginRefresh(forRun: Bool = false) -> CourseOutcome {
         guard let factory = platform.courseAPI else { return .rejected(.unsupported) }
         guard state.account.state == .connected else { return .rejected(.notSignedIn) }
-        guard !courseRuntime.adoptingRoot else { return .rejected(.busy) }
+        guard !courseRuntime.adoptingRoot, forRun || !state.sync.isActive else { return .rejected(.busy) }
         guard !state.courses.isLoading else { return CourseOutcome() }
         let token: String
         do {
@@ -161,12 +168,13 @@ extension BeepbarEngine {
         }
         state.courses.isLoading = true
         state.courses.loadError = nil
+        courseRuntime.lastRefreshError = nil
         courseRuntime.refreshSerial += 1
         let serial = courseRuntime.refreshSerial
         let stamp = courseStamp
         let api = factory(courseSite)
         let known = state.account.userID ?? courseRuntime.userID
-        Task { [weak self] in
+        courseRuntime.refreshTask = Task { [weak self] in
             let result: Result<(userID: Int, courses: [RemoteCourseSummary]), any Error>
             do {
                 let userID: Int
@@ -198,6 +206,7 @@ extension BeepbarEngine {
             } catch {
                 guard isLive() else { return }
                 if error is PendingCourseFolderRenameError { state.courses.recoveryBlocked = true }
+                courseRuntime.lastRefreshError = error
                 state.courses.loadError = CourseMessages.genericLoad
                 state.courses.isLoading = false
                 publish([.courses], rejection: nil)
@@ -222,6 +231,7 @@ extension BeepbarEngine {
             saveConfirmedCourseList(fetched.courses, token: token)
         case .failure(let error):
             state.courses.isLoading = false
+            courseRuntime.lastRefreshError = error
             if error is CancellationError {
                 publish([.courses], rejection: nil)
                 return
@@ -366,6 +376,10 @@ extension BeepbarEngine {
         state.courses.loadError = nil
         state.courses.renameErrors = [:]
         state.courses.rootError = nil
+        // What the old account's runs showed or left to announce is not the new account's (#457, #410).
+        state.sync.excludedUpdates = []
+        runtime.excludedStamp = nil
+        clearSavedSyncResults()
         let epoch = Int(state.account.accountEpoch)
         let log = platform.log
         _ = enqueueCourseListIO { store in

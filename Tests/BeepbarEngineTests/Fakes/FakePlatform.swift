@@ -28,6 +28,7 @@ final class FakeCredentialStore: CredentialStore, @unchecked Sendable {
     private var deleteCount = 0
     private var failSave = false
     private var failDelete = false
+    private var loadFailure: CredentialStoreError?
 
     init(token: String? = nil) { self.token = token }
 
@@ -37,8 +38,16 @@ final class FakeCredentialStore: CredentialStore, @unchecked Sendable {
     var deletes: Int { lock.withLock { deleteCount } }
     func failNextSaves(_ fail: Bool) { lock.withLock { failSave = fail } }
     func failDeletes(_ fail: Bool) { lock.withLock { failDelete = fail } }
+    /// Makes `load` throw `failure` (nil: works again).
+    func failLoads(with failure: CredentialStoreError?) { lock.withLock { loadFailure = failure } }
 
-    func load() throws -> String? { lock.withLock { loadCount += 1; return token } }
+    func load() throws -> String? {
+        try lock.withLock {
+            loadCount += 1
+            if let loadFailure { throw loadFailure }
+            return token
+        }
+    }
     func save(_ token: String) throws {
         try lock.withLock {
             saveCount += 1

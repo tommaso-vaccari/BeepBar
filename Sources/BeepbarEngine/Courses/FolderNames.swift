@@ -100,7 +100,7 @@ extension BeepbarEngine {
             return .rejected(.state)
         }
         guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
-        guard !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID == nil else { return .rejected(.busy) }
+        guard !state.sync.isActive, !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID == nil else { return .rejected(.busy) }
         state.courses.renameErrors[id] = nil
         state.courses.renamingCourseID = id
         courseRuntime.renameSerial += 1

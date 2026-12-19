@@ -36,14 +36,21 @@ public actor SyncCoordinator {
     /// is whole, so a partial read never looks like a course that dropped its links. A failed or
     /// cancelled run reports nothing. Nil for runs that don't care.
     private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+    /// Whether the run records an excluded file's revision as notified itself, before its caller has
+    /// shown it (4.0.x). A host that acknowledges after delivery passes `false`, gets the updates in
+    /// `SyncProgress.excludedUpdates` and records them with `SyncDatabase.recordExcludedChanges(notified:)`
+    /// once they are delivered (#410): a run cancelled or discarded before that leaves the revision
+    /// pending, so the next run reports it again.
+    private let acknowledgesExcludedUpdates: Bool
 
     /// `platformName` is how the user knows the site ("WeBeep", "Moodle"); it only appears in the
     /// reason shown for a course whose contents could not be read.
-    public init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil) throws {
-        try self.init(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, fileStore: fileStore, rejectedContentCandidates: .shared, linkedContent: linkedContent)
+    public init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil, acknowledgesExcludedUpdates: Bool = true) throws {
+        try self.init(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, fileStore: fileStore, rejectedContentCandidates: .shared, linkedContent: linkedContent, acknowledgesExcludedUpdates: acknowledgesExcludedUpdates)
     }
 
-    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, rejectedContentCandidates: RejectedContentCandidates, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil) throws {
+    init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader, platformName: String = "Moodle", fileStore: FileStore? = nil, rejectedContentCandidates: RejectedContentCandidates, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil, acknowledgesExcludedUpdates: Bool = true) throws {
+        self.acknowledgesExcludedUpdates = acknowledgesExcludedUpdates
         self.linkedContent = linkedContent
         self.rejectedContentCandidates = rejectedContentCandidates
         self.rootID = rootID
@@ -186,6 +193,7 @@ public actor SyncCoordinator {
     /// by the next run rather than lost.
     private func reportExcludedUpdates(_ prepared: PreparedRun) async -> [ExcludedUpdate] {
         guard !prepared.excludedUpdates.isEmpty else { return [] }
+        guard acknowledgesExcludedUpdates else { return prepared.excludedUpdates }
         let notified = Dictionary(prepared.excludedUpdates.map { ($0.remoteID, $0.revision) }, uniquingKeysWith: { _, last in last })
         try? await database.recordExcludedChanges(rootID: rootID, updated: [:], notified: notified, transferred: [:], forgotten: [])
         return prepared.excludedUpdates

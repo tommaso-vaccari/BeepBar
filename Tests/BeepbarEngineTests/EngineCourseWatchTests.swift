@@ -7,10 +7,15 @@ import Testing
 /// more when the network returns. Event-driven: no watch at rest, none after any other ending.
 @Suite(.timeLimit(.minutes(1)))
 struct EngineCourseWatchTests {
+    /// A refresh that fails with `error`. Waits for this refresh's own failure: a fetch made after the
+    /// command's publish, and a snapshot that is no longer loading with an error (an earlier failure's
+    /// error is cleared when this one starts).
     private func failing(_ h: RunHarness, _ error: WeBeepAPIError) async {
         h.install.api.answer(RunHarness.token, .failure(error))
+        let fetches = h.install.api.fetchCount
+        let generation = h.snapshot.generation
         #expect(h.engine.submit(.refreshCourses) == .ok)
-        await h.until { !$0.courses.isLoading && $0.courses.loadError != nil }
+        await h.until { [api = h.install.api] in $0.generation > generation && api.fetchCount > fetches && !$0.courses.isLoading && $0.courses.loadError != nil }
     }
 
     @Test func aConnectionFailureWatchesAndTheNetworkReturningRefreshesOnce() async throws {
@@ -54,8 +59,8 @@ struct EngineCourseWatchTests {
         await h.fakes.network.waitForWatchers(1)
         let fetches = h.install.api.fetchCount
         h.fakes.network.update(reachable: true, metered: false)
-        await h.until { _ in h.install.api.fetchCount > fetches }
-        await h.until { !$0.courses.isLoading }
+        await h.until { [api = h.install.api] _ in api.fetchCount > fetches }
+        await h.until { !$0.courses.isLoading && $0.courses.loadError != nil }
         await h.fakes.network.waitForWatchers(1)
         #expect(h.fakes.network.subscriptionCount == 2, "one watch per failure episode")
         h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi")]))
@@ -69,11 +74,15 @@ struct EngineCourseWatchTests {
         defer { h.remove() }
         await failing(h, .network(.offline))
         await h.fakes.network.waitForWatchers(1)
-        h.fakes.network.update(reachable: false, metered: false)
         let fetches = h.install.api.fetchCount
+        let pulls = h.fakes.network.pullCount
+        h.fakes.network.update(reachable: false, metered: false)
+        await h.fakes.network.waitForPulls(pulls + 1)  // the watch has read the offline change and asked for the next
+        #expect(h.install.api.fetchCount == fetches, "going offline asked for nothing")
+        #expect(h.fakes.network.watcherCount == 1, "the watch goes on")
         await h.run(.signOut)
         await h.fakes.network.waitForWatchers(0)
-        #expect(h.install.api.fetchCount == fetches, "going offline asked for nothing")
+        #expect(h.install.api.fetchCount == fetches)
     }
 
     @Test func shuttingDownEndsTheWatch() async throws {

@@ -65,45 +65,93 @@ final class FakeCredentialStore: CredentialStore, @unchecked Sendable {
 }
 
 final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
+    /// What a `changes()` stream's consumer reads from: counts each request for the next value, and tells
+    /// the fake when the stream is gone (consumer cancelled, finished or released).
+    private final class Source: @unchecked Sendable {
+        var iterator: AsyncStream<Void>.Iterator
+        let onPull: @Sendable () -> Void
+        let onRelease: @Sendable () -> Void
+        init(_ iterator: AsyncStream<Void>.Iterator, onPull: @escaping @Sendable () -> Void, onRelease: @escaping @Sendable () -> Void) {
+            self.iterator = iterator
+            self.onPull = onPull
+            self.onRelease = onRelease
+        }
+        deinit { onRelease() }
+    }
+
+    private struct Waiter {
+        var condition: () -> Bool
+        var continuation: CheckedContinuation<Void, Never>
+    }
+
     private let lock = NSLock()
     private var reachable = true
     private var metered = false
     private var constraintOverride: NetworkConstraint?
     private var continuations: [Int: AsyncStream<Void>.Continuation] = [:]
     private var nextID = 0
-    private var countWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
     private var subscriptions = 0
+    private var pulls = 0
+    private var waiters: [Int: Waiter] = [:]
+    private var cancelledEarly: Set<Int> = []
 
     /// Streams handed out by `changes()` that nobody has stopped listening to: an engine at rest holds none (B2).
     var watcherCount: Int { lock.withLock { continuations.count } }
     /// How many times `changes()` was called, however it ended.
     var subscriptionCount: Int { lock.withLock { subscriptions } }
+    /// How many times a consumer asked a stream for its next value: it is one more than the number of
+    /// values consumed so far, per stream, so a test can tell that a change was read.
+    var pullCount: Int { lock.withLock { pulls } }
 
-    /// Returns once exactly `count` streams are live.
-    func waitForWatchers(_ count: Int) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let ready = lock.withLock { () -> Bool in
-                if continuations.count == count { return true }
-                countWaiters.append((count, continuation))
-                return false
+    /// Returns once exactly `count` streams are live, or the task is cancelled (the suite's time limit),
+    /// so a regression fails instead of hanging.
+    func waitForWatchers(_ count: Int) async { await wait { [unowned self] in continuations.count == count } }
+
+    /// Returns once the consumers asked for the next value `count` times in all.
+    func waitForPulls(_ count: Int) async { await wait { [unowned self] in pulls >= count } }
+
+    private func wait(_ condition: @escaping () -> Bool) async {
+        let id = lock.withLock { () -> Int in nextID += 1; return nextID }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let done = lock.withLock { () -> Bool in
+                    if condition() { return true }
+                    if cancelledEarly.remove(id) != nil { return true }
+                    waiters[id] = Waiter(condition: condition, continuation: continuation)
+                    return false
+                }
+                if done { continuation.resume() }
             }
-            if ready { continuation.resume() }
+        } onCancel: {
+            let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+                if let waiter = waiters.removeValue(forKey: id) { return waiter.continuation }
+                cancelledEarly.insert(id)  // cancelled before the wait registered
+                return nil
+            }
+            waiting?.resume()
         }
+    }
+
+    // Caller holds the lock.
+    private func takeSatisfied() -> [CheckedContinuation<Void, Never>] {
+        let ids = waiters.filter { $0.value.condition() }.map(\.key)
+        return ids.compactMap { waiters.removeValue(forKey: $0)?.continuation }
+    }
+
+    private func pulled() {
+        let ready = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            pulls += 1
+            return takeSatisfied()
+        }
+        ready.forEach { $0.resume() }
     }
 
     private func released(_ id: Int) {
         let ready = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
             continuations[id] = nil
-            return takeWaiters()
+            return takeSatisfied()
         }
         ready.forEach { $0.resume() }
-    }
-
-    // Caller holds the lock.
-    private func takeWaiters() -> [CheckedContinuation<Void, Never>] {
-        let satisfied = countWaiters.filter { $0.count == continuations.count }
-        countWaiters.removeAll { $0.count == continuations.count }
-        return satisfied.map(\.continuation)
     }
 
     var isReachable: Bool { lock.withLock { reachable } }
@@ -111,16 +159,22 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     var constraint: NetworkConstraint { lock.withLock { constraintOverride ?? (metered ? .metered : .none) } }
 
     func changes() -> AsyncStream<Void> {
-        let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+        let (inner, continuation) = AsyncStream.makeStream(of: Void.self)
         let (id, ready) = lock.withLock { () -> (Int, [CheckedContinuation<Void, Never>]) in
             nextID += 1
             subscriptions += 1
             continuations[nextID] = continuation
-            return (nextID, takeWaiters())
+            return (nextID, takeSatisfied())
         }
-        continuation.onTermination = { [weak self] _ in self?.released(id) }
         ready.forEach { $0.resume() }
-        return stream
+        let source = Source(inner.makeAsyncIterator(), onPull: { [weak self] in self?.pulled() }, onRelease: { [weak self] in self?.released(id) })
+        return AsyncStream(unfolding: {
+            source.onPull()
+            return await source.iterator.next()
+        }, onCancel: { [weak self] in
+            continuation.finish()
+            self?.released(id)
+        })
     }
 
     func update(reachable: Bool, constraint: NetworkConstraint) { update(reachable: reachable, metered: constraint == .metered, constraint: constraint) }

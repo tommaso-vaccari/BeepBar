@@ -308,9 +308,12 @@ public actor BeepbarEngine {
         // The schedule as it stands at launch (4.0.x `configureBackgroundScheduler` at bootstrap): no I/O, no task.
         let launchSchedule = Self.scheduleConfiguration(settings: settings, account: account.state, recoveryBlocked: false)
         Self.apply(launchSchedule, to: &sync, now: platform.clock.now())
+        // Pending items belong to an account: with none stored at launch they are dropped (the id counter stays).
+        var notifications = Self.loadNotifications(from: platform.settings)
+        if account.state == .notConnected { notifications.items = [] }
         let initial = EngineSnapshot(
             generation: 0, language: settings.language ?? config.language, settings: settings, account: account, courses: CoursesSnapshot(),
-            sync: sync, notifications: Self.loadNotifications(from: platform.settings), waitsCompleted: 0,
+            sync: sync, notifications: notifications, waitsCompleted: 0,
             lastRejection: nil, isShutDown: false)
         let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
@@ -591,7 +594,7 @@ public actor BeepbarEngine {
             extra = outcome.extra
         case .shutdown:
             watchBox.cancelForShutdown()
-        courseWatchBox.cancelForShutdown()
+            courseWatchBox.cancelForShutdown()
             // A run in flight is cancelled and awaited first: it ends as cancelled (or superseded) and
             // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
             runBox.cancelForShutdown()

@@ -96,12 +96,11 @@ enum NotificationCopy {
         case .newMaterials:
             count == 1 ? BilingualText("Nuovo materiale disponibile", "New material available") : BilingualText("Nuovi materiali disponibili", "New materials available")
         case .excludedUpdates:
-            // TODO(#458): owner approval pending on #441
             count == 1 ? BilingualText("Materiale escluso aggiornato", "Excluded material updated") : BilingualText("Materiali esclusi aggiornati", "Excluded materials updated")
         }
     }
 
-    static func body(_ kind: EngineNotificationKind, count: Int = 1) -> BilingualText {
+    static func body(_ kind: EngineNotificationKind, count: Int = 1, excluded: [ExcludedUpdate] = []) -> BilingualText {
         switch kind {
         case .authenticationExpired:
             BilingualText("Apri BeepBar e accedi di nuovo per riprendere la sincronizzazione.", "Open BeepBar and sign in again to resume syncing.")
@@ -114,10 +113,11 @@ enum NotificationCopy {
         case .conflicts: SyncCopy.conflictNotificationText(count)
         case .newMaterials: SyncCopy.newMaterialsNotificationText(count)
         case .excludedUpdates:
-            // New text (4.0.x has no excluded-update notification, #410).
-            // TODO(#458): owner approval pending on #441
+            // One file: the Activity's own line for an excluded file with a new version
+            // (`CourseMaterialsScreen`, `tr("«\(name)» (escluso) è stato aggiornato su WeBeep", ...)`). The
+            // Activity has no plural, so several files keep a plain count (new text, #410).
             count == 1
-                ? BilingualText("Moodle ha una nuova versione di un file che hai escluso.", "Moodle has a new version of a file you excluded.")
+                ? BilingualText("«\(excluded.first?.fileName ?? "")» (escluso) è stato aggiornato su WeBeep", "“\(excluded.first?.fileName ?? "")” (excluded) was updated on WeBeep")
                 : BilingualText("Moodle ha nuove versioni di \(count) file che hai escluso.", "Moodle has new versions of \(count) files you excluded.")
         }
     }
@@ -265,7 +265,12 @@ extension BeepbarEngine {
         guard upToID > 0 else { return CourseOutcome() }
         var through = upToID
         var stopped: EngineStatus?
-        for item in state.notifications.items where item.id <= upToID && !item.excluded.isEmpty {
+        // The queue and the account are read again after every await: a sign-in that completed meanwhile
+        // purged the items, and what is left of this list belongs to the old account.
+        let epoch = state.account.accountEpoch
+        let candidates = state.notifications.items.filter { $0.id <= upToID && !$0.excluded.isEmpty }
+        for item in candidates {
+            guard state.account.accountEpoch == epoch, state.notifications.items.contains(where: { $0.id == item.id }) else { break }
             switch await recordExcluded(of: item) {
             case .recorded: continue
             case .busy: stopped = .busy

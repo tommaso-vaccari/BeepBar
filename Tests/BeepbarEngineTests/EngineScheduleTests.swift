@@ -88,10 +88,13 @@ struct EngineScheduleTests {
         let h = try await RunHarness.make()
         defer { h.remove() }
         await h.enableAutomaticSync()
-        h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 3) }
+        // Held, so no later publish of a fast run can land before the assertion.
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress(unchanged: 3) }
         h.fakes.clock.advance(by: 100)
         #expect(await h.tick() == .ok)
-        #expect(h.next == nil, "the estimate is gone while the run goes (4.0.x panelNextAttempt)")
+        #expect(h.next == nil && h.snapshot.sync.isActive, "the estimate is gone while the run goes (4.0.x panelNextAttempt)")
+        gate.open()
         await h.untilRuns(1)
 
         let request = try #require(h.runner.requests.first)
@@ -186,6 +189,37 @@ struct EngineScheduleTests {
         #expect(h.phase == .readyUnchecked, "no failure is shown: the state from before the run is back")
         #expect(h.schedule.retryPending && h.next == nil)
         #expect(h.fakes.network.subscriptionCount == 0)
+    }
+
+    @Test func lowPowerComesBeforeDataSaver() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.fakes.power.set(lowPower: true)
+        h.fakes.network.update(reachable: true, constraint: .hotspot)
+        await h.tick()
+        #expect(h.schedule.pause == nil, "low power defers before Data Saver looks at the network")
+        #expect(h.schedule.retryPending && h.runner.requests.isEmpty)
+        #expect(h.fakes.network.subscriptionCount == 0, "a low-power deferral waits for the host, not for the network")
+    }
+
+    @Test func aRefreshMadeByAnAutomaticRunIsRetriedByTheSchedulesWatchOnly() async throws {
+        let h = try await RunHarness.make(confirm: false)
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.install.api.answer(RunHarness.token, .failure(WeBeepAPIError.network(.offline)))
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.snapshot.sync.recentRuns.first?.outcome == .serviceFailure(.connectivity))
+        await h.fakes.network.waitForWatchers(1)
+        #expect(h.fakes.network.subscriptionCount == 1, "a second watch would race the first: the course watch's refresh makes the tick defer as busy")
+
+        h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        h.fakes.network.update(reachable: true, metered: false)
+        await h.untilRuns(2)
+        #expect(h.snapshot.sync.recentRuns.map(\.trigger) == [.automatic, .automatic])
+        #expect(h.snapshot.sync.recentRuns.last?.outcome == .completed(conflicts: 0, failures: 0))
+        #expect(h.snapshot.courses.freshness == .current && !h.schedule.retryPending)
     }
 
     // MARK: Data Saver
@@ -286,21 +320,39 @@ struct EngineScheduleTests {
         await h.fakes.network.waitForWatchers(0)  // the watch belonged to the schedule just dropped
     }
 
-    @Test func aRunStoppedMidwayByDataSaverIsAPauseNotAnOutage() async throws {
+    @Test(arguments: [DataSaverPause.hotspot, .lowDataMode])
+    func aRunStoppedMidwayByDataSaverIsAPauseNotAnOutage(cause: DataSaverPause) async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
         await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
         let network = h.fakes.network
         h.runner.script { _, _ in
-            network.update(reachable: true, metered: true)
+            network.update(reachable: true, constraint: cause == .hotspot ? .hotspot : .lowDataMode)
             throw WeBeepAPIError.network(.offline)
         }
         let before = h.phase
         await h.tick()
         await h.untilRuns(1)
-        #expect(h.snapshot.sync.recentRuns.first?.outcome == .pausedMidRun(.metered))
+        #expect(h.snapshot.sync.recentRuns.first?.outcome == .pausedMidRun(.dataSaver(cause)))
         #expect(h.phase == before && h.snapshot.sync.failure == nil, "nothing is reported as failed")
-        #expect(h.schedule.pause == .metered && h.schedule.retryPending && h.next == nil)
+        #expect(h.schedule.pause == .dataSaver(cause) && h.schedule.retryPending && h.next == nil)
+    }
+
+    @Test func aMeteredConnectionMidwayIsARealOutage() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        h.runner.script { _, _ in
+            // The Windows URLSession never refuses a request for being metered: this error is a real outage.
+            network.update(reachable: true, constraint: .metered)
+            throw WeBeepAPIError.network(.offline)
+        }
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.snapshot.sync.recentRuns.first?.outcome == .serviceFailure(.connectivity))
+        #expect(h.snapshot.sync.failure == .connectivity && h.schedule.pause == nil)
+        #expect(h.schedule.retryPending && h.next == nil, "still a deferral")
     }
 
     @Test func aRealOutageMidwayIsStillAnOutage() async throws {
@@ -405,7 +457,8 @@ struct EngineScheduleTests {
         await h.tick()
         await h.untilRuns(1)
         expectIdle("after an automatic run")
-        // After the clock moved a whole day: nothing wakes the engine, nothing is published.
+        // After the clock moved a whole day: nothing wakes the engine, so nothing is published (a generation
+        // moves only with a command; this checks that the clock itself publishes nothing).
         let generation = h.snapshot.generation
         clock.advance(by: 86_400)
         #expect(h.snapshot.generation == generation)

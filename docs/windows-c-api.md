@@ -205,7 +205,7 @@ Any command can also return:
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
 | `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
 | `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only) | `SETTINGS`, only if the value changed |
-| `beepbar_host_tick(e)` | yes | — | the events of any run it starts |
+| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted), `BUSY` (an automatic run is going) | the events of any run it starts |
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
 | `beepbar_host_set_power(e, low_power)` | yes | — | `SYNC_STATUS`, if it changes |
 

@@ -94,6 +94,8 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     private var acknowledgeFailure: (any Error)?
     private var prepares = 0
     private var pendingGate: PlainGate?
+    private var acknowledgeGate: PlainGate?
+    private let acknowledgeHeldStream = AsyncStream.makeStream(of: Void.self)
     private let pendingHeldStream = AsyncStream<Void>.makeStream()
     let started: AsyncStream<Void>
     private let startedContinuation: AsyncStream<Void>.Continuation
@@ -143,7 +145,16 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
         return try lock.withLock { pending }.get()
     }
 
+    /// While set, `acknowledgeExcludedUpdates` waits on it before it records anything.
+    func holdAcknowledge(_ gate: PlainGate?) { lock.withLock { acknowledgeGate = gate } }
+    /// Yields once per `acknowledgeExcludedUpdates` call that is held.
+    var acknowledgeHeld: AsyncStream<Void> { acknowledgeHeldStream.stream }
+
     func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws {
+        if let gate = lock.withLock({ acknowledgeGate }) {
+            acknowledgeHeldStream.continuation.yield()
+            await gate.wait()
+        }
         try lock.withLock {
             if let acknowledgeFailure { throw acknowledgeFailure }
             acknowledgements.append(updates)

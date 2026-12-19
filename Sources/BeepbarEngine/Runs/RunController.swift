@@ -350,9 +350,11 @@ extension BeepbarEngine {
         }
         let failure = SyncServiceFailure(error)
         // 4.0.x `pausedMidRun`: with Data Saver on, a refusal because the network changed under the run is a
-        // pause, not an outage. An ordinary network now means it was a real outage.
+        // pause, not an outage. An ordinary network now means it was a real outage. Only the two causes the
+        // system refuses requests for count: a metered connection (Windows) never refuses one, so a connection
+        // error there is a real outage and `.metered` stays a pre-run decision.
         if automatic, failure == .connectivity, runtime.networkAccess == .dataSaver,
-           let pause = currentPause {
+           let pause = AutomaticSyncPolicy.dataSaverPause(for: networkConditions).map(SchedulePause.dataSaver) {
             platform.log.log(.info, "automatic sync deferred midway reason=data-saver")
             let showPause = state.settings.dataSaver
             conclude(operationID, outcome: .pausedMidRun(pause), phase: nil) {

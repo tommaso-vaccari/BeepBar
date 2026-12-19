@@ -185,13 +185,14 @@ extension BeepbarEngine {
             } catch {
                 result = .failure(error)
             }
-            await self?.finishRefresh(serial: serial, stamp: stamp, token: token, result: result)
+            await self?.finishRefresh(serial: serial, stamp: stamp, token: token, result: result, forRun: forRun)
         }
         return CourseOutcome()
     }
 
     private func finishRefresh(
-        serial: UInt64, stamp: CourseStamp, token: String, result: Result<(userID: Int, courses: [RemoteCourseSummary]), any Error>
+        serial: UInt64, stamp: CourseStamp, token: String, result: Result<(userID: Int, courses: [RemoteCourseSummary]), any Error>,
+        forRun: Bool
     ) async {
         func isLive() -> Bool { serial == courseRuntime.refreshSerial && isCurrent(stamp) }
         guard isLive() else {
@@ -250,12 +251,13 @@ extension BeepbarEngine {
                 }
             case let error as WeBeepAPIError where error == .network(.timedOut):
                 state.courses.loadError = CourseMessages.timedOut(platformName)
-                startCourseWatch()
+                if !forRun { startCourseWatch() }
             case let error as WeBeepAPIError:
                 state.courses.loadError = CourseMessages.loadFailed(platformName)
                 // Only a connection failure can end when the network comes back; a server error or a
-                // malformed answer waits for the refresh command (4.0.x `loadCourses`).
-                if case .network = error { startCourseWatch() }
+                // malformed answer waits for the refresh command (4.0.x `loadCourses`). A refresh made by an
+                // automatic run is not watched: the schedule's watch owns that retry, and its run refreshes the list.
+                if case .network = error, !forRun { startCourseWatch() }
             default:
                 state.courses.loadError = CourseMessages.genericLoad
             }

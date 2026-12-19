@@ -331,6 +331,51 @@ struct EngineNotificationsTests {
         #expect(BeepbarEngine.loadNotifications(from: fakes.settings) == NotificationsSnapshot())
     }
 
+    @Test func aSignInThatCompletesDuringAnAcknowledgementLeavesTheOldItemsAlone() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let first = ExcludedUpdate(remoteID: "r1", courseID: 1, fileName: "a.pdf", revision: "2")
+        let second = ExcludedUpdate(remoteID: "r2", courseID: 1, fileName: "b.pdf", revision: "3")
+        h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [first]) }
+        await h.runToEnd(ends: 1)
+        h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [second]) }
+        await h.runToEnd(ends: 2)
+        #expect(h.items.map(\.id) == [1, 2])
+
+        // A sign-in is validating (held), then the acknowledgement starts and waits in its first recording.
+        let epoch = h.snapshot.account.accountEpoch
+        h.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)), hold: true)
+        let callback = try #require(URL(string: "moodlemobile://token=" + Data("site:::NEW".utf8).base64EncodedString()))
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback, cookies: [])) == .ok)
+        for await started in h.fakes.validator.started where started == "NEW" { break }
+        let gate = PlainGate()
+        h.runner.holdAcknowledge(gate)
+        let before = h.snapshot.generation
+        #expect(h.engine.submit(.acknowledgeNotifications(upToID: 2)) == .ok)
+        for await _ in h.runner.acknowledgeHeld { break }
+        h.fakes.validator.release("NEW")
+        await h.until { $0.account.accountEpoch > epoch }
+        #expect(h.items.isEmpty, "the new account starts with no pending items")
+        gate.open()
+        await h.run(.acknowledgeNotifications(upToID: 0))  // behind the first acknowledgement in the command queue
+        #expect(h.snapshot.generation > before)
+        #expect(h.runner.acknowledged == [[first]], "the second old item was recorded under the new account")
+    }
+
+    @Test func aRestartWithNoAccountDropsPendingItemsAndKeepsTheIds() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.manualRun(added: 1, ends: 1)
+        #expect(h.items.count == 1)
+        try h.fakes.credentials.delete()
+        let writes = h.fakes.settings.writes.count
+        let again = BeepbarEngine(config: EngineConfig(), platform: h.install.platform())
+        #expect(again.snapshot().account.state == .notConnected)
+        #expect(again.snapshot().notifications == NotificationsSnapshot(items: [], lastID: 1))
+        #expect(h.fakes.settings.writes.count == writes, "no extra I/O at launch")
+        again.requestShutdown()
+    }
+
     // MARK: Deduplication store (moved from NotificationDeduplicationStoreTests; the originals stay)
 
     @Test func theCooldownPersistsAcrossInstancesAndConditionsAreSeparate() {
@@ -374,8 +419,13 @@ struct EngineNotificationsTests {
         #expect(core.shouldNotify(condition: "c", fingerprint: "f", now: now) == engine.shouldNotify(condition: "c", fingerprint: "f", now: now))
         #expect(settings.value("p.active.c") == .string(defaults.string(forKey: "p.active.c") ?? "?"))
         #expect(settings.value("p.date.c") == .double(defaults.double(forKey: "p.date.c")))
-        // A record 4.0.x wrote is honoured by the engine, and the other way round.
-        #expect(!engine.shouldNotify(condition: "c", fingerprint: "f", now: now.addingTimeInterval(5)) == !core.shouldNotify(condition: "c", fingerprint: "f", now: now.addingTimeInterval(5)))
+        // A record 4.0.x wrote is honoured by the engine: copy the Core store's values and the engine says no.
+        let fromCore = FakeSettingsStore()
+        fromCore.set(.string(defaults.string(forKey: "p.active.c") ?? ""), for: "p.active.c")
+        fromCore.set(.double(defaults.double(forKey: "p.date.c")), for: "p.date.c")
+        let reading = SettingsDeduplicationStore(settings: fromCore, prefix: "p")
+        #expect(!reading.shouldNotify(condition: "c", fingerprint: "f", now: now.addingTimeInterval(5)), "the engine ignored a record 4.0.x wrote")
+        #expect(!core.shouldNotify(condition: "c", fingerprint: "f", now: now.addingTimeInterval(5)))
         core.resolve(condition: "c")
         engine.resolve(condition: "c")
         #expect(settings.value("p.active.c") == nil && defaults.string(forKey: "p.active.c") == nil)

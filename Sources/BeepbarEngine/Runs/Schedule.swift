@@ -52,7 +52,6 @@ public enum SchedulePauseCopy {
         case .dataSaver(.hotspot): BilingualText("In attesa del Wi-Fi", "Waiting for Wi-Fi")
         // Not "waiting for Wi-Fi": Low Data Mode is often turned on for a Wi-Fi network.
         case .dataSaver(.lowDataMode): BilingualText("Modalità dati ridotti attiva", "Low Data Mode is on")
-        // TODO(#458): owner approval pending on #441
         case .metered: BilingualText("In attesa di una rete non a consumo", "Waiting for an unmetered network")
         }
     }
@@ -67,7 +66,6 @@ public enum SchedulePauseCopy {
             BilingualText(
                 "Su questa rete è attiva la Modalità dati ridotti: BeepBar riprende da sola quando passi a un'altra rete o la disattivi. «Sincronizza ora» scarica subito.",
                 "Low Data Mode is on for this network: BeepBar picks up again by itself when you switch to another network or turn Low Data Mode off. “Sync now” downloads right away.")
-        // TODO(#458): owner approval pending on #441
         case .metered:
             BilingualText(
                 "La connessione è a consumo: la sincronizzazione automatica riprende su una rete non a consumo.",

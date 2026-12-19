@@ -85,12 +85,7 @@ extension BeepbarEngine {
 
     private func runManual(_ operationID: UUID, scope: SyncRunScope, stamp: CourseStamp) async {
         // The previous run, if it was superseded, must have released the folder.
-        // Cleared only if still the same task: a run superseded meanwhile has stored its own.
-        if let retired = runtime.retiredTask {
-            runtime.onAwaitRetired?()
-            await retired.value
-            if runtime.retiredTask == retired { runtime.retiredTask = nil }
-        }
+        await awaitRetiredRun()
         do {
             // A course ticked a moment ago has its scope written by a task of its own: the run must
             // see it, or the course's folder identity is never recorded (#456).
@@ -143,6 +138,16 @@ extension BeepbarEngine {
         } catch {
             failedSync(operationID, error: nil, local: .failed(.partialSync))
         }
+    }
+
+    /// Waits for a superseded run to unwind (it holds the folder's lease until it does). Called by the next
+    /// run and by shutdown.
+    func awaitRetiredRun() async {
+        guard let retired = runtime.retiredTask else { return }
+        runtime.onAwaitRetired?()
+        await retired.value
+        // Cleared only if still the same task: a run superseded meanwhile has stored its own.
+        if runtime.retiredTask == retired { runtime.retiredTask = nil }
     }
 
     /// A run is live while it is the active one and the account, folder and site it started under

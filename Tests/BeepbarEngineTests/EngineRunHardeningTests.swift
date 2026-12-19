@@ -45,7 +45,7 @@ struct EngineRunHardeningTests {
 
     /// Lets the scheduler run everything that can run (a build that skipped a wait would run ahead
     /// here); the correct code is blocked, so nothing changes. No clock is involved.
-    private func letOthersRun() async { for _ in 0..<300 { await Task.yield() } }
+    private func letOthersRun() async { for _ in 0..<3000 { await Task.yield() } }
 
     /// A credential failure the host reports still supersedes the run (it is not a user's sign-out). The
     /// retired run keeps the folder's lease until it unwinds, and shutdown waits for it: the order log

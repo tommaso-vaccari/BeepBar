@@ -660,8 +660,11 @@ struct EngineCoursesTests {
     // MARK: budget
 
     /// Restore from disk for 30 courses: file read, decode, the database's folders, the published list.
-    /// Printed so the PR can report it; the assertion is the budget (20 ms).
-    @Test func restoringThirtyCoursesFromDiskTakesUnder20ms() async throws {
+    /// Printed so the PR can report it; the assertion is the budget (20 ms). A measurement, so it runs
+    /// only on request, on a quiet machine (AGENTS.md "Performance"): inside the parallel suite or on a
+    /// shared CI runner the timing measures the load, not the restore. See docs/benchmarks.md.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["BEEPBAR_COURSE_RESTORE_BENCHMARK"] == "1"))
+    func restoringThirtyCoursesFromDiskTakesUnder20ms() async throws {
         let install = try await Install.make(seed: false)
         defer { install.remove() }
         let list = (1...30).map { remoteCourse(Int64($0), "0542\($0) - CORSO NUMERO \($0) (2025-26)") }

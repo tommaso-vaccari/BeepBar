@@ -248,6 +248,7 @@ public actor BeepbarEngine {
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
     var courseRuntime = CourseRuntime()
+    let launchBox = LaunchBox()
 
     private struct DeliveredEvent: Sendable {
         var event: EngineEvent
@@ -291,7 +292,7 @@ public actor BeepbarEngine {
             }
         }
         // Local only (no network): ages out, deletes or restores the saved course list.
-        Task { [weak self] in await self?.launchCourses() }
+        launchBox.set(Task { [weak self] in await self?.launchCourses() })
     }
 
     deinit {

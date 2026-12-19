@@ -45,6 +45,14 @@ public struct CoursesSnapshot: Sendable, Equatable {
     }
 }
 
+/// The start-up restore task, set from the nonisolated initializer; tests await it.
+final class LaunchBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<Void, Never>?
+    func set(_ task: Task<Void, Never>) { lock.lock(); self.task = task; lock.unlock() }
+    func get() -> Task<Void, Never>? { lock.lock(); defer { lock.unlock() }; return task }
+}
+
 /// Engine-private bookkeeping of the slice; none of it is published.
 struct CourseRuntime {
     /// The list in display order.
@@ -55,6 +63,7 @@ struct CourseRuntime {
     var rootSerial: UInt64 = 0
     var renameSerial: UInt64 = 0
     var restoreAttemptEpoch: UInt64?
+    var rootTask: Task<Void, Never>?
     var userID: Int?
     /// Scope writes run one after another through this task, so a just-ticked course's scope is in
     /// the database before anything that reads scopes starts. A run (#457) must
@@ -298,6 +307,12 @@ extension BeepbarEngine {
 
     /// Resolves once every saved-list read, write and deletion issued so far has finished.
     func settleCourseListIO() async { await courseRuntime.listIO?.value }
+
+    /// Resolves once the start-up restore and every saved-list operation it issued have finished.
+    func settleLaunch() async {
+        await launchBox.get()?.value
+        await settleCourseListIO()
+    }
 
     /// Saves a list Moodle just confirmed, without waiting: the store writes only when the list
     /// changed or a day has passed, and refuses it if the account was forgotten meanwhile.

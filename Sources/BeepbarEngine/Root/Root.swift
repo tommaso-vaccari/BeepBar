@@ -51,7 +51,10 @@ extension BeepbarEngine {
         let serial = courseRuntime.rootSerial
         let stamp = courseStamp
         state.courses.rootError = nil
-        Task { [weak self] in
+        // One adoption at a time: two recoveries of the root gate would collide as busy.
+        let previous = courseRuntime.rootTask
+        courseRuntime.rootTask = Task { [weak self] in
+            await previous?.value
             let result: Result<(AccessibleRoot, UUID), any Error>
             do {
                 let root = try await access.resolve(pickedPath: path)

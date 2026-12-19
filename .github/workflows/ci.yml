@@ -10,6 +10,10 @@ on:
     branches: [main, dev]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'push-dev' || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' || github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+
 permissions:
   contents: read
 
@@ -24,6 +28,8 @@ jobs:
       production: ${{ steps.filter.outputs.production }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 2 || 1 }}
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -47,6 +53,13 @@ jobs:
               - 'Package.resolved'
               - 'CHANGELOG.md'
               - '.github/workflows/ci.yml'
+      - name: Check test waits
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev' && steps.filter.outputs.macos == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          bash scripts/test-check-test-waits.sh
+          bash scripts/check-test-waits.sh --base "$BASE_SHA"
 
   # Always test dev -> main PRs. Verify the pushed commit before publishing.
   test:
@@ -94,9 +107,6 @@ jobs:
       (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
       || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
       || github.event_name == 'workflow_dispatch'
-    concurrency:
-      group: ${{ github.workflow }}-build-${{ github.head_ref || github.ref }}
-      cancel-in-progress: true
     outputs:
       cache-key: ${{ steps.key.outputs.key }}
     steps:
@@ -106,14 +116,20 @@ jobs:
         run: |
           bash scripts/check-toolchain.sh
           fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
-          echo "prefix=swiftbuild-v1-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-" >> "$GITHUB_OUTPUT"
-          echo "key=swiftbuild-v1-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "prefix=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-" >> "$GITHUB_OUTPUT"
+          echo "key=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
       - name: Restore the latest build products
         uses: actions/cache/restore@v5
         with:
           path: .build
           key: ${{ steps.key.outputs.key }}
           restore-keys: ${{ steps.key.outputs.prefix }}
+      - name: Verify Swift input cache helper
+        run: python3 scripts/test_ci_swift_inputs.py
+      - name: Restore and save Swift input timestamps
+        run: |
+          python3 scripts/ci-swift-inputs.py restore
+          python3 scripts/ci-swift-inputs.py save
       - name: Build all targets and tests
         run: bash scripts/ci-local.sh build
       - name: Save the build products

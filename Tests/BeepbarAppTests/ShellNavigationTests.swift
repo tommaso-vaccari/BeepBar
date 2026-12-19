@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Testing
 import BeepbarCore
@@ -9,6 +10,33 @@ import BeepbarCore
 /// the account row says. Tests run with the Italian default (`AppLanguage.current` is never
 /// switched here).
 struct ShellNavigationTests {
+    @MainActor @Test func navigationPublishesOnlyChangesAndKeepsRequests() {
+        let router = ShellRouter()
+        var changes = 0
+        var navigated: [ShellPage] = []
+        let subscription = router.objectWillChange.sink { changes += 1 }
+        router.didNavigate = { navigated.append($0) }
+        router.back()
+        router.forward()
+        #expect(changes == 0)
+        router.go(.course(4))
+        #expect(changes == 2)
+        router.setLessonSelectionCount(0)
+        router.go(.course(4))
+        #expect(changes == 2)
+        router.back()
+        #expect(changes == 5 && router.page == .home && router.forwardHistory == [.course(4)])
+        router.forward()
+        #expect(changes == 8 && router.page == .course(4) && router.history == [.home])
+        router.forward()
+        #expect(changes == 8)
+        #expect(navigated == [.course(4), .course(4), .home, .course(4)])
+        router.go(.news)
+        let first = router.activityScrollRequest
+        router.go(.news)
+        #expect(router.activityScrollRequest != first)
+        withExtendedLifetime(subscription) {}
+    }
     /// ⌘1 Home, ⌘2 Watchlist, ⌘3 Novità, ⌘4… the synced courses in sidebar order (issue #337;
     /// BeepBar 2.x had ⌘2 Attività and ⌘3 Watchlist). A digit past the courses opens nothing.
     @Test func numberedShortcutsOpenTheirPages() {

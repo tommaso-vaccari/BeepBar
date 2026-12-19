@@ -243,6 +243,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 
     /// The Vista menu's «Tutte» / «Da fare»: written by the course page on every filter change, so an equal value is not published.
     func setLessonsShowAll(_ value: Bool) { if lessonsShowAll != value { lessonsShowAll = value } }
+    func setLessonSelectionCount(_ value: Int) { if lessonSelectionCount != value { lessonSelectionCount = value } }
 
     var canGoBack: Bool { !history.isEmpty }
     var canGoForward: Bool { !forwardHistory.isEmpty }
@@ -278,7 +279,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// with an empty history.
     func back(isValid: (ShellPage) -> Bool = { _ in true }) {
         let next = Self.popBack(history, current: page, isValid: isValid)
-        history = next.history
+        if history != next.history { history = next.history }
         guard let target = next.page else { return }
         forwardHistory = Self.pushed(forwardHistory, leaving: page, for: target)
         land(on: target)
@@ -288,16 +289,16 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// as `back` does. The page left goes back on the back stack. Nothing happens with nothing ahead.
     func forward(isValid: (ShellPage) -> Bool = { _ in true }) {
         let next = Self.popBack(forwardHistory, current: page, isValid: isValid)
-        forwardHistory = next.history
+        if forwardHistory != next.history { forwardHistory = next.history }
         guard let target = next.page else { return }
         history = Self.pushed(history, leaving: page, for: target)
         land(on: target)
     }
 
     private func land(on target: ShellPage) {
-        searchQuery = ""
-        openedToResolve = false
-        activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil
+        if !searchQuery.isEmpty { searchQuery = "" }
+        if openedToResolve { openedToResolve = false }
+        if target == .news || activityScrollRequest != nil { activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil }
         page = target
         didNavigate?(target)
     }

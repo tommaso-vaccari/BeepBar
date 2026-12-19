@@ -134,12 +134,12 @@ struct CourseLessonsScreen<Materials: View>: View {
             }
             .onDisappear {
                 recordings.pageDisappeared()
-                router?.lessonSelectionCount = 0
+                router?.setLessonSelectionCount(0)
                 router?.setLessonsShowAll(false)
             }
             .onChange(of: sidebar.keys) { refresh() }
             .onChange(of: showsBrowser) { refresh() }
-            .onChange(of: selection.count) { router?.lessonSelectionCount = selection.count }
+            .onChange(of: selection.count) { router?.setLessonSelectionCount(selection.count) }
             .onChange(of: filter) { router?.setLessonsShowAll(filter == .all) }
             .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni", "Search lessons"), isShown: !_query.isShared))
             .overlaySheet(isPresented: $addingLesson, glass: true) {

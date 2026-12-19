@@ -11,11 +11,6 @@ Has another syncing app ever **overwritten your annotated slides**? Tired of **r
 
 BeepBar solves exactly that. It never overwrites your local work: take notes directly on a slide PDF, or edit a file on iPad/Mac after downloading it, and that copy is preserved instead of being silently replaced when your university platform publishes an update. Built specifically for Apple Silicon, it stays native and ultra-lightweight in the background.
 
-<p align="center">
-  <img src="docs/images/courses.png" width="730" alt="The BeepBar window on the Corsi tab: an 'all up to date' status with 12 new and 4 updated files, and the course list, with five of twelve courses turned on, each synced into its own folder.">
-</p>
-<p align="center"><sub>Pick the courses to sync; each one lands in its own folder. (The app's interface is in Italian.)</sub></p>
-
 ## TL;DR / Install
 
 1. [Download Beepbar.dmg](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/00-Beepbar.dmg), double-click it, then drag BeepBar into Applications. This link always points to the newest release, built automatically from `main`.
@@ -32,23 +27,20 @@ If you're updating from an older version that stored your token in the macOS Key
 
 ## How to Use It
 
-- **Menu bar icon**: click it anytime for sync status and a one-click action (sign in, resolve conflicts, sync now). Open the full window with **"Apri BeepBar…"**.
-- **Pick your courses**: in **Corsi**, toggle which courses to sync. Each gets its own subfolder inside the root you chose during setup — rename any of them from its **⋯** menu.
-- **Sync**: run it manually with **"Sincronizza ora"**, or pick how often to check automatically from the menu under that button (or **"Sincronizzazione automatica"** in Impostazioni), from every 30 minutes to 3 times a day.
-- **See what arrived**: after each sync, **Attività** lists the new and updated files, course by course.
-- **Resolve conflicts**: when both a local and remote version of a file changed, it shows up in the **Conflitti** section (with a badge count in the menu) — see [How the three-way sync works](#how-the-three-way-sync-works) for what to expect there.
-- **Watch lectures**: with a Polimi account, **Registrazioni** lists the recordings of your synced courses and plays them in BeepBar's own player.
-- **Check for updates**: BeepBar checks automatically; switch it off or check by hand in Impostazioni — see [Auto-updates](#auto-updates).
+BeepBar 4.0 opens a short tour on first launch. Press **Esc** to skip it or choose **Help › BeepBar Tour** to replay it.
 
-<p align="center">
-  <img src="docs/images/activity.png" width="730" alt="The BeepBar Attività tab after a sync: 12 new, 4 updated, 1 of your edits kept, 0 not updated, with the files that arrived in each course.">
-</p>
+- **Home** shows your synced courses. In **View › Course Layout**, choose one card per course, Week, Mosaic or The semester.
+- **Courses** appear in the sidebar. Open a course to browse its materials and lessons. Each synced course has its own folder on your Mac. Press **⌘F** to search courses, lessons and files.
+- **Watchlist** keeps your saved lectures together. With a Polimi account, you can play recordings directly in BeepBar.
+- **Sync** from the menu bar or press **⌘R** in the app. Choose an automatic schedule in **Settings › Sync**.
+- **What’s New** lists new and updated files. If you and your instructor both changed a file, choose which copy to keep under **To Resolve**. See [How the three-way sync works](#how-the-three-way-sync-works).
+- **Settings › Appearance** lets you choose from six palettes or create your own.
 
 ## Why BeepBar
 
 I wanted something built specifically for macOS: a small app that stays in the menu bar, does not keep a window open, and avoids aggressive background polling. It should be responsive when I need it and quiet when I leave it running throughout the day.
 
-In a preliminary local measurement of the Release build, with automatic sync disabled, BeepBar stayed around 14–15 MiB of memory for 30 minutes with effectively idle CPU use. This is a development reference, not a universal guarantee — but it's the kind of footprint you'd expect from a native Swift app with no bundled runtime, as opposed to Electron/TypeScript-based alternatives, which ship a full Chromium and Node.js runtime and typically carry a much heavier baseline memory and CPU cost.
+In our [December 2026 macOS measurements](https://github.com/tommaso-vaccari/BeepBar/issues/440), BeepBar launched in 192 ms. At idle, it used about 21 MB of memory with only the menu bar icon visible, 99 MB with the window minimized and 185 MB with the window open. Usage varies with your Mac and workload.
 
 ## Agent ready
 
@@ -100,7 +92,7 @@ BeepBar keeps a local SQLite baseline for every synced file: the hash and revisi
 
 Downloads are staged atomically before being installed, so an interrupted sync (crash, closed lid, lost connection) never leaves a half-written file behind.
 
-Open conflicts show up as a badge in the menu bar and in the app's **Conflitti** section — nothing is decided automatically. The incoming remote version is kept isolated on disk (never merged into your local file) until you pick "Mantieni locale" or "Usa versione remota" for each one; only your explicit choice determines which version is kept.
+Open conflicts show up as a badge in the menu bar and under **What’s New › To Resolve** — nothing is decided automatically. The incoming remote version is kept isolated on disk (never merged into your local file) until you pick "Mantieni locale" or "Usa versione remota" for each one; only your explicit choice determines which version is kept.
 
 ## Auto-updates
 

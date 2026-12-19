@@ -60,6 +60,27 @@ python3 scripts/test_profile_trace.py && python3 scripts/test_profile_app.py
 
 `profile-trace.py` streams each table from `xctrace export` (bounded memory, `--max-mib` cap) and never exports `swiftui-updates`. It reports hangs and hitches with per-hang symbol attribution, main-thread busy per second, CPU per thread and process, app symbols (inclusive, innermost, leaf), the BeepBar signpost timeline with count, total, median and p95 per name, and a network table summary. Tracing is limited to the fixture process: WebKit helper processes are not recorded.
 
+## Engine course list restore (Windows and macOS)
+
+```sh
+BEEPBAR_COURSE_RESTORE_BENCHMARK=1 swift test --filter EngineCoursesTests/restoringThirtyCoursesFromDiskTakesUnder20ms
+```
+
+Restores a saved list of 30 courses from disk (engine init until the list is published). It prints `COURSE-RESTORE-30` with the cold run, best and median of 5, and asserts both the cold run (a launch) and the best run are under the 20 ms budget (#456). Run it alone on a quiet machine.
+
+## Engine sync runs (Windows and macOS)
+
+```sh
+BEEPBAR_RUN_BENCHMARK=1 swift test -c release -Xswiftc -DDEBUG --filter EngineRunsEndToEndTests
+```
+
+Budget (#440): throughput of a 500-file course within 1/1.5 of macOS on comparable hardware; no-change sync of 20 courses at most 500 ms CPU; progress events at most 10 per second. The engine runs over the real Core coordinator and a synthetic Moodle in memory (no network).
+
+- `runThroughput` prints `RUN-B5-THROUGHPUT`: a first sync of 500 files of 64 KiB (31 MiB in total, not 1 GB: the synthetic Moodle holds every file in memory), with wall time, process CPU, files/s, MiB/s and the number of snapshot publishes. It asserts at most 10 publishes per second.
+- `noChangeSyncOfTwentyCourses` prints `RUN-B5-NOCHANGE`: 20 courses of 25 files, median of 5 no-change syncs for wall time and process CPU.
+
+The 10 events/s limit is also a normal fake-clock test (`EngineRunOutcomeTests/progressPublishesAtMostTenTimesASecond`). Run alone on a quiet machine. Process CPU on Windows has a granularity of about 15 ms (`GetProcessTimes`).
+
 ## Persisted Activity summary restore
 
 ```sh

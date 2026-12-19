@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://www.tommasovaccari.com/beepbar/icon-256.png" width="112" alt="BeepBar icon">
+  <img src="docs/images/readme/icon.png" width="112" alt="BeepBar icon">
 </p>
 
 <h1 align="center">BeepBar</h1>
@@ -22,7 +22,10 @@ A featherlight native Mac app for WeBeep and Moodle.</p>
 <p align="center">macOS 14 or later · Apple Silicon · Free and open source</p>
 
 <p align="center">
-  <img src="https://www.tommasovaccari.com/beepbar/ui/apphomedark-1280.webp" alt="BeepBar Home" width="860">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/home-dark.png">
+    <img src="docs/images/readme/home-light.png" alt="The BeepBar Home window, with this week's lectures and new materials" width="880">
+  </picture>
 </p>
 
 ## Why BeepBar
@@ -34,9 +37,12 @@ A featherlight native Mac app for WeBeep and Moodle.</p>
 - **Barely there.** 21 MB with only the menu bar icon, 0.02% CPU at idle, 192 ms to launch. Written in Swift for Apple Silicon, with no Electron.
 - **Ready for agents.** A built-in terminal API with JSON output lets scripts and AI agents run and check syncs for you.
 
-| Week | Mosaic | Course | Lecture | What's New |
-|:---:|:---:|:---:|:---:|:---:|
-| <img src="https://www.tommasovaccari.com/beepbar/ui/appweek-1280.webp" width="170" alt="Week"> | <img src="https://www.tommasovaccari.com/beepbar/ui/appmosaic-1280.webp" width="170" alt="Mosaic"> | <img src="https://www.tommasovaccari.com/beepbar/ui/appcourse-1280.webp" width="170" alt="Course"> | <img src="https://www.tommasovaccari.com/beepbar/ui/applecture-1280.webp" width="170" alt="Lecture"> | <img src="https://www.tommasovaccari.com/beepbar/ui/appnews-1280.webp" width="170" alt="What's New"> |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/gallery-dark.png">
+    <img src="docs/images/readme/gallery-light.png" alt="Course, Lecture and What's New screens" width="880">
+  </picture>
+</p>
 
 ## Install
 

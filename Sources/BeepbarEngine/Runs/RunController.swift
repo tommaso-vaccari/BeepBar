@@ -65,13 +65,14 @@ extension BeepbarEngine {
             return .rejected(.state)
         }
         guard state.sync.activeOperationID == nil, !state.courses.isLoading, !courseRuntime.adoptingRoot,
-              state.courses.renamingCourseID == nil else { return .rejected(.busy) }
+              state.courses.renamingCourseID == nil, choiceRuntime.task == nil else { return .rejected(.busy) }
         guard state.settings.rootID != nil, state.settings.rootPath != nil else { return .rejected(.state) }
         if case .course(let id) = scope, !state.courses.courses.contains(where: { $0.id == id }), !state.settings.enabledCourses.contains(id) {
             return .rejected(.notFound)
         }
         let operationID = UUID()
         let stamp = courseStamp
+        choiceRuntime.serial += 1
         runtime.trigger = trigger
         runtime.networkAccess = trigger == .automatic && state.settings.dataSaver ? .dataSaver : .unrestricted
         runtime.scheduleGeneration = scheduleRuntime.generation
@@ -341,6 +342,7 @@ extension BeepbarEngine {
                 if blocksRecovery {
                     state.courses.recoveryBlocked = true
                     events.append(.courses)
+                    refreshModuleMoves()
                 }
                 // 4.0.x: an automatic run that fails locally says "Sincronizzazione incompleta".
                 if automatic { events += notifyIssue(.partialSync) }
@@ -480,8 +482,10 @@ extension BeepbarEngine {
         conclude(
             operationID, outcome: .completed(conflicts: progress.conflicts, failures: progress.failures), phase: phase, summary: own,
             pendingChoiceCount: pending.conflicts + pending.remoteChanges) {
+            // The run's own read of both lists is the choices' reload after a run (4.0.x does it once the sync ends).
+            state.choices.items = pending.choices
             // After the run is gone, in the same publish: the queue and the status change together.
-            notificationsAfterRun(trigger: trigger, progress: progress, pending: pending)
+            return notificationsAfterRun(trigger: trigger, progress: progress, pending: pending)
         }
     }
 
@@ -551,7 +555,8 @@ extension BeepbarEngine {
         let phase = state.sync.phase
         let derived: EngineSyncState?
         if state.courses.recoveryBlocked {
-            derived = .recoveryBlocked
+            // A retry shows "starting" while it runs (4.0.x `retryRecovery` sets it).
+            derived = state.choices.isRecovering ? .starting : .recoveryBlocked
         } else if state.account.state == .expired {
             derived = .failed(.authenticationExpired)
         } else if state.account.state == .notConnected {
@@ -583,9 +588,11 @@ extension BeepbarEngine {
     /// at launch and after a folder is adopted. Nothing happens when nothing is saved and nothing waits
     /// for a choice. A newer identity, or a run, makes the result stale and it is dropped.
     func restoreSyncResult() async {
-        guard state.sync.activeOperationID == nil, state.account.state == .connected, !state.courses.recoveryBlocked,
+        guard state.sync.activeOperationID == nil, state.account.state == .connected,
+              !state.courses.recoveryBlocked, !state.choices.isBusy,
               let rootID = state.settings.rootID else { return }
         let stamp = courseStamp
+        let serial = choiceRuntime.serial
         let timestamp = EngineSettings.lastSuccessfulReconciliation(in: platform.settings, root: rootID)
         let savedSummary = EngineSettings.lastSuccessfulSummary(in: platform.settings, root: rootID)
         // A result saved before the index existed (4.0.x) joins it, so retiring the account clears it.
@@ -597,10 +604,20 @@ extension BeepbarEngine {
         }
         var conflicts = 0
         var unreadable = false
+        var loaded: [PendingChoice]?
         if let runner = platform.syncRunner?(courseSite) {
-            do { conflicts = try await runner.pendingChoices(rootID: rootID).conflicts } catch { unreadable = true }
+            do {
+                let counts = try await runner.pendingChoices(rootID: rootID)
+                conflicts = counts.conflicts
+                loaded = counts.choices
+            } catch { unreadable = true }
         }
-        guard isCurrent(stamp), state.sync.activeOperationID == nil, state.settings.rootID == rootID else { return }
+        guard choiceIsLive(serial, stamp), state.account.state == .connected,
+              state.sync.activeOperationID == nil, state.settings.rootID == rootID,
+              !state.courses.recoveryBlocked, !state.choices.isBusy else { return }
+        // The folder's choices come with its result: at launch and after a folder is adopted.
+        let choicesBefore = state.choices
+        if let loaded { state.choices.items = loaded }
         var restored: SyncCompletionSummary?
         if let summary {
             runtime.lastSaved = (rootID, summary)
@@ -616,10 +633,17 @@ extension BeepbarEngine {
             phase = .conflicts(conflicts, restored)
         } else if let restored {
             phase = .synced(restored)
+        } else if case .conflicts = state.sync.phase {
+            phase = .readyUnchecked
         } else {
+            // Nothing to show, but the choices may have changed (publish announces that).
+            if state.choices != choicesBefore { publish([.status], rejection: nil) }
             return
         }
-        guard state.sync.phase != phase else { return }
+        guard state.sync.phase != phase else {
+            if state.choices != choicesBefore { publish([.status], rejection: nil) }
+            return
+        }
         state.sync.phase = phase
         publish([.syncStatus], rejection: nil)
     }

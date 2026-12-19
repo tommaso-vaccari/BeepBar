@@ -51,7 +51,7 @@ public enum ReadModels {
         case .tray: tray(snapshot, inputs)
         case .syncStatus: syncStatus(snapshot)
         case .account: account(snapshot, inputs)
-        case .pendingChoices: pendingChoices(snapshot, inputs)
+        case .pendingChoices: pendingChoices(snapshot)
         case .tour: tour(snapshot)
         case .notifications: notifications(snapshot, inputs)
         }
@@ -395,7 +395,7 @@ public enum ReadModels {
         let f = homeFacts(s, inputs)
         // «Nuovi materiali»: the new files, else the recent ones (5 while choices wait, else 6); with new
         // files, `otherFileRows` tops the list up to 5 from the recent ones that are not new.
-        let shown = f.newFiles.isEmpty ? Array(f.recentFiles.prefix(inputs.pendingChoices.isEmpty ? 6 : 5)) : Array(f.newFiles.prefix(fileLimit))
+        let shown = f.newFiles.isEmpty ? Array(f.recentFiles.prefix(s.choices.items.isEmpty ? 6 : 5)) : Array(f.newFiles.prefix(fileLimit))
         let newIDs = Set(f.newFiles.map(\.file.id))
         let others = f.newFiles.isEmpty ? [] : Array(f.recentFiles.filter { !newIDs.contains($0.file.id) }.prefix(max(0, 5 - shown.count)))
         return .document(generation: s.generation, [
@@ -405,7 +405,7 @@ public enum ReadModels {
             ("moreLessons", .int(max(0, f.rows.count - lessonLimit))),
             ("fileRows", .array(shown.map(fileRow))), ("otherFileRows", .array(others.map(fileRow))),
             ("newFilesTotal", .int(f.newFiles.count)),
-            ("toResolve", .int(inputs.pendingChoices.count)),
+            ("toResolve", .int(s.choices.items.count)),
             ("completedLessonIds", .array(f.completed.sorted().map { .string($0) })),
         ])
     }
@@ -428,13 +428,13 @@ public enum ReadModels {
         let f = homeFacts(s, inputs)
         let phase = s.sync.phase
         let visible = visiblePause(s.sync.schedule, phase: phase, isActive: s.sync.isActive)
-        let icon = TrayIconState.from(phase, dataSaverPaused: visible.pause != nil, pendingChoices: !inputs.pendingChoices.isEmpty,
+        let icon = TrayIconState.from(phase, dataSaverPaused: visible.pause != nil, pendingChoices: !s.choices.items.isEmpty,
                                       recordingsSignInExpired: inputs.recordingsEnabled && inputs.polimiSignInNeeded)
         // A determinate fraction only while a run is syncing (`.checking` has no total yet).
         var progress: Double?
         if case .syncing = phase, icon == .syncing, let p = s.sync.progress, p.total > 0 { progress = Double(p.completed) / Double(p.total) }
         let shell = ShellSyncState.resolve(.init(
-            syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: visible.pause != nil, pendingChoices: inputs.pendingChoices.count,
+            syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: visible.pause != nil, pendingChoices: s.choices.items.count,
             recordingsEnabled: inputs.recordingsEnabled, polimiSignInNeeded: inputs.polimiSignInNeeded,
             lessonsToWatch: inputs.recordingsEnabled ? f.toWatchTotal : nil))
         let next = f.nextLessons.first.map { pair in
@@ -443,7 +443,7 @@ public enum ReadModels {
         return .document(generation: s.generation, [
             ("icon", .string(icon.rawValue)), ("progress", progress.map { .number($0) } ?? .null),
             ("shellState", .string(shell.rawValue)), ("canStop", .bool(s.sync.isActive)),
-            ("pendingChoices", .int(inputs.pendingChoices.count)), ("newFilesTotal", .int(f.newFiles.count)),
+            ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(f.newFiles.count)),
             ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(hours(fromMinutes: f.minutes))),
             ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
             ("pause", pause(visible, s.language)),
@@ -462,7 +462,7 @@ public enum ReadModels {
         return .document(generation: s.generation, [
             ("counts", .object([
                 ("all", .int(items.count)), ("lessons", .int(items.lazy.filter { $0.kind == .lesson }.count)),
-                ("files", .int(items.lazy.filter { $0.kind != .lesson }.count)), ("toResolve", .int(inputs.pendingChoices.count)),
+                ("files", .int(items.lazy.filter { $0.kind != .lesson }.count)), ("toResolve", .int(s.choices.items.count)),
             ])),
             ("items", .array(items.map { n in
                 .object([("id", .string(n.id)), ("courseId", .int(n.courseID)), ("kind", .string(n.kind.rawValue)), ("title", .string(n.title)),
@@ -471,10 +471,10 @@ public enum ReadModels {
         ])
     }
 
-    static func pendingChoices(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
+    static func pendingChoices(_ s: EngineSnapshot) -> ReadModelJSON {
         .document(generation: s.generation, [
-            ("count", .int(inputs.pendingChoices.count)),
-            ("items", .array(inputs.pendingChoices.map { p in
+            ("count", .int(s.choices.items.count)),
+            ("items", .array(s.choices.items.map { p in
                 let parts = p.path.split(separator: "/").map(String.init)
                 return .object([
                     ("id", .string(p.id)), ("kind", .string(p.kind.rawValue)), ("courseId", .int(p.courseID)), ("path", .string(p.path)),

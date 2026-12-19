@@ -100,7 +100,8 @@ extension BeepbarEngine {
             return .rejected(.state)
         }
         guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
-        guard !state.sync.isActive, !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID == nil else { return .rejected(.busy) }
+        guard !state.sync.isActive, !state.courses.isLoading, !courseRuntime.adoptingRoot,
+              state.courses.renamingCourseID == nil, choiceRuntime.task == nil else { return .rejected(.busy) }
         state.courses.renameErrors[id] = nil
         state.courses.renamingCourseID = id
         courseRuntime.renameSerial += 1
@@ -138,6 +139,7 @@ extension BeepbarEngine {
         } else if pending {
             state.courses.recoveryBlocked = true
             state.courses.renameErrors[courseID] = CourseMessages.pendingRename
+            refreshModuleMoves()
         } else {
             state.courses.renameErrors[courseID] = (failure as? CourseRenameError) == .folderAlreadyExists
                 ? CourseMessages.folderExists : CourseMessages.renameFailed

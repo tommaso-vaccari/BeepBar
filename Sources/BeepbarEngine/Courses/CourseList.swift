@@ -210,7 +210,10 @@ extension BeepbarEngine {
                 selection = try await restoreScopes(for: fetched.courses, stamp: stamp)
             } catch {
                 guard isLive() else { return }
-                if error is PendingCourseFolderRenameError { state.courses.recoveryBlocked = true }
+                if error is PendingCourseFolderRenameError {
+                    state.courses.recoveryBlocked = true
+                    refreshModuleMoves()
+                }
                 courseRuntime.lastRefreshError = error
                 state.courses.loadError = CourseMessages.genericLoad
                 state.courses.isLoading = false
@@ -390,6 +393,8 @@ extension BeepbarEngine {
         // What the old account's runs showed or left to announce is not the new account's (#457, #410).
         state.sync.excludedUpdates = []
         runtime.excludedStamp = nil
+        // The old account's conflicts and changes are not the new account's.
+        purgeChoices()
         clearSavedSyncResults()
         let epoch = Int(state.account.accountEpoch)
         let log = platform.log

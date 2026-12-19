@@ -158,14 +158,14 @@ struct JSONSettingsStoreTests {
         let engine = BeepbarEngine(config: EngineConfig(), platform: fakes.platform(settings: store))
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
-        #expect(engine.submit(.updateSettings([.dataSaver(true), .rootPath("/r")])) == .ok)
+        #expect(engine.submit(.updateSettings([.dataSaver(true), .autoSync(true)])) == .ok)
         engine.requestShutdown()
         await recorder.waitForGeneration(2)
         #expect(recorder.recorded.map(\.event) == [.settings, .shutdownReady])
         #expect(file.replaceCount == 1, "written on shutdown, the delay never elapsed")
         let out = try object(file.contents)
         #expect(out[EngineSettings.Key.dataSaver] as? Bool == true)
-        #expect(out[EngineSettings.Key.rootPath] as? String == "/r")
+        #expect(out[EngineSettings.Key.autoSync] as? Bool == true)
     }
 
     @Test func readLatencyAndWriteCountForAHundredChanges() async {

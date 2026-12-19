@@ -320,6 +320,19 @@ struct EngineAccountTests {
         #expect(engine.snapshot().settings.moodleSite == "unipd-law" && engine.snapshot().lastRejection == nil)
     }
 
+    /// `.moodleSite(nil)` names the default site: from another site it is a change, refused while connected.
+    @Test func namingTheDefaultSiteByNilIsASiteChange() async {
+        let fakes = FakePlatform(token: "T")
+        fakes.settings.set(.string("unipd-law"), for: EngineSettings.Key.moodleSite)
+        let recorder = EventRecorder()
+        let engine = makeEngine(fakes, recorder)
+        _ = engine.submit(.updateSettings([.moodleSite(nil)]))
+        await recorder.waitForGeneration(1)
+        #expect(engine.snapshot().lastRejection == .state)
+        #expect(engine.snapshot().settings.moodleSite == "unipd-law")
+        #expect(fakes.settings.value(EngineSettings.Key.moodleSite) == .string("unipd-law"))
+    }
+
     @Test func anExpiryFromBeforeANewLoginLeavesTheNewAccountAlone() async {
         let fakes = FakePlatform(token: "OLD")
         fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 2)))

@@ -1,0 +1,12 @@
+{
+  "AbiCoreMissing": {
+    "it": "BeepBar non può avviarsi: la libreria Core (BeepbarCore.dll) non è stata trovata accanto a BeepBar.exe.",
+    "en": "BeepBar cannot start: the Core library (BeepbarCore.dll) was not found next to BeepBar.exe.",
+    "comment": "Startup ABI check, Core DLL missing or not loadable"
+  },
+  "AbiMismatch": {
+    "it": "BeepBar non può avviarsi: la libreria Core è alla versione {0}, ma l'app richiede la {1}. Reinstalla BeepBar.",
+    "en": "BeepBar cannot start: the Core library is version {0}, but this app needs {1}. Reinstall BeepBar.",
+    "comment": "{0=actual ABI major.minor, 1=expected ABI major.minor} Startup ABI check, version mismatch"
+  }
+}

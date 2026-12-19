@@ -1,0 +1,21 @@
+namespace BeepBar.Core.Interop;
+
+/// <summary>
+/// The native surface the app uses, so tests run against <c>FakeBeepbarNative</c> and the real DLL is only touched
+/// by <see cref="BeepbarNative"/>. Engine handles and buffers are raw <see cref="nint"/> here; the SafeHandle types
+/// (<see cref="EngineHandle"/>, <see cref="CoreString"/>) own them above this line.
+/// Commands (sign-in, sync, settings) are bound in <c>NativeMethods</c> and join this interface when a screen needs them.
+/// </summary>
+public unsafe interface IBeepbarNative
+{
+    /// <summary>The 0.1 export. May throw DllNotFoundException when the Core DLL is absent.</summary>
+    uint AbiVersion();
+
+    /// <summary>0 with <paramref name="status"/> set on failure (E_UNSUPPORTED while the 0.2 export is missing).</summary>
+    nint EngineCreate(string configJson, out int status);
+    int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context);
+    int EngineRead(nint engine, int model, long arg, out nint json);
+    int EngineRequestShutdown(nint engine);
+    void EngineDestroy(nint engine);
+    void StringFree(nint buffer);
+}

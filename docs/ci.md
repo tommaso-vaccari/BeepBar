@@ -1,6 +1,6 @@
 # CI: what runs where, and how to run it locally
 
-Three workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core) and `windows-release.yml` (Windows release pipeline, publishes only from `main`). The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
+Four workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#) and `windows-release.yml` (Windows release pipeline, publishes only from `main`). The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
 
 ## What runs when
 
@@ -15,6 +15,8 @@ Three workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (W
 | tag `windows-v*` / manual | none | `windows-release.yml` |
 
 Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow skipped by `on.paths` reports no checks, so a required check would stay pending forever, while a job skipped by `if` counts as passed. Never rename a check that a ruleset requires (`Windows Core x64`, `Test`, `Test (dev)`).
+
+**Windows app (`windows-app.yml`, #468).** Builds the Core DLL, builds `windows/app/BeepBar.sln`, runs `dotnet test` (with `BEEPBAR_CORE_DIR` pointing at the DLL, the Swift runtime and `sqlite3.dll`, so `RealCoreAbiVersionMatches` runs) and reports the published folder size (B7) in the job summary. Same triggers as `windows-core.yml`: **`Windows App x64`** on PRs into `dev` and `windows` and on the `dev` → `main` release PR; **`Windows App arm64`** (informational) on push to `windows`, on the release PR and by hand; other branches run on their PR, not on push. Job-level path filter: `windows/app/`, `Sources/BeepbarHeadless/`, `Sources/BeepbarHeadlessSwift/`, `docs/windows/contract/` and the workflow file. Locally: `dotnet build windows/app/BeepBar.sln -p:Platform=x64` and `dotnet test windows/app/BeepBar.sln -p:Platform=x64` (set `BEEPBAR_CORE_DIR` to run the real-DLL test; without it that test is skipped).
 
 macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.swift Package.resolved .github/workflows/ci.yml`. Windows-relevant paths: Core, `CSQLite`, `CWin*`, `BeepbarHeadless*`, `BeepbarEngine`, `Tests/BeepbarCoreTests`, `Tests/BeepbarEngineTests`, `scripts/check-engine-imports.sh`, `Tests/SyncOracle`, `windows/`, `scripts/windows/`, `scripts/ci-local.ps1`, `Package.*`, `windows-core.yml`. Docs-only changes run neither.
 
@@ -71,3 +73,4 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 Tom's Mac with the label `macOS-self` and a Windows machine would take jobs when online, with GitHub-hosted fallback: `runs-on: ${{ vars.CI_MAC_RUNNER || 'xcode-27' }}` (repository variable switches runners without a PR). Risks to settle first: a self-hosted runner executes PR code from branches (restrict to the repo's own branches, never fork PRs, run as an unprivileged user), and the test suite touches Keychain, Dock and app state on a personal machine (use a dedicated user or VM). No change until decided.
 
 `windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`), so it no longer duplicates the Windows Core builds; otherwise it runs on a `windows-v*` tag or manually.
+

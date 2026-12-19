@@ -8,9 +8,8 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [String: Result<[RemoteCourseSummary], any Error>] = [:]
     private var users: [String: Int] = [:]
-    private var held: Set<String> = []
-    private var released: Set<String> = []
-    private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
+    /// A held token's fetch waits on its gate; cancelling the fetch ends it like a cancelled request.
+    private var gates: [String: RunGate] = [:]
     private var fetches = 0
     private var fetchedUsers: [String: Int] = [:]
     private var validations = 0
@@ -28,16 +27,12 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
         lock.withLock {
             answers[token] = result
             users[token] = userID
-            if hold { held.insert(token) }
+            if hold { gates[token] = RunGate() }
         }
     }
 
     func release(_ token: String) {
-        let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
-            released.insert(token)
-            return waiting.removeValue(forKey: token)
-        }
-        continuation?.resume()
+        lock.withLock { gates[token] }?.open()
     }
 
     func validateToken(_ token: String) async throws -> WeBeepSiteInfo {
@@ -52,16 +47,7 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
             fetchedUsers[token] = userID
         }
         startedContinuation.yield(token)
-        if lock.withLock({ held.contains(token) }) {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                let already = lock.withLock { () -> Bool in
-                    if released.contains(token) { return true }
-                    waiting[token] = continuation
-                    return false
-                }
-                if already { continuation.resume() }
-            }
-        }
+        if let gate = lock.withLock({ gates[token] }) { try await gate.wait() }
         guard let result = lock.withLock({ answers[token] }) else { throw WeBeepAPIError.invalidToken }
         return try result.get()
     }

@@ -49,6 +49,14 @@ public enum EngineCommand: Sendable, Equatable {
     case renameCourseFolder(id: Int64, name: String)
     /// Makes the picked absolute path the sync folder, through `RootAccess`.
     case setRoot(String)
+    /// Starts a manual run over every enabled course, or over one. Refused while a run, a course list
+    /// load or a rename is in flight (`.busy`), without a folder (`.state`) or an account (`.notSignedIn`).
+    case startSync(SyncRunScope)
+    /// Cancels the running run; the run ends itself as cancelled when it unwinds. A no-op when none runs.
+    case cancelSync
+    /// The host showed these excluded-material updates (`SyncStatusSnapshot.excludedUpdates`): their
+    /// revisions are recorded as notified for the account and folder they were reported for (#410).
+    case acknowledgeExcludedUpdates([ExcludedUpdate])
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -59,6 +67,11 @@ public enum EngineEvent: Sendable, Equatable {
     case account
     case courses
     case status
+    /// The sync status changed (`SYNC_STATUS`). Coalesced: at most one is waiting for delivery.
+    case syncStatus
+    /// A run recorded its end (`RUN_ENDED`), once per run and never coalesced; the record is in
+    /// `SyncStatusSnapshot.recentRuns`, under the generation this event carries.
+    case runEnded
     case shutdownReady
 }
 
@@ -87,13 +100,16 @@ public struct EnginePlatform: Sendable {
     public var courseScopes: (any CourseScopeStore)?
     /// `nil`: `.setRoot` is `.unsupported`.
     public var rootAccess: (any RootAccess)?
+    /// The runs' seam for one site (`CoreSyncRunner`); `nil`: `.startSync` is `.unsupported`.
+    public var syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)?
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
         network: any NetworkStatus, power: any PowerStatus, notifications: any NotificationSink,
         log: any EngineLog, accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)? = nil,
         courseAPI: (@Sendable (MoodleSite) -> any CourseListAPI)? = nil, courseListCache: CourseListSnapshotStore? = nil,
-        courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil
+        courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
+        syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil
     ) {
         self.clock = clock
         self.settings = settings
@@ -107,6 +123,7 @@ public struct EnginePlatform: Sendable {
         self.courseListCache = courseListCache
         self.courseScopes = courseScopes
         self.rootAccess = rootAccess
+        self.syncRunner = syncRunner
     }
 }
 
@@ -118,6 +135,7 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var settings: EngineSettings
     public internal(set) var account: AccountSnapshot
     public internal(set) var courses: CoursesSnapshot
+    public internal(set) var sync: SyncStatusSnapshot
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -248,6 +266,9 @@ public actor BeepbarEngine {
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
     var courseRuntime = CourseRuntime()
+    var runtime = RunRuntime()
+    let runBox = RunTaskBox()
+    private let statusCoalescer = StatusCoalescer()
     let launchBox = LaunchBox()
 
     private struct DeliveredEvent: Sendable {
@@ -265,8 +286,10 @@ public actor BeepbarEngine {
         eventTap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)?
     ) {
         let settings = EngineSettings(reading: platform.settings)
+        let account = Self.initialAccount(settings: settings, credentials: platform.credentials)
         let initial = EngineSnapshot(
-            generation: 0, language: settings.language ?? config.language, settings: settings, account: Self.initialAccount(settings: settings, credentials: platform.credentials), courses: CoursesSnapshot(), waitsCompleted: 0,
+            generation: 0, language: settings.language ?? config.language, settings: settings, account: account, courses: CoursesSnapshot(),
+            sync: SyncStatusSnapshot(phase: Self.initialPhase(account: account, settings: settings)), waitsCompleted: 0,
             lastRejection: nil, isShutDown: false)
         let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
@@ -280,8 +303,13 @@ public actor BeepbarEngine {
         // Delivery is its own task, never the actor and never under a lock: a slow observer delays
         // later events, not the engine. One consumer keeps events in generation order.
         let observer = observer
+        let coalescer = statusCoalescer
         Task.detached {
-            for await item in delivered { observer.get()?(item.event, item.generation) }
+            for await item in delivered {
+                // Before the observer reads: a status change published after this queues a new event.
+                if item.event == .syncStatus, !coalescer.deliver(item.generation) { continue }
+                observer.get()?(item.event, item.generation)
+            }
         }
         // Weak: an engine nobody references any more ends both streams (`deinit`) instead of being
         // kept alive by its own consumer. The strong reference lasts one command.
@@ -292,7 +320,10 @@ public actor BeepbarEngine {
             }
         }
         // Local only (no network): ages out, deletes or restores the saved course list.
-        launchBox.set(Task { [weak self] in await self?.launchCourses() })
+        launchBox.set(Task { [weak self] in
+            await self?.launchCourses()
+            await self?.restoreSyncResult()
+        })
     }
 
     deinit {
@@ -313,9 +344,13 @@ public actor BeepbarEngine {
         case .updateSettings(let changes):
             // The selection and the root belong to the course and root commands.
             guard !changes.contains(where: Self.isCourseOwned) else { return .invalidArgument }
+            guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
         case .completeLogin:
             guard platform.accountValidator != nil else { return .unsupported }
-        case .signOut, .expireCredential, .credentialStorageFailed:
+        case .signOut:
+            // 4.0.x refuses a sign-out while a sync is active; a credential failure reported by the host still supersedes.
+            guard !box.read().sync.isActive else { return .busy }
+        case .expireCredential, .credentialStorageFailed:
             break
         case .refreshCourses:
             guard platform.courseAPI != nil else { return .unsupported }
@@ -330,14 +365,30 @@ public actor BeepbarEngine {
             let current = box.read()
             guard current.account.state != .notConnected else { return .notSignedIn }
             guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
-            guard current.courses.renamingCourseID == nil, !current.courses.isLoading else { return .busy }
+            guard current.courses.renamingCourseID == nil, !current.courses.isLoading, !current.sync.isActive else { return .busy }
         case .setRoot(let path):
             guard platform.rootAccess != nil, platform.courseScopes != nil else { return .unsupported }
             guard Self.isAbsolutePath(path) else { return .invalidArgument }
-            guard box.read().courses.renamingCourseID == nil else { return .busy }
+            let current = box.read()
+            guard current.courses.renamingCourseID == nil, !current.sync.isActive else { return .busy }
+        case .startSync(let scope):
+            guard platform.syncRunner != nil else { return .unsupported }
+            if case .course(let id) = scope { guard id > 0 else { return .invalidArgument } }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            if case .course(let id) = scope, !current.courses.courses.contains(where: { $0.id == id }), !current.settings.enabledCourses.contains(id) {
+                return .notFound
+            }
+            guard current.settings.rootID != nil, current.settings.rootPath != nil else { return .state }
+            guard !current.sync.isActive, !current.courses.isLoading else { return .busy }
+        case .acknowledgeExcludedUpdates:
+            guard !box.read().sync.isActive else { return .busy }
+        case .cancelSync:
+            break
         case .wait(let deadline):
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
         case .shutdown:
+            runBox.cancelForShutdown()
             return intake.close() ? .ok : .state
         }
         return intake.enqueue(command)
@@ -354,7 +405,12 @@ public actor BeepbarEngine {
     }
 
     /// Stops new work, cancels a running wait and ends with a `.shutdownReady` event. Idempotent.
-    public nonisolated func requestShutdown() { _ = intake.close() }
+    public nonisolated func requestShutdown() {
+        // A running run is cancelled now, not when the shutdown command reaches it (4.0.x
+        // `prepareForTermination` cancels `syncTask` synchronously); the command then waits for it to unwind.
+        runBox.cancelForShutdown()
+        _ = intake.close()
+    }
 
     private func execute(_ command: EngineCommand) async {
         var event = EngineEvent.status
@@ -362,6 +418,7 @@ public actor BeepbarEngine {
         var rejection: EngineStatus?
         let accountBefore = state.account
         let coursesBefore = state.courses
+        let syncBefore = state.sync
         switch command {
         case .setLanguage(let code):
             if let language = AppLanguage(rawValue: code) {
@@ -371,6 +428,9 @@ public actor BeepbarEngine {
             }
         case .updateSettings(let changes) where changes.contains(where: Self.isCourseOwned):
             rejection = .invalidArgument
+        case .updateSettings(let changes) where Self.changesAutomaticSync(changes) && state.sync.isActive:
+            // 4.0.x ignores both automatic-sync setters while a sync is active; the batch is refused whole.
+            rejection = .busy
         case .updateSettings(let changes):
             // A site change would send the stored token to another host: refused whole (atomic)
             // while an account is stored or signing in. Sites are compared resolved, as 4.0.x does:
@@ -420,7 +480,9 @@ public actor BeepbarEngine {
                 intake.ran()
                 return
             }
-            if state.account.isAuthenticating {
+            if state.sync.isActive {
+                rejection = .busy
+            } else if state.account.isAuthenticating {
                 rejection = .state
             } else {
                 do {
@@ -468,7 +530,32 @@ public actor BeepbarEngine {
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses
+        case .startSync(let scope):
+            let outcome = beginStartSync(scope)
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .syncStatus
+        case .cancelSync:
+            let outcome = cancelRun()
+            rejection = outcome.rejection
+            event = .syncStatus
+        case .acknowledgeExcludedUpdates(let updates):
+            if state.sync.isActive {
+                // Delivered updates are acknowledged between runs: a run replaces what is pending.
+                rejection = .busy
+            } else {
+                let outcome = await acknowledgeExcluded(updates)
+                rejection = outcome.rejection
+            }
+            event = .syncStatus
         case .shutdown:
+            // A run in flight is cancelled and awaited first: it ends as cancelled (or superseded) and
+            // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
+            runBox.cancelForShutdown()
+            runtime.task?.cancel()
+            await runtime.task?.value
+            // A run superseded earlier may still be unwinding with the folder's lease.
+            await awaitRetiredRun()
             // Everything already accepted lands first: a root adoption and a rename in flight, the scope
             // writes (a toggle just before quit) and the saved-list I/O. Each ends by itself (no network),
             // and the actor stays free while it waits, so their results are applied before the last snapshot.
@@ -486,6 +573,7 @@ public actor BeepbarEngine {
         // `.account` only when the account snapshot really changed.
         if event == .account, state.account == accountBefore { event = .status }
         if event == .courses, state.courses == coursesBefore { event = .status }
+        if event == .syncStatus, state.sync == syncBefore { event = .status }
         if let rejection { platform.log.log(.warning, "command \(command) rejected: \(rejection)") }
         publish(extra + [event], rejection: rejection)
         intake.ran()
@@ -515,6 +603,10 @@ public actor BeepbarEngine {
     /// events. A reader woken by an event therefore sees at least that generation. One publish per
     /// command, so no snapshot is ever half-updated.
     func publish(_ events: [EngineEvent], rejection: EngineStatus?) {
+        var events = events
+        // A sign-out, a new account, a site or a folder change retires the run in flight.
+        if supersedeRunIfStale() { events.append(.syncStatus) }
+        reconcileIdlePhase()
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
@@ -525,6 +617,7 @@ public actor BeepbarEngine {
 
     /// The only place an event enters the delivery stream, right after `box.publish`.
     private func queue(_ event: EngineEvent) {
+        if event == .syncStatus { statusCoalescer.queue(state.generation) }
         eventTap?(event, state.generation, box.read())
         events.yield(DeliveredEvent(event: event, generation: state.generation))
     }
@@ -607,6 +700,9 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"
         case .setRoot: "setRoot"
+        case .startSync: "startSync"
+        case .cancelSync: "cancelSync"
+        case .acknowledgeExcludedUpdates: "acknowledgeExcludedUpdates"
         case .signOut: "signOut"
         case .expireCredential: "expireCredential"
         case .credentialStorageFailed: "credentialStorageFailed"

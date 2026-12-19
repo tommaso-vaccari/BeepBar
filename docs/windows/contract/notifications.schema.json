@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NOTIFICATIONS (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generation", "lastAcknowledgedId", "items"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
+    "lastAcknowledgedId": {"type": ["integer", "null"]}, "items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "kind", "courseId", "title", "body", "createdAt"], "properties": {"id": {"type": "integer", "minimum": 1}, "kind": {"type": "string"}, "courseId": {"type": ["integer", "null"]}, "title": {"type": "string"}, "body": {"type": "string"}, "createdAt": {"type": "string", "format": "date-time"}}}}
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "course": {
+    "id": 101,
+    "shortName": "NAML",
+    "displayName": "Numerical Analysis for Machine Learning",
+    "folder": "NAML",
+    "isEnabled": true,
+    "isVisible": true,
+    "startDate": "2026-09-21T14:13:20Z",
+    "endDate": null,
+    "imageUrl": null,
+    "hueIndex": 0
+  },
+  "counts": {
+    "lessons": 3,
+    "toWatch": 2,
+    "files": 3,
+    "newFiles": 0
+  },
+  "lessons": [
+    {
+      "id": "l101-1",
+      "courseId": 101,
+      "number": 1,
+      "title": "Introduction",
+      "kind": "Lezione",
+      "date": "2026-12-01T21:20:00Z",
+      "minutes": 90,
+      "fraction": 0.0,
+      "isDone": true,
+      "isNew": false,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": false
+    },
+    {
+      "id": "l101-2",
+      "courseId": 101,
+      "number": 2,
+      "title": "Gradient descent",
+      "kind": "Lezione",
+      "date": "2026-12-06T01:20:00Z",
+      "minutes": 90,
+      "fraction": 0.4,
+      "isDone": false,
+      "isNew": false,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": true
+    },
+    {
+      "id": "l101-3",
+      "courseId": 101,
+      "number": 3,
+      "title": "Graph neural networks",
+      "kind": "Lezione",
+      "date": "2026-12-14T09:20:00Z",
+      "minutes": 90,
+      "fraction": 0.0,
+      "isDone": false,
+      "isNew": true,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": false
+    }
+  ],
+  "files": [
+    {
+      "id": "f1",
+      "path": "Slide/lezione-1.pdf",
+      "name": "lezione-1.pdf",
+      "folder": "Slide",
+      "extension": "pdf",
+      "iconKey": "pdf",
+      "modified": "2026-12-17T07:20:00Z",
+      "bytes": 120000,
+      "state": "excluded",
+      "updatedOnMoodle": false
+    },
+    {
+      "id": "f2",
+      "path": "Slide/lezione-2.pdf",
+      "name": "lezione-2.pdf",
+      "folder": "Slide",
+      "extension": "pdf",
+      "iconKey": "pdf",
+      "modified": "2026-12-17T07:20:00Z",
+      "bytes": 120000,
+      "state": "trashed",
+      "updatedOnMoodle": false
+    },
+    {
+      "id": "f3",
+      "path": "Esercizi/es1.zip",
+      "name": "es1.zip",
+      "folder": "Esercizi",
+      "extension": "zip",
+      "iconKey": "archive",
+      "modified": "2026-12-17T07:20:00Z",
+      "bytes": 120000,
+      "state": "synced",
+      "updatedOnMoodle": false
+    }
+  ]
+}

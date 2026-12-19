@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ACCOUNT (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generation", "state", "displayName", "isAuthenticating", "feedback", "userId"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
+    "state": {"type": "string", "enum": ["connected", "notConnected", "expired"]}, "displayName": {"type": ["string", "null"]}, "isAuthenticating": {"type": "boolean"}, "feedback": {"type": ["string", "null"]}, "userId": {"type": ["integer", "null"]}
+  }
+}

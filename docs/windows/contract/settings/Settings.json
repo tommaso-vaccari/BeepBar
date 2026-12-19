@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "language": "it",
+  "autoSync": {
+    "enabled": true,
+    "intervalMinutes": 60
+  },
+  "dataSaver": false,
+  "notificationsEnabled": true,
+  "moodleSite": "polimi",
+  "rootPath": "C:\\Users\\student\\BeepBar",
+  "onboardingCompleted": true,
+  "credentialExpired": false,
+  "enabledCourseIds": [
+    101,
+    102,
+    103
+  ]
+}

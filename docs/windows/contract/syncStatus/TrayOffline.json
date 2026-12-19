@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "phase": "failed",
+  "progress": null,
+  "summary": null,
+  "failure": {
+    "kind": "connectivity",
+    "message": null
+  },
+  "conflictCount": 0,
+  "excludedUpdateCount": 0,
+  "nextAutomaticRun": "2026-12-18T14:20:00Z"
+}

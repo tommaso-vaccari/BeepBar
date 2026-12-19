@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "icon": "idle",
+  "progress": null,
+  "shellState": "caughtup",
+  "canStop": false,
+  "pendingChoices": 0,
+  "newFilesTotal": 0,
+  "toWatchTotal": 0,
+  "hoursTotal": 0,
+  "lastSyncAt": "2026-12-18T11:20:00Z",
+  "nextAutomaticRun": "2026-12-18T14:20:00Z",
+  "nextLesson": null,
+  "courses": [
+    {
+      "courseId": 101,
+      "shortName": "NAML",
+      "hueIndex": 0,
+      "newCount": 0,
+      "toWatch": 0
+    },
+    {
+      "courseId": 102,
+      "shortName": "AMSC",
+      "hueIndex": 1,
+      "newCount": 0,
+      "toWatch": 0
+    },
+    {
+      "courseId": 103,
+      "shortName": "PC",
+      "hueIndex": 2,
+      "newCount": 0,
+      "toWatch": 0
+    }
+  ]
+}

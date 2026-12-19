@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "lastAcknowledgedId": 2,
+  "items": [
+    {
+      "id": 3,
+      "kind": "newMaterials",
+      "courseId": 101,
+      "title": "Nuovi materiali",
+      "body": "Serve una tua scelta",
+      "createdAt": "2026-12-18T06:20:00Z"
+    }
+  ]
+}

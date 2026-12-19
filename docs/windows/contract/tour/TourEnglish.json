@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "stepCount": 9,
+  "finaleIndex": 8,
+  "steps": [
+    {
+      "index": 0,
+      "id": "welcome",
+      "title": "Welcome to BeepBar",
+      "body": "I'll show you where everything is and how to make it yours. It takes a minute and you can leave whenever you like.",
+      "scene": "home",
+      "kicker": null,
+      "nextLabel": "Start the tour",
+      "interactive": false,
+      "notification": false,
+      "tags": []
+    },
+    {
+      "index": 1,
+      "id": "barra",
+      "title": "Start from the menu bar",
+      "body": "One click on the icon: next lesson, «Done» and courses. It fills in while it syncs.",
+      "scene": "home",
+      "kicker": "Step 1 of 7",
+      "nextLabel": "Next",
+      "interactive": false,
+      "notification": false,
+      "tags": [
+        {
+          "title": "Status and sync",
+          "side": "right",
+          "order": 1
+        },
+        {
+          "title": "The next lesson",
+          "side": "right",
+          "order": 2
+        },
+        {
+          "title": "«Done»: you've watched it",
+          "side": "right",
+          "order": 3
+        },
+        {
+          "title": "Your courses, one click away",
+          "side": "right",
+          "order": 4
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "id": "laterale",
+      "title": "Everything in one column",
+      "body": "Home, Watchlist and What's New at the top, then your courses. The ones you don't sync sit at the bottom.",
+      "scene": "home",
+      "kicker": "Step 2 of 7",
+      "nextLabel": "Next",
+      "interactive": false,
+      "notification": false,
+      "tags": [
+        {
+          "title": "Home · what to watch today",
+          "side": "left",
+          "order": 1
+        },
+        {
+          "title": "Watchlist · lessons for later",
+          "side": "left",
+          "order": 2
+        },
+        {
+          "title": "What's New · what has arrived",
+          "side": "left",
+          "order": 3
+        },
+        {
+          "title": "Your courses · right-click for the colour",
+          "side": "left",
+          "order": 4
+        },
+        {
+          "title": "Not synced · turn them back on any time",
+          "side": "left",
+          "order": 5
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "id": "lezioni",
+      "title": "Lessons, one by one",
+      "body": "The circle marks it «Done». The bar shows where you are, the filters keep the list short.",
+      "scene": "course",
+      "kicker": "Step 3 of 7",
+      "nextLabel": "Next",
+      "interactive": false,
+      "notification": false,
+      "tags": [
+        {
+          "title": "Bar: where you are",
+          "side": "left",
+          "order": 1
+        },
+        {
+          "title": "To do · All",
+          "side": "left",
+          "order": 2
+        },
+        {
+          "title": "Circle: marks «Done»",
+          "side": "left",
+          "order": 3
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "id": "materiali",
+      "title": "Materials, in order",
+      "body": "Space for a preview, right-click for actions, drag to organise.",
+      "scene": "course",
+      "kicker": "Step 4 of 7",
+      "nextLabel": "Next",
+      "interactive": false,
+      "notification": false,
+      "tags": [
+        {
+          "title": "Space: Quick Look",
+          "side": "right",
+          "order": 1
+        },
+        {
+          "title": "Right-click: rename, move, Trash",
+          "side": "right",
+          "order": 2
+        },
+        {
+          "title": "Drag into a folder",
+          "side": "right",
+          "order": 3
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "id": "lezione",
+      "title": "Watch, then mark",
+      "body": "Speed and enhanced audio in the player; below it «Done» and Watchlist, so you never lose your place.",
+      "scene": "lecture",
+      "kicker": "Step 5 of 7",
+      "nextLabel": "Next",
+      "interactive": false,
+      "notification": false,
+      "tags": [
+        {
+          "title": "Speed and levelled voice",
+          "side": "neutral",
+          "order": 1
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "id": "novita",
+      "title": "What's New and sync",
+      "body": "I sync on my own. A notification tells you when something arrives or when you need to choose.",
+      "scene": "news",
+      "kicker": "Step 6 of 7",
+      "nextLabel": "Next",
+      "interactive": false,
+      "notification": true,
+      "tags": [
+        {
+          "title": "Sync now · ⌘R",
+          "side": "right",
+          "order": 1
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "id": "aspetto",
+      "title": "Make it yours",
+      "body": "Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too.",
+      "scene": "settingsLook",
+      "kicker": "Step 7 of 7",
+      "nextLabel": "Done",
+      "interactive": true,
+      "notification": false,
+      "tags": [
+        {
+          "title": "Automatic follows the Mac",
+          "side": "neutral",
+          "order": 1
+        },
+        {
+          "title": "Try them: the app changes at once",
+          "side": "neutral",
+          "order": 2
+        },
+        {
+          "title": "Right-click a course for its colour",
+          "side": "neutral",
+          "order": 3
+        }
+      ]
+    },
+    {
+      "index": 8,
+      "id": "fine",
+      "title": "You're ready",
+      "body": "Three things to remember:",
+      "scene": "helpMenu",
+      "kicker": null,
+      "nextLabel": "Next",
+      "interactive": false,
+      "notification": false,
+      "tags": [
+        {
+          "title": "Revisit it whenever you like",
+          "side": "left",
+          "order": 1
+        }
+      ]
+    }
+  ]
+}

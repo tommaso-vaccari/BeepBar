@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SYNC_STATUS (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generation", "phase", "progress", "summary", "failure", "conflictCount", "excludedUpdateCount", "nextAutomaticRun"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
+    "phase": {"type": "string", "enum": ["starting", "loginRequired", "needsFolder", "ready", "checking", "syncing", "cancelling", "synced", "conflicts", "partial", "failed", "recoveryBlocked"]}, "progress": {"type": ["object", "null"], "additionalProperties": false, "required": ["done", "total", "currentCourseId"], "properties": {"done": {"type": "integer"}, "total": {"type": "integer"}, "currentCourseId": {"type": ["integer", "null"]}}}, "summary": {"type": ["object", "null"], "additionalProperties": false, "required": ["completedAt", "added", "updated", "unchanged", "preservedLocal", "conflicts", "failures", "courses"], "properties": {"completedAt": {"type": "string", "format": "date-time"}, "added": {"type": "integer"}, "updated": {"type": "integer"}, "unchanged": {"type": "integer"}, "preservedLocal": {"type": "integer"}, "conflicts": {"type": "integer"}, "failures": {"type": "integer"}, "courses": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["courseId", "added", "updated", "failures"], "properties": {"courseId": {"type": "integer"}, "added": {"type": "integer"}, "updated": {"type": "integer"}, "failures": {"type": "integer"}}}}}}, "failure": {"type": ["object", "null"], "additionalProperties": false, "required": ["kind", "message"], "properties": {"kind": {"type": "string", "enum": ["authenticationExpired", "connectivity", "serviceUnavailable", "incompatibleResponse", "credentialUnavailable", "partialSync", "local"]}, "message": {"type": ["string", "null"]}}}, "conflictCount": {"type": "integer"}, "excludedUpdateCount": {"type": "integer"}, "nextAutomaticRun": {"type": ["string", "null"], "format": "date-time"}
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "freshness": "current",
+  "savedAt": null,
+  "isLoading": false,
+  "loadError": null,
+  "renamingCourseId": 101,
+  "renameErrors": [
+    {
+      "courseId": 102,
+      "message": "Il nome è già in uso"
+    }
+  ],
+  "recoveryBlocked": false,
+  "rootError": null,
+  "courses": [
+    {
+      "id": 101,
+      "shortName": "NAML",
+      "displayName": "Numerical Analysis for Machine Learning",
+      "folder": "NAML",
+      "isEnabled": true,
+      "isVisible": true,
+      "startDate": "2026-09-21T14:13:20Z",
+      "endDate": null,
+      "imageUrl": null,
+      "hueIndex": 0
+    },
+    {
+      "id": 102,
+      "shortName": "AMSC",
+      "displayName": "Advanced Methods for Scientific Computing",
+      "folder": "AMSC",
+      "isEnabled": true,
+      "isVisible": true,
+      "startDate": "2026-09-21T14:13:20Z",
+      "endDate": null,
+      "imageUrl": null,
+      "hueIndex": 1
+    },
+    {
+      "id": 103,
+      "shortName": "PC",
+      "displayName": "Parallel Computing",
+      "folder": "PC",
+      "isEnabled": true,
+      "isVisible": true,
+      "startDate": "2026-09-21T14:13:20Z",
+      "endDate": null,
+      "imageUrl": null,
+      "hueIndex": 2
+    },
+    {
+      "id": 104,
+      "shortName": "NMPDE",
+      "displayName": "Numerical Methods for PDEs",
+      "folder": "NMPDE",
+      "isEnabled": false,
+      "isVisible": true,
+      "startDate": "2026-09-21T14:13:20Z",
+      "endDate": null,
+      "imageUrl": null,
+      "hueIndex": 3
+    }
+  ]
+}

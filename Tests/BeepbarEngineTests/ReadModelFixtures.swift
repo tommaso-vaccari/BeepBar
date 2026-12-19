@@ -1,0 +1,210 @@
+import BeepbarCore
+@testable import BeepbarEngine
+import Foundation
+
+/// The contract fixture states (#461). Each name is the Mac mockup board (`docs/new-ui/design/boards`,
+/// `AppHome`, `MenuPanelPending`, ...) with the matching `Win*` board of `docs/windows/parity/reference`
+/// where one exists; `Fx.catalog` is the single list the recorder and the comparing test both read.
+enum Fx {
+    struct Entry {
+        let model: ReadModelID
+        let state: String
+        let arg: Int64
+        let json: ReadModelJSON
+        var path: String { "\(model.name)/\(state).json" }
+    }
+
+    static let t0 = Date(timeIntervalSince1970: 1_797_600_000)  // 2026-12-18T13:20:00Z
+    static func ago(_ hours: Double) -> Date { t0.addingTimeInterval(-hours * 3_600) }
+
+    static func course(_ id: Int64, _ short: String, _ name: String, enabled: Bool = true) -> CourseSnapshot {
+        CourseSnapshot(id: id, shortName: short, displayName: name, folder: short, isEnabled: enabled, isVisible: true,
+                       startDate: Date(timeIntervalSince1970: 1_790_000_000), endDate: nil, imageURL: nil)
+    }
+
+    static let courseList = [
+        course(101, "NAML", "Numerical Analysis for Machine Learning"), course(102, "AMSC", "Advanced Methods for Scientific Computing"),
+        course(103, "PC", "Parallel Computing"), course(104, "NMPDE", "Numerical Methods for PDEs", enabled: false),
+    ]
+
+    static func snapshot(generation: UInt64 = 7, language: AppLanguage = .italian, account: AccountState = .connected,
+                         phase: EngineSyncState = .readyUnchecked, courses: [CourseSnapshot] = courseList,
+                         edit: (inout EngineSnapshot) -> Void = { _ in }) -> EngineSnapshot {
+        var settings = EngineSettings()
+        settings.apply(.onboardingCompleted(true))
+        settings.apply(.rootPath("C:\\Users\\student\\BeepBar"))
+        settings.apply(.moodleSite("polimi"))
+        settings.apply(.autoSync(true))
+        settings.apply(.autoSyncInterval(3_600))
+        settings.apply(.enabledCourses(Set(courses.filter(\.isEnabled).map(\.id))))
+        var list = CoursesSnapshot()
+        list.courses = courses
+        list.freshness = .current
+        var sync = SyncStatusSnapshot(phase: phase)
+        sync.nextAutomaticRun = t0.addingTimeInterval(3_600)
+        var snapshot = EngineSnapshot(
+            generation: generation, language: language, settings: settings,
+            account: AccountSnapshot(state: account, feedback: nil, isAuthenticating: false, userID: account == .connected ? 4242 : nil, accountEpoch: 1),
+            courses: list, sync: sync, waitsCompleted: 0, lastRejection: nil, isShutDown: false)
+        edit(&snapshot)
+        return snapshot
+    }
+
+    static func lesson(_ id: String, _ course: Int64, _ n: Int, _ title: String, ageHours: Double, minutes: Int = 90, fraction: Double = 0,
+                       done: Bool = false, new: Bool = false, known: Bool = true, watchlist: Bool = false) -> LessonInput {
+        LessonInput(id: id, courseID: course, number: n, title: title, kind: "Lezione", date: ago(ageHours), minutes: minutes, fraction: fraction,
+                    isDone: done, isNew: new, known: known, canEdit: known, inWatchlist: watchlist)
+    }
+
+    static func material(_ id: String, _ path: String, _ state: MaterialState = .synced, ageHours: Double = 30, bytes: Int64 = 120_000) -> MaterialInput {
+        MaterialInput(id: id, path: path, modified: ago(ageHours), bytes: bytes, state: state, updatedOnMoodle: state == .new)
+    }
+
+    static var lessons: [LessonInput] {
+        [lesson("l101-1", 101, 1, "Introduction", ageHours: 400, done: true),
+         lesson("l101-2", 101, 2, "Gradient descent", ageHours: 300, fraction: 0.4, watchlist: true),
+         lesson("l101-3", 101, 3, "Graph neural networks", ageHours: 100, new: true),
+         lesson("l102-1", 102, 1, "Finite elements", ageHours: 200, done: true),
+         lesson("l102-2", 102, 2, "Mesh generation", ageHours: 50, known: false)]
+    }
+
+    static var materials: [Int64: [MaterialInput]] {
+        [101: [material("f1", "Slide/lezione-1.pdf", .new, ageHours: 5), material("f2", "Slide/lezione-2.pdf"), material("f3", "Esercizi/es1.zip")],
+         102: [material("f4", "Dispense/notes.pdf", .new, ageHours: 3)],
+         103: [material("f5", "Lab/main.cpp", .personal)]]
+    }
+
+    static var homeInputs: PresentationInputs {
+        var inputs = PresentationInputs()
+        inputs.lessons = lessons
+        inputs.materials = materials
+        inputs.recordingsEnabled = true
+        inputs.lastSyncAt = ago(2)
+        return inputs
+    }
+
+    static let choices: [PendingChoiceInput] = [
+        PendingChoiceInput(id: "c1", kind: .conflict, courseID: 101, path: "NAML/Slide/lezione-2.pdf", detectedAt: ago(4), options: ["keepLocal", "useRemote"]),
+        PendingChoiceInput(id: "c2", kind: .remoteMoved, courseID: 102, path: "AMSC/Dispense/notes.pdf", detectedAt: ago(1), options: ["moveMine", "leaveHere"]),
+    ]
+
+    static func notification(_ id: Int64, _ it: String, _ en: String) -> NotificationInput {
+        NotificationInput(id: id, kind: "newMaterials", courseID: 101, title: BilingualText("Nuovi materiali", "New materials"),
+                          body: BilingualText(it, en), createdAt: ago(Double(10 - id)))
+    }
+
+    static func summary(added: Int = 3, failures: Int = 0) -> SyncCompletionSummary {
+        SyncCompletionSummary(completedAt: ago(2), added: added, updated: 1, unchanged: 120, preservedLocal: 0, conflicts: 0, failures: failures,
+                              perCourse: [CourseSyncCount(courseID: 101, courseFolder: "NAML", added: added, updated: 1)])
+    }
+
+    static func progress() -> SyncProgress {
+        SyncProgress(completed: 120, total: 480, added: 3, updated: 1, preservedLocal: 0, unchanged: 116, conflicts: 0, failures: 0)
+    }
+
+    /// 500 files in one course: the B4 worst case.
+    static func largestCourse() -> (EngineSnapshot, PresentationInputs) {
+        var inputs = homeInputs
+        inputs.materials[101] = (0..<500).map { material("big\($0)", "Cartella \($0 % 20)/documento-\($0).pdf", $0 % 7 == 0 ? .new : .synced, ageHours: Double($0), bytes: Int64($0) * 1_024) }
+        return (snapshot(), inputs)
+    }
+
+    static func entry(_ model: ReadModelID, _ state: String, arg: Int64 = 0, _ s: EngineSnapshot, _ inputs: PresentationInputs = PresentationInputs()) -> Entry {
+        Entry(model: model, state: state, arg: arg, json: ReadModels.build(model, arg: arg, snapshot: s, inputs: inputs)!)
+    }
+
+    static var catalog: [Entry] {
+        var out: [Entry] = []
+        // HOME: AppHome / WinHome; HomeNoNew: WinHomeNoNew; Marked: AppMarked / WinMarked (#405 tick, #438 watchlist).
+        out.append(entry(.home, "Home", snapshot(), homeInputs))
+        var noNew = homeInputs
+        noNew.materials = [:]
+        noNew.lessons = noNew.lessons.map { var l = $0; l.isNew = false; return l }
+        out.append(entry(.home, "HomeNoNew", snapshot(), noNew))
+        var marked = homeInputs
+        marked.lessons = marked.lessons.map { var l = $0; if l.id == "l101-3" { l.isDone = true; l.fraction = 1; l.isNew = false; l.inWatchlist = true }; return l }
+        out.append(entry(.home, "Marked", snapshot(), marked))
+        // COURSES: Unsync (AppUnsync), CourseRename (AppCourseRename), Loading (WinLoading).
+        out.append(entry(.courses, "Unsync", snapshot(), homeInputs))
+        out.append(entry(.courses, "CourseRename", snapshot { s in
+            s.courses.renamingCourseID = 101
+            s.courses.renameErrors[102] = BilingualText("Il nome è già in uso", "That name is already taken")
+        }, homeInputs))
+        out.append(entry(.courses, "Loading", snapshot(courses: []) { s in s.courses.freshness = .unknown; s.courses.isLoading = true }))
+        // COURSE(id): Course (AppCourse), CourseExcluded, CourseOrganized.
+        out.append(entry(.course, "Course", arg: 101, snapshot(), homeInputs))
+        var excluded = homeInputs
+        excluded.materials[101] = [material("f1", "Slide/lezione-1.pdf", .excluded), material("f2", "Slide/lezione-2.pdf", .trashed), material("f3", "Esercizi/es1.zip")]
+        out.append(entry(.course, "CourseExcluded", arg: 101, snapshot(), excluded))
+        var organized = homeInputs
+        organized.materials[101] = [material("f1", "Slide/Settimana 1/lezione-1.pdf"), material("f2", "Slide/Settimana 2/lezione-2.pdf"), material("f3", "Esercizi/Soluzioni/es1.zip")]
+        out.append(entry(.course, "CourseOrganized", arg: 101, snapshot(), organized))
+        // NEWS: AppNews / WinNews.
+        var news = PresentationInputs()
+        news.news = [
+            NewsInput(id: "n1", courseID: 101, kind: .lesson, title: "Graph neural networks", detail: "Lezione 3", date: ago(5)),
+            NewsInput(id: "n2", courseID: 101, kind: .added, title: "lezione-1.pdf", folder: "Slide", detail: "Slide", date: ago(5)),
+            NewsInput(id: "n3", courseID: 102, kind: .updated, title: "notes.pdf", folder: "Dispense", detail: "Dispense", date: ago(27)),
+            NewsInput(id: "n4", courseID: 103, kind: .failed, title: "main.cpp", folder: "Lab", detail: "Download non riuscito", date: ago(30)),
+        ]
+        news.pendingChoices = choices
+        out.append(entry(.news, "News", snapshot(), news))
+        // PENDING_CHOICES: TrayPending / WinTrayPending, and the empty list.
+        var pending = PresentationInputs()
+        pending.pendingChoices = choices
+        out.append(entry(.pendingChoices, "Pending", snapshot(phase: .conflicts(2, nil)), pending))
+        out.append(entry(.pendingChoices, "Empty", snapshot()))
+        // SETTINGS: AppSettings / WinSettings, AppSettingsSync.
+        out.append(entry(.settings, "Settings", snapshot()))
+        out.append(entry(.settings, "SettingsSync", snapshot(language: .english) { s in
+            var settings = s.settings
+            settings.apply(.autoSync(false)); settings.apply(.dataSaver(true)); settings.apply(.notificationsEnabled(false)); settings.apply(.autoSyncInterval(28_800))
+            s.settings = settings
+        }))
+        // ACCOUNT: SettingsAccount, Onboarding1 (not connected), TrayWebeep (expired).
+        var named = PresentationInputs()
+        named.displayName = "Mario Rossi"
+        out.append(entry(.account, "SettingsAccount", snapshot(), named))
+        out.append(entry(.account, "Onboarding1", snapshot(account: .notConnected, phase: .loginRequired)))
+        out.append(entry(.account, "TrayWebeep", snapshot(account: .expired) { s in s.account.feedback = BilingualText("Accesso scaduto", "Sign-in expired") }))
+        // SYNC_STATUS and TRAY share the MenuPanel / WinTray boards.
+        let states: [(String, EngineSyncState, (inout EngineSnapshot) -> Void, (inout PresentationInputs) -> Void)] = [
+            ("Tray", .synced(summary()), { _ in }, { _ in }),
+            ("TraySyncing", .syncing, { s in s.sync.progress = progress(); s.sync.activeOperationID = UUID(uuidString: "00000000-0000-0000-0000-000000000001") }, { _ in }),
+            ("TrayPending", .conflicts(2, summary()), { _ in }, { $0.pendingChoices = choices }),
+            ("TrayPolimi", .synced(summary()), { _ in }, { $0.polimiSignInNeeded = true }),
+            ("TrayWebeep", .failed(.authenticationExpired), { _ in }, { _ in }),
+            ("TrayOffline", .failed(.connectivity), { _ in }, { _ in }),
+            ("TraySaver", .readyUnchecked, { _ in }, { $0.dataSaverPaused = true }),
+            ("TrayIncomplete", .partial(summary(failures: 2)), { _ in }, { _ in }),
+            ("TrayNoFolder", .needsFolder, { _ in }, { _ in }),
+            ("TrayNoRec", .synced(summary()), { _ in }, { $0.recordingsEnabled = false }),
+            ("TrayCaughtUp", .synced(SyncCompletionSummary(completedAt: ago(2), added: 0, updated: 0, unchanged: 100, preservedLocal: 0, conflicts: 0, failures: 0)), { _ in },
+             { $0.lessons = $0.lessons.map { var l = $0; l.isDone = true; return l }; $0.materials = [:] }),
+        ]
+        for (name, phase, editSnapshot, editInputs) in states {
+            var inputs = homeInputs
+            editInputs(&inputs)
+            let s = snapshot(phase: phase, edit: editSnapshot)
+            out.append(entry(.tray, name, s, inputs))
+            out.append(entry(.syncStatus, name, s, inputs))
+        }
+        out.append(entry(.syncStatus, "TrayCancelling", snapshot(phase: .cancelling) { s in s.sync.progress = progress() }))
+        // TOUR: AppTour0..7 as one document, Italian and English.
+        out.append(entry(.tour, "Tour", snapshot()))
+        out.append(entry(.tour, "TourEnglish", snapshot(language: .english)))
+        // NOTIFICATIONS (#462): empty, pending, multiple, acknowledged. WinNotifica is the toast board.
+        out.append(entry(.notifications, "Empty", snapshot()))
+        var one = PresentationInputs()
+        one.notifications = [notification(1, "3 nuovi file in NAML", "3 new files in NAML")]
+        out.append(entry(.notifications, "Pending", snapshot(), one))
+        var many = PresentationInputs()
+        many.notifications = [notification(1, "3 nuovi file in NAML", "3 new files in NAML"), notification(2, "1 file aggiornato in AMSC", "1 file updated in AMSC"),
+                              notification(3, "Serve una tua scelta", "Your choice is needed")]
+        out.append(entry(.notifications, "Multiple", snapshot(), many))
+        var acked = many
+        acked.lastAcknowledgedNotificationID = 2
+        out.append(entry(.notifications, "Acknowledged", snapshot(), acked))
+        return out
+    }
+}

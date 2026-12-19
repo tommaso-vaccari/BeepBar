@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "COURSES (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generation", "freshness", "savedAt", "isLoading", "loadError", "renamingCourseId", "renameErrors", "recoveryBlocked", "rootError", "courses"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
+    "freshness": {"type": "string", "enum": ["unknown", "saved", "current"]}, "savedAt": {"type": ["string", "null"], "format": "date-time"}, "isLoading": {"type": "boolean"}, "loadError": {"type": ["string", "null"]}, "renamingCourseId": {"type": ["integer", "null"]}, "renameErrors": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["courseId", "message"], "properties": {"courseId": {"type": "integer"}, "message": {"type": "string"}}}}, "recoveryBlocked": {"type": "boolean"}, "rootError": {"type": ["string", "null"]}, "courses": {"type": "array", "items": {"$ref": "#/$defs/courseCard"}}
+  }, "$defs": {"courseCard": {"type": "object", "additionalProperties": false, "required": ["id", "shortName", "displayName", "folder", "isEnabled", "isVisible", "startDate", "endDate", "imageUrl", "hueIndex"], "properties": {"id": {"type": "integer"}, "shortName": {"type": "string"}, "displayName": {"type": "string"}, "folder": {"type": "string"}, "isEnabled": {"type": "boolean"}, "isVisible": {"type": ["boolean", "null"]}, "startDate": {"type": ["string", "null"], "format": "date-time"}, "endDate": {"type": ["string", "null"], "format": "date-time"}, "imageUrl": {"type": ["string", "null"]}, "hueIndex": {"type": "integer", "minimum": 0}}}}
+}

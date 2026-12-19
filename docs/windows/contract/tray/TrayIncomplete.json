@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "icon": "retrying",
+  "progress": null,
+  "shellState": "incomplete",
+  "canStop": false,
+  "pendingChoices": 0,
+  "newFilesTotal": 2,
+  "toWatchTotal": 3,
+  "hoursTotal": 4,
+  "lastSyncAt": "2026-12-18T11:20:00Z",
+  "nextAutomaticRun": "2026-12-18T14:20:00Z",
+  "nextLesson": {
+    "courseId": 101,
+    "lessonId": "l101-2",
+    "number": 2,
+    "title": "Gradient descent"
+  },
+  "courses": [
+    {
+      "courseId": 101,
+      "shortName": "NAML",
+      "hueIndex": 0,
+      "newCount": 2,
+      "toWatch": 2
+    },
+    {
+      "courseId": 102,
+      "shortName": "AMSC",
+      "hueIndex": 1,
+      "newCount": 1,
+      "toWatch": 1
+    },
+    {
+      "courseId": 103,
+      "shortName": "PC",
+      "hueIndex": 2,
+      "newCount": 0,
+      "toWatch": 0
+    }
+  ]
+}

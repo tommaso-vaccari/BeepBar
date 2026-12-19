@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "cards": [
+    {
+      "courseId": 101,
+      "shortName": "NAML",
+      "name": "Numerical Analysis for Machine Learning",
+      "hueIndex": 0,
+      "total": 3,
+      "toWatch": 1,
+      "hoursLeft": 1,
+      "newLessons": 0,
+      "newFiles": 1,
+      "status": "aBitBehind",
+      "nextLessonId": "l101-2",
+      "markTargetLessonId": "l101-2",
+      "hasLessons": true,
+      "lastFileName": "lezione-1.pdf",
+      "histogram": [
+        {
+          "watched": 1.0,
+          "isNew": false
+        },
+        {
+          "watched": 0.4,
+          "isNew": false
+        },
+        {
+          "watched": 1.0,
+          "isNew": false
+        }
+      ]
+    },
+    {
+      "courseId": 102,
+      "shortName": "AMSC",
+      "name": "Advanced Methods for Scientific Computing",
+      "hueIndex": 1,
+      "total": 2,
+      "toWatch": 1,
+      "hoursLeft": 2,
+      "newLessons": 0,
+      "newFiles": 1,
+      "status": "aBitBehind",
+      "nextLessonId": "l102-2",
+      "markTargetLessonId": "l102-2",
+      "hasLessons": true,
+      "lastFileName": "notes.pdf",
+      "histogram": [
+        {
+          "watched": 1.0,
+          "isNew": false
+        },
+        {
+          "watched": 0.0,
+          "isNew": false
+        }
+      ]
+    },
+    {
+      "courseId": 103,
+      "shortName": "PC",
+      "name": "Parallel Computing",
+      "hueIndex": 2,
+      "total": 0,
+      "toWatch": 0,
+      "hoursLeft": 0,
+      "newLessons": 0,
+      "newFiles": 0,
+      "status": "caughtUp",
+      "nextLessonId": null,
+      "markTargetLessonId": null,
+      "hasLessons": false,
+      "lastFileName": null,
+      "histogram": []
+    }
+  ],
+  "toWatchTotal": 2,
+  "hoursTotal": 2,
+  "lessonRows": [
+    {
+      "id": "l102-2",
+      "courseId": 102,
+      "number": 2,
+      "title": "Mesh generation",
+      "kind": "Lezione",
+      "date": "2026-12-16T11:20:00Z",
+      "minutes": 90,
+      "fraction": 0.0,
+      "isDone": false,
+      "isNew": false,
+      "checkboxVisible": false,
+      "checkboxEnabled": false,
+      "inWatchlist": false
+    },
+    {
+      "id": "l101-2",
+      "courseId": 101,
+      "number": 2,
+      "title": "Gradient descent",
+      "kind": "Lezione",
+      "date": "2026-12-06T01:20:00Z",
+      "minutes": 90,
+      "fraction": 0.4,
+      "isDone": false,
+      "isNew": false,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": true
+    }
+  ],
+  "moreLessons": 0,
+  "fileRows": [
+    {
+      "courseId": 102,
+      "file": {
+        "id": "f4",
+        "path": "Dispense/notes.pdf",
+        "name": "notes.pdf",
+        "folder": "Dispense",
+        "extension": "pdf",
+        "iconKey": "pdf",
+        "modified": "2026-12-18T10:20:00Z",
+        "bytes": 120000,
+        "state": "new",
+        "updatedOnMoodle": true
+      }
+    },
+    {
+      "courseId": 101,
+      "file": {
+        "id": "f1",
+        "path": "Slide/lezione-1.pdf",
+        "name": "lezione-1.pdf",
+        "folder": "Slide",
+        "extension": "pdf",
+        "iconKey": "pdf",
+        "modified": "2026-12-18T08:20:00Z",
+        "bytes": 120000,
+        "state": "new",
+        "updatedOnMoodle": true
+      }
+    }
+  ],
+  "newFilesTotal": 2,
+  "toResolve": 0,
+  "completedLessonIds": [
+    "l101-1",
+    "l101-3",
+    "l102-1"
+  ]
+}

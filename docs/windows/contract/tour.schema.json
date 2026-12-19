@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TOUR (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generation", "stepCount", "finaleIndex", "steps"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
+    "stepCount": {"type": "integer"}, "finaleIndex": {"type": "integer"}, "steps": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["index", "id", "title", "body", "scene", "kicker", "nextLabel", "interactive", "notification", "tags"], "properties": {"index": {"type": "integer"}, "id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"}, "scene": {"type": "string", "enum": ["home", "course", "lecture", "news", "settingsLook", "helpMenu"]}, "kicker": {"type": ["string", "null"]}, "nextLabel": {"type": "string"}, "interactive": {"type": "boolean"}, "notification": {"type": "boolean"}, "tags": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["title", "side", "order"], "properties": {"title": {"type": "string"}, "side": {"type": "string", "enum": ["left", "right", "neutral"]}, "order": {"type": "integer"}}}}}}}
+  }
+}

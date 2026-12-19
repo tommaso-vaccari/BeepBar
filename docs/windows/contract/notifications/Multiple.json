@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "lastAcknowledgedId": null,
+  "items": [
+    {
+      "id": 1,
+      "kind": "newMaterials",
+      "courseId": 101,
+      "title": "Nuovi materiali",
+      "body": "3 nuovi file in NAML",
+      "createdAt": "2026-12-18T04:20:00Z"
+    },
+    {
+      "id": 2,
+      "kind": "newMaterials",
+      "courseId": 101,
+      "title": "Nuovi materiali",
+      "body": "1 file aggiornato in AMSC",
+      "createdAt": "2026-12-18T05:20:00Z"
+    },
+    {
+      "id": 3,
+      "kind": "newMaterials",
+      "courseId": 101,
+      "title": "Nuovi materiali",
+      "body": "Serve una tua scelta",
+      "createdAt": "2026-12-18T06:20:00Z"
+    }
+  ]
+}

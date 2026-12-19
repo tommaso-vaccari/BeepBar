@@ -14,6 +14,7 @@ import WinSDK
 /// update acknowledgement of #410, and the opt-in B5 measurements. No network, no timers.
 final class RunUpstream: @unchecked Sendable {
     private let lock = NSLock()
+    /// course * 1_000_000 + file index. The tests that name a bare index mean course 1.
     private var contents: [Int: String] = [:]
     private var stalled: Set<Int> = []
     private var downloads = 0
@@ -21,16 +22,16 @@ final class RunUpstream: @unchecked Sendable {
 
     let host: String
 
-    init(files: Int, size: Int = 8, host: String) {
+    init(files: Int, courses: Int = 1, size: Int = 8, host: String) {
         self.host = host
-        for index in 0..<files { contents[index] = Self.text(index, size: size) }
+        for course in 1...courses { for index in 0..<files { contents[course * 1_000_000 + index] = Self.text(index, size: size) } }
     }
 
     static func text(_ index: Int, size: Int, version: Int = 1) -> String {
         "f\(index)v\(version)" + String(repeating: "x", count: size)
     }
 
-    func set(_ index: Int, _ text: String) { lock.withLock { contents[index] = text } }
+    func set(_ index: Int, _ text: String) { lock.withLock { contents[1_000_000 + index] = text } }
     func stall(_ indexes: Set<Int>) { lock.withLock { stalled = indexes } }
     var downloadCount: Int { lock.withLock { downloads } }
     var stalls: AsyncStream<Int> { stallStarted.stream }
@@ -51,15 +52,16 @@ final class RunUpstream: @unchecked Sendable {
                 let info = #"{"userid":7,"siteurl":"https://\#(host)","functions":[{"name":"core_enrol_get_users_courses"},{"name":"core_course_get_contents"}]}"#
                 return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: json)!, Data(info.utf8))
             }
-            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: json)!, listing())
+            let course = body.split(separator: "&").first { $0.hasPrefix("courseid=") }.flatMap { Int($0.dropFirst(9)) } ?? 1
+            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: json)!, listing(course: course))
         }
         let parts = url.path.split(separator: "/")
-        guard parts.count >= 4, let index = Int(parts[3].split(separator: ".")[0]) else {
+        guard parts.count >= 4, let course = Int(parts[2]), let index = Int(parts[3].split(separator: ".")[0]) else {
             return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: ["Content-Length": "0"])!, Data())
         }
         let (text, isStalled): (String?, Bool) = lock.withLock {
             downloads += 1
-            return (contents[index], stalled.contains(index))
+            return (contents[course * 1_000_000 + index], course == 1 && stalled.contains(index))
         }
         if isStalled { yieldStall(index); return nil }
         let data = Data((text ?? "").utf8)
@@ -80,16 +82,18 @@ final class RunUpstream: @unchecked Sendable {
         return result
     }
 
-    private func listing() -> Data {
-        let files = lock.withLock { contents.sorted { $0.key < $1.key } }
-        let entries: [[String: Any]] = files.map { index, text in
+    private func listing(course: Int) -> Data {
+        let files = lock.withLock { contents.filter { $0.key / 1_000_000 == course }.sorted { $0.key < $1.key } }
+        let entries: [[String: Any]] = files.map { key, text in
+            let index = key % 1_000_000
+            return
             [
                 "type": "file", "filename": "file\(index).txt", "filepath": "/", "filesize": text.utf8.count, "timemodified": 1,
-                "fileurl": "https://\(host)/webservice/pluginfile.php/1/\(index).bin", "contenthash": Self.hash(text),
+                "fileurl": "https://\(host)/webservice/pluginfile.php/\(course)/\(index).bin", "contenthash": Self.hash(text),
             ]
         }
-        let module: [String: Any] = ["id": 10, "name": "Dispense", "modname": "folder", "contents": entries]
-        return try! JSONSerialization.data(withJSONObject: [["id": 1_001, "name": "Lezioni", "modules": [module]]])
+        let module: [String: Any] = ["id": course * 100 + 10, "name": "Dispense", "modname": "folder", "contents": entries]
+        return try! JSONSerialization.data(withJSONObject: [["id": course * 1_000 + 1, "name": "Lezioni", "modules": [module]]])
     }
 }
 
@@ -125,9 +129,9 @@ struct RealRun {
     let runner: any SyncRunner
     let trash: URL
 
-    static func make(files: Int, size: Int = 8) async throws -> RealRun {
+    static func make(files: Int, courses: Int = 1, size: Int = 8) async throws -> RealRun {
         let host = "runs-\(UUID().uuidString.lowercased().prefix(8)).beepbar.test"
-        let upstream = RunUpstream(files: files, size: size, host: host)
+        let upstream = RunUpstream(files: files, courses: courses, size: size, host: host)
         RunProtocol.lock.withLock { RunProtocol.upstreams[host] = upstream }
         let policy = WeBeepServerPolicy(endpoint: URL(string: "https://\(host)/webservice/rest/server.php")!, siteURL: URL(string: "https://\(host)")!, scheme: "https", host: host, port: 443)
         let transport = FixtureHTTPTransport(RunProtocol.self)
@@ -136,7 +140,14 @@ struct RealRun {
         let trash = FileManager.default.temporaryDirectory.appendingPathComponent("runs-trash-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         let box = StoreBox()
-        let harness = try await RunHarness.make(realRunner: { install in
+        let harness = try await RunHarness.make(prepare: { install in
+            guard courses > 1 else { return }
+            for id in 2...courses {
+                try await install.database.upsertScope(SyncScope(rootID: install.rootID, courseID: Int64(id), displayName: "Course \(id)", localFolder: "Course \(id)", enabled: true))
+            }
+            install.fakes.settings.set(.strings((1...courses).map(String.init)), for: EngineSettings.Key.enabledCourses)
+            install.api.answer(RunHarness.token, .success((1...courses).map { remoteCourse(Int64($0), "Course \($0)") }))
+        }, realRunner: { install in
             let store = try! FileStore(root: install.root, trash: { url in try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(UUID().uuidString)) })
             box.store = store
             let runner = EngineRootServices(database: install.database).runner(apiClient: client, downloader: downloader, fileStore: store)
@@ -253,35 +264,46 @@ struct EngineRunsEndToEndTests {
         #expect(h.snapshot.sync.excludedUpdates.isEmpty, "an acknowledged update was announced again")
     }
 
-    // MARK: B5 (opt-in: BEEPBAR_RUN_BENCHMARK=1)
+    // MARK: B5 (opt-in: BEEPBAR_RUN_BENCHMARK=1), budget of #440
 
-    /// Throughput of a first sync and CPU of a no-change sync over the same files, with the
-    /// progress publishes counted. Prints `RUN-B5`. Run alone on a quiet machine.
+    private static func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+    private static func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+
+    /// Throughput of a first sync of 500 files, 64 KiB each (about 31 MiB, not 1 GB: the synthetic
+    /// Moodle holds every file in memory), and the publishes it made. Prints `RUN-B5-THROUGHPUT`.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["BEEPBAR_RUN_BENCHMARK"] == "1"))
-    func runThroughputAndNoChangeCPU() async throws {
-        let count = 200, size = 64 * 1024
+    func runThroughput() async throws {
+        let count = 500, size = 64 * 1024
         let real = try await RealRun.make(files: count, size: size)
         defer { real.remove() }
         let h = real.harness
         let before = h.snapshot.generation
-        let cpu0 = processCPUSeconds()
-        let t0 = ContinuousClock.now
+        let cpu0 = processCPUSeconds(), t0 = ContinuousClock.now
         await h.runToEnd(ends: 1)
-        let first = t0.duration(to: .now)
-        let firstCPU = processCPUSeconds() - cpu0
+        let wall = Self.seconds(t0.duration(to: .now)), cpu = processCPUSeconds() - cpu0
         let publishes = h.snapshot.generation - before
         guard case .synced = h.phase else { Issue.record("first run: \(h.phase)"); return }
+        let mb = Double(count * size) / 1_048_576
+        print("RUN-B5-THROUGHPUT files=\(count) bytes/file=\(size) total=\(String(format: "%.0f", mb))MiB wall=\(String(format: "%.2f", wall))s cpu=\(String(format: "%.2f", cpu))s \(String(format: "%.1f", Double(count) / wall)) files/s \(String(format: "%.1f", mb / wall)) MiB/s publishes=\(publishes) (\(String(format: "%.1f", Double(publishes) / wall))/s)")
+        #expect(Double(publishes) / wall <= 10, "progress publishes above the budget")
+    }
 
-        var quiet: [Double] = [], quietCPU: [Double] = []
+    /// A no-change sync of 20 courses of 25 files (500 files): median of 5 of process CPU and wall time.
+    /// Prints `RUN-B5-NOCHANGE`; the budget is 500 ms CPU.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["BEEPBAR_RUN_BENCHMARK"] == "1"))
+    func noChangeSyncOfTwentyCourses() async throws {
+        let real = try await RealRun.make(files: 25, courses: 20)
+        defer { real.remove() }
+        let h = real.harness
+        await h.runToEnd(ends: 1)
+        guard case .synced = h.phase else { Issue.record("first run: \(h.phase)"); return }
+        var wall: [Double] = [], cpu: [Double] = []
         for run in 2...6 {
             let c = processCPUSeconds(), t = ContinuousClock.now
             await h.runToEnd(ends: run)
-            quiet.append(Double(t.duration(to: .now).components.attoseconds) / 1e18 + Double(t.duration(to: .now).components.seconds))
-            quietCPU.append(processCPUSeconds() - c)
+            wall.append(Self.seconds(t.duration(to: .now)))
+            cpu.append(processCPUSeconds() - c)
         }
-        let seconds = Double(first.components.seconds) + Double(first.components.attoseconds) / 1e18
-        let megabytes = Double(count * size) / 1_048_576
-        print("RUN-B5 files=\(count) bytes/file=\(size) first-sync=\(String(format: "%.2f", seconds))s (\(String(format: "%.1f", Double(count) / seconds)) files/s, \(String(format: "%.1f", megabytes / seconds)) MB/s) cpu=\(String(format: "%.2f", firstCPU))s publishes=\(publishes) (\(String(format: "%.1f", Double(publishes) / seconds))/s) no-change wall median=\(String(format: "%.3f", quiet.sorted()[quiet.count / 2]))s cpu median=\(String(format: "%.3f", quietCPU.sorted()[quietCPU.count / 2]))s")
-        #expect(Double(publishes) / seconds <= 10, "progress publishes above the budget")
+        print("RUN-B5-NOCHANGE courses=20 files=500 wall median=\(String(format: "%.0f", Self.median(wall) * 1000))ms cpu median=\(String(format: "%.0f", Self.median(cpu) * 1000))ms all cpu ms=\(cpu.map { String(format: "%.0f", $0 * 1000) })")
     }
 }

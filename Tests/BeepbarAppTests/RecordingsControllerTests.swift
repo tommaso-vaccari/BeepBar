@@ -1,3 +1,4 @@
+import XCTest
 import AppKit
 import Combine
 import AVFoundation
@@ -70,18 +71,21 @@ import SwiftUI
     private(set) var isOpen = false
     private(set) var calls: [String] = [] {
         didSet {
-            // A test awaiting a call is resumed by the call itself, with no polling.
-            let ready = callWaiters.filter { calls.contains($0.call) }
-            callWaiters.removeAll { waiter in ready.contains { $0.id == waiter.id } }
-            ready.forEach { $0.continuation.resume() }
+            if let waiter = callWaiter, calls.contains(waiter.call) {
+                callWaiter = nil
+                waiter.expectation.fulfill()
+            }
         }
     }
-    private var callWaiters: [(id: UUID, call: String, continuation: CheckedContinuation<Void, Never>)] = []
+    private var callWaiter: (call: String, expectation: XCTestExpectation)?
 
-    /// Returns once `calls` holds `call`, immediately when it already does.
-    func waitForCall(_ call: String) async {
+    func waitForCall(_ call: String) async throws {
         if calls.contains(call) { return }
-        await withCheckedContinuation { callWaiters.append((UUID(), call, $0)) }
+        let expectation = XCTestExpectation(description: call)
+        callWaiter = (call, expectation)
+        defer { callWaiter = nil }
+        let result = await XCTWaiter.fulfillment(of: [expectation], timeout: 10)
+        try #require(result == .completed, "Browser never received \(call)")
     }
     /// The cookie names each `open(cookies:)` received.
     private(set) var openedWith: [[String]] = []
@@ -3913,7 +3917,7 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func retryingFailedNextOpensTheSelectedLecture() async throws {
+    @Test func retryingFailedNextOpensTheSelectedLecture() async throws {
         defer { cleanUp() }
         browser.streamResults["a"] = [.success(stream("a"))]
         browser.streamResults["b"] = [.failure(RecmanBrowserError.needsEmail), .success(stream("b"))]

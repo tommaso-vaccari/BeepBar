@@ -341,7 +341,7 @@ struct NewUIStyleTests {
     /// The row's play and watchlist actions are in the accessibility tree while visually hidden
     /// (not hovered, not selected, no focus): VoiceOver cannot hover and does not drive `@FocusState`
     /// (review of #336, P1-2). Fails if the actions are only reachable through the hidden buttons.
-    @MainActor @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func hiddenRowActionsStayAccessible() async throws {
+    @MainActor @Test func hiddenRowActionsStayAccessible() async throws {
         let model = LessonRowModel(id: "l1", title: "Lezione 1", subtitle: "Oggi", courseAbbreviation: "NAML", hueIndex: 0, progress: nil, meta: "1 h")
         let host = NSHostingView(rootView: LessonRow(model: model).frame(width: 600))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 80), styleMask: [.titled], backing: .buffered, defer: false)

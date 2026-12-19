@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import XCTest
 import WebKit
 import BeepbarCore
 @testable import BeepbarApp
@@ -18,6 +19,7 @@ struct RecmanScriptsTests {
         let webView: WKWebView
         private var finished: CheckedContinuation<Void, Never>?
         private var loaded = false
+        private var navigationExpectation: XCTestExpectation?
         /// The page loads asked for since the fixture finished loading, in order.
         private(set) var requestedLoads: [URL] = []
         private(set) var refusedFrameLoads: [URL] = []
@@ -46,16 +48,36 @@ struct RecmanScriptsTests {
                 return decisionHandler(.cancel)
             }
             guard loaded else { return decisionHandler(.allow) }
-            if let url = action.request.url { requestedLoads.append(url) }
+            if let url = action.request.url {
+                requestedLoads.append(url)
+                navigationExpectation?.fulfill()
+                navigationExpectation = nil
+            }
             decisionHandler(.cancel)
         }
 
-        /// The page loads asked for once WebKit has had time to act on a script's navigation,
-        /// which it decides after the script returns.
-        func requestedLoadsAfterScript() async -> [URL] {
-            for _ in 0..<750 where requestedLoads.isEmpty {
-                try? await Task.sleep(for: .milliseconds(20))
+        func waitForRequestedLoad() async throws -> [URL] {
+            if requestedLoads.isEmpty {
+                let expectation = XCTestExpectation(description: "Navigation requested")
+                navigationExpectation = expectation
+                let result = await XCTWaiter.fulfillment(of: [expectation], timeout: 10)
+                navigationExpectation = nil
+                try #require(result == .completed)
             }
+            return requestedLoads
+        }
+
+        func requestedLoadsAfterScript() async throws -> [URL] {
+            let barrier = """
+            await new Promise(resolve => {
+                const channel = new MessageChannel();
+                channel.port1.onmessage = () => resolve();
+                channel.port2.postMessage(0);
+            });
+            return "ready";
+            """
+            try #require(await run(barrier, arguments: [:]) == "ready")
+            await drainMainQueue()
             return requestedLoads
         }
 
@@ -229,7 +251,7 @@ struct RecmanScriptsTests {
         let page = await FixturePage(Self.results(Self.row(), footer: Self.pager()))
         #expect(try RecmanResultsPage.decode(try #require(await page.run(RecmanScripts.resultsPage))).hasNext)
         #expect(await page.run(RecmanScripts.nextPage) == "submitted")
-        #expect(await page.requestedLoadsAfterScript() == [Self.pagerURL("next")])
+        #expect(try await page.waitForRequestedLoad() == [Self.pagerURL("next")])
         #expect(try await page.pageValue("window.swapped") == "undefined")
     }
 
@@ -238,7 +260,7 @@ struct RecmanScriptsTests {
         let disabled = await FixturePage(Self.results(Self.row(), footer: "<span>prossima</span><a href='?evn_paginator=a' class='disabled'>prossima</a><a href='?evn_paginator=b' aria-disabled='true'>prossima</a><a href='?evn_paginator=c'>precedente</a>"))
         #expect(try RecmanResultsPage.decode(try #require(await disabled.run(RecmanScripts.resultsPage))).hasNext == false)
         #expect(await disabled.run(RecmanScripts.nextPage) == "missing")
-        #expect(await disabled.requestedLoadsAfterScript().isEmpty)
+        #expect(try await disabled.requestedLoadsAfterScript().isEmpty)
     }
 
     /// A search over several pages switches to a hundred a page, by loading the "100" link (not
@@ -246,7 +268,7 @@ struct RecmanScriptsTests {
     @Test func severalPagesSwitchToAHundredAPage() async throws {
         let page = await FixturePage(Self.results(Self.row(), footer: Self.pager()))
         #expect(await page.run(RecmanScripts.hundredPerPage) == "submitted")
-        #expect(await page.requestedLoadsAfterScript() == [Self.pagerURL("size100")])
+        #expect(try await page.waitForRequestedLoad() == [Self.pagerURL("size100")])
         #expect(try await page.pageValue("window.swapped") == "undefined")
     }
 
@@ -258,7 +280,7 @@ struct RecmanScriptsTests {
         let disabledNext = await FixturePage(Self.results(Self.row(), footer: "<a class='disabled' href='?evn_paginator=next'>prossima</a> <a href='?evn_paginator=size100'>100</a>"))
         for page in [onePage, atHundred, disabledNext] {
             #expect(await page.run(RecmanScripts.hundredPerPage) == "unchanged")
-            #expect(await page.requestedLoadsAfterScript().isEmpty)
+            #expect(try await page.requestedLoadsAfterScript().isEmpty)
         }
     }
 

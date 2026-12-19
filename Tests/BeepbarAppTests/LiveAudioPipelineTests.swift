@@ -920,16 +920,18 @@ private func within(_ limit: Duration, _ what: String, _ condition: () async -> 
         _ = child.killIfRunning()
     }
 
+    let ready = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: ready) }
     let runner = FFmpegRunner(timeLimit: 1000, startupLimit: 2000, launch: { process in
         try process.run()
         child.set(process)
     }, schedule: deadlines.schedule)
     let task = Task {
-        try await runner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "trap '' TERM; exec /bin/sleep 600"])
+        try await runner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "trap '' TERM; : > \"$1\"; exec /bin/sleep 600", "helper", ready.path])
     }
     defer { task.cancel() }
     // The time limit is scheduled once the runner has the pid.
-    try await within(.seconds(240), "helper launched") { child.pid != 0 && deadlines.contains(1000) }
+    try await within(.seconds(240), "helper launched") { child.pid != 0 && deadlines.contains(1000) && FileManager.default.fileExists(atPath: ready.path) }
     child.arm()
     if cancel { task.cancel() } else { deadlines.fire(1000) }
     do {

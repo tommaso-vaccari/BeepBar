@@ -9,7 +9,14 @@ private struct CourseMaterialsPreviewStateKey: EnvironmentKey {
     static let defaultValue: String? = nil
 }
 
+@MainActor final class QuickLookLayoutProbe {
+    var frame: CGRect? { didSet { changed?(frame) } }
+    var changed: ((CGRect?) -> Void)?
+}
+
 extension EnvironmentValues {
+    @Entry var quickLookProbe: QuickLookLayoutProbe? = nil
+
     var courseMaterialsPreviewState: String? {
         get { self[CourseMaterialsPreviewStateKey.self] }
         set { self[CourseMaterialsPreviewStateKey.self] = newValue }

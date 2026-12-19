@@ -13,6 +13,7 @@ internal sealed partial class HomePreview
 {
     private bool trayGrid;
     private long? expandedTrayCourse;
+    private Action? refreshTrayLayout;
 
     private FrameworkElement BuildTrayPanel(Action<Action?> open, Action quit)
     {
@@ -79,7 +80,7 @@ internal sealed partial class HomePreview
         openButton.Click += (_, _) => open(() => Select(View.Home));
         var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         commands.Children.Add(TrayButton(Symbol.Folder, S("open_courses_folder_a23c9d"), null, 40));
-        commands.Children.Add(TrayButton(Symbol.Setting, S("settings_456822"), null, 40));
+        commands.Children.Add(TrayButton(Symbol.Setting, S("settings_456822"), () => open(ShowSettings), 40));
         commands.Children.Add(TrayButton(Symbol.Cancel, S("quit_beepbar_337fc3"), quit, 40));
         for (int i = 0; i < commands.Children.Count; i++)
             AutomationProperties.SetAutomationId(commands.Children[i], $"tray.tile[{i}]");
@@ -105,6 +106,7 @@ internal sealed partial class HomePreview
         }
         list.Click += (_, _) => { trayGrid = false; SetLayout(); };
         grid.Click += (_, _) => { trayGrid = true; SetLayout(); };
+        refreshTrayLayout = SetLayout;
         SetLayout();
         RefreshHero();
         return root;

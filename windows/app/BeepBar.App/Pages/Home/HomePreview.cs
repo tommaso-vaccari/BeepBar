@@ -43,6 +43,7 @@ internal sealed partial class HomePreview
     };
     private readonly Grid body = new() { ColumnSpacing = 12 };
     private readonly StackPanel detailColumn = new() { Spacing = 12 };
+    private readonly Grid pageHeader = new() { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 12) };
     private readonly Border coursePanel;
     private readonly Border lessonPanel;
     private readonly Border filePanel;
@@ -51,8 +52,9 @@ internal sealed partial class HomePreview
     private string filter = string.Empty;
     private long? courseFilter;
     private View currentView;
+    private bool parityCourseSelection;
 
-    private enum View { Home, Watchlist, News, Course }
+    private enum View { Home, Watchlist, News, Course, Settings }
 
     private HomePreview(bool dark, bool useContractFixture, bool isParity)
     {
@@ -118,10 +120,12 @@ internal sealed partial class HomePreview
             "WinHome" or "WinHomeDark" => View.Home,
             "WinWatchlist" or "WinWatchlistDark" => View.Watchlist,
             "WinNews" or "WinNewsDark" => View.News,
+            "WinCourse" or "WinCourseDark" => View.Course,
+            "WinSettings" or "WinSettingsDark" or "WinSettingsAspetto" => View.Settings,
             _ => (View?)null,
         };
         if (isParity && target is null && !trayBoard)
-            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews and WinTray (and Dark variants).");
+            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews, WinCourse, WinSettings and WinTray (and supported variants).");
 
         bool checkTray = args.Contains("--check-tray", StringComparer.Ordinal);
         int screenshot = Array.IndexOf(args, "--snapshot");
@@ -144,15 +148,19 @@ internal sealed partial class HomePreview
         {
             if (isParity || pageIndex + 1 >= args.Length
                 || !Enum.TryParse(args[pageIndex + 1], ignoreCase: true, out View page)
-                || page is not (View.Home or View.Watchlist or View.News))
-                return InvalidLaunch("--preview-page requires Home, Watchlist or News.");
+                || page is not (View.Home or View.Watchlist or View.News or View.Course or View.Settings))
+                return InvalidLaunch("--preview-page requires Home, Watchlist, News, Course or Settings.");
             target = page;
         }
         bool useContractFixture = args.Contains("--contract-fixture", StringComparer.Ordinal);
         if (isParity && useContractFixture) return InvalidLaunch("--parity reads the selected board's fixture.");
 
         bool dark = isParity ? board?.EndsWith("Dark", StringComparison.Ordinal) == true : args.Contains("--dark", StringComparer.Ordinal);
-        var preview = new HomePreview(dark, useContractFixture, isParity);
+        var preview = new HomePreview(dark, useContractFixture, isParity)
+        {
+            parityCourseSelection = isParity && target == View.Course,
+            settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
+        };
         if (trayBoard)
         {
             var panel = preview.BuildTrayPanel(_ => { }, () => { });
@@ -303,7 +311,8 @@ internal sealed partial class HomePreview
         if (fixture.AccountName is not null)
         {
             var account = new PersonPicture { Initials = fixture.AccountInitials ?? string.Empty, Width = 36, Height = 36 };
-            var row = Row(account, fixture.AccountName, Format("updated_at_bb14b1", fixture.LastSync));
+            var settings = TrayButton(Symbol.Setting, S("settings_456822"), ShowSettings, 36);
+            var row = Row(account, fixture.AccountName, Format("updated_at_bb14b1", fixture.LastSync), settings);
             var footer = new Border
             {
                 Child = row, Background = Brush("BbSurfaceBrush"), CornerRadius = Radius,
@@ -316,7 +325,7 @@ internal sealed partial class HomePreview
         AutomationProperties.SetName(search, search.PlaceholderText);
         AutomationProperties.SetAutomationId(search, "titlebar.search");
         search.TextChanged += (_, _) => { filter = search.Text.Trim(); Render(); };
-        var header = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 12) };
+        var header = pageHeader;
         AutomationProperties.SetAutomationId(header, "page.header");
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -377,25 +386,38 @@ internal sealed partial class HomePreview
         page.Children.Add(body);
         page.Children.Add(secondaryPage);
         pageScroll = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        pageScroll.SizeChanged += (_, args) => watchlistPanel.MinHeight = Math.Max(0, args.NewSize.Height - 106);
+        pageScroll.SizeChanged += (_, args) =>
+        {
+            watchlistPanel.MinHeight = Math.Max(0, args.NewSize.Height - 106);
+            if (settingsPage is not null) settingsPage.Height = Math.Max(240, args.NewSize.Height - 36);
+        };
         navigation.Content = pageScroll;
         navigation.SelectionChanged += (_, args) =>
         {
-            if (args.SelectedItem is not NavigationViewItem item) return;
+            if (args.SelectedItem is NavigationViewItem item) NavigateTo(item);
+        };
+        navigation.ItemInvoked += (_, args) =>
+        {
+            if (currentView == View.Settings && args.InvokedItemContainer is NavigationViewItem item) NavigateTo(item);
+        };
+        if (initialView == View.Settings) Select(View.Home);
+        Select(initialView);
+        Render();
+
+        void NavigateTo(NavigationViewItem item)
+        {
             courseFilter = item.Tag is long id ? id : null;
             currentView = item.Tag is View view ? view : View.Course;
             pageTitle.Text = currentView switch
             {
-                View.Course when courseFilter is long selected => courses[selected].Name,
+                View.Course when courseFilter is long selected => courses[selected].ShortName,
                 View.Watchlist => S("watchlist_c24fbf"),
                 View.News => S("what_s_new_4e976d"),
                 _ => S("home_e1cbe5"),
             };
             pageScroll.ChangeView(null, 0, null, disableAnimation: true);
             Render();
-        };
-        Select(initialView);
-        Render();
+        }
         var title = new TitleBar
         {
             Height = 40, Title = S("beepbar_34eb1f"), RightHeader = search,
@@ -427,6 +449,9 @@ internal sealed partial class HomePreview
             await AddWebexLesson();
         };
         root.KeyboardAccelerators.Add(add);
+        var settingsShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = (VirtualKey)0xbc, Modifiers = VirtualKeyModifiers.Control };
+        settingsShortcut.Invoked += (_, args) => { args.Handled = true; ShowSettings(); };
+        root.KeyboardAccelerators.Add(settingsShortcut);
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(title);
@@ -444,12 +469,27 @@ internal sealed partial class HomePreview
 
     private void Render()
     {
-        bool hasDedicatedPage = currentView is View.Watchlist or View.News;
+        bool hasDedicatedPage = currentView != View.Home;
+        pageHeader.Visibility = currentView == View.Settings ? Visibility.Collapsed : Visibility.Visible;
+        pageHeader.Margin = new Thickness(0, 0, 0, currentView == View.Course ? 8 : 12);
         body.Visibility = hasDedicatedPage ? Visibility.Collapsed : Visibility.Visible;
         secondaryPage.Visibility = hasDedicatedPage ? Visibility.Visible : Visibility.Collapsed;
         if (hasDedicatedPage)
         {
-            if (currentView == View.Watchlist) RenderWatchlist(); else RenderNews();
+            if (currentView == View.Watchlist) RenderWatchlist();
+            else if (currentView == View.News) RenderNews();
+            else if (currentView == View.Settings)
+            {
+                settingsPage ??= BuildSettingsPreview();
+                settingsPage.Height = Math.Max(240, (pageScroll?.ActualHeight ?? 740) - 36);
+                secondaryPage.Content = settingsPage;
+            }
+            else if (courseFilter is long id)
+            {
+                var course = courses[id];
+                resultsTitle.Text = course.Name;
+                RenderCourse(course);
+            }
             resultsTitle.Visibility = Visibility.Visible;
             return;
         }
@@ -677,7 +717,19 @@ internal sealed partial class HomePreview
         return item;
     }
 
-    private void Select(View view) => navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, view));
+    private void Select(View view)
+    {
+        if (view == View.Course) SelectCourse(fixture.Cards[0].CourseId);
+        else if (view == View.Settings) ShowSettings();
+        else navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, view));
+    }
+
+    private void ShowSettings()
+    {
+        currentView = View.Settings;
+        pageScroll?.ChangeView(null, 0, null, disableAnimation: true);
+        Render();
+    }
 
     private Border Panel(string title, StackPanel contents, int index, string? subtitle = null, FrameworkElement? action = null)
     {
@@ -765,7 +817,7 @@ internal sealed partial class HomePreview
         var home = navigation.SelectedItem;
         long id = fixture.Cards[0].CourseId;
         navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, id));
-        if (courseFilter != id || pageTitle.Text != courses[id].Name || coursePanel.Visibility != Visibility.Collapsed)
+        if (courseFilter != id || pageTitle.Text != courses[id].ShortName || !ReferenceEquals(secondaryPage.Content, coursePage) || coursePage.Children.Count != 2)
             throw new InvalidOperationException("Home preview did not navigate to the selected course.");
 
         navigation.SelectedItem = home;

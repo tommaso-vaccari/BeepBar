@@ -125,9 +125,11 @@ internal sealed partial class HomePreview
 
     private void SetWatchlistDone(string id, bool done)
     {
+        var entry = watchlist.First(lesson => lesson.Id == id);
+        if (entry is { CourseId: long courseId, Number: int number }) courseLessonChanges[(courseId, number)] = done;
         if (done)
         {
-            lastCompletedLesson = watchlist.First(entry => entry.Id == id);
+            lastCompletedLesson = entry;
             completedLessons.Add(id);
         }
         else

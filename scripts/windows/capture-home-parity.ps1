@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)] [string]$RunDirectory,
     [Parameter(Mandatory)] [string]$ReferenceDirectory,
     [string]$Python = 'python',
-    [ValidateSet('WinHome', 'WinHomeDark', 'WinWatchlist', 'WinWatchlistDark', 'WinNews', 'WinNewsDark', 'WinTray', 'WinTrayDark')]
+    [ValidateSet('WinHome', 'WinHomeDark', 'WinWatchlist', 'WinWatchlistDark', 'WinNews', 'WinNewsDark', 'WinTray', 'WinTrayDark', 'WinCourse', 'WinCourseDark', 'WinSettings', 'WinSettingsDark', 'WinSettingsAspetto')]
     [string[]]$Boards = @('WinHome', 'WinHomeDark')
 )
 

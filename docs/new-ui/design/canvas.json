@@ -1,0 +1,2816 @@
+{
+  "artboards": [
+    {
+      "file": "Prototipo.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Prototipo completo — prova tutto in Play",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AIMap.dc.html",
+      "x": 13680,
+      "y": 0,
+      "w": 2720,
+      "h": 1400,
+      "title": "L'AI dentro BeepBar — tutti i casi d'uso, funzione per funzione",
+      "radius": 16
+    },
+    {
+      "file": "AppHome.dc.html",
+      "x": 0,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — metà lezioni, metà materiali",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeDark.dc.html",
+      "x": 1520,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeNoNew.dc.html",
+      "x": 3040,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — niente di nuovo: materiali recenti al posto dei nuovi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeStriscia.dc.html",
+      "x": 7600,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi: striscia di copertine in alto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeStrisciaDark.dc.html",
+      "x": 9120,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi: striscia di copertine in alto, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeRighe.dc.html",
+      "x": 10640,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi: colonna di righe compatte, con «Riprendi» in cima",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeGriglia.dc.html",
+      "x": 12160,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi: griglia 2×2 di tessere",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeColonne.dc.html",
+      "x": 7600,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi B (consigliata): una riga per corso · da guardare · nuovi materiali",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeColonneDark.dc.html",
+      "x": 9120,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi B: tre colonne, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeUltime.dc.html",
+      "x": 10640,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi A: schede con le ultime cose di ogni corso",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeDettaglio.dc.html",
+      "x": 12160,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi C: elenco dei corsi + dettaglio del corso scelto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppPanelOpen.dc.html",
+      "x": 4560,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "Pannello aperto dalla barra dei menu",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppMarked.dc.html",
+      "x": 6080,
+      "y": 1340,
+      "w": 1440,
+      "h": 900,
+      "title": "«In aula»: segnata come fatta, con Annulla",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourse.dc.html",
+      "x": 0,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — lezioni e Finder integrato (3 lezioni selezionate)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseDark.dc.html",
+      "x": 1520,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppLoading.dc.html",
+      "x": 6080,
+      "y": 3380,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — caricamento: sagome che pulsano",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseRename.dc.html",
+      "x": 3040,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — rinomina in linea (⏎), il file resta sincronizzato",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseCtx.dc.html",
+      "x": 4560,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — tasto destro su un file",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseDrag.dc.html",
+      "x": 6080,
+      "y": 2360,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — trascina un file in una cartella (a metà gesto)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseTrash.dc.html",
+      "x": 0,
+      "y": 3380,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — Cestino con Annulla; Modifica › Annulla ⌘Z",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseExcluded.dc.html",
+      "x": 1520,
+      "y": 3380,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — file esclusi, «Scarica di nuovo»",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppQuickLook.dc.html",
+      "x": 3040,
+      "y": 3380,
+      "w": 1440,
+      "h": 900,
+      "title": "Anteprima Quick Look (Spazio)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppQuickLookDark.dc.html",
+      "x": 4560,
+      "y": 3380,
+      "w": 1440,
+      "h": 900,
+      "title": "Anteprima Quick Look — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppLecture.dc.html",
+      "x": 0,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "Lezione — video, materiali della lezione, prossime",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppLectureDark.dc.html",
+      "x": 1520,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "Lezione — scuro, menu Audio migliorato",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppPlayer.dc.html",
+      "x": 3040,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "Player a schermo intero (F)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppMenuLesson.dc.html",
+      "x": 4560,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "Menu Lezione: agisce sulla lezione aperta",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppMenuView.dc.html",
+      "x": 6080,
+      "y": 4640,
+      "w": 1440,
+      "h": 900,
+      "title": "Menu Vista: sezioni, corsi, filtri, aspetto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppMenuFile.dc.html",
+      "x": 4560,
+      "y": 9220,
+      "w": 1440,
+      "h": 900,
+      "title": "Menu Archivio: agisce sul file selezionato",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppWatchlist.dc.html",
+      "x": 0,
+      "y": 5660,
+      "w": 1440,
+      "h": 900,
+      "title": "Watchlist",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppWatchlistDark.dc.html",
+      "x": 1520,
+      "y": 5660,
+      "w": 1440,
+      "h": 900,
+      "title": "Watchlist — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSheetAdd.dc.html",
+      "x": 3040,
+      "y": 5660,
+      "w": 1440,
+      "h": 900,
+      "title": "Aggiungi una lezione da link Webex (⌘N)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppShortcuts.dc.html",
+      "x": 4560,
+      "y": 5660,
+      "w": 1440,
+      "h": 900,
+      "title": "Scorciatoie da tastiera (⌘/)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppNews.dc.html",
+      "x": 0,
+      "y": 6920,
+      "w": 1440,
+      "h": 900,
+      "title": "Novità e Da risolvere",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppNewsDark.dc.html",
+      "x": 1520,
+      "y": 6920,
+      "w": 1440,
+      "h": 900,
+      "title": "Novità — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseMenu.dc.html",
+      "x": 3040,
+      "y": 6920,
+      "w": 1440,
+      "h": 900,
+      "title": "Tasto destro su un corso: colore, non sincronizzare",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppUnsync.dc.html",
+      "x": 4560,
+      "y": 6920,
+      "w": 1440,
+      "h": 900,
+      "title": "Conferma «Non sincronizzare più»",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSheetOrganize.dc.html",
+      "x": 0,
+      "y": 8200,
+      "w": 1440,
+      "h": 900,
+      "title": "Organizza le cartelle · 1 Scegli come",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppOrganize2.dc.html",
+      "x": 1520,
+      "y": 8200,
+      "w": 1440,
+      "h": 900,
+      "title": "Organizza le cartelle · 2 Anteprima",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppOrganize3.dc.html",
+      "x": 3040,
+      "y": 8200,
+      "w": 1440,
+      "h": 900,
+      "title": "Organizza le cartelle · 3 Sposto i file",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppOrganize4.dc.html",
+      "x": 4560,
+      "y": 8200,
+      "w": 1440,
+      "h": 900,
+      "title": "Organizza le cartelle · 4 Fatto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseOrganized.dc.html",
+      "x": 0,
+      "y": 9220,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso dopo: cartelle per modulo, sempre sincronizzate",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppCourseOrganizedDark.dc.html",
+      "x": 1520,
+      "y": 9220,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso dopo: cartelle per modulo — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppShortcutsDark.dc.html",
+      "x": 3040,
+      "y": 9220,
+      "w": 1440,
+      "h": 900,
+      "title": "Scorciatoie da tastiera — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettings.dc.html",
+      "x": 0,
+      "y": 10480,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Generali (finestra separata, ⌘,)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettingsDark.dc.html",
+      "x": 1520,
+      "y": 10480,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Generali — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettingsSync.dc.html",
+      "x": 3040,
+      "y": 10480,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Sincronizzazione",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettingsLessons.dc.html",
+      "x": 4560,
+      "y": 10480,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Lezioni",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettingsAccount.dc.html",
+      "x": 0,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Account, con conferma «Dimentica»",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettingsAdvanced.dc.html",
+      "x": 1520,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Avanzate",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettingsAspetto.dc.html",
+      "x": 3040,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Aspetto: tema e palette (Politecnico, predefinita)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettingsAspettoDark.dc.html",
+      "x": 4560,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Aspetto — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppSettingsAspettoCarta.dc.html",
+      "x": 6080,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Aspetto: scelgo Carta, tutta l’app cambia (con una palette personalizzata salvata)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppPaletteCustom.dc.html",
+      "x": 7600,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette personalizzata: editor con un accento caldo, anteprima chiaro e scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppPaletteCustomDark.dc.html",
+      "x": 9120,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette personalizzata: editor — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppPaletteCustomWarn.dc.html",
+      "x": 10640,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette personalizzata: accento troppo vicino a «Nuovo», con «Correggi»",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeCustom.dc.html",
+      "x": 12160,
+      "y": 11500,
+      "w": 1440,
+      "h": 900,
+      "title": "Home con la palette personalizzata salvata (Terracotta)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppOnboarding1.dc.html",
+      "x": 0,
+      "y": 12760,
+      "w": 1440,
+      "h": 900,
+      "title": "Primo avvio · 1 di 3",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppOnboarding2.dc.html",
+      "x": 1520,
+      "y": 12760,
+      "w": 1440,
+      "h": 900,
+      "title": "Primo avvio · 2 di 3",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppOnboarding3.dc.html",
+      "x": 3040,
+      "y": 12760,
+      "w": 1440,
+      "h": 900,
+      "title": "Primo avvio · 3 di 3",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppOnboardingDark.dc.html",
+      "x": 4560,
+      "y": 12760,
+      "w": 1440,
+      "h": 900,
+      "title": "Primo avvio — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanel.dc.html",
+      "x": 0,
+      "y": 14020,
+      "w": 440,
+      "h": 516,
+      "title": "Pannello — elenco",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelDark.dc.html",
+      "x": 520,
+      "y": 14020,
+      "w": 440,
+      "h": 516,
+      "title": "Pannello — elenco, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelGrid.dc.html",
+      "x": 1040,
+      "y": 14020,
+      "w": 440,
+      "h": 522,
+      "title": "Pannello — griglia",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelGridDark.dc.html",
+      "x": 1560,
+      "y": 14020,
+      "w": 440,
+      "h": 522,
+      "title": "Pannello — griglia, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelPie.dc.html",
+      "x": 2080,
+      "y": 14020,
+      "w": 440,
+      "h": 516,
+      "title": "Avanzamento a torta",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelHidden.dc.html",
+      "x": 2600,
+      "y": 14020,
+      "w": 440,
+      "h": 516,
+      "title": "Avanzamento nascosto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanel5.dc.html",
+      "x": 3120,
+      "y": 14020,
+      "w": 440,
+      "h": 562,
+      "title": "Cinque corsi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanel7.dc.html",
+      "x": 6240,
+      "y": 14988,
+      "w": 440,
+      "h": 582,
+      "title": "Sette corsi: l’elenco scorre dopo il quinto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanel7Grid.dc.html",
+      "x": 6760,
+      "y": 14988,
+      "w": 440,
+      "h": 580,
+      "title": "Sette corsi in griglia: scorre dopo la terza fila",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanel3.dc.html",
+      "x": 3640,
+      "y": 14020,
+      "w": 440,
+      "h": 470,
+      "title": "Tre corsi, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelSyncing.dc.html",
+      "x": 4160,
+      "y": 14020,
+      "w": 440,
+      "h": 516,
+      "title": "Sincronizzazione in corso",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelPending.dc.html",
+      "x": 0,
+      "y": 14988,
+      "w": 440,
+      "h": 560,
+      "title": "Serve una tua scelta",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelPolimi.dc.html",
+      "x": 520,
+      "y": 14988,
+      "w": 440,
+      "h": 545,
+      "title": "Accesso Polimi scaduto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelWebeep.dc.html",
+      "x": 1040,
+      "y": 14988,
+      "w": 440,
+      "h": 560,
+      "title": "Accesso a WeBeep scaduto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelOffline.dc.html",
+      "x": 1560,
+      "y": 14988,
+      "w": 440,
+      "h": 516,
+      "title": "Nessuna connessione",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelSaver.dc.html",
+      "x": 2080,
+      "y": 14988,
+      "w": 440,
+      "h": 516,
+      "title": "In pausa per Risparmio dati",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelIncomplete.dc.html",
+      "x": 2600,
+      "y": 14988,
+      "w": 440,
+      "h": 516,
+      "title": "Sincronizzazione incompleta",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelNoFolder.dc.html",
+      "x": 3120,
+      "y": 14988,
+      "w": 440,
+      "h": 560,
+      "title": "Manca la cartella",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelNoRec.dc.html",
+      "x": 3640,
+      "y": 14988,
+      "w": 440,
+      "h": 441,
+      "title": "Senza registrazioni: solo materiali",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelCaughtUp.dc.html",
+      "x": 4160,
+      "y": 14988,
+      "w": 440,
+      "h": 441,
+      "title": "Tutto fatto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelExpanded.dc.html",
+      "x": 4680,
+      "y": 14988,
+      "w": 440,
+      "h": 617,
+      "title": "Riga aperta: azioni del corso",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelExpandedDark.dc.html",
+      "x": 5200,
+      "y": 14988,
+      "w": 440,
+      "h": 617,
+      "title": "Riga aperta, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuPanelGridOpen.dc.html",
+      "x": 5720,
+      "y": 14988,
+      "w": 440,
+      "h": 643,
+      "title": "Griglia, riquadro aperto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "MenuIcon.dc.html",
+      "x": 0,
+      "y": 15868,
+      "w": 1280,
+      "h": 1040,
+      "title": "Logo — il Tocco (scelto), alternative e stati",
+      "radius": 16
+    },
+    {
+      "file": "CoursePalette.dc.html",
+      "x": 1360,
+      "y": 15868,
+      "w": 1280,
+      "h": 780,
+      "title": "Palette — dieci colori in vetro per i corsi",
+      "radius": 16
+    },
+    {
+      "file": "MenuHistogram.dc.html",
+      "x": 2720,
+      "y": 15868,
+      "w": 520,
+      "h": 800,
+      "title": "Avanzamento — istogramma o torta",
+      "radius": 16
+    },
+    {
+      "file": "AppIcon.dc.html",
+      "x": 3320,
+      "y": 15868,
+      "w": 2400,
+      "h": 1720,
+      "title": "Icona dell'app — tocco, colori dei corsi, vetro (proposta)",
+      "radius": 16
+    },
+    {
+      "file": "AppIconOptions.dc.html",
+      "x": 5800,
+      "y": 15868,
+      "w": 2400,
+      "h": 2540,
+      "title": "Icona dell'app — 5 proposte da scegliere (chiaro e scuro)",
+      "radius": 16
+    },
+    {
+      "file": "AppMap.dc.html",
+      "x": 0,
+      "y": 17268,
+      "w": 1600,
+      "h": 1180,
+      "title": "Mappa delle funzioni — cosa puoi fare e dove",
+      "radius": 16
+    },
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 18808,
+      "w": 1280,
+      "h": 720,
+      "title": "Recordings — a course",
+      "radius": 16
+    },
+    {
+      "file": "Courses.dc.html",
+      "x": 1360,
+      "y": 18808,
+      "w": 1280,
+      "h": 720,
+      "title": "Courses",
+      "radius": 16
+    },
+    {
+      "file": "Activity.dc.html",
+      "x": 2720,
+      "y": 18808,
+      "w": 1280,
+      "h": 720,
+      "title": "Activity",
+      "radius": 16
+    },
+    {
+      "file": "Settings.dc.html",
+      "x": 0,
+      "y": 19648,
+      "w": 1280,
+      "h": 720,
+      "title": "Settings — same window, with a way back",
+      "radius": 16
+    },
+    {
+      "file": "MenuBar.dc.html",
+      "x": 1360,
+      "y": 19648,
+      "w": 440,
+      "h": 520,
+      "title": "Menu bar extra"
+    },
+    {
+      "file": "Account.dc.html",
+      "x": 1880,
+      "y": 19648,
+      "w": 560,
+      "h": 520,
+      "title": "Account menu + Settings gear",
+      "radius": 16
+    },
+    {
+      "file": "WinPrototipo.dc.html",
+      "x": 0,
+      "y": 21240,
+      "w": 1440,
+      "h": 900,
+      "title": "Prototipo Windows 11 — prova tutto in Play",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinHome.dc.html",
+      "x": 0,
+      "y": 22440,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — metà lezioni, metà materiali",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinHomeDark.dc.html",
+      "x": 1520,
+      "y": 22440,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinHomeNoNew.dc.html",
+      "x": 3040,
+      "y": 22440,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — niente di nuovo: materiali recenti al posto dei nuovi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinPanelOpen.dc.html",
+      "x": 4560,
+      "y": 22440,
+      "w": 1440,
+      "h": 900,
+      "title": "Flyout aperto dall'area di notifica (clic sull'icona)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinMarked.dc.html",
+      "x": 6080,
+      "y": 22440,
+      "w": 1440,
+      "h": 900,
+      "title": "«In aula»: segnata come fatta, con Annulla",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinHomeStriscia.dc.html",
+      "x": 7600,
+      "y": 22440,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi: striscia di copertine in alto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinHomeStrisciaDark.dc.html",
+      "x": 0,
+      "y": 23420,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi: striscia di copertine in alto, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinHomeRighe.dc.html",
+      "x": 1520,
+      "y": 23420,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi: colonna di righe compatte, con «Riprendi» in cima",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinHomeGriglia.dc.html",
+      "x": 3040,
+      "y": 23420,
+      "w": 1440,
+      "h": 900,
+      "title": "Home — corsi: griglia 2×2 di tessere",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourse.dc.html",
+      "x": 0,
+      "y": 24620,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — lezioni ed Esplora file integrato (3 lezioni selezionate)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseDark.dc.html",
+      "x": 1520,
+      "y": 24620,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinLoading.dc.html",
+      "x": 3040,
+      "y": 24620,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — caricamento: sagome grigie che pulsano",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseRename.dc.html",
+      "x": 4560,
+      "y": 24620,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — rinomina in linea (F2), il file resta sincronizzato",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseCtx.dc.html",
+      "x": 6080,
+      "y": 24620,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — tasto destro su un file (MenuFlyout)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseDrag.dc.html",
+      "x": 7600,
+      "y": 24620,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — trascino un file in una cartella: bersagli evidenziati, le righe fanno spazio",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseTrash.dc.html",
+      "x": 0,
+      "y": 25600,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — Cestino con InfoBar e Annulla (Ctrl+Z)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseExcluded.dc.html",
+      "x": 1520,
+      "y": 25600,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso — file esclusi, «Scarica di nuovo»",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinQuickLook.dc.html",
+      "x": 3040,
+      "y": 25600,
+      "w": 1440,
+      "h": 900,
+      "title": "Anteprima del file (Spazio)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinQuickLookDark.dc.html",
+      "x": 4560,
+      "y": 25600,
+      "w": 1440,
+      "h": 900,
+      "title": "Anteprima del file — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinMenuFile.dc.html",
+      "x": 6080,
+      "y": 25600,
+      "w": 1440,
+      "h": 900,
+      "title": "Comando «…»: altre azioni sul corso",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinMenuView.dc.html",
+      "x": 7600,
+      "y": 25600,
+      "w": 1440,
+      "h": 900,
+      "title": "Comando «Visualizza»: filtri, tema, navigazione",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseMenu.dc.html",
+      "x": 0,
+      "y": 26580,
+      "w": 1440,
+      "h": 900,
+      "title": "Tasto destro su un corso: colore, non sincronizzare",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinUnsync.dc.html",
+      "x": 1520,
+      "y": 26580,
+      "w": 1440,
+      "h": 900,
+      "title": "Conferma «Non sincronizzare più» (ContentDialog)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinLecture.dc.html",
+      "x": 0,
+      "y": 27780,
+      "w": 1440,
+      "h": 900,
+      "title": "Lezione — video, materiali della lezione, prossime",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinLectureDark.dc.html",
+      "x": 1520,
+      "y": 27780,
+      "w": 1440,
+      "h": 900,
+      "title": "Lezione — scuro, menu Audio migliorato",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinPlayer.dc.html",
+      "x": 3040,
+      "y": 27780,
+      "w": 1440,
+      "h": 900,
+      "title": "Player a schermo intero (F)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinMenuLesson.dc.html",
+      "x": 4560,
+      "y": 27780,
+      "w": 1440,
+      "h": 900,
+      "title": "Comando «Riproduzione»: agisce sulla lezione aperta",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinWatchlist.dc.html",
+      "x": 0,
+      "y": 28980,
+      "w": 1440,
+      "h": 900,
+      "title": "Watchlist",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinWatchlistDark.dc.html",
+      "x": 1520,
+      "y": 28980,
+      "w": 1440,
+      "h": 900,
+      "title": "Watchlist — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSheetAdd.dc.html",
+      "x": 3040,
+      "y": 28980,
+      "w": 1440,
+      "h": 900,
+      "title": "Aggiungi una lezione da link Webex (ContentDialog, Ctrl+N)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinShortcuts.dc.html",
+      "x": 4560,
+      "y": 28980,
+      "w": 1440,
+      "h": 900,
+      "title": "Scorciatoie da tastiera (Ctrl+/)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinShortcutsDark.dc.html",
+      "x": 6080,
+      "y": 28980,
+      "w": 1440,
+      "h": 900,
+      "title": "Scorciatoie da tastiera — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinNews.dc.html",
+      "x": 7600,
+      "y": 28980,
+      "w": 1440,
+      "h": 900,
+      "title": "Novità e Da risolvere",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinNewsDark.dc.html",
+      "x": 0,
+      "y": 29960,
+      "w": 1440,
+      "h": 900,
+      "title": "Novità — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSheetOrganize.dc.html",
+      "x": 0,
+      "y": 31160,
+      "w": 1440,
+      "h": 900,
+      "title": "Organizza le cartelle · 1 Scegli come",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinOrganize2.dc.html",
+      "x": 1520,
+      "y": 31160,
+      "w": 1440,
+      "h": 900,
+      "title": "Organizza le cartelle · 2 Anteprima",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinOrganize3.dc.html",
+      "x": 3040,
+      "y": 31160,
+      "w": 1440,
+      "h": 900,
+      "title": "Organizza le cartelle · 3 Sposto i file",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinOrganize4.dc.html",
+      "x": 4560,
+      "y": 31160,
+      "w": 1440,
+      "h": 900,
+      "title": "Organizza le cartelle · 4 Fatto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseOrganized.dc.html",
+      "x": 6080,
+      "y": 31160,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso dopo: cartelle per modulo, sempre sincronizzate",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCourseOrganizedDark.dc.html",
+      "x": 7600,
+      "y": 31160,
+      "w": 1440,
+      "h": 900,
+      "title": "Corso dopo: cartelle per modulo — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettings.dc.html",
+      "x": 0,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Generali (pagina nell'app, Ctrl+,)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettingsDark.dc.html",
+      "x": 1520,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Generali — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettingsSync.dc.html",
+      "x": 3040,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Sincronizzazione",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettingsLessons.dc.html",
+      "x": 4560,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Lezioni",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettingsAccount.dc.html",
+      "x": 6080,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Account, con conferma «Dimentica»",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettingsAdvanced.dc.html",
+      "x": 7600,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Avanzate",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinOnboarding1.dc.html",
+      "x": 0,
+      "y": 33560,
+      "w": 1440,
+      "h": 900,
+      "title": "Primo avvio · 1 di 3",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinOnboarding2.dc.html",
+      "x": 1520,
+      "y": 33560,
+      "w": 1440,
+      "h": 900,
+      "title": "Primo avvio · 2 di 3",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinOnboarding3.dc.html",
+      "x": 3040,
+      "y": 33560,
+      "w": 1440,
+      "h": 900,
+      "title": "Primo avvio · 3 di 3",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinOnboardingDark.dc.html",
+      "x": 4560,
+      "y": 33560,
+      "w": 1440,
+      "h": 900,
+      "title": "Primo avvio — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTray.dc.html",
+      "x": 0,
+      "y": 34760,
+      "w": 440,
+      "h": 660,
+      "title": "Pannello — elenco",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayDark.dc.html",
+      "x": 520,
+      "y": 34760,
+      "w": 440,
+      "h": 660,
+      "title": "Pannello — elenco, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayGrid.dc.html",
+      "x": 1040,
+      "y": 34760,
+      "w": 440,
+      "h": 622,
+      "title": "Pannello — griglia",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayGridDark.dc.html",
+      "x": 1560,
+      "y": 34760,
+      "w": 440,
+      "h": 622,
+      "title": "Pannello — griglia, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayPie.dc.html",
+      "x": 2080,
+      "y": 34760,
+      "w": 440,
+      "h": 660,
+      "title": "Avanzamento a torta",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayHidden.dc.html",
+      "x": 2600,
+      "y": 34760,
+      "w": 440,
+      "h": 660,
+      "title": "Avanzamento nascosto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTray5.dc.html",
+      "x": 3120,
+      "y": 34760,
+      "w": 440,
+      "h": 718,
+      "title": "Cinque corsi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayExpanded.dc.html",
+      "x": 3640,
+      "y": 34760,
+      "w": 440,
+      "h": 767,
+      "title": "Riga aperta: azioni del corso",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayExpandedDark.dc.html",
+      "x": 4160,
+      "y": 34760,
+      "w": 440,
+      "h": 767,
+      "title": "Riga aperta, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayGridOpen.dc.html",
+      "x": 4680,
+      "y": 34760,
+      "w": 440,
+      "h": 749,
+      "title": "Griglia, riquadro aperto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTray3.dc.html",
+      "x": 5200,
+      "y": 34760,
+      "w": 440,
+      "h": 602,
+      "title": "Tre corsi, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTraySyncing.dc.html",
+      "x": 0,
+      "y": 35553,
+      "w": 440,
+      "h": 660,
+      "title": "Sincronizzazione in corso",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayPending.dc.html",
+      "x": 520,
+      "y": 35553,
+      "w": 440,
+      "h": 708,
+      "title": "Serve una tua scelta",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayPolimi.dc.html",
+      "x": 1040,
+      "y": 35553,
+      "w": 440,
+      "h": 683,
+      "title": "Accesso Polimi scaduto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayWebeep.dc.html",
+      "x": 1560,
+      "y": 35553,
+      "w": 440,
+      "h": 708,
+      "title": "Accesso a WeBeep scaduto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayOffline.dc.html",
+      "x": 2080,
+      "y": 35553,
+      "w": 440,
+      "h": 660,
+      "title": "Nessuna connessione",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTraySaver.dc.html",
+      "x": 2600,
+      "y": 35553,
+      "w": 440,
+      "h": 660,
+      "title": "In pausa per Risparmio dati",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayIncomplete.dc.html",
+      "x": 3120,
+      "y": 35553,
+      "w": 440,
+      "h": 660,
+      "title": "Sincronizzazione incompleta",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayNoFolder.dc.html",
+      "x": 3640,
+      "y": 35553,
+      "w": 440,
+      "h": 708,
+      "title": "Manca la cartella",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayNoRec.dc.html",
+      "x": 4160,
+      "y": 35553,
+      "w": 440,
+      "h": 558,
+      "title": "Senza registrazioni: solo materiali",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayCaughtUp.dc.html",
+      "x": 4680,
+      "y": 35553,
+      "w": 440,
+      "h": 558,
+      "title": "Tutto fatto",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinTrayIcons.dc.html",
+      "x": 0,
+      "y": 36503,
+      "w": 1280,
+      "h": 660,
+      "title": "Icone dell'area di notifica: 5 stati, chiaro e scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinNotifica.dc.html",
+      "x": 1360,
+      "y": 36503,
+      "w": 520,
+      "h": 520,
+      "title": "Notifiche di Windows: materiali nuovi, scelta da fare, accesso in scadenza",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinNotificaDark.dc.html",
+      "x": 1960,
+      "y": 36503,
+      "w": 520,
+      "h": 520,
+      "title": "Notifiche di Windows — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinAppIcon.dc.html",
+      "x": 2560,
+      "y": 36503,
+      "w": 1100,
+      "h": 640,
+      "title": "Icona dell'app per Windows 11: tessera arrotondata, cinque misure, taskbar e Start",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PaletteConfronto.dc.html",
+      "x": 0,
+      "y": 37900,
+      "w": 2400,
+      "h": 1500,
+      "title": "Palette — confronto: Classica (vecchia predefinita) e le cinque proposte, chiaro e scuro, con i contrasti misurati",
+      "radius": 16
+    },
+    {
+      "file": "PalCarta_Home.dc.html",
+      "x": 0,
+      "y": 39600,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Carta — Home, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalCarta_HomeDark.dc.html",
+      "x": 1520,
+      "y": 39600,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Carta — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalCarta_Course.dc.html",
+      "x": 3040,
+      "y": 39600,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Carta — Corso, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalCarta_Panel.dc.html",
+      "x": 4560,
+      "y": 39600,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Carta — Pannello, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalCarta_PanelDark.dc.html",
+      "x": 5080,
+      "y": 39600,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Carta — Pannello, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNebbia_Home.dc.html",
+      "x": 0,
+      "y": 40700,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Nebbia — Home, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNebbia_HomeDark.dc.html",
+      "x": 1520,
+      "y": 40700,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Nebbia — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNebbia_Course.dc.html",
+      "x": 3040,
+      "y": 40700,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Nebbia — Corso, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNebbia_Panel.dc.html",
+      "x": 4560,
+      "y": 40700,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Nebbia — Pannello, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNebbia_PanelDark.dc.html",
+      "x": 5080,
+      "y": 40700,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Nebbia — Pannello, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalPolimi_Home.dc.html",
+      "x": 0,
+      "y": 41800,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Politecnico — Home, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalPolimi_HomeDark.dc.html",
+      "x": 1520,
+      "y": 41800,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Politecnico — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalPolimi_Course.dc.html",
+      "x": 3040,
+      "y": 41800,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Politecnico — Corso, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalPolimi_Panel.dc.html",
+      "x": 4560,
+      "y": 41800,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Politecnico — Pannello, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalPolimi_PanelDark.dc.html",
+      "x": 5080,
+      "y": 41800,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Politecnico — Pannello, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNitido_Home.dc.html",
+      "x": 0,
+      "y": 42900,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Nitido — Home, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNitido_HomeDark.dc.html",
+      "x": 1520,
+      "y": 42900,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Nitido — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNitido_Course.dc.html",
+      "x": 3040,
+      "y": 42900,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Nitido — Corso, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNitido_Panel.dc.html",
+      "x": 4560,
+      "y": 42900,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Nitido — Pannello, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalNitido_PanelDark.dc.html",
+      "x": 5080,
+      "y": 42900,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Nitido — Pannello, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalAurora_Home.dc.html",
+      "x": 0,
+      "y": 44000,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Aurora — Home, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalAurora_HomeDark.dc.html",
+      "x": 1520,
+      "y": 44000,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Aurora — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalAurora_Course.dc.html",
+      "x": 3040,
+      "y": 44000,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette Aurora — Corso, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalAurora_Panel.dc.html",
+      "x": 4560,
+      "y": 44000,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Aurora — Pannello, chiaro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PalAurora_PanelDark.dc.html",
+      "x": 5080,
+      "y": 44000,
+      "w": 440,
+      "h": 516,
+      "title": "Palette Aurora — Pannello, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettingsAspetto.dc.html",
+      "x": 9120,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Aspetto: tema e palette (Politecnico predefinita)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettingsAspettoDark.dc.html",
+      "x": 10640,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Aspetto — scuro, con una palette personalizzata salvata",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinSettingsAspettoCarta.dc.html",
+      "x": 12160,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Impostazioni › Aspetto — palette Carta, colori dei corsi aperti",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinHomeCustom.dc.html",
+      "x": 13680,
+      "y": 32360,
+      "w": 1440,
+      "h": 900,
+      "title": "Home con la palette personalizzata «La mia palette»",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinPaletteCustom.dc.html",
+      "x": 9120,
+      "y": 33440,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette personalizzata › editor (sotto-pagina Aspetto › Personalizzata)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinPaletteCustomDark.dc.html",
+      "x": 10640,
+      "y": 33440,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette personalizzata › editor — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinPaletteCustomWarn.dc.html",
+      "x": 12160,
+      "y": 33440,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette personalizzata › accento da correggere: InfoBar «Correggi»",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinPaletteColorPicker.dc.html",
+      "x": 13680,
+      "y": 33440,
+      "w": 1440,
+      "h": 900,
+      "title": "Palette personalizzata › «Visualizza colori» (ContentDialog)",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCarta_Home.dc.html",
+      "x": 0,
+      "y": 45400,
+      "w": 1440,
+      "h": 900,
+      "title": "Carta — Home",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinCarta_HomeDark.dc.html",
+      "x": 1520,
+      "y": 45400,
+      "w": 1440,
+      "h": 900,
+      "title": "Carta — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinNebbia_Home.dc.html",
+      "x": 0,
+      "y": 46500,
+      "w": 1440,
+      "h": 900,
+      "title": "Nebbia — Home",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinNebbia_HomeDark.dc.html",
+      "x": 1520,
+      "y": 46500,
+      "w": 1440,
+      "h": 900,
+      "title": "Nebbia — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinNitido_Home.dc.html",
+      "x": 0,
+      "y": 47600,
+      "w": 1440,
+      "h": 900,
+      "title": "Nitido — Home",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinNitido_HomeDark.dc.html",
+      "x": 1520,
+      "y": 47600,
+      "w": 1440,
+      "h": 900,
+      "title": "Nitido — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinAurora_Home.dc.html",
+      "x": 0,
+      "y": 48700,
+      "w": 1440,
+      "h": 900,
+      "title": "Aurora — Home",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinAurora_HomeDark.dc.html",
+      "x": 1520,
+      "y": 48700,
+      "w": 1440,
+      "h": 900,
+      "title": "Aurora — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinClassica_Home.dc.html",
+      "x": 0,
+      "y": 49800,
+      "w": 1440,
+      "h": 900,
+      "title": "Classica — Home",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "WinClassica_HomeDark.dc.html",
+      "x": 1520,
+      "y": 49800,
+      "w": 1440,
+      "h": 900,
+      "title": "Classica — Home, scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "TourMappa.dc.html",
+      "x": 0,
+      "y": 51400,
+      "w": 2400,
+      "h": 1300,
+      "title": "Tutorial al primo avvio — la mappa: passi, tempi, cosa impara l’utente, equivalenti Windows",
+      "radius": 16
+    },
+    {
+      "file": "AppTour0.dc.html",
+      "x": 0,
+      "y": 52900,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · Benvenuto: scheda di apertura sull’app vera",
+      "radius": 16
+    },
+    {
+      "file": "AppTour1.dc.html",
+      "x": 1520,
+      "y": 52900,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · 1 di 7 — La barra dei menu: icona e pannello",
+      "radius": 16
+    },
+    {
+      "file": "AppTour2.dc.html",
+      "x": 3040,
+      "y": 52900,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · 2 di 7 — La barra laterale",
+      "radius": 16
+    },
+    {
+      "file": "AppTour3.dc.html",
+      "x": 4560,
+      "y": 52900,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · 3 di 7 — Le lezioni di un corso",
+      "radius": 16
+    },
+    {
+      "file": "AppTour4.dc.html",
+      "x": 0,
+      "y": 53880,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · 4 di 7 — I materiali: Spazio, tasto destro, trascina",
+      "radius": 16
+    },
+    {
+      "file": "AppTour5.dc.html",
+      "x": 1520,
+      "y": 53880,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · 5 di 7 — La lezione e la watchlist",
+      "radius": 16
+    },
+    {
+      "file": "AppTour6.dc.html",
+      "x": 3040,
+      "y": 53880,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · 6 di 7 — Novità, sincronizzazione e notifiche",
+      "radius": 16
+    },
+    {
+      "file": "AppTour7.dc.html",
+      "x": 4560,
+      "y": 53880,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · 7 di 7 — Rendila tua: palette dal vivo (passo interattivo)",
+      "radius": 16
+    },
+    {
+      "file": "AppTourFine.dc.html",
+      "x": 0,
+      "y": 54860,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · Finale: «Inizia» e dove ritrovare il tour",
+      "radius": 16
+    },
+    {
+      "file": "AppTourDark.dc.html",
+      "x": 1520,
+      "y": 54860,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · passo 7 in scuro, con la palette Aurora scelta",
+      "radius": 16
+    },
+    {
+      "file": "TourPrototipo.dc.html",
+      "x": 3040,
+      "y": 54860,
+      "w": 1440,
+      "h": 900,
+      "title": "Tour · prototipo interattivo — parte dal benvenuto, prova tutto in Play",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeSettimana.dc.html",
+      "x": 14300,
+      "y": 1480,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · A · Settimana — 4 corsi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeSettimanaDark.dc.html",
+      "x": 14300,
+      "y": 2500,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · A · Settimana — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeSettimana7.dc.html",
+      "x": 14300,
+      "y": 3520,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · A · Settimana — 7 corsi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeSettimanaPari.dc.html",
+      "x": 14300,
+      "y": 4540,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · A · Settimana — tutto in pari",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeMosaico.dc.html",
+      "x": 15820,
+      "y": 1480,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · B · Mosaico (consigliato) — 4 corsi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeMosaicoDark.dc.html",
+      "x": 15820,
+      "y": 2500,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · B · Mosaico (consigliato) — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeMosaico7.dc.html",
+      "x": 15820,
+      "y": 3520,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · B · Mosaico (consigliato) — 7 corsi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeMosaicoPari.dc.html",
+      "x": 15820,
+      "y": 4540,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · B · Mosaico (consigliato) — tutto in pari",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeSemestre.dc.html",
+      "x": 17340,
+      "y": 1480,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · C · Semestre — 4 corsi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeSemestreDark.dc.html",
+      "x": 17340,
+      "y": 2500,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · C · Semestre — scuro",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeSemestre7.dc.html",
+      "x": 17340,
+      "y": 3520,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · C · Semestre — 7 corsi",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "AppHomeSemestrePari.dc.html",
+      "x": 17340,
+      "y": 4540,
+      "w": 1440,
+      "h": 900,
+      "title": "Home · C · Semestre — tutto in pari",
+      "is_interactive": true,
+      "radius": 16
+    },
+    {
+      "file": "PrototipoMosaico.dc.html",
+      "x": 14300,
+      "y": 5560,
+      "w": 1440,
+      "h": 900,
+      "title": "Prototipo con Home «Mosaico» — prova tutto in Play",
+      "is_interactive": true,
+      "radius": 16
+    }
+  ],
+  "annotations": [
+    {
+      "id": "title",
+      "x": 0,
+      "y": -300,
+      "w": 240,
+      "maxW": 4000,
+      "text": "BeepBar — redesign per Mac (macOS 26, Liquid Glass)",
+      "kind": "title1"
+    },
+    {
+      "id": "aiTitle",
+      "x": 13680,
+      "y": -300,
+      "w": 240,
+      "maxW": 2720,
+      "text": "Intelligenza artificiale: cosa può fare nell'app",
+      "kind": "title1"
+    },
+    {
+      "id": "protoHow",
+      "x": 1520,
+      "y": 0,
+      "w": 520,
+      "text": "Il prototipo, da provare in Play\n\nTutto quello che vedi funziona, nello stesso file e con gli stessi dati di tutte le altre schermate:\n• clic sul Tocco in alto a destra → pannello; clic su un corso, «3 file», Riprendi, «In aula», elenco/griglia;\n• barra laterale: Home, Watchlist, Novità, i corsi; tasto destro su un corso → colore, non sincronizzare;\n• nel corso: casella = fatta; ⌘-clic su più righe → «Segna come fatte»; matita, cestino, occhio sui file; doppio clic = Quick Look; tasto destro = Sposta in;\n• nel corso › Organizza: scegli per modulo, per settimana o come su WeBeep, guarda l'anteprima, conferma; si torna indietro da «…»;\n• ogni azione ha «Annulla», anche da Modifica › Annulla nella barra dei menu;\n• Lezione: play, velocità, Audio migliorato, schermo intero;\n• Novità › Da risolvere: scegli e la scheda sparisce;\n• ingranaggio o BeepBar › Impostazioni: finestra a parte con 6 schede; Aspetto cambia tema e palette al volo, e lì puoi creare la tua palette («Crea la tua»); anche da Vista › Palette e colori…;\n• pulsante tastiera in alto a destra: tutte le scorciatoie.\n\nTweaks su ogni tavola: tema, schermata, stato della sincronizzazione, layout del pannello, numero di corsi.",
+      "fill": "blue"
+    },
+    {
+      "id": "appDecisions",
+      "x": 2120,
+      "y": 0,
+      "w": 520,
+      "text": "Sistema visivo (dopo la revisione di 3 revisori)\n\n• Livelli come in macOS 26: scrivania a gradiente → finestra traslucida → contenuti su superfici quasi piene → Liquid Glass solo per barra laterale, toolbar, barre d'azione, player, menu e pannello.\n• Un colore, un significato: colore del corso = identità; verde/ambra/rosso = stato (pallino + parola); blu = novità; l'inchiostro della palette (blu navy in Politecnico, la predefinita) = azione e selezione (nessun colore di corso usato per i pulsanti generici). Palette a scelta e personalizzabile in Impostazioni › Aspetto.\n• Nel tema scuro i corsi passano alla variante chiara della palette; contrasti ≥ 4,5:1 sul testo.\n• Tipografia SF: 11/12/13/15/17/22, griglia di 4 pt.\n• Home: 40% i tuoi corsi (gli stessi riquadri del pannello), 60% lezioni da guardare e materiali nuovi.\n• Ciò che chiede una tua scelta («Risolvi», accesso scaduto) è una riga discreta, non una striscia colorata.\n• Impostazioni in una finestra separata con schede, come vuole macOS.\n• Quick Look è un pannello flottante, senza velo; ← → scorre i file della cartella.\n• La casella fa solo «fatta»; la selezione multipla è ⌘-clic sulle righe.\n• Scorciatoie allineate all'app di oggi: F schermo intero, ← → 10 s, ⇧F segna come fatta, ⌘R sincronizza. Si trovano nei menu, nei tooltip e in ⌘/.\n\nDa decidere (motore di sync)\n1. Rinomina e Sposta fatti in BeepBar restano tracciati (oggi nel Finder fanno riscaricare l'originale).\n2. Il Cestino segna il file come escluso: non viene più scaricato finché non lo riscarichi dagli esclusi.\nOgni testo nuovo va anche in inglese: l'app di oggi è bilingue.",
+      "fill": "teal"
+    },
+    {
+      "id": "homeTitle",
+      "x": 0,
+      "y": 1080,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Home e corso: corsi a sinistra, lezioni e materiali nuovi a destra",
+      "kind": "title1"
+    },
+    {
+      "id": "lecTitle",
+      "x": 0,
+      "y": 4380,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Lezioni: pagina della lezione, player, watchlist",
+      "kind": "title1"
+    },
+    {
+      "id": "newsTitle",
+      "x": 0,
+      "y": 6660,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Novità, corsi, cartelle e scorciatoie",
+      "kind": "title1"
+    },
+    {
+      "id": "orgTitle",
+      "x": 0,
+      "y": 7940,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Organizza le cartelle: scegli, guarda l'anteprima, fatto",
+      "kind": "title1"
+    },
+    {
+      "id": "setTitle",
+      "x": 0,
+      "y": 10220,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Impostazioni: una finestra a parte (⌘,)",
+      "kind": "title1"
+    },
+    {
+      "id": "obTitle",
+      "x": 0,
+      "y": 12500,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Primo avvio",
+      "kind": "title1"
+    },
+    {
+      "id": "menuTitle",
+      "x": 0,
+      "y": 13760,
+      "w": 240,
+      "maxW": 4600,
+      "text": "Barra dei menu: pannello, varianti e stati",
+      "kind": "title1"
+    },
+    {
+      "id": "menuDecisions",
+      "x": 4680,
+      "y": 14020,
+      "w": 460,
+      "text": "Pannello — decisioni\n\n• In alto una sola scheda «Riprendi»: la lezione da riprendere fra tutti i corsi, con play e «Fatta» per quella lezione.\n• Sotto, una riga compatta per corso (44 pt): numero da guardare, stato, istogramma; cliccando si apre sul posto con Riprendi, In aula, file nuovi, Apri corso (una alla volta).\n• 4 corsi ≈ 466 pt, 5 corsi ≈ 512 pt (prima 650+).\n• «In aula» segna la lezione più recente non fatta (quella appena tenuta); resta disponibile accanto ad «Annulla» per segnarne altre.\n• «3 file» è un pulsante: apre il corso sui file nuovi.\n• Riprendi riparte dalla lezione iniziata, altrimenti dalla più vecchia da fare.\n• Accesso scaduto: il pulsante non è mai disattivato, porta all'accesso.\n• Icona della barra monocroma: si riempie dal basso mentre sincronizza, pallino quando serve te, anello quando riprova da sola, attenuata se offline o in pausa.\n• Stati coperti: in corso, scelta da fare, Polimi o WeBeep scaduto, offline, Risparmio dati, incompleta, cartella mancante, senza registrazioni, tutto fatto.",
+      "fill": "purple"
+    },
+    {
+      "id": "appTitle",
+      "x": 0,
+      "y": 15608,
+      "w": 240,
+      "maxW": 4000,
+      "text": "Icona, colori, avanzamento",
+      "kind": "title1"
+    },
+    {
+      "id": "mapTitle",
+      "x": 0,
+      "y": 17008,
+      "w": 240,
+      "maxW": 1600,
+      "text": "Mappa delle funzioni",
+      "kind": "title1"
+    },
+    {
+      "id": "archTitle",
+      "x": 0,
+      "y": 18548,
+      "w": 240,
+      "maxW": 4000,
+      "text": "Archivio: prima proposta (superata)",
+      "kind": "title1"
+    },
+    {
+      "id": "how",
+      "x": 2520,
+      "y": 19648,
+      "w": 460,
+      "text": "Every piece maps to a standard SwiftUI part: NavigationSplitView sidebar, Table, .toolbar + .searchable, a Settings page inside the main window and MenuBarExtra. On macOS 26 they get Liquid Glass for free; on macOS 14–15 the same code draws the classic look.\n\nOne sidebar replaces the pill tabs: Library (Courses, Activity, Conflicts) and Recordings (Watchlist + one row per course). Settings opens inside the same window: the sidebar switches to Settings sections; go back with the ‹ Back to BeepBar row (it returns to the page you were on), the toolbar back arrow, Esc, ⌘[ or the gear again.\n\nUse each window's Tweaks button to switch to dark mode. Sample data from your Recordings screenshot; progress states are illustrative.\n\nSidebar footer: your name (from WeBeep) with the sync status under it, and a gear that opens Settings. Click the name for Settings, Sign Out and Quit.",
+      "fill": "blue"
+    },
+    {
+      "id": "homeStudy",
+      "x": 13680,
+      "y": 2360,
+      "w": 520,
+      "text": "Home — «I tuoi corsi», studio\n\n• Il pannello serve a fare una cosa in 3 secondi; la finestra serve a capire e scegliere: cosa c’è di nuovo per corso, dove sono indietro, cosa posso aprire.\n• Oggi la Home ripete Watchlist e Novità. I corsi devono mostrare l’ultima lezione, gli ultimi file e la prossima lezione di ciascuno.\n• Regole prese da Canvas, Podcast, Linear, Moodle, Things: «quale corso» e «cosa è successo» restano distinti; per corso solo l’ultima cosa + quante ce ne sono dietro; ogni corso ha una riga di stato e la prossima cosa.\n• A — schede con le ultime cose: a 5 corsi è stretta.\n• B — una riga per corso, tre colonne (corso · da guardare · nuovi materiali): risponde a tutto senza clic, usa le stesse righe di lezioni e file (Quick Look, tasto destro, rinomina, cestino). Consigliata.\n• C — elenco + dettaglio: pulita, ma serve un clic per vedere le ultime cose.\n• Da decidere con B: l’elenco di tutte le lezioni per data resta solo in Watchlist.",
+      "fill": "teal"
+    },
+    {
+      "id": "winTitle",
+      "x": 0,
+      "y": 20800,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Windows 11 — stessa esperienza, interfaccia nativa",
+      "kind": "title1"
+    },
+    {
+      "id": "winDecisions",
+      "x": 0,
+      "y": 20900,
+      "w": 520,
+      "text": "Stessa esperienza, interfaccia Windows\n\n• Barra del titolo con tasti di sistema, Mica, NavigationView (Home, Watchlist, Novità, Corsi, Non sincronizzati; in basso account e Impostazioni), CommandBar, ricerca nella barra del titolo.\n• Il pannello della barra dei menu diventa un flyout sopra l'area di notifica, con icona di stato nella tray.\n• Impostazioni è una pagina dell'app con schede e SettingsCard, non una finestra.\n• Raggi 4/8, tratto 1 px, Segoe UI Variable, movimento Fluent (decelerazione, nessun rimbalzo).\n• Un colore, un significato: l'accento di sistema è Grafite per azione e selezione, il blu resta solo per «Nuovo».",
+      "fill": "blue"
+    },
+    {
+      "id": "wProtoT",
+      "x": 0,
+      "y": 21100,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Prototipo — tutto in Play",
+      "kind": "title1"
+    },
+    {
+      "id": "wHomeT",
+      "x": 0,
+      "y": 22300,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Home: corsi a sinistra, lezioni e materiali nuovi a destra",
+      "kind": "title1"
+    },
+    {
+      "id": "wCourseT",
+      "x": 0,
+      "y": 24480,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Corso: lezioni ed Esplora file integrato",
+      "kind": "title1"
+    },
+    {
+      "id": "wLecT",
+      "x": 0,
+      "y": 27640,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Lezione e player",
+      "kind": "title1"
+    },
+    {
+      "id": "wNewsT",
+      "x": 0,
+      "y": 28840,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Watchlist, Novità, scorciatoie",
+      "kind": "title1"
+    },
+    {
+      "id": "wOrgT",
+      "x": 0,
+      "y": 31020,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Organizza le cartelle",
+      "kind": "title1"
+    },
+    {
+      "id": "wSetT",
+      "x": 0,
+      "y": 32220,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Impostazioni: una pagina nell'app",
+      "kind": "title1"
+    },
+    {
+      "id": "wObT",
+      "x": 0,
+      "y": 33420,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Primo avvio",
+      "kind": "title1"
+    },
+    {
+      "id": "wTrayT",
+      "x": 0,
+      "y": 34620,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Flyout dell'area di notifica: stati",
+      "kind": "title1"
+    },
+    {
+      "id": "wIconsT",
+      "x": 0,
+      "y": 36363,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Icone, notifiche e icona dell'app",
+      "kind": "title1"
+    },
+    {
+      "id": "palT",
+      "x": 0,
+      "y": 37700,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Palette — Politecnico è la predefinita; si sceglie e si personalizza in Impostazioni › Aspetto",
+      "kind": "title1"
+    },
+    {
+      "id": "palNote_carta",
+      "x": 5600,
+      "y": 39600,
+      "w": 520,
+      "text": "Carta · avorio caldo, inchiostro e terracotta\n\nNeutri caldi (tonalità ~70), accento espresso, sfondo sabbia-pesca-salvia. Brilla di giorno, per leggere e studiare a lungo: la finestra sembra un foglio. Scuro: marrone-carbone, mai nero puro.",
+      "fill": "teal"
+    },
+    {
+      "id": "palNote_nebbia",
+      "x": 5600,
+      "y": 40700,
+      "w": 520,
+      "text": "Nebbia · ardesia fredda e foschia argentea\n\nNeutri blu-grigi, accento ardesia, sfondo argento con un filo di verde acqua. La più «macOS»: quieta e tecnica, lascia parlare i colori dei corsi. Scuro: blu notte profondo.",
+      "fill": "blue"
+    },
+    {
+      "id": "palNote_polimi",
+      "x": 5600,
+      "y": 41800,
+      "w": 520,
+      "text": "Politecnico · blu d’ateneo come inchiostro — ora la palette predefinita\n\nAzione in blu navy, selezioni azzurrate, cielo lombardo con un tocco caldo. Identità forte per studenti PoliMi; attenzione: «Nuovo» resta un azzurro più vivo per non confondersi con l’azione. La vecchia tavolozza grafite è ancora disponibile come «Classica».",
+      "fill": "purple"
+    },
+    {
+      "id": "palNote_nitido",
+      "x": 5600,
+      "y": 42900,
+      "w": 520,
+      "text": "Nitido · neutri puliti, contrasto alto\n\nPoco colore, bordi più decisi, testi quasi AAA (Lc fino a 100). Per chi lavora in aula con luce forte o vuole massima leggibilità. Meno poesia, più strumento.",
+      "fill": "teal"
+    },
+    {
+      "id": "palNote_aurora",
+      "x": 5600,
+      "y": 44000,
+      "w": 520,
+      "text": "Aurora · pastelli lilla, pesca e menta\n\nIl carattere più espressivo: sfondo rosa-lavanda, indaco profondo per testo e azione, scuro viola-notte con riflessi magenta e verde acqua. Brilla sul Mac di chi ama un’app «viva».",
+      "fill": "blue"
+    },
+    {
+      "id": "wAspT",
+      "x": 9120,
+      "y": 32220,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Aspetto: tema, palette e palette personalizzata (Windows)",
+      "kind": "title1"
+    },
+    {
+      "id": "wAspNote",
+      "x": 15200,
+      "y": 32360,
+      "w": 520,
+      "text": "Aspetto e palette personalizzata\n\n• Politecnico è la palette predefinita; Classica è il vecchio grafite di Windows.\n• Impostazioni › Aspetto: Tema (tre miniature), Palette (sette schede, clic = applica con dissolvenza), Colori dei corsi (SettingsExpander).\n• «Personalizzata» è una sotto-pagina con briciole «Aspetto › Personalizzata», come l'editor dei temi a contrasto di Windows: molti controlli + anteprima fissa + Salva/Annulla in basso. Il selettore colore è un ContentDialog, come in Colori.\n• Il blu resta solo per «Nuovo»: l'accento troppo vicino o con contrasto < 4,5:1 mostra un'InfoBar con «Correggi».",
+      "fill": "blue"
+    },
+    {
+      "id": "wPalT",
+      "x": 0,
+      "y": 45200,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Windows — palette",
+      "kind": "title1"
+    },
+    {
+      "id": "wPalNote_carta",
+      "x": 3080,
+      "y": 45400,
+      "w": 520,
+      "text": "Carta · avorio caldo e terracotta. Mica caldo, accento inchiostro bruno.",
+      "fill": "teal"
+    },
+    {
+      "id": "wPalNote_nebbia",
+      "x": 3080,
+      "y": 46500,
+      "w": 520,
+      "text": "Nebbia · ardesia fredda, quieta e tecnica.",
+      "fill": "blue"
+    },
+    {
+      "id": "wPalNote_nitido",
+      "x": 3080,
+      "y": 47600,
+      "w": 520,
+      "text": "Nitido · neutri puliti e contrasto massimo (leggibilità Ottima).",
+      "fill": "teal"
+    },
+    {
+      "id": "wPalNote_aurora",
+      "x": 3080,
+      "y": 48700,
+      "w": 520,
+      "text": "Aurora · pastelli lilla, pesca e menta; accento indaco.",
+      "fill": "blue"
+    },
+    {
+      "id": "wPalNote_classica",
+      "x": 3080,
+      "y": 49800,
+      "w": 520,
+      "text": "Classica · il grafite di Windows precedente, ora una palette tra le altre.",
+      "fill": "purple"
+    },
+    {
+      "id": "lookNote",
+      "x": 13680,
+      "y": 11500,
+      "w": 520,
+      "text": "Aspetto: tema, palette e palette personalizzata\n\n• Impostazioni › Aspetto (nuova scheda, tra Generali e Sincronizzazione). Dentro, in ordine: «Tema» (Automatico, Chiaro, Scuro come tre finestrelle, come in Impostazioni di Sistema), «Palette» (sei schede più «Personalizzata»), «Colori dei corsi», nota finale. Il tema esce da Generali; resta anche nel menu Vista.\n• Politecnico è la palette predefinita. Le altre: Classica (la vecchia grafite), Carta, Nebbia, Nitido, Aurora. Ogni scheda è una miniatura della finestra divisa in diagonale chiaro/scuro, disegnata con i token veri della palette (sfondo, finestra, barra laterale, azione, chip «Nuovo», quattro colori dei corsi). Scelta = anello d'azione + spunta; passando sopra la scheda si solleva; il clic applica subito, con la stessa dissolvenza del cambio di tema.\n• I colori dei corsi seguono la palette. Un colore scelto a mano per un corso (clic sul pallino) resta, finché non premi «Ripristina i colori della palette».\n• Personalizzata: «Crea la tua» apre un foglio dalla scheda. A sinistra i controlli, a destra la prova in tempo reale: finestra e pannello della barra dei menu, in chiaro e in scuro. «Salva e usa» applica e seleziona la scheda; «Annulla» non cambia nulla.\n\nRegole della palette personalizzata\n• Parti da: una delle sei palette riempie tutti i cursori; «Ripristina» ci torna.\n• Colore delle azioni: dieci tinte pronte più il selettore. Il testo bianco sul pulsante deve avere contrasto ≥ 4,5:1 e il colore deve restare lontano dal blu di «Nuovo» (distanza OKLab ≥ 0,12). Altrimenti compare l'avviso con «Correggi»: propone il colore valido più vicino e ne mostra il valore e il contrasto. In scuro l'azione diventa la stessa tinta, chiarissima.\n• Tono dei neutri: Freddo ↔ Neutro ↔ Caldo; tinge testi, linee, superfici e vetro (in OKLCH).\n• Sfondo: sei sfondi più «Intensità» (Tenue ↔ Vivo): croma dello sfondo, dell'aura e della tinta della finestra.\n• Trasparenza: Più solida ↔ Più vetro; si ferma da sola prima che il testo secondario scenda sotto 4,5:1 (e il terziario sotto 3:1) sul punto peggiore dello sfondo, e lo dice.\n• Colori dei corsi: «Saturazione» (Pastello ↔ Intensi) cambia la croma delle dieci tinte, con la stessa luminosità per tutte.\n• Leggibilità: Ottima / Buona / Attenzione, calcolata sul contrasto reale di testo, secondario e terziario (chiaro e scuro) e del pulsante.\n• Il blu resta riservato a «Nuovo»; i colori di stato hanno sempre pallino e parola.",
+      "fill": "purple"
+    },
+    {
+      "id": "tourTitle",
+      "x": 0,
+      "y": 51200,
+      "w": 240,
+      "maxW": 4000,
+      "text": "Tutorial al primo avvio",
+      "kind": "title1"
+    },
+    {
+      "id": "tourRules",
+      "x": 2520,
+      "y": 51400,
+      "w": 520,
+      "text": "Ricerca: cosa fanno i migliori\n\n• Max 5–7 passi, ~1 minuto: oltre, il completamento crolla (NN/g, Appcues, Userpilot).\n• Sempre saltabile e riapribile (Aiuto, Impostazioni): Apple, Linear, Raycast.\n• Spotlight sull'interfaccia vera, non screenshot (Arc, Figma, Notion).\n• Impara facendo: un passo interattivo vale più di tre di testo (Duolingo, Things 3).\n• Una cosa per passo, titolo + 2 righe, indicatore di avanzamento (puntini).\n• Movimento che spiega, con le stesse curve dell'app; Riduci movimento = solo dissolvenze.\n• Tastiera: ← → esc, focus sulla scheda.\n• Niente avanzamento automatico: il ritmo lo decide l'utente.\n\nDettagli: studio-tutorial.md e spec-tutorial.md.",
+      "fill": "teal"
+    },
+    {
+      "id": "home2Note",
+      "x": 18860,
+      "y": 1480,
+      "w": 520,
+      "text": "Home v2 · «I tuoi corsi» (3 proposte nuove)\n\nA · Settimana: il tempo. Due settimane di lezioni in griglia lun–ven, fatte/da fare/oggi; sotto, striscia «Parti da qui». La colonna destra diventa «Da recuperare» (nessun doppione).\nB · Mosaico: la quantità. Un solo numero grande (ore arretrate) e un mosaico a treemap: l'area di ogni corso è proporzionale alle ore da guardare; copertina + stato + play. Da 2 a 7 corsi.\nC · Semestre: la storia. Colonne per settimana con segmenti per corso: arretrato che cresce o cala, con riga «Parti da qui».\n\nStati: In pari (riquadri uguali / chip / colonna destra vuota con messaggio), nessuna registrazione (file e Novità), accesso Polimi (pulsante Accedi → Impostazioni › Account).\n\nCONSIGLIATA: B · Mosaico. Colpo d'occhio immediato, nessuna ripetizione (le dimensioni raccontano la priorità), non duplica pannello né «Da guardare». Prova: Prototipo con Home «Mosaico» (PrototipoMosaico) oppure homeLayout = mosaico.\n\nNuovi valori homeLayout: settimana, mosaico, semestre. Gli esistenti restano invariati.",
+      "fill": "teal"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

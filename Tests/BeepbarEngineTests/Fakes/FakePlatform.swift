@@ -68,6 +68,7 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     private let lock = NSLock()
     private var reachable = true
     private var metered = false
+    private var constraintOverride: NetworkConstraint?
     private var continuations: [Int: AsyncStream<Void>.Continuation] = [:]
     private var nextID = 0
     private var countWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
@@ -107,6 +108,7 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
 
     var isReachable: Bool { lock.withLock { reachable } }
     var isMetered: Bool { lock.withLock { metered } }
+    var constraint: NetworkConstraint { lock.withLock { constraintOverride ?? (metered ? .metered : .none) } }
 
     func changes() -> AsyncStream<Void> {
         let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
@@ -121,10 +123,13 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
         return stream
     }
 
-    func update(reachable: Bool, metered: Bool) {
+    func update(reachable: Bool, constraint: NetworkConstraint) { update(reachable: reachable, metered: constraint == .metered, constraint: constraint) }
+
+    func update(reachable: Bool, metered: Bool, constraint: NetworkConstraint? = nil) {
         let targets = lock.withLock { () -> [AsyncStream<Void>.Continuation] in
             self.reachable = reachable
             self.metered = metered
+            constraintOverride = constraint
             return Array(continuations.values)
         }
         targets.forEach { $0.yield() }

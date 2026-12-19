@@ -352,12 +352,12 @@ extension BeepbarEngine {
         // 4.0.x `pausedMidRun`: with Data Saver on, a refusal because the network changed under the run is a
         // pause, not an outage. An ordinary network now means it was a real outage.
         if automatic, failure == .connectivity, runtime.networkAccess == .dataSaver,
-           AutomaticSyncPolicy.dataSaverPause(for: networkConditions) != nil {
+           let pause = currentPause {
             platform.log.log(.info, "automatic sync deferred midway reason=data-saver")
             let showPause = state.settings.dataSaver
-            conclude(operationID, outcome: .pausedMidRun(.metered), phase: nil) {
+            conclude(operationID, outcome: .pausedMidRun(pause), phase: nil) {
                 // Turned off while the run went: nothing to show, and the retry runs without limits.
-                state.sync.schedule.pause = showPause ? .metered : nil
+                state.sync.schedule.pause = showPause ? pause : nil
                 scheduleRuntime.pauseRootID = state.settings.rootID
                 return []
             }

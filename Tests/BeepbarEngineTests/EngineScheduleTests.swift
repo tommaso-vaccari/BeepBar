@@ -205,13 +205,43 @@ struct EngineScheduleTests {
         #expect(h.schedule.pauseDetail?.english == "The connection is metered: automatic sync resumes on an unmetered network.")
     }
 
-    @Test func theMeteredPauseTextIsNeutral() {
-        #expect(SchedulePauseCopy.detail == BilingualText(
-            "La connessione è a consumo: la sincronizzazione automatica riprende su una rete non a consumo.",
-            "The connection is metered: automatic sync resumes on an unmetered network."))
-        for text in [SchedulePauseCopy.detail, SchedulePauseCopy.compactDetail] {
-            #expect(!text.italian.contains("Mac") && !text.english.contains("Mac") && !text.english.contains("hotspot"), "the 4.0.x text names a Mac and a hotspot")
+    @Test(arguments: [
+        (NetworkConstraint.hotspot, SchedulePause.dataSaver(.hotspot), "In attesa del Wi-Fi", "Il Mac usa l'hotspot del telefono: BeepBar riprende da sola quando torni sul Wi-Fi, così non consuma i tuoi dati. «Sincronizza ora» scarica subito."),
+        (.lowDataMode, .dataSaver(.lowDataMode), "Modalità dati ridotti attiva", "Su questa rete è attiva la Modalità dati ridotti: BeepBar riprende da sola quando passi a un'altra rete o la disattivi. «Sincronizza ora» scarica subito."),
+        (.metered, .metered, "In attesa di una rete non a consumo", "La connessione è a consumo: la sincronizzazione automatica riprende su una rete non a consumo."),
+    ])
+    func eachConstraintGivesItsPauseAndItsText(constraint: NetworkConstraint, pause: SchedulePause, compact: String, detail: String) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.fakes.network.update(reachable: true, constraint: constraint)
+        await h.tick()
+        #expect(h.runner.requests.isEmpty && h.schedule.pause == pause && h.schedule.retryPending)
+        #expect(h.schedule.pauseCompactDetail?.italian == compact && h.schedule.pauseDetail?.italian == detail)
+    }
+
+    @Test func theMacTextsAreTheCoreCausesOf4_0() {
+        // The same pairs as the app's `DataSaverPause` extension (SyncCopy-style copy, #464 deletes the app's).
+        #expect(SchedulePauseCopy.compactDetail(.dataSaver(.hotspot)) == BilingualText("In attesa del Wi-Fi", "Waiting for Wi-Fi"))
+        #expect(SchedulePauseCopy.compactDetail(.dataSaver(.lowDataMode)) == BilingualText("Modalità dati ridotti attiva", "Low Data Mode is on"))
+        #expect(SchedulePauseCopy.detail(.dataSaver(.hotspot)).english == "Your Mac is using your phone's hotspot: BeepBar picks up again by itself once you're back on Wi-Fi, so it doesn't use up your data. “Sync now” downloads right away.")
+        #expect(SchedulePauseCopy.detail(.dataSaver(.lowDataMode)).english == "Low Data Mode is on for this network: BeepBar picks up again by itself when you switch to another network or turn Low Data Mode off. “Sync now” downloads right away.")
+        #expect(SchedulePauseCopy.title == BilingualText("In pausa per Risparmio dati", "Paused by Data Saver"))
+    }
+
+    @Test func theMeteredTextIsNeutral() {
+        for text in [SchedulePauseCopy.detail(.metered), SchedulePauseCopy.compactDetail(.metered)] {
+            #expect(!text.italian.contains("Mac") && !text.english.contains("Mac") && !text.english.lowercased().contains("hotspot"))
         }
+    }
+
+    @Test func theSeamDefaultsToMeteredOrNone() {
+        struct Fixed: NetworkStatus {
+            var isReachable = true
+            var isMetered: Bool
+            func changes() -> AsyncStream<Void> { AsyncStream { _ in } }
+        }
+        #expect(Fixed(isMetered: true).constraint == .metered && Fixed(isMetered: false).constraint == .none)
     }
 
     @Test func aMeteredNetworkDoesNotPauseWhileDataSaverIsOff() async throws {

@@ -31,29 +31,49 @@ public struct ScheduleSnapshot: Sendable, Equatable {
     public internal(set) var pause: SchedulePause?
 
     public var pauseTitle: BilingualText? { pause.map { _ in SchedulePauseCopy.title } }
-    public var pauseCompactDetail: BilingualText? { pause.map { _ in SchedulePauseCopy.compactDetail } }
-    public var pauseDetail: BilingualText? { pause.map { _ in SchedulePauseCopy.detail } }
+    public var pauseCompactDetail: BilingualText? { pause.map(SchedulePauseCopy.compactDetail) }
+    public var pauseDetail: BilingualText? { pause.map(SchedulePauseCopy.detail) }
 }
 
-/// Why Data Saver holds automatic sync back. The `NetworkStatus` seam says only "metered", so the
-/// engine has one cause; Core's `DataSaverPause` (hotspot, Low Data Mode) stays the macOS reader's
-/// and is mapped here to `.metered`.
+/// Why Data Saver holds automatic sync back: one of the two causes 4.0.x tells apart (Core's
+/// `DataSaverPause`, texts unchanged for the Mac app), or the Windows metered connection.
 public enum SchedulePause: Sendable, Equatable {
+    case dataSaver(DataSaverPause)
     case metered
 }
 
-/// The words of a Data Saver pause. The title is the 4.0.x one; the two details are new, neutral text
-/// for a metered connection (4.0.x names a hotspot and a Mac).
+/// The words of a Data Saver pause. The title and the two `DataSaverPause` causes are the app's
+/// `DataSaverPause` extension, same pairs (DUPLICATION for #464); the metered texts are new and neutral.
 public enum SchedulePauseCopy {
     public static let title = BilingualText("In pausa per Risparmio dati", "Paused by Data Saver")
 
-    // TODO(#458): owner approval pending on #441
-    public static let compactDetail = BilingualText("In attesa di una rete non a consumo", "Waiting for an unmetered network")
+    public static func compactDetail(_ pause: SchedulePause) -> BilingualText {
+        switch pause {
+        case .dataSaver(.hotspot): BilingualText("In attesa del Wi-Fi", "Waiting for Wi-Fi")
+        // Not "waiting for Wi-Fi": Low Data Mode is often turned on for a Wi-Fi network.
+        case .dataSaver(.lowDataMode): BilingualText("Modalità dati ridotti attiva", "Low Data Mode is on")
+        // TODO(#458): owner approval pending on #441
+        case .metered: BilingualText("In attesa di una rete non a consumo", "Waiting for an unmetered network")
+        }
+    }
 
-    // TODO(#458): owner approval pending on #441
-    public static let detail = BilingualText(
-        "La connessione è a consumo: la sincronizzazione automatica riprende su una rete non a consumo.",
-        "The connection is metered: automatic sync resumes on an unmetered network.")
+    public static func detail(_ pause: SchedulePause) -> BilingualText {
+        switch pause {
+        case .dataSaver(.hotspot):
+            BilingualText(
+                "Il Mac usa l'hotspot del telefono: BeepBar riprende da sola quando torni sul Wi-Fi, così non consuma i tuoi dati. «Sincronizza ora» scarica subito.",
+                "Your Mac is using your phone's hotspot: BeepBar picks up again by itself once you're back on Wi-Fi, so it doesn't use up your data. “Sync now” downloads right away.")
+        case .dataSaver(.lowDataMode):
+            BilingualText(
+                "Su questa rete è attiva la Modalità dati ridotti: BeepBar riprende da sola quando passi a un'altra rete o la disattivi. «Sincronizza ora» scarica subito.",
+                "Low Data Mode is on for this network: BeepBar picks up again by itself when you switch to another network or turn Low Data Mode off. “Sync now” downloads right away.")
+        // TODO(#458): owner approval pending on #441
+        case .metered:
+            BilingualText(
+                "La connessione è a consumo: la sincronizzazione automatica riprende su una rete non a consumo.",
+                "The connection is metered: automatic sync resumes on an unmetered network.")
+        }
+    }
 }
 
 /// The inputs of `BackgroundSchedulePolicy` (4.0.x `BackgroundScheduleConfiguration`).
@@ -119,8 +139,17 @@ extension BeepbarEngine {
 
     // MARK: The tick
 
+    /// The seam's constraint as 4.0.x reads the network (`NetworkPathConditions`).
     var networkConditions: NetworkPathConditions {
-        NetworkPathConditions(isSatisfied: platform.network.isReachable, isExpensive: platform.network.isMetered, isConstrained: false)
+        let constraint = platform.network.constraint
+        return NetworkPathConditions(isSatisfied: platform.network.isReachable, isExpensive: constraint == .hotspot, isConstrained: constraint == .lowDataMode)
+    }
+
+    /// Why Data Saver would hold a run back on the network as it is now (4.0.x `dataSaverPause(for:)`: hotspot
+    /// before Low Data Mode, an unusable network never pauses), or the Windows metered connection.
+    var currentPause: SchedulePause? {
+        if let pause = AutomaticSyncPolicy.dataSaverPause(for: networkConditions) { return .dataSaver(pause) }
+        return platform.network.isReachable && platform.network.constraint == .metered ? .metered : nil
     }
 
     /// `.hostTick`: 4.0.x `runAutomaticSync`. The inputs are read synchronously on the actor (the seams
@@ -153,18 +182,24 @@ extension BeepbarEngine {
             // Finishing leaves no retry behind, so a pause from an earlier attempt goes too.
             state.sync.schedule.pause = nil
             finishSchedule(generation: generation, deferred: false, watchNetwork: false)
-        case .pause:
-            // Nothing is started and the state on screen is left alone: the pause is shown on top of it.
-            platform.log.log(.info, "automatic sync deferred reason=data-saver")
-            state.sync.schedule.pause = .metered
-            scheduleRuntime.pauseRootID = settings.rootID
-            finishSchedule(generation: generation, deferred: true, watchNetwork: true)
+        case .pause(let pause):
+            deferForDataSaver(.dataSaver(pause), generation: generation)
+        case .run where settings.dataSaver && currentPause == .metered:
+            deferForDataSaver(.metered, generation: generation)
         case .run:
             let outcome = beginRun(.all, trigger: .automatic)
             if outcome.rejection != nil { finishSchedule(generation: generation, deferred: true, watchNetwork: false) }
             return CourseOutcome(extra: outcome.extra)
         }
         return CourseOutcome()
+    }
+
+    /// Nothing is started and the state on screen is left alone: the pause is shown on top of it.
+    private func deferForDataSaver(_ pause: SchedulePause, generation: UInt64) {
+        platform.log.log(.info, "automatic sync deferred reason=data-saver")
+        state.sync.schedule.pause = pause
+        scheduleRuntime.pauseRootID = state.settings.rootID
+        finishSchedule(generation: generation, deferred: true, watchNetwork: true)
     }
 
     /// Sets the dates after a tick that did not start a run, or after an automatic run ended

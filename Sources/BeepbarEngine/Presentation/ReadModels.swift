@@ -404,16 +404,31 @@ public enum ReadModels {
         ])
     }
 
+    /// DUPLICATION for #464: `WeBeepAuthenticationController.visibleDataSaverPause`. The pause stands in only
+    /// for states the next automatic run would replace anyway (the last result, "Pronto", an earlier
+    /// "Connessione assente"); anything that asks the user to act, an incomplete sync, other failures and
+    /// a running sync stay in front. SYNC_STATUS keeps the raw pause.
+    static func visiblePause(_ schedule: ScheduleSnapshot, phase: EngineSyncState, isActive: Bool) -> ScheduleSnapshot {
+        var visible = schedule
+        let shows: Bool = switch phase {
+        case .readyUnchecked, .synced, .failed(.connectivity): !isActive
+        default: false
+        }
+        if !shows { visible.pause = nil }
+        return visible
+    }
+
     static func tray(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
         let f = homeFacts(s, inputs)
         let phase = s.sync.phase
-        let icon = TrayIconState.from(phase, dataSaverPaused: s.sync.schedule.pause != nil, pendingChoices: !inputs.pendingChoices.isEmpty,
+        let visible = visiblePause(s.sync.schedule, phase: phase, isActive: s.sync.isActive)
+        let icon = TrayIconState.from(phase, dataSaverPaused: visible.pause != nil, pendingChoices: !inputs.pendingChoices.isEmpty,
                                       recordingsSignInExpired: inputs.recordingsEnabled && inputs.polimiSignInNeeded)
         // A determinate fraction only while a run is syncing (`.checking` has no total yet).
         var progress: Double?
         if case .syncing = phase, icon == .syncing, let p = s.sync.progress, p.total > 0 { progress = Double(p.completed) / Double(p.total) }
         let shell = ShellSyncState.resolve(.init(
-            syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: s.sync.schedule.pause != nil, pendingChoices: inputs.pendingChoices.count,
+            syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: visible.pause != nil, pendingChoices: inputs.pendingChoices.count,
             recordingsEnabled: inputs.recordingsEnabled, polimiSignInNeeded: inputs.polimiSignInNeeded,
             lessonsToWatch: inputs.recordingsEnabled ? f.toWatchTotal : nil))
         let next = f.nextLessons.first.map { pair in
@@ -425,7 +440,7 @@ public enum ReadModels {
             ("pendingChoices", .int(inputs.pendingChoices.count)), ("newFilesTotal", .int(f.newFiles.count)),
             ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(hours(fromMinutes: f.minutes))),
             ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
-            ("pause", pause(s.sync.schedule, s.language)),
+            ("pause", pause(visible, s.language)),
             ("nextLesson", next),
             ("courses", .array(s.courses.courses.filter(\.isEnabled).map { c in
                 .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(hueIndex(c.id, s, inputs))),

@@ -121,6 +121,29 @@ struct ReadModelContractTests {
         #expect(ReadModels.build(.tray, snapshot: s, inputs: Fx.homeInputs)!.compact().contains("\"shellState\":\"saver\""))
     }
 
+    @Test func theTrayShowsThePauseOnlyWhereTheMacDoes() {
+        func tray(_ phase: EngineSyncState, active: Bool = false) -> String {
+            ReadModels.build(.tray, snapshot: Fx.snapshot(phase: phase) { $0.sync.schedule.pause = .dataSaver(.hotspot); if active { $0.sync.activeOperationID = UUID() } },
+                             inputs: Fx.homeInputs)!.compact()
+        }
+        for phase: EngineSyncState in [.readyUnchecked, .synced(Fx.summary())] {
+            #expect(tray(phase).contains("\"icon\":\"dimmed\"") && tray(phase).contains("\"shellState\":\"saver\""), "\(phase)")
+            #expect(!tray(phase).contains("\"pause\":null"), "\(phase)")
+        }
+        // An earlier "Connessione assente" keeps its shell state (it ranks above the pause on the Mac too),
+        // but the icon dims and the pause is shown.
+        let offline = tray(.failed(.connectivity))
+        #expect(offline.contains("\"icon\":\"dimmed\"") && offline.contains("\"shellState\":\"offline\"") && !offline.contains("\"pause\":null"))
+        // An incomplete sync and conflicts stay in front of the pause, as on the Mac.
+        #expect(tray(.partial(Fx.summary())).contains("\"icon\":\"retrying\"") && tray(.partial(Fx.summary())).contains("\"shellState\":\"incomplete\""))
+        #expect(tray(.conflicts(2, Fx.summary())).contains("\"icon\":\"needsYou\"") && tray(.conflicts(2, Fx.summary())).contains("\"pause\":null"))
+        #expect(tray(.failed(.serviceUnavailable)).contains("\"pause\":null"))
+        // A running sync hides it too; SYNC_STATUS still carries the raw pause.
+        #expect(tray(.synced(Fx.summary()), active: true).contains("\"pause\":null"))
+        let raw = Fx.snapshot(phase: .partial(Fx.summary())) { $0.sync.schedule.pause = .dataSaver(.hotspot) }
+        #expect(!ReadModels.build(.syncStatus, snapshot: raw)!.compact().contains("\"pause\":null"))
+    }
+
     @Test func aHueOutsideTheTenIsIgnored() {
         var inputs = PresentationInputs()
         inputs.chosenHues[102] = 10

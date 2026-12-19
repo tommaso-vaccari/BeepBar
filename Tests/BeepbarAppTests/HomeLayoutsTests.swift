@@ -204,7 +204,7 @@ import BeepbarCore
         let mixedGo = HomeGo.make(courses: mixed, context: ctx)
         guard case .play(let play) = mixedGo else { Issue.record("expected loaded lesson"); return }
         #expect(play.courseID == 2)
-        #expect(!play.why.contains("Ti resta solo questo"))
+        #expect(play.why.contains("Lezione disponibile"))
         let mixedPlan = HomeMosaicPlan.make(courses: mixed, go: mixedGo, context: ctx)
         #expect(mixedPlan.tiles.map(\.courseID) == [1, 2])
         #expect(mixedPlan.bigNumber == "7")
@@ -216,6 +216,12 @@ import BeepbarCore
         let unknownPlan = HomeMosaicPlan.make(courses: [unknown], go: unknownGo, context: ctx)
         #expect(unknownPlan.bigNumber == "—")
         #expect(!unknownPlan.allCaughtUp)
+        let completed = course(2, [lesson(2, 1, date(11, 1), done: true)])
+        let mixedUnknown = [completed, unknown]
+        let mixedUnknownGo = HomeGo.make(courses: mixedUnknown, context: ctx)
+        let mixedUnknownPlan = HomeMosaicPlan.make(courses: mixedUnknown, go: mixedUnknownGo, context: ctx)
+        #expect(mixedUnknownPlan.bigNumber == "—")
+        #expect(!mixedUnknownPlan.allCaughtUp)
     }
 
     // MARK: Choice

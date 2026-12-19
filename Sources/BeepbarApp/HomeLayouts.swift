@@ -272,8 +272,14 @@ nonisolated enum HomeGo: Equatable {
             return .calm(title: tr("Tutto in pari", "All caught up"),
                          why: today.next.isEmpty ? tr("Hai visto tutte le lezioni", "You have watched every lesson") : tr("Prossima lezione · \(today.next)", "Next lesson · \(today.next)"))
         }
-        let lead = live.count > 1 || courses.contains(where: { $0.card.isPending }) ? (first.card.status == .behind ? tr("Il più indietro", "Furthest behind") : tr("Il più da recuperare", "Most to catch up"))
-                                  : tr("Ti resta solo questo", "This is all that is left")
+        let lead: String
+        if courses.contains(where: { $0.card.isPending }) {
+            lead = tr("Lezione disponibile", "Available lesson")
+        } else if live.count > 1 {
+            lead = first.card.status == .behind ? tr("Il più indietro", "Furthest behind") : tr("Il più da recuperare", "Most to catch up")
+        } else {
+            lead = tr("Ti resta solo questo", "This is all that is left")
+        }
         return .play(Play(courseID: first.id, abbreviation: first.link.abbreviation, hueIndex: first.link.hueIndex, lesson: lesson,
                           polimi: first.card.needsPlaySignIn, why: lead + " · ~\(first.card.hoursLeft) h"))
     }
@@ -484,9 +490,9 @@ nonisolated struct HomeMosaicPlan: Equatable {
             cap = tr("Hai visto tutte le lezioni", "You have watched every lesson")
             cap2 = today.next.isEmpty ? "" : tr("Prossima lezione · \(today.next)", "Next lesson · \(today.next)")
             sub = tr("in pari", "caught up")
-        } else if !courses.isEmpty && courses.allSatisfy({ $0.card.isPending && !$0.card.hasLessons }) {
+        } else if lessons == 0, let unknown = courses.first(where: { $0.card.isPending && !$0.card.hasLessons }) {
             big = "—"; unit = ""
-            cap = courses.first?.card.pendingNote ?? ""; cap2 = ""
+            cap = unknown.card.pendingNote ?? ""; cap2 = ""
             sub = tr("ore da guardare, per corso", "hours to watch, per course")
         } else {
             big = "\(hours)"; unit = "h"

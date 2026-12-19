@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SETTINGS (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generation", "language", "autoSync", "dataSaver", "notificationsEnabled", "moodleSite", "rootPath", "onboardingCompleted", "credentialExpired", "enabledCourseIds"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
+    "language": {"type": "string", "enum": ["it", "en"]}, "autoSync": {"type": "object", "additionalProperties": false, "required": ["enabled", "intervalMinutes"], "properties": {"enabled": {"type": "boolean"}, "intervalMinutes": {"type": "integer", "minimum": 1}}}, "dataSaver": {"type": "boolean"}, "notificationsEnabled": {"type": "boolean"}, "moodleSite": {"type": ["string", "null"]}, "rootPath": {"type": ["string", "null"]}, "onboardingCompleted": {"type": "boolean"}, "credentialExpired": {"type": "boolean"}, "enabledCourseIds": {"type": "array", "items": {"type": "integer"}}
+  }
+}

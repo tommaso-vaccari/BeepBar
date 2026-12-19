@@ -1,0 +1,595 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "stepCount": 9,
+  "finaleIndex": 8,
+  "steps": [
+    {
+      "index": 0,
+      "id": "welcome",
+      "title": "Benvenuto in BeepBar",
+      "body": "Ti mostro dove sta tutto e come farlo tuo. Dura un minuto e puoi uscire quando vuoi.",
+      "scene": "home",
+      "kicker": null,
+      "nextLabel": "Inizia il giro",
+      "interactive": false,
+      "notification": false,
+      "anchor": "center",
+      "dim": 0.42,
+      "phases": [
+        {
+          "target": "window",
+          "hasCutOut": false
+        }
+      ],
+      "tags": [],
+      "script": []
+    },
+    {
+      "index": 1,
+      "id": "barra",
+      "title": "Parti dalla barra dei menu",
+      "body": "Un clic sull’icona: prossima lezione, «Fatta» e corsi. Si riempie mentre sincronizza.",
+      "scene": "home",
+      "kicker": "Passo 1 di 7",
+      "nextLabel": "Avanti",
+      "interactive": false,
+      "notification": false,
+      "anchor": "trailing",
+      "dim": 0.46,
+      "phases": [
+        {
+          "target": "tray.icon",
+          "hasCutOut": true
+        },
+        {
+          "target": "tray.panel",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "tray.syncButton",
+          "title": "Stato e sincronizza",
+          "side": "right",
+          "order": 1
+        },
+        {
+          "target": "tray.nextLesson",
+          "title": "La prossima lezione",
+          "side": "right",
+          "order": 2
+        },
+        {
+          "target": "tray.markDone",
+          "title": "«Fatta»: l’hai vista",
+          "side": "right",
+          "order": 3
+        },
+        {
+          "target": "tray.courses",
+          "title": "I tuoi corsi, un clic e vai",
+          "side": "right",
+          "order": 4
+        }
+      ],
+      "script": [
+        {
+          "at": 1450,
+          "phase": 1,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null,
+          "target": "tray.icon"
+        },
+        {
+          "at": 2100,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 2500,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 2900,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 3300,
+          "phase": null,
+          "tag": 4,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 4500,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null,
+          "target": "tray.markDone"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "id": "laterale",
+      "title": "Tutto in una colonna",
+      "body": "Home, Watchlist e Novità in alto, poi i tuoi corsi. Quelli che non sincronizzi stanno in fondo.",
+      "scene": "home",
+      "kicker": "Passo 2 di 7",
+      "nextLabel": "Avanti",
+      "interactive": false,
+      "notification": false,
+      "anchor": "leading",
+      "dim": 0.46,
+      "phases": [
+        {
+          "target": "sidebar",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "sidebar.home",
+          "title": "Home · cosa guardare oggi",
+          "side": "left",
+          "order": 1
+        },
+        {
+          "target": "sidebar.watchlist",
+          "title": "Watchlist · le lezioni per dopo",
+          "side": "left",
+          "order": 2
+        },
+        {
+          "target": "sidebar.news",
+          "title": "Novità · cosa è arrivato",
+          "side": "left",
+          "order": 3
+        },
+        {
+          "target": "sidebar.courses",
+          "title": "I tuoi corsi · tasto destro per il colore",
+          "side": "left",
+          "order": 4
+        },
+        {
+          "target": "sidebar.unsynced",
+          "title": "Non sincronizzati · li riattivi quando vuoi",
+          "side": "left",
+          "order": 5
+        }
+      ],
+      "script": [
+        {
+          "at": 1100,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 2700,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 3600,
+          "phase": null,
+          "tag": 4,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 4700,
+          "phase": null,
+          "tag": 5,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "id": "lezioni",
+      "title": "Le lezioni, una per una",
+      "body": "Il cerchio la segna «Fatta». La barra dice a che punto sei, i filtri tengono l’elenco corto.",
+      "scene": "course",
+      "kicker": "Passo 3 di 7",
+      "nextLabel": "Avanti",
+      "interactive": false,
+      "notification": false,
+      "anchor": "leading",
+      "dim": 0.46,
+      "phases": [
+        {
+          "target": "course.lessons",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "course.progressBar",
+          "title": "Barra: a che punto sei",
+          "side": "left",
+          "order": 1
+        },
+        {
+          "target": "course.filters",
+          "title": "Da fare · Tutte",
+          "side": "left",
+          "order": 2
+        },
+        {
+          "target": "course.doneCircle",
+          "title": "Cerchio: segna «Fatta»",
+          "side": "left",
+          "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 2600,
+          "phase": null,
+          "tag": 2,
+          "ripple": true,
+          "notification": false,
+          "action": null,
+          "target": "course.filters"
+        },
+        {
+          "at": 4100,
+          "phase": null,
+          "tag": 3,
+          "ripple": true,
+          "notification": false,
+          "action": null,
+          "target": "course.doneCircle"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "id": "materiali",
+      "title": "I materiali, in ordine",
+      "body": "Spazio per l’anteprima, tasto destro per le azioni, trascina per organizzare.",
+      "scene": "course",
+      "kicker": "Passo 4 di 7",
+      "nextLabel": "Avanti",
+      "interactive": false,
+      "notification": false,
+      "anchor": "trailing",
+      "dim": 0.46,
+      "phases": [
+        {
+          "target": "course.materials",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "materials.preview",
+          "title": "Spazio: anteprima rapida",
+          "side": "right",
+          "order": 1
+        },
+        {
+          "target": "materials.contextMenu",
+          "title": "Tasto destro: rinomina, sposta, Cestino",
+          "side": "right",
+          "order": 2
+        },
+        {
+          "target": "materials.dragTarget",
+          "title": "Trascina in una cartella",
+          "side": "right",
+          "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1400,
+          "phase": null,
+          "tag": 1,
+          "ripple": true,
+          "notification": false,
+          "action": null,
+          "target": "materials.preview"
+        },
+        {
+          "at": 2600,
+          "phase": null,
+          "tag": 2,
+          "ripple": true,
+          "notification": false,
+          "action": null,
+          "target": "materials.contextMenu"
+        },
+        {
+          "at": 5900,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "id": "lezione",
+      "title": "Guarda, poi segna",
+      "body": "Velocità e audio migliorato nel lettore; sotto «Fatta» e Watchlist per non perdere il filo.",
+      "scene": "lecture",
+      "kicker": "Passo 5 di 7",
+      "nextLabel": "Avanti",
+      "interactive": false,
+      "notification": false,
+      "anchor": "center",
+      "dim": 0.46,
+      "phases": [
+        {
+          "target": "lecture.player",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "lecture.speed",
+          "title": "Velocità e voce livellata",
+          "side": "neutral",
+          "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 3100,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null,
+          "target": "lecture.markDone"
+        },
+        {
+          "at": 4200,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": null,
+          "target": "lecture.watchlist"
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "id": "novita",
+      "title": "Novità e sincronizzazione",
+      "body": "Sincronizzo da solo. Una notifica ti avvisa se arriva qualcosa o serve una tua scelta.",
+      "scene": "news",
+      "kicker": "Passo 6 di 7",
+      "nextLabel": "Avanti",
+      "interactive": false,
+      "notification": true,
+      "anchor": "center",
+      "dim": 0.46,
+      "phases": [
+        {
+          "target": "news.toolbar",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "news.syncButton",
+          "title": "Sincronizza ora · ⌘R",
+          "side": "right",
+          "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": 1,
+          "ripple": true,
+          "notification": false,
+          "action": "syncNow",
+          "target": "news.syncButton"
+        },
+        {
+          "at": 3800,
+          "phase": null,
+          "tag": null,
+          "ripple": false,
+          "notification": true,
+          "action": null,
+          "target": null
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "id": "aspetto",
+      "title": "Rendila tua",
+      "body": "Tocca una palette: l’app cambia subito. Qui anche tema, «Crea la tua» e colori dei corsi.",
+      "scene": "settingsLook",
+      "kicker": "Passo 7 di 7",
+      "nextLabel": "Fine",
+      "interactive": true,
+      "notification": false,
+      "anchor": "center",
+      "dim": 0.24,
+      "phases": [
+        {
+          "target": "settings.appearance",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "settings.themeAuto",
+          "title": "Automatico segue il Mac",
+          "side": "neutral",
+          "order": 1
+        },
+        {
+          "target": "settings.palettes",
+          "title": "Provale: l’app cambia subito",
+          "side": "neutral",
+          "order": 2
+        },
+        {
+          "target": "settings.courseColors",
+          "title": "Tasto destro su un corso per il colore",
+          "side": "neutral",
+          "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOn",
+          "target": "settings.palettes"
+        },
+        {
+          "at": 2300,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 3300,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 4800,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOff",
+          "target": "settings.palettes"
+        }
+      ]
+    },
+    {
+      "index": 8,
+      "id": "fine",
+      "title": "Sei pronto",
+      "body": "Tre cose da ricordare:",
+      "scene": "helpMenu",
+      "kicker": null,
+      "nextLabel": "Avanti",
+      "interactive": false,
+      "notification": false,
+      "anchor": "leading",
+      "dim": 0.42,
+      "phases": [
+        {
+          "target": "help.menu",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "help.tour",
+          "title": "Rivedilo quando vuoi",
+          "side": "left",
+          "order": 1
+        }
+      ],
+      "script": [
+        {
+          "at": 600,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        }
+      ]
+    }
+  ]
+}

@@ -22,7 +22,8 @@ internal sealed partial class HomePreview
     private const double BoardWidth = 1328;
     private const double BoardHeight = 808;
 
-    private readonly ResourceLoader strings = new();
+    private readonly Func<string, string> getString;
+    private readonly CultureInfo culture;
     private readonly ResourceDictionary palette;
     private readonly HomeFixture fixture;
     private readonly StackPanel courseCards = new() { Spacing = 8 };
@@ -51,8 +52,24 @@ internal sealed partial class HomePreview
 
     private enum View { Home, Watchlist, News, Course }
 
-    private HomePreview(bool dark, bool useContractFixture)
+    private HomePreview(bool dark, bool useContractFixture, bool isParity)
     {
+        culture = isParity ? CultureInfo.GetCultureInfo("it-IT") : CultureInfo.CurrentCulture;
+        if (isParity)
+        {
+            // Both design boards are Italian. Use a private resource context so a capture on an
+            // English CI runner matches the labels without changing the app's preferred language.
+            var manager = new ResourceManager();
+            var context = manager.CreateResourceContext();
+            context.QualifierValues["Language"] = "it-IT";
+            var localized = manager.MainResourceMap.GetSubtree("Resources");
+            getString = key => localized.GetValue(key, context).ValueAsString;
+        }
+        else
+        {
+            var loader = new ResourceLoader();
+            getString = loader.GetString;
+        }
         navigation.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         var resources = new ResourceDictionary { Source = new Uri("ms-appx:///Theme/Palette.Politecnico.xaml") };
         navigation.Resources.MergedDictionaries.Add(resources);
@@ -103,7 +120,7 @@ internal sealed partial class HomePreview
         if (isParity && useContractFixture) return InvalidLaunch("--parity reads the selected board's fixture.");
 
         bool dark = isParity ? board == "WinHomeDark" : args.Contains("--dark", StringComparer.Ordinal);
-        var preview = new HomePreview(dark, useContractFixture);
+        var preview = new HomePreview(dark, useContractFixture, isParity);
         var (root, titleBar) = preview.Build();
         string title = preview.S("beepbar_34eb1f");
         if (launchByDefault && !isParity) title = $"{title} — {preview.S("preview_5419f1")}";
@@ -175,7 +192,7 @@ internal sealed partial class HomePreview
         {
             var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             label.Children.Add(Text(S("what_s_new_4e976d"), "BbBodyTextStyle"));
-            label.Children.Add(Badge(fixture.ToResolve.ToString(CultureInfo.CurrentCulture), "BbWarnBackgroundBrush", "BbWarnInkBrush"));
+            label.Children.Add(Badge(fixture.ToResolve.ToString(culture), "BbWarnBackgroundBrush", "BbWarnInkBrush"));
             news.Content = label;
             AutomationProperties.SetName(news, S("what_s_new_4e976d"));
         }
@@ -503,13 +520,13 @@ internal sealed partial class HomePreview
 
     private bool InCourse(long id) => courseFilter is null || courseFilter == id;
     private bool Matches(params string[] values) => filter.Length == 0 || values.Any(value =>
-        CultureInfo.CurrentCulture.CompareInfo.IndexOf(value, filter, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+        culture.CompareInfo.IndexOf(value, filter, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
     private string CourseName(long id) => courses.TryGetValue(id, out var course) ? course.ShortName : string.Empty;
-    private string S(string key) => strings.GetString(key);
-    private string Count(string key, int value) => string.Format(CultureInfo.CurrentCulture, S(key), value);
-    private string Format(string key, params object?[] values) => string.Format(CultureInfo.CurrentCulture, S(key), values);
+    private string S(string key) => getString(key);
+    private string Count(string key, int value) => string.Format(culture, S(key), value);
+    private string Format(string key, params object?[] values) => string.Format(culture, S(key), values);
     private static string CourseColor(Course course) => $"BbCourse{course.HueIndex % 10 + 1:00}Brush";
-    private static string Day(DateOnly? date, string format) => date?.ToString(format, CultureInfo.CurrentCulture) ?? string.Empty;
+    private string Day(DateOnly? date, string format) => date?.ToString(format, culture) ?? string.Empty;
     private static string Duration(int minutes) => $"{minutes / 60} h {minutes % 60:00}";
     private Brush Brush(string key) => (Brush)palette[key];
     private static CornerRadius Radius => (CornerRadius)Application.Current.Resources["BbRadiusOverlay"];

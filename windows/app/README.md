@@ -35,6 +35,8 @@ Keep the published files together. The demo reads the bundled fixture and opens 
 
 The capture writes a PNG and a `.boxes.json` file with bounds in window-relative DIPs for the tagged elements. An unsupported board returns exit code 2. Add `--check-preview` to exercise course navigation and search before capture. See the [Windows UI workflow](../../docs/windows/ui-workflow.md) for running the comparison script against the design references.
 
+Run the same two-board check as GitHub Actions with `scripts/windows/capture-home-parity.ps1 -Executable <BeepBar.exe> -RunDirectory <output> -ReferenceDirectory <design-references>`. Install the packages in `scripts/windows/requirements-parity.txt` first. The comparison produces a report for visual review. The CI job uploads it as `windows-home-parity`.
+
 ## Commands (Python 3, standard library only)
 
 ```sh

@@ -182,7 +182,7 @@ struct EngineRunsTests {
         clock.advance(by: 100)
         h.runner.script { _, _ in FakeSyncRunner.progress(added: 2, unchanged: 40) }
         await h.runToEnd(ends: 3)
-        #expect(Set(settings.writes.dropFirst(afterSecond)) == [h.timeKey, h.summaryKey], "a run that changed something must save its summary")
+        #expect(Set(settings.writes.dropFirst(afterSecond)) == [h.timeKey, h.summaryKey, EngineSettings.Key.notificationQueue], "a run that changed something must save its summary (and queue its new-materials notification, #458)")
         #expect(h.savedSummary?.added == 2)
     }
 

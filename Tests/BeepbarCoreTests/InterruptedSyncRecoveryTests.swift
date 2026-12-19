@@ -59,15 +59,7 @@ struct InterruptedSyncRecoveryTests {
         #expect(try fixture.contents() == "remote")
         #expect(try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("remote"))
         #expect(try await fixture.database().pendingOperations().isEmpty)
-        #if os(Windows)
-        // Windows bug (#514): the replaced copy (`.displaced`) stays in staging once recovery commits.
-        let staged = try fixture.stagedFiles()
-        withKnownIssue("displaced copy not swept after recovery", isIntermittent: false) {
-            #expect(staged.isEmpty)
-        } when: { step == .committed || step == .filesystemChanged }
-        #else
         #expect(try fixture.stagedFiles().isEmpty)
-        #endif
     }
 
     @Test func recoveryDoesNotTrustAReplacementWithTheSameBytes() async throws {
@@ -182,27 +174,68 @@ struct InterruptedSyncRecoveryTests {
 
         let report = try await fixture.relaunchAndRecover()
 
-        #if os(Windows)
-        // Windows bug (#512): recovery leaves this edited swapped file unresolved and its `.displaced` copy in staging.
-        // The edit itself must survive: that assertion stays outside the known issue.
-        #expect(try fixture.contents() == "annotated")
-        let baseline = try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file")
-        let pending = try await fixture.database().pendingOperations()
-        let staged = try fixture.stagedFiles()
-        withKnownIssue("edit after a crash past the swap is left unresolved", isIntermittent: false) {
-            #expect(report.unresolved.isEmpty && report.recovered.count == 1)
-            #expect(baseline.map { SyncPlanner.decide(baseline: $0, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) } == .preserveLocal)
-            #expect(pending.isEmpty)
-            #expect(staged.isEmpty)
-        }
-        #else
         #expect(report.unresolved.isEmpty && report.recovered.count == 1)
         #expect(try fixture.contents() == "annotated")
         let baseline = try #require(try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file"))
         #expect(SyncPlanner.decide(baseline: baseline, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2")) == .preserveLocal)
+        let pending = try await fixture.database().pendingOperations()
+        let staged = try fixture.stagedFiles()
+        // While a row is pending, the post-loop sweep (#514) must keep its `.displaced` copy.
+        if !pending.isEmpty { #expect(staged.contains { $0.hasSuffix(".displaced") }) }
+        #expect(pending.isEmpty)
+        #expect(staged.isEmpty)
+    }
+
+    /// Same, but the editor saves by replacing the file (a new inode), as Word and most editors do.
+    @Test func replacedFileAfterACrashPastTheSwapIsKept() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try await fixture.synced("base")
+        try await fixture.crashInstalling("remote", expectedLocal: .present(sha256: hash("base")), at: .filesystemChanged)
+        try FileManager.default.moveItem(at: fixture.destinationURL, to: fixture.root.appending(path: "kept-original"))
+        try fixture.writeLocal("annotated")
+
+        let report = try await fixture.relaunchAndRecover()
+
+        #expect(report.unresolved.isEmpty)
+        #expect(try fixture.contents() == "annotated")
+        // macOS records the download as the baseline (the edit then plans as `preserveLocal`);
+        // Windows adopts only the installed inode (`RecoveryCoordinator`), so a replaced file keeps
+        // the old baseline and the next sync lists a conflict. Either way the edit is kept and the row ends.
+        let baseline = try #require(try await fixture.database().baseline(rootID: fixture.rootID, remoteID: "file"))
+        #expect([hash("base"), hash("remote")].contains(baseline.sha256))
+        #expect([.conflict, .preserveLocal].contains(SyncPlanner.decide(baseline: baseline, local: .present(sha256: hash("annotated")), remote: RemoteState(sha256: hash("remote"), revision: "2"))))
         #expect(try await fixture.database().pendingOperations().isEmpty)
         #expect(try fixture.stagedFiles().isEmpty)
-        #endif
+    }
+
+    /// Every crash point around the swap of a synced file, followed by a user edit before the
+    /// relaunch: the edit is never overwritten or lost, nothing stays pending or in staging, and
+    /// the download is either the new baseline (the swap happened) or a listed conflict (it did not).
+    @Test(arguments: JournalStep.allCases)
+    func editAfterACrashAtAnyStepIsNeverLost(at step: JournalStep) async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try await fixture.synced("base")
+        try await fixture.crashInstalling("remote", expectedLocal: .present(sha256: hash("base")), at: step)
+        try fixture.writeLocal("annotated")
+
+        let report = try await fixture.relaunchAndRecover()
+
+        #expect(report.unresolved.isEmpty)
+        #expect(try fixture.contents() == "annotated")
+        let database = try fixture.database()
+        let conflicts = try await database.conflicts(rootID: fixture.rootID)
+        if step == .journaled {
+            #expect(report.conflicts.count == 1 && conflicts.count == 1)
+            #expect(try conflicts.first.map { try String(contentsOf: fixture.root.appending(path: $0.incomingPath.value), encoding: .utf8) } == "remote")
+            #expect(try await database.baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("base"))
+        } else {
+            #expect(conflicts.isEmpty)
+            #expect(try await database.baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == hash("remote"))
+        }
+        #expect(try await database.pendingOperations().isEmpty)
+        #expect(try fixture.stagedFiles().isEmpty)
     }
 
     /// Recovery recognizes an installed inode even when the user edited it before restart.

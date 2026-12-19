@@ -31,6 +31,16 @@ public enum EngineCommand: Sendable, Equatable {
     /// wait, reads do not. It exists so the clock seam has an observable effect (the scheduler,
     /// #458, builds on it) and so tests can keep the actor suspended without real time.
     case wait(until: Date)
+    /// Validates the token in `callbackURL` through the platform validator, off the command queue; a
+    /// newer login supersedes an older one still validating. `cookies` are stored opaque.
+    case completeLogin(callbackURL: URL, cookies: [EngineCookie])
+    /// Deletes the stored token and forgets the account. Refused while signing in or not connected.
+    case signOut
+    /// A sync found the token no longer accepted (`expireCredential`). Dropped when `epoch` is not the
+    /// account's current `accountEpoch`, so a late report cannot hit a newer account.
+    case expireCredential(epoch: UInt64)
+    /// A sync could not read the stored token (`handleCredentialStorageError`); same `epoch` rule.
+    case credentialStorageFailed(CredentialStoreError, epoch: UInt64)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -38,6 +48,7 @@ public enum EngineCommand: Sendable, Equatable {
 /// What changed, never the payload: the reader takes `snapshot()` again (§5.5).
 public enum EngineEvent: Sendable, Equatable {
     case settings
+    case account
     case status
     case shutdownReady
 }
@@ -57,11 +68,13 @@ public struct EnginePlatform: Sendable {
     public var power: any PowerStatus
     public var notifications: any NotificationSink
     public var log: any EngineLog
+    /// `nil`: `.completeLogin` is `.unsupported`.
+    public var accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)?
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
         network: any NetworkStatus, power: any PowerStatus, notifications: any NotificationSink,
-        log: any EngineLog
+        log: any EngineLog, accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)? = nil
     ) {
         self.clock = clock
         self.settings = settings
@@ -70,6 +83,7 @@ public struct EnginePlatform: Sendable {
         self.power = power
         self.notifications = notifications
         self.log = log
+        self.accountValidator = accountValidator
     }
 }
 
@@ -79,6 +93,7 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var generation: UInt64
     public internal(set) var language: AppLanguage
     public internal(set) var settings: EngineSettings
+    public internal(set) var account: AccountSnapshot
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -204,6 +219,10 @@ public actor BeepbarEngine {
     /// snapshot a reader would get right then. Always nil in production.
     private let eventTap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)?
     private var state: EngineSnapshot
+    /// Bumped by every accepted `.completeLogin`; a validation that finishes under an older value is discarded.
+    private var loginSerial: UInt64 = 0
+    /// Opaque until Recordings (#446) reads them; cleared with the account.
+    private(set) var storedCookies: [EngineCookie] = []
 
     private struct DeliveredEvent: Sendable {
         var event: EngineEvent
@@ -221,7 +240,7 @@ public actor BeepbarEngine {
     ) {
         let settings = EngineSettings(reading: platform.settings)
         let initial = EngineSnapshot(
-            generation: 0, language: settings.language ?? config.language, settings: settings, waitsCompleted: 0,
+            generation: 0, language: settings.language ?? config.language, settings: settings, account: Self.initialAccount(settings: settings, credentials: platform.credentials), waitsCompleted: 0,
             lastRejection: nil, isShutDown: false)
         let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
@@ -265,6 +284,10 @@ public actor BeepbarEngine {
             guard AppLanguage(rawValue: code) != nil else { return .invalidArgument }
         case .updateSettings:
             break
+        case .completeLogin:
+            guard platform.accountValidator != nil else { return .unsupported }
+        case .signOut, .expireCredential, .credentialStorageFailed:
+            break
         case .wait(let deadline):
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
         case .shutdown:
@@ -288,7 +311,9 @@ public actor BeepbarEngine {
 
     private func execute(_ command: EngineCommand) async {
         var event = EngineEvent.status
+        var extra: [EngineEvent] = []
         var rejection: EngineStatus?
+        let accountBefore = state.account
         switch command {
         case .setLanguage(let code):
             if let language = AppLanguage(rawValue: code) {
@@ -297,7 +322,14 @@ public actor BeepbarEngine {
                 rejection = .invalidArgument
             }
         case .updateSettings(let changes):
-            if updateSettings(changes) { event = .settings }
+            // A site change would send the stored token to another host: refused whole (atomic)
+            // while an account is stored or signing in.
+            let changesSite = changes.contains { if case .moodleSite(let v) = $0 { return v != state.settings.moodleSite } else { return false } }
+            if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
+                rejection = .state
+            } else if updateSettings(changes) {
+                event = .settings
+            }
         case .wait(let deadline):
             let clock = platform.clock
             let work = Task { try await clock.sleep(until: deadline) }
@@ -311,15 +343,72 @@ public actor BeepbarEngine {
                 // Cancelled by shutdown is the only expected way out.
                 rejection = error is CancellationError ? .state : .internalError
             }
+        case .completeLogin(let url, let cookies):
+            if let factory = platform.accountValidator {
+                if let token = LoginCallback.parse(url) {
+                    beginLogin(token: token, cookies: cookies, validator: factory(MoodleSite.site(id: state.settings.moodleSite)))
+                } else {
+                    // A cancelled or invalid callback leaves the account as it is and only says so.
+                    let name = MoodleSite.site(id: state.settings.moodleSite).platformName
+                    state.account.feedback = BilingualText(
+                        "Accesso a \(name) annullato o callback non valido.",
+                        "Sign-in to \(name) cancelled or invalid callback.")
+                }
+                event = .account
+            } else {
+                rejection = .unsupported
+            }
+        case .signOut:
+            // Nothing stored: a no-op, not even a snapshot (#521).
+            if state.account.state == .notConnected {
+                intake.ran()
+                return
+            }
+            if state.account.isAuthenticating {
+                rejection = .state
+            } else {
+                do {
+                    try platform.credentials.delete()
+                    if updateSettings([.credentialExpired(false)]) { extra = [.settings] }
+                    resetAccount()
+                } catch {
+                    state.account.feedback = AccountFeedback.signOutFailed
+                    rejection = .io
+                }
+                event = .account
+            }
+        case .expireCredential(let epoch):
+            guard epoch == state.account.accountEpoch else { return dropStale(command) }
+            if state.account.state == .connected {
+                if updateSettings([.credentialExpired(true)]) { extra = [.settings] }
+                state.account.state = .expired
+                event = .account
+            } else {
+                rejection = .state
+            }
+        case .credentialStorageFailed(let error, let epoch):
+            guard epoch == state.account.accountEpoch else { return dropStale(command) }
+            if error != .write {
+                resetAccount()
+                event = .account
+            }
         case .shutdown:
             platform.settings.flush()
             state.isShutDown = true
             event = .shutdownReady
         }
+        // `.account` only when the account snapshot really changed.
+        if event == .account, state.account == accountBefore { event = .status }
         if let rejection { platform.log.log(.warning, "command \(command) rejected: \(rejection)") }
-        publish(event, rejection: rejection)
+        publish(extra + [event], rejection: rejection)
         intake.ran()
         if case .shutdown = command { events.finish() }
+    }
+
+    /// An expiry or storage failure about an account that has since been replaced or signed out.
+    private func dropStale(_ command: EngineCommand) {
+        platform.log.log(.debug, "stale command \(command) dropped")
+        intake.ran()
     }
 
     /// Applies, persists the differences and mirrors the language into the snapshot. `true` when
@@ -336,17 +425,99 @@ public actor BeepbarEngine {
     }
 
     /// mutate (done by the caller) -> build snapshot -> publish with generation + 1 -> queue the
-    /// event. A reader woken by the event therefore sees at least that generation.
-    private func publish(_ event: EngineEvent, rejection: EngineStatus?) {
+    /// events. A reader woken by an event therefore sees at least that generation. One publish per
+    /// command, so no snapshot is ever half-updated.
+    private func publish(_ events: [EngineEvent], rejection: EngineStatus?) {
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
-        queue(event)
+        for event in events { queue(event) }
     }
+
+    private func publish(_ event: EngineEvent, rejection: EngineStatus?) { publish([event], rejection: rejection) }
 
     /// The only place an event enters the delivery stream, right after `box.publish`.
     private func queue(_ event: EngineEvent) {
         eventTap?(event, state.generation, box.read())
         events.yield(DeliveredEvent(event: event, generation: state.generation))
+    }
+}
+
+// MARK: Account (#455)
+
+extension BeepbarEngine {
+    /// The only I/O of the account slice at start: one read of the stored token. Unreadable counts
+    /// as none, as the app's bootstrap does (`handleCredentialStorageError`). An expired flag wins.
+    fileprivate static func initialAccount(settings: EngineSettings, credentials: any CredentialStore) -> AccountSnapshot {
+        let stored = ((try? credentials.load()) ?? nil) != nil
+        let state: AccountState = stored ? (settings.credentialExpired ? .expired : .connected) : .notConnected
+        return AccountSnapshot(state: state, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 0)
+    }
+
+    private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {
+        loginSerial += 1
+        let serial = loginSerial
+        state.account.isAuthenticating = true
+        state.account.feedback = nil
+        // The validation suspends this task, not the actor: later commands, including a newer
+        // login, run meanwhile. `finishLogin` re-enters the actor and checks `serial`.
+        Task { [weak self] in
+            let result: Result<WeBeepSiteInfo, any Error>
+            do { result = .success(try await validator.validateToken(token)) } catch { result = .failure(error) }
+            await self?.finishLogin(serial: serial, token: token, cookies: cookies, result: result)
+        }
+    }
+
+    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) {
+        guard serial == loginSerial, !state.isShutDown else {
+            platform.log.log(.info, "stale login validation discarded")
+            return
+        }
+        state.account.isAuthenticating = false
+        var events: [EngineEvent] = []
+        switch result {
+        case .success(let info):
+            do {
+                try platform.credentials.save(token)
+                state.account = AccountSnapshot(
+                    state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
+                    accountEpoch: state.account.accountEpoch + 1)
+                storedCookies = cookies
+                if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
+            } catch {
+                state.account.feedback = AccountFeedback.notSaved
+            }
+        case .failure(let error):
+            state.account.feedback = (error as? WeBeepAPIError) == .invalidToken ? AccountFeedback.invalidToken : AccountFeedback.notSaved
+        }
+        events.append(.account)
+        publish(events, rejection: nil)
+    }
+
+    /// Forgets the account (not a running sign-in) and starts a new epoch.
+    private func resetAccount() {
+        state.account = AccountSnapshot(
+            state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
+            accountEpoch: state.account.accountEpoch + 1)
+        storedCookies = []
+    }
+}
+
+extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
+    public var debugDescription: String { description }
+
+    /// The case name only: a command can carry a token-bearing URL and cookie values, and logs and
+    /// test failure output must never show them.
+    public var description: String {
+        switch self {
+        case .setLanguage: "setLanguage"
+        case .updateSettings: "updateSettings"
+        case .wait: "wait"
+        case .completeLogin: "completeLogin"
+        case .signOut: "signOut"
+        case .expireCredential: "expireCredential"
+        case .credentialStorageFailed: "credentialStorageFailed"
+        case .shutdown: "shutdown"
+        }
     }
 }

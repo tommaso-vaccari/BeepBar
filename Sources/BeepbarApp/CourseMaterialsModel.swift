@@ -16,6 +16,7 @@ nonisolated struct CourseMaterialsFile: Identifiable, Equatable, Sendable {
     var remoteUpdatedAt: Date? = nil
     var updatedOnMoodle = false
     var isLocallyModified = false
+    var isHiddenLocal = false
     var excludedEdits: String? {
         isExcluded && isLocallyModified ? tr("Modifiche tue nel Cestino", "Your edits are in the Trash") : nil
     }

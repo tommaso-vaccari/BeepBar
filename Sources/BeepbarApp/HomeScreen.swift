@@ -149,7 +149,7 @@ struct HomeScreen: View {
         return links.map { link in
             var input = HomeCourseInput(link: link)
             input.needsPlaySignIn = recordings.isEnabled && needsSignIn
-            input.recentFiles = (authentication.courseMaterialsFiles[link.id] ?? []).filter { !$0.isExcluded && !pendingIDs.contains($0.id) }.map {
+            input.recentFiles = (authentication.courseMaterialsFiles[link.id] ?? []).filter { !$0.isExcluded && !$0.isHiddenLocal && !pendingIDs.contains($0.id) }.map {
                 HomeFile(id: "\(link.id)/\($0.id)", name: $0.name, courseID: link.id, when: $0.modified,
                          isNew: false, folder: ($0.path as NSString).deletingLastPathComponent, material: $0, materialScope: authentication.courseMaterialsIdentity)
             }

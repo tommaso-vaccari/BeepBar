@@ -131,6 +131,6 @@ Measures quality on synthetic speech. Use listening renders to assess seams and 
 BEEPBAR_READMODEL_BENCHMARK=1 swift test -c release -Xswiftc -DDEBUG --filter ReadModelCacheTests/largestModelEncodeBenchmark
 ```
 
-(`-DDEBUG` makes a debug-only test helper compile in release.) Windows x64, release, 2026-12-19, quiet machine, indicative: median 0.998 ms, p95 1.037 ms, build alone 0.236 ms, for 114,327 bytes (budget B4: 2 ms). The unoptimized `swift test` is several times slower (6 to 8 ms) and is not the figure for B4.
+(`-DDEBUG` makes a debug-only test helper compile in release.) Windows x64, release, 2026-12-19, quiet machine, indicative: median 1.002 ms, p95 1.055 ms, build alone 0.243 ms, for 114,488 bytes (budget B4: 2 ms). The unoptimized `swift test` is several times slower (6 to 8 ms) and is not the figure for B4.
 
 Opt-in (the test is skipped without the variable, so the parallel suite has no timing check). It builds and encodes the largest model, `COURSE(id)` of a course with 500 files (about 114 KB of JSON), 20 warm-up runs and 101 samples, and prints the median and p95 of build plus encode, and the median of the build alone. Budget B4: 2 ms. The JSON is cached per generation (`ReadModelCache`), so this cost is paid once per change, not per read; the cache hit is a lock and a dictionary lookup. Numbers are indicative until the #467 harness exists.

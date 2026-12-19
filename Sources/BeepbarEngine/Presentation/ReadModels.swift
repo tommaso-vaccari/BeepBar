@@ -218,13 +218,33 @@ public enum ReadModels {
         ])
     }
 
+    /// `(folder, name, extension)` of a course-relative path with the Mac's results
+    /// (`deletingLastPathComponent`, `lastPathComponent`, `pathExtension`: `CourseMaterialsFile`). Done by
+    /// hand because `NSString` is slow on Windows (most of the B4 cost with 500 files) and traps on a path
+    /// such as ".", so no `NSString` is used in the engine; a test compares this with `NSString` on a corpus.
+    /// A trailing or doubled `/` is dropped as `NSString` drops it.
+    static func splitPath(_ path: String) -> (folder: String, name: String, ext: String) {
+        var bytes = Substring(path).utf8[...]
+        while bytes.count > 1, bytes.last == 0x2F { bytes = bytes.dropLast() }
+        let slash = bytes.lastIndex(of: 0x2F)
+        let nameStart = slash.map { bytes.index(after: $0) } ?? bytes.startIndex
+        var folderEnd = slash ?? bytes.startIndex
+        while folderEnd > bytes.startIndex, bytes[bytes.index(before: folderEnd)] == 0x2F { folderEnd = bytes.index(before: folderEnd) }
+        let folder = slash == nil ? "" : (folderEnd == bytes.startIndex ? "/" : String(decoding: bytes[..<folderEnd], as: UTF8.self))
+        let nameBytes = bytes[nameStart...]
+        let name = String(decoding: nameBytes, as: UTF8.self)
+        // A dot that starts the name is not an extension separator (`.hidden`), nor is a trailing one.
+        var ext = ""
+        if let dot = nameBytes.lastIndex(of: 0x2E), dot > nameStart, nameBytes.index(after: dot) < nameBytes.endIndex {
+            ext = String(decoding: nameBytes[nameBytes.index(after: dot)...], as: UTF8.self)
+        }
+        return (folder, name, ext)
+    }
+
     static func materialJSON(_ m: MaterialInput) -> ReadModelJSON {
-        // The Mac's own calls (`CourseMaterialsFile`): `.pathExtension` of the name, `.deletingLastPathComponent`.
-        let path = m.path as NSString
-        let name = path.lastPathComponent
-        let ext = (name as NSString).pathExtension
+        let (folder, name, ext) = splitPath(m.path)
         return .object([
-            ("id", .string(m.id)), ("path", .string(m.path)), ("name", .string(name)), ("folder", .string(path.deletingLastPathComponent)),
+            ("id", .string(m.id)), ("path", .string(m.path)), ("name", .string(name)), ("folder", .string(folder)),
             ("extension", .string(ext)), ("iconKey", .string(iconKey(forExtension: ext))),
             ("modified", .date(m.modified)), ("bytes", .int(m.bytes)), ("state", .string(m.state.rawValue)),
             ("updatedOnMoodle", .bool(m.updatedOnMoodle)),

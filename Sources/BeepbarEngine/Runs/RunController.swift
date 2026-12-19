@@ -22,6 +22,12 @@ struct RunRuntime {
     /// The summary this session last saved or read for a folder (4.0.x `lastSavedSummary`); only
     /// ever compared for the outcome, never the time.
     var lastSaved: (rootID: UUID, summary: SyncCompletionSummary)?
+    /// What started the running run, and the network access it captured when it started (4.0.x captures
+    /// "Risparmio dati" once: switching it mid-run changes the next run, not this one).
+    var trigger: RunTrigger = .manual
+    var networkAccess: NetworkAccess = .unrestricted
+    /// `ScheduleRuntime.generation` when an automatic run started.
+    var scheduleGeneration: UInt64 = 0
     /// The account, folder and site the pending excluded updates were reported for.
     var excludedStamp: CourseStamp?
     /// Test seam: awaited by `completeSync` after the summary is encoded and before it is published.
@@ -46,7 +52,12 @@ extension BeepbarEngine {
 
     /// `.startSync`. Refusals follow 4.0.x: recovery blocked shows its state, a run or a course list
     /// load in flight refuses (`.busy`).
-    func beginStartSync(_ scope: SyncRunScope) -> CourseOutcome {
+    func beginStartSync(_ scope: SyncRunScope) -> CourseOutcome { beginRun(scope, trigger: .manual) }
+
+    /// A manual run (`.startSync`) or an automatic one (`.hostTick`, once `AutomaticSyncPolicy` said go):
+    /// the same path, the trigger deciding the network access, the coordinator mode, how the end is
+    /// reported and which notifications it may queue.
+    func beginRun(_ scope: SyncRunScope, trigger: RunTrigger) -> CourseOutcome {
         guard platform.syncRunner != nil else { return .rejected(.unsupported) }
         guard state.account.state != .notConnected else { return .rejected(.notSignedIn) }
         if state.courses.recoveryBlocked {
@@ -61,6 +72,11 @@ extension BeepbarEngine {
         }
         let operationID = UUID()
         let stamp = courseStamp
+        runtime.trigger = trigger
+        runtime.networkAccess = trigger == .automatic && state.settings.dataSaver ? .dataSaver : .unrestricted
+        runtime.scheduleGeneration = scheduleRuntime.generation
+        // A pause promised a retry; a sync that starts ends it (4.0.x clears it when a sync starts).
+        state.sync.schedule.pause = nil
         runtime.stamp = stamp
         runtime.stateBeforeSync = state.sync.phase
         runtime.relay = nil
@@ -120,7 +136,9 @@ extension BeepbarEngine {
             try await runner.prepare()
             guard isLive(operationID) else { return }
             let relay = beginTransfer(operationID)
-            let request = SyncRunRequest(rootID: rootID, rootPath: rootPath, token: token, targets: targets, platformName: courseSite.platformName)
+            let request = SyncRunRequest(
+                rootID: rootID, rootPath: rootPath, token: token, targets: targets, platformName: courseSite.platformName,
+                mode: runtime.trigger == .automatic ? .automatic : .manual, networkAccess: runtime.networkAccess)
             let result = try await runner.synchronize(request, progress: progressSink(relay, operationID: operationID))
             await completeSync(operationID, runner: runner, rootID: rootID, progress: result, only: only)
         } catch is CancellationError {
@@ -175,8 +193,12 @@ extension BeepbarEngine {
         runtime.task?.cancel()
         runtime.retiredTask = runtime.task
         let before = runtime.stateBeforeSync
+        let automatic = runtime.trigger == .automatic
+        let generation = runtime.scheduleGeneration
         endRun()
         state.sync.phase = .afterRun(restoring: before)
+        // A superseded automatic run records nothing, but the schedule still needs its next estimate.
+        if automatic { finishSchedule(generation: generation, deferred: false, watchNetwork: false) }
     }
 
     func supersedeRunIfStale() -> Bool {
@@ -192,6 +214,7 @@ extension BeepbarEngine {
         runBox.set(nil)
         runtime.stamp = nil
         runtime.stateBeforeSync = nil
+        runtime.trigger = .manual
         state.sync.activeOperationID = nil
         state.sync.progress = nil
     }
@@ -269,16 +292,22 @@ extension BeepbarEngine {
         guard state.sync.activeOperationID == operationID else { return }
         var events: [EngineEvent] = [.syncStatus]
         let before = runtime.stateBeforeSync
+        let trigger = runtime.trigger
+        let generation = runtime.scheduleGeneration
         endRun()
         if let outcome {
             state.sync.recentRuns.append(RunEnd(
-                operationID: operationID, trigger: .manual, outcome: outcome, generation: state.generation + 1, summary: summary,
+                operationID: operationID, trigger: trigger, outcome: outcome, generation: state.generation + 1, summary: summary,
                 pendingChoiceCount: pendingChoiceCount))
             if state.sync.recentRuns.count > SyncStatusSnapshot.recentRunLimit { state.sync.recentRuns.removeFirst() }
             events.append(.runEnded)
         }
         state.sync.phase = phase ?? .afterRun(restoring: before)
         events.insert(contentsOf: then(), at: 0)
+        if trigger == .automatic {
+            let end = outcome.map(Self.deferral(of:)) ?? (deferred: false, network: false)
+            finishSchedule(generation: generation, deferred: end.deferred, watchNetwork: end.network)
+        }
         publish(events, rejection: nil)
     }
 
@@ -291,6 +320,11 @@ extension BeepbarEngine {
     /// A manual sync found the folder busy with a rename, a module move or a conflict being resolved.
     private func busySync(_ operationID: UUID) {
         guard isLive(operationID) else { return }
+        if runtime.trigger == .automatic {
+            // 4.0.x `deferredAutomaticSync`: nothing is shown, the state from before the run comes back, the schedule retries.
+            conclude(operationID, outcome: .deferredWhileBusy, phase: nil)
+            return
+        }
         conclude(operationID, outcome: .localFailure, phase: .failed(.local(SyncCopy.folderBusy)))
     }
 
@@ -298,19 +332,37 @@ extension BeepbarEngine {
     /// refused because a course-folder rename is unfinished (`PendingCourseFolderRenameError`, #183).
     private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, local: EngineSyncState = .failed(.partialSync), blocksRecovery: Bool = false) {
         guard isLive(operationID) else { return }
+        let automatic = runtime.trigger == .automatic
         // Error types only: a message could carry a path or a token.
         platform.log.log(.error, "sync failed errorType=\(error.map { String(reflecting: type(of: $0)) } ?? "local")")
         guard let error else {
             conclude(operationID, outcome: .localFailure, phase: local) {
+                var events: [EngineEvent] = []
                 if blocksRecovery {
                     state.courses.recoveryBlocked = true
-                    return [.courses]
+                    events.append(.courses)
                 }
-                return []
+                // 4.0.x: an automatic run that fails locally says "Sincronizzazione incompleta".
+                if automatic { events += notifyIssue(.partialSync) }
+                return events
             }
             return
         }
         let failure = SyncServiceFailure(error)
+        // 4.0.x `pausedMidRun`: with Data Saver on, a refusal because the network changed under the run is a
+        // pause, not an outage. An ordinary network now means it was a real outage.
+        if automatic, failure == .connectivity, runtime.networkAccess == .dataSaver,
+           let pause = AutomaticSyncPolicy.dataSaverPause(for: networkConditions) {
+            platform.log.log(.info, "automatic sync deferred midway reason=data-saver")
+            let showPause = state.settings.dataSaver
+            conclude(operationID, outcome: .pausedMidRun(pause), phase: nil) {
+                // Turned off while the run went: nothing to show, and the retry runs without limits.
+                state.sync.schedule.pause = showPause ? pause : nil
+                scheduleRuntime.pauseRootID = state.settings.rootID
+                return []
+            }
+            return
+        }
         let phase: EngineSyncState
         switch failure {
         case .authenticationExpired: phase = .failed(.authenticationExpired)
@@ -319,7 +371,16 @@ extension BeepbarEngine {
         case .incompatibleResponse: phase = .failed(.incompatibleResponse)
         }
         conclude(operationID, outcome: .serviceFailure(failure), phase: phase) {
-            failure == .authenticationExpired ? expireCredentialForRun() : []
+            var events = failure == .authenticationExpired ? expireCredentialForRun() : []
+            if automatic {
+                switch failure {
+                case .authenticationExpired: events += notifyIssue(.authenticationExpired)
+                case .serviceUnavailable: events += notifyIssue(.serviceUnavailable)
+                case .incompatibleResponse: events += notifyIssue(.incompatibleResponse)
+                case .connectivity: break
+                }
+            }
+            return events
         }
     }
 
@@ -413,9 +474,13 @@ extension BeepbarEngine {
             state.sync.excludedUpdates = progress.excludedUpdates
         }
         runtime.excludedStamp = courseStamp
+        let trigger = runtime.trigger
         conclude(
             operationID, outcome: .completed(conflicts: progress.conflicts, failures: progress.failures), phase: phase, summary: own,
-            pendingChoiceCount: pending.conflicts + pending.remoteChanges)
+            pendingChoiceCount: pending.conflicts + pending.remoteChanges) {
+            // After the run is gone, in the same publish: the queue and the status change together.
+            notificationsAfterRun(trigger: trigger, progress: progress, pending: pending)
+        }
     }
 
     /// A run whose result may not be published: cancelled, or its folder was replaced (superseded,

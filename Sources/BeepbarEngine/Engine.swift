@@ -57,6 +57,15 @@ public enum EngineCommand: Sendable, Equatable {
     /// The host showed these excluded-material updates (`SyncStatusSnapshot.excludedUpdates`): their
     /// revisions are recorded as notified for the account and folder they were reported for (#410).
     case acknowledgeExcludedUpdates([ExcludedUpdate])
+    /// The host's timer fired (#458). The engine decides whether an automatic run starts now
+    /// (`AutomaticSyncPolicy`: low power, busy, unconfigured, Data Saver pause) and, if so, starts it
+    /// with `trigger: .automatic`. A deferral or a pause is in `SyncStatusSnapshot.schedule`. Refused
+    /// (`.state`) when no schedule is wanted; `.busy` when an automatic run is already going.
+    case hostTick
+    /// The host accepted every notification with `id <= upToID` (`NOTIFICATIONS`, model 11).
+    /// Ids start at 1; 0 is a no-op, a negative id or one above the highest id ever published is
+    /// `.invalidArgument` (docs/windows-c-api.md, "Notifications").
+    case acknowledgeNotifications(upToID: Int64)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -72,6 +81,8 @@ public enum EngineEvent: Sendable, Equatable {
     /// A run recorded its end (`RUN_ENDED`), once per run and never coalesced; the record is in
     /// `SyncStatusSnapshot.recentRuns`, under the generation this event carries.
     case runEnded
+    /// New items were queued in `NOTIFICATIONS` (event 6). Coalesced like `.syncStatus`.
+    case notification
     case shutdownReady
 }
 
@@ -136,6 +147,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var account: AccountSnapshot
     public internal(set) var courses: CoursesSnapshot
     public internal(set) var sync: SyncStatusSnapshot
+    /// Notifications waiting for the host's acknowledgement (`NOTIFICATIONS`, model 11, #458).
+    public internal(set) var notifications: NotificationsSnapshot
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -255,6 +268,8 @@ public actor BeepbarEngine {
     let platform: EnginePlatform
     private let box: SnapshotBox
     private let intake: CommandIntake
+    /// The network-return watch (#458), cancelled by shutdown and by `deinit` without the actor.
+    let watchBox = RunTaskBox()
     private let observer = ObserverBox()
     private let events: AsyncStream<DeliveredEvent>.Continuation
     /// Test seam (`@testable`): called synchronously at the point an event is queued, with the
@@ -267,8 +282,10 @@ public actor BeepbarEngine {
     private(set) var storedCookies: [EngineCookie] = []
     var courseRuntime = CourseRuntime()
     var runtime = RunRuntime()
+    var scheduleRuntime = ScheduleRuntime()
     let runBox = RunTaskBox()
     private let statusCoalescer = StatusCoalescer()
+    private let notificationCoalescer = StatusCoalescer()
     let launchBox = LaunchBox()
 
     private struct DeliveredEvent: Sendable {
@@ -287,9 +304,13 @@ public actor BeepbarEngine {
     ) {
         let settings = EngineSettings(reading: platform.settings)
         let account = Self.initialAccount(settings: settings, credentials: platform.credentials)
+        var sync = SyncStatusSnapshot(phase: Self.initialPhase(account: account, settings: settings))
+        // The schedule as it stands at launch (4.0.x `configureBackgroundScheduler` at bootstrap): no I/O, no task.
+        let launchSchedule = Self.scheduleConfiguration(settings: settings, account: account.state, recoveryBlocked: false)
+        Self.apply(launchSchedule, to: &sync, now: platform.clock.now())
         let initial = EngineSnapshot(
             generation: 0, language: settings.language ?? config.language, settings: settings, account: account, courses: CoursesSnapshot(),
-            sync: SyncStatusSnapshot(phase: Self.initialPhase(account: account, settings: settings)), waitsCompleted: 0,
+            sync: sync, notifications: Self.loadNotifications(from: platform.settings), waitsCompleted: 0,
             lastRejection: nil, isShutDown: false)
         let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
@@ -299,15 +320,18 @@ public actor BeepbarEngine {
         events = deliveredContinuation
         self.eventTap = eventTap
         state = initial
+        scheduleRuntime = ScheduleRuntime(configuration: launchSchedule)
 
         // Delivery is its own task, never the actor and never under a lock: a slow observer delays
         // later events, not the engine. One consumer keeps events in generation order.
         let observer = observer
         let coalescer = statusCoalescer
+        let notificationCoalescer = notificationCoalescer
         Task.detached {
             for await item in delivered {
                 // Before the observer reads: a status change published after this queues a new event.
                 if item.event == .syncStatus, !coalescer.deliver(item.generation) { continue }
+                if item.event == .notification, !notificationCoalescer.deliver(item.generation) { continue }
                 observer.get()?(item.event, item.generation)
             }
         }
@@ -327,6 +351,7 @@ public actor BeepbarEngine {
     }
 
     deinit {
+        watchBox.cancelForShutdown()
         // Clear first: events still buffered must not reach a callback that may outlive its owner.
         observer.set(nil)
         let dropped = intake.finish()
@@ -383,6 +408,10 @@ public actor BeepbarEngine {
             guard !current.sync.isActive, !current.courses.isLoading else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }
+        case .hostTick:
+            guard box.read().sync.schedule.isWanted else { return .state }
+        case .acknowledgeNotifications(let id):
+            guard id >= 0, id <= box.read().notifications.lastID else { return .invalidArgument }
         case .cancelSync:
             break
         case .wait(let deadline):
@@ -406,6 +435,7 @@ public actor BeepbarEngine {
 
     /// Stops new work, cancels a running wait and ends with a `.shutdownReady` event. Idempotent.
     public nonisolated func requestShutdown() {
+        watchBox.cancelForShutdown()
         // A running run is cancelled now, not when the shutdown command reaches it (4.0.x
         // `prepareForTermination` cancels `syncTask` synchronously); the command then waits for it to unwind.
         runBox.cancelForShutdown()
@@ -548,7 +578,17 @@ public actor BeepbarEngine {
                 rejection = outcome.rejection
             }
             event = .syncStatus
+        case .hostTick:
+            let outcome = beginHostTick()
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .syncStatus
+        case .acknowledgeNotifications(let id):
+            let outcome = await acknowledgeNotifications(upTo: id)
+            rejection = outcome.rejection
+            extra = outcome.extra
         case .shutdown:
+            watchBox.cancelForShutdown()
             // A run in flight is cancelled and awaited first: it ends as cancelled (or superseded) and
             // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
             runBox.cancelForShutdown()
@@ -607,6 +647,8 @@ public actor BeepbarEngine {
         // A sign-out, a new account, a site or a folder change retires the run in flight.
         if supersedeRunIfStale() { events.append(.syncStatus) }
         reconcileIdlePhase()
+        // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
+        if reconfigureSchedule() { events.append(.syncStatus) }
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
@@ -618,6 +660,7 @@ public actor BeepbarEngine {
     /// The only place an event enters the delivery stream, right after `box.publish`.
     private func queue(_ event: EngineEvent) {
         if event == .syncStatus { statusCoalescer.queue(state.generation) }
+        if event == .notification { notificationCoalescer.queue(state.generation) }
         eventTap?(event, state.generation, box.read())
         events.yield(DeliveredEvent(event: event, generation: state.generation))
     }
@@ -663,6 +706,7 @@ extension BeepbarEngine {
                     state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
                     accountEpoch: state.account.accountEpoch + 1)
                 forgetCourses()
+                clearFailureRecords()
                 storedCookies = cookies
                 if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
             } catch {
@@ -680,6 +724,7 @@ extension BeepbarEngine {
         state.account = AccountSnapshot(
             state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
             accountEpoch: state.account.accountEpoch + 1)
+        clearFailureRecords()
         storedCookies = []
         forgetCourses()
     }
@@ -703,6 +748,8 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .startSync: "startSync"
         case .cancelSync: "cancelSync"
         case .acknowledgeExcludedUpdates: "acknowledgeExcludedUpdates"
+        case .hostTick: "hostTick"
+        case .acknowledgeNotifications: "acknowledgeNotifications"
         case .signOut: "signOut"
         case .expireCredential: "expireCredential"
         case .credentialStorageFailed: "credentialStorageFailed"

@@ -34,16 +34,20 @@ public enum SyncCopy {
         count == 1 ? tr("1 conflitto da risolvere", "1 conflict to resolve") : tr("\(count) conflitti da risolvere", "\(count) conflicts to resolve")
     }
 
-    public static func conflictNotificationBody(_ count: Int) -> String {
+    public static func conflictNotificationBody(_ count: Int) -> String { conflictNotificationText(count).text }
+
+    public static func conflictNotificationText(_ count: Int) -> BilingualText {
         count == 1
-            ? tr("BeepBar ha conservato separatamente 1 versione remota.", "BeepBar kept 1 remote version separately.")
-            : tr("BeepBar ha conservato separatamente \(count) versioni remote.", "BeepBar kept \(count) remote versions separately.")
+            ? BilingualText("BeepBar ha conservato separatamente 1 versione remota.", "BeepBar kept 1 remote version separately.")
+            : BilingualText("BeepBar ha conservato separatamente \(count) versioni remote.", "BeepBar kept \(count) remote versions separately.")
     }
 
-    public static func newMaterialsNotificationBody(_ count: Int) -> String {
+    public static func newMaterialsNotificationBody(_ count: Int) -> String { newMaterialsNotificationText(count).text }
+
+    public static func newMaterialsNotificationText(_ count: Int) -> BilingualText {
         count == 1
-            ? tr("BeepBar ha aggiunto 1 materiale nella cartella scelta.", "BeepBar added 1 material to your chosen folder.")
-            : tr("BeepBar ha aggiunto \(count) materiali nella cartella scelta.", "BeepBar added \(count) materials to your chosen folder.")
+            ? BilingualText("BeepBar ha aggiunto 1 materiale nella cartella scelta.", "BeepBar added 1 material to your chosen folder.")
+            : BilingualText("BeepBar ha aggiunto \(count) materiali nella cartella scelta.", "BeepBar added \(count) materials to your chosen folder.")
     }
 
     public static func partialDetail(failedFiles: Int, failedCourses: Int) -> String {

@@ -52,31 +52,87 @@ internal sealed partial class HomePreview
     private bool updatingNewsTabs;
     private bool choiceDialogOpen;
 
+    // Keep the board's single-line header until its two sides no longer fit.
+    private static Grid ResponsiveHeader(FrameworkElement leading, FrameworkElement trailing, double breakpoint, double gap)
+    {
+        var grid = new Grid { ColumnSpacing = gap };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.Children.Add(leading);
+        grid.Children.Add(trailing);
+        Grid.SetColumn(trailing, 1);
+        grid.SizeChanged += (_, e) =>
+        {
+            bool stacked = e.NewSize.Width < breakpoint;
+            grid.ColumnSpacing = stacked ? 0 : gap;
+            grid.RowSpacing = stacked ? 6 : 0;
+            grid.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : GridLength.Auto;
+            Grid.SetColumn(trailing, stacked ? 0 : 1);
+            Grid.SetRow(trailing, stacked ? 1 : 0);
+        };
+        return grid;
+    }
+
+    private void ArrangeNewsCards(double width)
+    {
+        int count = newsCards.Children.Count;
+        if (count == 0) return;
+        int columns = Math.Min(count, Math.Clamp((int)((width + 12) / 252), 1, 3));
+        int rows = (count + columns - 1) / columns;
+        if (newsCards.ColumnDefinitions.Count != columns || newsCards.RowDefinitions.Count != rows)
+        {
+            newsCards.ColumnDefinitions.Clear();
+            newsCards.RowDefinitions.Clear();
+            for (int i = 0; i < columns; i++) newsCards.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < rows; i++) newsCards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+        newsCards.RowSpacing = 12;
+        for (int i = 0; i < count; i++)
+        {
+            var card = (FrameworkElement)newsCards.Children[i];
+            Grid.SetColumn(card, i % columns);
+            Grid.SetRow(card, i / columns);
+        }
+    }
+
     private StackPanel BuildNewsPage()
     {
         var page = new StackPanel { Spacing = 16 };
-        var header = new Grid { ColumnSpacing = 12 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(3),
+        var tabs = new Grid { ColumnSpacing = 2, Padding = new Thickness(3),
             Background = Brush("BbFill2Brush"), CornerRadius = Radius, HorizontalAlignment = HorizontalAlignment.Left };
+        for (int i = 0; i < 4; i++) tabs.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (int i = 0; i < 2; i++) tabs.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        int tabIndex = 0;
         AutomationProperties.SetAutomationId(tabs, "news.filter");
         foreach (var filter in Enum.GetValues<NewsFilter>())
         {
             var tab = new ToggleButton { MinHeight = 28, Padding = new Thickness(12, 3, 12, 3) };
             tab.Click += (_, _) => { if (!updatingNewsTabs) ChangeNewsFilter(filter); };
             newsFilters[filter] = tab;
+            Grid.SetColumn(tab, tabIndex++);
             tabs.Children.Add(tab);
         }
-        header.Children.Add(tabs);
+        page.SizeChanged += (_, e) =>
+        {
+            bool wrap = e.NewSize.Width < 400;
+            for (int i = 0; i < tabs.Children.Count; i++)
+            {
+                var tab = (FrameworkElement)tabs.Children[i];
+                Grid.SetColumn(tab, wrap ? i % 2 : i);
+                Grid.SetRow(tab, wrap ? i / 2 : 0);
+            }
+        };
+        TextBlock? syncLabel = null;
         if (fixture.LastSync is not null)
         {
             var sync = Text(Format("last_sync_today_at_7f54b7", fixture.LastSync), "BbCaptionTextStyle", secondary: true);
             sync.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(sync, 1);
-            header.Children.Add(sync);
+            syncLabel = sync;
         }
-        page.Children.Add(header);
+        page.Children.Add(syncLabel is null ? tabs : ResponsiveHeader(tabs, syncLabel, 520, 12));
+        newsCards.SizeChanged += (_, e) => ArrangeNewsCards(e.NewSize.Width);
         page.Children.Add(newsCards);
         page.Children.Add(Surface(newsRows, "news.list"));
         return page;
@@ -110,12 +166,11 @@ internal sealed partial class HomePreview
             foreach (var choice in PendingChoices.Where(c => !previewChoices.ContainsKey(c.Id) && Matches(c.File, c.Folder, CourseName(c.CourseId))))
             {
                 var card = ChoiceCard(choice, newsCards.Children.Count);
-                Grid.SetColumn(card, newsCards.ColumnDefinitions.Count);
-                newsCards.ColumnDefinitions.Add(new ColumnDefinition());
                 newsCards.Children.Add(card);
             }
         }
         newsCards.Visibility = newsCards.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ArrangeNewsCards(newsCards.ActualWidth);
 
         var list = (Border)newsPage.Children[2];
         list.Visibility = newsFilter == NewsFilter.Choices && newsCards.Children.Count > 0 ? Visibility.Collapsed : Visibility.Visible;

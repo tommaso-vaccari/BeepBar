@@ -112,6 +112,7 @@ internal sealed partial class HomePreview
         if (!isParity && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
+        bool trayBoard = board is "WinTray" or "WinTrayDark";
         var target = board switch
         {
             "WinHome" or "WinHomeDark" => View.Home,
@@ -119,18 +120,52 @@ internal sealed partial class HomePreview
             "WinNews" or "WinNewsDark" => View.News,
             _ => (View?)null,
         };
-        if (isParity && target is null)
-            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews (and Dark variants).");
+        if (isParity && target is null && !trayBoard)
+            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews and WinTray (and Dark variants).");
 
+        bool checkTray = args.Contains("--check-tray", StringComparer.Ordinal);
         int screenshot = Array.IndexOf(args, "--snapshot");
         string? snapshotPath = screenshot >= 0 && screenshot + 1 < args.Length ? args[screenshot + 1] : null;
         if ((isParity || screenshot >= 0) && !string.Equals(Path.GetExtension(snapshotPath), ".png", StringComparison.OrdinalIgnoreCase))
             return InvalidLaunch("--snapshot requires a PNG file path.");
+        if (isParity && checkTray) return InvalidLaunch("--check-tray launches the interactive shell.");
+        int sizeIndex = Array.IndexOf(args, "--preview-size");
+        SizeInt32? previewSize = null;
+        if (sizeIndex >= 0)
+        {
+            string[] dimensions = sizeIndex + 1 < args.Length ? args[sizeIndex + 1].Split('x') : [];
+            if (isParity || dimensions.Length != 2 || !int.TryParse(dimensions[0], out int w) || !int.TryParse(dimensions[1], out int h)
+                || w < 360 || h < 300)
+                return InvalidLaunch("--preview-size expects width x height in DIPs (for example 640x480) on an interactive preview.");
+            previewSize = new SizeInt32(w, h);
+        }
+        int pageIndex = Array.IndexOf(args, "--preview-page");
+        if (pageIndex >= 0)
+        {
+            if (isParity || pageIndex + 1 >= args.Length
+                || !Enum.TryParse(args[pageIndex + 1], ignoreCase: true, out View page)
+                || page is not (View.Home or View.Watchlist or View.News))
+                return InvalidLaunch("--preview-page requires Home, Watchlist or News.");
+            target = page;
+        }
         bool useContractFixture = args.Contains("--contract-fixture", StringComparer.Ordinal);
         if (isParity && useContractFixture) return InvalidLaunch("--parity reads the selected board's fixture.");
 
         bool dark = isParity ? board?.EndsWith("Dark", StringComparison.Ordinal) == true : args.Contains("--dark", StringComparer.Ordinal);
         var preview = new HomePreview(dark, useContractFixture, isParity);
+        if (trayBoard)
+        {
+            var panel = preview.BuildTrayPanel(_ => { }, () => { });
+            panel.Width = PreviewTrayHost.PanelWidth;
+            panel.Height = 588; // WinTray .pnl reference surface; the live window measures its content.
+            window = new Window { Title = preview.S("beepbar_34eb1f"), Content = panel };
+            double panelScale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
+            window.AppWindow.ResizeClient(new SizeInt32(
+                (int)Math.Round(panel.Width * panelScale), (int)Math.Round(panel.Height * panelScale)));
+            CaptureOnLoad(window, panel, snapshotPath!, includeBounds: true);
+            window.Activate();
+            return true;
+        }
         var (root, titleBar) = preview.Build(target ?? View.Home);
         string title = preview.S("beepbar_34eb1f");
         if (launchByDefault && !isParity) title = $"{title} — {preview.S("preview_5419f1")}";
@@ -140,8 +175,8 @@ internal sealed partial class HomePreview
         var display = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary);
         var area = display.WorkArea;
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
-        int width = (int)Math.Round(BoardWidth * scale);
-        int height = (int)Math.Round(BoardHeight * scale);
+        int width = (int)Math.Round((previewSize?.Width ?? BoardWidth) * scale);
+        int height = (int)Math.Round((previewSize?.Height ?? BoardHeight) * scale);
         if (isParity)
         {
             // With a custom title bar, the WinUI root can extend past the Win32 client area.
@@ -157,27 +192,57 @@ internal sealed partial class HomePreview
             width = Math.Min(width, area.Width);
             height = Math.Min(height, area.Height);
             window.AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+            if (window.AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                presenter.PreferredMinimumWidth = (int)Math.Round(360 * scale);
+                presenter.PreferredMinimumHeight = (int)Math.Round(300 * scale);
+            }
         }
 
-        if (snapshotPath is not null)
+        if (snapshotPath is not null && !checkTray)
         {
-            var previewWindow = window;
-            root.Loaded += CaptureOnLoad;
-            async void CaptureOnLoad(object sender, RoutedEventArgs eventArgs)
+            CaptureOnLoad(window, root, snapshotPath, includeBounds: isParity || previewSize is not null, async () =>
             {
-                root.Loaded -= CaptureOnLoad;
-                try
+                if (args.Contains("--check-preview", StringComparer.Ordinal))
                 {
-                    if (args.Contains("--check-preview", StringComparer.Ordinal)) await preview.CheckNavigationAndSearch();
-                    if (target is View view && preview.currentView != view) preview.Select(view);
-                    await PreviewCapture.Save(root, Path.GetFullPath(snapshotPath), includeBounds: isParity);
+                    preview.Select(View.Home);
+                    await preview.CheckNavigationAndSearch();
                 }
-                catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
-                finally { previewWindow.Close(); }
+                if (target is View view && preview.currentView != view) preview.Select(view);
+            });
+        }
+        else
+        {
+            var tray = new PreviewTrayHost(window, preview.S, preview.BuildTrayPanel);
+            bool attached = tray.Attach();
+            if (checkTray)
+            {
+                if (!attached)
+                {
+                    window.Close();
+                    return InvalidLaunch("Explorer did not accept the notification icon.");
+                }
+                window.DispatcherQueue.TryEnqueue(async () => await tray.CheckAndCapture(snapshotPath));
             }
         }
         window.Activate();
         return true;
+    }
+
+    private static void CaptureOnLoad(Window window, FrameworkElement root, string path, bool includeBounds, Func<Task>? beforeCapture = null)
+    {
+        root.Loaded += Save;
+        async void Save(object sender, RoutedEventArgs args)
+        {
+            root.Loaded -= Save;
+            try
+            {
+                if (beforeCapture is not null) await beforeCapture();
+                await PreviewCapture.Save(root, Path.GetFullPath(path), includeBounds);
+            }
+            catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
+            finally { window.Close(); }
+        }
     }
 
     private static bool InvalidLaunch(string message)
@@ -258,18 +323,43 @@ internal sealed partial class HomePreview
         var headings = new StackPanel { Spacing = 4 };
         headings.Children.Add(pageTitle);
         headings.Children.Add(resultsTitle);
+        resultsTitle.TextWrapping = TextWrapping.Wrap;
         header.Children.Add(headings);
+        var commands = new Grid { ColumnSpacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        commands.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        commands.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        commands.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        commands.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        commands.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var sync = new Button { Content = S("sync_36d337"), IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Left };
         if (fixture.LastSync is not null)
         {
-            var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetAutomationId(commands, "page.commandBar");
             if (fixture.ViewLabel is not null) commands.Children.Add(new DropDownButton { Content = fixture.ViewLabel, IsEnabled = false });
-            commands.Children.Add(Text("●", "BbCaptionTextStyle", color: "BbOkInkBrush"));
-            commands.Children.Add(Text(Format("updated_at_bb14b1", fixture.LastSync), "BbCaptionTextStyle", secondary: true));
-            commands.Children.Add(new Button { Content = S("sync_36d337"), IsEnabled = false });
+            var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+            status.Children.Add(Text("●", "BbCaptionTextStyle", color: "BbOkInkBrush"));
+            status.Children.Add(Text(Format("updated_at_bb14b1", fixture.LastSync), "BbCaptionTextStyle", secondary: true));
+            Grid.SetColumn(status, 1);
+            commands.Children.Add(status);
+            Grid.SetColumn(sync, 2);
+            commands.Children.Add(sync);
             Grid.SetColumn(commands, 1);
             header.Children.Add(commands);
         }
+        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        header.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 540;
+            header.ColumnSpacing = narrow ? 0 : 12;
+            Grid.SetRow(commands, narrow ? 1 : 0);
+            Grid.SetColumn(commands, narrow ? 0 : 1);
+            commands.Margin = new Thickness(0, narrow ? 8 : 0, 0, 0);
+            bool wrapCommands = e.NewSize.Width < 400;
+            Grid.SetRow(sync, wrapCommands ? 1 : 0);
+            Grid.SetColumn(sync, wrapCommands ? 0 : 2);
+            commands.RowSpacing = wrapCommands ? 6 : 0;
+        };
 
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
@@ -314,6 +404,19 @@ internal sealed partial class HomePreview
         AutomationProperties.SetAutomationId(title, "titlebar");
         var root = new Grid { Background = Brush("BbMicaBrush"), RequestedTheme = navigation.RequestedTheme };
         AutomationProperties.SetAutomationId(root, "window");
+        bool compact = false;
+        root.SizeChanged += (_, e) =>
+        {
+            double width = e.NewSize.Width;
+            search.Width = Math.Clamp(width - 320, 104, 220);
+            search.PlaceholderText = search.Width >= 220 ? S("search_courses_lessons_and_files_fdc523") : S("search_dd9969");
+            bool useCompactPane = width < 1024;
+            if (useCompactPane == compact) return;
+            compact = useCompactPane;
+            navigation.PaneDisplayMode = compact ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Left;
+            navigation.IsPaneToggleButtonVisible = compact;
+            navigation.IsPaneOpen = !compact;
+        };
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
         find.Invoked += (_, args) => args.Handled = search.Focus(FocusState.Keyboard);
         root.KeyboardAccelerators.Add(find);
@@ -406,7 +509,7 @@ internal sealed partial class HomePreview
     private void PlacePanels()
     {
         bool hasCourses = currentView == View.Home;
-        bool stack = hasCourses && body.ActualWidth is > 0 and < 480;
+        bool stack = hasCourses && body.ActualWidth is > 0 and < 700;
         body.ColumnDefinitions[0].Width = new GridLength(hasCourses ? 2 : 0, GridUnitType.Star);
         body.ColumnDefinitions[1].Width = new GridLength(stack ? 0 : 3, GridUnitType.Star);
         body.ColumnSpacing = hasCourses && !stack ? 12 : 0;
@@ -437,44 +540,18 @@ internal sealed partial class HomePreview
         };
         AutomationProperties.SetAutomationId(header, $"home.course.open[{index}]");
         AutomationProperties.SetName(header, course.Name);
-        header.Click += (_, _) => navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, course.CourseId));
+        header.Click += (_, _) => SelectCourse(course.CourseId);
         cardBody.Children.Add(header);
         if (course.Histogram.Length != 0)
         {
-            var bars = new Grid { ColumnSpacing = 2, Height = 20 };
-            foreach (Segment segment in course.Histogram)
-            {
-                // win.css .hb uses the compact rounding of the 20-DIP histogram.
-                var radius = new CornerRadius(Radius.TopLeft / 4);
-                var bar = new Border { Background = Brush("BbFill2Brush"), CornerRadius = radius };
-                var fill = new Border
-                {
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    Height = segment.IsNew ? bars.Height : bars.Height * segment.Watched,
-                    BorderBrush = segment.IsNew ? Brush("BbNewBrush") : null,
-                    BorderThickness = new Thickness(segment.IsNew ? 1 : 0),
-                    Background = segment.IsNew ? null : Brush(color), CornerRadius = radius,
-                };
-                bar.Child = fill;
-                Grid.SetColumn(bar, bars.ColumnDefinitions.Count);
-                bars.ColumnDefinitions.Add(new ColumnDefinition());
-                bars.Children.Add(bar);
-            }
-
             var progress = new Grid { ColumnSpacing = 6 };
             progress.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             progress.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            progress.Children.Add(bars);
+            progress.Children.Add(BuildHistogram(course, 20));
             var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             if (course.Status is not null)
             {
-                var (key, ink) = course.Status switch
-                {
-                    "behind" => ("behind_78b327", "BbBadInkBrush"),
-                    "aBitBehind" => ("a_bit_behind_159a25", "BbWarnInkBrush"),
-                    "almostCaughtUp" => ("almost_caught_up_cc5166", "BbOkInkBrush"),
-                    _ => ("caught_up_6d0c8c", "BbOkInkBrush"),
-                };
+                var (key, ink) = CourseStatus(course.Status);
                 status.Children.Add(Text("●", "BbCaptionTextStyle", color: ink));
                 status.Children.Add(Text(S(key), "BbCaptionStrongTextStyle", secondary: true));
             }
@@ -552,7 +629,41 @@ internal sealed partial class HomePreview
     private string S(string key) => getString(key);
     private string Count(string key, int value) => string.Format(culture, S(key), value);
     private string Format(string key, params object?[] values) => string.Format(culture, S(key), values);
+    private Grid BuildHistogram(Course course, double height)
+    {
+        var bars = new Grid { ColumnSpacing = 2, Height = height, VerticalAlignment = VerticalAlignment.Center };
+        var radius = new CornerRadius(Radius.TopLeft / 4);
+        Brush color = Brush(CourseColor(course));
+        foreach (Segment segment in course.Histogram)
+        {
+            var bar = new Border
+            {
+                Background = Brush("BbFill2Brush"), CornerRadius = radius,
+                Child = new Border
+                {
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Height = segment.IsNew ? height : height * segment.Watched,
+                    BorderBrush = segment.IsNew ? Brush("BbNewBrush") : null,
+                    BorderThickness = new Thickness(segment.IsNew ? 1 : 0),
+                    Background = segment.IsNew ? null : color, CornerRadius = radius,
+                },
+            };
+            Grid.SetColumn(bar, bars.ColumnDefinitions.Count);
+            bars.ColumnDefinitions.Add(new ColumnDefinition());
+            bars.Children.Add(bar);
+        }
+        return bars;
+    }
+
     private static string CourseColor(Course course) => $"BbCourse{course.HueIndex % 10 + 1:00}Brush";
+
+    private static (string Key, string Ink) CourseStatus(string status) => status switch
+    {
+        "behind" => ("behind_78b327", "BbBadInkBrush"),
+        "aBitBehind" => ("a_bit_behind_159a25", "BbWarnInkBrush"),
+        "almostCaughtUp" => ("almost_caught_up_cc5166", "BbOkInkBrush"),
+        _ => ("caught_up_6d0c8c", "BbOkInkBrush"),
+    };
     private string Day(DateOnly? date, string format) => date?.ToString(format, culture) ?? string.Empty;
     private static string Duration(int minutes) => $"{minutes / 60} h {minutes % 60:00}";
     private Brush Brush(string key) => (Brush)palette[key];

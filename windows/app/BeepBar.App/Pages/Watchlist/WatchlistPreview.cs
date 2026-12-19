@@ -37,16 +37,15 @@ internal sealed partial class HomePreview
     private Border BuildWatchlistPanel()
     {
         var content = new StackPanel { Spacing = 14 };
-        var header = new Grid { ColumnSpacing = 8 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var headings = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         headings.Children.Add(Text(S("watchlist_c24fbf"), "BbSubtitleTextStyle"));
-        headings.Children.Add(Text(S("the_lessons_you_want_to_watch_from_all_your_cour_95523b"), "BbCaptionTextStyle", secondary: true));
-        header.Children.Add(headings);
+        var description = Text(S("the_lessons_you_want_to_watch_from_all_your_cour_95523b"), "BbCaptionTextStyle", secondary: true);
+        description.TextWrapping = TextWrapping.Wrap;
+        headings.Children.Add(description);
         var add = AddWebexButton();
-        Grid.SetColumn(add, 1);
-        header.Children.Add(add);
+        add.HorizontalAlignment = HorizontalAlignment.Left;
+        var header = ResponsiveHeader(headings, add, 650, 8);
+        header.SizeChanged += (_, e) => headings.Orientation = e.NewSize.Width < 460 ? Orientation.Vertical : Orientation.Horizontal;
         content.Children.Add(header);
         content.Children.Add(watchlistRows);
         return Surface(content, "watchlist.list");

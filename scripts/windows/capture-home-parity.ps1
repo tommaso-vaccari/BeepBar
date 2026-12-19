@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)] [string]$RunDirectory,
     [Parameter(Mandatory)] [string]$ReferenceDirectory,
     [string]$Python = 'python',
-    [ValidateSet('WinHome', 'WinHomeDark', 'WinWatchlist', 'WinWatchlistDark', 'WinNews', 'WinNewsDark')]
+    [ValidateSet('WinHome', 'WinHomeDark', 'WinWatchlist', 'WinWatchlistDark', 'WinNews', 'WinNewsDark', 'WinTray', 'WinTrayDark')]
     [string[]]$Boards = @('WinHome', 'WinHomeDark')
 )
 
@@ -54,7 +54,8 @@ foreach ($board in $Boards) {
         }
     }
     $geometry = Get-Content -LiteralPath $bounds -Raw | ConvertFrom-Json
-    $window = @($geometry.elements | Where-Object name -eq 'window')
+    $surface = if ($board.StartsWith('WinTray')) { 'tray.panel' } else { 'window' }
+    $window = @($geometry.elements | Where-Object name -eq $surface)
     if ($geometry.scale -le 0 -or $window.Count -ne 1 -or $geometry.elements.Count -le 1) {
         throw "Capture did not produce window and element bounds for $board."
     }

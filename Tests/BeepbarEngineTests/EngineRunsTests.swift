@@ -308,8 +308,17 @@ struct EngineRunsTests {
         await h.run(.refreshCourses)
         #expect(h.snapshot.lastRejection == .busy)
 
+        // 4.0.x ignores the automatic-sync setters during a sync: refused whole, even in a mixed batch.
+        #expect(h.engine.submit(.updateSettings([.autoSync(true)])) == .busy)
+        #expect(h.engine.submit(.updateSettings([.autoSyncInterval(900)])) == .busy)
+        #expect(h.engine.submit(.updateSettings([.dataSaver(true), .autoSync(true)])) == .busy)
+        #expect(h.engine.submit(.updateSettings([.dataSaver(true)])) == .ok)
+        await h.until { $0.settings.dataSaver }
+        #expect(!h.snapshot.settings.autoSync)
+
         gate.open()
         await h.until { $0.sync.recentRuns.count == 1 }
+        #expect(h.engine.submit(.updateSettings([.autoSync(true)])) == .ok)
         // The same commands are accepted once the run is over.
         await h.run(.setCourseEnabled(id: 2, enabled: true))
         #expect(h.snapshot.lastRejection == nil && h.snapshot.settings.enabledCourses.contains(2))

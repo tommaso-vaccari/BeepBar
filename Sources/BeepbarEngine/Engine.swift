@@ -344,6 +344,7 @@ public actor BeepbarEngine {
         case .updateSettings(let changes):
             // The selection and the root belong to the course and root commands.
             guard !changes.contains(where: Self.isCourseOwned) else { return .invalidArgument }
+            guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
         case .completeLogin:
             guard platform.accountValidator != nil else { return .unsupported }
         case .signOut, .expireCredential, .credentialStorageFailed:
@@ -422,6 +423,9 @@ public actor BeepbarEngine {
             }
         case .updateSettings(let changes) where changes.contains(where: Self.isCourseOwned):
             rejection = .invalidArgument
+        case .updateSettings(let changes) where Self.changesAutomaticSync(changes) && state.sync.isActive:
+            // 4.0.x ignores both automatic-sync setters while a sync is active; the batch is refused whole.
+            rejection = .busy
         case .updateSettings(let changes):
             // A site change would send the stored token to another host: refused whole (atomic)
             // while an account is stored or signing in. Sites are compared resolved, as 4.0.x does:

@@ -157,6 +157,14 @@ public struct RunEnd: Sendable, Equatable {
 }
 
 /// The `SYNC_STATUS` read model.
+///
+/// The idle `phase` (login required, needs folder, recovery blocked, ready) is derived at each
+/// publish and has no `.syncStatus` event of its own: a change of it always comes with an
+/// `.account`, `.courses` or `.settings` event, and a host re-reads the snapshot on any event.
+///
+/// Limits: only the current root's saved results are cleared when an account is retired (the
+/// settings store cannot enumerate keys), and a `.course(id)` run whose course is not selected once
+/// Moodle confirms the list ends as `.unconfigured`.
 public struct SyncStatusSnapshot: Sendable, Equatable {
     /// What the status shows. While nothing runs it follows the account, the folder and the recovery
     /// state at every publish, without an event of its own (those changes carry `.account`,

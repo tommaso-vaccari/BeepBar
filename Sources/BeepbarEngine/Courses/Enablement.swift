@@ -40,6 +40,11 @@ extension BeepbarEngine {
         }
     }
 
+    /// 4.0.x ignores `setAutomaticSync` and `setAutomaticSyncInterval` while a sync is active.
+    nonisolated static func changesAutomaticSync(_ changes: [SettingsChange]) -> Bool {
+        changes.contains { if case .autoSync = $0 { true } else if case .autoSyncInterval = $0 { true } else { false } }
+    }
+
     /// 4.0.x `selectSite`: course ids belong to one site, so the previous site's selection must not
     /// enable whatever course shares an id on the new one. Forgets the list, clears the selection and
     /// disables every scope of the root, ordered behind pending scope writes.

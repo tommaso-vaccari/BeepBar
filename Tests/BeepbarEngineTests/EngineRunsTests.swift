@@ -172,7 +172,7 @@ struct EngineRunsTests {
         h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 40) }
         let before = settings.writes.count
         await h.runToEnd(ends: 1)
-        #expect(Set(settings.writes.dropFirst(before)) == [h.timeKey, h.summaryKey], "the first result saves both keys")
+        #expect(Set(settings.writes.dropFirst(before)) == [h.timeKey, h.summaryKey, EngineSettings.Key.savedResultRoots], "the first result saves both keys and the index of folders")
         let afterFirst = settings.writes.count
         clock.advance(by: 100)
         await h.runToEnd(ends: 2)
@@ -298,6 +298,7 @@ struct EngineRunsTests {
         await h.waitForRunnerToStart()
 
         #expect(h.engine.submit(.startSync(.all)) == .busy)
+        #expect(h.engine.submit(.signOut) == .busy)
         #expect(h.engine.submit(.setRoot(h.install.root.path)) == .busy)
         #expect(h.engine.submit(.renameCourseFolder(id: 1, name: "Nuova")) == .busy)
         // The actor refuses the rest and says so in the snapshot.
@@ -378,8 +379,8 @@ struct EngineRunsTests {
         }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         await h.waitForRunnerToStart()
-        // Refused while a run is active? No: sign-out supersedes it.
-        await h.run(.signOut)
+        // A credential failure the host reports supersedes the run (a user's sign-out is refused while one runs).
+        await h.run(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch))
         await h.until { !$0.sync.isActive }
         for await _ in exited.stream { break }
         // A command behind it proves the actor has nothing more to say about the run.
@@ -404,7 +405,7 @@ struct EngineRunsTests {
         }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         await h.waitForRunnerToStart()
-        await h.run(.signOut)
+        await h.run(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch))
         gate.open()
         for await _ in released.stream { break }
         await h.run(.cancelSync)

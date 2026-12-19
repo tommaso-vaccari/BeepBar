@@ -86,8 +86,7 @@ final class RunUpstream: @unchecked Sendable {
         let files = lock.withLock { contents.filter { $0.key / 1_000_000 == course }.sorted { $0.key < $1.key } }
         let entries: [[String: Any]] = files.map { key, text in
             let index = key % 1_000_000
-            return
-            [
+            return [
                 "type": "file", "filename": "file\(index).txt", "filepath": "/", "filesize": text.utf8.count, "timemodified": 1,
                 "fileurl": "https://\(host)/webservice/pluginfile.php/\(course)/\(index).bin", "contenthash": Self.hash(text),
             ]
@@ -208,6 +207,10 @@ struct EngineRunsEndToEndTests {
         #expect(leftovers.isEmpty, "temporary files left: \(leftovers)")
         #expect(try await h.install.database.pendingOperations(rootID: h.install.rootID).isEmpty)
 
+        // Files that finished before the cancel stay, and each one is whole; the others are not there.
+        let kept = (0..<3).filter { real.contents($0) != nil }
+        for index in kept { #expect(real.contents(index) == RunUpstream.text(index, size: 8), "file \(index) is incomplete") }
+
         // Restart: a new engine over the same folder, database and settings.
         real.upstream.stall([])
         var platform = h.install.platform()
@@ -223,7 +226,7 @@ struct EngineRunsEndToEndTests {
             Issue.record("the restart did not sync: \(second.snapshot().sync.phase)")
             return
         }
-        #expect(summary.added == 3)
+        #expect(summary.added == 3 - kept.count)
         for index in 0..<3 { #expect(real.contents(index) == RunUpstream.text(index, size: 8)) }
     }
 

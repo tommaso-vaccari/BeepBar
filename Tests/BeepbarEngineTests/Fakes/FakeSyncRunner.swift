@@ -49,6 +49,34 @@ final class RunGate: @unchecked Sendable {
     }
 }
 
+/// A door that cannot be interrupted: `wait` returns only when the door opens, cancelled or not. It
+/// stands for a transfer or a read that does not stop at the first cancellation.
+final class PlainGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func open() {
+        let waiting = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            isOpen = true
+            defer { waiters = [] }
+            return waiters
+        }
+        waiting.forEach { $0.resume() }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let ready = lock.withLock { () -> Bool in
+                if isOpen { return true }
+                waiters.append(continuation)
+                return false
+            }
+            if ready { continuation.resume() }
+        }
+    }
+}
+
 /// The runs' seam, scripted by the test: what `synchronize` does is a closure, so a test can hold it,
 /// report progress, fail it or return a result. `started` yields once per `synchronize` call.
 final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
@@ -65,6 +93,8 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     private var acknowledgements: [[ExcludedUpdate]] = []
     private var acknowledgeFailure: (any Error)?
     private var prepares = 0
+    private var pendingGate: PlainGate?
+    private let pendingHeldStream = AsyncStream<Void>.makeStream()
     let started: AsyncStream<Void>
     private let startedContinuation: AsyncStream<Void>.Continuation
 
@@ -100,7 +130,18 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
         return try await script(request, progress)
     }
 
-    func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts { try lock.withLock { pending }.get() }
+    /// While set, `pendingChoices` waits on it first (a cancel or a supersede lands in that window).
+    func holdPendingChoices(_ gate: PlainGate?) { lock.withLock { pendingGate = gate } }
+    /// Yields once per `pendingChoices` call that is held.
+    var pendingHeld: AsyncStream<Void> { pendingHeldStream.stream }
+
+    func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts {
+        if let gate = lock.withLock({ pendingGate }) {
+            pendingHeldStream.continuation.yield()
+            await gate.wait()
+        }
+        return try lock.withLock { pending }.get()
+    }
 
     func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws {
         try lock.withLock {

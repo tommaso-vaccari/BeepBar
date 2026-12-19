@@ -65,7 +65,8 @@ public struct CoreSyncRunner: SyncRunner {
     private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
     private let fileStore: FileStore?
 
-    public init(
+    /// Internal: a host gets its runner from `EngineRootServices.runner`, which shares the one gate with the scopes.
+    init(
         database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader,
         fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
     ) {

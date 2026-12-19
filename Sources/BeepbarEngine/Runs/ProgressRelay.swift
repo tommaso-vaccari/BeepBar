@@ -73,26 +73,27 @@ final class RunTaskBox: @unchecked Sendable {
     }
 }
 
-/// `.syncStatus` events wait in the delivery stream one at a time: while one is pending, a newer
-/// status change adds none, because the reader takes `snapshot()` when it is delivered and sees the
-/// newest anyway (docs/windows-c-api.md, "Coalescing"). The delivery task releases it just before it
-/// calls the observer, so a change published after that queues a new event.
+/// `.syncStatus` events coalesce as docs/windows-c-api.md ("Coalescing") says: a new one replaces the
+/// pending one, carries the newer generation and moves to the back of the queue, so delivered
+/// generations never decrease. A replaced event is dropped when the delivery task reaches it; the
+/// delivery task takes the pending one just before it calls the observer.
 final class StatusCoalescer: @unchecked Sendable {
     private let lock = NSLock()
-    private var pending = false
+    private var pending: UInt64?
 
-    /// `true` when the caller may queue the event.
-    func claim() -> Bool {
+    /// A new event replaces the pending one: only the newest generation is delivered.
+    func queue(_ generation: UInt64) {
         lock.lock()
-        defer { lock.unlock() }
-        if pending { return false }
-        pending = true
-        return true
+        pending = generation
+        lock.unlock()
     }
 
-    func release() {
+    /// `true` when `generation` is the pending event and so is delivered; a replaced one is dropped.
+    func deliver(_ generation: UInt64) -> Bool {
         lock.lock()
-        pending = false
-        lock.unlock()
+        defer { lock.unlock() }
+        guard pending == generation else { return false }
+        pending = nil
+        return true
     }
 }

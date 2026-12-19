@@ -13,6 +13,9 @@ import Foundation
 struct RunRuntime {
     var stamp: CourseStamp?
     var task: Task<Void, Never>?
+    /// A superseded run's task, kept until it unwound: shutdown and the next run wait for it, so the
+    /// folder's lease is free (a run that ignores cancellation for a while must not make the next one "busy").
+    var retiredTask: Task<Void, Never>?
     var relay: ProgressRelay?
     /// The state before the run: what a cancelled run puts back and what a one-course run folds into.
     var stateBeforeSync: EngineSyncState?
@@ -21,7 +24,8 @@ struct RunRuntime {
     var lastSaved: (rootID: UUID, summary: SyncCompletionSummary)?
     /// The account, folder and site the pending excluded updates were reported for.
     var excludedStamp: CourseStamp?
-    var beforeStateForTesting: (@Sendable () async -> Void)?
+    /// Test seam: awaited by `completeSync` after the summary is encoded and before it is published.
+    var beforeRunState: (@Sendable () async -> Void)?
 }
 
 /// Why a run could not even start looking for courses.
@@ -29,6 +33,10 @@ private struct RunRefreshFailed: Error {}
 
 extension BeepbarEngine {
     // MARK: Start and cancel
+
+    /// Test seam: `hook` is awaited by the next completions after the summary is encoded and before it
+    /// is published, the window in which a sign-out or a cancel must still stop the result.
+    func setBeforeRunState(_ hook: (@Sendable () async -> Void)?) { runtime.beforeRunState = hook }
 
     /// `.startSync`. Refusals follow 4.0.x: recovery blocked shows its state, a run or a course list
     /// load in flight refuses (`.busy`).
@@ -73,6 +81,9 @@ extension BeepbarEngine {
     // MARK: The run
 
     private func runManual(_ operationID: UUID, scope: SyncRunScope, stamp: CourseStamp) async {
+        // The previous run, if it was superseded, must have released the folder.
+        await runtime.retiredTask?.value
+        runtime.retiredTask = nil
         do {
             // A course ticked a moment ago has its scope written by a task of its own: the run must
             // see it, or the course's folder identity is never recorded (#456).
@@ -144,6 +155,7 @@ extension BeepbarEngine {
     func supersedeRun() {
         guard state.sync.activeOperationID != nil else { return }
         runtime.task?.cancel()
+        runtime.retiredTask = runtime.task
         let before = runtime.stateBeforeSync
         endRun()
         state.sync.phase = .afterRun(restoring: before)
@@ -186,7 +198,11 @@ extension BeepbarEngine {
             publish(outcome.extra + [.courses], rejection: nil)
             throw rejection == .notSignedIn ? CredentialStoreError.absent : RunRefreshFailed()
         }
-        await courseRuntime.refreshTask?.value
+        // Cancelling the run cancels the refresh it waits for, so a cancel or a shutdown never waits for the network.
+        if let refresh = courseRuntime.refreshTask {
+            await withTaskCancellationHandler { await refresh.value } onCancel: { refresh.cancel() }
+        }
+        try Task.checkCancellation()
         guard state.courses.freshness == .current else {
             throw courseRuntime.lastRefreshError ?? RunRefreshFailed()
         }
@@ -347,7 +363,7 @@ extension BeepbarEngine {
         // The encode runs off the actor while this run is still the active one, and before the guard
         // below, which then also drops a result superseded or cancelled during it (R01, #109).
         let encoded: EncodedSyncSummary? = if let aggregate, aggregate.failures == 0 { await EncodedSyncSummary.encode(aggregate) } else { nil }
-        await runtime.beforeStateForTesting?()
+        await runtime.beforeRunState?()
         // Cancellation keeps the operation until its task unwinds: checking the id alone would
         // publish a completed result over the user's pending cancellation.
         guard isLive(operationID), state.settings.rootID == rootID, !Task.isCancelled else {
@@ -372,7 +388,12 @@ extension BeepbarEngine {
             phase = open == 0 ? .afterRun(restoring: runtime.stateBeforeSync) : .conflicts(open, nil)
         }
         // Delivered with this run's result; acknowledged only when the host confirms (#410).
-        state.sync.excludedUpdates = progress.excludedUpdates
+        // A one-course run reports only its course: the other courses' pending updates stay.
+        if let only {
+            state.sync.excludedUpdates = state.sync.excludedUpdates.filter { $0.courseID != only } + progress.excludedUpdates
+        } else {
+            state.sync.excludedUpdates = progress.excludedUpdates
+        }
         runtime.excludedStamp = courseStamp
         conclude(
             operationID, outcome: .completed(conflicts: progress.conflicts, failures: progress.failures), phase: phase, summary: own,
@@ -398,6 +419,7 @@ extension BeepbarEngine {
         if EngineSettings.lastSuccessfulReconciliation(in: platform.settings, root: rootID) != summary.completedAt {
             EngineSettings.setLastSuccessfulReconciliation(summary.completedAt, in: platform.settings, root: rootID)
         }
+        recordSavedResultRoot(rootID)
         if let data {
             if let saved = runtime.lastSaved, saved.rootID == rootID, saved.summary.hasSameOutcome(as: summary) { return }
             EngineSettings.setLastSuccessfulSummary(data, in: platform.settings, root: rootID)
@@ -409,11 +431,29 @@ extension BeepbarEngine {
     /// current folder (the settings store cannot list keys, so another folder's stay until it is used).
     func clearSavedSyncResults() {
         runtime.lastSaved = nil
-        guard let rootID = state.settings.rootID else { return }
-        for key in [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix] {
-            let name = key + rootID.uuidString
-            if platform.settings.value(name) != nil { platform.settings.set(nil, for: name) }
+        // Every folder that has a saved result (the index), as 4.0.x clears them all; without an index
+        // (results saved before it existed) the current folder is all that is known.
+        var roots = Set(savedResultRoots())
+        if let rootID = state.settings.rootID { roots.insert(rootID.uuidString) }
+        for root in roots {
+            for key in [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix] {
+                let name = key + root
+                if platform.settings.value(name) != nil { platform.settings.set(nil, for: name) }
+            }
         }
+        if platform.settings.value(EngineSettings.Key.savedResultRoots) != nil { platform.settings.set(nil, for: EngineSettings.Key.savedResultRoots) }
+    }
+
+    private func savedResultRoots() -> [String] {
+        if case .strings(let roots)? = platform.settings.value(EngineSettings.Key.savedResultRoots) { return roots }
+        return []
+    }
+
+    private func recordSavedResultRoot(_ rootID: UUID) {
+        var roots = savedResultRoots()
+        guard !roots.contains(rootID.uuidString) else { return }
+        roots.append(rootID.uuidString)
+        platform.settings.set(.strings(roots), for: EngineSettings.Key.savedResultRoots)
     }
 
     // MARK: Idle state

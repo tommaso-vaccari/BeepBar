@@ -379,44 +379,4 @@ struct EngineRunOutcomeTests {
         clock.advance(by: 5)
         #expect(relay.accept(SyncProgress(completed: 30_000, total: 1_000_000, installed: 30_000, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)) == nil, "a retired run was accepted")
     }
-
-    /// While one `.syncStatus` waits for delivery, later status changes queue none: the reader
-    /// takes the snapshot when it is delivered. One in flight, one pending, whatever the run publishes.
-    @Test func atMostOneStatusEventWaitsForDelivery() async throws {
-        let h = try await RunHarness.make()
-        defer { h.remove() }
-        let clock = h.install.fakes.clock
-        let tap = h.tap
-        let entered = AsyncStream.makeStream(of: Void.self)
-        let release = DispatchSemaphore(value: 0)
-        let recorder = h.recorder
-        h.engine.setObserver { event, generation in
-            recorder.record(event, generation)
-            if event == .syncStatus {
-                entered.continuation.yield()
-                release.wait()
-            }
-        }
-        let queuedWhileHeld = LockedValue(0)
-        let engine = h.engine
-        let published = LockedValue(0)
-        h.runner.script { _, progress in
-            for await _ in entered.stream { break }
-            let before = engine.snapshot().generation
-            let statusBefore = tap.count(.syncStatus)
-            for done in 1...5 {
-                clock.advance(by: 1)
-                await progress(SyncProgress(completed: done, total: 10, installed: done, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
-            }
-            published.set(Int(engine.snapshot().generation - before))
-            queuedWhileHeld.set(tap.count(.syncStatus) - statusBefore)
-            // Let every delivery through from now on.
-            for _ in 0..<64 { release.signal() }
-            return FakeSyncRunner.progress(added: 5)
-        }
-        #expect(h.engine.submit(.startSync(.all)) == .ok)
-        await h.until { $0.sync.recentRuns.count == 1 }
-        #expect(published.get == 5, "every accepted update publishes a snapshot")
-        #expect(queuedWhileHeld.get <= 1, "\(queuedWhileHeld.get) status events were queued behind one waiting")
-    }
 }

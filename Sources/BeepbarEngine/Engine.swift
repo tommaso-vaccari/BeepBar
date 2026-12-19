@@ -307,7 +307,7 @@ public actor BeepbarEngine {
         Task.detached {
             for await item in delivered {
                 // Before the observer reads: a status change published after this queues a new event.
-                if item.event == .syncStatus { coalescer.release() }
+                if item.event == .syncStatus, !coalescer.deliver(item.generation) { continue }
                 observer.get()?(item.event, item.generation)
             }
         }
@@ -347,7 +347,10 @@ public actor BeepbarEngine {
             guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
         case .completeLogin:
             guard platform.accountValidator != nil else { return .unsupported }
-        case .signOut, .expireCredential, .credentialStorageFailed:
+        case .signOut:
+            // 4.0.x refuses a sign-out while a sync is active; a credential failure reported by the host still supersedes.
+            guard !box.read().sync.isActive else { return .busy }
+        case .expireCredential, .credentialStorageFailed:
             break
         case .refreshCourses:
             guard platform.courseAPI != nil else { return .unsupported }
@@ -378,7 +381,9 @@ public actor BeepbarEngine {
             }
             guard current.settings.rootID != nil, current.settings.rootPath != nil else { return .state }
             guard !current.sync.isActive, !current.courses.isLoading else { return .busy }
-        case .cancelSync, .acknowledgeExcludedUpdates:
+        case .acknowledgeExcludedUpdates:
+            guard !box.read().sync.isActive else { return .busy }
+        case .cancelSync:
             break
         case .wait(let deadline):
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
@@ -475,7 +480,9 @@ public actor BeepbarEngine {
                 intake.ran()
                 return
             }
-            if state.account.isAuthenticating {
+            if state.sync.isActive {
+                rejection = .busy
+            } else if state.account.isAuthenticating {
                 rejection = .state
             } else {
                 do {
@@ -533,8 +540,13 @@ public actor BeepbarEngine {
             rejection = outcome.rejection
             event = .syncStatus
         case .acknowledgeExcludedUpdates(let updates):
-            let outcome = await acknowledgeExcluded(updates)
-            rejection = outcome.rejection
+            if state.sync.isActive {
+                // Delivered updates are acknowledged between runs: a run replaces what is pending.
+                rejection = .busy
+            } else {
+                let outcome = await acknowledgeExcluded(updates)
+                rejection = outcome.rejection
+            }
             event = .syncStatus
         case .shutdown:
             // A run in flight is cancelled and awaited first: it ends as cancelled (or superseded) and
@@ -542,6 +554,8 @@ public actor BeepbarEngine {
             runBox.cancelForShutdown()
             runtime.task?.cancel()
             await runtime.task?.value
+            // A run superseded earlier may still be unwinding with the folder's lease.
+            await runtime.retiredTask?.value
             // Everything already accepted lands first: a root adoption and a rename in flight, the scope
             // writes (a toggle just before quit) and the saved-list I/O. Each ends by itself (no network),
             // and the actor stays free while it waits, so their results are applied before the last snapshot.
@@ -603,7 +617,7 @@ public actor BeepbarEngine {
 
     /// The only place an event enters the delivery stream, right after `box.publish`.
     private func queue(_ event: EngineEvent) {
-        if event == .syncStatus, !statusCoalescer.claim() { return }
+        if event == .syncStatus { statusCoalescer.queue(state.generation) }
         eventTap?(event, state.generation, box.read())
         events.yield(DeliveredEvent(event: event, generation: state.generation))
     }

@@ -7,7 +7,8 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     private let database: SyncDatabase
     private let gate: RootOperationGate
 
-    public init(database: SyncDatabase, gate: RootOperationGate) {
+    /// Internal: a host gets it from `EngineRootServices`, which shares the one gate with the runner.
+    init(database: SyncDatabase, gate: RootOperationGate) {
         self.database = database
         self.gate = gate
     }

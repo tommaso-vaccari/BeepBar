@@ -165,6 +165,11 @@ struct FFmpegRunner: LiveAudioProcessRunning {
     /// Launch has its own deadline: `Process.run()` can block before returning a pid.
     var startupLimit: TimeInterval = 5
     var launch: @Sendable (Process) throws -> Void = { try $0.run() }
+    /// Runs `work` after `delay` seconds: the runner's only clock, so tests release the deadlines
+    /// themselves instead of racing a loaded machine's spawn latency against real time.
+    var schedule: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = { delay, work in
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
+    }
 
     func run(_ executable: URL, _ arguments: [String]) async throws {
         let process = Process()
@@ -175,6 +180,7 @@ struct FFmpegRunner: LiveAudioProcessRunning {
         process.standardError = FileHandle.nullDevice
         let control = ProcessControl()
         let launch = launch
+        let schedule = schedule
         let startupLimit = startupLimit
         let timeLimit = timeLimit
         let status: Int32 = try await withTaskCancellationHandler {
@@ -183,12 +189,12 @@ struct FFmpegRunner: LiveAudioProcessRunning {
                 process.terminationHandler = { finished in
                     control.finished(finished.processIdentifier, status: finished.terminationReason == .exit ? finished.terminationStatus : -1)
                 }
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + startupLimit) { control.timeout(startupOnly: true) }
+                schedule(startupLimit) { control.timeout(startupOnly: true) }
                 DispatchQueue.global(qos: .utility).async {
                     do {
                         try launch(process)
                         if control.launched(process.processIdentifier) {
-                            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeLimit) { control.timeout(startupOnly: false) }
+                            schedule(timeLimit) { control.timeout(startupOnly: false) }
                         }
                     } catch {
                         control.launchFailed(error)

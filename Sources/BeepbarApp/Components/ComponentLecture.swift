@@ -81,9 +81,8 @@ struct ComponentFullscreenPlayerBar<Content: View>: View {
     }
 }
 
-#if DEBUG
-/// Synthetic slide from the prototype, for fidelity screenshots only. Production always
-/// supplies the current video; these equations are never presented as a real recording.
+/// Synthetic slide from the prototype, for fidelity screenshots and the explicitly labelled
+/// first-launch Tour example. A real lecture always supplies the current video.
 /// `compact` is `.video .slide` (inline player: padding 5% 8% 76px, gap 10, h3 22, eq 18, art 38%,
 /// caption 12); otherwise the bare `.slide` used by `.pfull` and Quick Look (padding 7% 9%, gap 16,
 /// h3 26, eq 22, art 44%, caption 13). Percent paddings are relative to the slide WIDTH, as in CSS.
@@ -99,7 +98,7 @@ struct ComponentLectureSampleSlide: View {
             let side = basis * (compact ? 0.08 : 0.09)
             let contentWidth = max(0, w - 2 * side)
             let artWidth = contentWidth * (compact ? 0.38 : 0.44)
-            let hue = CoursePalette.hues[LectureSample.boardHue].light.color
+            let hue = CoursePalette.hues[1].light.color
             VStack(alignment: .leading, spacing: compact ? 10 : 16) {
                 Text(tr("NAML · Lezione 15", "NAML · Lesson 15"))
                     .font(.system(size: 11, weight: .bold)).tracking(0.88)
@@ -142,4 +141,3 @@ struct ComponentLectureSampleSlide: View {
         .accessibilityLabel(tr("Slide dimostrativa: Gradient descent and momentum", "Sample slide: Gradient descent and momentum"))
     }
 }
-#endif

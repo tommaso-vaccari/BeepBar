@@ -53,6 +53,7 @@ struct BeepbarShellView: View {
             .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
             .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language, palette: paletteController.generation))
+            .tourOverlay(authentication: authentication, router: router)
             .onChange(of: authentication.needsOnboarding) { _, needsOnboarding in
                 if needsOnboarding { leaveLectureFullscreen() }
             }
@@ -174,7 +175,6 @@ struct BeepbarShellView: View {
                 router.unsyncingCourseID = nil
             }
             .modifier(DropdownHost())
-            .tourOverlay(authentication: authentication, router: router)
             .opacity(lectureFullscreen ? 0 : 1)
             .allowsHitTesting(!lectureFullscreen)
             .accessibilityHidden(lectureFullscreen)

@@ -42,7 +42,7 @@ extension ProbeHostedUI {
 @MainActor @Suite(.serialized) struct CourseContextMenuAccessibilityTests {
     /// Inspect the real palette's AX tree: all ten hues must be radios, only the saved hue
     /// checked, and the group named. This fails if the representation or selection is removed.
-    @Test(.disabled("CRASHES the test process, not a legacy-UI issue: pressing a swatch (AX press -> CourseMenuAction.perform) raises NSInvalidArgumentException with a corrupted selector; needs investigation")) func paletteExposesNamedRadioGroupAndSelectedHue() async throws {
+    @Test func paletteExposesNamedRadioGroupAndSelectedHue() async throws {
         try await checkPalette(enabled: true)
     }
 
@@ -63,14 +63,17 @@ extension ProbeHostedUI {
         window.contentView = host
         window.orderFront(nil)
         defer { window.close() }
+        // SwiftUI publishes the accessibility representation asynchronously. Poll for all
+        // radios with a deadline, then fail before attempting to press an incomplete palette.
         var radios: [AnyObject] = []
-        for _ in 0..<750 {
+        let deadline = ContinuousClock.now + .seconds(15)
+        repeat {
             host.layoutSubtreeIfNeeded()
             radios = elements(host).filter { $0.accessibilityRole?() == .radioButton }
             if radios.count == 10 { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(radios.count == 10)
+            try await Task.sleep(for: .milliseconds(2))
+        } while ContinuousClock.now < deadline
+        try #require(radios.count == 10, "Palette accessibility tree did not become ready")
         #expect(elements(host).contains { $0.accessibilityLabel?() == tr("Colore", "Colour") })
         let labels = radios.map { ($0.accessibilityLabel?() ?? nil) ?? "<nil>" }
         for (index, hue) in CoursePalette.hues.enumerated() {
@@ -81,16 +84,25 @@ extension ProbeHostedUI {
             #expect(value?.intValue == (index == 3 ? 1 : 0))
         }
         let sky = try #require(radios.first { $0.accessibilityLabel?() == CoursePalette.hues[9].name })
-        _ = sky.accessibilityPerformPress?()
-        for _ in 0..<750 where enabled && choices.values.isEmpty {
-            try await Task.sleep(for: .milliseconds(20))
+        // In #430 the action's Swift spelling resolved to NSObject.performSelector: instead
+        // of the palette's thunk. Verify the native wiring before asking AppKit to invoke it:
+        // sending a button as a selector raises an exception that would kill the entire suite.
+        if let cell = sky as? NSButtonCell {
+            try #require(cell.action.map(NSStringFromSelector) == "runMenuAction:")
+            try #require(cell.target is CourseMenuAction)
+        } else {
+            let button = try #require(sky as? NSButton)
+            try #require(button.action.map(NSStringFromSelector) == "runMenuAction:")
+            try #require(button.target is CourseMenuAction)
         }
+        _ = sky.accessibilityPerformPress?()
+        // The native thunk only enqueues a main-actor action, so drain that queue with no clock.
+        await drainMainQueue()
         #expect(choices.values.count == (enabled ? 1 : 0))
         if enabled {
             #expect(choices.values.first?.0 == 9)
             #expect(choices.values.first?.1 == 42)
         }
-
     }
 
     /// A native AX press must travel through the target's hop into the actual palette dispatch.

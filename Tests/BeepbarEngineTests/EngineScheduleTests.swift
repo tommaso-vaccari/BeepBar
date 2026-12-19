@@ -153,8 +153,10 @@ struct EngineScheduleTests {
         h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         await h.waitForRunnerToStart()
-        await h.tick()
-        #expect(h.schedule.retryPending && h.next == nil)
+        // Waits for the deferral itself: the run's own start can publish between the command and a read.
+        #expect(h.engine.submit(.hostTick) == .ok)
+        await h.until { $0.sync.schedule.retryPending }
+        #expect(h.next == nil)
         #expect(h.runner.requests.count == 1, "the tick started nothing")
         gate.open()
         await h.untilRuns(1)
@@ -170,8 +172,9 @@ struct EngineScheduleTests {
         h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
         await h.tick()
         await h.waitForRunnerToStart()
-        await h.tick()
-        #expect(h.snapshot.lastRejection == .busy)
+        // Waits for the refusal itself, not for any publish: the run started by the first tick publishes too.
+        #expect(h.engine.submit(.hostTick) == .ok)
+        await h.until { $0.lastRejection == .busy }
         #expect(h.snapshot.sync.isActive && !h.schedule.retryPending)
         gate.open()
         await h.untilRuns(1)

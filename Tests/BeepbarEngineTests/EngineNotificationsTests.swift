@@ -185,8 +185,8 @@ struct EngineNotificationsTests {
         h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         await h.until { $0.sync.phase == .syncing }  // `runner.started` still holds the earlier runs
-        await h.run(.acknowledgeNotifications(upToID: 2))
-        #expect(h.snapshot.lastRejection == .busy)
+        #expect(h.engine.submit(.acknowledgeNotifications(upToID: 2)) == .ok)
+        await h.until { $0.lastRejection == .busy }  // the refusal itself, not any publish
         #expect(h.items.map(\.id) == [2] && h.runner.acknowledged.isEmpty)
         gate.open()
         await h.untilRuns(3)
@@ -212,9 +212,13 @@ struct EngineNotificationsTests {
         again.setObserver { recorder.record($0, $1) }
         await again.settleLaunch()
         #expect(again.snapshot().notifications.items.count == 1)
-        let generation = again.snapshot().generation
         #expect(again.submit(.acknowledgeNotifications(upToID: 1)) == .ok)
-        await recorder.waitForGeneration(generation + 1)
+        while true {  // until the items are gone: one snapshot per check, so no publish is skipped
+            let current = again.snapshot()
+            if current.notifications.items.isEmpty { break }
+            await recorder.waitForGeneration(current.generation + 1)
+            if Task.isCancelled { break }
+        }
         #expect(again.snapshot().notifications.items.isEmpty)
         #expect(h.runner.acknowledged.isEmpty, "recorded for a folder it was not reported for")
         again.requestShutdown()
@@ -274,7 +278,7 @@ struct EngineNotificationsTests {
         let generation = h.snapshot.generation
         #expect(h.engine.submit(.acknowledgeNotifications(upToID: 3)) == .invalidArgument, "above the highest published id")
         await h.run(.acknowledgeNotifications(upToID: 0))
-        #expect(h.items.map(\.id) == [1, 2] && h.snapshot.generation == generation + 1 && h.snapshot.lastRejection == nil)
+        #expect(h.items.map(\.id) == [1, 2] && h.snapshot.generation > generation && h.snapshot.lastRejection == nil)
         #expect(await h.run(.acknowledgeNotifications(upToID: 2)) == .ok)
         #expect(h.items.isEmpty && h.lastNotificationID == 2, "ids are never reused")
         await h.manualRun(added: 1, ends: 3)

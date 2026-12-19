@@ -145,6 +145,7 @@ struct EngineNotificationsTests {
         await h.runToEnd(ends: 1)
         let item = try #require(h.items.first)
         #expect(item.kind == .excludedUpdates && item.destination == .activity)
+        #expect(item.body == BilingualText("«a.pdf» (escluso) è stato aggiornato su WeBeep", "“a.pdf” (excluded) was updated on WeBeep"))
         #expect(h.snapshot.sync.excludedUpdates == [update] && h.runner.acknowledged.isEmpty, "not recorded before the host accepted the notification")
 
         await h.run(.acknowledgeNotifications(upToID: item.id))

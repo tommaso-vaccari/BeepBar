@@ -179,7 +179,7 @@ extension BeepbarEngine {
     private func enqueueNotification(_ kind: EngineNotificationKind, count: Int = 1, excluded: [ExcludedUpdate] = []) {
         state.notifications.lastID += 1
         state.notifications.items.append(EngineNotificationItem(
-            id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: NotificationCopy.body(kind, count: count),
+            id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: NotificationCopy.body(kind, count: count, excluded: excluded),
             actionIds: ["open"], destination: NotificationCopy.destination(kind), createdAt: platform.clock.now(), excluded: excluded,
             siteID: excluded.isEmpty ? nil : courseSite.id, rootID: excluded.isEmpty ? nil : state.settings.rootID))
         while state.notifications.items.count > Self.notificationCap {

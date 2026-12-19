@@ -249,13 +249,19 @@ public enum ReadModels {
         let nameStart = slash.map { bytes.index(after: $0) } ?? bytes.startIndex
         var folderEnd = slash ?? bytes.startIndex
         while folderEnd > bytes.startIndex, bytes[bytes.index(before: folderEnd)] == 0x2F { folderEnd = bytes.index(before: folderEnd) }
-        let folder = slash == nil ? "" : (folderEnd == bytes.startIndex ? "/" : String(decoding: bytes[..<folderEnd], as: UTF8.self))
+        // `NSString` collapses repeated slashes inside the folder ("//ab/b" gives "/ab").
+        var folderBytes: [UInt8] = []
+        for byte in bytes[..<folderEnd] where !(byte == 0x2F && folderBytes.last == 0x2F) { folderBytes.append(byte) }
+        let folder = slash == nil ? "" : (folderEnd == bytes.startIndex ? "/" : String(decoding: folderBytes, as: UTF8.self))
         let nameBytes = bytes[nameStart...]
         let name = String(decoding: nameBytes, as: UTF8.self)
-        // A dot that starts the name is not an extension separator (`.hidden`), nor is a trailing one.
+        // As on macOS: no extension after a dot that starts the name (`.hidden`), after only dots (`..a`), after a
+        // trailing dot, or when it would contain a space (`a. b`).
         var ext = ""
-        if let dot = nameBytes.lastIndex(of: 0x2E), dot > nameStart, nameBytes.index(after: dot) < nameBytes.endIndex {
-            ext = String(decoding: nameBytes[nameBytes.index(after: dot)...], as: UTF8.self)
+        if let dot = nameBytes.lastIndex(of: 0x2E), dot > nameStart, nameBytes.index(after: dot) < nameBytes.endIndex,
+           !nameBytes[nameStart..<dot].allSatisfy({ $0 == 0x2E }) {
+            let tail = nameBytes[nameBytes.index(after: dot)...]
+            if !tail.contains(0x20) { ext = String(decoding: tail, as: UTF8.self) }
         }
         return (folder, name, ext)
     }

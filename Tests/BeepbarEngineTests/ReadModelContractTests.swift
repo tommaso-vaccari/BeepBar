@@ -172,16 +172,16 @@ struct ReadModelContractTests {
         #expect(file("a/b/c.txt").contains("\"folder\":\"a/b\"") && file("c.txt").contains("\"folder\":\"\""))
     }
 
-    /// The expected values are what `NSString` returns on macOS. Two entries are unconfirmed there (`"..a.b"` gives
-    /// extension "b", `"a. b"` gives " b"): the Darwin comparison below, over the whole table and a generated
-    /// corpus, decides them on Mac CI. swift-corelibs `NSString` is not a reference on Windows: it differs (`"//"`)
+    /// The expected values are what `NSString` returns on macOS, checked on Mac CI by the Darwin comparison below
+    /// over the whole table and a generated corpus (the folder, `..a`, `a. b` and `//ab/b` rules came from that run). swift-corelibs `NSString` is not a reference on Windows: it differs (`"//"`)
     /// and traps (`deletingLastPathComponent` on `"a/"` and single characters, `lastPathComponent` on some strings),
     /// so off Apple platforms only the table is checked.
     @Test func pathSplitGivesTheMacResults() {
         let table: [(String, String, String, String)] = [
             ("", "", "", ""), (".hidden", "", ".hidden", ""), ("a.", "", "a.", ""), ("a/.b", "a", ".b", ""), ("a/b.c/d", "a/b.c", "d", ""),
             ("a.b.c", "", "a.b.c", "c"), ("/a.b", "/", "a.b", "b"), ("a//b.c", "a", "b.c", "c"), ("a/", "", "a", ""), ("x.tar.gz", "", "x.tar.gz", "gz"),
-            ("..a.b", "", "..a.b", "b"), ("a. b", "", "a. b", " b"), ("c", "", "c", ""), ("a/b/c.txt", "a/b", "c.txt", "txt"), ("é/ü.PDF", "é", "ü.PDF", "PDF"),
+            ("..a.b", "", "..a.b", "b"), ("a. b", "", "a. b", ""), ("..a", "", "..a", ""), ("b/..é", "b", "..é", ""),
+            ("//ab/b", "/ab", "b", ""), (".//./é", "./.", "é", ""), ("a.b c", "", "a.b c", ""), ("c", "", "c", ""), ("a/b/c.txt", "a/b", "c.txt", "txt"), ("é/ü.PDF", "é", "ü.PDF", "PDF"),
             ("/", "/", "/", ""), ("//", "/", "/", ""),
         ]
         for (path, folder, name, ext) in table {

@@ -536,6 +536,9 @@ struct RecordingsListing: Equatable {
     /// records the count when queued; a retry that finds it changed was overtaken by an un-tick.
     private var untickCounts: [String: Int] = [:]
     private var pendingBookmarkRemoval: [String: Int] = [:]
+    /// A Watchlist tick can remove only the bookmark it was started with. An explicit membership
+    /// change, an un-tick or a reset supersedes that intent while the progress save is pending.
+    private var pendingWatchlistTickRemoval: [String: UUID] = [:]
     /// The bulk save that holds each course's lock (`watchProgress.pendingCourses`). Only that
     /// save releases it, also when it stops at an identity change that resets nothing (the
     /// WeBeep account changing with no saved Polimi session): without this the whole course
@@ -908,6 +911,7 @@ struct RecordingsListing: Equatable {
         studyLoaded = true
         studyOwner = owner
         pendingBookmarkRemoval = [:]
+        pendingWatchlistTickRemoval = [:]
         // Course identifiers can be shared by accounts; never carry their UI choices across owners.
         collapsedWatchlistSections.removeAll()
         study = RecordingsStudyState()
@@ -1170,11 +1174,12 @@ struct RecordingsListing: Equatable {
     /// writes). Like the store, nothing is written when nothing changes, and never on a tick:
     /// only checkpoints and the checkbox reach here. The lesson stays out of everything keyed by
     /// course (summaries, the menu bar, acknowledgements).
-    private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int, autoRemove: Bool = false) {
+    @discardableResult
+    private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int, autoRemove: Bool = false) -> Bool {
         let identity = RecordingsStudyState.identity(recording)
         let isTick = event.isTick
         defer { if isTick { watchProgress.setPending(false, for: identity) } }
-        guard let writer = manualLessonsWriter, writer == owner, var lesson = manualLessons.lesson(id: recording.id) else { return }
+        guard let writer = manualLessonsWriter, writer == owner, var lesson = manualLessons.lesson(id: recording.id) else { return false }
         // An ended session's position now lives in the entry: as in `commitProgress`.
         if case .checkpoint(_, true) = event, sessions[recording.id] == nil { watchProgress.setLive(nil, for: identity) }
         let new: RecordingWatchEntry?
@@ -1184,7 +1189,7 @@ struct RecordingsListing: Equatable {
         case .restoreManual(let prior): new = RecordingWatchProgress.restoreManual(lesson.progress, prior: prior)
         }
         let remove = autoRemove && lesson.courseID != nil && lesson.isWatchlisted
-        guard new != nil || remove else { return }
+        guard new != nil || remove else { return true }
         if let new { lesson.progress = new }
         if remove { lesson.isWatchlisted = false }
         var updated = storedManualLessons
@@ -1192,8 +1197,9 @@ struct RecordingsListing: Equatable {
         guard saveManualLessons(updated, owner: owner) else {
             if isTick { studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.") }
             log.error("Couldn't save a manual lesson's progress")
-            return
+            return false
         }
+        return true
     }
 
     /// What a Play of a manual lesson learned from Webex (`ManualWebexLesson.learn`): its title
@@ -1222,7 +1228,7 @@ struct RecordingsListing: Equatable {
 
     /// Changes membership without deleting a linked lesson or its progress.
     func toggleWatchlist(_ recording: RecmanRecording, courseName: String) {
-        pendingBookmarkRemoval[RecordingsStudyState.identity(recording)] = nil
+        cancelBookmarkRemoval(RecordingsStudyState.identity(recording))
         if ManualWebexLesson.isManual(recording) {
             loadStudy()
             guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(),
@@ -1250,7 +1256,7 @@ struct RecordingsListing: Equatable {
     /// it was asked to be.
     @discardableResult
     func setWatchlisted(_ bookmark: RecordingsStudyState.Bookmark, _ on: Bool) -> Bool {
-        pendingBookmarkRemoval[bookmark.id] = nil
+        cancelBookmarkRemoval(bookmark.id)
         let recording = bookmark.recording
         if ManualWebexLesson.isManual(recording) {
             loadStudy()
@@ -2288,6 +2294,7 @@ struct RecordingsListing: Equatable {
         unsavedCheckpoints = [:]
         untickCounts = [:]
         pendingBookmarkRemoval = [:]
+        pendingWatchlistTickRemoval = [:]
         bulkTokens = [:]
         progressChain = nil
         watchSummaryOwner = nil
@@ -3531,8 +3538,14 @@ struct RecordingsListing: Equatable {
     /// a failed save says so with the history banner and leaves the saved value. Un-ticking also
     /// forgets the crossing the playing session has seen, at once rather than at commit: a close
     /// queued behind the un-tick must already carry the reset session.
+    /// An accepted click invokes `onSave` once, with false on failure or identity change. The
+    /// return value only reports acceptance, not whether the asynchronous write committed.
     @discardableResult
-    func setDone(_ recording: RecmanRecording, _ done: Bool) -> Bool {
+    func setDone(_ recording: RecmanRecording, _ done: Bool, onSave: (@MainActor (Bool) -> Void)? = nil) -> Bool {
+        setDone(recording, done, removingManualBookmark: false, onSave: onSave)
+    }
+
+    private func setDone(_ recording: RecmanRecording, _ done: Bool, removingManualBookmark: Bool, onSave: (@MainActor (Bool) -> Void)?) -> Bool {
         // The key first: a recording without a valid course key can't be written, and must not
         // leave its checkbox pending forever. A manual lesson has none and is saved with the
         // lessons instead (`applyManualProgress`, which clears the pending state itself).
@@ -3542,11 +3555,60 @@ struct RecordingsListing: Equatable {
         if !done {
             sessions[recording.id]?.progress.resetCrossing()
             untickCounts[identity, default: 0] += 1
-            pendingBookmarkRemoval[identity] = nil
+            cancelBookmarkRemoval(identity)
         }
         watchProgress.setPending(true, for: identity)
-        enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0])
+        enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0], autoRemove: removingManualBookmark, onSave: onSave)
         return true
+    }
+
+    private func cancelBookmarkRemoval(_ identity: String) {
+        pendingBookmarkRemoval[identity] = nil
+        pendingWatchlistTickRemoval[identity] = nil
+    }
+
+    /// A Watchlist completion removes the bookmark only after its progress write was accepted by
+    /// the store. A manual lesson's progress and membership live in the same store and commit in
+    /// one save. Archive bookmarks stay until SQLite commits, and any newer membership choice wins.
+    /// The callback reports the save and whether this operation actually removed a bookmark.
+    @discardableResult
+    func completeFromWatchlist(_ bookmark: RecordingsStudyState.Bookmark, takeOff: Bool,
+                               onSave: @escaping @MainActor (Bool, Bool) -> Void) -> Bool {
+        let recording = bookmark.recording
+        let identity = bookmark.id
+        guard !watchProgress.pending.contains(identity) else { return false }
+        if ManualWebexLesson.isManual(recording) {
+            let wasWatchlisted = manualLessons.lesson(id: recording.id)?.isWatchlisted == true
+            return setDone(recording, true, removingManualBookmark: takeOff, onSave: { [weak self] saved in
+                let removed = saved && takeOff && wasWatchlisted && self?.manualLessons.lesson(id: recording.id)?.isWatchlisted == false
+                onSave(saved, removed)
+            })
+        }
+        let token = UUID()
+        if takeOff, study.contains(recording) { pendingWatchlistTickRemoval[identity] = token }
+        let accepted = setDone(recording, true, onSave: { [weak self] saved in
+            guard let self else { onSave(false, false); return }
+            let mayRemove = self.pendingWatchlistTickRemoval[identity] == token
+            if mayRemove { self.pendingWatchlistTickRemoval[identity] = nil }
+            let removed = saved && mayRemove && self.study.contains(recording) && self.setWatchlisted(bookmark, false)
+            onSave(saved, removed)
+        })
+        if !accepted, pendingWatchlistTickRemoval[identity] == token { pendingWatchlistTickRemoval[identity] = nil }
+        return accepted
+    }
+
+    /// Capture the exact prior progress and identity before queuing the Watchlist completion.
+    /// Undo restores membership only when that completion actually took the bookmark off.
+    func captureWatchlistUndo(_ bookmark: RecordingsStudyState.Bookmark) -> (@MainActor (Bool) async -> Bool)? {
+        guard let owner = resumeOwner() else { return nil }
+        let history = seenHistory
+        let prior = committedEntry(of: bookmark.recording)
+        return { [weak self] removed in
+            guard let self, self.isCurrentIdentity(history, owner: owner) else { return false }
+            if removed, !self.setWatchlisted(bookmark, true) { return false }
+            let restored = await self.restoreDone(bookmark.recording, to: prior)
+            return restored && self.isCurrentIdentity(history, owner: owner)
+        }
     }
 
     /// Undo waits for the mark's durable save, otherwise setDone rejects a pending row (#347).
@@ -3588,8 +3650,8 @@ struct RecordingsListing: Equatable {
             // A lesson added by link has no archive history: the lessons' own store saves it
             // synchronously, so no write can be in flight.
             watchProgress.setPending(true, for: identity)
-            applyManualProgress(event, to: recording, owner: owner)
-            return manualLessons.lesson(id: recording.id)?.progress?.isCompleted != true
+            let committed = applyManualProgress(event, to: recording, owner: owner)
+            return committed && manualLessons.lesson(id: recording.id)?.progress?.isCompleted != true
         }
         watchProgress.setPending(true, for: identity)
         let history = seenHistory
@@ -3642,7 +3704,7 @@ struct RecordingsListing: Equatable {
                 sessions[recording.id]?.progress.resetCrossing()
                 let identity = RecordingsStudyState.identity(recording)
                 untickCounts[identity, default: 0] += 1
-                pendingBookmarkRemoval[identity] = nil
+                cancelBookmarkRemoval(identity)
             }
         }
         watchProgress.setPending(true, for: identities, course: key)
@@ -3778,9 +3840,10 @@ struct RecordingsListing: Equatable {
     /// The history actor is captured now, not when the write runs: a write queued before a reset
     /// must reach the old (invalidated) actor and be refused, never the next namespace. The
     /// owner travels with the event too and is checked again at commit (`isCurrentIdentity`).
-    private func enqueueProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, owner: Int, serial: Int?, untickEpoch: Int, autoRemove: Bool = false) {
+    private func enqueueProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, owner: Int, serial: Int?, untickEpoch: Int, autoRemove: Bool = false, onSave: (@MainActor (Bool) -> Void)? = nil) {
         guard let key = Self.courseKey(of: recording) else {
-            if ManualWebexLesson.isManual(recording) { applyManualProgress(event, to: recording, owner: owner, autoRemove: autoRemove) }
+            let saved = ManualWebexLesson.isManual(recording) && applyManualProgress(event, to: recording, owner: owner, autoRemove: autoRemove)
+            onSave?(saved)
             return
         }
         if autoRemove, let serial, study.contains(recording) {
@@ -3792,7 +3855,8 @@ struct RecordingsListing: Equatable {
         progressChain = Task { [weak self] in
             await previous?.value
             await reset?.value
-            await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: serial, untickEpoch: untickEpoch)
+            let committed = await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: serial, untickEpoch: untickEpoch)
+            onSave?(committed != nil && self?.isCurrentIdentity(history, owner: owner) == true)
         }
     }
 

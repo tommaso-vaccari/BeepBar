@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+- Watchlist: completing a lesson removes its bookmark only after the progress was saved successfully.
 - Fix the first-launch Tour: show the menu bar panel, keep guidance and finale reachable in compact windows, and demonstrate Appearance without obscuring its controls.
 - Undo restores an excluded file inside its renamed course folder.
 - Undo of a renamed file now follows verified sync replacements without moving an unrelated file.
 - Preserve a material’s assigned week when restoring it from Trash. (#409)
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
+- Course lesson bookmarks are filled for lessons in the Watchlist, with a larger icon and an easier-to-click target.
 - "Sync now" started while "Organize folders" is moving files now waits for it to finish instead of failing.
 - WeBeep files no longer go missing when Moodle sends an unusable publication date for them: they are kept and placed in their week by their last-modified date.
 

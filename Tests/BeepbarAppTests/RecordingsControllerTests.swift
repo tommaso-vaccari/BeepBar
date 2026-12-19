@@ -2464,17 +2464,29 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
-    @Test func courseLessonLookupTracksBookmarkChanges() async {
+    @Test func courseLessonLookupTracksBookmarkChanges() async throws {
         defer { cleanUp() }
         let controller = await readyController()
         let lesson = recording("lesson", course)
         let cache = CourseLessonsLive.LookupCache()
-        let identity = RecordingsStudyState.identity(lesson)
-        #expect(!cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+
+        // Keep the course's lookup cache alive while another surface updates the controller.
+        func row() throws -> CourseLessonRowModel {
+            let watchlisted = cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted
+            let lessons = CourseLessonsLive.lessons(archive: [lesson], manual: [],
+                values: RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress),
+                isNew: { _ in false }, watchlisted: watchlisted, openingID: nil, canPlay: true)
+            return CourseLessonsFormat.row(try #require(lessons.first), hueIndex: 1, calendar: .current, locale: .current)
+        }
+
+        let before = try row()
+        #expect(!before.isInWatchlist && before.watchlistSymbol == "bookmark")
         controller.toggleWatchlist(lesson, courseName: "NLA")
-        #expect(cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+        let saved = try row()
+        #expect(saved.isInWatchlist && saved.watchlistSymbol == "bookmark.fill")
         controller.toggleWatchlist(lesson, courseName: "NLA")
-        #expect(!cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+        let removed = try row()
+        #expect(!removed.isInWatchlist && removed.watchlistSymbol == "bookmark")
     }
 
     /// Explicit study choices survive a restart without waiting for any course listing.

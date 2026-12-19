@@ -60,7 +60,7 @@ internal sealed partial class HomePreview
         {
             displayedCourse = course.CourseId;
             selectedCourseLessons.Clear();
-            if (parityCourseSelection && course.CourseId == 101) selectedCourseLessons.UnionWith([16, 17, 18]);
+            if (parityCourseSelection && course.CourseId == 101) selectedCourseLessons.UnionWith(new[] { 16, 17, 18 });
             showAllCourseLessons = false;
             materialsFilter = MaterialsFilter.All;
         }

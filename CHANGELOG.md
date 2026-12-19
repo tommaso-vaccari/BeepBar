@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix the first-launch Tour: show the menu bar panel, keep guidance and finale reachable in compact windows, and demonstrate Appearance without obscuring its controls.
 - Undo restores an excluded file inside its renamed course folder.
 - Undo of a renamed file now follows verified sync replacements without moving an unrelated file.
 - Preserve a material’s assigned week when restoring it from Trash. (#409)

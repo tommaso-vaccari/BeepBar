@@ -737,7 +737,7 @@ extension LectureRoutingTests {
 
     /// Hosts `view` in an invisible window and polls the accessibility tree until `ready`.
     private func hosted<V: View>(_ view: V, size: NSSize, ready: ([AnyObject]) -> Bool) async throws -> [AnyObject] {
-        let host = NSHostingView(rootView: view)
+        let host = NSHostingView(rootView: view.overlay(Text("Ready").accessibilityIdentifier("host-ready")))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -746,12 +746,13 @@ extension LectureRoutingTests {
         AssistiveClient.acquire()
         defer { window.close(); AssistiveClient.release() }
         var found: [AnyObject] = []
-        for _ in 0..<750 {
+        for _ in 0..<30 {
             host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
+            await drainMainQueue(rounds: 1)
             found = elements(window)
-            if ready(found) { break }
+            if ready(found) { return found }
         }
+        Issue.record("Hosted accessibility tree never became ready")
         return found
     }
 
@@ -845,11 +846,12 @@ extension LectureRoutingTests {
     }
 
     /// The spinner exists only while the item loads, with its own accessible name.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func loadingSpinnerOnlyWhileLoading() async throws {
+    @Test func loadingSpinnerOnlyWhileLoading() async throws {
         func spinners(loading: Bool) async throws -> [AnyObject] {
             let view = ComponentLectureVideo(video: Color.black, controls: EmptyView(), loading: loading).frame(width: 320, height: 200)
-            return try await hosted(view, size: NSSize(width: 320, height: 200)) { _ in false }
-                .filter { ($0.accessibilityIdentifier?() ?? "") == "lecture-loading" }
+            return try await hosted(view, size: NSSize(width: 320, height: 200)) { elements in
+                elements.contains { $0.accessibilityIdentifier?() == "host-ready" }
+            }.filter { ($0.accessibilityIdentifier?() ?? "") == "lecture-loading" }
         }
         let shown = try await spinners(loading: true)
         #expect(!shown.isEmpty)
@@ -858,13 +860,13 @@ extension LectureRoutingTests {
     }
 
     #if DEBUG
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func inlineOpeningAndReadinessShowLoadingOnlyWhilePending() async throws {
+    @Test func inlineOpeningAndReadinessShowLoadingOnlyWhilePending() async throws {
         func shows(_ state: LectureControlPolicy.State, opening: Bool, problem: String? = nil) async throws -> Bool {
             let presentation = LecturePlayerPresentation(controller: nil, recordingID: "fixture",
                 sample: .init(state: state, problem: problem))
             let view = LectureLoadingOverlay(presentation: presentation, isOpening: opening).frame(width: 100, height: 100)
             return try await hosted(view, size: NSSize(width: 100, height: 100)) { elements in
-                elements.contains { $0.accessibilityIdentifier?() == "lecture-loading" }
+                elements.contains { $0.accessibilityIdentifier?() == "host-ready" }
             }.contains { $0.accessibilityIdentifier?() == "lecture-loading" }
         }
         #expect(try await shows(.signedOut, opening: true))

@@ -104,16 +104,13 @@ struct RecordingsWatchProgressTests {
     private func settle(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
         for _ in 0..<15_000 {
             if condition() { return }
-            await Task.yield()
-            try? await Task.sleep(for: .milliseconds(1))
+            await drainMainQueue(rounds: 1)
         }
         Issue.record("never happened: \(comment)", sourceLocation: sourceLocation)
     }
 
     private func drainTasks() async {
-        for _ in 0..<50 { await Task.yield() }
-        try? await Task.sleep(for: .milliseconds(20))
-        for _ in 0..<50 { await Task.yield() }
+        await drainMainQueue()
     }
 
     /// Signed in, page shown, `ids` listed (all seen: the first listing is the baseline).

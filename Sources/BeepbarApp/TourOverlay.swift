@@ -392,7 +392,11 @@ private struct TourLayer: View {
                     else { TourCourseDemo(materials: state.step == 4) }
                 }
                 .frame(width: exampleFrame.width, height: exampleFrame.height, alignment: .topLeading)
-                .background(BeepbarStyle.Tokens.surface.color, in: RoundedRectangle(cornerRadius: 18))
+                // This is a separate example scene: the underlying course title must not
+                // show through its surface and compete with the demonstration's own labels.
+                .background(ColorToken(light: BeepbarStyle.Tokens.surface.light.with(alpha: 1),
+                                       dark: BeepbarStyle.Tokens.surface.dark.with(alpha: 1)).color,
+                            in: RoundedRectangle(cornerRadius: 18))
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .allowsHitTesting(false)
                 .offset(x: exampleFrame.minX, y: exampleFrame.minY)

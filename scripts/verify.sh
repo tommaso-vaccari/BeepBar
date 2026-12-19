@@ -78,7 +78,8 @@ webview_tests='^BeepbarAppTests\.(RecmanScriptsTests|RecmanWebSessionTests|Recma
 # plain `origin/dev` too; every test of a stalled moment finished together ~38 s late. They pass
 # alone, so they run in the serial pass with the web-view suites.
 player_tests='^BeepbarAppTests\.(RecordingNowPlayingTests|RecordingPlayerControllerTests|PlayerZoomControllerTests|RecordingPlayerMVPTests|RecordingStreamRecoveryPlayerTests|LecturePlayerRenderedTests)/'
-serial_tests="$webview_tests|$player_tests"
+hosted_tests='^BeepbarAppTests\.(ProbeHostedUI[./]|LectureInlineChromeTests/|ComponentCSSParityTests/(quickLookOpenDispatchesTheCallersAction|alertButtonsFillTheDialog)|NewUIStyleTests/hiddenRowActionsStayAccessible|NewsModelTests/rendered|RecordingsControllerTests/retryingFailedNextOpensTheSelectedLecture)'
+serial_tests="$webview_tests|$player_tests|$hosted_tests"
 # The macOS loopback metadata suite must measure CFNetwork's behavior without test-runner load.
 # The gzip size-cap test times out in the parallel run and passes when run on its own.
 metadata_socket_tests='^BeepbarCoreTests\.MetadataHTTPTests/'

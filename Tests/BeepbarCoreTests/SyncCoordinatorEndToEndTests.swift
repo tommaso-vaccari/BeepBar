@@ -837,16 +837,8 @@ private let temporaryVolumeIgnoresCase: Bool = {
 
         let task = Task { try await fixture.synchronize(targets: [fixture.targets[0]]) }
         try await fixture.upstream.waitForDownloads(1)
-        var stageCreated = false
-        for _ in 0..<2_000 {
-            if !fixture.stagingFiles().isEmpty {
-                stageCreated = true
-                break
-            }
-            await Task.yield()
-        }
+        #expect(!fixture.stagingFiles().isEmpty)
         task.cancel()
-        #expect(stageCreated)
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try Data(contentsOf: destination) == original)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID) == baseline)

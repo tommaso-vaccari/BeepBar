@@ -206,9 +206,13 @@ public enum ReadModels {
     }
 
     static func materialJSON(_ m: MaterialInput) -> ReadModelJSON {
-        let name = m.path.split(separator: "/").last.map(String.init) ?? m.path
-        let ext = name.contains(".") ? String(name.split(separator: ".").last ?? "") : ""
-        let folder = m.path.contains("/") ? String(m.path[..<m.path.lastIndex(of: "/")!]) : ""
+        let utf8 = m.path.utf8
+        let slash = utf8.lastIndex(of: 0x2F)
+        let nameStart = slash.map { utf8.index(after: $0) } ?? utf8.startIndex
+        let name = String(m.path[nameStart...])
+        let dot = name.utf8.lastIndex(of: 0x2E)
+        let ext = dot.map { String(name[name.utf8.index(after: $0)...]) } ?? ""
+        let folder = slash.map { String(m.path[..<$0]) } ?? ""
         return .object([
             ("id", .string(m.id)), ("path", .string(m.path)), ("name", .string(name)), ("folder", .string(folder)),
             ("extension", .string(ext.lowercased())), ("iconKey", .string(iconKey(forExtension: ext))),

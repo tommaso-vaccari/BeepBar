@@ -124,3 +124,12 @@ Measures quality on synthetic speech. Use listening renders to assess seams and 
 `KeypointLevelerMeasurements` uses the same opt-in environment variable as `AudioQualityMeasurements`. [Filter options, fixture inputs and round-by-round results][reference].
 
 [reference]: https://github.com/tommaso-vaccari/BeepBar/blob/b032996ef9d64093920b4a70de995f27f8cbbd4c/docs/benchmarks.md
+
+## Engine read models (B4)
+
+```sh
+BEEPBAR_READMODEL_BENCHMARK=1 swift test --filter ReadModelCacheTests/largestModelEncodeBenchmark
+BEEPBAR_READMODEL_BENCHMARK=1 swift test -Xswiftc -O --scratch-path .build-bench --filter ReadModelCacheTests/largestModelEncodeBenchmark   # optimized, separate build directory
+```
+
+Opt-in (the test is skipped without the variable, so the parallel suite has no timing check). It builds and encodes the largest model, `COURSE(id)` of a course with 500 files (about 114 KB of JSON), 20 warm-up runs and 101 samples, and prints the median and p95 of build plus encode, and the median of the build alone. Budget B4: 2 ms. The JSON is cached per generation (`ReadModelCache`), so this cost is paid once per change, not per read; the cache hit is a lock and a dictionary lookup. Numbers are indicative until the #467 harness exists. Record the run on a quiet machine; the unoptimized debug build of `swift test` is several times slower than the shipped DLL and is not the figure to judge B4 by.

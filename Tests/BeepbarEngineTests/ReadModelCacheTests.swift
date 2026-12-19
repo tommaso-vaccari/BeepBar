@@ -52,14 +52,17 @@ struct ReadModelCacheTests {
         let clock = ContinuousClock()
         var bytes = 0
         for _ in 0..<20 { bytes = ReadModels.build(.course, arg: 101, snapshot: snapshot, inputs: inputs)!.compact().utf8.count }  // warm-up
-        var samples: [Double] = []
+        func ms(_ d: Duration) -> Double { Double(d.components.seconds) * 1_000 + Double(d.components.attoseconds) / 1e15 }
+        var total: [Double] = [], build: [Double] = []
         for _ in 0..<101 {
-            let elapsed = clock.measure { bytes = ReadModels.build(.course, arg: 101, snapshot: snapshot, inputs: inputs)!.compact().utf8.count }
-            samples.append(Double(elapsed.components.seconds) * 1_000 + Double(elapsed.components.attoseconds) / 1e15)
+            var json: ReadModelJSON?
+            let built = clock.measure { json = ReadModels.build(.course, arg: 101, snapshot: snapshot, inputs: inputs) }
+            let encoded = clock.measure { bytes = json!.compact().utf8.count }
+            build.append(ms(built)); total.append(ms(built) + ms(encoded))
         }
-        samples.sort()
-        let median = samples[samples.count / 2], p95 = samples[Int(Double(samples.count) * 0.95)]
-        print("READMODEL-BENCHMARK course(500 files): \(bytes) bytes, median \(median) ms, p95 \(p95) ms (budget B4: 2 ms)")
+        total.sort(); build.sort()
+        let median = total[total.count / 2], p95 = total[Int(Double(total.count) * 0.95)]
+        print("READMODEL-BENCHMARK course(500 files): \(bytes) bytes, build+encode median \(median) ms, p95 \(p95) ms, build-only median \(build[build.count / 2]) ms (budget B4: 2 ms)")
         #expect(median <= 2, "B4 missed: median \(median) ms")
     }
 }

@@ -44,13 +44,24 @@ public enum ReadModelJSON: Sendable, Equatable {
         let day = doy - (153 * mp + 2) / 5 + 1
         let month = mp < 10 ? mp + 3 : mp - 9
         let year = yoe + era * 400 + (month <= 2 ? 1 : 0)
-        func two(_ v: Int64) -> String { v < 10 ? "0\(v)" : "\(v)" }
-        let yearText = year >= 0 && year < 1_000 ? String(repeating: "0", count: 4 - String(year).count) + String(year) : String(year)
-        return "\(yearText)-\(two(month))-\(two(day))T\(two(rest / 3_600)):\(two(rest % 3_600 / 60)):\(two(rest % 60))Z"
+        var bytes = [UInt8](repeating: 0x30, count: 20)
+        func put(_ value: Int64, at index: Int, digits: Int) {
+            var v = value
+            for i in stride(from: index + digits - 1, through: index, by: -1) { bytes[i] = UInt8(truncatingIfNeeded: 0x30 + v % 10); v /= 10 }
+        }
+        guard year >= 0 && year <= 9_999 else { return "0000-01-01T00:00:00Z" }
+        put(year, at: 0, digits: 4); bytes[4] = 0x2D
+        put(month, at: 5, digits: 2); bytes[7] = 0x2D
+        put(day, at: 8, digits: 2); bytes[10] = 0x54
+        put(rest / 3_600, at: 11, digits: 2); bytes[13] = 0x3A
+        put(rest % 3_600 / 60, at: 14, digits: 2); bytes[16] = 0x3A
+        put(rest % 60, at: 17, digits: 2); bytes[19] = 0x5A
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     public func compact() -> String {
         var out = ""
+        out.reserveCapacity(4_096)
         write(into: &out, indent: nil, level: 0)
         return out
     }
@@ -102,6 +113,8 @@ public enum ReadModelJSON: Sendable, Equatable {
 
     private static func writeString(_ value: String, into out: inout String) {
         out += "\""
+        // Fast path: most strings need no escape, so append them whole.
+        if !value.utf8.contains(where: { $0 < 0x20 || $0 == 0x22 || $0 == 0x5C }) { out += value; out += "\""; return }
         for scalar in value.unicodeScalars {
             switch scalar {
             case "\"": out += "\\\""

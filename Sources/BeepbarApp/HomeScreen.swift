@@ -950,7 +950,8 @@ private struct HomeCardView: View {
                 }
             } else if card.hasLessons {
                 HStack(spacing: 10) {
-                    ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex, entranceDelay: entranceDelay)
+                    ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex, entranceDelay: entranceDelay,
+                                      maxBarWidth: ComponentMetrics.homeHistogramMaxBar)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(tr("\(card.doneCount) di \(card.total) lezioni fatte", "\(card.doneCount) of \(card.total) lessons done"))
                     StatusIndicator(status: card.status)

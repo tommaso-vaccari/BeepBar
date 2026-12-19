@@ -223,6 +223,12 @@ struct MenuPanelCard: Equatable, Sendable, Identifiable {
         case undo(label: String, action: MenuPanelAction)
     }
 
+    /// A course with every lesson done has nothing to do in place: its row opens the course page
+    /// instead of expanding. While the last mark can still be undone, the row keeps expanding.
+    var opensCourseDirectly: Bool {
+        if case .done = action, mark == nil { true } else { false }
+    }
+
     var id: Int64
     var abbreviation: String
     var name: String

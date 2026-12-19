@@ -7,6 +7,7 @@
 ### Release highlights
 
 - Untick a watched lesson right from the Home, and switch between the four Home layouts from the course pane.
+- Courses without a picture get their own generated cover.
 - Course lessons show their Watchlist bookmark, and completing a lesson removes the bookmark only once your progress is saved.
 - Renaming, moving, trashing and restoring files and course folders keeps their week and Undo intact, and WeBeep files with an unusable publication date are no longer skipped.
 
@@ -16,6 +17,10 @@
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
 - Course lesson bookmarks are filled for lessons in the Watchlist, with a larger icon and an easier-to-click target.
 - "Sync now" started while "Organize folders" is moving files now waits for it to finish instead of failing.
+- Courses without a picture get a cover of soft shapes in their colour, different for every course.
+- The Home layout switch shows only the current layout until you point at it.
+- In the menu bar panel, a course with every lesson done opens its page instead of expanding.
+- Lesson bars on Home cards stay slim for courses with few lessons instead of growing into squares.
 
 ### Fixed
 

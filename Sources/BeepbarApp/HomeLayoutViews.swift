@@ -21,7 +21,8 @@ struct HomeLayoutPicker: View {
     var body: some View {
         ComponentViewToggle(items: HomeLayout.allCases.map { layout in
             .init(id: layout, title: layout.title, glyph: glyph(layout))
-        }, selection: $selection, dimensions: ComponentMetrics.homeLayoutToggle, showsHelp: true)
+        }, selection: $selection, dimensions: ComponentMetrics.homeLayoutToggle, showsHelp: true,
+                            collapsesUntilHover: true)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(tr("Disposizione dei corsi", "Course layout"))
     }
@@ -82,7 +83,8 @@ struct HomeGoStrip: View {
             case .play(let play):
                 let h = CoursePalette.hues[min(play.hueIndex, CoursePalette.hues.count - 1)]
                 let tint = h.badgeFill(for: scheme).color
-                row(cover: AnyView(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(h.solid(for: scheme).color)
+                row(cover: AnyView(CourseGeneratedArt(seed: CourseGeneratedArt.seed(courseID: play.courseID, abbreviation: play.abbreviation), hue: h)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.black.opacity(0.14), lineWidth: 0.5) }),
                     eyebrow: play.eyebrow, title: play.title, why: play.why, label: nil, trailing: AnyView(disc(login: play.polimi))) {
                     if play.polimi { actions.signIn() } else { actions.play(play.lesson) }
@@ -280,7 +282,8 @@ private struct HomeWeekSlotView: View {
                 if let lesson = slot.lesson { actions.play(lesson) } else { actions.open(.course(course.id)) }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    RoundedRectangle(cornerRadius: small ? 7 : 8, style: .continuous).fill(h.solid(for: scheme).color).frame(width: tile, height: tile)
+                    CourseGeneratedArt(seed: CourseGeneratedArt.seed(courseID: course.id, abbreviation: course.link.abbreviation), hue: h)
+                        .clipShape(RoundedRectangle(cornerRadius: small ? 7 : 8, style: .continuous)).frame(width: tile, height: tile)
                         .overlay { RoundedRectangle(cornerRadius: small ? 7 : 8, style: .continuous).strokeBorder(.black.opacity(0.16), lineWidth: 0.5) }
                         .opacity(bare ? 0.7 : 1).padding(.bottom, small ? 2 : 3)
                     Text(course.link.abbreviation).font(.system(size: small ? 11.5 : 12, weight: .semibold)).lineLimit(1)
@@ -433,11 +436,10 @@ private struct HomeMosaicTileView: View {
         let h = hue(course)
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         // The covers do not change in dark: the mockup draws the same artwork under the same scrim.
-        let base = h.solid(for: .light)
         ZStack {
             Button { actions.open(.course(course.id)) } label: {
                 ZStack {
-                    shape.fill(LinearGradient(colors: [base.color, base.shaded(0.1).color], startPoint: .top, endPoint: .bottom))
+                    CourseGeneratedArt(seed: CourseGeneratedArt.seed(courseID: course.id, abbreviation: course.link.abbreviation), hue: h, scheme: .light)
                         .scaleEffect(hovering && !reduceMotion ? 1.05 : 1)
                         .motionAnimation(BeepbarStyle.Motion.ease(0.6), value: hovering)
                     // `.hmo::after` stays still while the cover zooms underneath it.

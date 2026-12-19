@@ -11,6 +11,7 @@
   "hoursTotal": 4,
   "lastSyncAt": "2026-12-18T11:20:00Z",
   "nextAutomaticRun": "2026-12-18T14:20:00Z",
+  "pause": null,
   "nextLesson": {
     "courseId": 101,
     "lessonId": "l101-2",

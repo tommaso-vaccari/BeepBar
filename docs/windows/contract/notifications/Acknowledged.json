@@ -1,14 +1,17 @@
 {
   "schemaVersion": 1,
   "generation": 7,
-  "lastAcknowledgedId": 2,
+  "lastId": 3,
   "items": [
     {
       "id": 3,
-      "kind": "newMaterials",
-      "courseId": 101,
+      "kind": "conflicts",
       "title": "Nuovi materiali",
       "body": "Serve una tua scelta",
+      "actionIds": [
+        "open"
+      ],
+      "destination": "conflicts",
       "createdAt": "2026-12-18T06:20:00Z"
     }
   ]

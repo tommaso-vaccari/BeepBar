@@ -1,7 +1,8 @@
 import BeepbarCore
 import Foundation
 
-// Everything a presentation read model needs that is not in `EngineSnapshot`. The builders are pure
+// Everything a presentation read model needs that is not in `EngineSnapshot` (notifications and the schedule
+// pause are, since #458). The builders are pure
 // functions of (snapshot, inputs): the engine has no source yet for lessons, materials, news,
 // pending choices (#459/#460) or notifications (#458), so the host or a later slice fills these.
 // Each field is marked with the issue that will provide it. All defaults are empty.
@@ -89,20 +90,6 @@ public struct PendingChoiceInput: Sendable, Equatable {
     }
 }
 
-/// The notification schema, stubbed until #458 owns the store. Ids are stable and increasing.
-public struct NotificationInput: Sendable, Equatable {
-    public var id: Int64
-    public var kind: String
-    public var courseID: Int64?
-    public var title: BilingualText
-    public var body: BilingualText
-    public var createdAt: Date
-
-    public init(id: Int64, kind: String, courseID: Int64? = nil, title: BilingualText, body: BilingualText, createdAt: Date) {
-        self.id = id; self.kind = kind; self.courseID = courseID; self.title = title; self.body = body; self.createdAt = createdAt
-    }
-}
-
 /// Whether a course's lesson list has arrived (`HomeLessonsState`).
 public enum LessonsState: String, Sendable, Equatable {
     case loaded, loading, failed
@@ -126,15 +113,10 @@ public struct PresentationInputs: Sendable, Equatable {
     public var needsPlaySignIn: Set<Int64> = []
     public var news: [NewsInput] = []
     public var pendingChoices: [PendingChoiceInput] = []
-    public var notifications: [NotificationInput] = []
-    /// The highest notification id the host acknowledged; items up to it are not pending.
-    public var lastAcknowledgedNotificationID: Int64?
     /// A course's colour index chosen by the student (#460). Missing: the automatic one.
     public var chosenHues: [Int64: Int] = [:]
     public var recordingsEnabled = false
     public var polimiSignInNeeded = false
-    /// The Data Saver pause the user sees (the host knows the network).
-    public var dataSaverPaused = false
     public var lastSyncAt: Date?
     public var displayName: String?
 

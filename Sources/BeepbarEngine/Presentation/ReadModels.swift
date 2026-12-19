@@ -148,8 +148,25 @@ public enum ReadModels {
             ("failure", sync.failure.map { failure($0, s.language) } ?? .null),
             ("conflictCount", .int(conflictCount)),
             ("excludedUpdateCount", .int(sync.excludedUpdates.count)),
-            ("nextAutomaticRun", .date(sync.nextAutomaticRun)),
+            ("nextAutomaticRun", .date(sync.nextAutomaticRun)), ("schedule", schedule(sync.schedule, s.language)),
         ])
+    }
+
+    /// The automatic schedule: what the host's timer needs, and the Data Saver pause with its words.
+    static func schedule(_ value: ScheduleSnapshot, _ language: AppLanguage) -> ReadModelJSON {
+        .object([("isWanted", .bool(value.isWanted)), ("intervalSeconds", .int(value.intervalSeconds)),
+                 ("retryPending", .bool(value.retryPending)), ("pause", pause(value, language))])
+    }
+
+    static func pause(_ value: ScheduleSnapshot, _ language: AppLanguage) -> ReadModelJSON {
+        guard let pause = value.pause, let title = value.pauseTitle, let compact = value.pauseCompactDetail, let detail = value.pauseDetail else { return .null }
+        let kind: String = switch pause {
+        case .dataSaver(.hotspot): "hotspot"
+        case .dataSaver(.lowDataMode): "lowDataMode"
+        case .metered: "metered"
+        }
+        return .object([("kind", .string(kind)), ("title", .string(title.text(for: language))),
+                        ("compactDetail", .string(compact.text(for: language))), ("detail", .string(detail.text(for: language)))])
     }
 
     // MARK: COURSES, COURSE
@@ -390,13 +407,13 @@ public enum ReadModels {
     static func tray(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
         let f = homeFacts(s, inputs)
         let phase = s.sync.phase
-        let icon = TrayIconState.from(phase, dataSaverPaused: inputs.dataSaverPaused, pendingChoices: !inputs.pendingChoices.isEmpty,
+        let icon = TrayIconState.from(phase, dataSaverPaused: s.sync.schedule.pause != nil, pendingChoices: !inputs.pendingChoices.isEmpty,
                                       recordingsSignInExpired: inputs.recordingsEnabled && inputs.polimiSignInNeeded)
         // A determinate fraction only while a run is syncing (`.checking` has no total yet).
         var progress: Double?
         if case .syncing = phase, icon == .syncing, let p = s.sync.progress, p.total > 0 { progress = Double(p.completed) / Double(p.total) }
         let shell = ShellSyncState.resolve(.init(
-            syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: inputs.dataSaverPaused, pendingChoices: inputs.pendingChoices.count,
+            syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: s.sync.schedule.pause != nil, pendingChoices: inputs.pendingChoices.count,
             recordingsEnabled: inputs.recordingsEnabled, polimiSignInNeeded: inputs.polimiSignInNeeded,
             lessonsToWatch: inputs.recordingsEnabled ? f.toWatchTotal : nil))
         let next = f.nextLessons.first.map { pair in
@@ -408,6 +425,7 @@ public enum ReadModels {
             ("pendingChoices", .int(inputs.pendingChoices.count)), ("newFilesTotal", .int(f.newFiles.count)),
             ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(hours(fromMinutes: f.minutes))),
             ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
+            ("pause", pause(s.sync.schedule, s.language)),
             ("nextLesson", next),
             ("courses", .array(s.courses.courses.filter(\.isEnabled).map { c in
                 .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(hueIndex(c.id, s, inputs))),
@@ -504,14 +522,16 @@ public enum ReadModels {
         ])
     }
 
+    /// The pending items of `EngineSnapshot.notifications`. `excluded`, `siteID` and `rootID` are engine-internal
+    /// (acknowledgement bookkeeping) and are not exported. `lastId` is the highest id ever assigned (an
+    /// acknowledgement above it is invalid); the engine keeps no "last acknowledged" watermark, so none is exported.
     static func notifications(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
-        let acked = inputs.lastAcknowledgedNotificationID ?? 0
-        let pending = inputs.notifications.filter { $0.id > acked }.sorted { $0.id < $1.id }
-        return .document(generation: s.generation, [
-            ("lastAcknowledgedId", .int(inputs.lastAcknowledgedNotificationID)),
-            ("items", .array(pending.map { n in
-                .object([("id", .int(n.id)), ("kind", .string(n.kind)), ("courseId", .int(n.courseID)),
+        .document(generation: s.generation, [
+            ("lastId", .int(s.notifications.lastID)),
+            ("items", .array(s.notifications.items.map { n in
+                .object([("id", .int(n.id)), ("kind", .string(n.kind.rawValue)),
                          ("title", .string(n.title.text(for: s.language))), ("body", .string(n.body.text(for: s.language))),
+                         ("actionIds", .array(n.actionIds.map { .string($0) })), ("destination", .string(n.destination.rawValue)),
                          ("createdAt", .date(n.createdAt))])
             })),
         ])

@@ -105,13 +105,20 @@ struct ReadModelContractTests {
         #expect(it.contains("Benvenuto in BeepBar") && en.contains("Welcome to BeepBar") && it != en)
     }
 
-    @Test func acknowledgedNotificationsLeaveThePendingList() {
-        var inputs = PresentationInputs()
-        inputs.notifications = [Fx.notification(1, "a", "a"), Fx.notification(2, "b", "b"), Fx.notification(3, "c", "c")]
-        let before = ReadModels.build(.notifications, snapshot: Fx.snapshot(), inputs: inputs)!.compact()
-        inputs.lastAcknowledgedNotificationID = 2
-        let after = ReadModels.build(.notifications, snapshot: Fx.snapshot(), inputs: inputs)!.compact()
-        #expect(before.contains("\"id\":1") && !after.contains("\"id\":1") && !after.contains("\"id\":2") && after.contains("\"id\":3"))
+    @Test func notificationsComeFromTheSnapshotWithoutEngineInternals() {
+        let s = Fx.snapshot(language: .english) { $0.notifications.items = [Fx.notification(4, .newMaterials, "x", "3 new files")]; $0.notifications.lastID = 9 }
+        let json = ReadModels.build(.notifications, snapshot: s)!.compact()
+        #expect(json.contains("\"lastId\":9") && json.contains("\"id\":4,\"kind\":\"newMaterials\"") && json.contains("\"body\":\"3 new files\""))
+        #expect(json.contains("\"actionIds\":[\"open\"]") && json.contains("\"destination\":\"activity\""))
+        for word in ["excluded", "siteID", "rootID", "lastAcknowledged"] { #expect(!json.contains(word), "\(word)") }
+    }
+
+    @Test func theSchedulePauseIsExportedWithItsWords() {
+        let s = Fx.snapshot(language: .english) { $0.sync.schedule.pause = .metered; $0.sync.schedule.isWanted = true }
+        let json = ReadModels.build(.syncStatus, snapshot: s)!.compact()
+        #expect(json.contains("\"schedule\":{\"isWanted\":true,\"intervalSeconds\":28800,\"retryPending\":false,\"pause\":{\"kind\":\"metered\""))
+        #expect(json.contains("Paused by Data Saver") && json.contains("Waiting for an unmetered network"))
+        #expect(ReadModels.build(.tray, snapshot: s, inputs: Fx.homeInputs)!.compact().contains("\"shellState\":\"saver\""))
     }
 
     @Test func aHueOutsideTheTenIsIgnored() {

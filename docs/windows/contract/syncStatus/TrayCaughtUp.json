@@ -16,5 +16,11 @@
   "failure": null,
   "conflictCount": 0,
   "excludedUpdateCount": 0,
-  "nextAutomaticRun": "2026-12-18T14:20:00Z"
+  "nextAutomaticRun": "2026-12-18T14:20:00Z",
+  "schedule": {
+    "isWanted": false,
+    "intervalSeconds": 28800,
+    "retryPending": false,
+    "pause": null
+  }
 }

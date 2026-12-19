@@ -45,7 +45,7 @@ enum Fx {
         var snapshot = EngineSnapshot(
             generation: generation, language: language, settings: settings,
             account: AccountSnapshot(state: account, feedback: nil, isAuthenticating: false, userID: account == .connected ? 4242 : nil, accountEpoch: 1),
-            courses: list, sync: sync, waitsCompleted: 0, lastRejection: nil, isShutDown: false)
+            courses: list, sync: sync, notifications: NotificationsSnapshot(), waitsCompleted: 0, lastRejection: nil, isShutDown: false)
         edit(&snapshot)
         return snapshot
     }
@@ -96,9 +96,9 @@ enum Fx {
         PendingChoiceInput(id: "c2", kind: .remoteMoved, courseID: 102, path: "AMSC/Dispense/notes.pdf", detectedAt: ago(1), options: ["moveMine", "leaveHere"]),
     ]
 
-    static func notification(_ id: Int64, _ it: String, _ en: String) -> NotificationInput {
-        NotificationInput(id: id, kind: "newMaterials", courseID: 101, title: BilingualText("Nuovi materiali", "New materials"),
-                          body: BilingualText(it, en), createdAt: ago(Double(10 - id)))
+    static func notification(_ id: Int64, _ kind: EngineNotificationKind, _ it: String, _ en: String, destination: NotificationDestination = .activity) -> EngineNotificationItem {
+        EngineNotificationItem(id: id, kind: kind, title: BilingualText("Nuovi materiali", "New materials"), body: BilingualText(it, en), actionIds: ["open"],
+                               destination: destination, createdAt: ago(Double(10 - id)), excluded: [], siteID: nil, rootID: nil)
     }
 
     static func summary(added: Int = 3, failures: Int = 0) -> SyncCompletionSummary {
@@ -188,8 +188,8 @@ enum Fx {
             ("TrayPending", .conflicts(2, summary()), { _ in }, { $0.pendingChoices = choices }),
             ("TrayPolimi", .synced(summary()), { _ in }, { $0.polimiSignInNeeded = true }),
             ("TrayWebeep", .failed(.authenticationExpired), { _ in }, { _ in }),
-            ("TrayOffline", .failed(.connectivity), { _ in }, { _ in }),
-            ("TraySaver", .readyUnchecked, { _ in }, { $0.dataSaverPaused = true }),
+            ("TrayOffline", .failed(.connectivity), { s in s.sync.schedule.isWanted = true; s.sync.schedule.retryPending = true }, { _ in }),
+            ("TraySaver", .readyUnchecked, { s in s.sync.schedule.isWanted = true; s.sync.schedule.retryPending = true; s.sync.schedule.pause = .dataSaver(.hotspot) }, { _ in }),
             ("TrayIncomplete", .partial(summary(failures: 2)), { _ in }, { _ in }),
             ("TrayNoFolder", .needsFolder, { _ in }, { _ in }),
             ("TrayNoRec", .synced(summary()), { _ in }, { $0.recordingsEnabled = false }),
@@ -210,16 +210,13 @@ enum Fx {
         out.append(entry(.tour, "TourEnglish", snapshot(language: .english)))
         // NOTIFICATIONS (#462): empty, pending, multiple, acknowledged. WinNotifica is the toast board.
         out.append(entry(.notifications, "Empty", snapshot()))
-        var one = PresentationInputs()
-        one.notifications = [notification(1, "3 nuovi file in NAML", "3 new files in NAML")]
-        out.append(entry(.notifications, "Pending", snapshot(), one))
-        var many = PresentationInputs()
-        many.notifications = [notification(1, "3 nuovi file in NAML", "3 new files in NAML"), notification(2, "1 file aggiornato in AMSC", "1 file updated in AMSC"),
-                              notification(3, "Serve una tua scelta", "Your choice is needed")]
-        out.append(entry(.notifications, "Multiple", snapshot(), many))
-        var acked = many
-        acked.lastAcknowledgedNotificationID = 2
-        out.append(entry(.notifications, "Acknowledged", snapshot(), acked))
+        let first = notification(1, .newMaterials, "3 nuovi file in NAML", "3 new files in NAML")
+        let second = notification(2, .excludedUpdates, "1 file aggiornato in AMSC", "1 file updated in AMSC")
+        let third = notification(3, .conflicts, "Serve una tua scelta", "Your choice is needed", destination: .conflicts)
+        out.append(entry(.notifications, "Pending", snapshot { s in s.notifications.items = [first]; s.notifications.lastID = 1 }))
+        out.append(entry(.notifications, "Multiple", snapshot { s in s.notifications.items = [first, second, third]; s.notifications.lastID = 3 }))
+        // After the host acknowledged ids 1 and 2: the engine drops them and keeps `lastId`.
+        out.append(entry(.notifications, "Acknowledged", snapshot { s in s.notifications.items = [third]; s.notifications.lastID = 3 }))
         return out
     }
 }

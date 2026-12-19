@@ -17,7 +17,8 @@
     "lastSyncAt",
     "nextAutomaticRun",
     "nextLesson",
-    "courses"
+    "courses",
+    "pause"
   ],
   "properties": {
     "schemaVersion": {
@@ -152,6 +153,38 @@
           "toWatch": {
             "type": "integer"
           }
+        }
+      }
+    },
+    "pause": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "title",
+        "compactDetail",
+        "detail"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "hotspot",
+            "lowDataMode",
+            "metered"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "compactDetail": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
         }
       }
     }

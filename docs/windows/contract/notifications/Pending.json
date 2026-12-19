@@ -1,14 +1,17 @@
 {
   "schemaVersion": 1,
   "generation": 7,
-  "lastAcknowledgedId": null,
+  "lastId": 1,
   "items": [
     {
       "id": 1,
       "kind": "newMaterials",
-      "courseId": 101,
       "title": "Nuovi materiali",
       "body": "3 nuovi file in NAML",
+      "actionIds": [
+        "open"
+      ],
+      "destination": "activity",
       "createdAt": "2026-12-18T04:20:00Z"
     }
   ]

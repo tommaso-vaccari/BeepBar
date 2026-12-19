@@ -871,7 +871,6 @@ struct LiveAudioPipelineTests {
 }
 
 private enum FFmpegTestError: Error {
-    case helperDidNotSignalReadiness
     case blockedLaunchExpired
 }
 
@@ -896,16 +895,18 @@ private func within(_ limit: Duration, _ what: String, _ condition: () async -> 
 
 /// A stuck helper must be reaped by the runner even when it ignores SIGTERM.
 ///
-/// The watchdog decides whether the runner did its job, so its clock starts when the runner
-/// becomes responsible for the helper (`arm`): when the runner's 0.5 s deadline starts, or when
-/// the task is cancelled. It used to start with the test, so the spawn and the readiness wait
-/// (the machine's latency, not the runner's) counted against it: on a loaded runner both cases
-/// took ~58 s and failed on a 45 s watchdog that had found nothing to stop (run 46970178389).
-/// It stops the helper, and fails the test, only if the helper is still running a minute after
+/// The runner's deadlines are driven by the test (`FFmpegDeadlines`), never by the wall clock: a
+/// spawn that is slow on a loaded machine used to trip the real 0.5 s and 5 s deadlines (#424),
+/// and the launch no longer blocks a thread waiting for a readiness byte.
+///
+/// The watchdog is only a safety net: its clock starts when the test makes the runner
+/// responsible for the helper (`arm`: the time limit is fired, or the task is cancelled). It
+/// stops the helper, and fails the test, only if the helper is still running a minute after
 /// that point. The helper sleeps far longer than that, so a natural exit cannot hide a runner
 /// that never kills it.
-@Test(.disabled("Hangs the parallel pass under CI load: blocks cooperative threads, so the 7 min limit never fires; see #424, re-enable in 4.0.2"), .timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegTimeoutKillsAStubbornChild(cancel: Bool) async throws {
+@Test(.timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegTimeoutKillsAStubbornChild(cancel: Bool) async throws {
     let child = FFmpegTestChild()
+    let deadlines = FFmpegDeadlines()
     let grace = Duration.seconds(60)
     let watchdog = Task { () -> Bool in
         while child.armedAt.map({ $0.duration(to: .now) < grace }) ?? true {
@@ -919,28 +920,18 @@ private func within(_ limit: Duration, _ what: String, _ condition: () async -> 
         _ = child.killIfRunning()
     }
 
-    let runner = FFmpegRunner(timeLimit: cancel ? 300 : 0.5, startupLimit: 300, launch: { process in
-        let ready = Pipe()
-        process.standardOutput = ready
+    let runner = FFmpegRunner(timeLimit: 1000, startupLimit: 2000, launch: { process in
         try process.run()
         child.set(process)
-        // Start the runner's deadline only after the shell has installed its SIGTERM trap.
-        guard try ready.fileHandleForReading.read(upToCount: 1) == Data([0x0A]) else {
-            throw FFmpegTestError.helperDidNotSignalReadiness
-        }
-        child.markStarted()
-        // The runner's deadline starts as soon as this returns.
-        if !cancel { child.arm() }
-    })
+    }, schedule: deadlines.schedule)
     let task = Task {
-        try await runner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "trap '' TERM; echo; exec /bin/sleep 600"])
+        try await runner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "trap '' TERM; exec /bin/sleep 600"])
     }
     defer { task.cancel() }
-    if cancel {
-        try await within(.seconds(240), "helper ready") { child.isStarted }
-        child.arm()
-        task.cancel()
-    }
+    // The time limit is scheduled once the runner has the pid.
+    try await within(.seconds(240), "helper launched") { child.pid != 0 && deadlines.contains(1000) }
+    child.arm()
+    if cancel { task.cancel() } else { deadlines.fire(1000) }
     do {
         try await task.value
         Issue.record("stalled helper succeeded")
@@ -961,6 +952,20 @@ private func within(_ limit: Duration, _ what: String, _ condition: () async -> 
 @Test func ffmpegRecoveryHintMatchesTheBuild() {
     #expect(RecordingPlayerPolicy.ffmpegHint(development: false).contains("Reinstalla BeepBar"))
     #expect(RecordingPlayerPolicy.ffmpegHint(development: true).contains("brew install ffmpeg"))
+}
+
+/// The runner's deadlines, held until the test fires them.
+private final class FFmpegDeadlines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: [TimeInterval: [@Sendable () -> Void]] = [:]
+    var schedule: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void {
+        { [self] delay, work in lock.withLock { pending[delay, default: []].append(work) } }
+    }
+    func contains(_ delay: TimeInterval) -> Bool { lock.withLock { pending[delay] != nil } }
+    func fire(_ delay: TimeInterval) {
+        let work = lock.withLock { pending.removeValue(forKey: delay) } ?? []
+        for item in work { item() }
+    }
 }
 
 private final class FFmpegTestChild: @unchecked Sendable {
@@ -987,22 +992,23 @@ private final class FFmpegTestChild: @unchecked Sendable {
 }
 
 /// The runner must return before the test releases the launch, and reap the late child.
-@Test(.disabled("Hangs the parallel pass under CI load: blocks cooperative threads, so the 7 min limit never fires; see #424, re-enable in 4.0.2"), .timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegStartupDeadlineReapsLateChild(cancel: Bool) async throws {
+@Test(.timeLimit(.minutes(7)), arguments: [false, true]) func ffmpegStartupDeadlineReapsLateChild(cancel: Bool) async throws {
     let gate = DispatchSemaphore(value: 0)
     let child = FFmpegTestChild()
+    let deadlines = FFmpegDeadlines()
     defer { gate.signal() }
-    let runner = FFmpegRunner(timeLimit: 30, startupLimit: cancel ? 300 : 0.2, launch: { process in
+    let runner = FFmpegRunner(timeLimit: 1000, startupLimit: 2000, launch: { process in
         child.markStarted()
         guard gate.wait(timeout: .now() + .seconds(45)) == .success else {
             throw FFmpegTestError.blockedLaunchExpired
         }
         try process.run()
         child.set(process.processIdentifier)
-    })
+    }, schedule: deadlines.schedule)
     let task = Task { try await runner.run(URL(fileURLWithPath: "/bin/sleep"), ["30"]) }
     defer { task.cancel() }
     try await within(.seconds(240), "launch entered") { child.isStarted }
-    if cancel { task.cancel() }
+    if cancel { task.cancel() } else { deadlines.fire(2000) }
     do {
         try await task.value
         Issue.record("blocked launch succeeded")
@@ -1018,9 +1024,10 @@ private final class FFmpegTestChild: @unchecked Sendable {
 
 /// Normal helper exits still reach the caller, including a nonzero status.
 @Test func ffmpegRunnerReportsNormalExits() async throws {
-    try await FFmpegRunner().run(URL(fileURLWithPath: "/usr/bin/true"), [])
+    // Deadlines never fire here: a slow spawn on a loaded machine is not a timeout.
+    try await FFmpegRunner(schedule: { _, _ in }).run(URL(fileURLWithPath: "/usr/bin/true"), [])
     do {
-        try await FFmpegRunner().run(URL(fileURLWithPath: "/usr/bin/false"), [])
+        try await FFmpegRunner(schedule: { _, _ in }).run(URL(fileURLWithPath: "/usr/bin/false"), [])
         Issue.record("nonzero exit succeeded")
     } catch is FFmpegExitError {}
 }

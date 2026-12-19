@@ -44,7 +44,9 @@
           "notification",
           "tags",
           "phases",
-          "script"
+          "script",
+          "anchor",
+          "dim"
         ],
         "properties": {
           "index": {
@@ -147,7 +149,8 @@
                 "tag",
                 "ripple",
                 "notification",
-                "action"
+                "action",
+                "target"
               ],
               "properties": {
                 "at": {
@@ -183,9 +186,28 @@
                     "demoPaletteOff",
                     null
                   ]
+                },
+                "target": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               }
             }
+          },
+          "anchor": {
+            "type": "string",
+            "enum": [
+              "leading",
+              "center",
+              "trailing"
+            ]
+          },
+          "dim": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
           }
         }
       }

@@ -220,11 +220,13 @@ public enum ReadModels {
 
     /// `(folder, name, extension)` of a course-relative path with the Mac's results
     /// (`deletingLastPathComponent`, `lastPathComponent`, `pathExtension`: `CourseMaterialsFile`). Done by
-    /// hand because `NSString` is slow on Windows (most of the B4 cost with 500 files) and traps on a path
-    /// such as ".", so no `NSString` is used in the engine; a test compares this with `NSString` on a corpus.
+    /// hand because `NSString` is slow on Windows (most of the B4 cost with 500 files) and its
+    /// `deletingLastPathComponent` traps there on single-character paths; a test compares this with `NSString`.
     /// A trailing or doubled `/` is dropped as `NSString` drops it.
     static func splitPath(_ path: String) -> (folder: String, name: String, ext: String) {
         var bytes = Substring(path).utf8[...]
+        // Only slashes: `NSString` gives "/" for the name and the folder alike.
+        if !bytes.isEmpty, bytes.allSatisfy({ $0 == 0x2F }) { return ("/", "/", "") }
         while bytes.count > 1, bytes.last == 0x2F { bytes = bytes.dropLast() }
         let slash = bytes.lastIndex(of: 0x2F)
         let nameStart = slash.map { bytes.index(after: $0) } ?? bytes.startIndex
@@ -350,7 +352,7 @@ public enum ReadModels {
                 ("newLessons", .int(left.filter(\.isNew).count)), ("newFiles", .int(files.count)),
                 ("status", .string(status(toWatch: toWatch, total: total))),
                 ("nextLessonId", .string(next?.id)), ("markTargetLessonId", .string(saved == nil ? left.last?.id : nil)),
-                ("hasLessons", .bool(total > 0)), ("lastFileName", .string(latestFile.map { ($0.path as NSString).lastPathComponent })),
+                ("hasLessons", .bool(total > 0)), ("lastFileName", .string(latestFile.map { splitPath($0.path).name })),
                 ("lessonsState", .string(state.rawValue)), ("isPending", .bool(state != .loaded)),
                 ("needsPlaySignIn", .bool(needsSignIn)), ("playAction", .string(playAction)),
                 ("histogram", .array(ordered.map { .object([("watched", .number($0.isDone ? 1 : min(max($0.fraction, 0), 1))), ("isNew", .bool($0.isNew && !$0.isDone))]) })),
@@ -464,6 +466,13 @@ public enum ReadModels {
             case .neutral: "neutral"
             }
         }
+        func anchor(_ value: TourAnchor) -> String {
+            switch value {
+            case .leading: "leading"
+            case .center: "center"
+            case .trailing: "trailing"
+            }
+        }
         func action(_ value: TourAction?) -> ReadModelJSON {
             switch value {
             case nil: .null
@@ -480,14 +489,15 @@ public enum ReadModels {
                     ("kicker", step.isWelcome || step.isFinale ? .null : .string(TourSequence.kicker(at: step.index).text(for: lang))),
                     ("nextLabel", .string(TourSequence.nextLabel(at: step.index).text(for: lang))),
                     ("interactive", .bool(step.interactive)), ("notification", .bool(step.notification)),
+                    ("anchor", .string(anchor(step.anchor))), ("dim", .number(step.dim)),
                     ("phases", .array(step.phases.map { .object([("target", .string($0.target)), ("hasCutOut", .bool($0.hasCutOut))]) })),
                     ("tags", .array(step.tags.map { tag in
                         .object([("target", .string(tag.target)), ("title", .string(tag.title.text(for: lang))), ("side", .string(side(tag.side))), ("order", .int(tag.order))])
                     })),
                     // The script without the cursor: when the cut-out moves to a phase, when a tag appears.
-                    ("script", .array(step.script.filter { $0.phase != nil || $0.tag != nil || $0.ripple || $0.notification || $0.action != nil }.map { event in
+                    ("script", .array(step.script.filter { $0.phase != nil || $0.tag != nil || $0.ripple || $0.notification || $0.action != nil || $0.target != nil }.map { event in
                         .object([("at", .int(event.at)), ("phase", .int(event.phase.map(Int64.init))), ("tag", .int(event.tag.map(Int64.init))),
-                                 ("ripple", .bool(event.ripple)), ("notification", .bool(event.notification)), ("action", action(event.action))])
+                                 ("ripple", .bool(event.ripple)), ("notification", .bool(event.notification)), ("action", action(event.action)), ("target", .string(event.target))])
                     })),
                 ])
             })),

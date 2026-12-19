@@ -14,6 +14,8 @@
       "nextLabel": "Inizia il giro",
       "interactive": false,
       "notification": false,
+      "anchor": "center",
+      "dim": 0.42,
       "phases": [
         {
           "target": "window",
@@ -33,6 +35,8 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "anchor": "trailing",
+      "dim": 0.46,
       "phases": [
         {
           "target": "tray.icon",
@@ -76,7 +80,8 @@
           "tag": null,
           "ripple": true,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": "tray.icon"
         },
         {
           "at": 2100,
@@ -84,7 +89,8 @@
           "tag": 1,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 2500,
@@ -92,7 +98,8 @@
           "tag": 2,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 2900,
@@ -100,7 +107,8 @@
           "tag": 3,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 3300,
@@ -108,7 +116,8 @@
           "tag": 4,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 4500,
@@ -116,7 +125,8 @@
           "tag": null,
           "ripple": true,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": "tray.markDone"
         }
       ]
     },
@@ -130,6 +140,8 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "anchor": "leading",
+      "dim": 0.46,
       "phases": [
         {
           "target": "sidebar",
@@ -175,7 +187,8 @@
           "tag": 1,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 1900,
@@ -183,7 +196,8 @@
           "tag": 2,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 2700,
@@ -191,7 +205,8 @@
           "tag": 3,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 3600,
@@ -199,7 +214,8 @@
           "tag": 4,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 4700,
@@ -207,7 +223,8 @@
           "tag": 5,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         }
       ]
     },
@@ -221,6 +238,8 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "anchor": "leading",
+      "dim": 0.46,
       "phases": [
         {
           "target": "course.lessons",
@@ -254,7 +273,8 @@
           "tag": 1,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 2600,
@@ -262,7 +282,8 @@
           "tag": 2,
           "ripple": true,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": "course.filters"
         },
         {
           "at": 4100,
@@ -270,7 +291,8 @@
           "tag": 3,
           "ripple": true,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": "course.doneCircle"
         }
       ]
     },
@@ -284,6 +306,8 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "anchor": "trailing",
+      "dim": 0.46,
       "phases": [
         {
           "target": "course.materials",
@@ -317,7 +341,8 @@
           "tag": 1,
           "ripple": true,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": "materials.preview"
         },
         {
           "at": 2600,
@@ -325,7 +350,8 @@
           "tag": 2,
           "ripple": true,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": "materials.contextMenu"
         },
         {
           "at": 5900,
@@ -333,7 +359,8 @@
           "tag": 3,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         }
       ]
     },
@@ -347,6 +374,8 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "anchor": "center",
+      "dim": 0.46,
       "phases": [
         {
           "target": "lecture.player",
@@ -368,7 +397,8 @@
           "tag": 1,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 3100,
@@ -376,7 +406,8 @@
           "tag": null,
           "ripple": true,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": "lecture.markDone"
         },
         {
           "at": 4200,
@@ -384,7 +415,8 @@
           "tag": null,
           "ripple": true,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": "lecture.watchlist"
         }
       ]
     },
@@ -398,6 +430,8 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": true,
+      "anchor": "center",
+      "dim": 0.46,
       "phases": [
         {
           "target": "news.toolbar",
@@ -419,7 +453,8 @@
           "tag": 1,
           "ripple": true,
           "notification": false,
-          "action": "syncNow"
+          "action": "syncNow",
+          "target": "news.syncButton"
         },
         {
           "at": 3800,
@@ -427,7 +462,8 @@
           "tag": null,
           "ripple": false,
           "notification": true,
-          "action": null
+          "action": null,
+          "target": null
         }
       ]
     },
@@ -441,6 +477,8 @@
       "nextLabel": "Fine",
       "interactive": true,
       "notification": false,
+      "anchor": "center",
+      "dim": 0.24,
       "phases": [
         {
           "target": "settings.appearance",
@@ -474,7 +512,8 @@
           "tag": 1,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 1900,
@@ -482,7 +521,8 @@
           "tag": null,
           "ripple": true,
           "notification": false,
-          "action": "demoPaletteOn"
+          "action": "demoPaletteOn",
+          "target": "settings.palettes"
         },
         {
           "at": 2300,
@@ -490,7 +530,8 @@
           "tag": 2,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 3300,
@@ -498,7 +539,8 @@
           "tag": 3,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         },
         {
           "at": 4800,
@@ -506,7 +548,8 @@
           "tag": null,
           "ripple": true,
           "notification": false,
-          "action": "demoPaletteOff"
+          "action": "demoPaletteOff",
+          "target": "settings.palettes"
         }
       ]
     },
@@ -520,6 +563,8 @@
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
+      "anchor": "leading",
+      "dim": 0.42,
       "phases": [
         {
           "target": "help.menu",
@@ -541,7 +586,8 @@
           "tag": 1,
           "ripple": false,
           "notification": false,
-          "action": null
+          "action": null,
+          "target": null
         }
       ]
     }

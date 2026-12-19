@@ -142,30 +142,37 @@ struct ReadModelContractTests {
         #expect(file("a/b/c.txt").contains("\"folder\":\"a/b\"") && file("c.txt").contains("\"folder\":\"\""))
     }
 
-    /// The expected values are what `NSString` returns on macOS for these paths. swift-corelibs `NSString` traps on
-    /// some of them on Windows (".", "a/", "c"), so the engine never calls it; on Apple platforms the same paths
-    /// and a generated corpus are also compared with `NSString` itself.
+    /// The expected values are what `NSString` returns on macOS. Two entries are unconfirmed there (`"..a.b"` gives
+    /// extension "b", `"a. b"` gives " b"): the Darwin comparison below, over the whole table and a generated
+    /// corpus, decides them on Mac CI. swift-corelibs `NSString` is not a reference on Windows: it differs (`"//"`)
+    /// and traps (`deletingLastPathComponent` on `"a/"` and single characters, `lastPathComponent` on some strings),
+    /// so off Apple platforms only the table is checked.
     @Test func pathSplitGivesTheMacResults() {
         let table: [(String, String, String, String)] = [
             ("", "", "", ""), (".hidden", "", ".hidden", ""), ("a.", "", "a.", ""), ("a/.b", "a", ".b", ""), ("a/b.c/d", "a/b.c", "d", ""),
             ("a.b.c", "", "a.b.c", "c"), ("/a.b", "/", "a.b", "b"), ("a//b.c", "a", "b.c", "c"), ("a/", "", "a", ""), ("x.tar.gz", "", "x.tar.gz", "gz"),
             ("..a.b", "", "..a.b", "b"), ("a. b", "", "a. b", " b"), ("c", "", "c", ""), ("a/b/c.txt", "a/b", "c.txt", "txt"), ("é/ü.PDF", "é", "ü.PDF", "PDF"),
+            ("/", "/", "/", ""), ("//", "/", "/", ""),
         ]
         for (path, folder, name, ext) in table {
             let got = ReadModels.splitPath(path)
             #expect(got.folder == folder && got.name == name && got.ext == ext, "\(path): \(got)")
         }
         #if canImport(Darwin)
-        let alphabet: [Character] = ["a", "b", ".", "/", "c", "é"]
+        var corpus = table.map(\.0)
+        let alphabet: [Character] = ["a", "b", ".", "/", " ", "é"]
         var state: UInt64 = 1
         for length in 1...6 {
             for _ in 0..<400 {
                 var text = ""
                 for _ in 0..<length { state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; text.append(alphabet[Int(state >> 33) % alphabet.count]) }
-                let ns = text as NSString
-                let ours = ReadModels.splitPath(text)
-                #expect(ours.folder == ns.deletingLastPathComponent && ours.name == ns.lastPathComponent && ours.ext == (ns.lastPathComponent as NSString).pathExtension, "\(text)")
+                corpus.append(text)
             }
+        }
+        for path in corpus {
+            let ns = path as NSString
+            let ours = ReadModels.splitPath(path)
+            #expect(ours.folder == ns.deletingLastPathComponent && ours.name == ns.lastPathComponent && ours.ext == (ns.lastPathComponent as NSString).pathExtension, "\(path): \(ours)")
         }
         #endif
     }

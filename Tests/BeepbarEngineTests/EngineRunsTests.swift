@@ -320,6 +320,9 @@ struct EngineRunsTests {
         gate.open()
         await h.until { $0.sync.recentRuns.count == 1 }
         #expect(h.engine.submit(.updateSettings([.autoSync(true)])) == .ok)
+        // Wait for that publish: `run` below returns on the next generation, which would otherwise
+        // be this queued setting's, before the course command was even handled (flaky under load).
+        await h.until { $0.settings.autoSync }
         // The same commands are accepted once the run is over.
         await h.run(.setCourseEnabled(id: 2, enabled: true))
         #expect(h.snapshot.lastRejection == nil && h.snapshot.settings.enabledCourses.contains(2))

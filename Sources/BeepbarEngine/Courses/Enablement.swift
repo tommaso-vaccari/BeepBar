@@ -4,11 +4,11 @@ import Foundation
 extension BeepbarEngine {
     /// `.setCourseEnabled`. Refused (`.state`) over a list Moodle has not confirmed in this session:
     /// a restored list gets no records and selects nothing (#98). Also refused while a refresh or a
-    /// rename of this course runs. #457 adds the "sync active" refusal.
+    /// rename of this course runs, and while a run is active (as 4.0.x `setCourse` does).
     func setCourseEnabled(_ id: Int64, enabled: Bool) -> CourseOutcome {
         guard let course = courseRuntime.list.first(where: { $0.id == id }) else { return .rejected(.notFound) }
         guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
-        guard !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID != id else { return .rejected(.busy) }
+        guard !state.sync.isActive, !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID != id else { return .rejected(.busy) }
         var selection = state.settings.enabledCourses
         if enabled { selection.insert(id) } else { selection.remove(id) }
         var outcome = CourseOutcome()

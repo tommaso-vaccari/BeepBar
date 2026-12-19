@@ -49,10 +49,10 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
 extension BeepbarEngine {
     /// `.setRoot(path)`: resolves the picked path through `RootAccess`, registers and recovers the
     /// folder in the database (off the actor), then adopts it. A newer `.setRoot` supersedes an older
-    /// one still running (`rootSerial`). #457 adds the "sync active" refusal (`.busy`).
+    /// one still running (`rootSerial`). Refused (`.busy`) while a run is active, as 4.0.x `chooseRoot` does.
     func beginSetRoot(_ path: String) -> CourseOutcome {
         guard let access = platform.rootAccess, let store = platform.courseScopes else { return .rejected(.unsupported) }
-        guard state.courses.renamingCourseID == nil else { return .rejected(.busy) }
+        guard state.courses.renamingCourseID == nil, !state.sync.isActive else { return .rejected(.busy) }
         courseRuntime.rootSerial += 1
         let serial = courseRuntime.rootSerial
         state.courses.rootError = nil
@@ -79,6 +79,12 @@ extension BeepbarEngine {
             platform.log.log(.info, "stale root change discarded")
             return
         }
+        // A run started while the folder was being registered: switching under it would hand its
+        // result to the new folder (#167), so the folder stays as it was, quietly (4.0.x `useRoot`).
+        guard !state.sync.isActive else {
+            platform.log.log(.info, "root change discarded: a run is active")
+            return
+        }
         guard case .success(let (root, id)) = result else {
             if !(result.error is CancellationError) { state.courses.rootError = CourseMessages.rootUnusable }
             publish([.courses], rejection: nil)
@@ -96,6 +102,13 @@ extension BeepbarEngine {
         state.courses.isLoading = false
         state.courses.renameErrors = [:]
         state.courses.recoveryBlocked = false
+        // The old folder's result and announcements are not the new folder's (#457, #410).
+        state.sync.excludedUpdates = []
+        runtime.excludedStamp = nil
+        runtime.lastSaved = nil
+        if case .synced = state.sync.phase { state.sync.phase = .readyUnchecked }
+        if case .conflicts = state.sync.phase { state.sync.phase = .readyUnchecked }
+        if case .partial = state.sync.phase { state.sync.phase = .readyUnchecked }
         if updateSettings([.rootPath(root.path), .rootID(id)]) { events.append(.settings) }
         let adopted = courseStamp
         var refreshAfter = false
@@ -136,6 +149,8 @@ extension BeepbarEngine {
         rebuildCourseSnapshot()
         if refreshAfter { events.append(contentsOf: beginRefresh().extra) }
         publish(events, rejection: nil)
+        // The new folder's own saved result, if it has one.
+        await restoreSyncResult()
     }
 
     private func setAsideList() {

@@ -205,7 +205,7 @@ Any command can also return:
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
 | `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
 | `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only) | `SETTINGS`, only if the value changed |
-| `beepbar_host_tick(e)` | yes | — | the events of any run it starts |
+| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted), `BUSY` (an automatic run is going) | the events of any run it starts |
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
 | `beepbar_host_set_power(e, low_power)` | yes | — | `SYNC_STATUS`, if it changes |
 
@@ -273,11 +273,11 @@ The ids are fixed and append-only.
 *Decided (owner, 2026-12-18):* model 11 is appended, and event 6 `NOTIFICATION` is kept. Deduplication stays in the engine.
 
 ```jsonc
-{"schemaVersion":1,"generation":7,"items":[
-  {"id":41,"kind":"newMaterials","courseId":123,"title":"...","body":"...","createdAt":"2026-12-18T10:00:00Z"}]}
+{"schemaVersion":1,"generation":7,"lastId":41,"items":[
+  {"id":41,"kind":"newMaterials","title":"...","body":"...","actionIds":["open"],"destination":"activity","createdAt":"2026-12-18T10:00:00Z"}]}
 ```
 
-The document holds the pending (unacknowledged) items in ascending `id` order and follows the encoding convention below. Fields beyond `id` and `kind` are finalized in #461.
+The document holds the pending (unacknowledged) items in ascending `id` order and follows the encoding convention below. The fields are in `docs/windows/contract/notifications.schema.json`.
 
 - **Ids.** Ids are stable and strictly increasing per engine data directory. They are never reused and they persist across launches.
 - **Read.** A read has no side effects. Repeat reads return the same items until they are acknowledged. A read never consumes a notification; only the ack does.
@@ -311,18 +311,21 @@ Read models contain no platform values: no colours, no SF Symbol or Fluent glyph
 
 ### Schemas
 
-These are the minimal shapes. The final fields come with the #461 golden fixtures.
+**Authoritative field lists:** `docs/windows/contract/<model>.schema.json` (JSON Schema, one per model, `additionalProperties: false`) and the golden fixtures `docs/windows/contract/<model>/<state>.json`. The fixtures are written by an engine test (`BEEPBAR_CONTRACT_RECORD=1`) and the test fails on any unrecorded change, so a field change is a reviewed diff of those files. The field lists in this document are a summary only; the schemas win.
 
-```jsonc
-// SETTINGS  schemaVersion 1 (engine settings only)
-{"schemaVersion":1,"generation":12,"language":"it","autoSync":{"enabled":true,"intervalMinutes":60},
- "dataSaver":false,"notificationsEnabled":true,"moodleSite":"polimi","rootPath":"C:\\Users\\x\\BeepBar","onboardingCompleted":true}
-// ACCOUNT   schemaVersion 1
-{"schemaVersion":1,"generation":3,"state":"connected|notConnected|expired","displayName":null}
-// SYNC_STATUS schemaVersion 1  (coalesced, <= 10 events/s)
-{"schemaVersion":1,"generation":40,"phase":"idle|running|cancelling|failed|completed|paused",
- "progress":{"done":120,"total":480,"currentCourseId":123},"summary":null,"failure":null,"nextAutomaticRun":"2026-12-18T14:00:00Z"}
-```
+Summary of the final shapes (all follow the encoding convention above):
+
+- **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`.
+- **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable).
+- **SYNC_STATUS** (coalesced, <= 10 events/s): `phase` is one of `starting`, `loginRequired`, `needsFolder`, `ready`, `checking`, `syncing`, `cancelling`, `synced`, `conflicts`, `partial`, `failed`, `recoveryBlocked` (*resolved: owner decision on #441, 2026-12-19: the 12 engine phases are exported; the earlier six-value list `idle|running|cancelling|failed|completed|paused` is replaced*), `progress {done, total, currentCourseId}` (nullable; `currentCourseId` is null until the engine has a source), `summary` (nullable: `completedAt`, counts, per-course counts), `failure {kind, message}` (nullable; `message` only for `local`), `conflictCount`, `excludedUpdateCount`, `nextAutomaticRun` (nullable, an estimate) and `schedule {isWanted, intervalSeconds, retryPending, pause}` (`pause` is null or `{kind: hotspot|lowDataMode|metered, title, compactDetail, detail}` with the localized words of the Data Saver pause).
+- **TRAY:** `icon` (`idle|syncing|cancelling|needsYou|retrying|dimmed`), `progress` (nullable), `shellState` (the eleven states `ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup`), `canStop`, counts, `lastSyncAt`, `nextAutomaticRun`, `pause` (as in `SYNC_STATUS.schedule.pause`), `nextLesson`, `courses[]`.
+- **NOTIFICATIONS:** `lastId` (the highest id ever assigned; an ack above it is invalid) and `items[] {id, kind, title, body, actionIds, destination, createdAt}` (pending items only, ascending `id`; `title` and `body` in the engine language; `destination` is `conflicts|activity|home|recordings`). The engine keeps no last-acknowledged watermark, and its internal acknowledgement bookkeeping (excluded updates, site and folder ids) is not exported.
+- **HOME, COURSES, COURSE(id), NEWS, PENDING_CHOICES:** see the schemas. Course colours are `hueIndex` (0-9), file icons are `iconKey`. Fields with no engine source yet (lessons, materials, news, pending choices) are fed through presentation inputs until #459 and #460.
+- **TOUR:** steps with id, localized title and body, scene, labels, `anchor` (`leading|center|trailing`), `dim`, `phases[{target, hasCutOut}]`, `tags[{target, title, side, order}]` and a `script` of events (`at`, `phase` index, `tag` index, `ripple`, `notification`, `action`, and `target`, the element a click or action points at), with no geometry or cursor positions. *Resolved: owner decision on #441, 2026-12-19: semantic target ids.* The Windows UI maps each id to its own element. The ids are stable and append-only: `window`, `tray.icon`, `tray.panel`, `tray.syncButton`, `tray.nextLesson`, `tray.markDone`, `tray.courses`, `sidebar`, `sidebar.home`, `sidebar.watchlist`, `sidebar.news`, `sidebar.courses`, `sidebar.unsynced`, `course.lessons`, `course.progressBar`, `course.filters`, `course.doneCircle`, `course.materials`, `materials.preview`, `materials.contextMenu`, `materials.dragTarget`, `lecture.player`, `lecture.speed`, `lecture.markDone`, `lecture.watchlist`, `news.toolbar`, `news.syncButton`, `settings.appearance`, `settings.themeAuto`, `settings.palettes`, `settings.courseColors`, `help.menu`, `help.tour`. The step texts are still the Mac's wording; Windows copy needs owner approval (`TODO(#480)` in the engine's `TourSteps`).
+
+**Generation.** The `generation` of a read-model document is always the engine snapshot's generation. Models that also depend on host-supplied inputs (lessons, materials, news, notifications) are cached on (snapshot generation, inputs revision): the host's input source bumps the revision on any change, and the document keeps the snapshot's generation.
+
+Versioning is unchanged: adding a field is a minor change, renaming, removing or retyping one bumps `schemaVersion`, and readers ignore unknown fields. The ABI symbol and the model ids stay append-only.
 
 ## Events
 

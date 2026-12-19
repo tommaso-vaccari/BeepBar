@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "freshness": "unknown",
+  "savedAt": null,
+  "isLoading": true,
+  "loadError": null,
+  "renamingCourseId": null,
+  "renameErrors": [],
+  "recoveryBlocked": false,
+  "rootError": null,
+  "courses": []
+}

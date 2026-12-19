@@ -9,8 +9,17 @@ public struct SyncRunRequest: Sendable, Equatable {
     public var targets: [SyncTarget]
     /// How the user knows the site ("WeBeep", "Moodle").
     public var platformName: String
+    /// `.automatic` for a scheduled run (4.0.x `runAutomaticSync`): fewer parallel transfers.
+    public var mode: SyncCoordinatorMode
+    /// `.dataSaver` for an automatic run with "Risparmio dati" on, captured when the run starts.
+    public var networkAccess: NetworkAccess
 
-    public init(rootID: UUID, rootPath: String, token: String, targets: [SyncTarget], platformName: String) {
+    public init(
+        rootID: UUID, rootPath: String, token: String, targets: [SyncTarget], platformName: String,
+        mode: SyncCoordinatorMode = .manual, networkAccess: NetworkAccess = .unrestricted
+    ) {
+        self.mode = mode
+        self.networkAccess = networkAccess
         self.rootID = rootID
         self.rootPath = rootPath
         self.token = token
@@ -29,10 +38,14 @@ extension SyncRunRequest: CustomStringConvertible, CustomDebugStringConvertible 
 public struct PendingChoiceCounts: Sendable, Equatable {
     public var conflicts: Int
     public var remoteChanges: Int
+    /// `NotificationFingerprint.conflicts` of the open conflicts: what the conflicts notification is
+    /// deduplicated on (#458). Empty when there are none.
+    public var conflictFingerprint: String
 
-    public init(conflicts: Int, remoteChanges: Int) {
+    public init(conflicts: Int, remoteChanges: Int, conflictFingerprint: String = "") {
         self.conflicts = conflicts
         self.remoteChanges = remoteChanges
+        self.conflictFingerprint = conflictFingerprint
     }
 }
 
@@ -84,13 +97,13 @@ public struct CoreSyncRunner: SyncRunner {
         let coordinator = try SyncCoordinator(
             rootID: request.rootID, rootURL: URL(fileURLWithPath: request.rootPath), database: database, gate: gate, apiClient: apiClient,
             downloader: downloader, platformName: request.platformName, fileStore: fileStore, linkedContent: linkedContent, acknowledgesExcludedUpdates: false)
-        return try await coordinator.synchronize(targets: request.targets, token: request.token, mode: .manual, networkAccess: .unrestricted, progress: progress)
+        return try await coordinator.synchronize(targets: request.targets, token: request.token, mode: request.mode, networkAccess: request.networkAccess, progress: progress)
     }
 
     public func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts {
         let conflicts = try await database.conflicts(rootID: rootID)
         let changes = try await database.remoteChanges(rootID: rootID)
-        return PendingChoiceCounts(conflicts: conflicts.count, remoteChanges: changes.count)
+        return PendingChoiceCounts(conflicts: conflicts.count, remoteChanges: changes.count, conflictFingerprint: NotificationFingerprint.conflicts(conflicts))
     }
 
     public func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws {

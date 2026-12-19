@@ -464,7 +464,7 @@ private final class StreamingProtocol: FixtureHTTPProtocol, @unchecked Sendable 
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/octet-stream"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         let (count, size) = Self.lock.withLock { (Self.chunks, Self.chunkSize) }
-        nonisolated(unsafe) let this = self
+        let this = self
         queue.async { this.send(index: 0, count: count, size: size) }
     }
     private func send(index: Int, count: Int, size: Int) {
@@ -474,7 +474,7 @@ private final class StreamingProtocol: FixtureHTTPProtocol, @unchecked Sendable 
         if index == 0 { chunk.replaceSubrange(0..<min(size, Self.marker.count), with: Self.marker.prefix(size)) }
         client?.urlProtocol(self, didLoad: chunk)
         Self.lock.withLock { Self.delivered += 1 }
-        nonisolated(unsafe) let this = self
+        let this = self
         queue.asyncAfter(deadline: .now() + .milliseconds(1)) { this.send(index: index + 1, count: count, size: size) }
     }
     override func stopLoading() {

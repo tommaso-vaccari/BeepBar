@@ -142,7 +142,7 @@ final class TransferProgressCounters: @unchecked Sendable {
         }
     }
     func end(_ id: String) {
-        lock.withLock { active.removeValue(forKey: id) }
+        _ = lock.withLock { active.removeValue(forKey: id) }
     }
 
     func snapshot() -> SyncTransferProgress? {

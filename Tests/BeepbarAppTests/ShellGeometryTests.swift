@@ -714,9 +714,9 @@ extension ProbeHostedUI {
         return Self.elements(detail).first { Self.strings(of: $0).contains { $0.contains(text) } }
     }
 
-    /// Every string an element publishes to VoiceOver: label, value, title and description.
+    /// Every string an element publishes to VoiceOver: label, value and title.
     /// SwiftUI's `Text` is an `AccessibilityNode` that answers only the NSAccessibility protocol
-    /// getters (`accessibilityValue()`), not the legacy `accessibilityAttributeValue(_:)`, so
+    /// getters (`accessibilityValue()`), not the deprecated `accessibilityAttributeValue(_:)`, so
     /// reading only the latter silently missed every static text and made the page look empty.
     /// The getters are read through KVC because a node may return an attributed string where the
     /// imported Swift signature promises `String`; bridging that directly traps.
@@ -726,10 +726,7 @@ extension ProbeHostedUI {
             guard object.responds(to: NSSelectorFromString(key)), let value = object.value(forKey: key) else { return nil }
             return (value as? NSAttributedString)?.string ?? value as? String
         }
-        let legacy = [NSAccessibility.Attribute.description, .title, .value].compactMap {
-            object.accessibilityAttributeValue($0) as? String
-        }
-        return getters + legacy
+        return getters
     }
 
     static func elements(_ root: Any, depth: Int = 0) -> [AnyObject] {

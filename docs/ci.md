@@ -1,0 +1,73 @@
+# CI: what runs where, and how to run it locally
+
+Three workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core) and `windows-release.yml` (Windows release pipeline, publishes only from `main`). The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
+
+## What runs when
+
+| Event | macOS (`ci.yml`) | Windows (`windows-core.yml`) |
+|---|---|---|
+| PR into `dev` | `Build tests`, then `Test shard (parallel)` and `Test shard (serial)`; the stable check is **`Test (dev)`**. Skipped, and passing, if no macOS-relevant path changed | **`Windows Core x64`**, skipped (passing) if no Windows-relevant path changed. arm64 does not run on ordinary PRs |
+| push to `dev` (a PR merged) | `Build tests` only: compiles all targets and tests, no tests run (the PR already ran them on the same tree), and refreshes the build cache | none |
+| PR into `windows` | none | `Windows Core x64` (**required** by the `windows` ruleset), arm64 informational |
+| push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
+| PR `dev` → `main` | **`Test`**: the full release gate (`scripts/verify.sh --release`: every test pass, Release build, packaging checks). Never filtered | x64 + arm64 |
+| push to `main` | For production changes, `Test` runs the full release gate on the pushed commit. `Release DMG` requires it to pass. | none |
+| tag `windows-v*` / manual | none | `windows-release.yml` |
+
+Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow skipped by `on.paths` reports no checks, so a required check would stay pending forever, while a job skipped by `if` counts as passed. Never rename a check that a ruleset requires (`Windows Core x64`, `Test`, `Test (dev)`).
+
+macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.swift Package.resolved .github/workflows/ci.yml`. Windows-relevant paths: Core, `CSQLite`, `CWin*`, `BeepbarHeadless*`, `BeepbarEngine`, `Tests/BeepbarCoreTests`, `Tests/BeepbarEngineTests`, `scripts/check-engine-imports.sh`, `Tests/SyncOracle`, `windows/`, `scripts/windows/`, `scripts/ci-local.ps1`, `Package.*`, `windows-core.yml`. Docs-only changes run neither.
+
+### How the macOS PR job is built
+
+1. `Build tests` restores `.build` from the cache (key: toolchain fingerprint + `Package.swift`/`Package.resolved` hash + commit; falls back to the newest cache of the same toolchain and lockfile, normally the one the last push to `dev` saved), runs `swift build --build-tests`, saves `.build` under the commit key.
+2. The two shards restore exactly that cache and run `swift test --skip-build` for their pass: `parallel` (Core and every suite that tolerates load) and `serial` (the AppKit, web-view and player suites that starve under load, plus the loopback metadata suite). The lists of serial suites and their minimum test counts are in `scripts/verify.sh`.
+3. `Test (dev)` passes when the shards passed or were skipped by the filter.
+
+Rules for tests, unchanged: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
+
+Dependabot (`.github/dependabot.yml`) opens one weekly PR into `dev` that bumps every GitHub Action together (`ci:` prefix, at most 2 open). Only the `github-actions` ecosystem is enabled; SHA-pinned actions are bumped too.
+
+## Run the same thing locally
+
+macOS (Xcode 27, SDK 27.0/27.2/27.3, checked by `scripts/check-toolchain.sh`):
+
+```
+bash scripts/ci-local.sh fast      # what the pre-push hook runs: build + Core tests, only if macOS-relevant files changed vs origin/dev
+bash scripts/ci-local.sh full      # everything `Test (dev)` runs (build, parallel pass, serial pass)
+bash scripts/ci-local.sh test serial   # one shard; add --skip-build to reuse an existing .build
+bash scripts/ci-local.sh release   # the dev -> main gate (slow: Release build, FFmpeg, packaging)
+```
+
+Windows (pwsh 7.4+; `./scripts/windows/check.ps1` lists the prerequisites and `./scripts/windows/bootstrap.ps1 -Apply` installs the missing ones; vcpkg is found through `VCPKG_INSTALLATION_ROOT`, `VCPKG_ROOT` or `%LOCALAPPDATA%\vcpkg`). `ci-local.ps1` runs the engine-import lint, then `check.ps1 -Scope Core`, then `scripts/windows/env.ps1`, exactly as CI does:
+
+```
+./scripts/ci-local.ps1             # = Windows Core x64
+./scripts/ci-local.ps1 -Fast       # build + Core tests, no DLL / C ABI / tray smokes
+./scripts/ci-local.ps1 -Arch arm64 # = Windows Core arm64 (tests run one at a time)
+```
+
+Pre-push hook (opt-in, runs `ci-local.sh fast`; skip once with `git push --no-verify`):
+
+```
+bash scripts/install-git-hooks.sh
+bash scripts/install-git-hooks.sh --remove
+```
+
+It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verify.sh` is not touched, so pull and merge are no slower.
+
+## Troubleshooting
+
+- **A required check is "Expected, waiting"**: a workflow with `on.paths` or a renamed job. Keep the filters at job level and the names stable.
+- **`Test shard` fails with "cache miss"**: the `Build tests` job's save failed or was evicted (10 GB repo cache limit); re-run the workflow.
+- **Build is slow even with a cache**: SwiftPM compares file mtimes and a fresh checkout touches every source, so the cache mostly saves dependency and unchanged-module work. Compare the `Build tests` duration with a cold run before tuning.
+- **A serial-pass test times out**: reproduce with `scripts/ci-local.sh test serial`. Never raise a timeout: fix the wait (injectable clock).
+- **Unsupported macOS SDK**: edit the allowlist in `scripts/check-toolchain.sh` deliberately.
+- **Node 20 deprecation warnings**: all first-party actions are on Node 24 releases; `compnerd/gha-setup-swift` (SHA-pinned) still calls `actions/upload-artifact@v4` inside, which only upstream can fix.
+- Linux Core is not in CI. `bash scripts/linux-core-tests.sh` still works by hand.
+
+## Not implemented: self-hosted runners (proposal)
+
+Tom's Mac with the label `macOS-self` and a Windows machine would take jobs when online, with GitHub-hosted fallback: `runs-on: ${{ vars.CI_MAC_RUNNER || 'xcode-27' }}` (repository variable switches runners without a PR). Risks to settle first: a self-hosted runner executes PR code from branches (restrict to the repo's own branches, never fork PRs, run as an unprivileged user), and the test suite touches Keychain, Dock and app state on a personal machine (use a dedicated user or VM). No change until decided.
+
+`windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`), so it no longer duplicates the Windows Core builds; otherwise it runs on a `windows-v*` tag or manually.

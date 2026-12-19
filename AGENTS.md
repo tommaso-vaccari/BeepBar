@@ -49,7 +49,7 @@ Agents of different owners (the Windows developer, `tommaso-vaccari`, `tommasoz2
 - Changes to sync, local files, recovery, persisted data, account isolation, AppKit isolation or quit need a regression check and independent review. Use fault injection when a data-safety guarantee cannot otherwise be exercised. Run destructive fixtures in a disposable checkout. Also run `bash scripts/quit-probe.sh` for quit-path changes.
 - Clones without a hook wrapper can enable the repository hooks with `git config --local core.hooksPath .githooks`. Existing wrappers should delegate to `.githooks/pre-push` and `.githooks/reference-transaction`. Start merges from a clean checkout.
 - Merge into `dev` locally. Before Git updates `dev`, the installed hook runs the full Swift suite with `bash scripts/verify.sh --development` against the merge candidate. A failing suite leaves `dev` at its previous commit. Git may leave changes staged. Development pushes get a diff check. Pushes to `main` and tags use the full local release gate.
-- Run a build or platform check earlier when it can catch a specific risk. PRs into `dev` that trigger Windows Core wait for the Windows x64 result. The `dev` → `main` release PR waits for the full macOS and Linux CI. Local checks use synthetic data. Launching the normal app build would share the installed app's state.
+- Run a build or platform check earlier when it can catch a specific risk. PRs into `dev` that trigger Windows Core wait for the Windows x64 result. The `dev` → `main` release PR waits for the full macOS CI. Local checks use synthetic data. Launching the normal app build would share the installed app's state.
 - Treat a failed check as evidence to investigate. Record unverified behavior and the reason in the PR.
 
 ## Invariants
@@ -80,7 +80,7 @@ sleeper.release()                   // let it continue
 ## References by task
 
 - Sync, conflicts, recovery and folder behavior: [Sync contract](docs/sync-behavior.en.md). Update it when behavior changes and mark changes as unreleased until publication.
-- Performance: [product goals, budgets and past decisions](docs/performance-plan.md) and [benchmark commands](docs/benchmarks.md). Windows Core: [C API](docs/windows-c-api.md). Linux Core: `bash scripts/linux-core-tests.sh` on Linux.
+- Performance: [product goals, budgets and past decisions](docs/performance-plan.md) and [benchmark commands](docs/benchmarks.md). Windows Core: [C API](docs/windows-c-api.md). Linux Core (not in CI, manual): `bash scripts/linux-core-tests.sh` on Linux.
 - Keep private inputs and real account data outside shared evidence.
 
 ## Windows
@@ -93,7 +93,7 @@ The Windows plan lives in GitHub issues, not in documents: the epic #260 (milest
 - **Core boundary.** The Windows app holds no business logic: it renders engine read models and forwards user intent through the C ABI ([contract](docs/windows-c-api.md)). A header change updates the contract document in the same PR.
 - **No paid code signing, ever.** Per-user MSI, signed only through the free SignPath Foundation programme if the project is admitted (Windows only, #440 D13), otherwise unsigned; updates through WinSparkle from GitHub Releases only. No Linux product work.
 
-Windows commands (PowerShell, from a VS Developer shell with the Swift 6.2.1 toolchain, `vcpkg install sqlite3:x64-windows` done and its `include`/`lib`/`bin` on `INCLUDE`/`LIB`/`PATH`, as in `.github/workflows/windows-core.yml`):
+Windows commands (pwsh 7.4+, after `./scripts/windows/env.ps1` in the session: VS developer shell, Swift 6.2.1 check, SQLite from vcpkg; `./scripts/windows/check.ps1` reports missing prerequisites and `./scripts/windows/bootstrap.ps1 -Apply` installs them; CI runs the same scripts through `scripts/ci-local.ps1`):
 
 | Task | Command |
 |---|---|
@@ -104,7 +104,7 @@ Windows commands (PowerShell, from a VS Developer shell with the Swift 6.2.1 too
 | Windows app (once it exists) | `dotnet build windows/app/BeepBar.sln -p:Platform=x64`, `dotnet test windows/app/BeepBar.sln --filter <Class>` |
 | Release packaging | see [windows/release/README.md](windows/release/README.md) |
 
-CI: `.github/workflows/windows-core.yml` (Windows x64 and arm64 Core, C ABI smoke). The `windows` branch must keep it green; a PR into `windows` waits for it.
+CI: `.github/workflows/windows-core.yml` (Windows x64 and arm64 Core, C ABI smoke; replicate locally with `./scripts/ci-local.ps1`). What runs where, local replication on Mac and Windows, the opt-in pre-push hook and troubleshooting: [docs/ci.md](docs/ci.md). The `windows` branch must keep it green; a PR into `windows` waits for it.
 
 ## Releases
 

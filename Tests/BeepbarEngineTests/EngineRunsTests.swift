@@ -351,6 +351,7 @@ struct EngineRunsTests {
         let phase = h.phase
         await h.run(.cancelSync)
         #expect(h.phase == phase && h.snapshot.sync.recentRuns.isEmpty)
+        await h.recorder.waitForGeneration(h.snapshot.generation)
         #expect(h.recorder.recorded.last?.event == .status)
     }
 

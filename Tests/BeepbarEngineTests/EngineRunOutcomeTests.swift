@@ -57,6 +57,7 @@ struct EngineRunOutcomeTests {
         #expect(h.snapshot.settings.credentialExpired)
         #expect(h.install.fakes.settings.value(EngineSettings.Key.credentialExpired) == .bool(true))
         #expect(h.snapshot.sync.recentRuns.first?.outcome == .serviceFailure(.authenticationExpired))
+        await h.recorder.waitForGeneration(h.snapshot.generation)
         #expect(h.recorder.recorded.map(\.event).contains(.account))
     }
 

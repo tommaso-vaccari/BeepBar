@@ -1059,7 +1059,7 @@ public actor SyncDatabase {
     public func recordFirstObservations(rootID: UUID, files: [RemoteFileCandidate], at date: Date = Date()) throws {
         guard !files.isEmpty else { return }
         let rootKey = rootID.uuidString
-        let unseen = try withStatement("SELECT 1 FROM remote_observations WHERE root_id = ? AND remote_id = ?") { statement in
+        var unseen = try withStatement("SELECT 1 FROM remote_observations WHERE root_id = ? AND remote_id = ?") { statement in
             var result: [RemoteFileCandidate] = []
             for file in files {
                 try withResetRow(statement) {
@@ -1069,6 +1069,14 @@ public actor SyncDatabase {
                 }
             }
             return result
+        }
+        // The lookup above compares bytes, but remote IDs embed filenames and Swift compares them by
+        // canonical equivalence (NFC "é" == NFD "e\u{301}"), as `firstSeenDates` keys do. An ID that
+        // misses only by normalization is the same file: re-check non-ASCII misses the Swift way, so a
+        // second row cannot overwrite the original first sighting. ASCII misses skip this full read.
+        if unseen.contains(where: { !$0.id.utf8.allSatisfy { $0 < 0x80 } }) {
+            let known = try firstSeenDates(rootID: rootID)
+            unseen.removeAll { known[$0.id] != nil }
         }
         guard !unseen.isEmpty else { return }
         try execute("BEGIN IMMEDIATE")

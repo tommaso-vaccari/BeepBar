@@ -1,3 +1,4 @@
+import XCTest
 import AppKit
 import BeepbarCore
 import SwiftUI
@@ -860,18 +861,18 @@ extension ProbeHostedUI {
 
     /// Quick Look must open from the harness fixture itself in both appearances, centred
     /// above the real split pane. Closing it must also update the deferred preference host.
-    @Test(.disabled("Wedges the main thread of the parallel pass under CI load (hung two runs of #437); see #428, re-enable in 4.0.2")) func quickLookFloatsAbovePane() async throws {
+    @Test func quickLookFloatsAbovePane() async throws {
         #if DEBUG
         for scheme in [ColorScheme.light, .dark] {
-            let host = NSHostingView(rootView: materialsShell(state: "quicklook", scheme: scheme))
+            let probe = QuickLookLayoutProbe()
+            let host = NSHostingView(rootView: materialsShell(state: "quicklook", scheme: scheme)
+                .environment(\.quickLookProbe, probe))
             let window = componentTestWindow(host: host, size: NSSize(width: 1280, height: 760))
             AssistiveClient.acquire()
             defer { window.close(); AssistiveClient.release() }
             for size in [NSSize(width: 1280, height: 760), NSSize(width: 1100, height: 700)] {
                 window.setContentSize(size)
                 host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(150))
-                let panel = try await element("materials-quicklook", host: host, window: window)
                 // The overlay host covers the detail column: the window minus the sidebar column.
                 // Centring on the whole window (or clipping to Materials) fails these checks.
                 var page = host.convertToScreenBounds()
@@ -891,12 +892,20 @@ extension ProbeHostedUI {
                 let shiftX: CGFloat = left - (page.width - size.width) / 2
                 let shiftY: CGFloat = top - (page.height - size.height) / 2
                 let expected = CGPoint(x: page.midX + shiftX, y: page.midY - shiftY)
-                await settleFrame(of: panel) { frame in
-                    abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1 &&
-                        abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1 &&
-                        abs(frame.midX - expected.x) < 1 && abs(frame.midY - expected.y) < 1
+                let bounds = host.convertToScreenBounds()
+                let landed = XCTestExpectation(description: "Quick Look reached its final frame")
+                probe.changed = { local in
+                    guard let local, abs(local.width - size.width) < 1, abs(local.height - size.height) < 1,
+                          abs(bounds.minX + local.midX - expected.x) < 1,
+                          abs(bounds.maxY - local.midY - expected.y) < 1 else { return }
+                    landed.fulfill()
                 }
-                let frame = try #require(panel.accessibilityFrame?())
+                probe.changed?(probe.frame)
+                let result = await XCTWaiter.fulfillment(of: [landed], timeout: 10)
+                try #require(result == .completed, "Quick Look missing or misplaced for \(scheme), \(windowSize), last frame \(String(describing: probe.frame)), expected screen center \(expected)")
+                let local = try #require(probe.frame)
+                let frame = CGRect(x: bounds.minX + local.minX, y: bounds.maxY - local.maxY,
+                                   width: local.width, height: local.height)
                 #expect(abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1)
                 #expect(abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1)
                 #expect(abs(frame.midX - expected.x) < 1)
@@ -904,14 +913,14 @@ extension ProbeHostedUI {
                 #expect(page.contains(frame))
                 #expect(frame.width > 420) // Cannot be a panel clipped/sized to Materials.
             }
-            let close = try await labelled(tr("Chiudi", "Close"), host: host, window: window)
-            #expect(close.accessibilityPerformPress?() == true)
-            for _ in 0..<750 {
-                host.layoutSubtreeIfNeeded()
-                if !componentAccessibilityElements(window).contains(where: { $0.accessibilityIdentifier?() == "materials-quicklook" }) { break }
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            #expect(!componentAccessibilityElements(window).contains { $0.accessibilityIdentifier?() == "materials-quicklook" })
+            let close = try #require(componentAccessibilityElements(window).first {
+                $0.accessibilityLabel?() == tr("Chiudi", "Close") && $0.accessibilityRole?() == .button
+            }, "Missing Quick Look Close button")
+            let changed = XCTestExpectation(description: "Quick Look disappeared")
+            probe.changed = { if $0 == nil { changed.fulfill() } }
+            try #require(close.accessibilityPerformPress?() == true)
+            let result = await XCTWaiter.fulfillment(of: [changed], timeout: 10)
+            #expect(result == .completed && probe.frame == nil, "Quick Look remained mounted after Close")
         }
         #endif
     }

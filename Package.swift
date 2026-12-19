@@ -15,7 +15,7 @@ let package = Package(
             .linkedLibrary("advapi32"), .linkedLibrary("ole32"), .linkedLibrary("shell32"), .linkedLibrary("uuid"),
         ]),
         .target(name: "BeepbarCore", dependencies: ["CSQLite", "CWinHTTP", "CWinFilesystem", .product(name: "Crypto", package: "swift-crypto")]),
-        .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
+        .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"], linkerSettings: [.linkedLibrary("crypt32")]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "CWinFilesystem"]),
         // Still excluded; each needs a Windows FileStore API (#509) unless noted:

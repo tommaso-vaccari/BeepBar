@@ -97,13 +97,24 @@ struct MenuPanelHeroTests {
         let allDone = course(1, day: 4, done: 10, total: 10)
         guard case .summary(let calm)? = MenuPanelModel.hero(inputs(courses: [allDone])) else { Issue.record("summary expected"); return }
         #expect(calm.icon == .calm && calm.title == "Tutto in pari" && calm.button == nil)
-        guard case .summary(let caughtUp)? = MenuPanelModel.hero(inputs(.caughtup, courses: [course(1, day: 4)])) else { Issue.record("summary expected"); return }
+        guard case .summary(let caughtUp)? = MenuPanelModel.hero(inputs(.caughtup, courses: [allDone])) else { Issue.record("summary expected"); return }
         #expect(caughtUp.title == "Tutto in pari" && caughtUp.subtitle != calm.subtitle, "caught up never offers a lesson")
         // Recordings off (norec): only the files, with the latest file name and the course count.
         guard case .summary(let files)? = MenuPanelModel.hero(inputs(.norec, courses: [course(1, day: 4, files: 2), course(2, day: 4, files: 1)])) else { Issue.record("files summary expected"); return }
         #expect(files.icon == .files && files.title == "3 file nuovi" && files.button == "Mostra")
         #expect(files.subtitle == "in 2 corsi · ultimo: notes-2.pdf")
         #expect(MenuPanelModel.hero(inputs(.norec, courses: [course(1, day: 4)])) == nil)
+    }
+
+    @Test func incompleteKnowledgeDoesNotClaimEverythingIsWatched() {
+        var pending = course(1, day: 4)
+        pending.nextTitle = nil
+        #expect(MenuPanelModel.hero(inputs(courses: [pending])) == nil)
+
+        let complete = course(1, day: 4, done: 10, total: 10)
+        var unknown = course(2, day: 4, done: 10, total: 10)
+        unknown.archiveUnknown = true
+        #expect(MenuPanelModel.hero(inputs(courses: [complete, unknown])) == nil)
     }
 
     // MARK: «Solo manuale»

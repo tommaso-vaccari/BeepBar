@@ -557,6 +557,7 @@ enum MenuPanelModel {
             return .summary(.init(icon: .files, title: tr(italianCount(files, "file nuovo", "file nuovi"), englishCount(files, "new file", "new files")),
                                   subtitle: place + (last.map { tr(" · ultimo: \($0)", " · latest: \($0)") } ?? ""), button: tr("Mostra", "Show")))
         }
+        if inputs.courses.contains(where: { $0.archiveUnknown || (($0.summary?.done ?? 0) < ($0.summary?.total ?? 0)) }) { return nil }
         return .summary(.init(icon: .calm, title: tr("Tutto in pari", "All caught up"),
                               subtitle: inputs.state == .caughtup ? tr("Hai visto tutte le lezioni · nessuna novità", "You've watched every lesson · nothing new")
                                                                   : tr("Hai visto tutte le lezioni. Ti avviso quando ne arriva una nuova.", "You've watched every lesson. I'll tell you when a new one arrives."),

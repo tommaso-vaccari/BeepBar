@@ -97,6 +97,7 @@ struct HomeScreen: View {
                 return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id, progressIdentity: recordings.progressIdentity)
             },
             play: { lesson in
+                if case .needsSignIn = recordings.access { recordings.signIn(); return }
                 guard recordings.access == .ready, let recording = lesson.recording else { return }
                 if let openLecture { openLecture(recording, lesson.courseID) }
                 else { recordings.play(recording, courseID: lesson.courseID) }
@@ -655,11 +656,17 @@ private struct HomeContent: View {
                     ComponentButton(title: tr("Da link Webex", "From Webex link"), systemImage: "plus", action: addLesson)
                 }
             }
+            if observed.access == .signingIn || { if case .needsSignIn = observed.access { return true }; return false }() {
+                RecordingsBanner(text: tr("Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Sign in with Polimi to play and refresh lessons."),
+                                 systemImage: "person.badge.key", tint: .secondary) {
+                    if observed.access == .signingIn { ComponentSpinner() }
+                    else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { source.signInPolimi() } }
+                }
+            }
             ScrollView {
                 VStack(spacing: 0) {
                     if model.lessonRows.isEmpty {
-                        emptyNote(layout == .settimana && !model.isSearching ? tr("Il resto è già nella settimana a sinistra.", "The rest is already in the week on the left.")
-                                  : model.isSearching ? tr("Nessun risultato.", "No results.") : tr("Nessuna lezione da guardare.", "Nothing left to watch."))
+                        emptyNote(model.lessonsEmptyNote(isWeek: layout == .settimana))
                     }
                     // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
                     ForEach(Array(lessonPresentation.entries.enumerated()), id: \.element.id) { index, entry in

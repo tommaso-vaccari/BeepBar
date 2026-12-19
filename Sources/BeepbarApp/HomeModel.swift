@@ -280,6 +280,18 @@ nonisolated struct HomeModel: Equatable {
             fileRows: shownFiles, newFilesTotal: newFilesTotal, toResolve: toResolve, completedLessonIDs: completed, otherFileRows: otherFiles, isSearching: !needle.isEmpty, matchingNewFilesTotal: newFiles.count)
     }
 
+    func lessonsEmptyNote(isWeek: Bool) -> String {
+        if cards.contains(where: { $0.lessonsState == .failed }) {
+            return tr("Le lezioni non sono aggiornate.", "Lessons are not up to date.")
+        }
+        if cards.contains(where: { $0.lessonsState == .loading }) {
+            return tr("Caricamento lezioni…", "Loading lessons…")
+        }
+        if isSearching { return tr("Nessun risultato.", "No results.") }
+        if isWeek { return tr("Il resto è già nella settimana a sinistra.", "The rest is already in the week on the left.") }
+        return tr("Nessuna lezione da guardare.", "Nothing left to watch.")
+    }
+
     var summary: String { tr("\(toWatchTotal) da guardare · ~\(hoursTotal) h", "\(toWatchTotal) to watch · ~\(hoursTotal) h") }
     var moreLessonsNote: String { moreLessons > 0 ? tr("Altre \(moreLessons) nei corsi", "\(moreLessons) more in your courses") : "" }
     var filesNote: String { matchingNewFilesTotal > 0 ? tr("\(matchingNewFilesTotal) da ieri", "\(matchingNewFilesTotal) since yesterday") : tr("nessun file nuovo", "no new files") }

@@ -157,6 +157,19 @@ import BeepbarCore
 
     /// Which pending state a missing list is in. Red if a queued or running load reads as failed, or a
     /// problem, or a session that needs sign-in (nothing will arrive), reads as loading.
+    @Test func emptyLessonMessagesRespectUnavailableLists() {
+        let failed = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessonsState: .failed, summary: summary(done: 4, total: 10, minutes: 360))], toResolve: 0, query: "missing")
+        #expect(failed.toWatchTotal == 6)
+        #expect(failed.lessonsEmptyNote(isWeek: true) == "Le lezioni non sono aggiornate.")
+        let loading = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessonsState: .loading)], toResolve: 0)
+        #expect(loading.lessonsEmptyNote(isWeek: false) == "Caricamento lezioni…")
+        let empty = HomeModel.make(courses: [HomeCourseInput(link: link(1))], toResolve: 0)
+        #expect(empty.lessonsEmptyNote(isWeek: false) == "Nessuna lezione da guardare.")
+        #expect(empty.lessonsEmptyNote(isWeek: true) == "Il resto è già nella settimana a sinistra.")
+        let search = HomeModel.make(courses: [HomeCourseInput(link: link(1))], toResolve: 0, query: "missing")
+        #expect(search.lessonsEmptyNote(isWeek: true) == "Nessun risultato.")
+    }
+
     @Test func pendingStateFromListing() {
         #expect(HomeLive.pendingState(listing: nil, access: .ready) == .loading)
         #expect(HomeLive.pendingState(listing: RecordingsListing(isLoading: true), access: .ready) == .loading)
